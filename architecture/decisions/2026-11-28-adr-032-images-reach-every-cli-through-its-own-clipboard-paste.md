@@ -292,9 +292,9 @@ after publish. PR3, planned for phase 5 on the Raspberry Pi test host, did not
 run either: the plan's drop order (s6) moves it, with the Pi lines, to
 2.1.3-beta.22, and this beta ships image paste into a helper tab on arm64
 untried, as its known issue says. The decision lines are fixed before
-measuring and written into each probe's header. The Result column says what each run found, read from
-that run's own readings (the CI run's artifact, or the readings saved from the
-host), as at the 2.1.3-beta.21 cut on 29 Nov 2026.
+measuring and written into each probe's header. The Result column says what
+each run found, read from that run's own readings (the CI run's artifact, or
+the readings saved from the host), as at the 2.1.3-beta.21 cut on 29 Nov 2026.
 
 | Probe | Question | Gates | Runs | Result | If it fails |
 |---|---|---|---|---|---|
