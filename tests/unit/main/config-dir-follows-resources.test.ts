@@ -19,7 +19,7 @@
  * exclusive write then rename, as the real helpers do for these paths).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'fs'
 import { join, resolve, sep } from 'path'
 import { tmpdir } from 'os'
 
@@ -231,6 +231,39 @@ describe('the CONFIG folder follows a Resources folder chosen at first run', () 
     expect(s.paths.setResourcesDirectory(chosen)).toBe(true)
     expect(seen).toEqual([{ id: 'made-before-the-choice' }])
   })
+
+  // Mutation to prove this can fail: carry over from the previous folder at
+  // every change, as before (the second choice then gets the first one's
+  // settings and secret, and the first one gets the note); or add nothing to an
+  // existing note (it then names only the first choice).
+  it('going Back and choosing again copies from the folder the run started with, never from the one gone back from', async () => {
+    // The first choice: another computer's Resources folder, still in use there.
+    const other = join(root, 'other', 'resources')
+    const otherConfig = join(other, 'CONFIG')
+    writeJson(otherConfig, 'conductor-secret.json', { secret: 'b'.repeat(64), v: 3 })
+    writeJson(otherConfig, 'settings.json', { updateChannel: 'stable', theme: 'theirs' })
+
+    const s = await start()
+    s.follow.followResourcesDirectoryChanges()
+    const defaultConfig = s.config.getConfigDir()
+    expect(s.config.saveConfig('conductorSecret', { secret: SECRET, v: 3 })).toBe(true)
+
+    expect(s.paths.setResourcesDirectory(other)).toBe(true)
+    // Back on the setup screen, and a second choice.
+    expect(s.paths.setResourcesDirectory(chosen)).toBe(true)
+
+    const toConfig = join(chosen, 'CONFIG')
+    // What start-up wrote came from the folder the run started with...
+    expect(readJson(toConfig, 'conductor-secret.json')).toEqual({ secret: SECRET, v: 3 })
+    // ...and nothing came from the folder gone back from, which gets no note.
+    expect(existsSync(join(toConfig, 'settings.json'))).toBe(false)
+    expect(existsSync(join(otherConfig, s.follow.COPIED_NOTE_NAME))).toBe(false)
+    expect(readJson(otherConfig, 'settings.json')).toEqual({ updateChannel: 'stable', theme: 'theirs' })
+    // The starting folder's note names both folders its files went to.
+    const note = readFileSync(join(defaultConfig, s.follow.COPIED_NOTE_NAME), 'utf8')
+    expect(note).toContain(otherConfig)
+    expect(note).toContain(toConfig)
+  })
 })
 
 describe('a first session an earlier build left in the default folder is recovered once', () => {
@@ -289,15 +322,72 @@ describe('a first session an earlier build left in the default folder is recover
     expect(existsSync(join(chosen, 'CONFIG', 'cloud-agents.json'))).toBe(false)
   })
 
-  // Mutation to prove this can fail: drop the backups-folder check.
-  it('a default folder the app has started from is left alone (a folder in use, moved away from)', async () => {
+  // Mutation to prove this can fail: drop the in-use check (startedFromAfterSetup),
+  // or look for app-meta.json in the backups folder itself instead of in its days.
+  it('a default folder the app started from after a finished setup is left alone (a folder in use, moved away from)', async () => {
+    // In use: setup finished there, so app-meta.json was written...
+    let s = await start()
+    const defaultConfig = s.config.getConfigDir()
+    h.registry.set('DataDirectory', s.paths.getDataDirectory())
+    h.registry.set('ResourcesDirectory', s.paths.getResourcesDirectory())
+    expect(s.config.saveConfig('settings', { updateChannel: 'beta' })).toBe(true)
+    expect(s.config.saveConfig('appMeta', { setupVersion: '2.1.3-beta.10', lastSeenVersion: '2.1.3-beta.10' })).toBe(true)
+    // ...and the next start's daily backup took it.
+    s = await start()
+    s.config.snapshotConfig()
+    const days = readdirSync(join(defaultConfig, '_backups'))
+    expect(days).toHaveLength(1)
+    expect(existsSync(join(defaultConfig, '_backups', days[0], 'app-meta.json'))).toBe(true)
+    // Then its owner moved to another Resources folder (the installer can).
+    h.registry.set('ResourcesDirectory', chosen)
+
+    s = await start()
+    expect(s.follow.recoverFirstRunConfig()).toEqual([])
+    expect(existsSync(join(chosen, 'CONFIG', 'settings.json'))).toBe(false)
+    expect(existsSync(join(defaultConfig, s.follow.COPIED_NOTE_NAME))).toBe(false)
+  })
+
+  // Mutation to prove this can fail: count any backups folder as a folder in use
+  // again (the check before this fix), so this user is never recovered.
+  it('a first run that took two starts to reach the choice is recovered: its backups hold only what start-up wrote', async () => {
+    // Start 1, a fresh install closed at the setup screen. Start-up had written these.
+    let s = await start()
+    const defaultConfig = s.config.getConfigDir()
+    expect(s.config.saveConfig('conductorSecret', { secret: SECRET, v: 3 })).toBe(true)
+    writeJson(defaultConfig, 'model-pricing.json', { fetched: true })
+    // Start 2, still a first run (nothing in the registry): the daily backup takes them...
+    s = await start()
+    s.config.snapshotConfig()
+    const days = readdirSync(join(defaultConfig, '_backups'))
+    expect(days).toHaveLength(1)
+    expect(readdirSync(join(defaultConfig, '_backups', days[0])).sort()).toEqual(['conductor-secret.json', 'model-pricing.json'])
+    // ...then the folder is chosen, and an earlier build wrote the session to the default folder.
+    h.registry.set('DataDirectory', s.paths.getDataDirectory())
+    h.registry.set('ResourcesDirectory', chosen)
+    writeJson(defaultConfig, 'settings.json', { updateChannel: 'beta' })
+    writeJson(defaultConfig, 'app-meta.json', { setupVersion: '2.1.3-beta.21', lastSeenVersion: '2.1.3-beta.21' })
+
+    // Start 3, on this build.
+    s = await start()
+    expect(s.follow.recoverFirstRunConfig().sort()).toEqual(['app-meta.json', 'conductor-secret.json', 'model-pricing.json', 'settings.json'])
+    const loaded = s.config.loadAllConfig()
+    expect(loaded.data.settings).toMatchObject({ updateChannel: 'beta' })
+    expect(loaded.data.appMeta).toMatchObject({ lastSeenVersion: '2.1.3-beta.21' })
+    expect(existsSync(join(defaultConfig, s.follow.COPIED_NOTE_NAME))).toBe(true)
+  })
+
+  // Mutation to prove this can fail: follow a link at the backups folder's name
+  // (statSync, not lstatSync); the linked folder holds no app-meta.json, so the
+  // default folder would then be copied from.
+  it('a backups folder that is a link is taken as a folder in use: nothing is copied', async () => {
     const { defaultConfig } = await asAnEarlierBuildLeftIt({ 'settings.json': { updateChannel: 'beta' } })
-    mkdirSync(join(defaultConfig, '_backups', '2026-11-01'), { recursive: true })
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere, { recursive: true })
+    symlinkSync(elsewhere, join(defaultConfig, '_backups'), 'junction')
 
     const s = await start()
     expect(s.follow.recoverFirstRunConfig()).toEqual([])
     expect(existsSync(join(chosen, 'CONFIG', 'settings.json'))).toBe(false)
-    expect(existsSync(join(defaultConfig, s.follow.COPIED_NOTE_NAME))).toBe(false)
   })
 
   // Mutation to prove this can fail: write the note before the chosen CONFIG is made.
@@ -349,9 +439,11 @@ describe('the app wires it up (index.ts)', () => {
     const follow = index.indexOf('followResourcesDirectoryChanges(() => reloadCloudAgentsFromConfig())', ready)
     expect(recover).toBeGreaterThan(ready)
     expect(follow).toBeGreaterThan(recover)
+    // Mutation to prove this can fail: rename one of these calls in index.ts (or
+    // move it out of whenReady); a check that skipped a missing one would pass.
     for (const later of ['initAccountRegistry(rd)', 'snapshotConfig()', 'registerCloudAgentHandlers(getWindow)', 'registerConfigHandlers(']) {
       const at = index.indexOf(later, ready)
-      if (at === -1) continue
+      expect(at, `${later} is called in whenReady`).toBeGreaterThan(ready)
       expect(follow, later).toBeLessThan(at)
     }
   })

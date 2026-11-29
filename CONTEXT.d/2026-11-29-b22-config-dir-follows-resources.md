@@ -15,18 +15,23 @@ aicc_planning#452, from smoke row U4 of the beta.21 post-publish check.
 - **The fix.** `getConfigDir()` asks `getResourcesDirectory()` each time (that
   has its own cache, updated when the folder is set). The resources listener
   now passes the previous folder too, and `config-dir-follow.ts` uses it: at
-  the choice, each settings file (top-level `*.json`) the old CONFIG holds and
-  the new one lacks is copied across, inside `setResourcesDirectory`, so before
-  the window loads its settings. The cloud agent list (read at start) is read
+  the choice, each settings file (top-level `*.json`) the CONFIG of the folder
+  the run started with holds and the new one lacks is copied across, inside
+  `setResourcesDirectory`, so before the window loads its settings. A folder
+  chosen and then gone back from (the setup screen has a Back button) is never
+  copied from and gets no note: it may be another computer's folder still in
+  use. The cloud agent list (read at start) is read
   again from the new folder, and the GitHub stores take CONFIG's getter instead
   of the folder it named at start (a GitHub sign-in in the first-run
   walkthrough went to the old folder too).
 - **Recovery, once, at start.** For a user an earlier build already caught:
   when the CONFIG in use is not the default folder's, and the default folder's
-  CONFIG has settings files, no `_backups` folder (the daily backup runs at
-  every start, and that first session started before its CONFIG existed, so a
-  folder with backups was one in use, moved away from on purpose) and no note
-  yet, the files the chosen CONFIG lacks are copied in. A file the chosen
+  CONFIG has settings files, no daily backup that holds `app-meta.json` (the
+  renderer writes that file only after setup has finished, so only a start
+  after a finished setup can back it up: such a folder was one in use, moved
+  away from on purpose; a `_backups` folder alone is no sign, since a first run
+  closed at the setup screen and started again backs up what start-up wrote)
+  and no note yet, the files the chosen CONFIG lacks are copied in. A file the chosen
   folder has is never replaced (it is the newer one), and nothing in the
   default folder is deleted; a note (`SETTINGS-COPIED-TO-CHOSEN-FOLDER.txt`)
   is written there first, and nothing is copied when it cannot be, so it never

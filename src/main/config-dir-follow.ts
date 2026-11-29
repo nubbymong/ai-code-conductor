@@ -7,10 +7,13 @@
  * getConfigDir names the chosen folder from the moment it is set; this module
  * moves what was written before that:
  *
- *  - followResourcesDirectoryChanges: at the choice, each settings file the old
- *    CONFIG holds and the chosen one does not is copied across. It runs inside
- *    setResourcesDirectory, so before the setup screen is answered, and so
- *    before the window loads the settings it will show and save.
+ *  - followResourcesDirectoryChanges: at the choice, each settings file the
+ *    CONFIG of the folder this run STARTED with holds, and the chosen one does
+ *    not, is copied across. It runs inside setResourcesDirectory, so before the
+ *    setup screen is answered, and so before the window loads the settings it
+ *    will show and save. A folder chosen and then gone back from (the setup
+ *    screen has a Back button) is never copied from: it is another folder, maybe
+ *    one in use elsewhere, and the user did not mean to adopt its settings.
  *
  *  - recoverFirstRunConfig: once, at start, for a user an earlier build already
  *    caught. Before this fix the whole first session (settings, app-meta, the
@@ -27,8 +30,8 @@
  */
 
 import { join, resolve } from 'path'
-import { constants, copyFileSync, existsSync, lstatSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'fs'
-import { CONFIG_BACKUP_DIR_NAME, ensureConfigDir, getConfigDir, isSecretConfigFileName } from './config-manager'
+import { appendFileSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'fs'
+import { APP_META_FILE_NAME, CONFIG_BACKUP_DIR_NAME, ensureConfigDir, getConfigDir, isSecretConfigFileName } from './config-manager'
 import { hardenCredentialFile } from './account-profiles'
 import { firstRunResourcesDirectory, onResourcesDirectoryChanged } from './data-paths'
 import { logError, logInfo } from './debug-logger'
@@ -66,6 +69,34 @@ function settingsFileNames(dir: string): string[] {
 }
 
 /**
+ * True when the app has started from `configDir` after a setup finished there,
+ * so it was a folder in use, which its owner moved away from on purpose: one of
+ * its daily backups holds app-meta.json. The backups folder alone does not say
+ * so. A first run that was closed at the setup screen and started again backs
+ * up, at that second start, what the first one's start-up wrote (the price
+ * lists, the model data, the Conductor secret), and an earlier build then wrote
+ * that run's whole session beside it once the folder was chosen. app-meta.json
+ * is written only after setup has finished, so only a later start's backup can
+ * hold it.
+ *
+ * Unsure counts as in use, and the folder is then left alone: a backups folder
+ * that is a link or a file, or that cannot be read.
+ */
+function startedFromAfterSetup(configDir: string): boolean {
+  const backups = join(configDir, CONFIG_BACKUP_DIR_NAME)
+  try {
+    if (!lstatSync(backups).isDirectory()) return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code !== 'ENOENT'
+  }
+  try {
+    return readdirSync(backups).some((day) => existsSync(join(backups, day, APP_META_FILE_NAME)))
+  } catch {
+    return true
+  }
+}
+
+/**
  * Copy each settings file in `fromDir` that `toDir` does not have, and return
  * the names copied. A file already in `toDir` is never replaced: the copy is
  * made with COPYFILE_EXCL, so the check and the write are one step, and a link
@@ -94,28 +125,49 @@ function copyMissingSettingsFiles(fromDir: string, toDir: string): string[] {
   return copied
 }
 
-/** Write the note into `fromDir` (created fresh: an existing note is left as it
- *  is). 'exists' when there is one already, 'failed' when it could not be made. */
-function writeCopiedNote(fromDir: string, toDir: string): 'written' | 'exists' | 'failed' {
-  const text = [
-    'AI Code Conductor copied the settings files in this folder to:',
-    `  ${toDir}`,
-    `on ${new Date().toISOString()}, the CONFIG folder of the Resources folder chosen in first-run setup.`,
-    'A file that folder already had was kept as it was. This folder was left as it was too,',
-    'and the app no longer reads it.',
-    '',
-  ].join('\n')
-  try {
-    writeFileSync(join(fromDir, COPIED_NOTE_NAME), text, { encoding: 'utf8', flag: 'wx' })
-    return 'written'
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') return 'exists'
-    logError(`[config-manager] could not write the note in ${fromDir}: ${err}`)
-    return 'failed'
-  }
+/** The note says only what was done: what was copied, where to, and when. */
+const NOTE_HEADER = [
+  'AI Code Conductor copied settings files from this folder into the CONFIG folder',
+  'named below: each file that folder did not already have. A file it already had',
+  'was kept as it was. Apart from this note, nothing in this folder was changed or',
+  'removed.',
+  '',
+  '',
+].join('\n')
+
+function noteEntry(toDir: string): string {
+  return `${new Date().toISOString()}: copied to\n  ${toDir}\n`
 }
 
-/** At the choice: carry the old CONFIG's files over to the new one. */
+/**
+ * Write the note into `fromDir`, created fresh: 'written', or 'exists' when there
+ * is one already, or 'failed' when it could not be made. An existing note is
+ * never replaced; with `addToExisting` a line naming `toDir` is added to it, so
+ * it names every folder the files went to (a plain file only: a link at the
+ * name is not written through).
+ */
+function writeCopiedNote(fromDir: string, toDir: string, addToExisting: boolean): 'written' | 'exists' | 'failed' {
+  const note = join(fromDir, COPIED_NOTE_NAME)
+  try {
+    writeFileSync(note, NOTE_HEADER + noteEntry(toDir), { encoding: 'utf8', flag: 'wx' })
+    return 'written'
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') {
+      logError(`[config-manager] could not write the note in ${fromDir}: ${err}`)
+      return 'failed'
+    }
+  }
+  if (addToExisting) {
+    try {
+      if (lstatSync(note).isFile()) appendFileSync(note, noteEntry(toDir), 'utf8')
+    } catch (err) {
+      logError(`[config-manager] could not add to the note in ${fromDir}: ${err}`)
+    }
+  }
+  return 'exists'
+}
+
+/** At the choice: carry the starting CONFIG's files over to the chosen one. */
 function carryOverAtChoice(fromDir: string): void {
   try {
     const toDir = getConfigDir()
@@ -126,7 +178,7 @@ function carryOverAtChoice(fromDir: string): void {
     ensureConfigDir()
     const copied = copyMissingSettingsFiles(fromDir, toDir)
     // So the start-up recovery never copies these again later.
-    writeCopiedNote(fromDir, toDir)
+    writeCopiedNote(fromDir, toDir, true)
     logInfo(`[config-manager] the resources folder was chosen: ${copied.length} settings file(s) carried over from ${fromDir} to ${toDir}${copied.length ? ` (${copied.join(', ')})` : ''}`)
   } catch (err) {
     logError(`[config-manager] carrying the settings over to the chosen folder failed: ${err}`)
@@ -135,14 +187,24 @@ function carryOverAtChoice(fromDir: string): void {
 
 /**
  * Follow the resources folder: when it changes while the app runs, carry the
- * old CONFIG's files over (see the top of this file), then run `afterMove`, for
- * a main-process store that read its file at start from the old folder and must
- * read it again from the new one. Called once at start, before any IPC handler
- * is registered (index.ts). Returns the unsubscribe.
+ * CONFIG files of the folder this run STARTED with over to the new one (see the
+ * top of this file), then run `afterMove`, for a main-process store that read
+ * its file at start from the old folder and must read it again from the new
+ * one. Called once at start, before any IPC handler is registered (index.ts).
+ * Returns the unsubscribe.
+ *
+ * The starting folder is the previous folder at the FIRST change. A later
+ * change (the user went Back on the setup screen and chose again) copies from
+ * that same starting folder, never from the folder chosen in between, and
+ * leaves no note there.
  */
 export function followResourcesDirectoryChanges(afterMove?: () => void): () => void {
+  // undefined until the first change; null when nothing had asked for a
+  // resources folder before it, so no CONFIG had been written to yet.
+  let startedWith: string | null | undefined
   return onResourcesDirectoryChanged((_resourcesDir, previousDir) => {
-    if (previousDir) carryOverAtChoice(join(previousDir, 'CONFIG'))
+    if (startedWith === undefined) startedWith = previousDir
+    if (startedWith) carryOverAtChoice(join(startedWith, 'CONFIG'))
     if (afterMove) {
       try { afterMove() } catch (err) { logError(`[config-manager] a store did not follow the new settings folder: ${err}`) }
     }
@@ -158,11 +220,12 @@ export function followResourcesDirectoryChanges(afterMove?: () => void): () => v
  *  - this is not a dev or end-to-end run, and the CONFIG in use is not the
  *    default folder's (a user who kept the default has nothing to recover);
  *  - the default folder's CONFIG is a real folder with settings files in it;
- *  - it has no daily backups folder. The backup runs at every start, and that
- *    first session started before its CONFIG existed, so it made none; any
- *    later start from that folder would have. A folder WITH backups was a
- *    folder in use, which its owner moved away from: it is left alone, so no
- *    old file of theirs comes back;
+ *  - the app never started from it after a setup finished there
+ *    (startedFromAfterSetup: none of its daily backups holds app-meta.json). A
+ *    folder it did start from that way was a folder in use, which its owner
+ *    moved away from: it is left alone, so no old file of theirs comes back.
+ *    A backups folder WITHOUT app-meta.json is no such sign: a first run that
+ *    took two starts to reach the choice made one;
  *  - it has no note yet (this ran before, or the choice already carried the
  *    files over);
  *  - the chosen CONFIG can be made (a network or removable drive that is not
@@ -180,11 +243,11 @@ export function recoverFirstRunConfig(): string[] {
     const toDir = getConfigDir()
     if (sameFolder(fromDir, toDir)) return []
     if (!isPlainFolder(fromDir)) return []
-    if (existsSync(join(fromDir, CONFIG_BACKUP_DIR_NAME))) return []
+    if (startedFromAfterSetup(fromDir)) return []
     if (existsSync(join(fromDir, COPIED_NOTE_NAME))) return []
     if (settingsFileNames(fromDir).length === 0) return []
     ensureConfigDir()
-    if (writeCopiedNote(fromDir, toDir) !== 'written') return []
+    if (writeCopiedNote(fromDir, toDir, false) !== 'written') return []
     const copied = copyMissingSettingsFiles(fromDir, toDir)
     logInfo(`[config-manager] recovered a first run's settings from ${fromDir} into ${toDir}: ${copied.length ? copied.join(', ') : 'none were missing'}`)
     return copied
