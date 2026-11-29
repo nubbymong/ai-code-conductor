@@ -44,8 +44,6 @@ const h = vi.hoisted(() => ({
 vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: (id: string, data: string) => { h.writes.push([id, data]) } }))
 vi.mock('../../../src/renderer/utils/imageTransfer', () => ({
-  sendImageToSession: vi.fn(),
-  sendImageToCodexSession: vi.fn(),
   sendFetchRequestFor: h.sendFetchRequestFor,
   pasteImageByPathRoute: h.pasteImageByPathRoute,
 }))
