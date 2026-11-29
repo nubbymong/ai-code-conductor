@@ -1222,8 +1222,9 @@ function launchClaude(resumeId, sourceCwd, deps) {
   return exit(result.status || 0)
 }
 
-// The gated directory set a MANAGED launch hands the picker (see pty-manager's
-// pickerCandidateDirs). Absent or unparseable means "not a managed launch":
+// The gated directory set a MANAGED launch hands the picker (see
+// resume-picker-worktrees.ts pickerCandidateDirs, which pty-manager asks).
+// Absent or unparseable means "not a managed launch":
 // nothing to enforce. How a directory is matched against it: isGatedDir.
 function gatedDirsFromEnv(env) {
   const raw = env && env.CCC_GATED_DIRS

@@ -37,7 +37,7 @@ import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service
 import { getCodexLogBinder } from './logging/codex-log-binder'
 import { claudeProjectDirName, UUID_RE, canonicalizeTranscriptPath } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
-import { buildClaudeLaunchCommand, buildClaudeSignInLine, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd, parseWorktreePaths } from './spawn-claude-command'
+import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
 import { ensureCompanionDir, nodeFsCompanionDeps } from './logging/companion-dir'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logDebug, logError, logWarn } from './debug-logger'
@@ -58,7 +58,8 @@ import { isSshCapable } from './providers/types'
 import type { TelemetrySource, SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
 import { AGENTS_ENV, PS_SET_LOCATION, agentsEnvValue, agentsRef, buildTerminalLaunchLine } from './terminal-launch-line'
-import { findOnWindowsPathAsync } from './windows-programs'
+import { pickerCandidateDirs } from './resume-picker-worktrees'
+export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-worktrees'
 import { sshProgram } from './ssh-program'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
@@ -80,7 +81,7 @@ import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
-import { localSignInProvider, SIGN_IN_NO_ACCOUNT_REFUSAL, SIGN_IN_REMOVED_ACCOUNT_REFUSAL } from './local-sign-in-tab'
+import { localSignInProvider, localSignInLine, signInTabAccountRefusal } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
 import { readConfig, getConfigDir } from './config-manager'
@@ -2128,113 +2129,6 @@ function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: 
 /** A managed launch that will run the resume PICKER in the terminal. */
 function managedPickerLaunch(options: SpawnPtyOptions | undefined): boolean {
   return !!options?.useResumePicker && !options.shellOnly && !options.ssh && (options.provider ?? 'claude') === 'claude'
-}
-
-/**
- * The directories the resume PICKER may relaunch the CLI in: every worktree of
- * the repository at `cwd`, as `git worktree list --porcelain` reports them
- * from that directory -- which is the list scripts/resume-picker.js builds its
- * candidates from, and where it `spawnSync`s the CLI with `cwd` set to the
- * chosen conversation's worktree. The two in-process directory asserts fire
- * before the PTY exists and cannot see a retarget made by a grandchild, so a
- * managed picker launch gated only the configured directory while the CLI
- * could run in any sibling worktree, reading that worktree's own settings
- * files (adversarial final pass, MAJOR). Every candidate is gated up front,
- * each on its own (gatePickerSiblingDirs), and the set of
- * CLEAN ones with a folder there when they are gated travels to the picker in
- * CCC_GATED_DIRS with the launch's own folders: the configured folder, and the
- * resume target's only when a folder is there once the gate has answered (a
- * path with no folder is clean to the gate, which reads nothing there). The
- * picker refuses a retarget into a folder it does not find to be one of them
- * (isGatedDir: one real path on disk, or one spelling where it does not take
- * the disk's answer), so a worktree that refused, could not be checked, had no
- * folder when it was gated or appeared between the two enumerations is refused
- * rather than run unchecked, unless it is a folder of the set under another
- * spelling or through a link, which runs as that folder. Fail-safe like the
- * picker's own enumeration: no git, no repository, or a timeout yields no
- * extra directories, and the picker then degrades to its single-candidate
- * behaviour in the configured directory, which is gated.
- *
- * git runs the way the picker runs it, so the two lists are the same list:
- * by its full path from a folder PATH names (pickerGitPath), never by a bare
- * name; with the picker's arguments (no pager, no file-system monitor hook
- * from the repository's settings); under `env` (the launch's: an Ask
- * Conductor launch's carries its git ceiling), on Windows with
- * NoDefaultCurrentDirectoryInExePath=1 in one spelling, so nothing git starts
- * by name comes from the project folder. The project folder is git's working
- * folder only.
- */
-function pickerCandidateDirs(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const platform = os.platform()
-  return pickerGitLookup(env, platform).then((git) => new Promise<string[]>((resolve) => {
-    if (!git) { resolve([]); return }
-    try {
-      execFile(git, [...PICKER_GIT_WORKTREE_ARGS], { cwd, env: pickerGitEnv(env, platform), timeout: 5000, windowsHide: true, maxBuffer: 1 << 20, encoding: 'utf8' }, (err, stdout) => {
-        if (err || !stdout) { resolve([]); return }
-        resolve(parseWorktreePaths(String(stdout)).map((p) => path.resolve(p)))
-      })
-    } catch {
-      resolve([])
-    }
-  }), () => [])
-}
-
-/** git's arguments for the picker's worktree list: the picker's own
- *  (scripts/resume-picker.js GIT_WORKTREE_ARGS). */
-const PICKER_GIT_WORKTREE_ARGS: readonly string[] = Object.freeze(['--no-pager', '-c', 'core.fsmonitor=false', 'worktree', 'list', '--porcelain'])
-
-/** Off Windows a program is a file the user may run, as the system's own
- *  lookup requires (resume-picker.js isRunnableOnDisk): a file without that
- *  permission is passed over. */
-async function isRunnableFileAsync(p: string): Promise<boolean> {
-  if (!(await fs.promises.stat(p)).isFile()) return false
-  await fs.promises.access(p, fs.constants.X_OK)
-  return true
-}
-
-/**
- * The git the resume picker runs, by the picker's own rule
- * (scripts/resume-picker.js findOnPath): its full path in the first folder
- * PATH names that holds it, never a bare name. On Windows only a fully
- * qualified folder with no unexpanded `%` (windowsPathFolders, the same rule
- * the picker mirrors); elsewhere only an absolute folder, and only a file the
- * user may run. null when none holds it (no extra directories, as before).
- * `isFile` is for tests.
- */
-export async function pickerGitPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, isFile?: (p: string) => Promise<boolean>): Promise<string | null> {
-  if (platform === 'win32') return isFile ? findOnWindowsPathAsync(['git.exe'], env, isFile) : findOnWindowsPathAsync(['git.exe'], env)
-  const test = isFile ?? isRunnableFileAsync
-  for (const dir of (typeof env.PATH === 'string' ? env.PATH : '').split(':').filter((d) => d.startsWith('/'))) {
-    const candidate = path.posix.join(dir, 'git')
-    try { if (await test(candidate)) return candidate } catch { /* not there, or not reachable */ }
-  }
-  return null
-}
-
-let pickerGitLookup: (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => Promise<string | null> = (env, platform) => pickerGitPath(env, platform)
-/** Test-only: answer the picker's git lookup (null restores the real one). */
-export function _setPickerGitLookupForTest(lookup: ((env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => Promise<string | null>) | null): void {
-  pickerGitLookup = lookup ?? ((env, platform) => pickerGitPath(env, platform))
-}
-
-/** `env` with `name` = `value`, every other spelling of it removed first on
- *  Windows (names are case-insensitive there and a child reads the first
- *  match). `env` itself is not changed. */
-function withOwnedVariable(env: NodeJS.ProcessEnv, name: string, value: string, platform: NodeJS.Platform): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {}
-  for (const k of Object.keys(env)) {
-    if (platform === 'win32' ? k.toUpperCase() === name.toUpperCase() : k === name) continue
-    out[k] = env[k]
-  }
-  out[name] = value
-  return out
-}
-
-/** The environment the picker's git runs under: `env`, on Windows with
- *  NoDefaultCurrentDirectoryInExePath=1 (resume-picker.js
- *  withoutCurrentFolderLookup). */
-function pickerGitEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): NodeJS.ProcessEnv {
-  return platform === 'win32' ? withOwnedVariable(env, 'NoDefaultCurrentDirectoryInExePath', '1', platform) : { ...env }
 }
 
 /**
@@ -6063,16 +5957,9 @@ function spawnPtyResolved(
     // never changed.
     if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id }
     const shellOnly = options?.shellOnly
-    // A sign-in tab on this computer (nubbymong/aicc_planning#458): a shell-only
-    // tab that the renderer marked (localAccountSignIn), never an elevated
-    // one, of a provider whose package says its accounts sign in in such a tab
-    // (local-sign-in-tab.ts asks the provider registry: Claude Code's alone).
-    // The app starts the installed Claude Code in it (buildClaudeSignInLine
-    // below), as a Claude tab starts it, instead of leaving the user to type
-    // `claude`, which Windows PowerShell can read as npm's claude.ps1 and
-    // refuse. pty:spawn asks the same rule. Like a Claude tab, it runs only on
-    // the account it names and that is set up here (the account checks
-    // below), never on this computer's own Claude sign-in.
+    // A sign-in tab on this computer (nubbymong/aicc_planning#458): the
+    // provider it starts, or null. local-sign-in-tab.ts says which spawn is
+    // one, why the app starts Claude Code in it, and on which account.
     const signInProvider = localSignInProvider(options)
     const signInTab = signInProvider !== null
     const provider = localLaunch ? localLaunch.provider : getProvider('claude')
@@ -6132,25 +6019,19 @@ function spawnPtyResolved(
     if (wantProfileId && isValidProfileId(wantProfileId) && fs.existsSync(getProfileConfigDir(wantProfileId))) {
       if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
       resolvedProfileId = wantProfileId
-    } else if (wantProfileId && (!shellOnly || signInTab)) {
+    } else if (signInTab) {
+      // A sign-in tab whose account is not set up here, or that names none,
+      // starts nothing: never on another account, nor on this computer's own
+      // Claude sign-in (local-sign-in-tab.ts signInTabAccountRefusal).
+      throw new Error(signInTabAccountRefusal(sessionId, wantProfileId))
+    } else if (wantProfileId && !shellOnly) {
       // A Claude session runs on the account it names or not at all: never on
-      // another account in its place. A sign-in tab is held to the same rule,
-      // because the app starts Claude Code in it: on the bare global home a
-      // /login there would replace this computer's own Claude sign-in. A
-      // sign-in tab gets its own sentence: it was opened for this one account,
-      // so it cannot be told to choose another, as a Claude tab is. A
-      // deferred start writes the sentence to the terminal
-      // (emitDeferredSpawnFailure); a direct one refuses pty:spawn.
-      logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the ${signInTab ? 'sign-in tab' : 'session'} is not started`)
-      throw new Error(signInTab ? SIGN_IN_REMOVED_ACCOUNT_REFUSAL : REMOVED_ACCOUNT_REFUSAL)
+      // another account in its place. A deferred start writes this sentence to
+      // the terminal (emitDeferredSpawnFailure); a direct one refuses pty:spawn.
+      logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the session is not started`)
+      throw new Error(REMOVED_ACCOUNT_REFUSAL)
     } else if (wantProfileId) {
       logWarn(`[profiles] session ${sessionId}: profile dir missing or invalid for profileId=${wantProfileId}; the terminal opens without an account`)
-    } else if (signInTab) {
-      // A sign-in tab that names no account has none to sign in to. It is not
-      // given the primary in its place (as a Claude tab is, below): signing in
-      // is about one account, the one the tab was opened for.
-      logWarn(`[profiles] session ${sessionId}: a sign-in tab names no account; Claude Code is not started`)
-      throw new Error(SIGN_IN_NO_ACCOUNT_REFUSAL)
     }
     // Clobber-proofing: a non-shell Claude session never runs on the bare global
     // home -- fall back to the captured primary profile.
@@ -6338,21 +6219,11 @@ function spawnPtyResolved(
     if (shellOnly) {
       logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} ${spawnArgs.join(' ')} cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
 
-      // A sign-in tab's line (signInTab above): the Claude Code a Claude tab
-      // would start (resolveClaudeForPty: on Windows the full path of
-      // claude.exe, claude.cmd or claude.bat found in PATH's folders), built by
-      // the Claude tab's own builder. Resolved and built BEFORE the shell
-      // starts, so a Claude Code that is not found, or a line the builder
-      // refuses, starts nothing and the tab says why, as a Claude tab does.
-      // Only under the account's own home: the account checks above already
-      // refuse a sign-in tab without one, and this is the second guard, so
-      // Claude Code is never typed into a tab on this computer's own sign-in.
-      if (signInTab && !home) {
-        logWarn(`[profiles] session ${sessionId}: a sign-in tab has no account home; Claude Code is not started`)
-        throw new Error(SIGN_IN_NO_ACCOUNT_REFUSAL)
-      }
+      // A sign-in tab's line (signInTab above), built BEFORE the shell starts
+      // and only under the account's own home (local-sign-in-tab.ts
+      // localSignInLine), so a line that cannot be built starts nothing.
       const signInLine = signInTab
-        ? buildClaudeSignInLine({ platform: os.platform() === 'win32' ? 'win32' : 'posix', cwd: resolvedCwd, claudeBin: resolveClaudeForPty().cmd })
+        ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd })
         : null
       signInPtyProvider = signInLine !== null ? signInProvider : null
 
