@@ -167,7 +167,7 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     attemptTmuxPush: { count: 3, why: 'the SSH launch sequence: the tmux push, its Ctrl-C and its clean-up line', until: 'S25 (the launch spec, remotely)' },
     spawnPtyResolved: {
       count: 8,
-      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3)",
+      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3), which is also the write a local sign-in tab's Claude Code line goes through (aicc_planning#458), so that tab adds no site",
       until: 'S25 and S11 (the launch writes)',
     },
     // 2.1.3-beta.17 (plan section B1.2, S16 step 5): the two Codex writers

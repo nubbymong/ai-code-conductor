@@ -6404,22 +6404,20 @@ function spawnPtyResolved(
         // the registered one.
         if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
         try {
-          // A sign-in tab types its Claude Code line alone: it carries its own
-          // change of folder, and its shell is the Claude session's launcher.
-          if (signInLine !== null) {
-            if (!held) {
-              logInfo(`[pty-manager] sign-in tab ${sessionId}: starting Claude Code so the account can sign in`)
-              ptyProcess.write(signInLine + '\r')
-            }
-            releaseLaunchHold()
-            return
-          }
-          if (typeCdLine && !held) ptyProcess.write(cdCmd + '\r')
+          // A sign-in tab types its Claude Code line alone, as its start
+          // command, through the start command's own write below (no new
+          // write: the session input ownership test's allow-list only
+          // shrinks): the line carries its own change of folder, so the tab
+          // types no folder line, and its shell is the Claude session's
+          // launcher, so any first-run command is not typed.
+          if (typeCdLine && !held && signInLine === null) ptyProcess.write(cdCmd + '\r')
           // Queued straight after the cd: the shell runs them in order, so the
           // command always starts in the configured directory.
-          if (launchLine && !held) {
-            logInfo(`[pty-manager] shell-only first-run command for ${sessionId}: ${launchLine}`)
-            ptyProcess.write(launchLine + '\r')
+          const startLine = signInLine !== null ? signInLine : launchLine
+          if (startLine && !held) {
+            if (signInLine !== null) logInfo(`[pty-manager] sign-in tab ${sessionId}: starting Claude Code so the account can sign in`)
+            else logInfo(`[pty-manager] shell-only first-run command for ${sessionId}: ${launchLine}`)
+            ptyProcess.write(startLine + '\r')
           }
           releaseLaunchHold()
         } catch { abandonLaunchHold() /* session died mid-launch */ }
