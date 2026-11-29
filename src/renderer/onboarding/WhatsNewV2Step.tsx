@@ -246,8 +246,8 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.17', upgradeOnly: true, title: 'Remote sessions preview.', desc: 'On Windows, off by default: a Claude Code SSH tab runs through the session helper, with status line and tools.', needsClaude: true },
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Raspberry Pi and arm64 machines.', desc: 'On Windows, the remote sessions preview adds arm64 Linux machines too, and its tabs name their account.', needsClaude: true },
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'On Windows, in the remote sessions preview, an SSH Persistent tab stays on its machine until you end it.', needsClaude: true },
-      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Send to all sessions.', desc: 'Right-click a prompt button and choose Send to all sessions to send one press to every session, or the ones you pick.' },
-      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures and reviews on a machine.', desc: 'On Windows, in the remote sessions preview, a Claude Code tab on a Linux machine takes pictures, and a Codex review asked for from it runs on that machine (x86-64 so far).', needsClaude: true },
+      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Send to all sessions.', desc: 'Right-click a prompt button: Send to all sessions sends one press to every session, or to the ones you pick.' },
+      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Windows remote sessions preview: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
     ],
   },
 ]

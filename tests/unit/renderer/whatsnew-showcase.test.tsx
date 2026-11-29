@@ -672,7 +672,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / Raspberry Pi and arm64 machines.': '2.1.3-beta.19',
     'Sessions / Persistent tabs on the helper.': '2.1.3-beta.19',
     'Sessions / Send to all sessions.': '2.1.3-beta.21',
-    'Sessions / Pictures and reviews on a machine.': '2.1.3-beta.21',
+    'Sessions / Pictures, reviews on a machine.': '2.1.3-beta.21',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
