@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-29T11:30:22.692Z",
-  "head": "8d1e14c5d5fcc667c9c682e75cb799491d21c245",
-  "tree": "fc8c1d24fb814acf2024432f8f91c49a3be167dc",
+  "generatedAt": "2026-11-29T11:56:37.432Z",
+  "head": "fb86aaf63ab537fea9fef570b162e2c1629d27a2",
+  "tree": "d45116ff06b2e8132f6ecb089aadffc93484883f",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4080,
-  "excludedFileCount": 656,
-  "scannedFileCount": 3424,
+  "trackedFileCount": 4092,
+  "excludedFileCount": 660,
+  "scannedFileCount": 3432,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1162,
-  "pathDigest": "1f290a74700e301b7a8c4f80d848e1baac7b8be059411cc733d018fe1b2ee922",
+  "matchedPathCount": 1167,
+  "pathDigest": "3a84381d8ceeea0f25c63bf9b7a9ee2519ab62e781c4735ad4e7436f2ce1b211",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1570,7 +1570,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 5
     },
     {
       "path": "src/main/claude-account-identity.ts",
@@ -1838,6 +1838,13 @@
       "path": "src/main/ipc/tokenomics2-handlers.ts",
       "predicates": [
         "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/main/local-sign-in-tab.ts",
+      "predicates": [
+        "P05"
       ],
       "lineCount": 1
     },
@@ -2435,7 +2442,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 305
+      "lineCount": 306
     },
     {
       "path": "src/main/remote-helper/machines.ts",
@@ -3781,6 +3788,13 @@
         "P11"
       ],
       "lineCount": 14
+    },
+    {
+      "path": "src/renderer/utils/signInBanner.ts",
+      "predicates": [
+        "P05"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/renderer/utils/switchAccountItems.ts",
@@ -5592,7 +5606,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 200
+      "lineCount": 212
     },
     {
       "path": "tests/unit/main/codex-review-remote.test.ts",
@@ -5602,7 +5616,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 92
+      "lineCount": 95
     },
     {
       "path": "tests/unit/main/codex-review-session-abort.test.ts",
@@ -6566,6 +6580,20 @@
         "P13"
       ],
       "lineCount": 35
+    },
+    {
+      "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "tests/unit/main/sign-in-tab-starts-claude.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/main/spawn-site-inventory.json",
@@ -8641,7 +8669,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 48
+      "lineCount": 55
     },
     {
       "path": "tests/unit/renderer/sidebar-config-edit-guard-entry-points.test.tsx",
@@ -8679,6 +8707,13 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-banner.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/sleep-indicator.test.tsx",
