@@ -19,6 +19,7 @@ import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conduct
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
+import { REMOTE_ROUTE_NOTE, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
 
@@ -2803,9 +2804,22 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the new known issues are in Known issues and workarounds, and the ones with a fix give a workaround', () => {
     for (const start of NEW_ISSUES) expect(issue(start), start).toBeDefined()
     // The ones a user can act on end with their workaround.
-    for (const start of NEW_ISSUES.filter((s) => !/test computers only|a review on a machine uses|Alt\+V and Snap into a Claude Code tab/.test(s))) {
+    for (const start of NEW_ISSUES.filter((s) => !/test computers only|a review on a machine uses/.test(s))) {
       expect(issue(start)!, start).toMatch(/Workaround: /)
     }
+  })
+
+  it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
+    const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
+    expect(k).toContain('so none of them takes a picture through the helper.')
+    expect(k).not.toContain('so none can take a picture')
+    expect(k).toContain('Workaround: a tab on the usual SSH path (one that does not run through the session helper) still takes a picture: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection.')
+  })
+
+  it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
+    const tools = body('tools')
+    expect(tools).not.toContain('Code review runs in local sessions only')
+    expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, which runs on that machine (see Code review between Claude and Codex).')
   })
 
   it('says a review from a helper tab runs on its machine, on Linux x86-64, and what is refused', () => {
@@ -2827,11 +2841,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('Codex runs on this computer only as a session; a review from a helper tab is the one exception, said where Codex is described', () => {
     expect(body('codex')).toContain('In this release, Codex sessions run on this computer only, not over SSH.')
-    expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux machine runs on that machine instead')
+    expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
     const k = issue('Codex does not run over SSH in this release.')!
     expect(k).toContain('Codex sessions run on this computer only')
     expect(k).not.toContain('Codex sessions and Codex reviews run on this computer only')
-    expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine')
+    expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
   })
 
   it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
@@ -2840,16 +2854,50 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
     expect(m).toContain('After an app update, press Check for the machine once')
-    expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine')
+    expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine (Linux x86-64 so far)')
+    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), as Code review between Claude and Codex says.')
   })
 
   it('the Feature Guide says Send to all sessions from a right-click, and where it is greyed out', () => {
     const k = body('shortcuts')
-    expect(k).toContain('right-click it and choose Send to all sessions: it works for any prompt button with no arguments, a Global one or one that belongs to a single config, and asks in the same way.')
+    expect(k).toContain('right-click it and choose Send to all sessions: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way.')
     expect(k).toContain('Where it cannot send, for example for a button with arguments or in Ask Conductor, the item is greyed out, with its reason under it.')
     const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-send-to-all')!.variants.primary
-    expect(tipText.body).toContain('Right-click any **prompt button** and choose **Send to all sessions**')
+    expect(tipText.body).toContain('Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**')
     expect(tipText.body).toContain('the button itself does not change')
+  })
+
+  // The right-click item is not offered on a button already set to send to
+  // every session (layout.ts sendToAllOffer), so no surface says "any".
+  it('no surface says the right-click Send to all sessions works on any prompt button', () => {
+    const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
+    const item = b21.changes.find((c) => c.description.includes('choose Send to all sessions'))!.description
+    expect(item).toMatch(/^Right-click a prompt button that is not set to send to every session and choose Send to all sessions/)
+    const lines = JSON.stringify(trainingSteps).match(/Right-click a prompt button, then Send to all sessions[^"]*/g) ?? []
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line).toContain('the same for any prompt button with no arguments that is not set to send to every session')
+    const readme = fs.readFileSync(path.resolve(__dirname, '../../../README.md'), 'utf8')
+    expect(readme).toContain('Right-click a prompt button with no arguments that is not set to send to every session and choose Send to all sessions')
+    expect(readme).not.toContain('Right-click any prompt button')
+  })
+
+  // Codex sessions stay off the helper; a review asked for from such a tab
+  // runs on the machine, on x86-64 so far (codex-review-remote.ts
+  // REMOTE_REVIEW_PROVEN), so the bare word no longer ends the list.
+  it('the remote switch text and the machine card note say Codex sessions, and the review that runs on the machine', () => {
+    const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
+    for (const text of [tail, REMOTE_ROUTE_NOTE]) {
+      expect(text).toContain('and Codex sessions (a Codex review asked for from such a tab runs on the machine, on Linux x86-64 so far).')
+      expect(text).not.toMatch(/and Codex\.(\s|$)/)
+    }
+  })
+
+  it('the summary lines limit a review on a machine to Linux x86-64', () => {
+    const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
+    expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')
+    const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
+    expect(whatsNew).toContain('and a Codex review asked for from it runs on that machine (x86-64 so far).')
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A Codex review from a Linux x86-64 tab runs there')
   })
 
   it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {

@@ -202,7 +202,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Right-click a prompt button to send it to all sessions',
         title: 'Send One Press to All Sessions',
-        body: 'Right-click any **prompt button** and choose **Send to all sessions**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a Global prompt button or one that belongs to a single config, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        body: 'Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a Global prompt button or one that belongs to a single config, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
         focusHint: 'Command bar -- right-click a prompt button',
       },
     },
@@ -1192,7 +1192,7 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'A Codex review from a Linux machine tab runs there',
+        shortText: 'A Codex review from a Linux x86-64 tab runs there',
         title: 'Code Review on the Machine',
         body: 'In a Claude Code tab through the session helper on a Linux machine (a preview, **off by default**), ask for a **Codex review** and it runs **on that machine**: the app reads the change there and starts Codex there, so the review is of the copy you are working on, not one on this computer.\n\nCodex must be installed and signed in on the machine, and the review uses that machine\'s own sign-in, not one of your Codex accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine, the model and the effort.',
         actionLabel: 'Open Machines',
