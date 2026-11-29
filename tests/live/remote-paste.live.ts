@@ -14,7 +14,9 @@
  * own from its platform package with scripts off. Only there for now: the
  * model stand-in listens on this computer's loopback, which a host reaches
  * only when it is this computer. The host lines (Rocky, the Pi: probe PR1
- * first) run later in plan block 5.3, not in this file. Never 192.168.50.185.
+ * first) run later in plan block 5.3, not in this file. Never the owner's
+ * production server: the run refuses the hosts it is given to refuse, and
+ * refuses to start without them (./never-hosts.ts).
  * Run as
  *   npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0
  * It fails, never skips, when what it needs is not given.
@@ -23,6 +25,9 @@
  *   REMOTE_HELPER_HOSTS, REMOTE_HELPER_BIN, REMOTE_HELPER_MANIFEST
  *                        as the device check takes them
  *   REMOTE_PASTE_CLAUDE  the absolute path of the real Claude Code on the host
+ *   REMOTE_HELPER_NEVER  hosts to refuse, beside the hosts file's "never"
+ *                        (./never-hosts.ts; not needed on a GitHub-hosted runner
+ *                        checking its own sshd)
  *   REMOTE_HELPER_OUT    a folder for the readings (optional)
  *
  * In order:
@@ -60,6 +65,7 @@ import { helperPasteRoute, type RoutePicture } from '../../src/main/paste/helper
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
 import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
 import type { RunScreenTyping } from '../../src/main/providers/types'
+import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -202,9 +208,10 @@ function route(onClipboard: Buffer) {
 }
 
 beforeAll(async () => {
-  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown }
+  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown; never?: unknown }
   target = { host: String(hosts.host), user: String(hosts.user), port: Number(hosts.port ?? 22) }
-  if (target.host === '192.168.50.185') throw new Error('never this host (owner rule)')
+  const never = checkTarget(target.host, { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
+  note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   if (target.host !== '127.0.0.1' && target.host !== 'localhost') throw new Error('this check runs against this computer\'s own sshd only: the model stand-in listens on its loopback (the host lines are plan block 5.3\'s, after probe PR1)')
   claude = need('REMOTE_PASTE_CLAUDE')
   if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_PASTE_CLAUDE is the absolute path of Claude Code on the host')

@@ -20,8 +20,9 @@
  *     login (REMOTE_REVIEW_CODEX=real). There the review is asked by the
  *     fake CLI's tab and this file's own call: the model stand-in listens on
  *     the test PC's loopback, which the host cannot reach.
- *     helper/probes/README.md ("Probes PV1 and PV2") says how. Never
- *     192.168.50.185.
+ *     helper/probes/README.md ("Probes PV1 and PV2") says how. Never the
+ *     owner's production server: the run refuses the hosts it is given to
+ *     refuse, and refuses to start without them (./never-hosts.ts).
  * Run as
  *   npx vitest run --config vitest.live.config.ts tests/live/remote-review.live.ts --retry=0
  * It fails, never skips, when what it needs is not given.
@@ -33,6 +34,9 @@
  *   REMOTE_REVIEW_CLAUDE     with `stand-in`: the absolute path of Claude Code
  *                            2.1.332 on the host, which must be this computer
  *   REMOTE_HELPER_FAKE_CLI   with `real`: the fake CLI, as the device check takes it
+ *   REMOTE_HELPER_NEVER      hosts to refuse, beside the hosts file's "never"
+ *                            (./never-hosts.ts; not needed on a GitHub-hosted
+ *                            runner checking its own sshd)
  *   REMOTE_HELPER_OUT        a folder for the readings (optional)
  *
  * In order:
@@ -149,6 +153,7 @@ import { mergeRegistry, type ModelRegistry } from '../../src/shared/model-regist
 import { readClaudeScreen } from '../../src/shared/claude-screen'
 import registryJson from '../../resources/model-registry.json'
 import { newToolHostSeen, serveReviewTool } from './review-tool-host'
+import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -472,9 +477,10 @@ class Relay {
 beforeAll(async () => {
   // What was tested, first, so a run that fails early still names it.
   note('commit', commitUnderTest())
-  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown }
+  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown; never?: unknown }
   target = { host: String(hosts.host), user: String(hosts.user), port: Number(hosts.port ?? 22) }
-  if (target.host === '192.168.50.185') throw new Error('never this host (owner rule)')
+  const never = checkTarget(target.host, { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
+  note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   const kind = need('REMOTE_REVIEW_CODEX')
   if (kind !== 'stand-in' && kind !== 'real') throw new Error('REMOTE_REVIEW_CODEX is `stand-in` or `real`')
   codexKind = kind
