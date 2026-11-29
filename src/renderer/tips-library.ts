@@ -193,6 +193,22 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.command-send-to-all',
+    category: 'commands',
+    complexity: 'intermediate',
+    priority: 68,
+    requires: ['commands.create-command'],
+    variants: {
+      primary: {
+        shortText: 'Right-click a prompt button to send it to all sessions',
+        title: 'Send One Press to All Sessions',
+        body: 'Right-click any **prompt button** and choose **Send to all sessions**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a Global prompt button or one that belongs to a single config, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        focusHint: 'Command bar -- right-click a prompt button',
+      },
+    },
+  },
+
+  {
     id: 'tip.command-sections',
     category: 'commands',
     complexity: 'simple',
@@ -438,7 +454,22 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Paste clipboard images with Alt+V',
         title: 'Paste Image from Clipboard',
-        body: 'Image on your clipboard? Click into a session on this computer and press **Alt+V**: the key goes to the assistant, which pastes the image itself (Codex shows it as [Image #1]).\n\nWith focus elsewhere in the app, **Alt+V** saves the image and sends it to the session: Claude Code on this computer gets it as its own pasted image ([Image #1]) with a short sentence, and the app presses Enter. A Codex session on this computer gets it as Codex\'s own pasted image ([Image #1]) with a short sentence once its prompt is empty, and the app presses Enter; if Codex is busy or cannot take it, the app types a line with the image\'s path instead, and says why when it cannot. On an SSH session, press **Alt+V** with focus outside the terminal: the app saves the image on this computer and asks Claude to fetch it over the connection.\n\nWith focus elsewhere, **Alt+V** types only the image\'s path into a plain terminal, or into a local session\'s partner shell while its partner view is shown: quoted for the shell, with no Enter, ready for a command of your own. On macOS and Linux the path is typed only into an sh, bash, zsh, dash or ksh shell. Any other shell there, a plain terminal over SSH, or an SSH session\'s partner shell (it runs on the host) gets nothing, and the hint says where the image was saved.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. No more "let me save this to disk first and drag it in".',
+        body: 'Image on your clipboard? Press **Alt+V** in a Claude Code or Codex session, with the focus in the session or anywhere else in the app (**Option+V** on a Mac). The app never types the image\'s path: it presses the assistant\'s own paste key, and the assistant reads the clipboard itself, so the image shows as [Image #1] in its prompt.\n\nClick into the session first and only [Image #1] appears, so you can go on writing. With focus elsewhere in the app, the app also sends a short sentence and presses Enter. A Claude Code tab through the session helper on a Linux machine (a preview) works the same way: the image goes to the machine first. **Snap** does the same, and leaves its picture on your clipboard.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. In a plain terminal, or a session\'s partner shell, **Alt+V** goes to the program there as a key and no path is typed. On an SSH tab that does not run through the session helper, press **Alt+V** with focus outside the terminal and the app asks Claude to fetch the image over the connection. No more "let me save this to disk first and drag it in".',
+      },
+    },
+  },
+
+  {
+    id: 'tip.paste-picture-ctrl-v',
+    category: 'productivity',
+    complexity: 'simple',
+    priority: 44,
+    variants: {
+      primary: {
+        shortText: 'Ctrl+V pastes a picture too',
+        title: 'Ctrl+V Pastes a Picture Too',
+        body: 'With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture, as **Alt+V** does. With text on the clipboard, **Ctrl+V** pastes the text, as before.\n\nIn a plain terminal, in a session\'s partner shell, and on an SSH tab that does not run through the session helper, **Ctrl+V** with only a picture says there is nothing to paste.',
+        focusHint: 'Copy a picture, then press Ctrl+V in a session',
       },
     },
   },
@@ -1148,6 +1179,25 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'When you ask for a **Codex review** or a **Claude review**, you can say which **model** and which **effort** it runs on, for example a Codex review on a named model at high effort. A choice the reviewer does not offer is refused with the list of what it does, and nothing runs.\n\nEvery review ends with a line that names the **model** and the **effort** it ran on, and where each came from: **caller** (the asking session\'s choice), **default** or **environment**. Where nothing confirms a value, the line says **requested, not confirmed**.',
         actionLabel: 'Got it',
         focusHint: 'The last line of a review reply',
+      },
+    },
+  },
+
+  {
+    id: 'tip.review-on-machine',
+    category: 'agents',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'claude',
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'A Codex review from a Linux machine tab runs there',
+        title: 'Code Review on the Machine',
+        body: 'In a Claude Code tab through the session helper on a Linux machine (a preview, **off by default**), ask for a **Codex review** and it runs **on that machine**: the app reads the change there and starts Codex there, so the review is of the copy you are working on, not one on this computer.\n\nCodex must be installed and signed in on the machine, and the review uses that machine\'s own sign-in, not one of your Codex accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine, the model and the effort.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- a Linux machine\'s card, Check',
       },
     },
   },

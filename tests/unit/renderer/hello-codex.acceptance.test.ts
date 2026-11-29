@@ -544,9 +544,9 @@ describe('Hello Codex: the pages', () => {
     expect(byTest('hc-dot-1')!.className).toContain('wn-fdot')
   })
 
-  it('AC8 (amended): the first page says Codex sessions and reviews run on this computer only in this release; the launch page says the SSH options are off for Codex and the dialog says why', async () => {
+  it('AC8 (amended): the first page says Codex sessions run on this computer only in this release; the launch page says the SSH options are off for Codex and the dialog says why', async () => {
     await render(h(HelloCodex, { onFinish: vi.fn() }))
-    expect(pageText()).toContain('In this release, Codex sessions and Codex reviews run on this computer only, not over SSH.')
+    expect(pageText()).toContain('In this release, Codex sessions run on this computer only, not over SSH.')
     expect(byTest('hc-local-note')!.textContent).toBe('Local sessions only in this release')
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')
@@ -764,7 +764,7 @@ describe('Hello Codex: presentation and copy', () => {
   // the pages nor the card offer it now.
   it('AC14: the Feature Guide and app-knowledge entries say what the pages say: local only, the reviewer default; neither the pages nor the card offer an existing sign-in (O5)', async () => {
     const STATEMENTS: Array<[string, string]> = [
-      ['local only', 'Codex sessions and Codex reviews run on this computer only'],
+      ['local only', 'Codex sessions run on this computer only'],
       ['the reviewer default', 'Code reviews use the reviewer default, or the default if none is set'],
     ]
     // What offered the sign-in already on this computer, on the pages and the card.
@@ -793,7 +793,7 @@ describe('Hello Codex: presentation and copy', () => {
     // And the guide's search finds the app-knowledge entry by what it says.
     const search = container.querySelector('[data-ux-id="search"]') as HTMLInputElement
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => { setValue.call(search, 'Codex reviews run on this computer only'); search.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => { setValue.call(search, 'Codex sessions run on this computer only'); search.dispatchEvent(new Event('input', { bubbles: true })) })
     expect(container.textContent).toContain(codex!.title)
   })
 })

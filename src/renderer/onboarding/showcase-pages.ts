@@ -242,7 +242,7 @@ export const SHOWCASES_211: ShowcasePage[] = [
       { lead: 'One switch each.', rest: 'The Providers card turns Claude Code and Codex on or off, and says whether each is installed and which version.' },
       { lead: 'Installed for you.', rest: "Codex missing or too old? Its row lists OpenAI's own commands, each with Run it for me and Copy." },
       { lead: 'Codex alone works too.', rest: 'With Claude Code off, Ask Conductor, Insights and Cloud Agents run on Codex.' },
-      { lead: 'On this computer.', rest: 'In this release Codex sessions and reviews run locally, not over SSH.' },
+      { lead: 'On this computer.', rest: 'In this release Codex sessions run locally, not over SSH.' },
     ],
     where: { pre: 'Where: ', em: 'Settings, Accounts', post: ', the Providers card at the top.' },
     art: 'codexHello',
