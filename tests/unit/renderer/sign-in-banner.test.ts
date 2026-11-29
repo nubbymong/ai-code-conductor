@@ -7,8 +7,15 @@
 // (signInTabStartsClaude asks main to), so no banner tells the user to type
 // `claude`: on Windows PowerShell that name could run npm's claude.ps1, which
 // the default script policy refuses.
-import { describe, it, expect } from 'vitest'
+//
+// Whose tab it can be is asked of the renderer's provider registry (each
+// descriptor's localSignInTab), composed here as the app composes it, so the
+// real descriptors answer.
+import { describe, it, expect, beforeEach } from 'vitest'
 import { signInBannerText, signInTabStartsClaude } from '../../../src/renderer/utils/signInBanner'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+import { _resetRendererProviderRegistryForTest, registerRendererProvider, getRendererProvider } from '../../../src/renderer/providers/core'
+import { claudeDescriptor } from '../../../src/renderer/providers/claude'
 
 const ALL_BANNERS = (): string[] => [
   signInBannerText(false),
@@ -79,6 +86,11 @@ describe('signInTabStartsClaude', () => {
   // As useAddAccount and useReauthAccount make them.
   const addAccountTab = { needsLogin: true, shellOnly: true, sessionType: 'local', provider: 'claude' }
 
+  beforeEach(() => {
+    _resetRendererProviderRegistryForTest()
+    composeRendererProviders()
+  })
+
   it('the add-account and re-auth tabs ask main to start Claude Code', () => {
     expect(signInTabStartsClaude(addAccountTab)).toBe(true)
     expect(signInTabStartsClaude({ ...addAccountTab, provider: undefined })).toBe(true)
@@ -95,7 +107,21 @@ describe('signInTabStartsClaude', () => {
     expect(signInTabStartsClaude({ ...addAccountTab, sessionType: 'ssh' })).toBe(false)
     expect(signInTabStartsClaude({ ...addAccountTab, remoteAccountSignIn: true })).toBe(false)
     expect(signInTabStartsClaude({ ...addAccountTab, provider: 'codex' })).toBe(false)
+    expect(signInTabStartsClaude({ ...addAccountTab, provider: 'not-a-provider' })).toBe(false)
     expect(signInTabStartsClaude(undefined)).toBe(false)
     expect(signInTabStartsClaude(null)).toBe(false)
+  })
+
+  // The answer is the descriptor's, not a name in the rule: the Claude
+  // descriptor says so, the other does not, and a registry that holds no
+  // descriptor for the tab's provider asks for nothing.
+  it('the provider registry decides: only a descriptor that says its accounts sign in in such a tab', () => {
+    expect(getRendererProvider('claude').localSignInTab).toBe(true)
+    expect(getRendererProvider('codex').localSignInTab).toBeUndefined()
+    _resetRendererProviderRegistryForTest()
+    expect(signInTabStartsClaude(addAccountTab)).toBe(false)
+    expect(signInTabStartsClaude({ ...addAccountTab, provider: undefined })).toBe(false)
+    registerRendererProvider({ ...claudeDescriptor, localSignInTab: undefined })
+    expect(signInTabStartsClaude(addAccountTab)).toBe(false)
   })
 })

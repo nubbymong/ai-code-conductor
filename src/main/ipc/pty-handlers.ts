@@ -12,7 +12,7 @@ import { getAccountsService } from '../provider-accounts'
 import { awaitCodexHookFolders } from '../codex-hook-folders'
 import { getGateway } from '../hooks'
 import { providerLaunchRefusal } from '../provider-launch-gate'
-import { isLocalSignInSpawn } from '../local-sign-in-tab'
+import { localSignInProvider } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
@@ -950,18 +950,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // refused. It runs whatever the user types, `claude` included; that is the
     // user's own command in their own shell, not a launch the app starts.
     // Except a sign-in tab on this computer (nubbymong/aicc_planning#458): the
-    // app starts Claude Code in it, so it is a Claude launch for this rule
-    // and for the holds below (the Claude Code lookup above all, so its line
-    // names the Claude Code found without a walk of PATH in place). It
-    // counts as Claude Code in use while it waits and while it runs, so
-    // switching Claude Code off is refused all that time: while a hold below
-    // keeps it waiting (beginSpawnPreparation is handed this same
-    // launchProvider), while pty-manager holds it for the project check, and
-    // for as long as its PTY is open (pty-manager registers it with
-    // `signIn`). pty-manager asks the same rule (local-sign-in-tab.ts) before
-    // it starts Claude Code in the tab: never in an elevated one.
-    const localSignIn = isLocalSignInSpawn(options)
-    const launchProvider = options?.shellOnly ? (localSignIn ? 'claude' : null) : (options?.provider ?? 'claude')
+    // app starts Claude Code in it, so it is a launch of the provider the
+    // rule gives (local-sign-in-tab.ts, which asks the provider registry:
+    // Claude Code's alone) for this rule and for the holds below (the Claude
+    // Code lookup above all, so its line names the Claude Code found without
+    // a walk of PATH in place). It counts as Claude Code in use while it
+    // waits and while it runs, so switching Claude Code off is refused all
+    // that time: while a hold below keeps it waiting (beginSpawnPreparation
+    // is handed this same launchProvider), while pty-manager holds it for the
+    // project check, and for as long as its PTY is open (pty-manager
+    // registers it with `signInProvider`). pty-manager asks the same rule
+    // before it starts Claude Code in the tab: never in an elevated one.
+    const signInProvider = localSignInProvider(options)
+    const localSignIn = signInProvider !== null
+    const launchProvider = options?.shellOnly ? signInProvider : (options?.provider ?? 'claude')
     if (launchProvider) {
       const refused = providerLaunchRefusal(launchProvider)
       if (refused) return { started: false as const, refused }

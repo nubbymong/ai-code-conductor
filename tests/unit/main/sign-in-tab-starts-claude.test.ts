@@ -103,8 +103,10 @@ vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
 
 const consumers = await import('../../../src/main/profile-consumers')
 const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
-const { SIGN_IN_NO_ACCOUNT_REFUSAL, isLocalSignInSpawn } = await import('../../../src/main/local-sign-in-tab')
+const { SIGN_IN_NO_ACCOUNT_REFUSAL, isLocalSignInSpawn, localSignInProvider } = await import('../../../src/main/local-sign-in-tab')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
+const { createClaudePackage } = await import('../../../src/main/providers/claude')
+const { _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { resolveClaudeBinary } = await import('../../../src/main/providers/claude/spawn')
 const { buildClaudeLaunchCommand, buildClaudeSignInLine, LAUNCHER_PROGRAM_LOOKUP, CLAUDE_BIN_BRACKETS_REFUSAL } = await import('../../../src/main/spawn-claude-command')
 const { PS_SET_LOCATION } = await import('../../../src/main/terminal-launch-line')
@@ -330,8 +332,27 @@ describe('isLocalSignInSpawn', () => {
     expect(isLocalSignInSpawn({ ...tab, elevated: true })).toBe(false)
     expect(isLocalSignInSpawn({ ...tab, terminalOptions: { elevated: true } })).toBe(false)
     expect(isLocalSignInSpawn({ ...tab, provider: 'codex' })).toBe(false)
+    expect(isLocalSignInSpawn({ ...tab, provider: 'not-a-provider' })).toBe(false)
     expect(isLocalSignInSpawn(undefined)).toBe(false)
     expect(isLocalSignInSpawn(null)).toBe(false)
+  })
+
+  // Whose tab it can be is the provider registry's answer, not a name in the
+  // rule: the provider's package says its accounts sign in in such a tab
+  // (SessionProvider.localSignInTab). Mutation to prove this can fail: write
+  // the rule as a test of the tab's provider against Claude Code's id again;
+  // a Claude Code package that does not say so then still gets a sign-in tab.
+  it('the provider registry decides: the Claude Code package says so, the other does not, and an empty registry starts nothing', async () => {
+    expect(localSignInProvider(tab)).toBe('claude')
+    expect(localSignInProvider({ ...tab, provider: undefined })).toBe('claude')
+    expect(createClaudePackage().session.localSignInTab).toBe(true)
+    const { createCodexPackage } = await import('../../../src/main/providers/codex')
+    expect(createCodexPackage().session.localSignInTab).toBeUndefined()
+    registerFakeClaudePackage({ localSignInTab: undefined })
+    expect(isLocalSignInSpawn(tab)).toBe(false)
+    expect(localSignInProvider({ ...tab, provider: undefined })).toBeNull()
+    _resetProviderRegistryForTest()
+    expect(isLocalSignInSpawn(tab)).toBe(false)
   })
 })
 

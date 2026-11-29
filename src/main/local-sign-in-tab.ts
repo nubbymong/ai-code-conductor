@@ -7,9 +7,15 @@
 // user only types /login.
 //
 // Two places in main act on that mark and must agree on it: pty:spawn, which
-// treats the tab as a Claude launch (the provider-off rule, the Claude Code
-// lookup hold, no command secrets), and pty-manager, which starts Claude Code
-// in it. Both ask this one rule.
+// treats the tab as a launch of the provider it starts (the provider-off
+// rule, the Claude Code lookup hold, no command secrets), and pty-manager,
+// which starts that provider's CLI in it. Both ask this one rule.
+//
+// Which provider's tab it can be is asked of the provider registry, not
+// written here: a provider's package says its accounts sign in in such a tab
+// (SessionProvider.localSignInTab), and Claude Code's alone says so.
+import { tryGetProvider } from './providers'
+import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
 
 /** The spawn option fields that decide it. pty:spawn's options and
  *  pty-manager's both carry these. */
@@ -22,17 +28,32 @@ export interface LocalSignInSpawnFields {
   provider?: string
 }
 
-/** Whether a spawn is a sign-in tab on this computer: shell-only, marked by
- *  the renderer, not SSH (a sign-in on another machine goes through the
- *  session helper), never elevated, and of the Claude provider (a spawn that
- *  names none is Claude's). */
+/**
+ * The provider a spawn's sign-in tab on this computer starts, or null when
+ * the spawn is no such tab. A sign-in tab is shell-only, marked by the
+ * renderer, not SSH (a sign-in on another machine goes through the session
+ * helper), never elevated, and of a provider whose package says its accounts
+ * sign in in such a tab (SessionProvider.localSignInTab). A spawn that names
+ * no provider is the default provider's (DEFAULT_PROVIDER_ID). The registry
+ * is asked last, so an unmarked spawn never reaches it, and a registry that
+ * cannot answer answers no: the tab is then a plain terminal tab.
+ */
+export function localSignInProvider(options: LocalSignInSpawnFields | null | undefined): ProviderId | null {
+  if (!options) return null
+  if (options.shellOnly !== true || options.localAccountSignIn !== true || options.ssh) return null
+  if ((options.elevated ?? options.terminalOptions?.elevated) === true) return null
+  const id = options.provider ?? DEFAULT_PROVIDER_ID
+  if (!isProviderId(id)) return null
+  try {
+    return tryGetProvider(id)?.localSignInTab === true ? id : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether a spawn is a sign-in tab on this computer (localSignInProvider). */
 export function isLocalSignInSpawn(options: LocalSignInSpawnFields | null | undefined): boolean {
-  if (!options) return false
-  return options.shellOnly === true
-    && options.localAccountSignIn === true
-    && !options.ssh
-    && (options.elevated ?? options.terminalOptions?.elevated) !== true
-    && (options.provider ?? 'claude') === 'claude'
+  return localSignInProvider(options) !== null
 }
 
 /** What a sign-in tab says when it names no account, so Claude Code is not

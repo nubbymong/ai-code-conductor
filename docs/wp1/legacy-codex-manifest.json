@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-29T11:56:37.432Z",
-  "head": "fb86aaf63ab537fea9fef570b162e2c1629d27a2",
-  "tree": "d45116ff06b2e8132f6ecb089aadffc93484883f",
+  "generatedAt": "2026-11-29T12:25:02.746Z",
+  "head": "31bbe25de7065138f0fb477100daf46492b1889c",
+  "tree": "8ac8c669cb5ab50c55a3e84100daa40711e304e2",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1167,
-  "pathDigest": "3a84381d8ceeea0f25c63bf9b7a9ee2519ab62e781c4735ad4e7436f2ce1b211",
+  "matchedPathCount": 1165,
+  "pathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1838,13 +1838,6 @@
       "path": "src/main/ipc/tokenomics2-handlers.ts",
       "predicates": [
         "P14"
-      ],
-      "lineCount": 1
-    },
-    {
-      "path": "src/main/local-sign-in-tab.ts",
-      "predicates": [
-        "P05"
       ],
       "lineCount": 1
     },
@@ -3788,13 +3781,6 @@
         "P11"
       ],
       "lineCount": 14
-    },
-    {
-      "path": "src/renderer/utils/signInBanner.ts",
-      "predicates": [
-        "P05"
-      ],
-      "lineCount": 1
     },
     {
       "path": "src/renderer/utils/switchAccountItems.ts",
@@ -6593,7 +6579,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 3
     },
     {
       "path": "tests/unit/main/spawn-site-inventory.json",
@@ -8713,7 +8699,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/sleep-indicator.test.tsx",

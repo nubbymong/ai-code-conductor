@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "3a84381d8ceeea0f25c63bf9b7a9ee2519ab62e781c4735ad4e7436f2ce1b211",
-  "manifestHead": "fb86aaf63ab537fea9fef570b162e2c1629d27a2",
+  "manifestPathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
+  "manifestHead": "31bbe25de7065138f0fb477100daf46492b1889c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2722,16 +2722,6 @@
       "disposition": "replace",
       "evidence": "WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the strict filter gains provider and account key (an account key is '' or provider:id), and a new accounts query that takes nothing; still reached only through the supervisor (WP1.2); tests/unit/tokenomics/tokenomics2-handlers.test.ts",
       "note": ""
-    },
-    {
-      "path": "src/main/local-sign-in-tab.ts",
-      "predicates": [
-        "P05"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.22 module (aicc_planning#458): isLocalSignInSpawn, the one rule pty:spawn and pty-manager ask for a sign-in tab on this computer (shell-only, marked by the renderer, not SSH, never elevated); its one provider comparison keeps the mark to a Claude tab, so the tab counts as Claude Code in use and is refused while Claude Code is off, and a Codex tab is never marked and never given Claude Code's line (WP1.16, WP1.60 enable/disable); tests/unit/main/sign-in-tab-starts-claude.test.ts, tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts, tests/unit/main/pty-spawn-provider-off.test.ts",
-      "note": "created by aicc_planning#458; pure, no Node import; the P05 hit is the Claude-only check, and no Codex code path is changed"
     },
     {
       "path": "src/main/logging/codex-folder-key.ts",
@@ -5562,16 +5552,6 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.6 (row 22): canSwitchAccountForSession offers Switch account for a local Codex session with two or more Codex accounts (on every platform: the Keychain rule is Claude Code's), never over SSH or for a terminal-only tab; shouldGateAccountChoice still excludes Codex, whose launch runs on the account its config names (src/renderer/utils/launchAccount.ts) (WP1.38, WP1.68); tests/unit/renderer/codex-switch-account.test.tsx, tests/unit/renderer/session-launch.test.ts; before that unchanged observable behaviour since the WP1 base (WP1.33)",
       "note": ""
-    },
-    {
-      "path": "src/renderer/utils/signInBanner.ts",
-      "predicates": [
-        "P05"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.22 (aicc_planning#458) function in a 2.1.3-beta.20 module (src/renderer/utils/signInBanner.ts): signInTabStartsClaude, whether a tab's spawn asks main to start Claude Code for a sign-in (needsLogin, shell-only, not SSH, not a sign-in on another machine); its one provider comparison keeps it to a Claude tab, so a Codex tab's spawn is never marked (WP1.39); tests/unit/renderer/sign-in-banner.test.ts",
-      "note": "renderer presentation and the spawn mark only; provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
       "path": "src/renderer/utils/switchAccountItems.ts",
@@ -9452,8 +9432,8 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.22 test (tests/unit/main/sign-in-tab-starts-claude.test.ts, aicc_planning#458): a sign-in tab on this computer types the Claude tab's own line for the resolved Claude Code, under its account only; a terminal tab types only its folder line, the mark does nothing on an elevated terminal, a sign-in tab with no account set up here or no Claude Code found starts nothing, and a held one starts nothing once Claude Code is switched off; isLocalSignInSpawn is never true for another provider's tab, Codex included (WP1.60 enable/disable)",
-      "note": "created by aicc_planning#458; node-pty and the Claude Code lookup faked; the P13 hit is the Codex tab isLocalSignInSpawn refuses"
+      "evidence": "new 2.1.3-beta.22 test (tests/unit/main/sign-in-tab-starts-claude.test.ts, aicc_planning#458): a sign-in tab on this computer types the Claude tab's own line for the resolved Claude Code, under its account only; a terminal tab types only its folder line, the mark does nothing on an elevated terminal, a sign-in tab with no account set up here or no Claude Code found starts nothing, and a held one starts nothing once Claude Code is switched off; isLocalSignInSpawn is never true for another provider's tab, Codex included, and whose tab it can be is the provider registry's answer (SessionProvider.localSignInTab: the Claude Code package declares it, the Codex package does not) (WP1.60 enable/disable)",
+      "note": "created by aicc_planning#458; node-pty and the Claude Code lookup faked; the P13 hits are the Codex tab isLocalSignInSpawn refuses and the Codex package, which declares no sign-in tab"
     },
     {
       "path": "tests/unit/main/spawn-site-inventory.json",
@@ -12390,8 +12370,8 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.22 (aicc_planning#458) case in a 2.1.3-beta.20 test (tests/unit/renderer/sign-in-banner.test.ts): signInTabStartsClaude marks the add-account and re-auth tabs, and never a terminal tab, a Claude tab, an SSH tab, a sign-in on another machine or a Codex tab (WP1.39)",
-      "note": "the P13 hit is the Codex tab signInTabStartsClaude refuses; pure, nothing started"
+      "evidence": "2.1.3-beta.22 (aicc_planning#458) case in a 2.1.3-beta.20 test (tests/unit/renderer/sign-in-banner.test.ts): signInTabStartsClaude marks the add-account and re-auth tabs, and never a terminal tab, a Claude tab, an SSH tab, a sign-in on another machine or a Codex tab; whose tab it can be is the renderer provider registry's answer (the descriptor's localSignInTab: Claude's declares it, Codex's does not) (WP1.39)",
+      "note": "the P13 hits are the Codex tab signInTabStartsClaude refuses and the Codex descriptor, which declares no sign-in tab; pure, nothing started"
     },
     {
       "path": "tests/unit/renderer/sleep-indicator.test.tsx",
