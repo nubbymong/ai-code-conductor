@@ -101,8 +101,8 @@ export class ClaudeProvider implements SshCapableProvider {
    *  key read from the account's keybindings (clipboard-paste.ts). */
   readonly clipboardPaste = CLAUDE_CLIPBOARD_PASTE
   /** nubbymong/aicc_planning#458: an account signs in on this computer in a
-   *  tab the app starts Claude Code in, so the user only types /login
-   *  (SessionProvider.localSignInTab). */
+   *  tab the app starts Claude Code in, so the user only signs in, when it
+   *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
 
   resolveBinary(legacyVersion?: LegacyVersion): { cmd: string; args: string[] } | null {

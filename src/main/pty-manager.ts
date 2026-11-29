@@ -2743,8 +2743,8 @@ function spawnPtyResolved(
     shellOnly?: boolean; plainTerminal?: boolean // plainTerminal: a Terminal only tab or a partner terminal, which the session helper may carry
     /** A sign-in tab on this computer (pty:spawn's localAccountSignIn): with
      *  shellOnly and no SSH, the tab starts the installed Claude Code itself
-     *  (buildClaudeSignInLine), so the user only types /login
-     *  (nubbymong/aicc_planning#458). */
+     *  (buildClaudeSignInLine), so the user only signs in, when it asks or
+     *  with /login (nubbymong/aicc_planning#458). */
     localAccountSignIn?: true
     /** Terminal-only launcher: command + args run once when the shell opens.
      *  `noCommandSecrets` marks the install or update tab the app opens to run
