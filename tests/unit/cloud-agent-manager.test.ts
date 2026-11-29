@@ -95,6 +95,7 @@ import {
   clearCompletedAgents,
   killAllAgents,
   cleanupStuckAgents,
+  reloadCloudAgentsFromConfig,
   _resetCloudAgentLatchForTest,
 } from '../../src/main/cloud-agent-manager'
 
@@ -184,6 +185,46 @@ describe('cloud-agent-manager', () => {
       initCloudAgentManager(() => mockWindow)
       cleanupStuckAgents()
       expect(listAgents()[0].status).toBe('failed')
+    })
+  })
+
+  // aicc_planning#452: first-run setup chooses the resources folder after start,
+  // so the list read at start came from the default folder's CONFIG. A chosen
+  // folder already in use (a new computer pointed at an existing Resources
+  // folder) has its own agents, and the next save must not replace them with
+  // the default folder's list.
+  // Mutation to prove this can fail: make reloadCloudAgentsFromConfig keep the
+  // list it has.
+  describe('the agent list follows a settings folder that moved', () => {
+    it('sweeps the new folder\'s stuck runs as start-up does', () => {
+      mockReadConfig.mockReturnValue([])
+      initCloudAgentManager(() => mockWindow)
+      mockReadConfig.mockReturnValue([
+        { id: 's1', name: 'Stuck', status: 'running', createdAt: 1000, updatedAt: 1000 },
+      ])
+      reloadCloudAgentsFromConfig()
+      expect(listAgents()[0].status).toBe('failed')
+    })
+
+    it('is read again from the new folder, and a save then keeps that folder\'s agents', async () => {
+      mockReadConfig.mockReturnValue([]) // the default folder: a fresh install, no agents
+      initCloudAgentManager(() => mockWindow)
+      expect(listAgents()).toHaveLength(0)
+
+      const theirs = { id: 'theirs-1', name: 'Theirs', status: 'completed', createdAt: 1000, updatedAt: 1000 }
+      mockReadConfig.mockReturnValue([theirs]) // the chosen folder's CONFIG
+      reloadCloudAgentsFromConfig()
+      expect(listAgents().map((a) => a.id)).toEqual(['theirs-1'])
+
+      mockWriteConfig.mockClear()
+      mockSpawn.mockReturnValue(createMockProcess())
+      await dispatchAgent({ name: 'New', description: 'd', projectPath: '/p' })
+      const saves = mockWriteConfig.mock.calls.filter((c) => (c as unknown[])[0] === 'cloudAgents')
+      expect(saves.length).toBeGreaterThan(0)
+      const written = (saves[saves.length - 1] as unknown[])[1] as Array<{ id: string }>
+      expect(written.map((a) => a.id)).toContain('theirs-1')
+      // The dispatched agent's (mock) process is not left for the tests after this.
+      killAllAgents()
     })
   })
 

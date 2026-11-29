@@ -237,6 +237,28 @@ export function initCloudAgentManager(windowGetter: () => BrowserWindow | null):
   agents = Array.isArray(saved) ? saved : []
 }
 
+/**
+ * The settings folder moved while the app runs (aicc_planning#452): first-run
+ * setup chose the resources folder after start, and the list read at start
+ * came from the old folder's CONFIG. Saved as it is, it would replace the agents
+ * a chosen folder that was already in use holds (a new computer pointed at an
+ * existing Resources folder). So it is read again from the new folder, and the
+ * stuck runs in it are swept as at start. Nothing in this run can have changed
+ * the list yet, as the setup screen comes before every page; if an agent is
+ * somehow running or being started, the list is left as it is until the next
+ * start rather than dropped from under it.
+ */
+export function reloadCloudAgentsFromConfig(): void {
+  const starting = [...dispatching.values()].some((n) => n > 0)
+  if (activeProcesses.size > 0 || backgroundRuns.size > 0 || starting) {
+    logWarn('[cloud-agent] the settings folder moved while an agent runs; the agent list is read again at the next start')
+    return
+  }
+  const saved = loadConfigLatched<CloudAgentData[]>('cloudAgents', cloudAgentsLatch)
+  agents = Array.isArray(saved) ? saved : []
+  cleanupStuckAgents()
+}
+
 /** Test seam — the latch is module state and outlives a test file otherwise. */
 export function _resetCloudAgentLatchForTest(): void {
   cloudAgentsLatch.reset()

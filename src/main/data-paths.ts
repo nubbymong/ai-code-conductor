@@ -54,8 +54,11 @@ function getDefaultDataDir(): string {
   return brand
 }
 
-// Cache registry values — they don't change during the app's lifetime
-// (only set during installer wizard or setup dialog, which restarts the app)
+// Cache registry values. They are set by the installer wizard, or by the
+// first-run setup screen WHILE THE APP RUNS (it does not restart the app): the
+// setters below update the cache, and setResourcesDirectory tells its
+// listeners, so anything that resolved a folder from the old value can follow
+// (aicc_planning#452).
 let cachedDataDir: string | null = null
 let cachedResourcesDir: string | null = null
 let dataDirFromRegistry = false // true if DataDirectory was found in registry
@@ -204,6 +207,23 @@ export function getResourcesDirectory(): string {
   return cachedResourcesDir
 }
 
+/**
+ * The resources folder a FIRST RUN uses until its setup screen chooses one:
+ * getResourcesDirectory's fallback as that run's start resolved it, the default
+ * data folder's `resources` (nothing is in the registry yet, so the data folder
+ * is the default one too). A later start, which reads the chosen folders from
+ * the registry, asks this to find what that first run wrote before the choice
+ * (config-dir-follow.ts, aicc_planning#452).
+ *
+ * Null for a dev or end-to-end run (devOrE2eRoot): its folders never come from
+ * the registry, so it never has a first run of this shape.
+ */
+export function firstRunResourcesDirectory(): string | null {
+  const { root, devFolder } = devOrE2eRoot()
+  if (root || devFolder) return null
+  return path.join(getDefaultDataDir(), 'resources')
+}
+
 /** Why a folder chosen in first-run setup cannot be used, or null when it
  *  can: it must be text that is not empty or blank, and a full (absolute)
  *  path. An empty one would be saved as a value that reads back as absent,
@@ -256,9 +276,14 @@ export function setDataDirectory(dataDir: string): boolean {
 
 // Notified after the resources directory changes while the app runs (the
 // first-run setup chooses it after start). Anything that captured the old
-// directory -- the provider account registry does -- follows it here.
-const resourcesDirectoryListeners = new Set<(resourcesDir: string) => void>()
-export function onResourcesDirectoryChanged(listener: (resourcesDir: string) => void): () => void {
+// directory -- the provider account registry does, and the CONFIG folder
+// (config-dir-follow.ts) moves what was written there -- follows it here.
+// `previousDir` is the folder this run had resolved before, or null when
+// nothing had asked for one yet. Listeners run synchronously, before the
+// setup screen is answered, in the order they were added.
+type ResourcesDirectoryListener = (resourcesDir: string, previousDir: string | null) => void
+const resourcesDirectoryListeners = new Set<ResourcesDirectoryListener>()
+export function onResourcesDirectoryChanged(listener: ResourcesDirectoryListener): () => void {
   resourcesDirectoryListeners.add(listener)
   return () => { resourcesDirectoryListeners.delete(listener) }
 }
@@ -285,12 +310,13 @@ export function setResourcesDirectory(resourcesDir: string): boolean {
       return false
     }
 
-    const changed = cachedResourcesDir !== resourcesDir
+    const previous = cachedResourcesDir
+    const changed = previous !== resourcesDir
     cachedResourcesDir = resourcesDir // Update cache
     logInfo(`[setup] Resources directory set to: ${resourcesDir}`)
     if (changed) {
       for (const l of resourcesDirectoryListeners) {
-        try { l(resourcesDir) } catch (err) { logInfo(`[setup] a resources-directory listener failed: ${err}`) }
+        try { l(resourcesDir, previous) } catch (err) { logInfo(`[setup] a resources-directory listener failed: ${err}`) }
       }
     }
     return true
