@@ -80,6 +80,7 @@ import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
+import { isLocalSignInSpawn, SIGN_IN_NO_ACCOUNT_REFUSAL } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
 import { readConfig, getConfigDir } from './config-manager'
@@ -6042,11 +6043,11 @@ function spawnPtyResolved(
     // never an elevated one. The app starts the installed Claude Code in it
     // (buildClaudeSignInLine below), as a Claude tab starts it, instead of
     // leaving the user to type `claude`, which Windows PowerShell can read as
-    // npm's claude.ps1 and refuse. The mark only ever starts Claude Code, which
-    // a Claude tab or a terminal tab's own command can start anyway.
-    const signInTab = shellOnly === true && options?.localAccountSignIn === true && !options?.ssh
-      && (options?.elevated ?? options?.terminalOptions?.elevated) !== true
-      && (options?.provider ?? 'claude') === 'claude'
+    // npm's claude.ps1 and refuse. pty:spawn asks the same rule
+    // (local-sign-in-tab.ts). Like a Claude tab, it runs only on the account it
+    // names and that is set up here (the account checks below), never on this
+    // computer's own Claude sign-in.
+    const signInTab = isLocalSignInSpawn(options)
     const provider = localLaunch ? localLaunch.provider : getProvider('claude')
     // Read classicTerminalCopyPaste + theme fresh on every spawn (default true /
     // dark when absent). The theme drives COLORFGBG so Claude's startup theme
@@ -6104,14 +6105,23 @@ function spawnPtyResolved(
     if (wantProfileId && isValidProfileId(wantProfileId) && fs.existsSync(getProfileConfigDir(wantProfileId))) {
       if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
       resolvedProfileId = wantProfileId
-    } else if (wantProfileId && !shellOnly) {
+    } else if (wantProfileId && (!shellOnly || signInTab)) {
       // A Claude session runs on the account it names or not at all: never on
-      // another account in its place. A deferred start writes this sentence to
-      // the terminal (emitDeferredSpawnFailure); a direct one refuses pty:spawn.
-      logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the session is not started`)
+      // another account in its place. A sign-in tab is held to the same rule,
+      // because the app starts Claude Code in it: on the bare global home a
+      // /login there would replace this computer's own Claude sign-in. A
+      // deferred start writes this sentence to the terminal
+      // (emitDeferredSpawnFailure); a direct one refuses pty:spawn.
+      logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the ${signInTab ? 'sign-in tab' : 'session'} is not started`)
       throw new Error(REMOVED_ACCOUNT_REFUSAL)
     } else if (wantProfileId) {
       logWarn(`[profiles] session ${sessionId}: profile dir missing or invalid for profileId=${wantProfileId}; the terminal opens without an account`)
+    } else if (signInTab) {
+      // A sign-in tab that names no account has none to sign in to. It is not
+      // given the primary in its place (as a Claude tab is, below): signing in
+      // is about one account, the one the tab was opened for.
+      logWarn(`[profiles] session ${sessionId}: a sign-in tab names no account; Claude Code is not started`)
+      throw new Error(SIGN_IN_NO_ACCOUNT_REFUSAL)
     }
     // Clobber-proofing: a non-shell Claude session never runs on the bare global
     // home -- fall back to the captured primary profile.
@@ -6128,13 +6138,19 @@ function spawnPtyResolved(
     // flag set; the pre-wait hold is released once the real spawn has taken its
     // own (shell-only) or is watched (interactive). No pending refresh: the
     // synchronous spawn below, exactly as before.
+    //
+    // The provider a held launch starts, for deferSpawnUntil: asked the launch
+    // rule again when its wait ends, and counted as a session about to start
+    // meanwhile. A sign-in tab starts Claude Code (signInTab above), so it is
+    // held as a Claude launch; any other terminal tab starts none.
+    const heldAgent = localLaunch ? localLaunch.id : signInTab ? CLAUDE_SHELL_PROVIDER : null
     if (resolvedProfileId && !options?.refreshAwaited) {
       const pending = pendingProfileRefresh(resolvedProfileId)
       if (pending) {
         deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
           `profile ${resolvedProfileId} is mid-refresh -- holding the spawn until it settles`,
           () => ({ ...options, refreshAwaited: true }),
-          localLaunch ? localLaunch.id : null)
+          heldAgent)
         return
       }
     }
@@ -6202,7 +6218,7 @@ function spawnPtyResolved(
       deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
         `checking the project settings in ${gateDirs.map(describePathForLog).join(' and ')}${managedPickerLaunch(options) ? ' and every worktree the resume picker may open' : ''} before the managed launch`,
         ({ verdict, dirs }) => ({ ...options, refreshAwaited: true, projectGate: verdict, projectGateDirs: dirs }),
-        localLaunch ? localLaunch.id : null)
+        heldAgent)
       return
     }
     // Home selection (Bug 2): EVERY session of an account -- shell-only (plain
@@ -6299,8 +6315,15 @@ function spawnPtyResolved(
       // the Claude tab's own builder. Resolved and built BEFORE the shell
       // starts, so a Claude Code that is not found, or a line the builder
       // refuses, starts nothing and the tab says why, as a Claude tab does.
+      // Only under the account's own home: the account checks above already
+      // refuse a sign-in tab without one, and this is the second guard, so
+      // Claude Code is never typed into a tab on this computer's own sign-in.
+      if (signInTab && !home) {
+        logWarn(`[profiles] session ${sessionId}: a sign-in tab has no account home; Claude Code is not started`)
+        throw new Error(SIGN_IN_NO_ACCOUNT_REFUSAL)
+      }
       const signInLine = signInTab
-        ? buildClaudeSignInLine({ platform: os.platform() === 'win32' ? 'win32' : 'posix', cwd: resolvedCwd, claudeBin: resolveClaudeForPty().cmd, sessionId })
+        ? buildClaudeSignInLine({ platform: os.platform() === 'win32' ? 'win32' : 'posix', cwd: resolvedCwd, claudeBin: resolveClaudeForPty().cmd })
         : null
 
       ptyProcess = spawnPlainPty({ sessionId, elevated: (options?.elevated ?? options?.terminalOptions?.elevated) === true, plain: options?.plainTerminal === true }, spawnCmd, spawnArgs, {

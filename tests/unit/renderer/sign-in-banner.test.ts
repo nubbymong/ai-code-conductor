@@ -69,7 +69,7 @@ describe('signInBannerText with the reason the card gave', () => {
     for (const t of [
       signInBannerText(true, { kind: 'duplicate', account: 'a@example.test', profileIds: ['p2'] }),
       signInBannerText(true, { kind: 'wrong-account', signedInAs: 'a@example.test', labelledAs: 'b@example.test' }),
-    ]) expect(t).not.toMatch(/[–—]/)
+    ]) expect(t).not.toMatch(/[\u2013\u2014]/)
   })
 })
 

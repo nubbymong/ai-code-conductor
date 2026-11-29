@@ -1222,9 +1222,10 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
  * claude.ps1 when it sits beside claude.cmd, and the default script policy
  * on Windows client editions refuses to run it. The user then only has to
  * type /login. The account is the tab's own (withProfileHome), as for any
- * shell of that account.
+ * shell of that account; pty-manager types this line only under that
+ * account's home, never on this computer's own Claude sign-in.
  */
-export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string; sessionId?: string }): string {
+export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string }): string {
   return buildClaudeLaunchCommand({
     platform: opts.platform,
     cwd: opts.cwd,
@@ -1233,6 +1234,5 @@ export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommand
     agentsFlag: '',
     useResumePicker: false,
     pickerScript: null,
-    ...(opts.sessionId !== undefined ? { sessionId: opts.sessionId } : {}),
   })
 }

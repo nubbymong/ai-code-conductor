@@ -13,6 +13,7 @@ import { getAccountsService } from '../provider-accounts'
 import { awaitCodexHookFolders } from '../codex-hook-folders'
 import { getGateway } from '../hooks'
 import { providerLaunchRefusal } from '../provider-launch-gate'
+import { isLocalSignInSpawn } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
@@ -358,8 +359,12 @@ export const spawnOptionsSchema = z.object({
   // nubbymong/aicc_planning#458: a sign-in tab on this computer (useAddAccount,
   // useReauthAccount). With shellOnly and no SSH, main starts the installed
   // Claude Code in the tab (pty-manager buildClaudeSignInLine), so the user
-  // only types /login. Only `true`; it starts nothing but Claude Code, which
-  // a Claude tab starts anyway, so it gives a renderer nothing new.
+  // only types /login. Only `true`. It starts nothing but Claude Code, and
+  // only under the account the spawn names and main finds set up here, as a
+  // Claude tab's launch is: a sign-in tab with no such account starts
+  // nothing (pty-manager, SIGN_IN_NO_ACCOUNT_REFUSAL and
+  // REMOVED_ACCOUNT_REFUSAL), so Claude Code never runs in it on this
+  // computer's own Claude sign-in.
   localAccountSignIn: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.
@@ -962,10 +967,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // app starts Claude Code in it, so it is a Claude launch for this rule
     // and for the holds below (the Claude Code lookup above all, so its line
     // names the Claude Code found without a walk of PATH in place).
-    // The same rule as pty-manager's signInTab: never an elevated tab.
-    const localSignIn = options?.shellOnly === true && options.localAccountSignIn === true && !options.ssh
-      && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) !== true
-      && (options.provider ?? 'claude') === 'claude'
+    // pty-manager asks the same rule (local-sign-in-tab.ts) before it starts
+    // Claude Code in the tab: never in an elevated one.
+    const localSignIn = isLocalSignInSpawn(options)
     const launchProvider = options?.shellOnly ? (localSignIn ? 'claude' : null) : (options?.provider ?? 'claude')
     if (launchProvider) {
       const refused = providerLaunchRefusal(launchProvider)

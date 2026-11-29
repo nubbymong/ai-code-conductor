@@ -11,21 +11,38 @@
 // Windows the full path of claude.exe, claude.cmd or claude.bat), so the user
 // only types /login.
 //
+// It does so only under the account the tab was opened for, as a Claude tab
+// runs only on its own account: a sign-in tab whose account is not set up
+// here, or that names none, starts nothing. Otherwise Claude Code would run
+// on this computer's own Claude sign-in, and a /login there would replace it.
+//
 // The real spawnPty, the real line builder and, on a Windows host, the real
 // resolveClaudeBinary over a PATH folder holding npm's claude.cmd and
-// claude.ps1. node-pty records the line; nothing is started.
+// claude.ps1. A sign-in tab is opened as the app opens it: with the account's
+// id, whose folder is under this test's own root, so it is held behind the
+// project-settings check and starts when that answers. The account's folder
+// steps (links, folder checks, the launch environment) are stood in, so no
+// folder's permissions are changed. node-pty records; nothing is started.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
+type Refusal = { code: string; providerId: string; message: string }
 const h = vi.hoisted(() => ({
+  root: '',
   built: [] as Array<Record<string, unknown>>,
   writes: [] as string[],
   spawned: 0,
   asked: 0,
   bin: '',
   notFound: false,
+  /** The home each launch environment was composed for (withProfileHome). */
+  homes: [] as Array<string | null>,
+  /** What the launch rule answers when a held launch's wait ends (null: it may start). */
+  refusal: null as Refusal | null,
+  /** Every provider the launch rule was asked about. */
+  ruleAsked: [] as string[],
 }))
 
 vi.mock('electron', () => ({
@@ -45,35 +62,95 @@ vi.mock('../../../src/main/login-shell', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/login-shell')>()),
   localSessionShell: () => '/bin/bash',
 }))
+vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/config-manager')>()),
+  readConfig: () => ({}),
+  readConfigChecked: () => ({ value: {}, outcome: 'ok' }),
+  getConfigDir: () => h.root,
+}))
+// The project's settings are clean: these cases are about what the tab
+// starts once the check has answered, not the check.
+vi.mock('../../../src/main/managed-launch-diagnostics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/managed-launch-diagnostics')>()),
+  gateManagedLaunchDirs: async () => ({ status: 'clean' }),
+}))
+// An account is a folder under the test's root, named by an id of the real
+// shape; nothing of a real account is read or changed. The launch
+// environment records the home it was given and sets USERPROFILE to it.
+vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/account-profiles')>()
+  const nodePath = require('path') as typeof import('path')
+  return {
+    ...real,
+    getProfileConfigDir: (id: string) => {
+      if (!real.isValidProfileId(id)) throw new Error('invalid profile id')
+      return nodePath.join(h.root, 'profiles', id)
+    },
+    getPrimaryProfileId: () => null,
+    setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
+    checkProfileCredentialFolders: () => Promise.resolve(),
+    withProfileHome: (env: Record<string, string>, home: string | null) => {
+      h.homes.push(home)
+      return home ? { ...env, USERPROFILE: home } : { ...env }
+    },
+  }
+})
+// Main's launch rule, asked again when a held launch's wait ends: scripted.
+vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: (id: string) => { h.ruleAsked.push(id); return h.refusal },
+}))
 
-const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
+const consumers = await import('../../../src/main/profile-consumers')
+const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
+const { SIGN_IN_NO_ACCOUNT_REFUSAL, isLocalSignInSpawn } = await import('../../../src/main/local-sign-in-tab')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 const { resolveClaudeBinary } = await import('../../../src/main/providers/claude/spawn')
 const { buildClaudeLaunchCommand, buildClaudeSignInLine, LAUNCHER_PROGRAM_LOOKUP, CLAUDE_BIN_BRACKETS_REFUSAL } = await import('../../../src/main/spawn-claude-command')
 const { PS_SET_LOCATION } = await import('../../../src/main/terminal-launch-line')
+const { providerOffMessage } = await import('../../../src/shared/providers')
 
 const WIN = process.platform === 'win32'
-const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
+const payloads: Array<[string, unknown]> = []
+const win = { webContents: { send: (channel: string, payload?: unknown) => { payloads.push([channel, payload]) } }, isDestroyed: () => false } as never
+const sent = (channel: string): unknown[] => payloads.filter(([c]) => c === channel).map(([, p]) => p)
+const terminal = (): string => sent(`pty:data:${SID}`).map(String).join('')
 const NOT_FOUND = 'Claude Code was not found in a folder PATH names'
+const OFF: Refusal = { code: 'provider-off', providerId: 'claude', message: providerOffMessage('Claude Code') }
 let folder = ''
 let seq = 0
 let SID = ''
 
+/** Wait, in real time and bounded, for something the held launch does. */
+const until = async (cond: () => boolean, why: string): Promise<void> => {
+  const deadline = Date.now() + 8000
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5))
+  if (!cond()) throw new Error(`timed out waiting: ${why}`)
+}
+/** Let the 300 ms launch write of a tab that started at once run. */
+const launchWrite = (): Promise<void> => new Promise((r) => setTimeout(r, 450))
+
 beforeEach(() => {
-  vi.useFakeTimers()
   SID = `signintab${String(++seq).padStart(15, '0')}`
-  folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-signin-tab-')))
+  h.root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-signin-tab-')))
+  folder = path.join(h.root, 'project')
+  fs.mkdirSync(folder)
   // npm's install of Claude Code on Windows: the batch launcher and the
   // PowerShell script side by side, and nothing else named claude.
-  h.bin = path.join(folder, 'npm')
+  h.bin = path.join(h.root, 'npm')
   fs.mkdirSync(h.bin)
   fs.writeFileSync(path.join(h.bin, 'claude.cmd'), '@ECHO off\r\n')
   fs.writeFileSync(path.join(h.bin, 'claude.ps1'), '#!/usr/bin/env pwsh\r\n')
+  consumers._resetProfileConsumersForTest()
   h.built = []
   h.writes = []
   h.spawned = 0
   h.asked = 0
   h.notFound = false
+  h.homes = []
+  h.refusal = null
+  h.ruleAsked = []
+  payloads.length = 0
   registerFakeClaudePackage({
     id: 'claude', displayName: 'Claude',
     // On Windows the real lookup, over a PATH that names only npm's folder;
@@ -93,28 +170,37 @@ beforeEach(() => {
 })
 afterEach(() => {
   try { killPty(SID) } catch { /* not started */ }
-  vi.useRealTimers()
-  if (folder && path.dirname(folder) === fs.realpathSync.native(os.tmpdir()) && /^ccc-signin-tab-/.test(path.basename(folder))) fs.rmSync(folder, { recursive: true, force: true })
+  consumers._resetProfileConsumersForTest()
+  // TEST CLEANUP GUARD: only this test's own folder under the temp folder.
+  if (h.root && path.dirname(h.root) === fs.realpathSync.native(os.tmpdir()) && /^ccc-signin-tab-/.test(path.basename(h.root))) fs.rmSync(h.root, { recursive: true, force: true })
 })
 
-/** Open a tab with these options and let its 300 ms launch write run. */
-const open = (options: Record<string, unknown>): void => {
-  spawnPty(win, SID, { cwd: folder, ...options } as never)
-  vi.advanceTimersByTime(400)
+/** An account set up here: its folder exists under the test's root. */
+const account = (): string => {
+  const id = `profile-signin${String(seq).padStart(4, '0')}-abcdef`
+  fs.mkdirSync(path.join(h.root, 'profiles', id), { recursive: true })
+  return id
 }
 /** A sign-in tab's options, as TerminalView sends them for useAddAccount's tab. */
-const SIGN_IN = { shellOnly: true, provider: 'claude', localAccountSignIn: true }
+const signIn = (profileId: string): Record<string, unknown> => ({ shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId })
+const spawn = (options: Record<string, unknown>): void => { spawnPty(win, SID, { cwd: folder, ...options } as never) }
 
 describe('a sign-in tab starts the Claude Code a Claude tab would start, so the user only types /login', () => {
-  it('types the Claude tab\'s own line for the resolved Claude Code, and never leaves the user to type claude', () => {
-    open(SIGN_IN)
+  it('under its account, once the project check answers: the Claude tab\'s own line for the resolved Claude Code', async () => {
+    const id = account()
+    spawn(signIn(id))
+    // Held behind the project-settings check, as any launch on an account is.
+    expect(h.spawned).toBe(0)
+    await until(() => h.writes.length > 0, 'the sign-in tab to type its line')
     const claudeBin = WIN ? path.join(h.bin, 'claude.cmd') : 'claude'
-    const line = buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin, sessionId: SID })
+    const line = buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin })
     // Mutation to prove this can fail: drop the sign-in branch of the
     // shell-only launch write; the tab then types only its cd line.
     expect(h.writes).toEqual([`${line}\r`])
     // Looked up once, as a Claude tab looks it up.
     expect(h.asked).toBe(1)
+    // The tab's shell, and the Claude Code it starts, run in the account's home.
+    expect(h.homes).toEqual([path.join(h.root, 'profiles', id)])
     if (WIN) {
       // npm's batch launcher by its full path, after the program lookup a
       // Claude tab applies before one; never the script PowerShell refuses.
@@ -126,32 +212,126 @@ describe('a sign-in tab starts the Claude Code a Claude tab would start, so the 
     }
   })
 
-  it('its shell is the one a Claude session runs under (the builder is told it is a sign-in tab)', () => {
-    open(SIGN_IN)
-    expect(h.built).toHaveLength(1)
-    expect(h.built[0]).toMatchObject({ shellOnly: true, signIn: true })
+  it('its shell is the one a Claude session runs under (the builder is told it is a sign-in tab)', async () => {
+    spawn(signIn(account()))
+    await until(() => h.writes.length > 0, 'the sign-in tab to start')
+    // Built on the first pass and again when the held launch starts.
+    expect(h.built.length).toBeGreaterThan(0)
+    for (const b of h.built) expect(b).toMatchObject({ shellOnly: true, signIn: true })
   })
 
-  it('a terminal tab is as it was: its own folder line only, and Claude Code is not looked for', () => {
-    open({ shellOnly: true, provider: 'claude' })
+  it('a terminal tab is as it was: its own folder line only, and Claude Code is not looked for', async () => {
+    spawn({ shellOnly: true, provider: 'claude' })
+    await launchWrite()
     expect(h.asked).toBe(0)
     expect(h.built[0].signIn).toBeFalsy()
     expect(h.writes).toHaveLength(1)
     expect(h.writes[0]).toMatch(WIN ? new RegExp(`^${PS_SET_LOCATION.replace(/[.\\]/g, '\\$&')} -LiteralPath `) : /^cd '/)
   })
 
-  it('the mark does nothing on an elevated terminal: Claude Code is never started elevated', () => {
-    open({ ...SIGN_IN, elevated: true })
+  it('a terminal tab whose account folder is gone still opens, without an account, as before', async () => {
+    spawn({ shellOnly: true, provider: 'claude', profileId: 'profile-gone0000-abcdef' })
+    await launchWrite()
+    expect(h.spawned).toBe(1)
+    expect(h.asked).toBe(0)
+    expect(h.homes).toEqual([null])
+  })
+
+  it('the mark does nothing on an elevated terminal: Claude Code is never started elevated', async () => {
+    spawn({ shellOnly: true, provider: 'claude', localAccountSignIn: true, elevated: true })
+    await launchWrite()
     expect(h.asked).toBe(0)
     expect(h.built[0].signIn).toBeFalsy()
     // No line names Claude Code (the folder's own name may hold "claude").
     expect(h.writes.some((w) => /claude\.(cmd|exe|bat)'|'claude'/i.test(w))).toBe(false)
   })
 
-  it('a Claude Code that is not found starts nothing, and the tab is told why', () => {
+  it('a Claude Code that is not found starts nothing, and the tab is told why', async () => {
     h.notFound = true
-    expect(() => spawnPty(win, SID, { cwd: folder, ...SIGN_IN } as never)).toThrow(NOT_FOUND)
+    spawn(signIn(account()))
+    await until(() => sent(`pty:exit:${SID}`).length > 0, 'the held sign-in tab to say it did not start')
     expect(h.spawned).toBe(0)
+    expect(terminal()).toContain(NOT_FOUND)
+    expect(h.writes).toEqual([])
+  })
+})
+
+// A Claude tab never runs on this computer's own Claude sign-in: it runs on
+// the account it names, or the primary when it names none, or not at all. A
+// sign-in tab is held to that rule, and is never given the primary in its
+// place: it was opened to sign one account in.
+describe('a sign-in tab with no account set up here starts nothing', () => {
+  // Mutation to prove this can fail: keep a sign-in tab out of the
+  // missing-account refusal (`!shellOnly` alone); the tab then types Claude
+  // Code's line on the real home, or is stopped only by the second guard
+  // with the other sentence.
+  it('its account\'s folder is gone (the account was removed): refused as a Claude tab is, and Claude Code is not looked for', () => {
+    expect(() => spawn(signIn('profile-gone0000-abcdef'))).toThrow(REMOVED_ACCOUNT_REFUSAL)
+    expect(h.spawned).toBe(0)
+    expect(h.asked).toBe(0)
+    expect(h.writes).toEqual([])
+  })
+
+  it('an id that is not an account\'s: refused the same way', () => {
+    expect(() => spawn(signIn('../profile-x'))).toThrow(REMOVED_ACCOUNT_REFUSAL)
+    expect(h.spawned).toBe(0)
+  })
+
+  // Mutation to prove this can fail: drop both the no-account refusal and
+  // the second guard before the line; the tab then opens on the real home
+  // and types Claude Code's line.
+  it('it names no account: refused, with a sentence that says so', () => {
+    expect(() => spawn({ shellOnly: true, provider: 'claude', localAccountSignIn: true })).toThrow(SIGN_IN_NO_ACCOUNT_REFUSAL)
+    expect(h.spawned).toBe(0)
+    expect(h.asked).toBe(0)
+    expect(h.homes).toEqual([])
+  })
+})
+
+describe('a held sign-in tab is a Claude launch when its wait ends', () => {
+  // Mutation to prove this can fail: hold a sign-in tab with no provider
+  // (deferSpawnUntil's agent null, as a terminal tab); the rule is then not
+  // asked and Claude Code starts while it is switched off.
+  it('Claude Code switched off while the project was checked: nothing starts, and the tab says why', async () => {
+    spawn(signIn(account()))
+    h.refusal = OFF
+    await until(() => sent(`pty:exit:${SID}`).length > 0, 'the held sign-in tab to say it did not start')
+    expect(h.ruleAsked).toEqual(['claude'])
+    expect(h.spawned).toBe(0)
+    expect(h.asked).toBe(0)
+    expect(terminal()).toContain(OFF.message)
+  })
+
+  it('a terminal tab of an account is not asked: it starts no provider', async () => {
+    spawn({ shellOnly: true, provider: 'claude', profileId: account() })
+    h.refusal = OFF
+    await until(() => h.writes.length > 0, 'the held terminal tab to start')
+    expect(h.ruleAsked).toEqual([])
+    expect(h.spawned).toBe(1)
+  })
+})
+
+// The one rule pty:spawn and pty-manager both ask (local-sign-in-tab.ts), so
+// the provider-off check and the secrets left out in pty:spawn always match
+// what pty-manager starts.
+describe('isLocalSignInSpawn', () => {
+  const tab = { shellOnly: true, localAccountSignIn: true as const, provider: 'claude' }
+
+  it('the add-account and re-auth tabs, with or without the provider named', () => {
+    expect(isLocalSignInSpawn(tab)).toBe(true)
+    expect(isLocalSignInSpawn({ ...tab, provider: undefined })).toBe(true)
+  })
+
+  // Mutation to prove this can fail: drop any one clause of the rule.
+  it('never an unmarked tab, a Claude tab, an SSH tab, an elevated tab or another provider\'s', () => {
+    expect(isLocalSignInSpawn({ ...tab, localAccountSignIn: undefined })).toBe(false)
+    expect(isLocalSignInSpawn({ ...tab, shellOnly: false })).toBe(false)
+    expect(isLocalSignInSpawn({ ...tab, ssh: { host: 'h' } })).toBe(false)
+    expect(isLocalSignInSpawn({ ...tab, elevated: true })).toBe(false)
+    expect(isLocalSignInSpawn({ ...tab, terminalOptions: { elevated: true } })).toBe(false)
+    expect(isLocalSignInSpawn({ ...tab, provider: 'codex' })).toBe(false)
+    expect(isLocalSignInSpawn(undefined)).toBe(false)
+    expect(isLocalSignInSpawn(null)).toBe(false)
   })
 })
 
