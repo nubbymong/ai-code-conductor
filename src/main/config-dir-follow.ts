@@ -24,7 +24,7 @@
  * Both only ADD. A file the chosen folder already has is never replaced: it is
  * the newer one, since everything after the choice was written there. Nothing in
  * the old folder is deleted or changed; a short note is added beside its files
- * (COPIED_NOTE_NAME) to say they were copied and where to, and that note is what
+ * (COPIED_NOTE_NAME) to name each folder they were copied to, and that note is what
  * makes the start-up recovery run once only. Without it a later start would copy
  * the old files again over any the user has since removed.
  */
@@ -125,12 +125,14 @@ function copyMissingSettingsFiles(fromDir: string, toDir: string): string[] {
   return copied
 }
 
-/** The note says only what was done: what was copied, where to, and when. */
+/** The note says only what was done: each CONFIG folder this folder's settings
+ *  files went to, and when. A later choice adds a line, so it can name more than
+ *  one, and it is written even when the chosen folder already had every file. */
 const NOTE_HEADER = [
-  'AI Code Conductor copied settings files from this folder into the CONFIG folder',
-  'named below: each file that folder did not already have. A file it already had',
-  'was kept as it was. Apart from this note, nothing in this folder was changed or',
-  'removed.',
+  'AI Code Conductor copied, into each CONFIG folder named below, the settings',
+  'files from this folder that it did not already have (if any). A file it already',
+  'had was kept as it was. Apart from this note, nothing in this folder was changed',
+  'or removed.',
   '',
   '',
 ].join('\n')

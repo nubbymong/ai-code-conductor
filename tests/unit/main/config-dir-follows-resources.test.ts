@@ -235,7 +235,8 @@ describe('the CONFIG folder follows a Resources folder chosen at first run', () 
   // Mutation to prove this can fail: carry over from the previous folder at
   // every change, as before (the second choice then gets the first one's
   // settings and secret, and the first one gets the note); or add nothing to an
-  // existing note (it then names only the first choice).
+  // existing note (it then names only the first choice); or put back the note's
+  // earlier header, which spoke of one folder only.
   it('going Back and choosing again copies from the folder the run started with, never from the one gone back from', async () => {
     // The first choice: another computer's Resources folder, still in use there.
     const other = join(root, 'other', 'resources')
@@ -259,10 +260,12 @@ describe('the CONFIG folder follows a Resources folder chosen at first run', () 
     expect(existsSync(join(toConfig, 'settings.json'))).toBe(false)
     expect(existsSync(join(otherConfig, s.follow.COPIED_NOTE_NAME))).toBe(false)
     expect(readJson(otherConfig, 'settings.json')).toEqual({ updateChannel: 'stable', theme: 'theirs' })
-    // The starting folder's note names both folders its files went to.
+    // The starting folder's note names both folders its files went to, under a
+    // header that speaks of each of them.
     const note = readFileSync(join(defaultConfig, s.follow.COPIED_NOTE_NAME), 'utf8')
     expect(note).toContain(otherConfig)
     expect(note).toContain(toConfig)
+    expect(note).toContain('into each CONFIG folder named below')
   })
 })
 
@@ -320,6 +323,29 @@ describe('a first session an earlier build left in the default folder is recover
     s = await start()
     expect(s.follow.recoverFirstRunConfig()).toEqual([])
     expect(existsSync(join(chosen, 'CONFIG', 'cloud-agents.json'))).toBe(false)
+  })
+
+  // Mutation to prove this can fail: copy whatever the note's write answers (call
+  // writeCopiedNote without checking for 'written'); the old settings file is
+  // then copied into the chosen folder, at this start and at every later one.
+  it('a note that cannot be written fresh stops the recovery: nothing is copied, at this start or the next', async () => {
+    const { defaultConfig } = await asAnEarlierBuildLeftIt({ 'settings.json': { updateChannel: 'beta' } })
+    let s = await start()
+    // A link to nothing at the note's name. The check for a note does not see it,
+    // and a fresh note cannot be made there: the write fails with EISDIR on
+    // Windows (the 'failed' answer) and EEXIST elsewhere (the 'exists' answer).
+    const note = join(defaultConfig, s.follow.COPIED_NOTE_NAME)
+    symlinkSync(join(root, 'missing-target'), note, 'junction')
+    expect(existsSync(note)).toBe(false)
+
+    expect(s.follow.recoverFirstRunConfig()).toEqual([])
+    expect(existsSync(join(chosen, 'CONFIG', 'settings.json'))).toBe(false)
+
+    s = await start()
+    expect(s.follow.recoverFirstRunConfig()).toEqual([])
+    expect(existsSync(join(chosen, 'CONFIG', 'settings.json'))).toBe(false)
+    // The old file is left where it was.
+    expect(readJson(defaultConfig, 'settings.json')).toEqual({ updateChannel: 'beta' })
   })
 
   // Mutation to prove this can fail: drop the in-use check (startedFromAfterSetup),
