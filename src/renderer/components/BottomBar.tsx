@@ -160,19 +160,19 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // 30-min check. The new check reads the new channel: updateSettings sends the
   // save before this effect runs, and main writes it before it answers the
   // check. A check still out on the old channel is ignored when it answers
-  // (`current`), so it cannot hide the new channel's offer.
+  // (`live`), so it cannot hide the new channel's offer.
   useEffect(() => {
     const UPDATE_INTERVAL_MS = 30 * 60 * 1000
     const FOCUS_DEBOUNCE_MS = 5 * 60 * 1000
     let lastCheckedAt = 0
-    let current = true
+    let live = true
     const runCheck = () => {
       lastCheckedAt = Date.now()
       window.electronAPI.update.check().then((available: boolean) => {
-        if (!current) return
+        if (!live) return
         setUpdateAvailable(available)
         if (!available) { setOfferedVersion(null); return }
-        void readOfferedVersion().then((v) => { if (current) setOfferedVersion(v) })
+        void readOfferedVersion().then((v) => { if (live) setOfferedVersion(v) })
       })
     }
     runCheck()
@@ -186,7 +186,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       if (!available) setOfferedVersion(null)
     })
     return () => {
-      current = false
+      live = false
       clearInterval(interval)
       window.removeEventListener('focus', onFocus)
       off()
