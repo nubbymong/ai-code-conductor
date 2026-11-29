@@ -902,6 +902,16 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
     expect(body('accounts')).toMatch(/starts nothing and says so: This session's Claude account is no longer set up here\. Choose an account for it and start it again\. It never runs on another account in its place\./)
   })
 
+  // aicc_planning#458: a new account's Claude Code asks for the sign-in on its
+  // own first start, and a sign-in that is still valid renews by itself, so
+  // the sign-in tab is not "you only type /login" (signInBanner.ts says the same).
+  it('says how a sign-in tab is used, as its banner does, and what one whose account is gone says', () => {
+    const a = body('accounts')
+    expect(a).toMatch(/in which Claude Code starts under that account: sign in when it asks, or type \/login, and choose the account\. The app notices the sign-in on its own\./)
+    expect(a).not.toMatch(/only type \/login/)
+    expect(a).toMatch(/A sign-in tab whose account is no longer set up here, because it was removed while the tab was open for example, starts nothing and says to add the account again in Settings, Accounts\./)
+  })
+
   it('each known issue it ships with carries its workaround', () => {
     const k = body('known-issues')
     for (const said of [
