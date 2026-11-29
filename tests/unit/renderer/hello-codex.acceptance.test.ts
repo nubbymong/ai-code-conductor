@@ -37,7 +37,7 @@ vi.mock('../../../src/renderer/onboarding/FinishStep', async () => ({ FinishStep
 vi.mock('../../../src/renderer/onboarding/CodexSetupStep', async () => ({ CodexSetupStep: (await import('./onboarding-flow-stubs')).CodexSetupStub }))
 vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleOnboardingFinish: vi.fn(), settleWhatsNewOnly: vi.fn() }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendImageToSession: vi.fn() }))
+vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFor: vi.fn() }))
 vi.mock('../../../src/renderer/utils/config-saver', () => ({
   saveConfigNow: vi.fn(() => Promise.resolve(true)),
   saveConfigDebounced: vi.fn(),
