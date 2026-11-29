@@ -1,21 +1,28 @@
 /**
  * A sign-in tab on this computer (nubbymong/aicc_planning#458) is a Claude
- * launch: the app starts Claude Code in it. So while pty:spawn holds it as a
- * prepared spawn (here, for the start's Claude Code lookup), it counts as a
- * Claude session about to start, and switching Claude Code off is refused
- * then, as it is while pty-manager holds the same tab for the project check.
- * It used to be held with no provider in pty:spawn and with Claude in
- * pty-manager, so the same tab followed two in-use rules, one per wait.
+ * launch: the app starts Claude Code in it. So it counts as Claude Code in
+ * use while it waits and while it runs, and switching Claude Code off is
+ * refused all that time. While pty:spawn holds it as a prepared spawn (here,
+ * for the start's Claude Code lookup) it counts as a Claude session about to
+ * start, as it does while pty-manager holds it for the project check. It used
+ * to be held with no provider in pty:spawn and with Claude in pty-manager, so
+ * the same tab followed two in-use rules, one per wait. And once its PTY is
+ * open it counts for as long as the PTY is (pty-manager's `signIn` mark): its
+ * PTY is a terminal's, with no agent, so it used to stop counting just as
+ * Claude Code started in it, and a switch-off was then accepted.
  *
- * A terminal tab starts no provider, so a terminal tab held as a prepared
- * spawn is not counted. The Claude Code lookup never holds a terminal tab (it
- * holds only a Claude launch); the hold a terminal tab does get is the look
- * for gsudo of an elevated one on Windows, so that is the one used for it.
+ * A terminal tab starts no provider, so a terminal tab is not counted, held
+ * or running. The Claude Code lookup never holds a terminal tab (it holds
+ * only a Claude launch); the hold a terminal tab does get is the look for
+ * gsudo of an elevated one on Windows, so that is the one used for it.
  *
  * The REAL pty:spawn and pty:kill handlers and the REAL pty-manager
- * (beginSpawnPreparation, countUnleasedAgentSessions). The looks are stand-ins
- * the test answers, and every case closes its tab while it is still held, so
- * nothing reaches node-pty, which is faked anyway.
+ * (beginSpawnPreparation, the shell-only spawn, countUnleasedAgentSessions).
+ * The looks are stand-ins the test answers. The cases about a held tab close
+ * it while it is still held, so nothing reaches node-pty. The cases about a
+ * running tab let it reach node-pty, which is faked and only records: the
+ * project check answers clean, the account's folder steps and its launch
+ * environment are stood in, and no Claude Code is started.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import * as os from 'os'
@@ -24,6 +31,8 @@ import * as fs from 'fs'
 
 const h = vi.hoisted(() => ({
   ptys: 0,
+  /** What was typed into the fake PTYs. */
+  writes: [] as string[],
   handlers: new Map<string, (...a: any[]) => any>(),
   listeners: new Map<string, (...a: any[]) => any>(),
   /** The start's Claude Code lookup: pending until the test opens it. */
@@ -40,7 +49,11 @@ const h = vi.hoisted(() => ({
 vi.mock('node-pty', () => ({
   spawn: () => {
     h.ptys++
-    return { pid: 1, process: 'x', onData: () => ({ dispose: () => {} }), onExit: () => ({ dispose: () => {} }), write: () => {}, resize: () => {}, kill: () => {} }
+    return {
+      pid: 1, cols: 80, rows: 24, process: 'x',
+      onData: () => ({ dispose: () => {} }), onExit: () => ({ dispose: () => {} }),
+      write: (d: string) => { h.writes.push(String(d)) }, resize: () => {}, kill: () => {}, pause: () => {}, resume: () => {}, clear: () => {},
+    }
   },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => {
@@ -61,7 +74,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {}, disposeCodexReviewUsage: () => {} }))
-vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ providerCapability: () => ({ enabled: true }), getProvider: () => ({ buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), prepareSessionHooks: () => null, ingestSessionTelemetry: () => ({ stop: () => {} }) }) }))()))
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ providerCapability: () => ({ enabled: true }), getProvider: () => ({ buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), resolveBinary: () => ({ cmd: 'claude', args: [] }), prepareSessionHooks: () => null, ingestSessionTelemetry: () => ({ stop: () => {} }) }) }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
@@ -72,7 +85,15 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({ writeLocalSessi
 vi.mock('../../../src/main/claude-account-identity', () => ({ captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {}, getWatchedProfileId: () => null }))
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: () => {}, clearSessionMeta: () => {}, markPtySessionAlive: () => {}, markPtySessionGone: () => {}, isPtySessionLive: () => false }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
-vi.mock('../../../src/main/config-manager', async (orig) => ({ ...(await orig<any>()), readConfig: (key: string) => (key === 'configs' ? [] : {}), getConfigDir: () => os.tmpdir() }))
+// The config folder is this file's own folder, never the temp folder itself:
+// a running tab's spawn names it to the shell.
+vi.mock('../../../src/main/config-manager', async (orig) => ({
+  ...(await orig<any>()),
+  readConfig: (key: string) => (key === 'configs' ? [] : {}),
+  getConfigDir: () => { if (!h.resDir) throw new Error('the test folder is not made yet'); return h.resDir },
+}))
+// The project's settings are clean: these cases are about what counts, not the check.
+vi.mock('../../../src/main/managed-launch-diagnostics', async (orig) => ({ ...(await orig<any>()), gateManagedLaunchDirs: async () => ({ status: 'clean' }) }))
 vi.mock('../../../src/main/account-profiles', async (orig) => {
   const nodeFs = require('node:fs') as typeof import('node:fs')
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -88,7 +109,10 @@ vi.mock('../../../src/main/account-profiles', async (orig) => {
     backupProfileHomeToCanonical: () => {},
     startProfileStepsPending: () => false,
     startProfileStepsSettled: () => Promise.resolve(),
-    withProfileHome: () => { throw new Error('never reached: every tab here is closed while it is held') },
+    // No folder's permissions are checked or changed, and the launch
+    // environment is the spawn's own: a running tab reaches the fake PTY.
+    checkProfileCredentialFolders: () => Promise.resolve(),
+    withProfileHome: (env: Record<string, string>) => ({ ...env }),
   }
 })
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))
@@ -105,10 +129,12 @@ vi.mock('../../../src/main/gsudo-lookup', async (orig) => ({ ...(await orig<any>
 // Nothing real may start: the process layer must be the fake above.
 const nodePty = await import('node-pty')
 if (!String((nodePty as any).spawn).includes('h.ptys++')) throw new Error('node-pty is not mocked: abort')
-const { countUnleasedAgentSessions, isSessionLiveOrStarting, killPty } = await import('../../../src/main/pty-manager')
+const { countUnleasedAgentSessions, isSessionLiveOrStarting, isSessionWritable, killPty } = await import('../../../src/main/pty-manager')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
 const { _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
+const { buildClaudeSignInLine } = await import('../../../src/main/spawn-claude-command')
+const { resolveCwd } = await import('../../../src/main/path-utils')
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } }
 registerPtyHandlers(() => fakeWin as never)
 if (typeof h.handlers.get('pty:spawn') !== 'function') throw new Error('ipcMain was not captured: abort')
@@ -126,6 +152,12 @@ const outcome = async (p: unknown): Promise<string> => {
 }
 /** Let every promise the handler waits on, other than the look the test holds, settle. */
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
+/** Wait, in real time and bounded, for something a running tab does. */
+const until = async (cond: () => boolean, why: string): Promise<void> => {
+  const deadline = Date.now() + 8000
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5))
+  if (!cond()) throw new Error(`timed out waiting: ${why}`)
+}
 
 const PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
 const asPlatform = (value: string): void => { Object.defineProperty(process, 'platform', { value, configurable: true }) }
@@ -133,6 +165,7 @@ const asPlatform = (value: string): void => { Object.defineProperty(process, 'pl
 beforeEach(() => {
   try { killPty(S) } catch { /* none */ }
   h.ptys = 0
+  h.writes = []
   h.lookupPending = false
   h.lookupSettled = Promise.resolve()
   h.openLookup = () => {}
@@ -186,6 +219,44 @@ describe('a sign-in tab held for the Claude Code lookup counts as a Claude sessi
     h.openLookup()
     expect(await started).toBe('not-started')
     expect(h.ptys).toBe(0)
+  })
+})
+
+describe('a sign-in tab counts as Claude Code in use for as long as its PTY is open', () => {
+  // Mutations to prove this can fail: register the sign-in tab's PTY without
+  // its `signIn` mark (it then counts 0 once Claude Code runs in it); count
+  // the mark whatever provider is asked about (it then counts for Codex too);
+  // or mark every shell-only PTY (a plain terminal tab then counts as Claude
+  // Code while it runs).
+  it.each([
+    ['a sign-in tab on this computer (useAddAccount, useReauthAccount)', 1, { shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId: 'p1' }],
+    ['a plain terminal tab of the same account', 0, { shellOnly: true, provider: 'claude', profileId: 'p1' }],
+  ] as const)('%s: counts as %i Claude Code session while it waits and while it runs, none for Codex, and none once it is closed', async (which, claude, options) => {
+    const signIn = which.startsWith('a sign-in tab')
+    holdTheLookup()
+    const started = outcome(spawn({ ...options, cwd: h.resDir }))
+    await settle()
+    // A sign-in tab waits here, held for the lookup; a plain terminal tab is
+    // never held for it, so it is through the project check or past it.
+    expect(countUnleasedAgentSessions('claude'), 'before the lookup answers').toBe(claude)
+    expect(countUnleasedAgentSessions('codex'), 'before the lookup answers').toBe(0)
+    // The lookup answers: the tab goes on through the project check to its PTY.
+    h.openLookup()
+    expect(await started).toBe('started')
+    await until(() => isSessionWritable(S), 'the tab to reach its PTY')
+    // Its launch write, 300 ms after the shell starts: a sign-in tab types
+    // Claude Code's line, so Claude Code runs in it from here on.
+    await new Promise((r) => setTimeout(r, 450))
+    expect(h.ptys).toBe(1)
+    const signInLine = buildClaudeSignInLine({ platform: process.platform === 'win32' ? 'win32' : 'posix', cwd: resolveCwd(h.resDir), claudeBin: 'claude' }) + '\r'
+    expect(h.writes.includes(signInLine), 'the Claude Code line was typed').toBe(signIn)
+    expect(isSessionLiveOrStarting(S)).toBe(true)
+    expect(countUnleasedAgentSessions('claude'), 'while it runs').toBe(claude)
+    expect(countUnleasedAgentSessions('codex'), 'while it runs').toBe(0)
+    closeTab()
+    expect(isSessionWritable(S), 'closed').toBe(false)
+    expect(countUnleasedAgentSessions('claude'), 'once it is closed').toBe(0)
+    expect(countUnleasedAgentSessions('codex'), 'once it is closed').toBe(0)
   })
 })
 

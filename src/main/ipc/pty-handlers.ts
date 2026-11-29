@@ -966,13 +966,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // Except a sign-in tab on this computer (nubbymong/aicc_planning#458): the
     // app starts Claude Code in it, so it is a Claude launch for this rule
     // and for the holds below (the Claude Code lookup above all, so its line
-    // names the Claude Code found without a walk of PATH in place). While a
-    // hold below keeps it waiting, it counts as a Claude session about to
-    // start (beginSpawnPreparation is handed this same launchProvider), so
-    // switching Claude Code off is refused then, as it is while pty-manager
-    // holds the tab for the project check. pty-manager asks the same rule
-    // (local-sign-in-tab.ts) before it starts Claude Code in the tab: never
-    // in an elevated one.
+    // names the Claude Code found without a walk of PATH in place). It
+    // counts as Claude Code in use while it waits and while it runs, so
+    // switching Claude Code off is refused all that time: while a hold below
+    // keeps it waiting (beginSpawnPreparation is handed this same
+    // launchProvider), while pty-manager holds it for the project check, and
+    // for as long as its PTY is open (pty-manager registers it with
+    // `signIn`). pty-manager asks the same rule (local-sign-in-tab.ts) before
+    // it starts Claude Code in the tab: never in an elevated one.
     const localSignIn = isLocalSignInSpawn(options)
     const launchProvider = options?.shellOnly ? (localSignIn ? 'claude' : null) : (options?.provider ?? 'claude')
     if (launchProvider) {
