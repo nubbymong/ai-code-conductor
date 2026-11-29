@@ -646,7 +646,10 @@ export { getBrowserPaths }
 //   has a definite answer ('ended', or 'left': nothing of it runs). Its pid
 //   and creation time are also kept in a record in the user data folder
 //   until then (recordStartedBrowser), so a browser this run could not end
-//   is ended at the next start (endRecordedVisionBrowser).
+//   is ended at the next start (endRecordedVisionBrowser). When the program
+//   the helper started exits at once, having handed off to another browser
+//   process on the same port and profile, that one is found by profile and
+//   tracked the same way in its place (trackBrowserInItsPlace).
 // Browsers left by an earlier run are otherwise found by profile and ended
 // only once identified (freeDebugPort).
 interface ChildBrowser {
@@ -786,7 +789,7 @@ function isPortListening(port: number, timeoutMs = 300): Promise<boolean> {
 async function freeDebugPort(debugPort: number, tmpDir: string): Promise<void> {
   await endRecordedVisionBrowser()
   const ports = ownerPorts()
-  const profileDirs = (['chrome', 'edge'] as const).map((b) => path.join(tmpDir, `${b}-debug-${debugPort}`))
+  const profileDirs = visionProfileDirs(debugPort, tmpDir)
   const locks = (): ProfileLockState[] => profileDirs.map((d) => profileLockState(d, ports))
   const listening = await isPortListening(debugPort)
   if (!listening && locks().every((s) => s === 'free')) return
@@ -815,6 +818,13 @@ async function freeDebugPort(debugPort: number, tmpDir: string): Promise<void> {
     }
     await ports.sleep(PORT_FREE_POLL_MS)
   }
+}
+
+/** The profile folders the app's vision browser on `debugPort` may use: the
+ *  launch's own, and the other browser's, since the executable may fall back
+ *  to the other browser. */
+function visionProfileDirs(debugPort: number, tmpDir: string): string[] {
+  return (['chrome', 'edge'] as const).map((b) => path.join(tmpDir, `${b}-debug-${debugPort}`))
 }
 
 /** P3.16a round 2 (Q4, Q5): a profile folder's lock as the OS reads it; any
@@ -939,25 +949,64 @@ const START_CHECK_MS = 2000
 
 /**
  * One look, START_CHECK_MS after a start through the helper, at whether the
- * browser still runs. A browser that hands off to another one holding its
- * profile exits at once; the spawn path logs every exit of its child, and
- * this tells the same for a browser that is not the app's child. One that
- * has already exited (no process has its pid: a definite answer, read
- * without starting a program) is logged, no longer tracked, and its record
- * removed. Nothing is logged while it runs. The timer never holds the app
- * open.
+ * browser still runs. A browser that hands off to another one exits at once;
+ * the spawn path logs every exit of its child, and this tells the same for a
+ * browser that is not the app's child. One that has already exited (no
+ * process has its pid: a definite answer, read without starting a program)
+ * is logged, and the browser that took its place, if one did, is tracked
+ * instead (trackBrowserInItsPlace). Nothing is logged while it runs. The
+ * timer never holds the app open.
  */
-function lookAtStartedBrowserSoon(t: StartedBrowser): void {
+function lookAtStartedBrowserSoon(t: StartedBrowser, debugPort: number, profileDirs: string[]): void {
   const timer = setTimeout(() => {
     if (spawnedBrowser !== t) return
     let gone = false
     try { gone = ownerPorts().pidGone?.(t.pid) === true } catch { /* it may still run */ }
     if (!gone) return
-    spawnedBrowser = null
-    forgetStartedBrowser(t)
     logInfo(`[vision] The vision browser (pid ${t.pid}) exited within ${START_CHECK_MS / 1000} s of its start`)
+    void trackBrowserInItsPlace(t, debugPort, profileDirs)
   }, START_CHECK_MS)
   if (typeof timer.unref === 'function') timer.unref()
+}
+
+/**
+ * The browser the helper started has exited within START_CHECK_MS. On
+ * Windows the program started can hand off to another browser process on
+ * the same debug port and profile and exit, and that process is the app's
+ * vision browser from then on: on the 2.1.3-beta.21 smoke Edge pid 9228
+ * exited within 2 s and pid 8740 ran on in its place, past the quit
+ * (aicc_planning#454). It is found the way a launch finds one an earlier run
+ * left (scanAppVisionBrowsers): a main browser process whose command line
+ * names this debug port and one of this port's profile folders. The user's
+ * own browser never names those, so it is never found here. Exactly one
+ * found is tracked in its place, by the pid and creation time the check
+ * read, and ended as the one the helper started would have been: only while
+ * that pid still has that creation time (at quit through the helper's end
+ * mode, killSpawnedBrowser). Its record replaces the first one's, so the
+ * next start ends it if this run cannot. None found, more than one, or a
+ * check that did not answer leaves nothing tracked, as before, and the next
+ * launch's scan by profile ends what runs. The first browser stays tracked
+ * while the check runs, so a stop, a relaunch or a quit that comes first
+ * handles it as before, and the answer then changes nothing. Never throws.
+ */
+async function trackBrowserInItsPlace(t: StartedBrowser, debugPort: number, profileDirs: string[]): Promise<void> {
+  let found: ProcessFacts[] | null = null
+  try { found = await scanAppVisionBrowsers(debugPort, profileDirs, ownerPorts()) } catch { found = null }
+  if (spawnedBrowser !== t) return
+  if (found !== null && found.length === 1) {
+    const next: StartedBrowser = { kind: 'started', pid: found[0].pid, created: found[0].created }
+    spawnedBrowser = next
+    recordStartedBrowser(next)
+    logInfo(`[vision] The vision browser that took its place (pid ${next.pid}) on port ${debugPort} is tracked instead, so a stop or a quit ends it`)
+    return
+  }
+  spawnedBrowser = null
+  forgetStartedBrowser(t)
+  if (found === null) {
+    logInfo(`[vision] The check for a vision browser in its place on port ${debugPort} did not answer; none is tracked, and the next launch ends any that runs`)
+  } else if (found.length > 1) {
+    logInfo(`[vision] ${found.length} vision browsers run on port ${debugPort} in its place; none is tracked, and the next launch ends them`)
+  }
 }
 
 /** How long the session helper's start mode may take. */
@@ -1287,7 +1336,7 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
     spawnedBrowser = tracked
     recordStartedBrowser(tracked)
     logInfo(`[vision] The session helper started the vision browser (pid ${started.pid})`)
-    lookAtStartedBrowserSoon(tracked)
+    lookAtStartedBrowserSoon(tracked, debugPort, visionProfileDirs(debugPort, tmpDir))
     return { pid: started.pid, command }
   }
   const child = spawn(executable, args, { detached: true, stdio: 'ignore', windowsHide: headless })

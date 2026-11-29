@@ -34,6 +34,9 @@ const sys = vi.hoisted(() => ({
   present: new Set<string>(),
   /** Running processes: pid -> creation time. */
   procs: new Map<number, string>(),
+  /** The name and command line of each running process a test made a browser,
+   *  as the by-profile scan reads them (aicc_planning#454). */
+  browsers: new Map<number, { name: string; commandLine: string }>(),
   nextPid: 5000,
   nextCreated: 134078000000000000,
   answer: { kind: 'ok' } as HelperAnswer,
@@ -126,6 +129,7 @@ const {
   launchBrowser, killSpawnedBrowser, stopGlobalVision, buildBrowserLaunchArgs, parseHelperStart, endRecordedVisionBrowser, _setVisionOwnerPortsForTest,
 } = await import('../../../src/main/vision-manager')
 const { HELPER_END_TIMEOUT_MS } = await import('../../../src/main/vision-browser-owner')
+const { hardExitTeardown } = await import('../../../src/main/hard-exit')
 const { installHelperCopy, _forgetCheckedHelperCopyForTest } = await import('../../../src/main/session-helper/install')
 const realFs = await vi.importActual<typeof import('fs')>('fs')
 
@@ -164,6 +168,15 @@ function answer(file: string, args: string[]): string {
   }
   expect(file).toMatch(POWERSHELL)
   const script = args[args.length - 1]
+  // The scan by profile: every running chrome.exe and msedge.exe whose
+  // command line names a debug port, as the real CIM query lists them.
+  if (/Name=''chrome\.exe'' OR Name=''msedge\.exe''/.test(script)) {
+    sys.events.push('scan')
+    const out = [...sys.browsers]
+      .filter(([pid, b]) => sys.procs.has(pid) && /remote-debugging-port/.test(b.commandLine))
+      .map(([pid, b]) => ({ pid, name: b.name, commandLine: b.commandLine, created: sys.procs.get(pid) }))
+    return Buffer.from(JSON.stringify(out), 'utf8').toString('base64')
+  }
   expect(script, 'only the verified end is asked for').toMatch(/taskkill/)
   const pid = Number(/ProcessId=(\d+)/.exec(script)?.[1])
   const want = /-eq '(\d+)'/.exec(script)?.[1]
@@ -242,6 +255,7 @@ beforeEach(() => {
   sys.userData = realFs.mkdtempSync(path.join(nodeOs.tmpdir(), 'aicc-vision-record-'))
   sys.present = new Set([HELPER, CHROME])
   sys.procs.clear()
+  sys.browsers.clear()
   sys.answer = { kind: 'ok' }
   sys.execFiles.length = 0
   sys.spawns.length = 0
@@ -672,21 +686,144 @@ describe('Windows: the record of the browser the helper started', () => {
 })
 
 describe('Windows: one look, 2 s after a start through the helper', () => {
-  it('a browser that has already exited is logged, as a spawned one is, and no longer tracked', async () => {
+  const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+  /** A command line as Win32_Process reports one: each part with a space quoted. */
+  const winCommandLine = (exe: string, args: string[]) => [exe, ...args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
+  /** A running browser the scan by profile can see. */
+  const addBrowser = (pid: number, created: string, exe: string, args: string[]) => {
+    sys.procs.set(pid, created)
+    sys.browsers.set(pid, { name: path.win32.basename(exe).toLowerCase(), commandLine: winCommandLine(exe, args) })
+  }
+  /** The program the helper started hands off to another browser process on
+   *  the same debug port and profile (pid 8740), and exits, as Edge did on the
+   *  2.1.3-beta.21 smoke. */
+  const handOff = (from: number) => {
+    sys.procs.delete(from)
+    addBrowser(8740, '134078000000087400', CHROME, argsFor(true))
+    // One of the copy's own child processes: never a main browser process.
+    addBrowser(8741, '134078000000087410', CHROME, [...argsFor(true), '--type=renderer'])
+  }
+  /** The user's own Edge: one as it usually runs, and one debugging on the same
+   *  port with a profile of its own. Neither names the app's profile folder. */
+  const usersOwnEdge = () => {
+    addBrowser(9100, '134077000000000010', EDGE, ['--profile-directory=Default'])
+    addBrowser(9101, '134077000000000020', EDGE, ['--remote-debugging-port=9222', '--user-data-dir=C:\\Users\\me\\EdgeDev'])
+  }
+  /** Let the check that the look starts answer (each awaited OS call takes 5 ms here). */
+  const letTheCheckAnswer = async () => { for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(5) }
+  const scans = () => sys.events.filter((e) => e === 'scan')
+
+  // aicc_planning#454: on the 2.1.3-beta.21 smoke the launched Edge (pid 9228)
+  // exited within 2 s, the app stopped tracking, and the window-close quit
+  // left the Edge that took its place (pid 8740) running with its debug port
+  // open until the next start ended it.
+  for (const [quit, run] of [
+    ['the window-close quit (the stop, not awaited, then the synchronous end, as before-quit runs them)', async () => {
+      const stopping = stopGlobalVision()
+      killSpawnedBrowser()
+      await stopping
+    }],
+    ['an update install or a SIGTERM exit (the hard-exit teardown)', async () => { hardExitTeardown() }],
+    ['a Stop', async () => { await stopGlobalVision() }],
+  ] as Array<[string, () => Promise<void>]>) {
+    it(`a browser that handed off to another on its port and profile: that one is tracked in its place, and ${quit} ends it by its pid and start time`, async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      usersOwnEdge()
+      const { pid } = await launchBrowser('chrome', 9222, undefined, true)
+      handOff(pid)
+      vi.advanceTimersByTime(2000)
+      expect(logged(new RegExp(`The vision browser \\(pid ${pid}\\) exited within 2 s of its start`))).toHaveLength(1)
+      await letTheCheckAnswer()
+      vi.useRealTimers()
+      expect(scans()).toEqual(['scan'])
+      expect(logged(/took its place/).map(([m]) => m)).toEqual([
+        '[vision] The vision browser that took its place (pid 8740) on port 9222 is tracked instead, so a stop or a quit ends it',
+      ])
+      // Its record replaces the first one's, so the next start ends it if this run cannot.
+      expect(recordText()).toBe(recordOf(8740, '134078000000087400'))
+
+      await run()
+      expect(sys.procs.has(8740), 'the browser that took its place still runs').toBe(false)
+      expect(sys.runs.filter((r) => r.file === HELPER).map((r) => [r.args, r.answer])).toContainEqual([helperEnd(8740, '134078000000087400'), 'ended\r\n'])
+      expect(logged(/Ended the app-started browser \(pid 8740\)/)).toHaveLength(1)
+      expect(recordText()).toBeNull()
+      // The user's own Edge is never tracked, and never ended.
+      expect(sys.procs.get(9100)).toBe('134077000000000010')
+      expect(sys.procs.get(9101)).toBe('134077000000000020')
+      expect(pidOnlyKills()).toEqual([])
+      // The scan is the only PowerShell run; every end went through the helper.
+      expect(powershellRuns()).toHaveLength(1)
+    })
+  }
+
+  it('a browser that exited with none of the app\'s in its place is logged, as a spawned one is, and no longer tracked', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    usersOwnEdge()
     const { pid } = await launchBrowser('chrome', 9222, undefined, true)
-    // It handed off to another browser holding its profile, and exited.
     sys.procs.delete(pid)
     vi.advanceTimersByTime(1999)
     expect(logged(/exited within/)).toEqual([])
     vi.advanceTimersByTime(1)
     expect(logged(new RegExp(`The vision browser \\(pid ${pid}\\) exited within 2 s of its start`))).toHaveLength(1)
+    await letTheCheckAnswer()
+    expect(scans()).toEqual(['scan'])
+    expect(logged(/took its place|in its place/)).toEqual([])
     expect(recordText()).toBeNull()
     // Another process takes the pid. A browser still tracked would now cost the
     // quit a check of it; one no longer tracked costs nothing.
     sys.procs.set(pid, '134078999999999990')
     killSpawnedBrowser()
-    expect(sys.runs).toEqual([])
+    expect(sys.runs.filter((r) => r.sync)).toEqual([])
+    expect(sys.procs.get(9100)).toBe('134077000000000010')
+    expect(sys.procs.get(9101)).toBe('134077000000000020')
+  })
+
+  it('more than one of the app\'s browsers in its place, or a check that does not answer: none is tracked, with one line in the log, and the quit ends nothing', async () => {
+    for (const [what, arrange, line] of [
+      ['two in its place', (pid: number) => {
+        handOff(pid)
+        addBrowser(8750, '134078000000087500', EDGE, buildBrowserLaunchArgs(9222, path.join(tmp(), 'edge-debug-9222'), true))
+      }, '[vision] 2 vision browsers run on port 9222 in its place; none is tracked, and the next launch ends them'],
+      ['a check that does not answer', (pid: number) => {
+        handOff(pid)
+        sys.failAsync = true
+      }, '[vision] The check for a vision browser in its place on port 9222 did not answer; none is tracked, and the next launch ends any that runs'],
+    ] as Array<[string, (pid: number) => void, string]>) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      log.info.mockClear()
+      sys.failAsync = false
+      sys.runs.length = 0
+      const { pid } = await launchBrowser('chrome', 9222, undefined, true)
+      arrange(pid)
+      vi.advanceTimersByTime(2000)
+      await letTheCheckAnswer()
+      vi.useRealTimers()
+      expect(logged(/in its place/).map(([m]) => m), what).toEqual([line])
+      expect(logged(/took its place/), what).toEqual([])
+      expect(recordText(), what).toBeNull()
+      killSpawnedBrowser()
+      expect(sys.runs.filter((r) => r.sync), what).toEqual([])
+      expect(sys.procs.has(8740), what).toBe(true)
+      sys.procs.clear()
+      sys.browsers.clear()
+    }
+  })
+
+  it('a relaunch that comes while the check runs keeps the new browser tracked: the check\'s late answer changes nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const first = await launchBrowser('chrome', 9222, undefined, true)
+    handOff(first.pid)
+    vi.advanceTimersByTime(2000)
+    // The check has started and not answered yet.
+    const second = await launchBrowser('chrome', 9222, undefined, true)
+    const created = sys.procs.get(second.pid) as string
+    await letTheCheckAnswer()
+    vi.useRealTimers()
+    expect(scans()).toEqual(['scan'])
+    expect(logged(/took its place/)).toEqual([])
+    expect(recordText()).toBe(recordOf(second.pid, created))
+    killSpawnedBrowser()
+    expect(sys.runs.filter((r) => r.sync).map((r) => [r.args, r.answer])).toEqual([[helperEnd(second.pid, created), 'ended\r\n']])
   })
 
   it('a browser that still runs: nothing is logged, and it stays tracked', async () => {
