@@ -717,6 +717,9 @@ export default function App() {
         // Claude Code turned off (a Codex-only install, WP2): there is no
         // Claude CLI whose folder trust this step would set up, so it would
         // only show the "not installed" screen again on every new version.
+        // Nor in the run that has just come through first-run setup: its CLI
+        // step was offered there, and this start-up runs inside that setup's
+        // config load, before its stamp (setup-handoff.ts, aicc_planning#456).
         const cliStep = await cliSetupAtStart({
           hasExistingConfig,
           settings: useSettingsStore.getState().settings,
