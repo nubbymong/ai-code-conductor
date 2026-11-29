@@ -438,18 +438,8 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   return next
 }
 
-/** 2.1.3-beta.16 X1.2: how long the Enter follows the sentence typed after a
- *  picture, the wait probe P11 measured with (helper/probes/p11-probe.cjs;
- *  the Windows test machine, Claude Code 2.1.330, 2026-11-23). Since
- *  2.1.3-beta.21 the clipboard paste's (CLIPBOARD_ENTER_DELAY_MS); the image
- *  path door that first used it was deleted in 2.1.3-beta.22. */
-export const IMAGE_ENTER_DELAY_MS = 700
-/** X1.2: the longest sentence typed after a picture. */
+/** 2.1.3-beta.16 X1.2: the longest sentence typed after a picture. */
 export const IMAGE_SENTENCE_MAX_CHARS = 1_000
-
-/** 2.1.3-beta.17 C6: how long a Codex session's picture waits for Codex's
- *  ready, empty composer, as a prompt button does. */
-export const IMAGE_CODEX_READY_WAIT_MS = PROMPT_CODEX_READY_WAIT_MS
 
 /** Whether `text` holds a control character (C0, DEL or C1): in a sentence
  *  one could be read as keys. */
@@ -485,13 +475,15 @@ function hasControlChar(text: string): boolean {
  *  instead of saying so while a slower computer's CLI is still reading the
  *  picture. */
 export const CLIPBOARD_PLACEHOLDER_WAIT_MS = 10_000
-/** ADR-032: how long the Enter follows the sentence typed after the picture
- *  (the image door's own, IMAGE_ENTER_DELAY_MS). */
-export const CLIPBOARD_ENTER_DELAY_MS = IMAGE_ENTER_DELAY_MS
+/** ADR-032: how long the Enter follows the sentence typed after the picture.
+ *  It is the wait probe P11 measured with (helper/probes/p11-probe.cjs; the
+ *  Windows test machine, Claude Code 2.1.330, 2026-11-23), first used in
+ *  2.1.3-beta.16 X1.2 by the image path door that 2.1.3-beta.22 deleted. */
+export const CLIPBOARD_ENTER_DELAY_MS = 700
 /** ADR-032: how long a press from outside the terminal, or Snap, waits for
  *  a CLI's ready, empty composer before its key, where the CLI's rule reads
- *  one (Codex's), as an image's path did. */
-export const CLIPBOARD_READY_WAIT_MS = IMAGE_CODEX_READY_WAIT_MS
+ *  one (Codex's), as a prompt button does. */
+export const CLIPBOARD_READY_WAIT_MS = PROMPT_CODEX_READY_WAIT_MS
 
 /** What the clipboard paste door did (pasteFromClipboard): the run screen's
  *  answer, or `refused-key` (a key that is not one of the paste keys a
@@ -534,9 +526,9 @@ export function providerOfSession(sessionId: string): ProviderId | null {
  * IMAGE_SENTENCE_MAX_CHARS or holding a control character, is refused
  * (`refused-key`) and nothing is typed. An SSH Persistent session (tmux) and
  * a provider with no clipboard member take nothing (`not-taken`). A session
- * with no terminal process takes nothing (`session-gone`). Pastes, images
- * and prompt presses for one session go one at a time, in order
- * (promptChains). The log names no key, no picture and no path. Throws before
+ * with no terminal process takes nothing (`session-gone`). Pastes and prompt
+ * presses for one session go one at a time, in order (promptChains). The log
+ * names no key, no picture and no path. Throws before
  * the PTY manager registers its ports, as every door does; otherwise never
  * rejects.
  */

@@ -28,10 +28,10 @@
 //   (above).
 // - A tab on the old SSH path (ADR-032 decision 9, plan Q9): a press from
 //   outside the terminal saves the picture in the shared screenshots folder
-//   as 2.1.3-beta.20 did (CLIPBOARD_SAVE_IMAGE's body) and answers `fetch`,
-//   so the renderer types today's request naming that file for the host
-//   fetch tool, never its path. A press in the terminal is not reported
-//   there (xterm's, as today).
+//   as 2.1.3-beta.20 did (saveClipboardImage, ../ipc/clipboard-handlers.ts)
+//   and answers `fetch`, so the renderer types today's request naming that
+//   file for the host fetch tool, never its path. A press in the terminal is
+//   not reported there (xterm's, as today).
 // - A tab through the session helper on its machine: the remote route
 //   (file.put, then the key; ./helper-route.ts, plan phase 5), which the IPC
 //   layer registers here through setRemotePasteRoute. Until it does (a test
@@ -63,7 +63,7 @@ import { statSync } from 'fs'
 export type PasteSessionWhere = 'local' | 'helper' | 'ssh'
 
 /** The picture the old SSH path saves for its fetch request
- *  (CLIPBOARD_SAVE_IMAGE's body), or why there is none. */
+ *  (saveClipboardImage in ../ipc/clipboard-handlers.ts), or why there is none. */
 export type SavedPicture = PasteableImage
 
 /** Plan phase 5's remote route for a tab through the session helper: the
@@ -98,7 +98,8 @@ export interface PasteDeps {
   decodeFile(path: string): NativeImage | null
   /** Write a picture onto this computer's clipboard. */
   write(picture: NativeImage): Promise<ClipboardWriteResult>
-  /** The old SSH path's saved picture (CLIPBOARD_SAVE_IMAGE's body). */
+  /** The old SSH path's saved picture (saveClipboardImage in
+   *  ../ipc/clipboard-handlers.ts). */
   savePicture(): Promise<SavedPicture>
   /** The session input module's door. */
   door(sessionId: string, key: string, sentence: string | null): Promise<ClipboardPasteDoorResult>

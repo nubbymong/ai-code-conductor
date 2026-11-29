@@ -39,12 +39,6 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
   return read.screen === 'ready' && IMAGE_PLACEHOLDER_RE.test(read.text) ? read.text : null
 }
 
-/** Whether `draft` (codexComposerDraft's reading: every space dropped) is an
- *  image placeholder alone. */
-export function codexDraftIsImagePlaceholder(draft: string | null | undefined): boolean {
-  return typeof draft === 'string' && /^\[Image#\d{1,3}\]$/.test(draft)
-}
-
 /**
  * The screen as the image rule reads it while it types the sentence after
  * the image's placeholder: Codex's composer with `placeholder` taken as its
@@ -63,7 +57,9 @@ export function codexDraftIsImagePlaceholder(draft: string | null | undefined): 
  *   empty composer is not recorded, so the readers would refuse it. The
  *   count at the right of a hint row is read as the readers read it.
  * - `typed` (the sentence has been written) and the composer empty: the
- *   screen as it is (the take-back's clear reads ready and empty).
+ *   screen as it is, which reads ready and empty. (The C6 path rule's
+ *   take-back read its clear this way; the clipboard rule takes nothing
+ *   back, so it reads such a screen as unconfirmed either way.)
  * - Anything else (the placeholder gone or moved, the composer holding
  *   something before it): no reading (null), so the primitive types nothing
  *   more and presses no Enter.

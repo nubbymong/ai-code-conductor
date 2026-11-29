@@ -23,6 +23,10 @@
 //    Codex's count is not, and the count alone under an empty composer (not
 //    recorded) still reads as no ready screen.
 //
+// 2.1.3-beta.22 (ADR-032, aicc_planning#459): codexDraftIsImagePlaceholder,
+// read only by the C6 path rule that was deleted with the path route, went
+// with it, and so did its cases.
+//
 // Red on beta: no src/shared/codex-image-screen.ts. Mutants this must catch:
 // the placeholder read anywhere on the screen (the transcript's); the screen
 // past the placeholder read as empty with the placeholder gone; C9: the count
@@ -32,7 +36,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  codexImagePlaceholderShown, codexDraftIsImagePlaceholder, codexScreenPastPlaceholder,
+  codexImagePlaceholderShown, codexScreenPastPlaceholder,
 } from '../../../src/shared/codex-image-screen'
 import { readCodexScreen, codexTextTyped, codexComposerDraft, codexScreenLessCountAlone, type ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -227,7 +231,6 @@ describe('on the screens C6\'s reading recorded from Codex 0.157.1', () => {
   it('after the paste: the composer reads ready but not empty, so the submit primitive alone would never type the sentence', () => {
     expect(readCodexScreen(REC_PLACEHOLDER, null, { title: 'work' })).toEqual({ screen: 'ready', text: '[Image #1]' })
     expect(codexImagePlaceholderShown(REC_PLACEHOLDER, null, 'work')).toBe('[Image #1]')
-    expect(codexDraftIsImagePlaceholder(codexComposerDraft(REC_PLACEHOLDER))).toBe(true)
     expect(readCodexScreen(codexScreenPastPlaceholder(REC_PLACEHOLDER, '[Image #1]', false), null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
   })
 
@@ -240,14 +243,5 @@ describe('on the screens C6\'s reading recorded from Codex 0.157.1', () => {
     expect(readCodexScreen(REC_CLEARED, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
     expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', true)).toBe(REC_CLEARED)
     expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', false)).toBeNull()
-  })
-})
-
-describe('the draft and the composer', () => {
-  it('codexDraftIsImagePlaceholder: the placeholder alone, as the draft reader reads it (spaces dropped)', () => {
-    expect(codexDraftIsImagePlaceholder(codexComposerDraft(PLACEHOLDER))).toBe(true)
-    expect(codexDraftIsImagePlaceholder(codexComposerDraft(WITH_SENTENCE))).toBe(false)
-    expect(codexDraftIsImagePlaceholder('')).toBe(false)
-    expect(codexDraftIsImagePlaceholder(null)).toBe(false)
   })
 })

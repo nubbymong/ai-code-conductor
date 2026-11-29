@@ -1,5 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react'
-import { useMagicButtonStore } from '../stores/magicButtonStore'
+import { useState, useRef, useEffect } from 'react'
 import WindowPickerModal from './WindowPickerModal'
 import { ReservedLabel } from './command-bar/chips'
 import { reportSnapPaste } from '../utils/imagePaste'
@@ -58,7 +57,6 @@ function afterTwoFrames(): Promise<void> {
 }
 
 export default function ScreenshotButton({ sessionId }: Props) {
-  const color = useMagicButtonStore((s) => s.settings.screenshotColor)
   const [showDropdown, setShowDropdown] = useState(false)
   const [dropdownPos, setDropdownPos] = useState<{ left: number; bottom: number } | null>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)

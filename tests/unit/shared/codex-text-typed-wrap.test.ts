@@ -1,13 +1,15 @@
-// P3.15 round 1 (F8): codexTextTyped, the reading that confirms a text Codex
-// wraps onto further composer rows. It was written for the line naming a
-// saved image's path, typed into a Codex session (sendImagePathToCodex),
-// which went with the path route in 2.1.3-beta.22 (ADR-032,
-// aicc_planning#459); the reading stays, as main's submit primitive confirms
-// a wrapped text by it (composer-submit.ts), so its cases stay here. LINE is
-// the text that line typed, kept as a long text to wrap.
+// P3.15 round 1 (F8): codexTextTyped (src/shared/codex-screen.ts), the
+// reading that confirms a text Codex wraps onto further composer rows. Main's
+// submit primitive confirms a typed text by it (composer-submit.ts), so these
+// are its cases. It was written for the line naming a saved image's path,
+// typed into a Codex session (sendImagePathToCodex), which went with the path
+// route in 2.1.3-beta.22 (ADR-032, aicc_planning#459); this file was
+// tests/unit/renderer/codex-image-paste.test.ts until then, and moved here,
+// beside the reading, when only these cases were left. LINE is the text that
+// line typed, kept as a long text to wrap.
 import { describe, it, expect } from 'vitest'
-import { codexTextTyped, type ScreenLine } from '../../../src/renderer/lib/codexComposer'
-import * as S from './codex-composer-screens'
+import { codexTextTyped, type ScreenLine } from '../../../src/shared/codex-screen'
+import * as S from '../renderer/codex-composer-screens'
 
 const GLYPH = String.fromCharCode(0x203a)
 const PATH = 'C:\\Users\\alex\\Conductor\\screenshots\\clipboard-1727791234567.jpg'

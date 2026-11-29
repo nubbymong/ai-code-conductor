@@ -17,7 +17,12 @@
 //    switch's module is gone, neither CLI's run screen holds a bracketed
 //    paste (the path paste) or Codex's Ctrl+U take-back, and the renderer
 //    defines none of the typed "sentence path" lines or the plain
-//    terminal's typed path.
+//    terminal's typed path;
+//  - what only the route read is gone with it: Codex's draft placeholder
+//    reading (its take-back's), the image door's own waits in session-input,
+//    and the fetch request's helper-tab branch (a helper tab is answered by
+//    main's remote route, never `fetch`; Snap on the path route was the
+//    branch's last caller).
 // Not part of the deletion, and covered where it lives: the old SSH path's
 // tool route (paste-module.test.ts, the fetch answer; image-transfer-helper
 // .test.ts, the request the renderer types naming the saved file).
@@ -221,5 +226,11 @@ describe('the route\'s code is gone from the source', () => {
     }
     expect(read('src/renderer/lib/codexComposer.ts')).not.toMatch(/function sendImagePathToCodex\b/)
     expect(read('src/renderer/utils/imagePaste.ts')).not.toMatch(/'path-route'/)
+  })
+
+  it('[host] what only the route read is gone too: Codex\'s draft placeholder reading, the image door\'s own waits, and the fetch request\'s helper-tab branch', () => {
+    expect(read('src/shared/codex-image-screen.ts')).not.toMatch(/codexDraftIsImagePlaceholder/)
+    expect(read('src/main/session-input/index.ts')).not.toMatch(/IMAGE_ENTER_DELAY_MS|IMAGE_CODEX_READY_WAIT_MS|IMAGE_PASTE_SETTLE_MS/)
+    expect(read('src/renderer/utils/imageTransfer.ts')).not.toMatch(/SSH_THROUGH_HELPER|HELPER_ENTER_DELAY_MS|onFlowState/)
   })
 })

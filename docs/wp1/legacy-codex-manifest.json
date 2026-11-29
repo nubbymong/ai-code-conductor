@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-29T10:43:25.864Z",
-  "head": "34417bb11f47c6ddf6f005f9b4cdbeb15b29550e",
-  "tree": "1401dbdc968eb249279be011d60ab033c1a865fa",
+  "generatedAt": "2026-11-29T11:13:00.818Z",
+  "head": "b1d1c75596b410a91b2903aefe8c0977bb6bbbb5",
+  "tree": "7783b233c74448c7819832dd7efc49c307db19e4",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4079,
-  "excludedFileCount": 655,
+  "trackedFileCount": 4080,
+  "excludedFileCount": 656,
   "scannedFileCount": 3424,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -140,7 +140,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1162,
-  "pathDigest": "9bcbee18e792582522066742a13ac33a0f86d919440522085815e1e973fa1839",
+  "pathDigest": "ae4cc9ce4d320009603d80c795d2200aac0960a3fbc7a6b882e339976d725f58",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2575,7 +2575,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 51
+      "lineCount": 49
     },
     {
       "path": "src/main/session-resume-enrich.ts",
@@ -3849,7 +3849,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 26
+      "lineCount": 24
     },
     {
       "path": "src/shared/codex-screen.ts",
@@ -6082,7 +6082,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 14
     },
     {
       "path": "tests/unit/main/path-utils-home.test.ts",
@@ -7761,14 +7761,6 @@
       "lineCount": 159
     },
     {
-      "path": "tests/unit/renderer/codex-image-paste.test.ts",
-      "predicates": [
-        "P01",
-        "P13"
-      ],
-      "lineCount": 13
-    },
-    {
       "path": "tests/unit/renderer/codex-mini-icon.test.ts",
       "predicates": [
         "P01",
@@ -9128,7 +9120,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 87
+      "lineCount": 82
     },
     {
       "path": "tests/unit/shared/codex-screen-footer-model.test.ts",
@@ -9177,6 +9169,14 @@
         "P13"
       ],
       "lineCount": 101
+    },
+    {
+      "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 15
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",

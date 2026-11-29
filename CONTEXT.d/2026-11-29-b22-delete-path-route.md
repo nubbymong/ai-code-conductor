@@ -31,5 +31,22 @@ session-input ownership list). The WP1 legacy Codex ledger and manifest were
 reconciled with the manifest tool (nine deleted test rows dropped,
 `imageTransfer.ts` resolved, two new test rows).
 
+Review round 1 (the code-quality review's findings) finished what only the
+route read: the renderer's fetch request lost its helper-tab branch (a tab
+through the session helper is answered by main's remote route, never
+`fetch`, so Snap on the path route was its last caller; beta.21's comment had
+scheduled it to go with the route), so the old SSH path's request is the one
+write it was in 2.1.3-beta.20; `codexDraftIsImagePlaceholder` (the C6
+take-back's reading) went with its cases; the image door's two wait aliases
+were folded into the clipboard paste's constants, values unchanged; stale
+comments naming `CLIPBOARD_SAVE_IMAGE` now name `saveClipboardImage`; the
+renderer's `codex-image-paste.test.ts`, left holding only `codexTextTyped`'s
+wrapped-composer cases, moved to `tests/unit/shared/codex-text-typed-wrap.test.ts`;
+and the ledger rows of every file this branch changed carry a beta.22 entry.
+The guard gained a case for the leftovers. Found on the way and not changed
+here: Settings, Custom Commands, Snap, "Button colour" has never coloured the
+Snap button (the button read the setting and ignored it since v1.3.0); the
+dead read was removed, and the setting itself is left for its own fix.
+
 Security-sensitive paths touched (IPC handlers, preload): the ADR-009 pass is
 deferred for betas and owed on aicc_planning#320.
