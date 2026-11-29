@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
-  "manifestHead": "31bbe25de7065138f0fb477100daf46492b1889c",
+  "manifestHead": "1163e04154cfe163ad9a9f7c4a76735887f88fbc",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9432,8 +9432,8 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.22 test (tests/unit/main/sign-in-tab-starts-claude.test.ts, aicc_planning#458): a sign-in tab on this computer types the Claude tab's own line for the resolved Claude Code, under its account only; a terminal tab types only its folder line, the mark does nothing on an elevated terminal, a sign-in tab with no account set up here or no Claude Code found starts nothing, and a held one starts nothing once Claude Code is switched off; isLocalSignInSpawn is never true for another provider's tab, Codex included, and whose tab it can be is the provider registry's answer (SessionProvider.localSignInTab: the Claude Code package declares it, the Codex package does not) (WP1.60 enable/disable)",
-      "note": "created by aicc_planning#458; node-pty and the Claude Code lookup faked; the P13 hits are the Codex tab isLocalSignInSpawn refuses and the Codex package, which declares no sign-in tab"
+      "evidence": "new 2.1.3-beta.22 test (tests/unit/main/sign-in-tab-starts-claude.test.ts, aicc_planning#458): a sign-in tab on this computer types the Claude tab's own line for the resolved Claude Code, under its account only; a terminal tab types only its folder line, the mark does nothing on an elevated terminal, a sign-in tab with no account set up here or no Claude Code found starts nothing, and a held one starts nothing once Claude Code is switched off; localSignInProvider gives no provider for another provider's tab, Codex included, and whose tab it can be is the provider registry's answer (SessionProvider.localSignInTab: the Claude Code package declares it, the Codex package does not) (WP1.60 enable/disable)",
+      "note": "created by aicc_planning#458; node-pty and the Claude Code lookup faked; the P13 hits are the Codex tab localSignInProvider refuses and the Codex package, which declares no sign-in tab"
     },
     {
       "path": "tests/unit/main/spawn-site-inventory.json",

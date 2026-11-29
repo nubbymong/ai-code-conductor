@@ -103,7 +103,7 @@ vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
 
 const consumers = await import('../../../src/main/profile-consumers')
 const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
-const { SIGN_IN_NO_ACCOUNT_REFUSAL, isLocalSignInSpawn, localSignInProvider } = await import('../../../src/main/local-sign-in-tab')
+const { SIGN_IN_NO_ACCOUNT_REFUSAL, localSignInProvider } = await import('../../../src/main/local-sign-in-tab')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 const { _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
@@ -316,25 +316,25 @@ describe('a held sign-in tab is a Claude launch when its wait ends', () => {
 // The one rule pty:spawn and pty-manager both ask (local-sign-in-tab.ts), so
 // the provider-off check and the secrets left out in pty:spawn always match
 // what pty-manager starts.
-describe('isLocalSignInSpawn', () => {
+describe('localSignInProvider', () => {
   const tab = { shellOnly: true, localAccountSignIn: true as const, provider: 'claude' }
 
-  it('the add-account and re-auth tabs, with or without the provider named', () => {
-    expect(isLocalSignInSpawn(tab)).toBe(true)
-    expect(isLocalSignInSpawn({ ...tab, provider: undefined })).toBe(true)
+  it('the add-account and re-auth tabs, with or without the provider named, start Claude Code', () => {
+    expect(localSignInProvider(tab)).toBe('claude')
+    expect(localSignInProvider({ ...tab, provider: undefined })).toBe('claude')
   })
 
   // Mutation to prove this can fail: drop any one clause of the rule.
   it('never an unmarked tab, a Claude tab, an SSH tab, an elevated tab or another provider\'s', () => {
-    expect(isLocalSignInSpawn({ ...tab, localAccountSignIn: undefined })).toBe(false)
-    expect(isLocalSignInSpawn({ ...tab, shellOnly: false })).toBe(false)
-    expect(isLocalSignInSpawn({ ...tab, ssh: { host: 'h' } })).toBe(false)
-    expect(isLocalSignInSpawn({ ...tab, elevated: true })).toBe(false)
-    expect(isLocalSignInSpawn({ ...tab, terminalOptions: { elevated: true } })).toBe(false)
-    expect(isLocalSignInSpawn({ ...tab, provider: 'codex' })).toBe(false)
-    expect(isLocalSignInSpawn({ ...tab, provider: 'not-a-provider' })).toBe(false)
-    expect(isLocalSignInSpawn(undefined)).toBe(false)
-    expect(isLocalSignInSpawn(null)).toBe(false)
+    expect(localSignInProvider({ ...tab, localAccountSignIn: undefined })).toBeNull()
+    expect(localSignInProvider({ ...tab, shellOnly: false })).toBeNull()
+    expect(localSignInProvider({ ...tab, ssh: { host: 'h' } })).toBeNull()
+    expect(localSignInProvider({ ...tab, elevated: true })).toBeNull()
+    expect(localSignInProvider({ ...tab, terminalOptions: { elevated: true } })).toBeNull()
+    expect(localSignInProvider({ ...tab, provider: 'codex' })).toBeNull()
+    expect(localSignInProvider({ ...tab, provider: 'not-a-provider' })).toBeNull()
+    expect(localSignInProvider(undefined)).toBeNull()
+    expect(localSignInProvider(null)).toBeNull()
   })
 
   // Whose tab it can be is the provider registry's answer, not a name in the
@@ -349,10 +349,10 @@ describe('isLocalSignInSpawn', () => {
     const { createCodexPackage } = await import('../../../src/main/providers/codex')
     expect(createCodexPackage().session.localSignInTab).toBeUndefined()
     registerFakeClaudePackage({ localSignInTab: undefined })
-    expect(isLocalSignInSpawn(tab)).toBe(false)
+    expect(localSignInProvider(tab)).toBeNull()
     expect(localSignInProvider({ ...tab, provider: undefined })).toBeNull()
     _resetProviderRegistryForTest()
-    expect(isLocalSignInSpawn(tab)).toBe(false)
+    expect(localSignInProvider(tab)).toBeNull()
   })
 })
 

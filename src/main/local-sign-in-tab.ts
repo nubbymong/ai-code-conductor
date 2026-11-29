@@ -35,8 +35,7 @@ export interface LocalSignInSpawnFields {
  * helper), never elevated, and of a provider whose package says its accounts
  * sign in in such a tab (SessionProvider.localSignInTab). A spawn that names
  * no provider is the default provider's (DEFAULT_PROVIDER_ID). The registry
- * is asked last, so an unmarked spawn never reaches it, and a registry that
- * cannot answer answers no: the tab is then a plain terminal tab.
+ * is asked last, so an unmarked spawn never reaches it.
  */
 export function localSignInProvider(options: LocalSignInSpawnFields | null | undefined): ProviderId | null {
   if (!options) return null
@@ -44,16 +43,7 @@ export function localSignInProvider(options: LocalSignInSpawnFields | null | und
   if ((options.elevated ?? options.terminalOptions?.elevated) === true) return null
   const id = options.provider ?? DEFAULT_PROVIDER_ID
   if (!isProviderId(id)) return null
-  try {
-    return tryGetProvider(id)?.localSignInTab === true ? id : null
-  } catch {
-    return null
-  }
-}
-
-/** Whether a spawn is a sign-in tab on this computer (localSignInProvider). */
-export function isLocalSignInSpawn(options: LocalSignInSpawnFields | null | undefined): boolean {
-  return localSignInProvider(options) !== null
+  return tryGetProvider(id)?.localSignInTab === true ? id : null
 }
 
 /** What a sign-in tab says when it names no account, so Claude Code is not
