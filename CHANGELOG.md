@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.21] - 2026-11-29
+
+### Warnings
+- This beta series begins moving the app's background services, and over the next betas your sessions, onto one helper per machine. If you want a quiet build, stay on the stable release.
+- On Windows, choosing Save sessions at an update keeps the terminals the session helper holds running only if the new version opens within two minutes of the old one closing. The installer's pages count toward those two minutes, so finish the installer promptly.
+- On Windows, Snap takes its picture with the app's own capture and overlay by default. If a press cannot take a picture, the earlier Snap opens for that press; to use the earlier Snap every time, choose Settings, Custom Commands, Snap, Snap on Windows: Previous.
+- A picture you paste or Snap now goes through your clipboard. Snap leaves its picture there, and an image file you copied and paste into Claude Code is replaced on the clipboard by its picture. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.
+- Signing a Claude Code account in on a Linux machine (a preview, off by default) keeps that sign-in on that machine, in a folder only your user there can read. Nothing is copied from this computer. Sign out on the Machines page ends it, and Remove signs the accounts out first.
+- If you use the remote sessions preview, press Check once for each Linux machine after this update: Check installs the new session helper there, which carries pictures and reviews.
+- To go back to 2.1.3-beta.20, download its installer from the GitHub releases page and run it over this version.
+
+> Pictures now reach Claude Code and Codex through each assistant's own clipboard paste, and no file path is typed into any session. Alt+V and Snap put the picture on the clipboard and press the assistant's own paste key, Ctrl+V with only a picture pastes it too, and the very busy Windows computer that made Codex get the picture's file name instead is fixed. On Windows, with remote sessions through the session helper on (a preview, off by default), a Claude Code tab on a Linux machine takes pictures the same way, and a Codex review asked for from it runs on that machine. Right-click a prompt button and choose Send to all sessions to send one press to every session, or the ones you pick.
+
+### Added
+- A picture you paste or Snap now goes into a Claude Code or Codex session through the assistant's own clipboard paste, with no file path typed. Alt+V and Snap put the picture on this computer's clipboard (nothing is written when it is already there) and press the assistant's own paste key, so it shows as [Image #1]. Click into the session first and only [Image #1] appears; with the focus elsewhere in the app, the app also sends a short sentence and presses Enter. This works on Windows, macOS (Option+V) and Linux. On Linux, Claude Code reads the clipboard with xclip (X11) or wl-paste (Wayland), and the hint names them when the one your desktop needs is not installed. On a Mac and on Linux this was checked on test computers only: Wayland desktops, and a Mac's own privacy prompt about pasting from other apps, are not checked yet (in Known issues).
+- Ctrl+V (Cmd+V on a Mac) with only a picture on the clipboard now pastes it as a picture in a Claude Code or Codex session, on this computer or in a Claude Code tab through the session helper. With text on the clipboard it pastes the text, as before. In a plain terminal, a partner shell and an SSH tab on the usual path, it still says there is nothing to paste.
+- On Windows, with remote sessions through the session helper on (a preview, off by default), Alt+V, Ctrl+V with only a picture, and Snap now work in a Claude Code tab on a Linux machine. The picture goes to the machine over the tab's own connection and Claude Code there pastes it with its own paste key, so it shows as [Image #1]. The machine needs no display. This was tried on a Linux x86-64 machine; an arm64 machine, such as a Raspberry Pi, has not been tried yet, and macOS and Windows machines come later.
+- On Windows, with remote sessions through the session helper on (a preview), a Claude Code tab on a Linux x86-64 machine can now ask for a Codex review, and it runs on that machine: the app reads the change there and starts Codex there, on the machine's own Codex sign-in, so it reviews the copy the tab works on. Codex must be installed and signed in on the machine, and its last Check must have found it. The last line of the reply names the machine, the model and the effort. An arm64 machine refuses a review with a reason until it is proven there, and a tab on the usual SSH path is still refused (in Known issues).
+- Right-click any prompt button and choose Send to all sessions to send that one press to every open Claude Code and Codex session, or only the ones you pick: the same question, All or Choose sessions, that Shift+click on a Global button asks. It works for a Global prompt button or one that belongs to a single config, and the button itself does not change. The item is greyed out, with its reason, for a button with arguments or in Ask Conductor.
+
+### Changed
+- After Snap, the picture stays on your clipboard, as a Snipping Tool picture does, so you can paste it elsewhere. When the assistant does not show a picture, the app types nothing more and a hint above the command bar says why, with the picture still on the clipboard. It never types a path in its place. Claude Code's paste key is read from the account's keybindings file; when the app cannot send that key, the hint asks you to press Claude Code's own key.
+- In a plain terminal, or a session's partner shell while its partner view is shown, Alt+V now goes to the program there as a key and no path is typed. Before, it typed the image's path. A program you start there by hand reads the clipboard itself.
+
+### Fixed
+- On Windows, a picture you Snap into a Codex session, or paste there with Alt+V from outside the terminal, no longer reaches Codex as text naming its file when the computer is very busy. Codex now gets one key press instead of a path whose characters had to arrive quickly enough to count as a paste. In the load test (eight presses each for Codex and Claude Code, with up to three busy processes on a test computer), every picture arrived as the picture.
+
 ## [2.1.3-beta.20] - 2026-11-27
 
 ### Warnings
@@ -2298,6 +2325,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.21]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.21
 [2.1.3-beta.20]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.20
 [2.1.3-beta.19]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.19
 [2.1.3-beta.18]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.18
