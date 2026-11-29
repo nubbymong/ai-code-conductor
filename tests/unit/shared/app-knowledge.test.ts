@@ -2904,7 +2904,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')
     const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
-    expect(whatsNew).toContain('and a Codex review asked for from it runs on that machine (x86-64 so far).')
+    expect(whatsNew).toContain('Windows remote sessions preview: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).')
     expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A Codex review from a Linux x86-64 tab runs there')
   })
 
