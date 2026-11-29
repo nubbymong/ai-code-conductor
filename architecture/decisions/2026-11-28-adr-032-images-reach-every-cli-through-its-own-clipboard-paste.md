@@ -280,21 +280,27 @@ binding, because that would override the user's choice (PK1).
 - Code deleted once nothing uses it: the bracketed path paste of both CLIs,
   Codex's Ctrl+U take-back, the typed "sentence path" lines of both CLIs
   (Codex's composer line and Claude Code's 'enter' line), and the plain
-  terminal's typed path. They stay for one beta behind a test switch that only
-  an unpackaged run reads, so the proof can run both routes in one job, and go
-  in 2.1.3-beta.22.
+  terminal's typed path. They stayed for one beta (2.1.3-beta.21) behind a
+  test switch that only an unpackaged run read, so the proof could run both
+  routes in one job, and were deleted in 2.1.3-beta.22
+  (aicc_planning#459), with the switch, the `clipboard:saveImage` channel,
+  `pty:submitPrompt`'s image path and the gate job's path-route group. The
+  old SSH path's tool route (decision 9) and vision screenshots' target
+  (decision 8) are not part of that deletion.
 
 ## Probes and their fallbacks
 
 Each runs before the build it gates, except PW3 and PK1: they need the
 installed 2.1.3-beta.21 on the Windows test VM, so they run with its smoke
 after publish. PR3, planned for phase 5 on the Raspberry Pi test host, did not
-run either: the plan's drop order (s6) moves it, with the Pi lines, to
-2.1.3-beta.22, and this beta ships image paste into a helper tab on arm64
-untried, as its known issue says. The decision lines are fixed before
-measuring and written into each probe's header. The Result column says what
-each run found, read from that run's own readings (the CI run's artifact, or
-the readings saved from the host), as at the 2.1.3-beta.21 cut on 29 Nov 2026.
+run either, and neither did the other Pi lines (PV1 and PV2). They had not
+run as of the 2.1.3-beta.22 cut (29 Nov 2026) and still run on the Raspberry Pi
+test host with the arm64 review line. This beta ships image paste into a
+helper tab on arm64 untried, as its known issue says. The decision lines are
+fixed before measuring and written into each probe's header. The Result
+column says what each run found, read from that run's own readings (the CI
+run's artifact, or the readings saved from the host), as at the 2.1.3-beta.21
+cut on 29 Nov 2026.
 
 | Probe | Question | Gates | Runs | Result | If it fails |
 |---|---|---|---|---|---|
@@ -307,7 +313,7 @@ the readings saved from the host), as at the 2.1.3-beta.21 cut on 29 Nov 2026.
 | PL1 | On the GitHub Ubuntu runner under X11: after the app writes `image/png`, do Claude Code (with xclip, with wl-paste, with neither) and Codex attach? | The Linux writer | Phase 3, on the GitHub Ubuntu runner under Xvfb (X11), 28 Nov 2026: probe run 46139776011, then readings run 46150297567 | Codex attached with xclip, with wl-paste alone and with neither (53 to 55 ms). Claude Code attached only with xclip (58 to 59 ms; `xclip -o -t TARGETS` listed image/png), not with wl-paste alone or with neither. The raw `image/png` write read the same. So under X11 Claude Code needs xclip: without the program its read needs, the app sends no key and the hint names both (`src/main/providers/claude/linux-clipboard-tools.ts`), and no CLI is shown not available. In the readings run Codex took Alt+V in and out of the terminal and Ctrl+V with only a picture, with neither program and with xclip, and Claude Code the same with xclip (55 to 472 ms); with neither, and with wl-paste alone, Claude Code got the hint and no key. Not measured: Wayland desktops | If a CLI does not attach under X11, Snap on Linux app machines says 'Snap into a session is not available on this computer in this beta', with no path; `app-knowledge.ts` gets a known issue, and the owner is told. Alt+V with a picture already there is unaffected. Wayland is not measured in CI and is recorded as not measured; Linux Snap stays experimental (declared exception 7) |
 | PH1 | Does `file.put` store a picture in the holder's `paste/` folder with its hash, refuse over the caps, remove a partial file on a timeout and remove the folder at session end? | Every remote route | Phase 4, then in CI on every run that touches the helper: the Helper job's `helper/tests/paste.rs` on macOS, Windows, Linux x86-64 and Linux arm64 (read in run 46157349203, at 84a3e8a1, 28 Nov 2026; the Helper jobs were green again at the aggregate head 73840513, run 46208532221), and the remote-helper-e2e line in `tests/live/remote-helper-device.live.ts`, on the GitHub Ubuntu runner over ssh to its own sshd (last in run 46206289022, at df9ccf5f, 29 Nov 2026) | Passed: 6 of 6 tests on each of the four Helper jobs, and the live line: a picture stored and read back on the host by its hash (folder 0700, file 0600), the one before it replaced, the caps and refused names answered before a byte, a bad hash and a stalled upload (30 s in the build the installers carry) leaving nothing, and the folder gone after the session's end | It is fixed until it does; no remote route ships without it |
 | PR1 | On Rocky Linux 10 (x86-64, read-only check first: `dnf list --available xclip wl-clipboard xorg-x11-server-Xvfb xwayland-run`), in a held Claude Code session with a throwaway `xclip` script first on `PATH` after the login shell's rc files: does Claude Code show `[Image #1]` and carry the picture? | The Claude Code stand-in on Linux hosts | Phase 5, on the Rocky test host (Rocky Linux 10.2, x86-64), 28 Nov 2026, 11:34Z to 11:37Z | Passed, 3 runs of 3. `dnf list --available` (read-only): xclip and wl-clipboard (EPEL) and xwayland-run (AppStream) are available, and xorg-x11-server-Xvfb is not; nothing was installed. Claude Code 2.1.332, started as `remoteLaunchSpec` starts it, with a throwaway `xclip` script first on `PATH` after the rc files: Ctrl+V showed `[Image #1]`, and the turn carried the picture byte for byte (a 168-byte, 64 by 64 PNG), in two runs. Claude Code ran the script by `PATH` with no shell between: `xclip -selection clipboard -o -t TARGETS`, then `xclip -selection clipboard -o -t image/png`. The fallback was read too, in a third run: with `WAYLAND_DISPLAY` naming a path with no socket and only a throwaway `wl-paste` first on `PATH`, it ran `wl-paste --list-types`, then `wl-paste --type image/png`, and passed the same way. The model was a loopback stand-in that names the colour of the picture the turn carries, not a real model | If Claude Code does not consult the stand-in, `WAYLAND_DISPLAY` is set to a session-folder path so it asks `wl-paste` first; if neither, image paste into a Claude Code helper tab shows as not available yet, as for a remote Codex session (decision 9), and the owner is told |
-| PR3 | On the Raspberry Pi 5 (arm64): what are `XDG_SESSION_TYPE` and `/run/user/<uid>/wayland-*`, and does the session's stand-in leave a desktop session untouched? | The same, on a host with a desktop | Not run yet: it runs on the Raspberry Pi test host with the arm64 review line (PV1 and PV2 there, `helper/probes/README.md`); the plan's drop order (s6) moves the Pi lines to 2.1.3-beta.22 | Not run yet | Recorded; the stand-in is per session and on `PATH` only, so a desktop does not change it |
+| PR3 | On the Raspberry Pi 5 (arm64): what are `XDG_SESSION_TYPE` and `/run/user/<uid>/wayland-*`, and does the session's stand-in leave a desktop session untouched? | The same, on a host with a desktop | Not run yet: it runs on the Raspberry Pi test host with the arm64 review line (PV1 and PV2 there, `helper/probes/README.md`); the Pi lines had not run as of the 2.1.3-beta.22 cut (29 Nov 2026) | Not run yet | Recorded; the stand-in is per session and on `PATH` only, so a desktop does not change it |
 | PR4 | On the Windows test VM over OpenSSH: in one connection, does a process with a message-only window write CF_DIB and PNG, does a child `powershell -Sta` read it with `GetImage()`, is the console user's clipboard unchanged, and does a holder started in one connection still serve its CLI after a disconnect? | Windows hosts (R1) | Recorded in beta.21 (cheap), on the Windows test VM over Win32-OpenSSH 9.5.4.1, from 23:59Z on 28 Nov to 00:04Z on 29 Nov 2026; the build is 2.1.3-beta.27 | Recorded; it gates beta.27's build, not this beta. The write: yes, a message-only window in the SSH logon (session 0, its own window station `Service-0x0-<luid>$`) writes CF_DIB and `PNG` of a known 64 by 48 picture. The read: yes, a child `powershell -Sta` reads the exact pixels with `GetImage()`. The console clipboard: unchanged; the console session's `WinSta0` clipboard, read in session 1 by a one-shot interactive task before and after, stayed at sequence 0 with no formats. The limit of that check: the console clipboard was empty throughout, and the reader's positive control ran in the SSH window station only. After a disconnect: no with a plain start (`Start-Process`), since the sshd job has KILL_ON_JOB_CLOSE and the holder dies at the disconnect; yes with CREATE_BREAKAWAY_FROM_JOB, which the job's BREAKAWAY_OK allows: the holder survives, and a reader it starts after the disconnect gets the picture. A reader started by a new connection's shell sees an empty clipboard, because each SSH connection is its own logon with its own window station | Windows hosts show image paste as not available yet, and the owner is told before Windows hosts become a default |
 | PR2 | On Ubuntu in CI, then on Rocky and the Pi with only the helper binary: does arboard 3.6.1 in Codex 0.157.1 start on a private data-control socket with no `wl_compositor`, and does Ctrl+V attach the picture? | Codex on Linux hosts (R4) | 2.1.3-beta.24, with Codex remote sessions: first on Ubuntu in CI, then on the Rocky test host and the Raspberry Pi test host | Not run yet: none of its three legs has run | The private X11 server (R3); if that fails too, image paste into a remote Codex session stays not available and the owner is told |
 | PR5 | On a Mac over SSH, with and without a desktop login: can `osascript` and NSPasteboard read and write the pasteboard, and does a prompt show on the Mac's screen? | macOS hosts (R6) | 2.1.3-beta.26, with macOS hosts; it needs someone at a Mac | Not run yet | Image paste on a macOS host needs a desktop login and a one-time prompt accepted at the Mac (aicc_planning#449), or shows as not available yet |
@@ -331,8 +337,10 @@ go on aicc_planning#320.
   up. So the token is a new renderer-held capability on this channel, worth
   one paste of one picture into one session. The attack lens: a renderer that
   forges presses for a session it does not show, or replays or redirects a
-  Snap token. The old image branch of `PTY_SUBMIT_PROMPT` stays for this
-  beta, refused in main unless unpackaged with the switch.
+  Snap token. The old image branch of `PTY_SUBMIT_PROMPT` stayed for
+  2.1.3-beta.21, refused in main unless unpackaged with the switch, and was
+  deleted in 2.1.3-beta.22 (aicc_planning#459): the channel's strict payload
+  now refuses an image path outright.
 - **Writing the user's clipboard.** Only on the user's own Snap, or on Alt+V
   with a copied image file. The picture stays as an ordinary item, so Windows
   clipboard history and cloud sync follow the user's own settings, as Snipping

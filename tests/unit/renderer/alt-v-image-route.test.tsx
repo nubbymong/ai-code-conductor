@@ -11,14 +11,14 @@
  *    that is not running gets nothing and the hint says so;
  *  - a tab on the old SSH path: main answers today's fetch request, which
  *    the renderer types naming the saved file, never its path (Q9);
- *  - main's note for what was not pasted goes to the session's paste hint;
- *  - only main's path-route answer (the test switch, an unpackaged run) runs
- *    the beta.20 path flow.
+ *  - main's note for what was not pasted goes to the session's paste hint.
+ * (main's path-route answer, behind the test switch, ran the beta.20 path
+ * flow until it went in 2.1.3-beta.22: aicc_planning#459; its case went
+ * with it.)
  * Red on 0c54a1c6: Alt+V saved the picture and typed its path (or pasted it
  * through pty.submitImage), into a plain terminal and a partner shell too,
  * and main was never told of the press. Mutant this must catch: the path
- * fallback restored (the beta.20 route taken without main's path-route
- * answer).
+ * fallback restored (the beta.20 route taken).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -150,17 +150,6 @@ describe('Alt+V with focus outside the terminal, a Claude Code or Codex session 
     expect(imageKey).toHaveBeenCalledWith({ sessionId: 'ss1', chord: 'image', focused: false })
     expect(h.sendFetchRequestFor).toHaveBeenCalledWith('ss1', 'clipboard-1.jpg', PASTE_SENTENCE)
     expect(saveImage).not.toHaveBeenCalled()
-  })
-
-  it('only main\'s path-route answer (the test switch) runs the beta.20 path flow, by the line main named', async () => {
-    answer = { outcome: 'path-route', line: 'composer' }
-    await altV([session('cx1', { provider: 'codex' } as Partial<Session>)], 'cx1')
-    expect(h.pasteImageByPathRoute).toHaveBeenCalledWith('cx1', 'composer')
-    answer = { outcome: 'path-route', line: 'enter' }
-    await altV([session('cl1')], 'cl1')
-    expect(h.pasteImageByPathRoute).toHaveBeenLastCalledWith('cl1', 'enter')
-    expect(h.pasteImageByPathRoute).toHaveBeenCalledTimes(2)
-    expect(h.writes).toEqual([])
   })
 })
 

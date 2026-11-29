@@ -86,4 +86,30 @@ describe('CacheStore', () => {
     const reloaded = await store.load()
     expect(reloaded.repos['a/b']?.lastSynced).toBe(2)
   })
+
+  // aicc_planning#452: the app hands the store CONFIG's getter, because first-run
+  // setup moves CONFIG after start. A store that kept the first folder wrote the
+  // cache into the old CONFIG for the rest of that run.
+  // Mutation to prove this can fail: keep the folder the constructor was given.
+  it('a folder given as a function is asked at each use, so the file follows it', async () => {
+    const second = await fs.mkdtemp(path.join(os.tmpdir(), 'ghcache-moved-'))
+    let folder = tmp
+    const following = new CacheStore(() => folder)
+    const c = await following.load()
+    c.repos['a/b'] = { etags: {}, lastSynced: 1, accessedAt: 1 }
+    c.lru = ['a/b']
+    await following.save(c)
+    expect(await fs.readdir(tmp)).toContain('github-cache.json')
+
+    folder = second
+    const moved = await following.load()
+    expect(moved.repos).toEqual({})
+    moved.repos['c/d'] = { etags: {}, lastSynced: 2, accessedAt: 2 }
+    moved.lru = ['c/d']
+    await following.save(moved)
+    expect(await fs.readdir(second)).toContain('github-cache.json')
+    expect((await following.load()).repos['c/d']?.lastSynced).toBe(2)
+    // The first folder's file is left as it was.
+    expect((await store.load()).repos['a/b']?.lastSynced).toBe(1)
+  })
 })

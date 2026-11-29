@@ -23,8 +23,9 @@
 // through the run screen of the provider that runs it, by that package's
 // member for the door. Those members are outside the module, so they are
 // counted here, in the two packages: the Codex package's door members
-// (providers/codex/run-screen-doors.ts: the submit primitive and the image
-// rule, and the prompt's refused-text typing) and the Claude Code package's
+// (providers/codex/run-screen-doors.ts: the submit primitive, since
+// 2.1.3-beta.21 the clipboard paste rule (the image rule until
+// 2.1.3-beta.22), and the prompt's refused-text typing) and the Claude Code package's
 // run screen (providers/claude/run-screen.ts: the rules the module typed for
 // every session that was not Codex, moved unchanged). A member types only
 // through what its door hands it (RunScreenTyping, whose write is the
@@ -166,7 +167,7 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     attemptTmuxPush: { count: 3, why: 'the SSH launch sequence: the tmux push, its Ctrl-C and its clean-up line', until: 'S25 (the launch spec, remotely)' },
     spawnPtyResolved: {
       count: 8,
-      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3)",
+      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3), which is also the write a local sign-in tab's Claude Code line goes through (aicc_planning#458), so that tab adds no site",
       until: 'S25 and S11 (the launch writes)',
     },
     // 2.1.3-beta.17 (plan section B1.2, S16 step 5): the two Codex writers
@@ -191,10 +192,10 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     spawnClaudeInsights: { count: 1, why: "Insights' own report terminal: /exit", until: 'S18' },
   },
   'src/main/providers/codex/session-screen.ts': {
-    run: { count: 1, why: "the run screen's writer: the raw writer the Codex run screen types through, reached only through runScreen.submit and (2.1.3-beta.17 C6) runScreen.submitImage, which only this module calls; both go through its one helper, onRun", until: 'stays' },
+    run: { count: 1, why: "the run screen's writer: the raw writer the Codex run screen types through, reached only through runScreen.submit and (2.1.3-beta.21, ADR-032) runScreen.submitClipboard, which only this module calls; both go through its one helper, onRun (runScreen.submitImage, 2.1.3-beta.17 C6, went with the path route in 2.1.3-beta.22)", until: 'stays' },
   },
   'src/main/providers/codex/index.ts': {
-    '(top level)': { count: 3, why: "the Codex package's runScreen.submit itself, handing a submission to its run (submitCodexText); (2.1.3-beta.17 C6, aicc_planning#415) its runScreen.submitImage, handing an image to its run (submitCodexImage): the image door's Codex rule, which only this module calls; and (2.1.3-beta.21, ADR-032) its runScreen.submitClipboard, handing a clipboard paste to its run (submitCodexClipboard): the clipboard paste door's Codex rule, new, not moved", until: 'stays' },
+    '(top level)': { count: 2, why: "the Codex package's runScreen.submit itself, handing a submission to its run (submitCodexText); and (2.1.3-beta.21, ADR-032) its runScreen.submitClipboard, handing a clipboard paste to its run (submitCodexClipboard): the clipboard paste door's Codex rule, new, not moved. (Its runScreen.submitImage, the 2.1.3-beta.17 C6 image door's Codex rule, went with the path route in 2.1.3-beta.22: aicc_planning#459.)", until: 'stays' },
   },
   // 2.1.3-beta.18 section 4 (aicc_planning#432): the doors' Codex calls,
   // moved here from the module, which made each one for a session it tested
@@ -203,7 +204,8 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     retry: { count: 1, why: "the Watchdog's retry door's Codex rule: the submit primitive, with the door's ready wait, its readyBy and the incident check", until: 'stays' },
     prompt: { count: 2, why: "a prompt button's Send on Codex: the submit primitive, and a text it refused before typing anything typed with no Enter through the door's typing (the write port)", until: 'stays' },
     marker: { count: 1, why: "a canvas marker's Codex rule: the submit primitive, within the marker queue's bound", until: 'stays' },
-    image: { count: 2, why: "an image's Codex rule (C6): the image rule's presence checked, then the image handed to it", until: 'stays' },
+    // (image, the C6 image path rule's door member, went with the path route
+    // in 2.1.3-beta.22: aicc_planning#459.)
     // 2.1.3-beta.21 (ADR-032, plan phase 2, 2.1.3): new, not moved.
     clipboard: { count: 2, why: "the clipboard paste's Codex rule: the rule's presence checked, then the key and the sentence handed to it (the key as one write, then Codex's placeholder, then the sentence and Enter through the submit primitive)", until: 'stays' },
     ask: { count: 1, why: "Ask Conductor's question on Codex: the submit primitive, after the characters Codex's prompt drops are taken out", until: 'stays' },
@@ -215,7 +217,8 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
   'src/main/providers/claude/run-screen.ts': {
     retryClaudeLine: { count: 2, why: "the Watchdog's retry into a Claude Code session: the line, then Enter as its own write, each after the leave key on an SSH Persistent session (a tab through the session helper since the 2.1.3-beta.18 fix round, every tab since PR 763 fix round 9; until then the line and Enter in one write, the bytes submitLine typed)", until: 'S13 (once main reads a Claude Code screen)' },
     sendClaudePrompt: { count: 2, why: "a prompt button's Send into a Claude Code session: the text, then Enter as its own write", until: 'S13 (once main reads a Claude Code screen)' },
-    pasteClaudeImage: { count: 3, why: "an image into a Claude Code session (X1.2): the path as a bracketed paste, the sentence, then Enter, each its own write", until: '2.1.3-beta.22 (the path route goes; ADR-032)' },
+    // (pasteClaudeImage, the X1.2 image path paste, went with the path route
+    // in 2.1.3-beta.22 as this list said it would: aicc_planning#459.)
     // 2.1.3-beta.21 (ADR-032, plan phase 2, 2.1.3): new, not moved.
     pasteClaudeClipboard: { count: 3, why: "Claude Code's own clipboard image paste: its paste key as one write (never in a bracketed paste), then, after its placeholder and only for a press from outside the terminal or Snap, the sentence, then Enter, each its own write", until: 'stays' },
     // 2.1.3-beta.19 section 6.1 (aicc_planning#440): new, not moved.

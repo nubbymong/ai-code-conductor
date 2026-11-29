@@ -174,6 +174,28 @@ describe('GitHubConfigStore', () => {
     expect(entries).toEqual(['github-config.json'])
   })
 
+  // aicc_planning#452: the app hands the store CONFIG's getter, because first-run
+  // setup moves CONFIG after start. A store that kept the first folder wrote a
+  // GitHub sign-in made during the first-run walkthrough into the old CONFIG,
+  // which no later start reads.
+  // Mutation to prove this can fail: keep the folder the constructor was given.
+  it('a folder given as a function is asked at each use, so the file follows it', async () => {
+    const second = await fs.mkdtemp(path.join(os.tmpdir(), 'ghcfg-moved-'))
+    let folder = tmp
+    const following = new GitHubConfigStore(() => folder)
+    await following.write(sample())
+    expect(await fs.readdir(tmp)).toEqual(['github-config.json'])
+
+    folder = second
+    expect(await following.read()).toBeNull()
+    const changed = { ...sample(), enabledByDefault: true }
+    await following.write(changed)
+    expect(await fs.readdir(second)).toEqual(['github-config.json'])
+    expect(await following.read()).toEqual(changed)
+    // The first folder's file is left as it was.
+    expect(await store.read()).toEqual(sample())
+  })
+
   it('corrupt JSON → null', async () => {
     await fs.writeFile(path.join(tmp, 'github-config.json'), 'not json', 'utf8')
     expect(await store.read()).toBeNull()

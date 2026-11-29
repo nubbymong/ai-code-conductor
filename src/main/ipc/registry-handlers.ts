@@ -4,8 +4,11 @@ import { initModelRegistry, getRegistry, onRegistryReload } from '../model-regis
 import { getAccountsService } from '../provider-accounts'
 import { followInstalledCodexModels } from '../installed-codex-models'
 
-export function registerRegistryHandlers(resourcesDir: string): void {
-  initModelRegistry(resourcesDir)
+/** `configDir`: the CONFIG folder in use (index.ts passes config-manager's
+ *  getConfigDir), so the model data's last good copy follows a Resources
+ *  folder chosen at first-run setup (aicc_planning#452). */
+export function registerRegistryHandlers(resourcesDir: string, configDir?: () => string): void {
+  initModelRegistry(resourcesDir, configDir)
   onRegistryReload((reg) => {
     for (const w of BrowserWindow.getAllWindows()) {
       try { w.webContents.send(IPC.REGISTRY_UPDATE, reg) } catch { /* window destroyed */ }

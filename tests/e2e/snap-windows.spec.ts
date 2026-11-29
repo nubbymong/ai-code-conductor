@@ -249,7 +249,6 @@
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFile, spawn, spawnSync } from 'child_process'
-import crypto from 'crypto'
 import fs from 'fs'
 import { createRequire } from 'module'
 import path from 'path'
@@ -380,7 +379,7 @@ function runHelper(args: string[]): Promise<{ code: number; stdout: string; stde
 
 const magicButtons = (dataDir: string) => path.join(dataDir, 'resources', 'CONFIG', 'magic-buttons.json')
 const chooseSnap = (dataDir: string, engine: 'new' | 'previous') =>
-  fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ screenshotColor: '#00FFFF', autoDeleteDays: null, snapEngineWindows: engine }, null, 2))
+  fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ autoDeleteDays: null, snapEngineWindows: engine }, null, 2))
 
 /** The screenshots folder (getResourcesDirectory()/screenshots) and its JPEGs. */
 const shotsDir = () => path.join(ctx!.dataDir, 'resources', 'screenshots')
@@ -1035,7 +1034,7 @@ test.describe('Snap on Windows', () => {
   test('D5 DEFAULT: with no choice saved, a press uses the new Snap', async () => {
     test.setTimeout(PRESS_TEST_MS)
     const { dataDir } = ctx!
-    fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ screenshotColor: '#00FFFF', autoDeleteDays: null }, null, 2))
+    fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ autoDeleteDays: null }, null, 2))
     try {
       const before = jpegs()
       const { overlay, from } = await pressNew()
@@ -1300,13 +1299,12 @@ const atRestWithCount = (screen: string) => { const r = codexRest(screen); retur
 const codexTurns = () => standInEvents.filter((e) => e.ev === 'request' && e.path === '/v1/responses' && e.kind !== 'not-found')
 /** The pictures pressed into the Codex tab so far, in order: since
  *  2.1.3-beta.21 (ADR-032) each by the hash of the decoded pixels of the PNG
- *  the app left on the clipboard (Codex re-encodes what it reads there), on
- *  the path route by the file's SHA-256. */
+ *  the app left on the clipboard (Codex re-encodes what it reads there). */
 const codexSent: string[] = []
 /** How a turn names a picture: its decoded pixels' hash when it is a PNG
- *  (the clipboard route), else its SHA-256 (the path route's JPEG). */
+ *  (the clipboard route), else its SHA-256 (until 2.1.3-beta.22 the path
+ *  route's JPEG). */
 const turnPicture = (i: NonNullable<StandInEvent['images']>[number]): string => i.rgbaSha256 ?? i.sha256 ?? `${i.way ?? 'unknown'} (not inline)`
-const sha256Of = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
 /** Before a press into the Codex tab: Codex at rest, its warning count 1, on
  *  two reads 300 ms apart (a press made while the count shows). */
@@ -1526,8 +1524,10 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 // ===== PART THREE (plan 2.1.3-beta.21 phase 2, 2.1.7, 2.2 and 2.3; ADR-032) =====
 // The clipboard route's probes and its load proof, each run only when the
 // dispatch names it (the snap_e2e_paste input, SNAP_E2E_PASTE): `probe` runs
-// PW2 and PW1; `gate` runs C2 on the path route and on the clipboard route,
-// and C4, under the load grader. Real Claude Code 2.1.332 (SNAP_E2E_CLAUDE,
+// PW2 and PW1; `gate` runs C2 on the clipboard route, and C4, under the load
+// grader (until 2.1.3-beta.22 also C2 on the path route behind the test
+// switch, its control, which went with the route: ADR-032,
+// aicc_planning#459). Real Claude Code 2.1.332 (SNAP_E2E_CLAUDE,
 // installed by the job from its platform package with scripts off) and Codex
 // 0.157.1 (SNAP_E2E_CODEX) run against probe P11's model stand-in, which
 // names each PNG a turn carries by its decoded pixels (png-rgba.cjs).
@@ -1574,12 +1574,12 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 //     1, 2 and 3 busy processes (node, normal priority), each early and late
 //     (GRADES), each count running BUSY_SETTLE_MS before its press (gate run
 //     46129823039 started them at the press, and every path-route press
-//     there pasted and sent, the paste meeting 61 to 75% total CPU). C2 on
-//     the path route (the test switch, CCC_E2E_PATH_ROUTE=1, in its own app
-//     and serial group): each press recorded as a reading, never asserted;
-//     then ONE assertion: at 3 busy processes at least one of its two presses
-//     reaches Codex as text (main's image rule read "the composer held N
-//     characters of the path, as text"; in run 46084512071 both did). C2 on
+//     there pasted and sent, the paste meeting 61 to 75% total CPU). Until
+//     2.1.3-beta.22 the gate also ran C2 on the path route behind the test
+//     switch, in its own app and serial group, as its control: each press a
+//     reading, then one assertion that at 3 busy processes at least one press
+//     reached Codex as text (run 46199316931 read it so). It went with the
+//     route (aicc_planning#459). C2 on
 //     the clipboard route (its own app and group): every press asserted, as
 //     part two's C2 is. C4, Claude Code Snap on the clipboard route (its own
 //     app and group): every press asserted, its turn carrying the picture by
@@ -1724,9 +1724,10 @@ function seedClaudeConfig(dir: string, projectDir: string): void {
   }, null, 2))
 }
 
-/** Launch an app with a Codex tab on the job's Codex 0.157.1, as part two's;
- *  `pathRoute` sets the test switch (the app is not packaged). */
-async function launchCodexPasteApp(name: string, pathRoute: boolean): Promise<{ port: number; standIn: StandIn; projectDir: string }> {
+/** Launch an app with a Codex tab on the job's Codex 0.157.1, as part two's.
+ *  (Its test switch for the path route went with the route in
+ *  2.1.3-beta.22: aicc_planning#459.) */
+async function launchCodexPasteApp(name: string): Promise<{ port: number; standIn: StandIn; projectDir: string }> {
   ctx = undefined
   codexSent.length = 0
   standInEvents.length = 0
@@ -1752,7 +1753,6 @@ async function launchCodexPasteApp(name: string, pathRoute: boolean): Promise<{ 
       CCC_E2E_SNAP_HELPER: HELPER,
       ...DEAD_PROXY,
       ...coldPowerShellEnv(dataDir),
-      CCC_E2E_PATH_ROUTE: pathRoute ? '1' : undefined,
     }),
   })
   ctx.app.on('console', (m) => { mainLines.push(m.text()) })
@@ -1976,7 +1976,7 @@ test.describe('PW2: one Electron clipboard write of image/png, read back as Win3
   test.beforeAll(async () => {
     test.setTimeout(LAUNCH_MS + 30_000)
     stopCpu = cpuSampler('pw2')
-    await launchCodexPasteApp('pw2', false)
+    await launchCodexPasteApp('pw2')
   })
   test.afterAll(async () => { stopCpu(); await closeIsolatedApp(ctx); ctx = undefined })
 
@@ -2002,7 +2002,7 @@ for (const cli of ['codex', 'claude'] as const) {
       test.setTimeout(LAUNCH_MS + CODEX_START_MS + 60_000)
       stopCpu = cpuSampler(`pw1-${cli}`)
       if (cli === 'codex') {
-        const a = await launchCodexPasteApp('pw1-codex', false)
+        const a = await launchCodexPasteApp('pw1-codex')
         standIn = a.standIn
         await openCodexPasteTab(a.projectDir, 'PW1 Codex')
       } else {
@@ -2057,63 +2057,6 @@ async function gradedRectangle(i: number, grade: number, body: (p: { before: str
   }
 }
 
-test.describe('GATE C2 on the path route (the test switch): each press a reading, then one assertion', () => {
-  test.describe.configure({ mode: 'serial' })
-  pasteSkips('gate')
-  const rows: Array<Record<string, unknown>> = []
-  let standIn: StandIn | undefined
-  let stopCpu: () => void = () => {}
-  test.beforeAll(async () => {
-    test.setTimeout(LAUNCH_MS + CODEX_START_MS + 60_000)
-    stopCpu = cpuSampler('gate-c2-path')
-    const a = await launchCodexPasteApp('gate-c2-path', true)
-    standIn = a.standIn
-    await openCodexPasteTab(a.projectDir, 'Gate C2 path')
-  })
-  test.afterAll(async () => {
-    test.setTimeout(120_000)
-    stopCpu()
-    savePaste('gate-c2-path', rows)
-    await closeIsolatedApp(ctx)
-    ctx = undefined
-    await standIn?.close()
-  })
-
-  GRADES.forEach((grade, i) => {
-    test(`C2 path route, press ${i + 1}, ${grade} busy: a reading`, async () => {
-      test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)
-      const r: Record<string, unknown> = { press: i + 1, grade, startedAt: Date.now() }
-      try {
-        await expectCodexAtRestWithCount()
-        await gradedRectangle(i, grade, async ({ before, turnsBefore, from }) => {
-          await expect.poll(() => jpegs().filter((f) => !before.includes(f)).length, { timeout: OVERLAY_MS, intervals: [50] }).toBe(1)
-          const file = path.join(shotsDir(), jpegs().find((f) => !before.includes(f))!)
-          const sha = sha256Of(file)
-          await expect.poll(() => linesSince(from, '[codex-image]').some((l) => / pasted and sent; | not pasted /.test(l)), { timeout: CODEX_TURN_MS, intervals: [100] }).toBe(true)
-          const lines = linesSince(from, '[codex-image]')
-          r.lines = lines
-          r.pasted = lines.some((l) => / pasted and sent; /.test(l))
-          r.asText = lines.some((l) => /characters of the path, as text/.test(l))
-          await expect.poll(() => codexTurns().length, { timeout: CODEX_TURN_MS, intervals: [100] }).toBeGreaterThan(turnsBefore)
-          r.turnCarriedPicture = (codexTurns()[turnsBefore].images ?? []).some((im) => im.sha256 === sha)
-        })
-      } catch (e) {
-        r.error = (e as Error).message.split('\n')[0].slice(0, 300)
-      } finally {
-        r.endedAt = Date.now()
-        rows.push(r)
-        await expect.poll(async () => atRestWithCount(await codexScreen()), { timeout: CODEX_TURN_MS, intervals: [250] }).toBe(true).catch(() => { r.notAtRestAfter = true })
-      }
-    })
-  })
-
-  test('C2 path route: at 3 busy processes at least one of its two presses reaches Codex as text', () => {
-    const at3 = rows.filter((r) => r.grade === 3)
-    expect(at3.length, 'both presses at 3 busy processes were read').toBe(2)
-    expect(at3.some((r) => r.asText === true), `the path route's presses at 3 busy processes: ${JSON.stringify(at3)}`).toBe(true)
-  })
-})
-
 test.describe('GATE C2 on the clipboard route: every press at every grade reaches Codex as its picture', () => {
   test.describe.configure({ mode: 'serial' })
   pasteSkips('gate')
@@ -2122,7 +2065,7 @@ test.describe('GATE C2 on the clipboard route: every press at every grade reache
   test.beforeAll(async () => {
     test.setTimeout(LAUNCH_MS + CODEX_START_MS + 60_000)
     stopCpu = cpuSampler('gate-c2-clipboard')
-    const a = await launchCodexPasteApp('gate-c2-clipboard', false)
+    const a = await launchCodexPasteApp('gate-c2-clipboard')
     standIn = a.standIn
     await openCodexPasteTab(a.projectDir, 'Gate C2 clipboard')
   })

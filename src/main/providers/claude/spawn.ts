@@ -199,14 +199,15 @@ export function buildClaudeLocalSpawn(
   // line to disk) or the config file. Same-user processes can still read the
   // env — that is the existing local-trust boundary, and it is strictly better
   // than a secret sitting in ConsoleHost_history.txt forever.
-  if (opts.shellOnly && opts.terminalSecret) env.CCC_ARG_SECRET = opts.terminalSecret
+  if (opts.shellOnly && opts.signIn !== true && opts.terminalSecret) env.CCC_ARG_SECRET = opts.terminalSecret
   // Command-button secrets, same contract, one variable per command: the
   // button types `${env:CCC_CMD_SECRET_<id>}` and the shell expands it. Only a
   // SHELL spawn gets them -- typed into Claude's TUI the reference is just
   // text. The id was validated in main before it got here, and is checked
   // again on the way into a variable name because this is the last line of
-  // defence before the environment.
-  if (opts.shellOnly && opts.commandSecrets) {
+  // defence before the environment. A sign-in tab runs Claude Code, so it
+  // gets none either (pty:spawn sends none for one).
+  if (opts.shellOnly && opts.signIn !== true && opts.commandSecrets) {
     for (const [id, value] of Object.entries(opts.commandSecrets)) {
       const name = commandSecretEnvName(id)
       if (name && typeof value === 'string' && value) env[name] = value
@@ -216,9 +217,9 @@ export function buildClaudeLocalSpawn(
   // Protective CLAUDE_* env, stamped for EVERY local session kind — including
   // shell-only and elevated shells, which used to be exempt. The vars are inert
   // for the shell itself; they only matter if a `claude` starts inside the
-  // session. And a shell-only session is exactly where users DO start one by
-  // hand — the account re-auth flow drops them at a prompt to run `claude
-  // /login`. The old exemption meant that hand-run claude kept mouse tracking:
+  // session. And a shell-only session is exactly where one DOES start: by
+  // hand in any terminal tab, and by the app in a sign-in tab (signIn, where
+  // the user then signs in, when it asks or with /login). The old exemption meant that claude kept mouse tracking:
   // xterm's selection service was disabled, so right-click (which assumes "no
   // selection ⇒ paste") pasted the clipboard into the PTY — at a PowerShell
   // prompt that EXECUTES whatever was on the clipboard — and the forwarded
@@ -274,8 +275,14 @@ export function buildClaudeLocalSpawn(
   // to it (withFullyQualifiedProgramLookup), as in a Claude session. Any other
   // terminal tab keeps the user's own lookup rules.
   const tabEnv = opts.shellOnly && opts.fullyQualifiedLookup && os.platform() === 'win32' ? withFullyQualifiedProgramLookup(env) : env
+  // A sign-in tab (opts.signIn, nubbymong/aicc_planning#458) is shell-only, but
+  // the app types Claude Code's launch line into it (buildClaudeSignInLine):
+  // it takes the Claude session's launcher below, never the user's own
+  // terminal shell (off Windows that line is sh syntax) and never an
+  // elevated one.
+  const terminalTab = opts.shellOnly === true && opts.signIn !== true
 
-  if (opts.shellOnly && opts.elevated) {
+  if (terminalTab && opts.elevated) {
     // Windows: gsudo by the full path found in PATH's folders, never by name;
     // without it no elevated terminal starts.
     if (os.platform() === 'win32') {
@@ -295,7 +302,7 @@ export function buildClaudeLocalSpawn(
     return { cmd: 'sudo', args: [...elevatedKeptVariables(tabEnv), shell, ...shellArgs], env: tabEnv }
   }
 
-  if (opts.shellOnly) {
+  if (terminalTab) {
     return { cmd: shell, args: shellArgs, env: tabEnv }
   }
 

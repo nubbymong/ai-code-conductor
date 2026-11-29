@@ -14,15 +14,12 @@
 // there is no `submit`, and no Ask member (Ask Conductor runs on Codex).
 // Each member types only through the run its door hands it (RunScreenTyping,
 // the module's write port), never through the PTY manager.
-import type { HeldScreenRows, RunScreenClipboardResult, RunScreenImageResult, RunScreenTyping, SessionRunScreen } from '../types'
+import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
 import { claudePromptImages } from '../../../shared/claude-screen'
 import { queueClaudeMarkerLine, askClaudePrompt } from '../../canvas/claude-marker-typing'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
 import { randomId } from '../../../shared/id'
-
-const PASTE_START = '\u001b[200~'
-const PASTE_END = '\u001b[201~'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
  *  window of the PTY manager's duplicate guard, which caught a repeated line
@@ -119,29 +116,10 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
   queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter)
 }
 
-/**
- * A saved image (2.1.3-beta.16 X1.2, aicc_planning#405), as Claude Code's
- * own paste: probe P11 found Claude Code attaches a path it gets as a
- * bracketed paste, and reads a path typed as text only as words. So the path
- * goes in as a bracketed paste (ESC [200~ path ESC [201~), then, `settleMs`
- * after it went, a space and the sentence, then, `enterDelayMs` after that,
- * Enter, each its own write, and each only while the run is still the one
- * the door was asked for.
- */
-async function pasteClaudeImage(imagePath: string, sentence: string, opts: { settleMs: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<RunScreenImageResult> {
-  const gone: RunScreenImageResult = { pasted: false, reason: 'session-gone', left: false }
-  if (!typing.live()) return gone
-  const paste = `${PASTE_START}${imagePath}${PASTE_END}`
-  typing.write(paste)
-  await typing.settled(paste, opts.settleMs)
-  if (!typing.live()) return gone
-  const words = ` ${sentence}`
-  typing.write(words)
-  await typing.settled(words, opts.enterDelayMs)
-  if (!typing.live()) return gone
-  typing.write('\r')
-  return { pasted: true }
-}
+// The saved image's path as a bracketed paste (2.1.3-beta.16 X1.2), the
+// `image` member, went with the path route in 2.1.3-beta.22 (ADR-032,
+// aicc_planning#459): every picture now goes in as Claude Code's own
+// clipboard paste (pasteClaudeClipboard, below).
 
 /** ADR-032: how often the clipboard paste reads Claude Code's prompt for its
  *  placeholder (each read is one request to the renderer). */
@@ -235,7 +213,6 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
   retry: (sessionId, text, opts, typing) => retryClaudeLine(sessionId, text, opts, typing),
   prompt: (_sessionId, text, opts, typing) => sendClaudePrompt(text, opts, typing),
   marker: (sessionId, line, opts, typing) => holdClaudeMarker(sessionId, line, opts.canvasId, typing),
-  image: (_sessionId, imagePath, sentence, opts, typing) => pasteClaudeImage(imagePath, sentence, opts, typing),
   // A held session's placeholder on its holder's screen (2.1.3-beta.21), else on its terminal view.
   clipboard: (sessionId, key, sentence, opts, typing) => pasteClaudeClipboard(key, sentence, opts, typing, { placeholders: typing.heldScreen ? holderPlaceholders(typing.heldScreen) : rendererPlaceholders(sessionId), sleep: realSleep, now: () => Date.now() }),
   // A held terminal's lone Enter typed while it was detached goes this long

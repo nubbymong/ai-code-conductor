@@ -85,13 +85,28 @@ const SECRET_FILE_NAMES: ReadonlySet<string> = new Set(
   [...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]),
 )
 
-let _configDir: string | null = null
+/** True for the file name of a secret config (conductor-secret.json,
+ *  ssh-credentials.json): a copy of one is re-hardened to owner-only. */
+export function isSecretConfigFileName(name: string): boolean {
+  return SECRET_FILE_NAMES.has(name)
+}
 
+/**
+ * The CONFIG folder: `CONFIG` in the resources folder, asked for each time.
+ *
+ * NOT cached here (aicc_planning#452). The resources folder can change while the
+ * app runs: first-run setup chooses it after start-up has already read and
+ * written CONFIG. This used to keep the first answer for the life of the
+ * process, so that first session's settings, app-meta, onboarding record and
+ * lastSeenVersion all went to the default folder, and every later start read
+ * the chosen folder's empty CONFIG: the walkthrough again, no What's New, and
+ * the update check back on the stable channel. getResourcesDirectory keeps its
+ * own cache and updates it when the folder is set, so asking it each time costs
+ * nothing and always names the folder in use. What was written to the old
+ * CONFIG before the choice is carried over by config-dir-follow.ts.
+ */
 export function getConfigDir(): string {
-  if (!_configDir) {
-    _configDir = join(getResourcesDirectory(), 'CONFIG')
-  }
-  return _configDir
+  return join(getResourcesDirectory(), 'CONFIG')
 }
 
 export function ensureConfigDir(): void {
@@ -123,8 +138,19 @@ export function ensureConfigDir(): void {
 // always there. Designed to defend against any accidental loss — corrupted
 // writes, errant tooling (incl. our own capture script), or manual mishaps.
 
-const BACKUP_DIR_NAME = '_backups'
+/** The daily backups' folder inside CONFIG. It exists only in a CONFIG folder
+ *  the app has STARTED from (snapshotConfig runs at start, and skips a CONFIG
+ *  that is not there yet). That alone does not make it a folder in use: a first
+ *  run that was closed at the setup screen and started again backs up what
+ *  start-up wrote. config-dir-follow.ts reads it as "in use" only when a day in
+ *  it holds APP_META_FILE_NAME. */
+export const CONFIG_BACKUP_DIR_NAME = '_backups'
 const BACKUP_RETENTION_DAYS = 7
+
+/** app-meta.json. The renderer writes it only once setup has finished and the
+ *  settings have loaded (nothing in the main process writes it at start), so a
+ *  daily backup that holds it was taken at a start after a finished setup. */
+export const APP_META_FILE_NAME: string = CONFIG_FILES.appMeta
 
 export function snapshotConfig(): void {
   try {
@@ -132,7 +158,7 @@ export function snapshotConfig(): void {
     if (!existsSync(configDir)) return
 
     const today = new Date().toISOString().slice(0, 10)
-    const backupRoot = join(configDir, BACKUP_DIR_NAME)
+    const backupRoot = join(configDir, CONFIG_BACKUP_DIR_NAME)
     const todayDir = join(backupRoot, today)
 
     // Once-per-day: if today's folder already exists, just prune and return.
@@ -154,7 +180,7 @@ export function snapshotConfig(): void {
     let copied = 0
     for (const name of readdirSync(configDir)) {
       // Only top-level *.json. Skip the backup dir itself, .tmp/.bak/etc.
-      if (name === BACKUP_DIR_NAME) continue
+      if (name === CONFIG_BACKUP_DIR_NAME) continue
       if (!name.endsWith('.json')) continue
       const src = join(configDir, name)
       try {

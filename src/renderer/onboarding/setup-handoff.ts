@@ -13,9 +13,17 @@
 //     opens for the Codex setup page alone.
 //   - cliSetupAtStart: whether a new version asks for the Claude CLI's
 //     folder trust; never with Claude Code off (there is no Claude CLI to set
-//     up), nor with a config already there.
+//     up), nor with a config already there, nor in a run whose setup screen
+//     has just offered it.
 import { applyFirstRunOutcome } from './save-provider-choice'
 import { skipsClaudeCliSetup, type FirstRunOutcome, type ProviderChoiceView } from './provider-choice'
+
+// A setup screen offered the Claude CLI step in this run: every one goes
+// through it before it ends (the first-run screen as its second step, the
+// version-change screen opens on it). Held in memory only, like the hand-offs
+// in provider-choice.ts: a later start knows nothing of it, so one that still
+// finds the CLI not ready offers the step again (aicc_planning#456).
+let cliStepOfferedThisRun = false
 
 export interface SetupFinishSteps {
   /** First run only: load the config the setup pointed at, before anything
@@ -30,6 +38,11 @@ export interface SetupFinishSteps {
 }
 
 export async function finishSetup(outcome: FirstRunOutcome | undefined, steps: SetupFinishSteps): Promise<void> {
+  // Before the load, not with the stamp: the load is what lets App's start-up
+  // run, and React runs it at once, inside the load, before the stamp below.
+  // That start-up reads the meta from before the stamp; this tells it the
+  // CLI step it would ask for has just been offered (aicc_planning#456).
+  cliStepOfferedThisRun = true
   if (steps.loadConfig) await steps.loadConfig()
   // Synchronous into the store (the save to disk follows), before the stamp
   // and before the start-up after it reads the settings.
@@ -61,6 +74,11 @@ export async function cliSetupAtStart(s: {
   settings: ProviderChoiceView
   isCliReady: () => Promise<boolean>
 }): Promise<'stamp' | 'ask'> {
-  if (s.hasExistingConfig || skipsClaudeCliSetup(s.settings)) return 'stamp'
+  if (cliStepOfferedThisRun || s.hasExistingConfig || skipsClaudeCliSetup(s.settings)) return 'stamp'
   return (await s.isCliReady()) ? 'stamp' : 'ask'
+}
+
+/** Tests only: a new run, as a later start of the app is. */
+export function resetSetupHandoffForTests(): void {
+  cliStepOfferedThisRun = false
 }

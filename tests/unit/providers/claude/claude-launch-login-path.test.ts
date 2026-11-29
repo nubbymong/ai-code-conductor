@@ -281,6 +281,19 @@ describe('a Claude session of a user whose login shell is not of the sh family',
     expect(h.sync).toEqual([])
     expect(h.async).toEqual([])
   })
+
+  // aicc_planning#458: the app types Claude Code's launch line (sh syntax)
+  // into a sign-in tab, so it runs under the Claude session's launcher with
+  // that session's PATH, never the user's fish, and never elevated.
+  it('a sign-in tab of a fish user runs under the Claude session\'s launcher, with the PATH fish builds', async () => {
+    const source = { SHELL: FISH, PATH: APP_PATH, HOME: '/home/u' }
+    await prepare(source)
+    const session = buildClaudeLocalSpawn({ ...BASE_OPTS }, source)
+    expect(session).toEqual({ cmd: '/bin/zsh', args: [], env: { ...source, ...APP_OWNED, PATH: OWN_PATH_ABSOLUTE } })
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true }, source)).toEqual(session)
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true, elevated: true }, source)).toEqual(session)
+    expect(h.sync).toEqual([])
+  })
 })
 
 describe('the CLI checks ask what the launch will run', () => {

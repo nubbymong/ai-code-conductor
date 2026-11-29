@@ -7,8 +7,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
  * keeps (`snapToken`) and no path, as soon as the capture ends: the renderer
  * hands the token to the paste on the paste channel, so the Snap button is
  * usable again while the paste runs. The saved file is still saved (the
- * capture's own), and only the path route behind the test switch answers
- * it, with the session's image line. A capture that names no session is not
+ * capture's own), and no answer names it: the path route behind the test
+ * switch, which answered it with the session's image line, went in
+ * 2.1.3-beta.22 (aicc_planning#459). A capture that names no session is not
  * made. The token itself (keepSnapForPaste, takeSnapForPaste) is one-shot,
  * names no path, and is kept for the session the capture named (review round
  * 1, R1-2), so it is taken only for that session.
@@ -42,22 +43,17 @@ vi.mock('../../../../src/main/snap/windows-engine', () => ({ snapOnWindows: vi.f
 const { registerScreenshotHandlers } = await import('../../../../src/main/ipc/screenshot-handlers')
 
 const win = { isDestroyed: () => false }
-let pathRoute = false
 const snapPaste = {
-  pathRoute: () => pathRoute,
-  pathRouteAnswer: vi.fn(async (_sessionId: string, file: string) => ({ pathRoute: { file, line: 'composer' as const } })),
   keep: vi.fn((_file: string, _sessionId: string) => TOKEN),
 }
 
 beforeEach(() => {
   handlers.clear()
-  pathRoute = false
   captureRectangle.mockClear()
   captureWindow.mockClear()
   captureRectangle.mockImplementation(async () => FILE)
   captureWindow.mockImplementation(async () => FILE)
   snapPaste.keep.mockClear()
-  snapPaste.pathRouteAnswer.mockClear()
   registerScreenshotHandlers(() => win as never, 'win32', snapPaste)
 })
 
@@ -97,13 +93,6 @@ describe('Snap keeps its picture for the paste module: no path reaches the rende
     expect(await rectangle('tab-1')).toEqual({ notCaptured: 'no-desktop' })
     captureWindow.mockImplementation(async () => null)
     expect(await windowItem('tab-1')).toBeNull()
-    expect(snapPaste.keep).not.toHaveBeenCalled()
-  })
-
-  it('the path route behind the test switch only: the file and the session\'s line, for the beta.20 flow, and nothing kept', async () => {
-    pathRoute = true
-    expect(await rectangle('tab-1')).toEqual({ pathRoute: { file: FILE, line: 'composer' } })
-    expect(await windowItem('tab-1')).toEqual({ pathRoute: { file: FILE, line: 'composer' } })
     expect(snapPaste.keep).not.toHaveBeenCalled()
   })
 })

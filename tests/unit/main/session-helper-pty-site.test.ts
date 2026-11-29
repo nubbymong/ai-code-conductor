@@ -38,7 +38,9 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(view).toMatch(/\.spawn\(sessionId, \{ cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session\?\.remoteVia === 'helper' \? 'helper' : undefined, shellOnly, plainTerminal, /)
     // 2.1.3-beta.20 section 5: a sign-in tab's mark goes with its spawn too, on an SSH tab only.
     expect(view).toContain("const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined\n")
-    expect(view).toMatch(/shellOnly, plainTerminal, \.\.\.\(remoteAccountSignIn \? \{ remoteAccountSignIn \} : \{\}\), elevated,/)
+    // aicc_planning#458: and a sign-in tab on this computer carries its own mark, on a tab that is not SSH only.
+    expect(view).toContain('const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined\n')
+    expect(view).toMatch(/shellOnly, plainTerminal, \.\.\.\(remoteAccountSignIn \? \{ remoteAccountSignIn \} : \{\}\), \.\.\.\(localAccountSignIn \? \{ localAccountSignIn \} : \{\}\), elevated,/)
     // A Switch Account on a helper tab carries its conversation into one start (its SSH reconnect), consumed there.
     expect(view).toContain('const carry = !!ssh && session?.carryConversation === true\n')
     expect(view).toContain('if (carry) updateSession(sessionId, { carryConversation: undefined })\n')
@@ -68,8 +70,14 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(timer).toBeGreaterThan(src.indexOf('Launching shell-only PTY'))
     const body = src.slice(timer, src.indexOf('      }), 300)\n', timer))
     expect(body).toContain("if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }")
-    expect(body).toContain("if (typeCdLine && !held) ptyProcess.write(cdCmd + '\\r')")
-    expect(body).toContain('if (launchLine && !held) {')
+    expect(body).toContain("if (typeCdLine && !held && signInLine === null) ptyProcess.write(cdCmd + '\\r')")
+    // aicc_planning#458: a sign-in tab's Claude Code line is the tab's start
+    // command, typed by the start command's own write, so the timer holds the
+    // same two writes as before, both waiting for the answer.
+    expect(body).toContain('const startLine = signInLine !== null ? signInLine : launchLine\n')
+    expect(body).toContain('if (startLine && !held) {')
+    expect(body).toContain("ptyProcess.write(startLine + '\\r')")
+    expect(body.match(/\.write\(/g)).toHaveLength(2)
     expect(body).toContain('releaseLaunchHold()')
     expect(src.match(/whenHeldKnown\(/g)).toHaveLength(1)
   })

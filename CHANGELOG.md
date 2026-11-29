@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.22] - 2026-11-29
+
+### Warnings
+- This beta series begins moving the app's background services, and over the next betas your sessions, onto one helper per machine. If you want a quiet build, stay on the stable release.
+- On Windows, choosing Save sessions at an update keeps the terminals the session helper holds running only if the new version opens within two minutes of the old one closing. The installer's pages count toward those two minutes, so finish the installer promptly.
+- On Windows, Snap takes its picture with the app's own capture and overlay by default. If a press cannot take a picture, the earlier Snap opens for that press; to use the earlier Snap every time, choose Settings, Custom Commands, Snap, Snap on Windows: Previous.
+- A picture you paste or Snap now goes through your clipboard. Snap leaves its picture there, and an image file you copied and paste into Claude Code is replaced on the clipboard by its picture. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.
+- Signing a Claude Code account in on a Linux machine (a preview, off by default) keeps that sign-in on that machine, in a folder only your user there can read. Nothing is copied from this computer. Sign out on the Machines page ends it, and Remove signs the accounts out first.
+- To go back to 2.1.3-beta.21, download its installer from the GitHub releases page and run it over this version.
+
+> A fixes beta, from the beta.21 smoke test. A Resources folder chosen at first run now keeps that first session's settings, so the next start no longer repeats first run, loses What's New or falls back to the stable update channel, and a first run an earlier version already caught can be recovered. The sign-in tab for a Claude Code account now starts Claude Code itself, so you only sign in there, and it no longer trips Windows PowerShell's script policy. A Codex review no longer pastes its findings a second time into the session that asked, a beta's first run shows its waiting update, the Claude CLI Setup screen shows once, and the Windows exe's file properties show the full version.
+
+### Changed
+- Nothing changes for you on a packaged build: the old route that typed an image's file path into a session, kept for one beta behind a test switch, is deleted. Pictures reach Claude Code and Codex only through the assistant's own clipboard paste, as in beta.21. A tab on the usual SSH path still asks Claude to fetch the picture over the connection.
+- Settings, Custom Commands, Snap no longer shows a Button colour. Choosing one did nothing: the Snap button had long stopped being drawn in it.
+
+### Fixed
+- A Resources folder chosen at first run now keeps that first session's settings. Before, the first session was saved in the default folder, and every later start read the chosen folder's empty settings: first run again, no What's New, and the update check back on the stable channel for a beta tester. Your settings folder now follows the Resources folder you choose. If a first session is still sitting in the default folder from an earlier version, the first start on this version can copy its settings across once. It adds only the files the chosen folder lacks, keeps any file already there, deletes nothing, and leaves a note, SETTINGS-COPIED-TO-CHOSEN-FOLDER.txt, in the old settings folder. Settings you saved on a start since then stay as they are.
+- A Codex review no longer pastes an unrequested block, Codex review found N issues on #undefined, into the prompt of the session that asked for it. This happened after every successful review, here or on a machine. The findings come back as the review's own reply, as before.
+- On Windows, when the vision browser's launcher hands off to another browser process and exits within two seconds, the app now tracks the browser that took its place. Closing the app's window, Close sessions, an update install and Stop then end it. Before, it was no longer tracked and kept running until the next start. A quit in the first few seconds after the vision browser starts can still leave it for the next start to end.
+- The footer Update pill now checks again when the update channel changes. Before, on a beta's first run it checked once on the stable channel and showed nothing until the next scheduled check or a restart, even though Check now in Settings found the beta at once.
+- A fresh install with Claude Code installed but signed out no longer shows the Claude CLI Setup screen twice in a row. It shows once, inside first-run setup, and a fresh install that chose Use Codex only no longer meets it again either. A later start of a new version with Claude Code still not ready asks for it again, as before.
+- On Windows, the installed AI Code Conductor.exe now shows the full version, such as 2.1.3-beta.22, as its Product version in the file's properties. It showed 2.1.3.0. The installer, Add or remove programs and the app itself already named the full version.
+- The sign-in tab for a Claude Code account (from adding an account in Settings, Accounts; from Sign in again, Sign in as its own account or Sign in again now on an Account usage card; or from Sign in on the Insights page) now starts Claude Code itself under that account, so you only sign in: when it asks, or by typing /login. Before, it told you to run claude, which Windows PowerShell can refuse for a Claude Code installed with npm (its default script policy blocks the script), and then the account was never signed in. The tab counts as Claude Code in use while it waits and while it runs, so you cannot switch Claude Code off while it is open. It never starts on this computer's own Claude sign-in, and the app still notices the sign-in itself.
+
 ## [2.1.3-beta.21] - 2026-11-29
 
 ### Warnings
@@ -2325,6 +2350,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.22]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.22
 [2.1.3-beta.21]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.21
 [2.1.3-beta.20]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.20
 [2.1.3-beta.19]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.19

@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+/**
+ * aicc_planning#455: the footer Update pill must follow the update channel the
+ * user ends first run on. The footer mounts under the first-run pages, so its
+ * first check runs on the stable default; onboarding then saves beta for a beta
+ * build (TransparencyStep). Before the fix nothing re-checked until the next
+ * 30-minute timer, so a waiting beta showed in Settings "Check now" but not in
+ * the footer.
+ *
+ * The REAL settings store is used (not a fixed mock), and the channel is
+ * changed with the same updateSettings call onboarding makes. The mocked main
+ * process answers each update check from the channel last SAVED to disk, as
+ * github-update.ts getUpdateChannel() does, so a check sent before the save
+ * would still read stable and find nothing.
+ *
+ * Uses React.createElement (not JSX), like the other BottomBar tests.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).__APP_VERSION__ = '2.1.3-beta.20'
+;(globalThis as any).__BUILD_TIME__ = '2026-11-29T00:00:00.000Z'
+
+// What main has on disk for the settings key, and what it would offer.
+let savedChannel: string = 'stable'
+const configSave = vi.fn((key: string, data: { updateChannel?: string }) => {
+  if (key === 'settings') savedChannel = data?.updateChannel ?? 'stable'
+  return Promise.resolve(true)
+})
+// Default: answer at once from the saved channel (a beta is waiting, no stable).
+const answerFromDisk = () => Promise.resolve(savedChannel === 'beta')
+const check = vi.fn(answerFromDisk)
+;(globalThis as any).window.electronAPI = {
+  cli: { check: () => Promise.resolve(true) },
+  config: { save: configSave },
+  update: {
+    check,
+    getVersion: () => Promise.resolve('2.1.3-beta.21'),
+    onAvailable: () => () => {},
+    installAndRestart: vi.fn(),
+  },
+}
+
+const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { default: BottomBar } = await import('../../../src/renderer/components/BottomBar')
+const initialSettings = useSettingsStore.getState().settings
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  savedChannel = 'stable'
+  configSave.mockClear()
+  check.mockReset()
+  check.mockImplementation(answerFromDisk)
+  // A first run: nothing chosen yet, the channel is the stable default.
+  useSettingsStore.setState({ settings: { ...initialSettings, updateChannel: 'stable', updateChannelChosen: undefined }, isLoaded: true })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  try { act(() => { root.unmount() }) } catch { /* already unmounted */ }
+  container.remove()
+  vi.useRealTimers()
+})
+
+async function flush() {
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+}
+
+async function render() {
+  await act(async () => {
+    root.render(React.createElement(BottomBar, { currentView: 'sessions', onViewChange: vi.fn() }))
+    await flush()
+  })
+}
+
+/** The same write onboarding's TransparencyStep makes for a beta build. */
+async function onboardingSavesBeta() {
+  await act(async () => {
+    void useSettingsStore.getState().updateSettings({ updateChannel: 'beta' })
+    await flush()
+  })
+}
+
+function updatePill(): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Update')
+}
+
+describe('BottomBar Update pill after the update channel changes (aicc_planning#455)', () => {
+  it('checks again once onboarding saves the beta channel, and shows the pill for the waiting beta', async () => {
+    await render()
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(updatePill()).toBeUndefined()
+
+    await onboardingSavesBeta()
+
+    expect(check).toHaveBeenCalledTimes(2)
+    // The save went out before the new check, so main read beta from disk.
+    const saveOrder = configSave.mock.invocationCallOrder[0]
+    const recheckOrder = check.mock.invocationCallOrder[1]
+    expect(saveOrder).toBeLessThan(recheckOrder)
+    const pill = updatePill()
+    expect(pill).toBeDefined()
+    expect(pill!.getAttribute('title')).toContain('Update available -- v2.1.3-beta.21')
+  })
+
+  it('makes one check for a channel change, not a storm', async () => {
+    await render()
+    await onboardingSavesBeta()
+    expect(check).toHaveBeenCalledTimes(2)
+
+    // Saving settings again without changing the channel does not check.
+    await act(async () => {
+      void useSettingsStore.getState().updateSettings({ updateChannelChosen: true })
+      await flush()
+    })
+    expect(check).toHaveBeenCalledTimes(2)
+
+    // Nothing more until the regular 30-minute check, which still runs.
+    await act(async () => { vi.advanceTimersByTime(30 * 60 * 1000 - 1); await flush() })
+    expect(check).toHaveBeenCalledTimes(2)
+    await act(async () => { vi.advanceTimersByTime(1); await flush() })
+    expect(check).toHaveBeenCalledTimes(3)
+  })
+
+  it('ignores a late answer from the old channel, so it cannot hide the new offer', async () => {
+    // The stable check is still out when onboarding saves beta.
+    let answerStable: (v: boolean) => void = () => {}
+    check.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answerStable = resolve }))
+    await render()
+    expect(check).toHaveBeenCalledTimes(1)
+
+    await onboardingSavesBeta()
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(updatePill()).toBeDefined()
+
+    // The stable answer (nothing on stable) arrives last.
+    await act(async () => { answerStable(false); await flush() })
+    expect(updatePill()).toBeDefined()
+  })
+})

@@ -26,5 +26,8 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   authMethods: [
     { method: 'browser', label: 'Sign in with Claude Code', capability: 'auth.browser' },
   ],
+  // nubbymong/aicc_planning#458: main starts Claude Code in a sign-in tab, so
+  // the user only signs in, when it asks or with /login.
+  localSignInTab: true,
   actions: (ctx) => defaultProviderActions(claudeDescriptor, ctx),
 }

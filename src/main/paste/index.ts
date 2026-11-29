@@ -28,10 +28,10 @@
 //   (above).
 // - A tab on the old SSH path (ADR-032 decision 9, plan Q9): a press from
 //   outside the terminal saves the picture in the shared screenshots folder
-//   as 2.1.3-beta.20 did (CLIPBOARD_SAVE_IMAGE's body) and answers `fetch`,
-//   so the renderer types today's request naming that file for the host
-//   fetch tool, never its path. A press in the terminal is not reported
-//   there (xterm's, as today).
+//   as 2.1.3-beta.20 did (saveClipboardImage, ../ipc/clipboard-handlers.ts)
+//   and answers `fetch`, so the renderer types today's request naming that
+//   file for the host fetch tool, never its path. A press in the terminal is
+//   not reported there (xterm's, as today).
 // - A tab through the session helper on its machine: the remote route
 //   (file.put, then the key; ./helper-route.ts, plan phase 5), which the IPC
 //   layer registers here through setRemotePasteRoute. Until it does (a test
@@ -41,11 +41,10 @@
 // - A plain terminal or a partner shell: not reported (the renderer sends
 //   Alt+V to the program there as a key, plan Q3).
 //
-// THE PATH ROUTE (plan Q5). The 2.1.3-beta.20 route stays for this beta
-// only, behind a test switch that only an unpackaged run reads
-// (pathRouteOn: app.isPackaged false and CCC_E2E_PATH_ROUTE=1), so the C2
-// proof can run both routes in one job. The installed beta never takes it.
-// It is deleted in 2.1.3-beta.22.
+// THE PATH ROUTE is gone (deleted in 2.1.3-beta.22, ADR-032;
+// aicc_planning#459). 2.1.3-beta.21 kept the 2.1.3-beta.20 route behind a
+// test switch for one beta so the C2 proof could run both routes in one job;
+// no session on any machine is handed a picture's path now.
 import { nativeImage, type NativeImage } from 'electron'
 import { basename } from 'path'
 import type { ProviderId } from '../../shared/types'
@@ -58,16 +57,13 @@ import { readClipboardFilePaths, pickPasteableImage, type PasteableImage } from 
 import { writeClipboardPicture, type ClipboardWriteResult } from './clipboard-writer'
 import { fromDoor } from './door-result'
 import { logInfo } from '../debug-logger'
-import { pathRouteOn } from './path-route'
 import { statSync } from 'fs'
 
 /** Where a session's CLI runs, as main's own records say. */
 export type PasteSessionWhere = 'local' | 'helper' | 'ssh'
 
-export { pathRouteOn }
-
 /** The picture the old SSH path saves for its fetch request
- *  (CLIPBOARD_SAVE_IMAGE's body), or why there is none. */
+ *  (saveClipboardImage in ../ipc/clipboard-handlers.ts), or why there is none. */
 export type SavedPicture = PasteableImage
 
 /** Plan phase 5's remote route for a tab through the session helper: the
@@ -102,12 +98,11 @@ export interface PasteDeps {
   decodeFile(path: string): NativeImage | null
   /** Write a picture onto this computer's clipboard. */
   write(picture: NativeImage): Promise<ClipboardWriteResult>
-  /** The old SSH path's saved picture (CLIPBOARD_SAVE_IMAGE's body). */
+  /** The old SSH path's saved picture (saveClipboardImage in
+   *  ../ipc/clipboard-handlers.ts). */
   savePicture(): Promise<SavedPicture>
   /** The session input module's door. */
   door(sessionId: string, key: string, sentence: string | null): Promise<ClipboardPasteDoorResult>
-  /** The test switch. */
-  pathRoute(): boolean
   /** The picture a Snap token names, once, for the session `sessionId`
    *  (screenshot-capture takeSnapForPaste): its file and bitmap, or null
    *  (a token kept for another session included). */
@@ -137,7 +132,6 @@ const realDeps = (): PasteDeps => ({
   write: (picture) => writeClipboardPicture(picture),
   savePicture: async () => ({ error: 'no-image' }),
   door: (sessionId, key, sentence) => pasteFromClipboard(sessionId, key, sentence),
-  pathRoute: () => pathRouteOn(),
   takeSnap: () => null,
 })
 
@@ -252,7 +246,6 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
     const provider = deps.provider(sessionId)
     const rule = provider ? deps.rule(provider) : undefined
     if (!provider || !rule) return logged(sessionId, what, notPasted('not-available'))
-    if (deps.pathRoute()) return logged(sessionId, what, { outcome: 'path-route', line: rule.pathRouteLine })
     const holds = await clipboardHolds()
     if (holds.kind === 'none') return logged(sessionId, what, notPasted(holds.reason))
     // Q2: the text chord pastes a picture only when the clipboard holds one.
@@ -267,16 +260,6 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
   } catch {
     return logged(sessionId, what, notPasted('session-gone'))
   }
-}
-
-/** The image line of the provider that runs `sessionId`, for Snap's path
- *  route behind the test switch (null: not a session on this computer). */
-export function pathRouteLineOf(sessionId: string): 'enter' | 'composer' | null {
-  try {
-    if (deps.where(sessionId) !== 'local') return null
-    const provider = deps.provider(sessionId)
-    return (provider ? deps.rule(provider)?.pathRouteLine : undefined) ?? null
-  } catch { return null }
 }
 
 /**

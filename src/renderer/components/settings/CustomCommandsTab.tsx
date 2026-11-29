@@ -11,7 +11,6 @@ import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
 import { commandSecretKey } from '../../../shared/command-secret'
 import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/snap-engine'
-import { COLOR_SWATCHES } from '../SessionDialog'
 import { Toggle } from '../SettingsPage'
 import CommandDialog from '../CommandDialog'
 
@@ -20,8 +19,10 @@ import CommandDialog from '../CommandDialog'
  * "useful, not Nth-degree optionality". Four cards and nothing else:
  *   1. Command bar  -- one row / two rows then fold; show the command bar
  *   2. Core tools   -- where hidden tools come back (Logs notes the privacy toggle)
- *   3. Snap         -- colour + auto-delete, moved here from Snap's right-click;
- *                      on Windows, which Snap takes the picture (New / Previous)
+ *   3. Snap         -- auto-delete, moved here from Snap's right-click; on
+ *                      Windows, which Snap takes the picture (New / Previous).
+ *                      (Its button colour went in 2.1.3-beta.22: the Snap
+ *                      button had long stopped being drawn in it.)
  *   4. Commands     -- a plain searchable list: Edit / Delete, "Needs review" filter;
  *                      and what prompt buttons do: send, or type only (#333)
  * Explicitly NOT here: density, default-icon style, applies-to chips, bulk
@@ -143,23 +144,6 @@ export function CustomCommandsTab() {
 
       <Card title="Snap" sub="Moved here from Snap's right-click; that right-click now comes here — one editor for these keys." testId="settings-snap">
         <div className="space-y-3">
-          <div>
-            <div className="text-sm text-text mb-1.5">Button colour</div>
-            <div className="flex flex-wrap gap-1.5" data-testid="settings-snap-colours">
-              {COLOR_SWATCHES.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => updateSnap({ screenshotColor: c })}
-                  aria-label={`Colour ${c}`}
-                  aria-pressed={snap.screenshotColor === c}
-                  className={`w-5 h-5 rounded-md border-2 transition-all ${snap.screenshotColor === c ? 'border-text scale-110' : 'border-transparent hover:border-overlay0'}`}
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
-              ))}
-            </div>
-          </div>
           <div className="flex items-center gap-3">
             <Toggle on={snap.autoDeleteDays != null} onClick={() => updateSnap({ autoDeleteDays: snap.autoDeleteDays == null ? 7 : null })} label="Delete screenshots automatically" />
             <div className="text-sm text-text">Delete screenshots after</div>

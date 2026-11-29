@@ -45,7 +45,20 @@ const recordReview = vi.fn()
 vi.mock('../../../src/main/codex-review-usage', () => ({
   recordReview: (sessionId: string, payload: unknown) => recordReview(sessionId, payload),
 }))
+// nubbymong/aicc_planning#453: the channel rules a finished review reaches run
+// for real here (the rules engine and the built-in rules it ships with); only
+// the bus that would type into a session is stubbed, and no fire count is saved.
+const channelSends = vi.hoisted(() => [] as Array<{ targetSessionId: string; payload: { kind: string; text: string }; meta: { source: string } }>)
+vi.mock('../../../src/main/channel-bus', () => ({
+  send: async (r: (typeof channelSends)[number]) => { channelSends.push(r); return { ok: true } },
+}))
+vi.mock('../../../src/main/channel-rules-store', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/channel-rules-store')>()
+  return { ...real, loadRules: () => real.BUILTIN_RULES.map((r) => ({ ...r })), saveRule: () => {} }
+})
 import fs from 'fs'
+import { startRulesEngine } from '../../../src/main/channel-rules'
+import { updateSessionMeta, clearSessionMeta } from '../../../src/main/session-registry'
 import {
   runRemoteCodexReview, runCodexReview, chooseRemoteCodexReview, registerRemoteCodexReviewTool, remoteCodexReviewOffered, abortSessionReviews, setRemoteReviewDeps, REMOTE_REVIEW_PROVEN,
   type RemoteReviewDeps, type RemoteReviewProof, type ReviewToolDeps,
@@ -488,5 +501,36 @@ describe('the tool on a remote tab\'s connection', () => {
     expect(r.isError).toBeFalsy()
     expect(r.content[0].text).toContain(`Codex review on ${NAME}`)
     expect(f.run).toHaveBeenCalledTimes(1)
+  })
+})
+
+// nubbymong/aicc_planning#453: a review on the machine used to paste a second
+// copy of its findings into the asking tab's prompt, as "Codex review found 1
+// issues on #undefined", through the built-in Codex Routing channel rule (the
+// smoke of 2.1.3-beta.21 saw it on the Rocky host). That rule is for a review
+// of a pull request; a review asked from a tab is of none.
+describe('a review on the machine pastes nothing into the tab that asked (nubbymong/aicc_planning#453)', () => {
+  beforeEach(() => { channelSends.length = 0 })
+
+  it('in the running app, the findings come back in the tool result only: no channel rule sends them to the tab', async () => {
+    startRulesEngine()
+    updateSessionMeta({ id: SID, label: 'Rocky tab' })
+    const f = fake()
+    setRemoteReviewDeps({ machine: f.deps.machine, read: f.deps.read, run: f.deps.run, env: f.deps.env })
+    runningProof.value = PROVEN
+    try {
+      let handler: ((args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>) | null = null
+      const server = { tool: (_n: string, _d: string, _s: unknown, h: typeof handler) => { handler = h } }
+      registerRemoteCodexReviewTool(server, (await import('zod')).z, () => SID, (sid) => (sid === SID ? TARGET : null))
+      const r = await handler!({ mode: 'working' })
+      expect(r.isError, r.content[0].text).toBeFalsy()
+      expect(r.content[0].text.startsWith('1. A finding on the machine.')).toBe(true)
+      expect(f.run).toHaveBeenCalledTimes(1)
+      expect(channelSends).toEqual([])
+    } finally {
+      runningProof.value = null
+      setRemoteReviewDeps(null)
+      clearSessionMeta(SID)
+    }
   })
 })

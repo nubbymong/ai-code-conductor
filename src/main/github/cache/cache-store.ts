@@ -25,7 +25,16 @@ function empty(): GitHubCache {
 export class CacheStore {
   private mutex = new AsyncMutex()
 
-  constructor(private dir: string) {}
+  /** The folder, asked for at each use: given as a function, it follows a
+   *  CONFIG folder that moves while the app runs (aicc_planning#452). */
+  private readonly folder: () => string
+
+  constructor(dir: string | (() => string)) {
+    this.folder = typeof dir === 'function' ? dir : () => dir
+  }
+  private get dir(): string {
+    return this.folder()
+  }
   private get filePath() {
     return path.join(this.dir, FILENAME)
   }

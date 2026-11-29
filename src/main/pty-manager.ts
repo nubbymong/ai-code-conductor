@@ -37,7 +37,7 @@ import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service
 import { getCodexLogBinder } from './logging/codex-log-binder'
 import { claudeProjectDirName, UUID_RE, canonicalizeTranscriptPath } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
-import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd, parseWorktreePaths } from './spawn-claude-command'
+import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
 import { ensureCompanionDir, nodeFsCompanionDeps } from './logging/companion-dir'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logDebug, logError, logWarn } from './debug-logger'
@@ -58,7 +58,8 @@ import { isSshCapable } from './providers/types'
 import type { TelemetrySource, SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
 import { AGENTS_ENV, PS_SET_LOCATION, agentsEnvValue, agentsRef, buildTerminalLaunchLine } from './terminal-launch-line'
-import { findOnWindowsPathAsync } from './windows-programs'
+import { pickerCandidateDirs } from './resume-picker-worktrees'
+export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-worktrees'
 import { sshProgram } from './ssh-program'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
@@ -80,6 +81,7 @@ import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
+import { localSignInProvider, localSignInLine, signInTabAccountRefusal } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
 import { readConfig, getConfigDir } from './config-manager'
@@ -177,6 +179,17 @@ interface PtySession {
    *  "claude exited to shell" step). Only these get the exit keys when the
    *  app quits (gracefulExitPty); every other terminal is just closed. */
   appStartedCli: boolean
+  /** A sign-in tab on this computer (nubbymong/aicc_planning#458): the
+   *  provider whose CLI the app types into it (local-sign-in-tab.ts
+   *  localSignInProvider: Claude Code, whose line is buildClaudeSignInLine).
+   *  The tab is shell-only, so `agent` is null. Read by
+   *  countUnleasedAgentSessions alone, so the tab counts as that provider in
+   *  use for as long as its PTY is open, as the CLI setup terminal does
+   *  (setup-handlers countCliSetupInUse), and goes with the entry when the
+   *  PTY exits or is killed. Everything that reads `agent` or `appStartedCli`
+   *  (the Watchdog, the canvas marker, Ask, channel messages, the exit keys
+   *  at quit) still treats the tab as a terminal. */
+  signInProvider?: ProviderId
 }
 
 // Buffer writes for PTYs that haven't spawned yet (e.g., partner terminal initially hidden)
@@ -312,13 +325,22 @@ const takenCodexLeases = new WeakSet<AccountLease>()
 
 /** Running agent sessions of a provider that hold no account lease --
  *  Claude's, whose launch path (A12) takes none yet -- so turning the
- *  provider off can refuse while one runs (WP2 plan, carried forward). */
+ *  provider off can refuse while one runs (WP2 plan, carried forward).
+ *  A sign-in tab on this computer counts for the provider it starts, Claude
+ *  Code, while it waits (its wait is held as that provider's launch) and for
+ *  as long as its PTY is open (PtySession.signInProvider): the app starts
+ *  Claude Code in it (nubbymong/aicc_planning#458). */
 export function countUnleasedAgentSessions(providerId: string): number {
   let n = 0
-  for (const s of ptySessions.values()) if (s.agent === providerId && !codexLaunchLeases.has(s.sessionId)) n++
+  for (const s of ptySessions.values()) {
+    const runs = s.agent === providerId || s.signInProvider === providerId
+    if (runs && !codexLaunchLeases.has(s.sessionId)) n++
+  }
   // A spawn still waiting (a preparation, a refresh, the project gate) is a
-  // session about to start: counted too, unless a registered PTY of the same
-  // id was counted above.
+  // session about to start, and is counted too, unless a PTY of the same id is
+  // still registered. That PTY is the session this wait replaces (a respawn),
+  // and it already speaks for itself: counted above, or held by its Codex
+  // lease.
   for (const [id, w] of refreshWaitSpawns) if (w.agent === providerId && !ptySessions.has(id)) n++
   return n
 }
@@ -2110,113 +2132,6 @@ function managedPickerLaunch(options: SpawnPtyOptions | undefined): boolean {
 }
 
 /**
- * The directories the resume PICKER may relaunch the CLI in: every worktree of
- * the repository at `cwd`, as `git worktree list --porcelain` reports them
- * from that directory -- which is the list scripts/resume-picker.js builds its
- * candidates from, and where it `spawnSync`s the CLI with `cwd` set to the
- * chosen conversation's worktree. The two in-process directory asserts fire
- * before the PTY exists and cannot see a retarget made by a grandchild, so a
- * managed picker launch gated only the configured directory while the CLI
- * could run in any sibling worktree, reading that worktree's own settings
- * files (adversarial final pass, MAJOR). Every candidate is gated up front,
- * each on its own (gatePickerSiblingDirs), and the set of
- * CLEAN ones with a folder there when they are gated travels to the picker in
- * CCC_GATED_DIRS with the launch's own folders: the configured folder, and the
- * resume target's only when a folder is there once the gate has answered (a
- * path with no folder is clean to the gate, which reads nothing there). The
- * picker refuses a retarget into a folder it does not find to be one of them
- * (isGatedDir: one real path on disk, or one spelling where it does not take
- * the disk's answer), so a worktree that refused, could not be checked, had no
- * folder when it was gated or appeared between the two enumerations is refused
- * rather than run unchecked, unless it is a folder of the set under another
- * spelling or through a link, which runs as that folder. Fail-safe like the
- * picker's own enumeration: no git, no repository, or a timeout yields no
- * extra directories, and the picker then degrades to its single-candidate
- * behaviour in the configured directory, which is gated.
- *
- * git runs the way the picker runs it, so the two lists are the same list:
- * by its full path from a folder PATH names (pickerGitPath), never by a bare
- * name; with the picker's arguments (no pager, no file-system monitor hook
- * from the repository's settings); under `env` (the launch's: an Ask
- * Conductor launch's carries its git ceiling), on Windows with
- * NoDefaultCurrentDirectoryInExePath=1 in one spelling, so nothing git starts
- * by name comes from the project folder. The project folder is git's working
- * folder only.
- */
-function pickerCandidateDirs(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const platform = os.platform()
-  return pickerGitLookup(env, platform).then((git) => new Promise<string[]>((resolve) => {
-    if (!git) { resolve([]); return }
-    try {
-      execFile(git, [...PICKER_GIT_WORKTREE_ARGS], { cwd, env: pickerGitEnv(env, platform), timeout: 5000, windowsHide: true, maxBuffer: 1 << 20, encoding: 'utf8' }, (err, stdout) => {
-        if (err || !stdout) { resolve([]); return }
-        resolve(parseWorktreePaths(String(stdout)).map((p) => path.resolve(p)))
-      })
-    } catch {
-      resolve([])
-    }
-  }), () => [])
-}
-
-/** git's arguments for the picker's worktree list: the picker's own
- *  (scripts/resume-picker.js GIT_WORKTREE_ARGS). */
-const PICKER_GIT_WORKTREE_ARGS: readonly string[] = Object.freeze(['--no-pager', '-c', 'core.fsmonitor=false', 'worktree', 'list', '--porcelain'])
-
-/** Off Windows a program is a file the user may run, as the system's own
- *  lookup requires (resume-picker.js isRunnableOnDisk): a file without that
- *  permission is passed over. */
-async function isRunnableFileAsync(p: string): Promise<boolean> {
-  if (!(await fs.promises.stat(p)).isFile()) return false
-  await fs.promises.access(p, fs.constants.X_OK)
-  return true
-}
-
-/**
- * The git the resume picker runs, by the picker's own rule
- * (scripts/resume-picker.js findOnPath): its full path in the first folder
- * PATH names that holds it, never a bare name. On Windows only a fully
- * qualified folder with no unexpanded `%` (windowsPathFolders, the same rule
- * the picker mirrors); elsewhere only an absolute folder, and only a file the
- * user may run. null when none holds it (no extra directories, as before).
- * `isFile` is for tests.
- */
-export async function pickerGitPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, isFile?: (p: string) => Promise<boolean>): Promise<string | null> {
-  if (platform === 'win32') return isFile ? findOnWindowsPathAsync(['git.exe'], env, isFile) : findOnWindowsPathAsync(['git.exe'], env)
-  const test = isFile ?? isRunnableFileAsync
-  for (const dir of (typeof env.PATH === 'string' ? env.PATH : '').split(':').filter((d) => d.startsWith('/'))) {
-    const candidate = path.posix.join(dir, 'git')
-    try { if (await test(candidate)) return candidate } catch { /* not there, or not reachable */ }
-  }
-  return null
-}
-
-let pickerGitLookup: (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => Promise<string | null> = (env, platform) => pickerGitPath(env, platform)
-/** Test-only: answer the picker's git lookup (null restores the real one). */
-export function _setPickerGitLookupForTest(lookup: ((env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => Promise<string | null>) | null): void {
-  pickerGitLookup = lookup ?? ((env, platform) => pickerGitPath(env, platform))
-}
-
-/** `env` with `name` = `value`, every other spelling of it removed first on
- *  Windows (names are case-insensitive there and a child reads the first
- *  match). `env` itself is not changed. */
-function withOwnedVariable(env: NodeJS.ProcessEnv, name: string, value: string, platform: NodeJS.Platform): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {}
-  for (const k of Object.keys(env)) {
-    if (platform === 'win32' ? k.toUpperCase() === name.toUpperCase() : k === name) continue
-    out[k] = env[k]
-  }
-  out[name] = value
-  return out
-}
-
-/** The environment the picker's git runs under: `env`, on Windows with
- *  NoDefaultCurrentDirectoryInExePath=1 (resume-picker.js
- *  withoutCurrentFolderLookup). */
-function pickerGitEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): NodeJS.ProcessEnv {
-  return platform === 'win32' ? withOwnedVariable(env, 'NoDefaultCurrentDirectoryInExePath', '1', platform) : { ...env }
-}
-
-/**
  * Where git stops for an Ask Conductor launch: the help folder's parent, so
  * git looks for a repository in the help folder itself and in no folder above
  * it, wherever the resources folder sits (GIT_CEILING_DIRECTORIES). The
@@ -2720,6 +2635,11 @@ function spawnPtyResolved(
     rows?: number
     ssh?: SSHOptions
     shellOnly?: boolean; plainTerminal?: boolean // plainTerminal: a Terminal only tab or a partner terminal, which the session helper may carry
+    /** A sign-in tab on this computer (pty:spawn's localAccountSignIn): with
+     *  shellOnly and no SSH, the tab starts the installed Claude Code itself
+     *  (buildClaudeSignInLine), so the user only signs in, when it asks or
+     *  with /login (nubbymong/aicc_planning#458). */
+    localAccountSignIn?: true
     /** Terminal-only launcher: command + args run once when the shell opens.
      *  `noCommandSecrets` marks the install or update tab the app opens to run
      *  its own line (openCommandTerminal). */
@@ -2864,6 +2784,11 @@ function spawnPtyResolved(
   // unless the Claude branch resolved an exact-resume launch.
   let resumeUuidForBind: string | null = null
   let resolvedProfileId: string | undefined = undefined
+  // A sign-in tab on this computer whose Claude Code line was built (the
+  // shell-only branch below, nubbymong/aicc_planning#458): the provider it
+  // starts. Its PTY is registered with it (`signInProvider`), so it counts as
+  // that provider in use for as long as it is open (countUnleasedAgentSessions).
+  let signInPtyProvider: ProviderId | null = null
 
   // See `launchPendingSessions`. A session with a launch line is not ready for
   // input until that line has been written, so hold writes until then and flush
@@ -6032,6 +5957,11 @@ function spawnPtyResolved(
     // never changed.
     if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id }
     const shellOnly = options?.shellOnly
+    // A sign-in tab on this computer (nubbymong/aicc_planning#458): the
+    // provider it starts, or null. local-sign-in-tab.ts says which spawn is
+    // one, why the app starts Claude Code in it, and on which account.
+    const signInProvider = localSignInProvider(options)
+    const signInTab = signInProvider !== null
     const provider = localLaunch ? localLaunch.provider : getProvider('claude')
     // Read classicTerminalCopyPaste + theme fresh on every spawn (default true /
     // dark when absent). The theme drives COLORFGBG so Claude's startup theme
@@ -6061,6 +5991,8 @@ function spawnPtyResolved(
       // The install or update tab finds what its line starts only in the
       // folders PATH names in full on Windows (buildClaudeLocalSpawn).
       fullyQualifiedLookup: options?.shellOnly === true && options?.terminalOptions?.noCommandSecrets === true,
+      // A sign-in tab's shell is the Claude session's launcher (buildClaudeLocalSpawn).
+      signIn: signInTab,
       terminalSecret: options?.terminalSecret,
       commandSecrets: options?.commandSecrets,
       legacyVersion: options?.legacyVersion,
@@ -6087,6 +6019,11 @@ function spawnPtyResolved(
     if (wantProfileId && isValidProfileId(wantProfileId) && fs.existsSync(getProfileConfigDir(wantProfileId))) {
       if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
       resolvedProfileId = wantProfileId
+    } else if (signInTab) {
+      // A sign-in tab whose account is not set up here, or that names none,
+      // starts nothing: never on another account, nor on this computer's own
+      // Claude sign-in (local-sign-in-tab.ts signInTabAccountRefusal).
+      throw new Error(signInTabAccountRefusal(sessionId, wantProfileId))
     } else if (wantProfileId && !shellOnly) {
       // A Claude session runs on the account it names or not at all: never on
       // another account in its place. A deferred start writes this sentence to
@@ -6111,13 +6048,19 @@ function spawnPtyResolved(
     // flag set; the pre-wait hold is released once the real spawn has taken its
     // own (shell-only) or is watched (interactive). No pending refresh: the
     // synchronous spawn below, exactly as before.
+    //
+    // The provider a held launch starts, for deferSpawnUntil: asked the launch
+    // rule again when its wait ends, and counted as a session about to start
+    // meanwhile. A sign-in tab starts Claude Code (signInProvider above), so
+    // it is held as that provider's launch; any other terminal tab starts none.
+    const heldAgent = localLaunch ? localLaunch.id : signInProvider
     if (resolvedProfileId && !options?.refreshAwaited) {
       const pending = pendingProfileRefresh(resolvedProfileId)
       if (pending) {
         deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
           `profile ${resolvedProfileId} is mid-refresh -- holding the spawn until it settles`,
           () => ({ ...options, refreshAwaited: true }),
-          localLaunch ? localLaunch.id : null)
+          heldAgent)
         return
       }
     }
@@ -6185,7 +6128,7 @@ function spawnPtyResolved(
       deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
         `checking the project settings in ${gateDirs.map(describePathForLog).join(' and ')}${managedPickerLaunch(options) ? ' and every worktree the resume picker may open' : ''} before the managed launch`,
         ({ verdict, dirs }) => ({ ...options, refreshAwaited: true, projectGate: verdict, projectGateDirs: dirs }),
-        localLaunch ? localLaunch.id : null)
+        heldAgent)
       return
     }
     // Home selection (Bug 2): EVERY session of an account -- shell-only (plain
@@ -6276,6 +6219,14 @@ function spawnPtyResolved(
     if (shellOnly) {
       logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} ${spawnArgs.join(' ')} cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
 
+      // A sign-in tab's line (signInTab above), built BEFORE the shell starts
+      // and only under the account's own home (local-sign-in-tab.ts
+      // localSignInLine), so a line that cannot be built starts nothing.
+      const signInLine = signInTab
+        ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd })
+        : null
+      signInPtyProvider = signInLine !== null ? signInProvider : null
+
       ptyProcess = spawnPlainPty({ sessionId, elevated: (options?.elevated ?? options?.terminalOptions?.elevated) === true, plain: options?.plainTerminal === true }, spawnCmd, spawnArgs, {
         name: 'xterm-256color',
         cols,
@@ -6329,12 +6280,20 @@ function spawnPtyResolved(
         // the registered one.
         if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
         try {
-          if (typeCdLine && !held) ptyProcess.write(cdCmd + '\r')
+          // A sign-in tab types its Claude Code line alone, as its start
+          // command, through the start command's own write below (no new
+          // write: the session input ownership test's allow-list only
+          // shrinks): the line carries its own change of folder, so the tab
+          // types no folder line, and its shell is the Claude session's
+          // launcher, so any first-run command is not typed.
+          if (typeCdLine && !held && signInLine === null) ptyProcess.write(cdCmd + '\r')
           // Queued straight after the cd: the shell runs them in order, so the
           // command always starts in the configured directory.
-          if (launchLine && !held) {
-            logInfo(`[pty-manager] shell-only first-run command for ${sessionId}: ${launchLine}`)
-            ptyProcess.write(launchLine + '\r')
+          const startLine = signInLine !== null ? signInLine : launchLine
+          if (startLine && !held) {
+            if (signInLine !== null) logInfo(`[pty-manager] sign-in tab ${sessionId}: starting Claude Code so the account can sign in`)
+            else logInfo(`[pty-manager] shell-only first-run command for ${sessionId}: ${launchLine}`)
+            ptyProcess.write(startLine + '\r')
           }
           releaseLaunchHold()
         } catch { abandonLaunchHold() /* session died mid-launch */ }
@@ -6754,8 +6713,11 @@ function spawnPtyResolved(
 
   // appStartedCli: a local provider session starts its CLI here (localLaunch is
   // null for a terminal tab and for SSH). An SSH session's turns true only
-  // when the flow types the launch line (writeClaudeCmd).
-  ptySessions.set(sessionId, { ptyProcess, sessionId, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null })
+  // when the flow types the launch line (writeClaudeCmd). A sign-in tab stays a
+  // terminal here (agent null, appStartedCli false), and `signInProvider`
+  // makes it count as the provider it starts in use while it is open
+  // (PtySession.signInProvider).
+  ptySessions.set(sessionId, { ptyProcess, sessionId, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) })
   // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
   if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
   // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an

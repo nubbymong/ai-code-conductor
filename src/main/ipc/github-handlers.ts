@@ -63,7 +63,10 @@ type LoadSessions = () => Promise<SavedSession[]>
 type SaveSessions = (sessions: SavedSession[]) => Promise<void>
 
 interface RegisterDeps {
-  resourcesDir: string
+  /** The folder github-config.json and github-cache.json live in (CONFIG). A
+   *  function is asked at each use, so the files follow a CONFIG folder that
+   *  moves while the app runs (first-run setup, aicc_planning#452). */
+  resourcesDir: string | (() => string)
   getWindow: () => BrowserWindow | null
   loadSessions: LoadSessions
   saveSessions: SaveSessions

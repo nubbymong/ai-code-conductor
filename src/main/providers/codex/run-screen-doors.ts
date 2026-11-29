@@ -1,25 +1,27 @@
 // The Codex package's door members (2.1.3-beta.18 section 4,
 // aicc_planning#432; ADR-030 component rows 3 and 14): how each door of the
 // session input module types into a Codex session. The module tested for
-// Codex at each of its doors and called the submit primitive or the image
-// rule itself; it now asks the session's own provider, and these map each
-// door to that same Codex call (session-screen.ts: submitCodexText,
-// submitCodexImage) with the door's own waits, exactly as the module handed
-// them before: nothing typed, its order or its timing changed. They are
-// built over the run screen's own primitives (`base`), which index.ts hands
-// in, so a test can hand fakes of them.
-import type { RunScreenClipboardResult, RunScreenImageResult, RunScreenTyping, SessionRunScreen } from '../types'
+// Codex at each of its doors and called the submit primitive itself; it now
+// asks the session's own provider, and these map each door to that same
+// Codex call (session-screen.ts: submitCodexText, and since 2.1.3-beta.21
+// submitCodexClipboard) with the door's own waits, exactly as the module
+// handed them before: nothing typed, its order or its timing changed. (The
+// image member, over submitCodexImage, went with the path route in
+// 2.1.3-beta.22: aicc_planning#459.) They are built over the run screen's
+// own primitives (`base`), which index.ts hands in, so a test can hand
+// fakes of them.
+import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult, SubmitTextResult } from '../../../shared/types'
 import { codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
 
 /** The run screen's own primitives the door members type through: whether
- *  main reads the session's screen, the submit primitive, the image rule,
- *  and (ADR-032) the clipboard paste rule. */
-export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has' | 'submit'>> & Pick<SessionRunScreen, 'submitImage' | 'submitClipboard'>
+ *  main reads the session's screen, the submit primitive, and (ADR-032) the
+ *  clipboard paste rule. */
+export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has' | 'submit'>> & Pick<SessionRunScreen, 'submitClipboard'>
 
 /** The door members, over `base`. */
-export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'image' | 'ask' | 'clipboard'>> {
+export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard'>> {
   return {
     /** ADR-032 (plan 2.1.3-beta.21 phase 2): Codex's own clipboard image
      *  paste, the key as one write, then its placeholder, then (a press from
@@ -70,16 +72,6 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
     marker(sessionId: string, line: string, opts: { readyWaitMs: number }): Promise<SubmitTextResult> {
       // The primitive answers a session whose screen it does not read itself (review A-8).
       return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs })
-    },
-    /** A saved image (2.1.3-beta.17 C6, aicc_planning#415): Codex's image
-     *  rule, which waits for the ready, empty composer, pastes the path,
-     *  reads Codex's image placeholder, then has the submit primitive type
-     *  the sentence, confirm it and press Enter (session-screen.ts,
-     *  pasteImageIntoCodexComposer, says how). A session whose screen main
-     *  does not read is not asked (`no-screen`). */
-    async image(sessionId: string, imagePath: string, sentence: string, opts: { readyWaitMs: number }): Promise<RunScreenImageResult> {
-      if (!base.submitImage || !base.has(sessionId)) return { pasted: false, reason: 'no-screen', left: false }
-      return base.submitImage(sessionId, imagePath, sentence, { readyWaitMs: opts.readyWaitMs })
     },
     /** Ask Conductor's question (WP2 PR 4, P4.3, row 53): the characters
      *  Codex's prompt would drop are removed first and `removed` told how

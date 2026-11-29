@@ -1,0 +1,124 @@
+// A sign-in tab on this computer (nubbymong/aicc_planning#458).
+//
+// Adding a Claude account, or signing one in again (useAddAccount,
+// useReauthAccount), opens a shell-only tab under that account, and the
+// renderer marks its spawn with `localAccountSignIn`. Main then starts the
+// installed Claude Code in it (pty-manager, the line localSignInLine builds),
+// as a Claude tab starts it, so the user only signs in there: when Claude
+// Code asks (a new account's first start), or by typing /login. A sign-in
+// that is still valid renews by itself. The app starts it instead of leaving
+// the user to type `claude`, which Windows PowerShell can read as npm's
+// claude.ps1 and refuse.
+//
+// Two places in main act on that mark and must agree on it: pty:spawn, which
+// treats the tab as a launch of the provider it starts (the provider-off
+// rule, the Claude Code lookup hold, no command secrets), and pty-manager,
+// which starts that provider's CLI in it. Both ask this one rule.
+//
+// Which provider's tab it can be is asked of the provider registry, not
+// written here: a provider's package says its accounts sign in in such a tab
+// (SessionProvider.localSignInTab), and Claude Code's alone says so.
+//
+// Like a Claude tab, a sign-in tab runs only on the account it names and
+// that is set up here, never on this computer's own Claude sign-in:
+// pty-manager's account checks ask signInTabAccountRefusal, and the line is
+// built only under the account's own home (localSignInLine).
+import { tryGetProvider } from './providers'
+import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
+import { buildClaudeSignInLine } from './spawn-claude-command'
+import { logWarn } from './debug-logger'
+
+/** The spawn option fields that decide it. pty:spawn's options and
+ *  pty-manager's both carry these. */
+export interface LocalSignInSpawnFields {
+  shellOnly?: boolean
+  localAccountSignIn?: true
+  ssh?: unknown
+  elevated?: boolean
+  terminalOptions?: { elevated?: boolean }
+  provider?: string
+}
+
+/**
+ * The provider a spawn's sign-in tab on this computer starts, or null when
+ * the spawn is no such tab. A sign-in tab is shell-only, marked by the
+ * renderer, not SSH (a sign-in on another machine goes through the session
+ * helper), never elevated, and of a provider whose package says its accounts
+ * sign in in such a tab (SessionProvider.localSignInTab). A spawn that names
+ * no provider is the default provider's (DEFAULT_PROVIDER_ID). The registry
+ * is asked last, so an unmarked spawn never reaches it.
+ */
+export function localSignInProvider(options: LocalSignInSpawnFields | null | undefined): ProviderId | null {
+  if (!options) return null
+  if (options.shellOnly !== true || options.localAccountSignIn !== true || options.ssh) return null
+  if ((options.elevated ?? options.terminalOptions?.elevated) === true) return null
+  const id = options.provider ?? DEFAULT_PROVIDER_ID
+  if (!isProviderId(id)) return null
+  return tryGetProvider(id)?.localSignInTab === true ? id : null
+}
+
+/** What a sign-in tab says when it names no account, so Claude Code is not
+ *  started; and what localSignInLine (below), the backstop pty-manager asks
+ *  before the shell starts, says if a sign-in tab ever reaches the shell with
+ *  no account home. A Claude Code started then would
+ *  run on this computer's own Claude sign-in, and a /login in it would
+ *  replace that sign-in. A sign-in tab that names an account not set up here
+ *  says SIGN_IN_REMOVED_ACCOUNT_REFUSAL instead. */
+export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again in Settings, Accounts.'
+
+/** What a sign-in tab says when the account it names is not set up here (its
+ *  folder is gone, as when the account was removed while the tab was open and
+ *  the tab is restarted, or the id is not an account's), so Claude Code is not
+ *  started. A Claude tab is told to choose another account
+ *  (pty-manager REMOVED_ACCOUNT_REFUSAL); a sign-in tab cannot be, since it was
+ *  opened to sign one account in, so it says how to get that account back. */
+export const SIGN_IN_REMOVED_ACCOUNT_REFUSAL = 'This sign-in tab\'s Claude account is no longer set up here, so Claude Code was not started. Add the account again in Settings, Accounts.'
+
+/**
+ * Why a sign-in tab starts nothing when pty-manager's account checks find
+ * that the account it names is not set up here (its folder is missing, or
+ * the id is not an account's), or that it names none. Logs why and gives
+ * back the sentence: a deferred start writes it to the terminal
+ * (pty-manager emitDeferredSpawnFailure); a direct one refuses pty:spawn
+ * with it.
+ *
+ * A sign-in tab is held to a Claude tab's rule (it runs on the account it
+ * names or not at all, never on another account in its place), because the
+ * app starts Claude Code in it: on the bare global home a /login there would
+ * replace this computer's own Claude sign-in. It gets its own sentences: it
+ * was opened for this one account, so it cannot be told to choose another,
+ * as a Claude tab is. One that names no account has none to sign in to. It
+ * is not given the primary in its place (as a Claude tab is): signing in is
+ * about one account, the one the tab was opened for.
+ */
+export function signInTabAccountRefusal(sessionId: string, wantProfileId: string | undefined): string {
+  if (wantProfileId) {
+    logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the sign-in tab is not started`)
+    return SIGN_IN_REMOVED_ACCOUNT_REFUSAL
+  }
+  logWarn(`[profiles] session ${sessionId}: a sign-in tab names no account; Claude Code is not started`)
+  return SIGN_IN_NO_ACCOUNT_REFUSAL
+}
+
+/**
+ * A sign-in tab's line: the Claude Code a Claude tab would start
+ * (`claudeBin`, pty-manager's resolveClaudeForPty: on Windows the full path
+ * of claude.exe, claude.cmd or claude.bat found in PATH's folders), built by
+ * the Claude tab's own builder (buildClaudeSignInLine), for the tab's folder
+ * (`cwd`). pty-manager asks for it BEFORE the shell starts, so a Claude Code
+ * that is not found, or a line the builder refuses, starts nothing and the
+ * tab says why, as a Claude tab does.
+ *
+ * Only under the account's own home (`home`): pty-manager's account checks
+ * already refuse a sign-in tab without one (signInTabAccountRefusal), and
+ * this is the second guard, so Claude Code is never typed into a tab on this
+ * computer's own sign-in. Claude Code is looked up (`claudeBin`) only once
+ * the home is known.
+ */
+export function localSignInLine(opts: { sessionId: string; home: string | null; platform: NodeJS.Platform; cwd: string; claudeBin: () => string }): string {
+  if (!opts.home) {
+    logWarn(`[profiles] session ${opts.sessionId}: a sign-in tab has no account home; Claude Code is not started`)
+    throw new Error(SIGN_IN_NO_ACCOUNT_REFUSAL)
+  }
+  return buildClaudeSignInLine({ platform: opts.platform === 'win32' ? 'win32' : 'posix', cwd: opts.cwd, claudeBin: opts.claudeBin() })
+}

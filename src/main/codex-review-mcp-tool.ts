@@ -152,9 +152,13 @@ const CODEX_SPEC: ReviewSpec = {
   ranOn: (pick) => codexRanOn(pick),
   onUsage: (sid, usage) => recordReview(sid, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, rateLimit: null }),
   onReview: (sid, review) => {
-    // Emit internal event so channel rules (Codex Routing) can forward the
-    // review to the PR author session. Best-effort: never breaks the review result.
-    // Count numbered list items or "issue:" lines as a rough finding count.
+    // The event names no pull request, so the channel rules engine drops it
+    // (channel-rules.ts, nubbymong/aicc_planning#453): the tool result is the
+    // review's only delivery. authorSessionId is the session that asked, not a
+    // pull request author: a caller that adds a prNumber must also pass the
+    // author's session, or Codex Routing pastes the review a second time into
+    // the session that asked. Best-effort: never breaks the review result.
+    // Count numbered list items as a rough finding count (at least one).
     const findingCount = (review.match(/^\s*\d+\./gm) ?? []).length || 1
     emitCodexReviewComplete({
       prNumber: undefined,

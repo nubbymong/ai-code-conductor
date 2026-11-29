@@ -2,10 +2,12 @@
 // model its own catalogue knows by the catalogue's display name, so a session
 // on gpt-5.5 shows "GPT-5.5 medium . <folder>" while the app holds the model
 // as "gpt-5.5". The renderer's Codex typing rule (Compact, the model pill,
-// Plan mode, and the line an Alt+V image falls back to) reads the footer
-// against the session's models, and read them in one case only, so it typed
-// nothing ("Codex is not at its prompt, so nothing was sent."). Main's
-// readers pass no model list (any model id), so they read that footer already.
+// Plan mode, and until 2.1.3-beta.22 the line an Alt+V image fell back to)
+// reads the footer against the session's models, and read them in one case
+// only, so it typed nothing ("Codex is not at its prompt, so nothing was
+// sent."). Main's readers pass no model list (any model id), so they read
+// that footer already. (The image line's case went with the path route in
+// 2.1.3-beta.22: ADR-032, aicc_planning#459.)
 //
 // SCREEN is the test machine's, as beta.17's vm:C6 line recorded it on the
 // published 2.1.3-beta.16 (the rows the app's own xterm showed, trailing
@@ -32,8 +34,8 @@ import {
   codexTextTyped, codexPastedContentShown, codexPlanModeOnScreen, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import {
-  typeIntoCodexComposer, sendImagePathToCodex, typeWhenCodexComposerReady, codexPlanModeShown,
-  StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, CODEX_READY_POLL_MS, CODEX_IMAGE_LINE, type CodexComposerDeps,
+  typeIntoCodexComposer, typeWhenCodexComposerReady, codexPlanModeShown,
+  StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, CODEX_READY_POLL_MS, type CodexComposerDeps,
 } from '../../../src/renderer/lib/codexComposer'
 
 const H = '\u2500'
@@ -169,16 +171,6 @@ describe("the renderer's callers of the session's models type into it", () => {
       h.advance(CODEX_SUBMIT_DELAY_MS)
       expect(h.writes, command).toEqual([command, '\r'])
     }
-  })
-
-  it('an Alt+V image the main process did not take: its line typed and sent, no note', () => {
-    const h = harness()
-    const notes: string[] = []
-    const path = 'C:\\shots\\paste-1.png'
-    sendImagePathToCodex('s1', path, (n) => notes.push(n), h.deps)
-    h.advance(CODEX_SUBMIT_DELAY_MS)
-    expect(notes).toEqual([])
-    expect(h.writes).toEqual([`${CODEX_IMAGE_LINE} ${path}`, '\r'])
   })
 
   it('Plan mode: the launch types /plan at the first ready screen, and the pill reads the footer', () => {

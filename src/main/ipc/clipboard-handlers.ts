@@ -13,21 +13,6 @@ import { readClipboardImageFilePath, type PasteableImage } from '../clipboard-fi
 import { getResourcesDirectory } from './setup-handlers'
 import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
-import { isShFamilyShell, localSessionShell } from '../login-shell'
-import { pathRouteOn } from '../paste/path-route'
-
-/** PR-level ADR-009 round 1 (A1): what a saved image's answer says, off
- *  Windows, of the shell a local plain terminal and a partner shell run
- *  (localSessionShell, the one their spawn runs): 'sh' when it is of the sh
- *  family (Alt+V types a path only into one), else 'other'. */
-export type SavedImage = PasteableImage | { path: string; posixShell: 'sh' | 'other' }
-
-function withShell(saved: PasteableImage): SavedImage {
-  if (!('path' in saved) || process.platform === 'win32') return saved
-  let posixShell: 'sh' | 'other' = 'other'
-  try { posixShell = isShFamilyShell(localSessionShell()) ? 'sh' : 'other' } catch { /* 'other': nothing is typed */ }
-  return { ...saved, posixShell }
-}
 
 // Constrain to longest-edge max while preserving aspect ratio.
 // Passing both width and height to nativeImage.resize() distorts non-square images.
@@ -61,31 +46,19 @@ export function registerClipboardHandlers(): void {
     logInfo(`[input-diag] ${String(line).slice(0, 400)}`)
   })
 
-  // Save clipboard image to a unique file in the host screenshots dir and return its
-  // bare filename so the renderer can use the conductor MCP fetch_host_screenshot tool.
-  // Returns { filename, path } so callers have both the bare name (for the MCP tool)
-  // and the absolute path (for local-only flows that bypass MCP).
-  // PR-level ADR-009 round 1 (A1): off Windows, with whether a plain
-  // terminal's shell is of the sh family (withShell), for Alt+V.
-  // ADR-032 (plan 2.1.3-beta.21 phase 2): since 2.1.3-beta.21 the renderer
-  // asks for it on the path route behind the test switch only; the old SSH
-  // path's fetch request saves through saveClipboardImage in main (the paste
-  // module), and no other session gets a file for a picture already on the
-  // clipboard. Main holds that line itself (review round 1, R1-5): without
-  // the test switch (a packaged app always) it saves nothing and answers no
-  // image.
-  ipcMain.handle(IPC.CLIPBOARD_SAVE_IMAGE, async (): Promise<SavedImage> => {
-    if (!pathRouteOn()) return { error: 'no-image' }
-    return withShell(await saveClipboardImage())
-  })
+  // No clipboard:saveImage channel since 2.1.3-beta.22 (ADR-032,
+  // aicc_planning#459): the renderer asked for a saved picture's path only on
+  // the path route behind the test switch, deleted with it. The old SSH
+  // path's fetch request saves in main (saveClipboardImage, below, through
+  // the paste module) and the renderer is handed the file's name only.
 }
 
 /**
  * The clipboard's picture saved as a JPEG in the shared screenshots folder
  * (a copied image FILE copied there when the clipboard holds no bitmap,
- * BUG-8), or why there is none: CLIPBOARD_SAVE_IMAGE's body, unchanged, and
- * since 2.1.3-beta.21 (ADR-032 decision 9) the old SSH path's save for its
- * fetch request.
+ * BUG-8), or why there is none: the body of the clipboard:saveImage channel
+ * that 2.1.3-beta.22 deleted, unchanged, and since 2.1.3-beta.21 (ADR-032
+ * decision 9) the old SSH path's save for its fetch request.
  */
 export async function saveClipboardImage(): Promise<PasteableImage> {
   const screenshotsDir = join(getResourcesDirectory(), 'screenshots')
