@@ -58,8 +58,9 @@ export function localSignInProvider(options: LocalSignInSpawnFields | null | und
 }
 
 /** What a sign-in tab says when it names no account, so Claude Code is not
- *  started; and what pty-manager's backstop says if a sign-in tab ever
- *  reaches the shell with no account home. A Claude Code started then would
+ *  started; and what localSignInLine (below), the backstop pty-manager asks
+ *  before the shell starts, says if a sign-in tab ever reaches the shell with
+ *  no account home. A Claude Code started then would
  *  run on this computer's own Claude sign-in, and a /login in it would
  *  replace that sign-in. A sign-in tab that names an account not set up here
  *  says SIGN_IN_REMOVED_ACCOUNT_REFUSAL instead. */
