@@ -293,7 +293,8 @@ prints `AICC-RESULT helpers <n>` before `swept <n>`. `sessions` never removes a
 helper folder.
 
 **The one-shot run mode** (ADR-030 protocol change 6, from 2.1.3-beta.21;
-aicc_planning#446; **pending probe PV1** of the 2.1.3-beta.21 plan, phase 6). A `codex_review` from a
+aicc_planning#446; probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is
+pending on arm64, helper/probes/README.md "Results"). A `codex_review` from a
 Claude Code helper tab runs on that tab's machine: the app starts, through the
 launcher, `run --nonce <n> --timeout <seconds>` on one `ssh -T` exec, beside
 the tab's own connection. `--timeout` is the review's own timeout, 30 to 900

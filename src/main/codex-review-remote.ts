@@ -89,9 +89,12 @@ export type RemoteReviewProof = Readonly<Record<string, RemoteReviewProofEntry |
  * that README sets the entry, to the versions the live file prints; from then
  * on any Codex there not older than the oldest this app runs, and any git
  * that read at its Check, run a review there.
+ *
+ * x86_64: both passed on the Rocky test host on 28 Nov 2026 with build
+ * b8d7d593 (helper/probes/README.md, "Results"). aarch64: not run yet.
  */
 export const REMOTE_REVIEW_PROVEN: RemoteReviewProof = Object.freeze({
-  x86_64: null,
+  x86_64: Object.freeze({ codex: '0.157.1', git: '2.52.0' }),
   aarch64: null,
 })
 
