@@ -617,10 +617,11 @@ never under the check's own process (the runner's app side).
 
 ## Status
 
-Written for 2.1.3-beta.21. Not yet run on a host: Rocky and the Pi were off
-when the phase was built; the host lines are owed before the cut (plan
-section 6.2, s5). Until they pass, both entries are null and this build
-refuses every review on a machine, with the reason.
+Written for 2.1.3-beta.21. The Rocky host line passed on 28 Nov 2026 (see
+"Results"), so this build runs a review on a Linux x86-64 machine. The Pi's
+line (Linux arm64) has not run yet and is owed before the cut (plan section
+6.2, s5): until it passes, the arm64 entry is null and this build refuses a
+review on an arm64 machine, with the reason.
 
 The CI line's caller is real Claude Code 2.1.332, as plan 6.3's CI line says
 (since the 2.1.3-beta.21 aggregate with phase 5 merged: the job's one install
@@ -633,4 +634,49 @@ at a loopback model.
 
 ## Results
 
-None yet.
+**Linux x86-64: PV1 PASS, PV2 PASS, 28 Nov 2026** (23:53Z, the readings'
+time stamp).
+
+- Build: b8d7d593, the 2.1.3-beta.21 aggregate head, with the
+  `remote-helper-e2e` artifact of CI run 46202116621 on that commit:
+  `aicc-helper` SHA-256
+  `acd68ed6662e70b1a19dc323e4150e2657ee364598bf28f697b9e88ec60a49e1`, its
+  manifest entry linux-x64 0.1.0.
+- Test PC: the Windows test VM (Windows 11 22621.6060, node 24.22.3), a
+  checkout of b8d7d593 with `npm ci --ignore-scripts`.
+- Host: the Rocky test host (Rocky Linux 10.2, x86_64), with
+  `REMOTE_REVIEW_CODEX=real` and Codex signed in there in the tester login.
+- Result: 6 of 6 tests passed, exit 0. `PV1 RESULT: PASS`, `PV2 RESULT:
+  PASS`, and the printed entry
+  `x86_64: Object.freeze({ codex: '0.157.1', git: '2.52.0' }),`, which is
+  now `REMOTE_REVIEW_PROVEN.x86_64`. It was set in 3210dc08 and this entry
+  followed in the next commit, not in the one commit "Recording a PASS" asks
+  for.
+- Read there: the Check found Codex 0.157.1 at `~/.local/bin/codex`, with 7
+  models in its own list, and git 2.52.0. With the entry null, a review was
+  refused with the reason and nothing was read or run. `/usr/bin/tty` said
+  `not a tty` (exit 1). The review's argv ran with exit 0 and its events read
+  as a review. PV2's lengths were 325 (mode working), 326 (`HEAD~1..HEAD`)
+  and 326 (`HEAD~1...HEAD`) on both sides. The review through the fake CLI's
+  tab ran there, its footer naming the machine and its own Codex sign-in, and
+  this computer started only ssh for it.
+
+Scope: Codex 0.157.1 and git 2.52.0 on that host are both user-local copies
+in the tester login's own folder, reached through `~/.local/bin` on the PATH
+of its interactive login shell. The git is EL10's git-core 2.52.0 package
+(`git-core-2.52.0-1.el10`), unpacked without sudo. A system-installed git was
+not measured, and neither was a Codex installed any other way. The entry is a
+record of this run: a review there matches neither version exactly (see
+above).
+
+What the readings did not show at the time: the commit and the artifact
+tested were recorded by hand, from the run's setup. Which lookup found Codex
+was inferred, not read: probe P6 had found Rocky's exec, `-l` and `-il`
+lookups the same. From the next run on the file records the commit, the
+artifact and PV2's hashes and refusals (see "What it does and reports"); it
+still cannot read which lookup found Codex, since the Check keeps only the
+path it chose. PV2 kept only the lengths: its byte equality, the mode
+paths comparison and both 512 KB refusals were shown by its assertions
+passing, not in the readings. After the run, Codex's own folder in the
+tester login's home, which the run did not make and so leaves as it is, held
+SQLite `-wal` and `-shm` files.
