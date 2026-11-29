@@ -24,8 +24,9 @@
 //    main's remote route, never `fetch`; Snap on the path route was the
 //    branch's last caller).
 // Not part of the deletion, and covered where it lives: the old SSH path's
-// tool route (paste-module.test.ts, the fetch answer; image-transfer-helper
-// .test.ts, the request the renderer types naming the saved file).
+// tool route (paste-module.test.ts, the fetch answer;
+// image-transfer-fetch-request.test.ts, the request the renderer types
+// naming the saved file).
 // Red on 34417bb1 (2.1.3-beta.21, the route still there), each case.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'

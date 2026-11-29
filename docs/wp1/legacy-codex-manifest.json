@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-29T11:13:00.818Z",
-  "head": "b1d1c75596b410a91b2903aefe8c0977bb6bbbb5",
-  "tree": "7783b233c74448c7819832dd7efc49c307db19e4",
+  "generatedAt": "2026-11-29T11:30:22.692Z",
+  "head": "8d1e14c5d5fcc667c9c682e75cb799491d21c245",
+  "tree": "fc8c1d24fb814acf2024432f8f91c49a3be167dc",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,7 +140,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1162,
-  "pathDigest": "ae4cc9ce4d320009603d80c795d2200aac0960a3fbc7a6b882e339976d725f58",
+  "pathDigest": "1f290a74700e301b7a8c4f80d848e1baac7b8be059411cc733d018fe1b2ee922",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -8027,7 +8027,7 @@
       "lineCount": 302
     },
     {
-      "path": "tests/unit/renderer/image-transfer-helper.test.ts",
+      "path": "tests/unit/renderer/image-transfer-fetch-request.test.ts",
       "predicates": [
         "P13"
       ],

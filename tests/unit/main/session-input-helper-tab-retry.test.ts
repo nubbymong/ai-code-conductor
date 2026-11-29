@@ -2,7 +2,8 @@
 // the Watchdog's retry into a Claude Code tab that runs through the session
 // helper on its machine sends its Enter as its own write.
 //
-// The measured cause (first pass, image-transfer-helper.test.ts): Claude Code
+// The measured cause (first pass, the History of
+// tests/unit/renderer/image-transfer-fetch-request.test.ts): Claude Code
 // (2.1.332, its input tokenizer) makes a control character a key of its own
 // only when the whole read it arrives in is shorter than 64 characters. A
 // helper tab hands each write to the holder as one frame, and the holder

@@ -15,9 +15,6 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../../../src/renderer/stores/magicButtonStore', () => ({
-  useMagicButtonStore: (sel: any) => sel({ settings: { screenshotColor: '#00FFFF' } }),
-}))
 vi.mock('../../../src/renderer/components/WindowPickerModal', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/command-bar/chips', () => ({
   ReservedLabel: ({ current }: { current: string }) => React.createElement('span', null, current),

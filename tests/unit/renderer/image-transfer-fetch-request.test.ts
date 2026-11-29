@@ -24,7 +24,9 @@
  * in 2.1.3-beta.22, with its cases (and the request's old entry,
  * sendImageToSession, which took the saved file's path). A flow that reads
  * through the helper now gets the same one write as any other, so the branch
- * put back turns that case red, and the "at once" cases with it.
+ * put back turns that case red, and the "at once" cases with it. The file was
+ * named image-transfer-helper.test.ts until then; it was renamed in the same
+ * beta for what it now holds.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'

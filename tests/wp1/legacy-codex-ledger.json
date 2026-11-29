@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "ae4cc9ce4d320009603d80c795d2200aac0960a3fbc7a6b882e339976d725f58",
-  "manifestHead": "b1d1c75596b410a91b2903aefe8c0977bb6bbbb5",
+  "manifestPathDigest": "1f290a74700e301b7a8c4f80d848e1baac7b8be059411cc733d018fe1b2ee922",
+  "manifestHead": "8d1e14c5d5fcc667c9c682e75cb799491d21c245",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5516,10 +5516,10 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "2.1.3-beta.17 section C6 (aicc_planning#415): sendImageToCodexSession asks main's image door to paste a saved image into a Codex session on this computer as Codex's own paste; main's not-taken gets today's line by the Codex typing rule (sendImagePathToCodex); not-taken with left gets the image-at-prompt note and nothing typed; sendImageToSession hands a local Codex session there (WP1.68); image-transfer-codex.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.18 section 4 (aicc_planning#432): the provider comparison is gone; every local session goes through main's image door and its image line (WP1.68); image-transfer-line.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.22 (aicc_planning#459): both routes went with the path route, and the old SSH path's fetch request that stays is held by tests/unit/renderer/image-transfer-helper.test.ts (WP1.68)",
+      "evidence": "2.1.3-beta.17 section C6 (aicc_planning#415): sendImageToCodexSession asks main's image door to paste a saved image into a Codex session on this computer as Codex's own paste; main's not-taken gets today's line by the Codex typing rule (sendImagePathToCodex); not-taken with left gets the image-at-prompt note and nothing typed; sendImageToSession hands a local Codex session there (WP1.68); image-transfer-codex.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.18 section 4 (aicc_planning#432): the provider comparison is gone; every local session goes through main's image door and its image line (WP1.68); image-transfer-line.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.22 (aicc_planning#459): both routes went with the path route, and the old SSH path's fetch request that stays is held by tests/unit/renderer/image-transfer-fetch-request.test.ts (WP1.68); 2.1.3-beta.22 (ADR-032, aicc_planning#459): recheck after review round 1: the one-line wrapper that held the deleted helper-tab branch folded into sendFetchRequestFor, one write as before, and its test renamed for what it holds (WP1.68); tests/unit/renderer/image-transfer-fetch-request.test.ts",
       "note": "P05 gone since 2.1.3-beta.18 section 4; P11: the composer route's names and comments",
       "resolved": true,
-      "resolvedEvidence": "2.1.3-beta.22 (ADR-032, aicc_planning#459): the path route's image lines (the Codex composer line and Claude Code's typed line), its saved-file flow and the plain terminal's typed path were deleted; the file keeps only the old SSH path's fetch request, names no Codex and compares no provider (WP1.68); tests/unit/renderer/image-transfer-helper.test.ts, tests/unit/main/path-route-deleted.test.ts"
+      "resolvedEvidence": "2.1.3-beta.22 (ADR-032, aicc_planning#459): the path route's image lines (the Codex composer line and Claude Code's typed line), its saved-file flow and the plain terminal's typed path were deleted; the file keeps only the old SSH path's fetch request, names no Codex and compares no provider (WP1.68); tests/unit/renderer/image-transfer-fetch-request.test.ts, tests/unit/main/path-route-deleted.test.ts"
     },
     {
       "path": "src/renderer/utils/launchAccount.ts",
@@ -11441,14 +11441,14 @@
       "note": "created with the Hello Codex spec (2026-09-24)"
     },
     {
-      "path": "tests/unit/renderer/image-transfer-helper.test.ts",
+      "path": "tests/unit/renderer/image-transfer-fetch-request.test.ts",
       "predicates": [
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.18 fix round test (tests/unit/renderer/image-transfer-helper.test.ts, aicc_planning#431), re-pointed in 2.1.3-beta.22 (aicc_planning#459) at the old SSH path's fetch request (sendFetchRequestFor); it now also holds the guard moved from image-transfer-line.test.ts that the sender names neither provider, Codex included (WP1.68); 2.1.3-beta.22 (ADR-032, aicc_planning#459): review round 1: the fetch request's helper-tab branch went with the path route, its cases with it; the one write is held whatever the tab's flow reads (WP1.68); tests/unit/renderer/image-transfer-helper.test.ts",
-      "note": "P13 from the moved guard's provider names only"
+      "evidence": "new 2.1.3-beta.18 fix round test (image-transfer-helper.test.ts, aicc_planning#431), re-pointed in 2.1.3-beta.22 (aicc_planning#459) at the old SSH path's fetch request (sendFetchRequestFor); it now also holds the guard moved from image-transfer-line.test.ts that the sender names neither provider, Codex included (WP1.68); 2.1.3-beta.22 (ADR-032, aicc_planning#459): review round 1: the fetch request's helper-tab branch went with the path route, its cases with it; the one write is held whatever the tab's flow reads (WP1.68); tests/unit/renderer/image-transfer-fetch-request.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): recheck after review round 1: renamed from image-transfer-helper.test.ts, which named a helper tab it no longer tests; its cases unchanged (WP1.68); tests/unit/renderer/image-transfer-fetch-request.test.ts",
+      "note": "created by the 2.1.3-beta.18 fix round as image-transfer-helper.test.ts; renamed in 2.1.3-beta.22; P13 from the moved guard's provider names only"
     },
     {
       "path": "tests/unit/renderer/insights-codex-empty.test.ts",

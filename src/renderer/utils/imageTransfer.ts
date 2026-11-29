@@ -34,8 +34,9 @@ export function composeFetchHostScreenshotPrompt(
 }
 
 /**
- * The host fetch request into a tab on the old SSH path, and its Enter, in
- * one write, as 2.1.3-beta.20 sent it.
+ * ADR-032 decision 9: the old SSH path's request naming the saved file
+ * `filename` (never its path) for the host fetch tool, and its Enter, in one
+ * write, as 2.1.3-beta.20 sent it.
  *
  * 2.1.3-beta.18's fix round gave a tab through the session helper the
  * request, then its Enter as its own write 300 ms later (Claude Code makes a
@@ -48,13 +49,6 @@ export function composeFetchHostScreenshotPrompt(
  * switch, and was deleted with that route in 2.1.3-beta.22
  * (aicc_planning#459).
  */
-function sendFetchRequest(sessionId: string, request: string): void {
-  writeSessionInput(sessionId, request + '\r')
-}
-
-/** ADR-032 decision 9: the old SSH path's request naming the saved file
- *  `filename` (never its path) for the host fetch tool, then its Enter, as
- *  2.1.3-beta.20 sent it. */
 export function sendFetchRequestFor(sessionId: string, filename: string, userContext?: string): void {
-  sendFetchRequest(sessionId, composeFetchHostScreenshotPrompt(filename, userContext))
+  writeSessionInput(sessionId, composeFetchHostScreenshotPrompt(filename, userContext) + '\r')
 }

@@ -48,5 +48,13 @@ here: Settings, Custom Commands, Snap, "Button colour" has never coloured the
 Snap button (the button read the setting and ignored it since v1.3.0); the
 dead read was removed, and the setting itself is left for its own fix.
 
+The recheck after round 1 tidied three leftovers, with no change in
+behaviour: the Snap capture-order test's store mock, dead since that read
+went, is gone; the renderer's `image-transfer-helper.test.ts`, which no longer
+tests a helper tab, is renamed `image-transfer-fetch-request.test.ts` for
+what it holds (its history kept, its citations and ledger row moved); and the
+one-line `sendFetchRequest` wrapper is folded into `sendFetchRequestFor`,
+which now carries the history in one doc.
+
 Security-sensitive paths touched (IPC handlers, preload): the ADR-009 pass is
 deferred for betas and owed on aicc_planning#320.
