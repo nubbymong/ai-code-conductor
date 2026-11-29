@@ -187,8 +187,10 @@ export interface Session {
    *  (settleOwnStart), and cleared when a PTY starts (markLive). Ephemeral,
    *  like ptyExited: not persisted. */
   neverStarted?: boolean
-  /** True only for an in-progress add-account login shell; drives the /login
-   *  guidance banner. Cleared once the account is detected. */
+  /** True only for an in-progress add-account or re-auth login shell; drives
+   *  the /login guidance banner, and asks main to start Claude Code in the
+   *  tab (signInTabStartsClaude, aicc_planning#458). Cleared once the account
+   *  is detected. */
   needsLogin?: boolean
   /** Set beside needsLogin by a re-auth of an EXISTING account
    *  (useReauthAccount), so the banner speaks of signing that account in

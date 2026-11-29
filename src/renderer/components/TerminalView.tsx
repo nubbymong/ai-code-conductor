@@ -32,7 +32,7 @@ import { markKeptByHelper } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
-import { signInBannerText } from '../utils/signInBanner'
+import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
@@ -1314,13 +1314,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts):
             // main runs the CLI's own sign-in for its account on that machine.
             const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined
+            // aicc_planning#458: a sign-in tab on this computer (useAddAccount,
+            // useReauthAccount): main starts Claude Code in it, so the user
+            // only types /login (utils/signInBanner.ts).
+            const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined
             // 2.1.3-beta.6: a Terminal only tab or a partner terminal (no
             // session record of its own), which the session helper may carry.
             // The app's own sign-in and install or update tabs are not.
             const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient
             exitHold.begin()
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off

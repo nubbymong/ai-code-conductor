@@ -159,6 +159,31 @@ describe('a terminal tab keeps the environment it is given', () => {
   })
 })
 
+// aicc_planning#458: the app starts Claude Code in a sign-in tab (npm's
+// claude.cmd among the programs it may start), so the tab's shell is a Claude
+// session's: the same PATH rule and lookup setting, never an elevated one.
+describe('a sign-in tab runs under the Claude session\'s launcher', () => {
+  const PATHS = '.;tools;C:\\Tools;\\\\server\\share\\bin'
+
+  it('Windows: exactly a Claude session\'s shell and environment, not a terminal tab\'s', () => {
+    const source = { ...WIN_SOURCE, Path: PATHS }
+    const session = buildClaudeLocalSpawn({ ...BASE_OPTS }, source)
+    expect(session.env[LOOKUP_SETTING]).toBe('1')
+    expect(session.env.Path).toBe('C:\\Tools;\\\\server\\share\\bin')
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true }, source)).toEqual(session)
+  })
+
+  it('Windows: never elevated, whatever the options say', () => {
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true, elevated: true }, WIN_SOURCE)).toEqual(buildClaudeLocalSpawn({ ...BASE_OPTS }, WIN_SOURCE))
+  })
+
+  it('it gets no shell secrets: they are for a terminal tab\'s own commands', () => {
+    const { env } = buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true, terminalSecret: 'arg-secret', commandSecrets: { aaa111: 'tok-a' } }, WIN_SOURCE)
+    expect(env.CCC_ARG_SECRET).toBeUndefined()
+    expect(Object.keys(env).some((k) => k.startsWith('CCC_CMD_SECRET_'))).toBe(false)
+  })
+})
+
 describe('the install or update tab finds what its line starts only in the folders PATH names in full', () => {
   // The tab the app opens to run its own install or update line
   // (fullyQualifiedLookup, from terminalOptions.noCommandSecrets): its shell,

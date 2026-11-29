@@ -37,7 +37,7 @@ import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service
 import { getCodexLogBinder } from './logging/codex-log-binder'
 import { claudeProjectDirName, UUID_RE, canonicalizeTranscriptPath } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
-import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd, parseWorktreePaths } from './spawn-claude-command'
+import { buildClaudeLaunchCommand, buildClaudeSignInLine, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd, parseWorktreePaths } from './spawn-claude-command'
 import { ensureCompanionDir, nodeFsCompanionDeps } from './logging/companion-dir'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logDebug, logError, logWarn } from './debug-logger'
@@ -2720,6 +2720,11 @@ function spawnPtyResolved(
     rows?: number
     ssh?: SSHOptions
     shellOnly?: boolean; plainTerminal?: boolean // plainTerminal: a Terminal only tab or a partner terminal, which the session helper may carry
+    /** A sign-in tab on this computer (pty:spawn's localAccountSignIn): with
+     *  shellOnly and no SSH, the tab starts the installed Claude Code itself
+     *  (buildClaudeSignInLine), so the user only types /login
+     *  (nubbymong/aicc_planning#458). */
+    localAccountSignIn?: true
     /** Terminal-only launcher: command + args run once when the shell opens.
      *  `noCommandSecrets` marks the install or update tab the app opens to run
      *  its own line (openCommandTerminal). */
@@ -6032,6 +6037,16 @@ function spawnPtyResolved(
     // never changed.
     if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id }
     const shellOnly = options?.shellOnly
+    // A sign-in tab on this computer (nubbymong/aicc_planning#458): a shell-only
+    // tab of the Claude provider that the renderer marked (localAccountSignIn),
+    // never an elevated one. The app starts the installed Claude Code in it
+    // (buildClaudeSignInLine below), as a Claude tab starts it, instead of
+    // leaving the user to type `claude`, which Windows PowerShell can read as
+    // npm's claude.ps1 and refuse. The mark only ever starts Claude Code, which
+    // a Claude tab or a terminal tab's own command can start anyway.
+    const signInTab = shellOnly === true && options?.localAccountSignIn === true && !options?.ssh
+      && (options?.elevated ?? options?.terminalOptions?.elevated) !== true
+      && (options?.provider ?? 'claude') === 'claude'
     const provider = localLaunch ? localLaunch.provider : getProvider('claude')
     // Read classicTerminalCopyPaste + theme fresh on every spawn (default true /
     // dark when absent). The theme drives COLORFGBG so Claude's startup theme
@@ -6061,6 +6076,8 @@ function spawnPtyResolved(
       // The install or update tab finds what its line starts only in the
       // folders PATH names in full on Windows (buildClaudeLocalSpawn).
       fullyQualifiedLookup: options?.shellOnly === true && options?.terminalOptions?.noCommandSecrets === true,
+      // A sign-in tab's shell is the Claude session's launcher (buildClaudeLocalSpawn).
+      signIn: signInTab,
       terminalSecret: options?.terminalSecret,
       commandSecrets: options?.commandSecrets,
       legacyVersion: options?.legacyVersion,
@@ -6276,6 +6293,16 @@ function spawnPtyResolved(
     if (shellOnly) {
       logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} ${spawnArgs.join(' ')} cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
 
+      // A sign-in tab's line (signInTab above): the Claude Code a Claude tab
+      // would start (resolveClaudeForPty: on Windows the full path of
+      // claude.exe, claude.cmd or claude.bat found in PATH's folders), built by
+      // the Claude tab's own builder. Resolved and built BEFORE the shell
+      // starts, so a Claude Code that is not found, or a line the builder
+      // refuses, starts nothing and the tab says why, as a Claude tab does.
+      const signInLine = signInTab
+        ? buildClaudeSignInLine({ platform: os.platform() === 'win32' ? 'win32' : 'posix', cwd: resolvedCwd, claudeBin: resolveClaudeForPty().cmd, sessionId })
+        : null
+
       ptyProcess = spawnPlainPty({ sessionId, elevated: (options?.elevated ?? options?.terminalOptions?.elevated) === true, plain: options?.plainTerminal === true }, spawnCmd, spawnArgs, {
         name: 'xterm-256color',
         cols,
@@ -6329,6 +6356,16 @@ function spawnPtyResolved(
         // the registered one.
         if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
         try {
+          // A sign-in tab types its Claude Code line alone: it carries its own
+          // change of folder, and its shell is the Claude session's launcher.
+          if (signInLine !== null) {
+            if (!held) {
+              logInfo(`[pty-manager] sign-in tab ${sessionId}: starting Claude Code so the account can sign in`)
+              ptyProcess.write(signInLine + '\r')
+            }
+            releaseLaunchHold()
+            return
+          }
           if (typeCdLine && !held) ptyProcess.write(cdCmd + '\r')
           // Queued straight after the cd: the shell runs them in order, so the
           // command always starts in the configured directory.

@@ -152,6 +152,15 @@ describe('pty:spawn and command secrets', () => {
     expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
   })
 
+  it('gives a sign-in tab on this computer none: the app starts Claude Code in it (aicc_planning#458)', async () => {
+    commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'p1', localAccountSignIn: true })
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
+    expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
+  })
+
   it('gives a shell spawn with NO config its GLOBAL secrets and nothing config-scoped -- a Global button runs in every session it can run in', async () => {
     // Ask Conductor's partner shell, a resumed folder: no config, but the
     // Global buttons are on its bar and may carry a secret. Before the ADR-009

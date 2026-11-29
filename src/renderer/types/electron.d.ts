@@ -235,6 +235,8 @@ export interface ElectronAPI {
       remoteVia?: 'helper'
       /** 2.1.3-beta.20 section 3.1.4: a sign-in tab: the CLI's own sign-in for `profileId` on the SSH config's machine, through the session helper. */
       remoteAccountSignIn?: true
+      /** aicc_planning#458: a sign-in tab on this computer: main starts the installed Claude Code in it, so the user only types /login. */
+      localAccountSignIn?: true
       ssh?: {
         host: string
         port: number
