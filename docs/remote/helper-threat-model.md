@@ -329,7 +329,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
 | Reading the app's screenshot or other local folders; script evaluation in a browser; local accounts, other sessions, local files or settings | not allowed (remote images arrive by `file.put` on the session's own connection, protocol section 15, ADR-032; the R2 and R7 uploads were not built) |
 | Opening, reading or driving a page (every navigate or open tool, the in-app browser's included) | from R8 only, in that session's own browser context, through the filtering proxy below. After URL normalisation the scheme is `http` or `https` only; any other (`file`, `chrome`, `view-source`, `data`, `javascript`, `blob`, `filesystem`, `about` other than `about:blank`) is refused before the browser sees it, and page-initiated navigations to them are refused in the remote context |
 | Showing on the canvas; its review notes | inline content only: no local path, no local URL, no local render root; served only under the egress-confined design policy (connections only to the app, WebRTC blocked, DNS prefetch off, resource hints stripped, including ones a script adds); review notes on that session's own canvas only |
-| `codex_review` from a Claude Code helper tab whose machine record names Codex (from 2.1.3-beta.21, aicc_planning#446) | runs on the host, never on this computer: one exec of the helper's one-shot run mode (protocol section 4) in the tab's working folder there, on that machine's own Codex sign-in. The change it reviews is read on the host by a fixed script and passes through main as capped data, never written to disk here and never opened as a path; no local path reaches it. The model and the effort pass ADR-031's allow-lists, against the host's own Codex list, before any exec; a working folder that is the host home or above is refused, as locally. It joins with a fixture row and argument rules, as any new tool |
+| `codex_review` from a Claude Code helper tab whose machine record names Codex (from 2.1.3-beta.21, aicc_planning#446) | runs on the host, never on this computer: one exec of the helper's one-shot run mode (protocol section 4) in the tab's working folder there, on that machine's own Codex sign-in. The change it reviews is read on the host by a fixed script and passes through main as capped data, never written to disk here and never opened as a path; no local path reaches it. The model and the effort pass ADR-031's allow-lists, against the host's own Codex list, before any exec; a working folder that is the host home or above is refused, as locally. On a machine whose architecture this build has not proven (probes PV1 and PV2, `helper/probes/README.md` "Results": Linux x86-64 from 2.1.3-beta.21, arm64 not yet), it is refused with the reason before anything is read or run there, and nothing runs on this computer instead. It joins with a fixture row and argument rules, as any new tool |
 
 - **The browser.** All of a remote session's browser traffic goes through an
   app-run filtering proxy that resolves each name itself, connects to the
@@ -363,7 +363,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   From 2.1.3-beta.21 (ADR-032) the reply carries the hash only and nothing is
   pasted: no host path is typed into any terminal, and the CLI reads the
   picture through the stand-in (3.3). `paste/` goes with the session and the
-  device, and the paste notice says so.
+  device; the Feature Guide tells the user it is removed when the session
+  ends (`src/shared/app-knowledge.ts`).
 
 ### 3.7 sudo answers
 
