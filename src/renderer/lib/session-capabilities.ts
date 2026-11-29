@@ -23,17 +23,10 @@ import type { Session } from '../stores/sessionStore'
 export type CommandTarget = 'claude' | 'partner'
 export type AgentId = 'claude' | 'codex'
 export type LogsEmptyReason = 'shell-only' | 'ssh'
-/** 2.1.3-beta.18 section 4: how an agent takes a saved image's line (the
- *  sentence and the path) when main's image door did not paste the image for
- *  it (utils/imageTransfer.ts): `enter`, typed and sent in one write (Claude
- *  Code reads one write of a line and its Enter as a submission); `composer`,
- *  typed only into the agent's ready, empty composer and confirmed before its
- *  Enter, by the renderer's composer rule, which says why when it types
- *  nothing (Codex submits no such one write, PB3). Since 2.1.3-beta.21
- *  (ADR-032) only the path route behind the test switch types a line, and
- *  each provider's comes from its own table in main (ClipboardPasteRule
- *  pathRouteLine), in main's path-route answer; IMAGE_LINES is gone. */
-export type ImageLine = 'enter' | 'composer'
+// (The image line, `enter` or `composer`: how an agent took a saved image's
+// typed "sentence path" line. 2.1.3-beta.21 moved it into main's provider
+// tables for the path route only; it went with that route in 2.1.3-beta.22,
+// ADR-032, aicc_planning#459.)
 
 export type CapabilitySource = Pick<Session, 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind'>
 

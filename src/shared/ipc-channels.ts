@@ -26,8 +26,8 @@ export const IPC = {
   // Dialog
   DIALOG_OPEN_FOLDER: 'dialog:openFolder',
 
-  // Clipboard
-  CLIPBOARD_SAVE_IMAGE: 'clipboard:saveImage',
+  // Clipboard. (clipboard:saveImage, which answered a saved picture's path,
+  // went with the path route in 2.1.3-beta.22: ADR-032, aicc_planning#459.)
   // Main-process clipboard text read (#145). Focus-independent, unlike the
   // renderer's navigator.clipboard.readText(), and retried for Windows
   // delayed-render. Used by the terminal paste keybinding.

@@ -3,11 +3,11 @@
 // composer and submits it. The canvas marker queue uses it for a Codex
 // session, and Ask Conductor's carrier (P4.3) reuses it, as do a command bar
 // prompt button (#333), since 2.1.3-beta.10 section A2 the Watchdog's retry
-// (both through src/main/session-input), and since 2.1.3-beta.17 C6 the Codex
-// image rule for the sentence after an image's placeholder
-// (./session-screen.ts, pasteImageIntoCodexComposer), and since
-// 2.1.3-beta.21 (ADR-032) the clipboard paste for its sentence
-// (pasteClipboardIntoCodexComposer), which asks for no take-back.
+// (both through src/main/session-input), and since 2.1.3-beta.21 (ADR-032)
+// the clipboard paste for the sentence after a picture's placeholder
+// (./session-screen.ts, pasteClipboardIntoCodexComposer), which asks for no
+// take-back. (The 2.1.3-beta.17 C6 image path rule that used it the same way
+// went with the path route in 2.1.3-beta.22: aicc_planning#459.)
 //
 // PURE: the rule only. The session's screen, its writer, its liveness and the
 // clock are injected (the driver is ./session-screen.ts, which reads a bounded

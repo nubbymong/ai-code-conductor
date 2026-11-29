@@ -5,14 +5,16 @@
 // typing. Proven here with a stand-in third provider, over fake ports, beside
 // a registered Claude Code package (the app always has one).
 //
-//  - No rule: at the four doors that fell through to Claude Code's typing on
-//    the base (the Watchdog's retry, a prompt button in both modes, an image,
-//    a canvas marker) nothing is written and nothing is held, each answer says
-//    so, and one log line names the door. The Ask door types nothing either
-//    (on the base it typed nothing for a session that was not Codex).
-//  - A rule: each of the five doors calls the third provider's own member,
-//    once, with the door's waits, and what the member types goes through the
-//    write port into the run the door was asked for.
+//  - No rule: at the doors that fell through to Claude Code's typing on the
+//    base (the Watchdog's retry, a prompt button in both modes, a canvas
+//    marker; the image door was one too, until it went with the path route
+//    in 2.1.3-beta.22, aicc_planning#459) nothing is written and nothing is
+//    held, each answer says so, and one log line names the door. The Ask door
+//    types nothing either (on the base it typed nothing for a session that
+//    was not Codex).
+//  - A rule: each of those doors and the Ask door calls the third provider's
+//    own member, once, with the door's waits, and what the member types goes
+//    through the write port into the run the door was asked for.
 //  - The module names no provider: no 'claude' or 'codex' string in it.
 //  - The PTY manager's close and resize reach every registered provider's run
 //    screen, and skip one the registry does not have.
@@ -86,7 +88,6 @@ const win = { isDestroyed: () => false, webContents: { send: (channel: string, n
 let n = 0
 const fresh = (): string => `third${++n}`
 const startRun = (sessionId: string): FakeRun => { const r = new FakeRun(); runs.set(sessionId, r); return r }
-const PATH = 'C:\\Users\\me\\AppData\\Local\\AI Code Conductor\\resources\\screenshots\\screenshot-2026-11-25-080000.jpg'
 const lineFor = (id: string): string[] => h.infos.filter((l) => l.includes(` ${id}:`))
 
 /** A run screen with only the pane calls: no rule for any door. */
@@ -128,18 +129,6 @@ describe('a provider with no rule for a door gets nothing typed there, never Cla
     expect(lineFor(id).filter((l) => l.startsWith('[session-input]'))).toHaveLength(1)
   })
 
-  it('an image: nothing written, not taken, and the one log line says why', async () => {
-    vi.useFakeTimers()
-    const id = fresh()
-    const run = startRun(id)
-    const answer = input.submitImage(id, PATH, 'Please view this image.')
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(await answer).toEqual({ outcome: 'not-taken' })
-    expect(run.writes).toEqual([])
-    expect(lineFor(id)).toHaveLength(1)
-    expect(lineFor(id)[0]).toContain('no image rule')
-  })
-
   it('a canvas marker: nothing written or held, not delivered (its canvas is told), one log line', async () => {
     const id = fresh()
     const run = startRun(id)
@@ -162,7 +151,7 @@ describe('a provider with no rule for a door gets nothing typed there, never Cla
   })
 })
 
-describe('a provider with a rule for a door gets its own, at each of the five doors', () => {
+describe('a provider with a rule for a door gets its own, at each of the four doors', () => {
   const calls: Array<{ door: string; args: unknown[] }> = []
   beforeEach(() => {
     calls.length = 0
@@ -176,7 +165,6 @@ describe('a provider with a rule for a door gets its own, at each of the five do
         return { outcome: 'sent' }
       },
       marker: (...args: unknown[]) => { calls.push({ door: 'marker', args: args.slice(0, 3) }); return Promise.resolve({ delivered: true }) },
-      image: async (...args: unknown[]) => { calls.push({ door: 'image', args: args.slice(0, 4) }); return { pasted: true } },
       ask: async (sessionId: string, question: string, opts: { readyWaitMs: number; removed: (n: number) => void }) => {
         calls.push({ door: 'ask', args: [sessionId, question, opts.readyWaitMs] })
         opts.removed(2)
@@ -203,13 +191,6 @@ describe('a provider with a rule for a door gets its own, at each of the five do
     expect(await input.submitPrompt(id, 'run the tests', 'send')).toEqual({ outcome: 'sent' })
     expect(calls).toEqual([{ door: 'prompt', args: [id, 'run the tests', { readyWaitMs: input.PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: input.PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: input.PROMPT_ENTER_DELAY_MS }] }])
     expect(run.writes).toEqual(['<third>run the tests</third>'])
-  })
-
-  it('an image: its image member, with the door\'s waits', async () => {
-    const id = fresh()
-    startRun(id)
-    expect(await input.submitImage(id, PATH, 'Please view this image.')).toEqual({ outcome: 'sent' })
-    expect(calls).toEqual([{ door: 'image', args: [id, PATH, 'Please view this image.', { readyWaitMs: input.IMAGE_CODEX_READY_WAIT_MS, settleMs: input.IMAGE_PASTE_SETTLE_MS, enterDelayMs: input.IMAGE_ENTER_DELAY_MS }] }])
   })
 
   it('a canvas marker: its marker member, with the marker queue\'s bound and the canvas', async () => {

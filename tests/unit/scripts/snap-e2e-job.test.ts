@@ -199,11 +199,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   it('has a job timeout, which no step raises', () => {
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
-    // two, 70 with the paste probes, 95 with the paste gate.
+    // two, 70 with the paste probes, 75 with the paste gate (95 until
+    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459).
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
     expect(minutes('')).toBe(45)
     expect(minutes('probe')).toBe(70)
-    expect(minutes('gate')).toBe(95)
+    expect(minutes('gate')).toBe(75)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

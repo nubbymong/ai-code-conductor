@@ -892,13 +892,15 @@ export interface HeldScreenRows {
  *  door through which main types a text into the session's composer. Every
  *  method is keyed by the app's session id; a respawn opens a new pane.
  *  2.1.3-beta.14 B2: a run its session helper holds is read from the
- *  holder's screen instead, and has no pane (`held`). 2.1.3-beta.17 C6: and
- *  the door for a saved image (`submitImage`).
+ *  holder's screen instead, and has no pane (`held`). 2.1.3-beta.21 (ADR-032):
+ *  and the CLI's own clipboard image paste (`submitClipboard`). (The door
+ *  for a saved image's path, `submitImage` and the `image` member, went with
+ *  the path route in 2.1.3-beta.22: aicc_planning#459.)
  *
  *  2.1.3-beta.18 section 4 (aicc_planning#432; ADR-030 component rows 3 and
  *  14): each door of the session input module types through the run screen
  *  of the provider that runs the session, by that package's rule for the
- *  door (`retry`, `prompt`, `marker`, `image`, `ask`); a provider with no
+ *  door (`retry`, `prompt`, `marker`, `ask`, `clipboard`); a provider with no
  *  member for a door takes nothing there. A package that reads no screen of
  *  its own (Claude Code's) answers `has` false, does nothing at open, feed,
  *  resize and close, and has no `submit`; main opens a pane for a Codex run
@@ -933,12 +935,6 @@ export interface SessionRunScreen {
    *  retry sets both). Absent (2.1.3-beta.18 section 4): the package reads
    *  no screen to confirm a text on. */
   submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean }): Promise<SubmitTextResult>
-  /** 2.1.3-beta.17 C6 (aicc_planning#415): a saved image's path into the
-   *  composer as the CLI's own paste, then `sentence`, then Enter, by the
-   *  package's image rule, after anything already in flight for the run;
-   *  waits up to `readyWaitMs` for the ready, empty composer. Never rejects.
-   *  Absent: the package has no image rule of this kind. */
-  submitImage?(sessionId: string, imagePath: string, sentence: string, opts: { readyWaitMs: number }): Promise<RunScreenImageResult>
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
@@ -971,12 +967,6 @@ export interface SessionRunScreen {
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for
    *  later answers nothing and tells the canvas itself. */
   marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
-  /** A saved image (submitImage): its path as the CLI's own paste, then
-   *  `sentence`, then Enter. `readyWaitMs`: how long a rule that reads the
-   *  screen waits for the ready, empty composer; `settleMs`: how long the
-   *  sentence follows the paste's last slice; `enterDelayMs`: how long the
-   *  Enter follows the sentence's. Never rejects. */
-  image?(sessionId: string, imagePath: string, sentence: string, opts: { readyWaitMs: number; settleMs: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<RunScreenImageResult>
   /** Ask Conductor's question (askQuestion, handOffAskQuestion), for a
    *  session that launched as Ask, waiting up to `readyWaitMs` for the
    *  ready, empty composer; `removed` is told how many characters were taken
@@ -1036,22 +1026,6 @@ export interface RunScreenTyping {
   readonly heldScreen?: () => Promise<HeldScreenRows>
 }
 
-/** Why a run screen's image rule did not paste and send an image: the
- *  session gone; a path or sentence it refuses before typing anything; the
- *  ready, empty composer not seen in the wait (`busy-timeout`), or a prompt
- *  up; the CLI's image placeholder not shown after the paste; the sentence
- *  not confirmed on screen (`not-drawn`, `too-tall`); main reads no screen
- *  for the session, so the rule was not asked (`no-screen`, 2.1.3-beta.18
- *  section 4: the check moved from the image door into the package). */
-export type RunScreenImageNotPasted = 'session-gone' | 'refused-text' | 'busy-timeout' | 'prompt-on-screen' | 'no-placeholder' | 'not-drawn' | 'too-tall' | 'no-screen'
-
-/** 2.1.3-beta.17 C6: what a run screen's image rule did. `left`: what it
- *  typed may still be at the prompt (it could not take it back for certain);
- *  false when it typed nothing, or took it back and saw the composer empty. */
-export type RunScreenImageResult =
-  | { pasted: true }
-  | { pasted: false; reason: RunScreenImageNotPasted; left: boolean }
-
 /** ADR-032: what a run screen's clipboard paste member did. `placeholder`:
  *  the key went and the CLI showed its image placeholder; `sent`: and then
  *  the sentence and Enter. Otherwise why not: the session gone; the ready
@@ -1075,9 +1049,9 @@ export type PasteKey =
   | { bytes: null; chord: string | null; why: 'unbound' | 'unexpressible' }
 
 /** ADR-032 (row 14; plan 2.1.3-beta.21 phase 2, 2.1.2): one CLI's own
- *  clipboard image paste, per OS. It replaces the renderer's per-provider
- *  image line (session-capabilities.ts IMAGE_LINES), which only the path
- *  route behind the test switch still reads, through `pathRouteLine`. */
+ *  clipboard image paste, per OS. It replaced the renderer's per-provider
+ *  image line (session-capabilities.ts IMAGE_LINES); the line itself went
+ *  with the path route in 2.1.3-beta.22 (aicc_planning#459). */
 export interface ClipboardPasteRule {
   /** The key the app sends for the CLI's image paste in a session on this
    *  computer: `accountDir` is the config folder the session's launch gave
@@ -1096,9 +1070,6 @@ export interface ClipboardPasteRule {
    *  module awaits it before the key. Absent: the CLI reads the clipboard
    *  itself. */
   clipboardToolMissing?(platform: NodeJS.Platform): boolean | Promise<boolean>
-  /** The path route only (plan Q5, deleted in 2.1.3-beta.22): the line the
-   *  renderer typed when main did not paste the path. */
-  readonly pathRouteLine: 'enter' | 'composer'
 }
 
 export interface SshCapableProvider extends SessionProvider {

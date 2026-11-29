@@ -28,8 +28,9 @@
 //    here that is a scratch folder of this file's own (CLAUDE_CONFIG_DIR
 //    pointed at it before every test), never the real one: red with that
 //    line removed (the default ESC v, not the scratch folder's Ctrl+G).
-//  - The path route behind the test switch: the line, and nothing written
-//    or typed.
+//  (The path route behind the test switch, and its cases here, went in
+//  2.1.3-beta.22: ADR-032, aicc_planning#459; path-route-deleted.test.ts
+//  holds that it stays gone.)
 // Red on 0c54a1c6: no such module. Mutants this must catch: a write when the
 // clipboard already holds a picture; the copied-file rule ignored; the path
 // fallback restored (a path handed to the door). Red on 0fce95b6: the token
@@ -98,7 +99,6 @@ let door: Array<{ sessionId: string; key: string; sentence: string | null }>
 let doorAnswer: { outcome: string }
 let saves: number
 let saved: { path: string } | { error: 'no-image' | 'too-large' }
-let pathRoute: boolean
 /** The OS the module reads (a spread copies values, so it is set through setPasteDeps). */
 const setPlatform = (p: NodeJS.Platform) => { paste.setPasteDeps({ platform: p }) }
 let keyCtx: Array<{ platform: NodeJS.Platform; accountDir: string | null }>
@@ -118,7 +118,6 @@ beforeEach(() => {
   doorAnswer = { outcome: 'sent' }
   saves = 0
   saved = { path: join(SHOTS, 'clipboard-1-abcd.jpg') }
-  pathRoute = false
   keyCtx = []
   accountDir = null
   configBefore = process.env.CLAUDE_CONFIG_DIR
@@ -142,7 +141,6 @@ beforeEach(() => {
     write: async (pic) => { written.push(pic); return writeResult },
     savePicture: async () => { saves++; return saved },
     door: async (sessionId, key, sentence) => { door.push({ sessionId, key, sentence }); return doorAnswer as never },
-    pathRoute: () => pathRoute,
     takeSnap: (token: string, sessionId: string) => { snapTakes.push(sessionId); const k = snaps.get(token) ?? null; snaps.delete(token); return k },
   } as never)
 })
@@ -284,15 +282,6 @@ describe('a Claude Code or Codex session on this computer', () => {
     expect(door).toEqual([])
   })
 
-  it('the path route behind the test switch: the session\'s line, and nothing written or typed', async () => {
-    pathRoute = true
-    expect(await press('image', false)).toEqual({ outcome: 'path-route', line: 'enter' })
-    provider = 'codex'
-    expect(await press('image', false)).toEqual({ outcome: 'path-route', line: 'composer' })
-    expect(door).toEqual([])
-    expect(written).toEqual([])
-  })
-
   it('a malformed press, or no session: nothing', async () => {
     expect(await paste.pasteImageKey({ sessionId: '', chord: 'image', focused: false })).toMatchObject({ reason: 'session-gone' })
     expect(await paste.pasteImageKey({ sessionId: 's1', chord: 'other', focused: false } as never)).toMatchObject({ reason: 'session-gone' })
@@ -376,14 +365,6 @@ describe('Snap\'s picture (2.1.5)', () => {
     expect(await paste.pasteSnapPicture('s1', picture(), SNAP_FILE, SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PASTE_NOTES['not-written'] })
     expect(door).toEqual([])
   })
-
-  it('the path route\'s line for Snap: the session\'s own table\'s, none off this computer', () => {
-    expect(paste.pathRouteLineOf('s1')).toBe('enter')
-    provider = 'codex'
-    expect(paste.pathRouteLineOf('s1')).toBe('composer')
-    where = 'ssh'
-    expect(paste.pathRouteLineOf('s1')).toBeNull()
-  })
 })
 
 describe('Snap\'s press on the paste channel, by the token its capture answered (2.1.5)', () => {
@@ -421,15 +402,6 @@ describe('Snap\'s press on the paste channel, by the token its capture answered 
     }
     expect(door).toEqual([])
     expect(snaps.has(SNAP_TOKEN)).toBe(true)
-  })
-})
-
-describe('the test switch (Q5)', () => {
-  it('on only when the app is not packaged and CCC_E2E_PATH_ROUTE=1; a packaged app never takes it', () => {
-    expect(paste.pathRouteOn(false, { CCC_E2E_PATH_ROUTE: '1' })).toBe(true)
-    expect(paste.pathRouteOn(true, { CCC_E2E_PATH_ROUTE: '1' })).toBe(false)
-    expect(paste.pathRouteOn(false, {})).toBe(false)
-    expect(paste.pathRouteOn(false, { CCC_E2E_PATH_ROUTE: 'true' })).toBe(false)
   })
 })
 

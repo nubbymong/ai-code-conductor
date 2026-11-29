@@ -74,7 +74,7 @@ on:
         required: false
         default: false
       snap_e2e_paste:
-        description: 'With snap_e2e: also run the clipboard image paste''s part of the Snap spec (ADR-032): probe runs probes PW1 and PW2, gate runs C2 on the path route and the clipboard route and C4 under the load grader; empty runs neither'
+        description: 'With snap_e2e: also run the clipboard image paste''s part of the Snap spec (ADR-032): probe runs probes PW1 and PW2, gate runs C2 on the clipboard route and C4 under the load grader; empty runs neither'
         type: string
         required: false
         default: ''
@@ -1309,19 +1309,21 @@ jobs:
   # platform package with scripts off into a prefix of its own (as the
   # claude-conformance job installs it), and the spec's part three runs:
   # `probe` (PW2, then PW1 for Codex and for Claude Code) or `gate` (C2 on
-  # the path route, C2 on the clipboard route and C4, eight presses each under
-  # the load grader). The job's timeout is set from the press count times each
-  # test's bound plus the build: 45 minutes for the build and parts one and
-  # two; `probe` adds PW2 (2 min) and two PW1 groups, each its start (3.5 min)
-  # and its one test's bound (9 min) and close (2 min), so 70; `gate` adds
-  # three groups, each its start (3.5 min), 8 presses of 70 s (9.3 min) and
-  # its close (2 min), so 45 + 3 x 14.8, rounded up to 95. Never raised to
-  # answer a red run.
+  # the clipboard route and C4, eight presses each under the load grader;
+  # until 2.1.3-beta.22 also C2 on the path route behind the test switch, its
+  # control, which went with the route: ADR-032, aicc_planning#459). The
+  # job's timeout is set from the press count times each test's bound plus
+  # the build: 45 minutes for the build and parts one and two; `probe` adds
+  # PW2 (2 min) and two PW1 groups, each its start (3.5 min) and its one
+  # test's bound (9 min) and close (2 min), so 70; `gate` adds two groups,
+  # each its start (3.5 min), 8 presses of 70 s (9.3 min) and its close
+  # (2 min), so 45 + 2 x 14.8, rounded up to 75 (95 with the path route's
+  # third group). Never raised to answer a red run.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 95 || inputs.snap_e2e_paste == 'probe' && 70 || 45 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 75 || inputs.snap_e2e_paste == 'probe' && 70 || 45 }}
     permissions:
       contents: read
     strategy:
