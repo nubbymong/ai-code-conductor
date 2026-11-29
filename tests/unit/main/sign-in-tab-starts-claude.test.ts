@@ -9,7 +9,7 @@
 // Claude tab types (buildClaudeLaunchCommand, through buildClaudeSignInLine),
 // for the Claude Code a Claude tab would start (resolveClaudeForPty: on
 // Windows the full path of claude.exe, claude.cmd or claude.bat), so the user
-// only types /login.
+// only signs in, when it asks or with /login.
 //
 // It does so only under the account the tab was opened for, as a Claude tab
 // runs only on its own account: a sign-in tab whose account is not set up
@@ -187,7 +187,7 @@ const account = (): string => {
 const signIn = (profileId: string): Record<string, unknown> => ({ shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId })
 const spawn = (options: Record<string, unknown>): void => { spawnPty(win, SID, { cwd: folder, ...options } as never) }
 
-describe('a sign-in tab starts the Claude Code a Claude tab would start, so the user only types /login', () => {
+describe('a sign-in tab starts the Claude Code a Claude tab would start, so the user only signs in there', () => {
   it('under its account, once the project check answers: the Claude tab\'s own line for the resolved Claude Code', async () => {
     const id = account()
     spawn(signIn(id))

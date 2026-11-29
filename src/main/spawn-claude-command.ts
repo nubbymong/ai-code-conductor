@@ -1220,10 +1220,10 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
  * claude.bat after PowerShell's call operator, never the bare name `claude`:
  * the tab's shell is Windows PowerShell 5.1, which reads `claude` as npm's
  * claude.ps1 when it sits beside claude.cmd, and the default script policy
- * on Windows client editions refuses to run it. The user then only has to
- * type /login. The account is the tab's own (withProfileHome), as for any
- * shell of that account; pty-manager types this line only under that
- * account's home, never on this computer's own Claude sign-in.
+ * on Windows client editions refuses to run it. The user then only signs in,
+ * when it asks or with /login. The account is the tab's own (withProfileHome),
+ * as for any shell of that account; pty-manager types this line only under
+ * that account's home, never on this computer's own Claude sign-in.
  */
 export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string }): string {
   return buildClaudeLaunchCommand({
