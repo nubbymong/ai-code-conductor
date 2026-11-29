@@ -778,35 +778,57 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
     expect(sys.procs.get(9101)).toBe('134077000000000020')
   })
 
-  it('more than one of the app\'s browsers in its place, or a check that does not answer: none is tracked, with one line in the log, and the quit ends nothing', async () => {
-    for (const [what, arrange, line] of [
-      ['two in its place', (pid: number) => {
-        handOff(pid)
-        addBrowser(8750, '134078000000087500', EDGE, buildBrowserLaunchArgs(9222, path.join(tmp(), 'edge-debug-9222'), true))
-      }, '[vision] 2 vision browsers run on port 9222 in its place; none is tracked, and the next launch ends them'],
-      ['a check that does not answer', (pid: number) => {
-        handOff(pid)
-        sys.failAsync = true
-      }, '[vision] The check for a vision browser in its place on port 9222 did not answer; none is tracked, and the next launch ends any that runs'],
-    ] as Array<[string, (pid: number) => void, string]>) {
+  for (const [what, arrange, line] of [
+    ['more than one of the app\'s browsers in its place', (pid: number) => {
+      handOff(pid)
+      addBrowser(8750, '134078000000087500', EDGE, buildBrowserLaunchArgs(9222, path.join(tmp(), 'edge-debug-9222'), true))
+    }, '[vision] 2 vision browsers run on port 9222 in its place; none is tracked, and the next launch ends them'],
+    ['a check that does not answer', (pid: number) => {
+      handOff(pid)
+      sys.failAsync = true
+    }, '[vision] The check for a vision browser in its place on port 9222 did not answer; none is tracked, and the next launch ends any that runs'],
+  ] as Array<[string, (pid: number) => void, string]>) {
+    it(`${what}: none is tracked, with one line in the log, and the quit ends nothing`, async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      log.info.mockClear()
-      sys.failAsync = false
-      sys.runs.length = 0
       const { pid } = await launchBrowser('chrome', 9222, undefined, true)
       arrange(pid)
       vi.advanceTimersByTime(2000)
       await letTheCheckAnswer()
       vi.useRealTimers()
-      expect(logged(/in its place/).map(([m]) => m), what).toEqual([line])
-      expect(logged(/took its place/), what).toEqual([])
-      expect(recordText(), what).toBeNull()
+      expect(logged(/in its place/).map(([m]) => m)).toEqual([line])
+      expect(logged(/took its place/)).toEqual([])
+      expect(recordText()).toBeNull()
       killSpawnedBrowser()
-      expect(sys.runs.filter((r) => r.sync), what).toEqual([])
-      expect(sys.procs.has(8740), what).toBe(true)
-      sys.procs.clear()
-      sys.browsers.clear()
-    }
+      expect(sys.runs.filter((r) => r.sync)).toEqual([])
+      expect(sys.procs.has(8740)).toBe(true)
+    })
+  }
+
+  it('a Stop that comes while the check runs waits for its answer, then ends the browser in its place by its pid and start time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    usersOwnEdge()
+    const { pid } = await launchBrowser('chrome', 9222, undefined, true)
+    handOff(pid)
+    vi.advanceTimersByTime(2000)
+    // The check has started and not answered yet: the Stop comes now.
+    expect(scans()).toEqual([])
+    const stopping = stopGlobalVision()
+    await letTheCheckAnswer()
+    await letTheCheckAnswer()
+    vi.useRealTimers()
+    await stopping
+    expect(scans()).toEqual(['scan'])
+    expect(sys.procs.has(8740), 'the browser that took its place still runs').toBe(false)
+    expect(sys.runs.filter((r) => r.file === HELPER).map((r) => [r.args, r.sync, r.answer])).toEqual([[helperEnd(8740, '134078000000087400'), false, 'ended\r\n']])
+    expect(logged(/Ended the app-started browser/).map(([m]) => m)).toEqual(['[vision] Ended the app-started browser (pid 8740)'])
+    expect(recordText()).toBeNull()
+    // The user's own Edge is never tracked, and never ended.
+    expect(sys.procs.get(9100)).toBe('134077000000000010')
+    expect(sys.procs.get(9101)).toBe('134077000000000020')
+    expect(pidOnlyKills()).toEqual([])
+    // Nothing is left tracked for the quit to end.
+    killSpawnedBrowser()
+    expect(sys.runs.filter((r) => r.sync)).toEqual([])
   })
 
   it('a relaunch that comes while the check runs keeps the new browser tracked: the check\'s late answer changes nothing', async () => {
@@ -824,6 +846,30 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
     expect(recordText()).toBe(recordOf(second.pid, created))
     killSpawnedBrowser()
     expect(sys.runs.filter((r) => r.sync).map((r) => [r.args, r.answer])).toEqual([[helperEnd(second.pid, created), 'ended\r\n']])
+  })
+
+  it('a Stop after a relaunch that came while the check runs ends the new browser at once, and does not wait for the older check', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const first = await launchBrowser('chrome', 9222, undefined, true)
+    handOff(first.pid)
+    vi.advanceTimersByTime(2000)
+    // The check for the first browser has started and not answered yet.
+    const second = await launchBrowser('chrome', 9222, undefined, true)
+    const created = sys.procs.get(second.pid) as string
+    const stopping = stopGlobalVision()
+    // Before the older check has answered, the Stop has already asked the
+    // helper to end the new browser: it did not wait for that check.
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scans()).toEqual([])
+    expect(sys.runs.filter((r) => r.file === HELPER).map((r) => r.args)).toEqual([helperEnd(second.pid, created)])
+    await letTheCheckAnswer()
+    vi.useRealTimers()
+    await stopping
+    expect(sys.procs.has(second.pid), 'the new browser still runs').toBe(false)
+    expect(logged(/Ended the app-started browser/).map(([m]) => m)).toEqual([`[vision] Ended the app-started browser (pid ${second.pid})`])
+    expect(logged(/took its place/)).toEqual([])
+    expect(recordText()).toBeNull()
+    expect(pidOnlyKills()).toEqual([])
   })
 
   it('a browser that still runs: nothing is logged, and it stays tracked', async () => {

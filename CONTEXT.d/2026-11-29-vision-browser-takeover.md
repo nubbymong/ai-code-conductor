@@ -31,19 +31,34 @@ aicc_planning#454, from the 2.1.3-beta.21 post-publish smoke (row R4).
   runs.
 - **The user's own browser.** It never names the app's profile folder in
   TEMP, so the scan never finds it, and nothing of it is tracked or ended.
-- **Races.** The first browser stays tracked while the scan runs. A stop, a
-  relaunch or a quit that comes first handles it as before, and the scan's
-  answer then changes nothing (it never replaces a newer browser's tracking).
-- **Not covered.** A launcher that hands off later than the 2 s look (the
-  look sees it running and keeps tracking it), and the plain-spawn path
-  (Windows without the helper, macOS, Linux). Both are still ended at the
-  next start by the scan by profile.
+- **Races.** The first browser stays tracked while the scan runs (from about
+  1 s up to the scan's 20 s limit, starting 2 s after a start, so in the
+  first seconds after the app starts, since vision launches at every boot),
+  and the scan's answer is used only while it still is, so it never replaces
+  a newer browser's tracking. A Stop that comes while the scan runs waits
+  for its answer (vision-manager.ts placeCheck, endSpawnedBrowserAtStop),
+  then ends the browser tracked in its place; it waits only for the scan for
+  the browser tracked when the Stop came, so a Stop after a relaunch ends
+  the new browser at once. A relaunch that comes while the scan runs does
+  not wait: its own scan by profile before the start ends the one in its
+  place.
+- **Not covered.** A quit that comes while the scan runs (the window-close
+  quit, the update install, a SIGTERM exit): the quit's end is synchronous
+  and cannot wait for the scan, so it finds the first browser gone and
+  stops tracking it, and the browser in its place runs on, debug port open,
+  until the next launch's scan by profile ends it. A launcher that hands off
+  later than the 2 s look (the look sees it running and keeps tracking it),
+  and the plain-spawn path (Windows without the helper, macOS, Linux). All
+  three are still ended at the next start by the scan by profile.
 - **Tests.** tests/unit/main/vision-manager-start-mode.test.ts, the "one look,
   2 s after a start" block: the hand-off, then each of the window-close quit,
   the hard exit and a Stop ends the one in its place (with the user's own
-  Edge running and left alone); none in its place; two in its place, or a
-  scan that does not answer; and a relaunch during the scan. With the fix
-  reverted, all six
-  fail; the three quit cases fail on "the browser that took its place still
-  runs". Mutants caught: the after-scan identity check dropped, and more than
-  one match accepted.
+  Edge running and left alone); none in its place; more than one in its
+  place; a scan that does not answer; a Stop during the scan; a relaunch
+  during the scan; and a Stop after a relaunch during the scan. With the
+  fix reverted to beta, all but the last fail (eight of nine); the quit
+  cases and the Stop during the scan fail on "the browser that took its
+  place still runs". Mutants caught: the after-scan identity check dropped,
+  more than one match accepted, the Stop not waiting for the scan (or the
+  scan not kept while it runs), and the Stop waiting for any scan rather
+  than the one for the browser it found tracked.
