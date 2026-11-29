@@ -34,6 +34,8 @@ const CLAUDE_ONLY = [
   'tip.claude-powershell-profile', 'tip.remote-attention',
   // 2.1.3-beta.20: only Claude Code accounts sign in on a machine, and Switch Account on a helper tab is Claude Code's.
   'tip.remote-account-sign-in', 'tip.switch-account-helper-tab',
+  // 2.1.3-beta.21: a Codex review asked for from a Claude Code helper tab runs on its machine.
+  'tip.review-on-machine',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',

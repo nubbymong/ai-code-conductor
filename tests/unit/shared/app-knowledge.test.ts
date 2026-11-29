@@ -19,6 +19,7 @@ import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conduct
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
+import { REMOTE_ROUTE_NOTE, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
 
@@ -242,16 +243,21 @@ describe('app knowledge and tips after P3.15', () => {
   it('the Alt+V tip says what happens with the session focused and with focus elsewhere, for both assistants', () => {
     const t = tip('tip.paste-image')
     expect(t.body).not.toMatch(/Claude.s prompt/)
-    // Round 1 (spec 4): the focused key is evidenced for sessions on this computer;
-    // over SSH the app's own path (focus outside the terminal) is the one named.
-    expect(t.body).toMatch(/Click into a session on this computer and press \*\*Alt\+V\*\*: the key goes to the assistant, which pastes the image itself/)
-    expect(t.body).toMatch(/On an SSH session, press \*\*Alt\+V\*\* with focus outside the terminal: the app saves the image on this computer and asks Claude to fetch it over the connection/)
-    expect(t.body).toMatch(/With focus elsewhere in the app, \*\*Alt\+V\*\* saves the image and sends it to the session: Claude Code on this computer gets it as its own pasted image \(\[Image #1\]\) with a short sentence, and the app presses Enter/)
-    // 2.1.3-beta.17 C6 (aicc_planning#415): a Codex session on this computer gets Codex's own paste.
-    expect(t.body).toMatch(/A Codex session on this computer gets it as Codex's own pasted image \(\[Image #1\]\) with a short sentence once its prompt is empty, and the app presses Enter; if Codex is busy or cannot take it, the app types a line with the image's path instead, and says why when it cannot/)
+    // ADR-032 (2.1.3-beta.21): the assistant's own clipboard paste, in a session on this computer or a helper tab; no path typed anywhere.
+    expect(t.body).toMatch(/Press \*\*Alt\+V\*\* in a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(\*\*Option\+V\*\* on a Mac\)\. The app never types the image's path: it presses the assistant's own paste key, and the assistant reads the clipboard itself, so the image shows as \[Image #1\] in its prompt/)
+    expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
+    expect(t.body).toMatch(/A Claude Code tab through the session helper on a Linux machine \(a preview\) works the same way: the image goes to the machine first/)
+    // Over SSH on the usual path (ADR-032 decision 9) the fetch request stays, from outside the terminal.
+    expect(t.body).toMatch(/On an SSH tab that does not run through the session helper, press \*\*Alt\+V\*\* with focus outside the terminal and the app asks Claude to fetch the image over the connection/)
+    expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
     const guide = trainingSteps.flatMap((s) => s.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
     expect(guide).not.toMatch(/Claude.s prompt/)
-    expect(guide).toMatch(/in a local session, the assistant pastes it itself; with focus elsewhere, the app saves it and a Claude Code session on this computer gets it as its own pasted image \(a Codex session on this computer gets it as Codex's own pasted image too; over SSH, it asks Claude to fetch it\)/)
+    expect(guide).toMatch(/the app presses the assistant.s own paste key, so the image shows as \[Image #1\] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter/)
+    expect(guide).toMatch(/Ctrl\+V pastes a picture too when the clipboard holds only a picture/)
+    // The card without Claude Code says the same for Codex.
+    const codexGuide = (trainingSteps.find((s) => s.id === 'tips')!.withoutClaude?.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
+    expect(codexGuide).toMatch(/the app presses Codex.s own paste key, so the image shows as \[Image #1\] and no path is typed/)
+    expect(codexGuide).not.toMatch(/Claude/)
   })
   it('the known issue gives the Windows sandbox workaround: the administrator setup once, what the other choice does, and never an elevated app', () => {
     const k = body('known-issues')
@@ -394,29 +400,24 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(body('session-watchdog')).toMatch(/errors in the current turn only/)
   })
 
-  it('Alt+V (P3.15, P3.16a U6 and N9): the plain-terminal and partner-shell routes, in the Feature Guide, the tip and the guide card', () => {
+  it('Alt+V (ADR-032): no path is typed anywhere; a plain terminal and a partner shell get the key; the copied-file route; in the Feature Guide, the tip and the guide card', () => {
     const k = body('shortcuts')
-    expect(k).toMatch(/Alt\+V types only the image's path into a plain terminal, or into a local session's partner shell/)
-    expect(k).toMatch(/quoted for the shell, with no Enter/)
-    // PR-level ADR-009 round 1 (A1): off Windows, a path is typed only into a shell of the sh family.
-    expect(k).toMatch(/On macOS and Linux the path is typed only into an sh, bash, zsh, dash or ksh shell/)
-    expect(k).toMatch(/Any other shell there, a plain terminal over SSH, an SSH session's partner shell \(it runs on the host\), or a terminal that is not running gets nothing/)
-    expect(k).toMatch(/the hint says where the image was saved/)
+    expect(k).toMatch(/Alt\+V pastes a picture from the clipboard into a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(on a Mac, Option\+V\)\. The app never types the picture's path\./)
+    expect(k).toMatch(/In a plain terminal, or in a session's partner shell while its partner view is shown, Alt\+V goes to the program there as a key and no path is typed, and Ctrl\+V with only a picture on the clipboard says there is nothing to paste/)
+    expect(k).toMatch(/That includes an SSH session's partner shell \(it runs on the host\)\. A terminal that is not running gets nothing, and the hint says so/)
     // The copied-file route reads File Explorer's and Finder's clipboard only.
     expect(k).toMatch(/an image file you copied in File Explorer or Finder/)
+    expect(k).toMatch(/Codex reads the file itself on Windows and macOS, and for Claude Code the app first puts the file's picture on the clipboard, so the copied file is replaced there by its picture/)
     expect(k).not.toMatch(/file manager/)
+    // The path routes are gone from the text.
+    expect(k).not.toMatch(/quoted for the shell|types only the image's path|where the image was saved|sh, bash, zsh, dash or ksh/)
     const t = tip('tip.paste-image').variants.primary.body
-    expect(t).toMatch(/\*\*Alt\+V\*\* types only the image's path into a plain terminal, or into a local session's partner shell/)
-    expect(t).toMatch(/quoted for the shell, with no Enter/)
-    expect(t).toMatch(/On macOS and Linux the path is typed only into an sh, bash, zsh, dash or ksh shell/)
-    expect(t).toMatch(/Any other shell there, a plain terminal over SSH, or an SSH session's partner shell \(it runs on the host\) gets nothing/)
+    expect(t).toMatch(/In a plain terminal, or a session's partner shell, \*\*Alt\+V\*\* goes to the program there as a key and no path is typed/)
     expect(t).toMatch(/an image file you copied in File Explorer or Finder/)
-    expect(t).not.toMatch(/file manager/)
+    expect(t).not.toMatch(/file manager|quoted for the shell|sh, bash, zsh, dash or ksh/)
     const guide = trainingSteps.flatMap((s) => s.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
-    expect(guide).toMatch(/a plain terminal, or a local session's partner shell in a partner view, gets only the quoted path \(an SSH session's partner gets nothing; the hint says where the image was saved\)/)
-    expect(guide).toMatch(/with no Enter/)
-    // Fixer 7b (N5): off Windows, only a shell of the sh family gets the path.
-    expect(guide).toMatch(/on macOS and Linux, only an sh, bash, zsh, dash or ksh shell/)
+    expect(guide).toMatch(/In a plain terminal, or a session's partner shell in a partner view, Alt\+V goes to the program there as a key/)
+    expect(guide).not.toMatch(/quoted path|sh, bash, zsh, dash or ksh/)
   })
 
   it('known issues (P3.10, P3.16a): the Codex lock screen, the Windows folder spelling and vision in one copy, each with its workaround', () => {
@@ -1072,7 +1073,7 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     expect(c).toMatch(/for the Codex CLI to resume, not the app/)
   })
 
-  it('an SSH session\'s partner runs on the host, and Alt+V types nothing into it', () => {
+  it('an SSH session\'s partner runs on the host, and Alt+V types no path into it', () => {
     expect(body('sessions')).toMatch(/On an SSH session it is a plain shell on the session's host/)
     expect(body('shortcuts')).toMatch(/an SSH session's partner shell \(it runs on the host\)/)
   })
@@ -2765,43 +2766,168 @@ describe('the 2.1.3-beta.20 final review', () => {
   })
 })
 
-// 2.1.3-beta.20 Snap e2e round 4 (R-3): a picture Snapped or pasted into a
-// Codex session on a very busy Windows computer can reach Codex as text. The
-// Snap e2e's C2 measured it under graded load (about three CPUs of other work
-// at the paste); the owner ships beta.20 with this entry, and the clipboard
-// paste that does not depend on key timing is planned.
-describe('the 2.1.3-beta.20 Snap into Codex known issue (R-3)', () => {
+// 2.1.3-beta.21 (ADR-032): every picture goes in through the assistant's own
+// clipboard paste, so the beta.20 known issue about a very busy Windows
+// computer (R-3: the path of a Snap or an Alt+V picture reaching Codex as
+// text) is gone, and the Snap section no longer points at it. The new known
+// issues say what is not covered, each with its workaround.
+describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  const entry = () => body('known-issues').split('\n\n').find((p) => p.startsWith('On Windows, when the computer is very busy, a picture you Snap into a Codex session'))
+  const issue = (start: string) => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
+  const NEW_ISSUES = [
+    'Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab',
+    'Code review (preview): a tab on the usual SSH path',
+    'Code review (preview): a review on a machine uses that machine',
+    'Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper',
+    'Image paste (preview): an SSH Persistent tab that came back to a session its machine kept',
+    'Image paste: on Linux, Claude Code reads the clipboard with xclip',
+    'Image paste: on Windows, Claude Code reads the clipboard by starting Windows PowerShell',
+    'Image paste: on a Mac or Linux computer, pasting a picture is checked on test computers only',
+  ]
 
-  it('says what happens, when, and why, in plain words', () => {
-    const k = entry()
-    expect(k, 'the entry is in Known issues and workarounds').toBeDefined()
-    expect(k).toContain('or paste there with Alt+V from elsewhere in the app, can reach Codex as text naming the picture\'s file instead of as the picture itself ([Image #1]).')
-    expect(k).toContain('Codex on Windows tells a paste from typing only by how quickly the characters arrive (read in Codex 0.157.1)')
-    expect(k).toContain('The app then takes the path back and types its line naming the file instead, so Codex gets the file\'s name, not the picture.')
-  })
-
-  it('gives both workarounds, naming the key that reaches Codex, and says the fix is planned', () => {
-    const k = entry()!
-    expect(k).toContain('Workaround: delete that line if it is still at Codex\'s prompt, and Snap again once the computer is less busy.')
-    // Alt+V with the session's terminal focused goes to Codex itself (xterm
-    // sends it on; the app's paste chord leaves Alt out, terminalInput.ts
-    // isPasteChord), and Codex binds Alt+V to its own clipboard image paste.
-    // Ctrl+V is the app's text paste in a terminal (ADR-008), so it is not
-    // the key to name.
-    expect(k).toContain('click into the Codex session so it has the keyboard, and press Alt+V: Codex then takes the picture from the clipboard itself, which does not depend on timing.')
-    expect(k).not.toMatch(/Ctrl\+V/)
-    expect(k).toContain('A fix that pastes through the clipboard is planned.')
-    expect(k).not.toMatch(/beta\.21|2\.1\.3-beta/)
-  })
-
-  it('the Snap section points at it, and neither uses an em dash or says Codex tab', () => {
+  it('the beta.20 known issue about a very busy Windows computer is gone, and the Snap section does not point at it', () => {
+    const k = body('known-issues')
+    expect(k).not.toContain('when the computer is very busy, a picture you Snap into a Codex session')
+    expect(k).not.toMatch(/reach Codex as text naming the picture's file|A fix that pastes through the clipboard is planned/)
     const snap = body('draw')
-    expect(snap).toContain('(on a very busy Windows computer it can reach Codex as text naming the file instead; see Known issues and workarounds)')
-    for (const text of [entry()!, snap]) {
+    expect(snap).not.toContain('very busy Windows computer')
+    expect(snap).not.toMatch(/as its file path|naming the file instead/)
+  })
+
+  it('the Snap section says the clipboard route: the assistant\'s own paste key, no path, the picture stays on the clipboard', () => {
+    const snap = body('draw')
+    expect(snap).toContain("Snap puts its picture on this computer's clipboard and presses the assistant's own paste key, so the picture arrives as that assistant's own pasted image ([Image #1]); the app then sends a short sentence about it and presses Enter. No file path is typed.")
+    expect(snap).toContain('The picture stays on your clipboard afterwards, as a Snipping Tool picture does, so you can paste it elsewhere. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.')
+    expect(snap).toContain('A Snap into a tab on the usual SSH path asks Claude to fetch the picture over the connection, as before.')
+  })
+
+  it('the new known issues are in Known issues and workarounds, and the ones with a fix give a workaround', () => {
+    for (const start of NEW_ISSUES) expect(issue(start), start).toBeDefined()
+    // The ones a user can act on end with their workaround.
+    for (const start of NEW_ISSUES.filter((s) => !/test computers only|a review on a machine uses/.test(s))) {
+      expect(issue(start)!, start).toMatch(/Workaround: /)
+    }
+  })
+
+  it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
+    const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
+    expect(k).toContain('so none of them takes a picture through the helper.')
+    expect(k).not.toContain('so none can take a picture')
+    expect(k).toContain('Workaround: a tab on the usual SSH path (one that does not run through the session helper) still takes a picture: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection.')
+  })
+
+  it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
+    const tools = body('tools')
+    expect(tools).not.toContain('Code review runs in local sessions only')
+    expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, which runs on that machine (see Code review between Claude and Codex).')
+  })
+
+  it('says a review from a helper tab runs on its machine, on Linux x86-64, and what is refused', () => {
+    const k = issue('Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab')!
+    expect(k).toContain("runs on that tab's machine, but only on a Linux x86-64 machine so far")
+    expect(k).toContain('On a Linux arm64 machine, such as a Raspberry Pi, the review is refused, the reply says that reviews there have not been proven yet, and nothing runs there or on this computer.')
+    const ssh = issue('Code review (preview): a tab on the usual SSH path')!
+    expect(ssh).toContain('open the session through the session helper')
+    const own = issue('Code review (preview): a review on a machine uses that machine')!
+    expect(own).toContain("uses that machine's own Codex sign-in, not one of your Codex accounts")
+    expect(own).toContain('press Check for it on the Machines page')
+    // The old statement that no review runs on a remote machine is gone.
+    expect(body('known-issues')).not.toContain('reviews do not yet run on a remote session')
+    const review = body('code-review')
+    expect(review).toContain("that review runs on the tab's machine, not on this computer")
+    expect(review).toContain('Nothing falls back to this computer')
+    expect(review).not.toContain('runs on this computer only')
+  })
+
+  it('Codex runs on this computer only as a session; a review from a helper tab is the one exception, said where Codex is described', () => {
+    expect(body('codex')).toContain('In this release, Codex sessions run on this computer only, not over SSH.')
+    expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
+    const k = issue('Codex does not run over SSH in this release.')!
+    expect(k).toContain('Codex sessions run on this computer only')
+    expect(k).not.toContain('Codex sessions and Codex reviews run on this computer only')
+    expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
+    // The User Guide's Codex paragraph says the same limit (C-9): an arm64
+    // machine refuses the review (codex-review-remote.ts REMOTE_REVIEW_PROVEN).
+    const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead; see Code review between Claude and Codex.')
+    expect(guide).not.toContain('through the session helper on a Linux machine (a preview) runs on that machine instead')
+  })
+
+  it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
+    const m = body('machines')
+    expect(m).toContain("Pictures and reviews in a Claude Code tab through the helper (part of the remote sessions preview, from the Windows app to Linux machines).")
+    expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
+    expect(m).toContain('Nothing typed into the tab names a file or a path.')
+    expect(m).toContain('After an app update, press Check for the machine once')
+    expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine (Linux x86-64 so far)')
+    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), as Code review between Claude and Codex says.')
+  })
+
+  it('the Feature Guide says Send to all sessions from a right-click, and where it is greyed out', () => {
+    const k = body('shortcuts')
+    expect(k).toContain('right-click it and choose Send to all sessions: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way.')
+    expect(k).toContain('Where it cannot send, for example for a button with arguments or in Ask Conductor, the item is greyed out, with its reason under it.')
+    const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-send-to-all')!.variants.primary
+    expect(tipText.body).toContain('Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**')
+    expect(tipText.body).toContain('the button itself does not change')
+  })
+
+  // The right-click item is not offered on a button already set to send to
+  // every session (layout.ts sendToAllOffer), so no surface says "any".
+  it('no surface says the right-click Send to all sessions works on any prompt button', () => {
+    const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
+    const item = b21.changes.find((c) => c.description.includes('choose Send to all sessions'))!.description
+    expect(item).toMatch(/^Right-click a prompt button that is not set to send to every session and choose Send to all sessions/)
+    const lines = JSON.stringify(trainingSteps).match(/Right-click a prompt button, then Send to all sessions[^"]*/g) ?? []
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line).toContain('the same for any prompt button with no arguments that is not set to send to every session')
+    const readme = fs.readFileSync(path.resolve(__dirname, '../../../README.md'), 'utf8')
+    expect(readme).toContain('Right-click a prompt button with no arguments that is not set to send to every session and choose Send to all sessions')
+    expect(readme).not.toContain('Right-click any prompt button')
+  })
+
+  // Codex sessions stay off the helper; a review asked for from a Claude Code
+  // tab through the helper runs on the machine, on x86-64 so far
+  // (codex-review-remote.ts REMOTE_REVIEW_PROVEN), so the bare word no longer
+  // ends the list. A Codex session cannot ask for a review, so the text never
+  // reads as one asking (C-12).
+  it('the remote switch text and the machine card note say Codex sessions, and the review that runs on the machine', () => {
+    const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
+    for (const text of [tail, REMOTE_ROUTE_NOTE]) {
+      expect(text).toContain('and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('a Codex review asked for from such a tab')
+      expect(text).not.toMatch(/and Codex\.(\s|$)/)
+    }
+  })
+
+  it('the summary lines limit a review on a machine to Linux x86-64', () => {
+    const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
+    expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')
+    const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
+    expect(whatsNew).toContain('and a Codex review asked for from it runs on that machine (x86-64 so far).')
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A Codex review from a Linux x86-64 tab runs there')
+  })
+
+  it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {
+    const ids = TIPS_LIBRARY.map((x) => x.id)
+    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine']) expect(ids, id).toContain(id)
+    const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-picture-ctrl-v')!.variants.primary.body
+    expect(ctrl).toContain('With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture')
+    expect(ctrl).toContain('With text on the clipboard, **Ctrl+V** pastes the text, as before.')
+  })
+
+  it('none of the new text uses an em dash, says Codex tab, or names a typed path for a picture', () => {
+    const texts = [
+      body('draw'), body('shortcuts'), body('machines'), body('code-review'), body('codex'), body('remote-sessions'),
+      ...NEW_ISSUES.map((s) => issue(s) ?? ''),
+      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
+    ]
+    for (const text of texts) {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)
       expect(text, text.slice(0, 40)).not.toMatch(/\bCodex tab\b/)
+    }
+    for (const text of [body('draw'), body('shortcuts'), ...NEW_ISSUES.map((s) => issue(s) ?? '')]) {
+      expect(text, text.slice(0, 40)).not.toMatch(/(?<!never )types? (a line with )?the (image|picture)'s path|its file path typed/)
     }
   })
 })

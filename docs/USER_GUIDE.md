@@ -169,9 +169,11 @@ are on this Providers card, your Codex accounts are in the Codex section below
 it, and *Test connection* is now **Check sign-in** in each account's menu. The
 ChatGPT plan label is no longer shown.
 
-Codex runs on this computer only in this release: Codex sessions and Codex
-reviews never run over SSH, and the session dialog turns its SSH options off
-for Codex and says why.
+Codex runs on this computer only in this release: Codex sessions never run
+over SSH, and the session dialog turns its SSH options off for Codex and says
+why. A Codex review asked for from a Claude Code tab through the session helper
+on a Linux x86-64 machine (a preview) runs on that machine instead; see Code
+review between Claude and Codex.
 
 ### Turning a provider off
 
@@ -493,8 +495,17 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   review* (Codex sessions can ask Claude). Each row names the account reviews
   will use and, when a review cannot run, says why. Changes there or in
   Settings → Accounts apply to sessions started after them.
-- Code review runs in local sessions only, and is skipped for a session whose
-  working directory is missing or resolves to your home folder.
+- Code review runs on this computer for a session on this computer, and is
+  skipped for a session whose working directory is missing or resolves to your
+  home folder.
+- On Windows, with *Remote sessions through the session helper* on (a preview),
+  a Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
+  runs on that machine: the app reads the change there and starts Codex there,
+  on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
+  be installed and signed in on the machine, and its last Check must have found
+  it. The reply's last line names the machine, the model and the effort. An
+  arm64 machine refuses with a reason until it is proven there, and a tab on the
+  usual SSH path is refused.
 
 ## Known issues with Codex
 

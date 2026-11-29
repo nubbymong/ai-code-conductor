@@ -9,7 +9,7 @@ export default function CodexReviewSubTool() {
       tool="codexReview"
       title="Codex review (Claude-driven)"
       toolName="codex_review"
-      description="Offered to local Claude Code sessions with a real project folder while Codex is on (Settings, Accounts), a Codex account there can run reviews, and Codex review is on (Settings, General, Built-in Tools)."
+      description="Offered to local Claude Code sessions with a real project folder while Codex is on (Settings, Accounts), a Codex account there can run reviews, and Codex review is on (Settings, General, Built-in Tools). A Claude Code tab through the session helper on a Linux machine is offered it once that machine's last Check found Codex there, and the review then runs on that machine (Linux x86-64 so far; an arm64 machine refuses it with a reason)."
     />
   )
 }

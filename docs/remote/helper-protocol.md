@@ -316,9 +316,10 @@ in `src/main/providers/codex/cli-runner.ts`, plus the model and the effort),
 the host, and `env` the host account's variables as a helper tab's launch has
 them (`src/main/remote-helper/session.ts:139`). The program leads a new
 session and process group, and its standard input is closed after the prompt.
-Its standard output is copied to the run mode's, byte for byte, at most 4 MiB;
-its standard error to the run mode's, at most 64 KiB; more is dropped, not
-copied, and does not end the program. If the copied output did
+Its standard output is copied to the run mode's, byte for byte, at most 4 MiB,
+and the first byte past that ends the run (`cut`, below). Its standard error
+is copied to the run mode's, at most 64 KiB; the rest is read and dropped,
+which ends nothing. If the copied output did
 not end with a line end (a cut, or a last write with no newline), the run mode
 writes one before the result line, so the result line is always the last line
 it writes. Then the run mode prints one line,
@@ -340,7 +341,8 @@ exits 1, with a message on standard error and nothing started, when the request
 is refused or the program cannot start, and 2 on a command line it does not
 take. It writes no file, opens no connection and starts nothing but `argv`.
 When its standard output closed first it writes no result line (it cannot)
-and exits 1.
+and exits 1. On Windows the run mode does not run: it exits 1, whatever it is
+given (`helper/src/main.rs`).
 
 As built (2.1.3-beta.21, phase 6): `helper/src/run.rs`; the app's side is
 `src/main/remote-helper/review.ts` (`runOnHost`, `parseRunResult`) and the
@@ -503,8 +505,8 @@ names; `edits` name rows of the closed list below; `mode` is `external` or `held
   20 MiB each, 100 MiB per session. `file.stored` is `{re, sha256}`: it
   carries no path, and nothing is pasted. The CLI reads the picture through its
   own clipboard paste, served by the stand-in (section 15). The full rules are
-  section 15's; **pending probe PH1** (ADR-032). Probe P4 (attachment by a
-  pasted path) is withdrawn.
+  section 15's; probe PH1 passed (ADR-032's probe table). Probe P4
+  (attachment by a pasted path) is withdrawn.
 - `mcp` goes to the Conductor MCP server as the side channel's session, under
   the remote allow-list (threat model 3.5), no local render root, inline
   content only. `sudo.ask` `layer` names the target.
@@ -1174,10 +1176,12 @@ keys for Claude Code are listed under "Field mode's keys" in section 1.
 `["core","local","hooks","mcp"]` from 2.1.3-beta.10,
 `["core","local","hooks","mcp","away","screen"]` from 2.1.3-beta.12 and
 `["core","local","hooks","mcp","away","screen","title"]` from 2.1.3-beta.14 and
-`["core","local","hooks","mcp","away","screen","title","status"]` from 2.1.3-beta.18 and
-`["core","local","hooks","mcp","away","screen","title","status","paste"]` from 2.1.3-beta.21, `session.state` is `new`
-before a launch and `live` after. The app's first frame must be a `hello.ack` with
-exactly `t`, `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
+`["core","local","hooks","mcp","away","screen","title","status"]`
+from 2.1.3-beta.18 and
+`["core","local","hooks","mcp","away","screen","title","status","paste"]`
+from 2.1.3-beta.21, `session.state` is `new` before a launch and `live`
+after. The app's first frame must be a `hello.ack` with exactly `t`,
+`proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 `screen` the screen reads and `title`, beside `screen`, the title in them, and
@@ -1199,10 +1203,10 @@ bytes arrive. At most 16 connections at once: the next one gets the hello,
 message (an `error`, `term.detached`, `term.ended`, `term.exit`), it stops
 writing first, so the app reads that message and then the end of the stream;
 the app then closes its end (the holder cuts the connection 2 s later
-regardless). A write that has not finished in 5 s closes the connection; the 5
-s are for the whole message, however slowly the app reads it. A type the
-connection does not allow gets `unknown-type` and a close; 20 `bad-field` or
-`too-large` replies in 60 s are allowed, the next one closes.
+regardless). A write that has not finished in 5 s closes the connection;
+the 5 s are for the whole message, however slowly the app reads it. A type
+the connection does not allow gets `unknown-type` and a close; 20
+`bad-field` or `too-large` replies in 60 s are allowed, the next one closes.
 
 Which errors close the connection here (for the local transport this replaces
 the last column of section 8's table):
@@ -1859,7 +1863,7 @@ else in the app asks yet.
 - Vectors: the `screen` part of `helper/fixtures/local.json`.
 
 **The session's pictures (capability `paste`, from 2.1.3-beta.21; ADR-032;
-pending probe PH1).** `file.put` brings one picture from this computer to a
+probe PH1 passed).** `file.put` brings one picture from this computer to a
 remote session's holder, for the CLI's own clipboard paste there (the
 clipboard stand-in, below). A holder from 2.1.3-beta.21 offers `paste` in its
 hello on every system. The app acks it only on the connection of a helper tab
@@ -1881,16 +1885,19 @@ sends `file.put`.
   an upload.
 - **Where it goes.** The holder makes `sessions/<sid>/paste/` in the session
   folder beside the store (`<store>/../sessions/<sid>`, section 1) when it is
-  missing, 0700; it must be a real folder of the user's own, not a link, else
-  `io`. It writes the bytes to a new file `paste/.part-<n>` (0600; made new,
+  missing, 0700, and `sessions/` and the session folder above it the same
+  way; each of the three must then be a real folder of the user's own, not a
+  link, and on macOS and Linux open to nobody else, else `io`. It writes the
+  bytes to a new file `paste/.part-<n>` (0600; made new,
   never through a link and never over a file). After the last byte it checks
   the SHA-256: equal, it renames the file to `name`, removes the picture before
   it, and answers `file.stored` `{re, sha256}` within 10 s of the last chunk;
   not equal, it removes the file and answers `bad-field`. With 30 s and no
   chunk the upload ends with `timeout` and its partial file is removed, as
-  for one whose connection closes, detaches or is replaced. `paste/` goes with
-  the session folder at the session's end (`unsession`, section 1; the Check's
-  `sweep`).
+  for one whose connection closes, detaches or is replaced. At the session's
+  end the holder removes the pictures and any partial file in `paste/`, then
+  the folder itself; `paste/` also goes with the session folder (`unsession`,
+  section 1; the Check's `sweep`).
 - **A frame begun in the chunk wait.** A frame whose first byte comes within
   the holder's 30 s chunk wait is read whole, within 60 s of that byte, even
   when the wait runs out meanwhile, and the connection stays up. When the wait
@@ -1904,7 +1911,8 @@ sends `file.put`.
   stand-in. The holder decides nothing about the picture and never reads it
   (ADR-030 row 4).
 
-**The clipboard stand-in (from 2.1.3-beta.21; ADR-032; pending probe PR1).**
+**The clipboard stand-in (from 2.1.3-beta.21; ADR-032; probe PR1 passed on
+the Rocky test host, 28 Nov 2026).**
 On a Linux host Claude Code reads a picture by running `xclip` or `wl-paste`,
 which it finds by `PATH` (ADR-032's table). For a helper tab whose Claude
 package's remote launch asks for the stand-in, the `files` fixed script
@@ -1926,8 +1934,9 @@ script's own name. A link alone could not name the session: the CLI runs it by
 absolute path of the real tool of that name, as the fixed script's own
 `command -v` finds it outside the session's `bin/` when it writes the scripts,
 and is left out when there is none. No path holding a single quote, a
-backslash or a control character is written: with such a helper or store path
-no `bin/` is written, and image paste in that tab shows as not available yet;
+backslash or a control character is written: with such a helper, store or
+`bin/` path no `bin/` is written, and image paste in that tab shows as not
+available yet;
 with such a real tool, `--real` is left out. The script text holds no quote
 or backslash (section 4), so the single quote, double quote and backslash the
 two lines hold and the checks compare come from awk's `printf` by their codes,
@@ -1965,11 +1974,14 @@ through `..`): the store's parent, `sessions`, the session's folder and
 The current picture is the file there named `paste-<n>.png` or
 `paste-<n>.jpg` (with more than one, the highest `<n>`; two names sharing it
 are no current picture), a regular file of the user's own of 1 byte to
-20 MiB, opened without following a link, that begins with its type's
+20 MiB, opened without following a link and without waiting, that begins
+with its type's
 signature (PNG's eight bytes, JPEG's `FF D8 FF`: text under a picture's name
 is no picture); its type, `image/png` or `image/jpeg`, comes from its name.
-It answers only these shapes, Claude Code's (PR1 records the exact argument
-lists):
+It answers only these shapes, Claude Code's (PR1 read the exact argument
+lists Claude Code 2.1.332 sends, on the Rocky test host: `-selection clipboard
+-o -t TARGETS`, then `-selection clipboard -o -t image/png`; and, with
+`WAYLAND_DISPLAY` set, `--list-types`, then `--type image/png`):
 
 - as `xclip`: `-selection clipboard`, `-o` and `-t TARGETS`, in any order,
   each once: it prints the current picture's type and a line end, and exits 0;

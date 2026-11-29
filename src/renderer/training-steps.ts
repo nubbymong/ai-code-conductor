@@ -262,7 +262,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'In this release, Codex sessions and Codex reviews run on this computer only, not over SSH -- the SSH options are off for Codex, and the dialog says why',
+      'In this release, Codex sessions run on this computer only, not over SSH -- the SSH options are off for Codex, and the dialog says why',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
       'The session header has a **Restart** menu: Restart carries on with the same conversation, or **Restart and pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
@@ -309,7 +309,8 @@ export const trainingSteps: TrainingStep[] = [
       'Reviews use the **reviewer default**, or the default account when none is set -- choose it with **Make reviewer** in Settings, Accounts',
       'Each direction has **its own switch** in Settings, General, Built-in Tools, naming the account reviews will use and, when a review cannot run, why',
       'Codex reviews run on a Codex account added in this app; a sign-in that must be confirmed at each launch cannot review',
-      'Offered only while a review could run, in local sessions only, and skipped when the working directory is missing or is your home folder',
+      'Offered only while a review could run, and skipped when the working directory is missing or is your home folder',
+      'A Claude Code tab through the session helper on a Linux machine (a preview, Windows) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; Linux x86-64 machines so far, and the last line names the machine',
       'On macOS, Claude reviews use your normal Claude sign-in',
     ],
     howToTrigger: [
@@ -600,12 +601,12 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.4.0',
     section: 'productivity',
     summary:
-      'Capture a region of any screen and hand it straight to the agent. A local session gets the picture as the assistant\x27s own pasted image ([Image #1]) or, when the assistant cannot take it, as its file path typed into the prompt; SSH sessions fetch the image over the Conductor MCP tunnel.',
+      'Capture a region of any screen and hand it straight to the agent. Snap puts the picture on your clipboard and presses the assistant\x27s own paste key, so a session on this computer gets it as the assistant\x27s own pasted image ([Image #1]) with a short sentence, and no file path is typed; a session through the session helper on a Linux machine (a preview) gets it the same way, and an SSH tab on the usual path fetches the image over the Conductor MCP tunnel.',
     highlights: [
       'On Windows, Snap\'s Rectangle shows the app\'s own overlay: drag an area and press Enter, or pick Whole screen (no drawing tools). **Settings → Custom Commands → Snap**, Snap on Windows: **Previous** brings back the earlier Snap, with its magnifier, mosaic, brush and redo / undo, which macOS and Linux use; it also opens by itself for any press the new one cannot take',
       'Window capture mode -- pick from a thumbnail list of any open window',
-      'JPEG-encoded at 1920px max long edge to stay under the agent\'s image budget',
-      'Saved to the session resources screenshots/ folder so you can drag-drop later too',
+      'Capped at 1920px on its long edge to stay under the agent\'s image budget, with a JPEG copy saved',
+      'The picture stays on your clipboard afterwards, as a Snipping Tool picture does, so you can paste it elsewhere; the JPEG copy is saved to the session resources screenshots/ folder so you can drag-drop later too',
       'Esc cancels at any point -- no stuck overlays',
       'On a Mac, Snap checks the **Screen Recording** permission first: without it, it offers **Open System Settings** and captures nothing; switch the app on there, quit and reopen it, and Snap again',
     ],
@@ -618,8 +619,8 @@ export const trainingSteps: TrainingStep[] = [
       'Snap a UI bug, then ask the agent to look at the screenshot you just snapped -- it ingests the image directly and you skip the upload-and-describe roundtrip.',
     bullets: [
       '**Region or window** capture, both routed straight to the agent',
-      'Local sessions get a **pasted image** or, when the assistant cannot take it, the **file path** in the prompt; SSH uses **vision MCP fetch**',
-      'Encoded at **1920px / JPEG 85** to stay under image budget',
+      'Sessions get the assistant\'s own **pasted image** through its clipboard paste, never a file path; an SSH tab on the usual path uses **vision MCP fetch**',
+      'Capped at **1920px** on its long edge to stay under the image budget',
       '**Esc** cancels mid-drag if you change your mind',
     ],
     screenshotFilename: 'step-snap.jpg',
@@ -682,6 +683,7 @@ export const trainingSteps: TrainingStep[] = [
       'SSH tabs and their partner terminals, a terminal run as administrator, and the tabs the app opens for a sign-in or to install or update a program start as before',
       'On Windows, the Machines page also lists the Linux machines (x86-64 or arm64, a Raspberry Pi included) you added for remote sessions through the session helper (preview), with Add, Check and Remove, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End',
       'On Windows, each Linux machine\'s card also has **How accounts sign in here** and **Accounts here** (a preview, for Claude Code accounts only: Codex accounts do not sign in on machines yet): **Sign in on that machine** runs Claude Code\'s own sign-in there and the sign-in stays on that machine, **Sign out** ends it, **Check** reads who is signed in, and **Remove** signs the accounts out first. A Claude Code tab through the helper starts on its config\'s account, a notice offers a way on when that account is not signed in there, and **Switch Account** works on the tab',
+      'In a Claude Code tab through the helper on a Linux machine (a preview, from the Windows app), **Alt+V**, **Ctrl+V** with only a picture on the clipboard, and **Snap** send the picture to the machine and press Claude Code\'s own paste key there, so it shows as [Image #1]. A **Codex review** asked for from that tab runs on the machine, on its own Codex sign-in (x86-64 so far). After an update, press **Check** once for each machine',
       'The page reads when you open it, when you come back to its tab and on **Refresh**',
     ],
     howToTrigger: [
@@ -882,7 +884,8 @@ export const trainingSteps: TrainingStep[] = [
       'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
       'Ctrl+1–9 -- jump directly to session N',
       'Shift+click a Global prompt button -- send that one press to every open Claude Code and Codex session, or the ones you pick; the app asks first',
-      'Alt+V -- paste a clipboard image: in a local session, the assistant pastes it itself; with focus elsewhere, the app saves it and a Claude Code session on this computer gets it as its own pasted image (a Codex session on this computer gets it as Codex\x27s own pasted image too; over SSH, it asks Claude to fetch it); a plain terminal, or a local session\'s partner shell in a partner view, gets only the quoted path (an SSH session\'s partner gets nothing; the hint says where the image was saved), with no Enter (on macOS and Linux, only an sh, bash, zsh, dash or ksh shell)',
+      'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
+      'Alt+V -- paste a clipboard image into a Claude Code or Codex session: the app presses the assistant\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key; on an SSH tab on the usual path it asks Claude to fetch the image',
       'Esc -- close browser pane / dismiss tour / cancel context menu',
       'Status bar -- live tokens, cost, rate limits',
     ],
@@ -891,7 +894,8 @@ export const trainingSteps: TrainingStep[] = [
         'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
         'Ctrl+1-9 -- jump directly to session N',
         'Shift+click a Global prompt button -- send it to every open session, or the ones you pick; the app asks first',
-        'Alt+V -- paste a clipboard image: in a local session, the assistant pastes it itself; with focus elsewhere, the app saves it and a Codex session on this computer gets it as Codex\x27s own pasted image (one that cannot take it gets its path typed); a plain terminal, or a local session\'s partner shell in a partner view, gets only the quoted path (an SSH session\'s partner gets nothing; the hint says where the image was saved), with no Enter (on macOS and Linux, only an sh, bash, zsh, dash or ksh shell)',
+        'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
+        'Alt+V -- paste a clipboard image into a Codex session: the app presses Codex\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key',
         'Esc -- close browser pane / dismiss tour / cancel context menu',
         'Status bar -- live tokens, cost, rate limits',
       ],
