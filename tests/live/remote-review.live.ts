@@ -488,7 +488,7 @@ beforeAll(async () => {
   const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
-  // The artifact's helper: its manifest entry, which the file was checked against.
+  // The artifact's helper, as checked against its manifest: the row's arch and path, the manifest's version and SHA-256, the file's size.
   note('artifact-helper', { arch: helper.arch, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
   note('target', `${target.user}@${target.host}:${target.port}`)
   note('codex', codexKind)

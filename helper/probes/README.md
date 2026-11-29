@@ -560,12 +560,13 @@ folder. Exit 0 only when every step passed.
 The readings name what was tested and keep what each step read, among them:
 
 - `commit`: the commit of the checkout the file ran from (`git rev-parse
-  HEAD`), or why it did not read; `artifact-helper`: the helper's manifest
-  entry (architecture, path, version, SHA-256 and size), which the file was
-  checked against.
+  HEAD`), or why it did not read; `artifact-helper`: the helper the file
+  was checked against its manifest: the table row's architecture and path,
+  the manifest's version and SHA-256 (the file's own SHA-256 matched it),
+  and the file's size.
 - `record`: the machine's Check record (Codex's path, version and model
-  list, the git version). It does not say which lookup found Codex (`-il` or
-  the exec's PATH): the Check keeps only the path it chose.
+  list, the exec's git version). It does not say which lookup found Codex
+  (`-il` or the exec's PATH): the Check keeps only the path it chose.
 - `build-entry` and `gate-shut`: the build's own entry for the architecture
   and the refusal while none is given.
 - `pv1-tty`, `pv1-run`, `pv1-output`: PV1's no-terminal run, the review
@@ -649,9 +650,9 @@ time stamp).
 - Result: 6 of 6 tests passed, exit 0. `PV1 RESULT: PASS`, `PV2 RESULT:
   PASS`, and the printed entry
   `x86_64: Object.freeze({ codex: '0.157.1', git: '2.52.0' }),`, which is
-  now `REMOTE_REVIEW_PROVEN.x86_64`. It was set in 3210dc08 and this entry
-  followed in the next commit, not in the one commit "Recording a PASS" asks
-  for.
+  now `REMOTE_REVIEW_PROVEN.x86_64`. The entry was set in 3210dc08 and this
+  Results entry in 28d59ec5, two commits later on fix/b21-pv-record, not in
+  the one commit "Recording a PASS" asks for.
 - Read there: the Check found Codex 0.157.1 at `~/.local/bin/codex`, with 7
   models in its own list, and git 2.52.0. With the entry null, a review was
   refused with the reason and nothing was read or run. `/usr/bin/tty` said
@@ -662,12 +663,16 @@ time stamp).
   this computer started only ssh for it.
 
 Scope: Codex 0.157.1 and git 2.52.0 on that host are both user-local copies
-in the tester login's own folder, reached through `~/.local/bin` on the PATH
-of its interactive login shell. The git is EL10's git-core 2.52.0 package
-(`git-core-2.52.0-1.el10`), unpacked without sudo. A system-installed git was
-not measured, and neither was a Codex installed any other way. The entry is a
-record of this run: a review there matches neither version exactly (see
-above).
+in the tester login's own folder, in `~/.local/bin`. Codex is reached through
+that folder on the PATH of its interactive login shell (the Check's `-il`
+lookup, or the exec's; see below). git is the one the exec's own PATH found:
+the Check's `git --version` and PV2's host reads both run on the exec
+(`REVIEW_PROBE_READS` and the `reviewread` script in
+src/main/remote-helper/scripts.ts), so that PATH reached the same copy. The
+git is EL10's git-core 2.52.0 package (`git-core-2.52.0-1.el10`), unpacked
+without sudo. A system-installed git was not measured, and neither was a
+Codex installed any other way. The entry is a record of this run: a review
+there matches neither version exactly (see above).
 
 What the readings did not show at the time: the commit and the artifact
 tested were recorded by hand, from the run's setup. Which lookup found Codex
