@@ -2846,6 +2846,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Codex sessions run on this computer only')
     expect(k).not.toContain('Codex sessions and Codex reviews run on this computer only')
     expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
+    // The User Guide's Codex paragraph says the same limit (C-9): an arm64
+    // machine refuses the review (codex-review-remote.ts REMOTE_REVIEW_PROVEN).
+    const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead; see Code review between Claude and Codex.')
+    expect(guide).not.toContain('through the session helper on a Linux machine (a preview) runs on that machine instead')
   })
 
   it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
@@ -2881,13 +2886,16 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(readme).not.toContain('Right-click any prompt button')
   })
 
-  // Codex sessions stay off the helper; a review asked for from such a tab
-  // runs on the machine, on x86-64 so far (codex-review-remote.ts
-  // REMOTE_REVIEW_PROVEN), so the bare word no longer ends the list.
+  // Codex sessions stay off the helper; a review asked for from a Claude Code
+  // tab through the helper runs on the machine, on x86-64 so far
+  // (codex-review-remote.ts REMOTE_REVIEW_PROVEN), so the bare word no longer
+  // ends the list. A Codex session cannot ask for a review, so the text never
+  // reads as one asking (C-12).
   it('the remote switch text and the machine card note say Codex sessions, and the review that runs on the machine', () => {
     const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
     for (const text of [tail, REMOTE_ROUTE_NOTE]) {
-      expect(text).toContain('and Codex sessions (a Codex review asked for from such a tab runs on the machine, on Linux x86-64 so far).')
+      expect(text).toContain('and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('a Codex review asked for from such a tab')
       expect(text).not.toMatch(/and Codex\.(\s|$)/)
     }
   })

@@ -172,8 +172,8 @@ ChatGPT plan label is no longer shown.
 Codex runs on this computer only in this release: Codex sessions never run
 over SSH, and the session dialog turns its SSH options off for Codex and says
 why. A Codex review asked for from a Claude Code tab through the session helper
-on a Linux machine (a preview) runs on that machine instead; see Code review
-between Claude and Codex.
+on a Linux x86-64 machine (a preview) runs on that machine instead; see Code
+review between Claude and Codex.
 
 ### Turning a provider off
 
