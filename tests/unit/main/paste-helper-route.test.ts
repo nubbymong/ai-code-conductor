@@ -373,6 +373,10 @@ describe('two pictures into one tab, one straight after the other', () => {
 describe('through the paste module\'s seam', () => {
   beforeEach(() => {
     paste._resetPasteForTest()
+    // The Windows app, which the route serves in this beta: the module names
+    // the paste key by its platform (Option+V on a Mac; final read, F-4), so
+    // the hint lines below are the Windows ones on every runner.
+    paste.setPasteDeps({ platform: 'win32' })
     paste.setRemotePasteRoute(route.helperPasteRoute(deps()))
   })
 

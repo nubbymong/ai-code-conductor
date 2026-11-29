@@ -57,7 +57,7 @@ vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined 
 const paste = await import('../../../src/main/paste')
 const { CLAUDE_CLIPBOARD_PASTE } = await import('../../../src/main/providers/claude/clipboard-paste')
 const { CODEX_CLIPBOARD_PASTE } = await import('../../../src/main/providers/codex/clipboard-paste')
-const { PASTE_SENTENCE, PASTE_NOTES, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_SENTENCE, PASTE_NOTES, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, imagePasteKeyName } = await import('../../../src/shared/clipboard-paste')
 import type { NativeImage } from 'electron'
 import type { PasteSessionWhere } from '../../../src/main/paste'
 
@@ -430,5 +430,78 @@ describe('the test switch (Q5)', () => {
     expect(paste.pathRouteOn(true, { CCC_E2E_PATH_ROUTE: '1' })).toBe(false)
     expect(paste.pathRouteOn(false, {})).toBe(false)
     expect(paste.pathRouteOn(false, { CCC_E2E_PATH_ROUTE: 'true' })).toBe(false)
+  })
+})
+
+// 2.1.3-beta.21 final read (F-4): on a Mac, which phase 3 serves, the image
+// paste key is Option+V, as the changelog and the Feature Guide say; the
+// paste hint named Alt+V there. The paste module now names the key as this
+// computer's keyboard does, for its own lines and for the helper route's,
+// which reach the renderer through it. Red on da020bd2: every line said
+// Alt+V on macOS. Mutants this must catch: the darwin spelling dropped; it
+// given to Windows or Linux; the helper route's lines left out.
+describe('the paste hint names the image paste key by platform (final read, F-4)', () => {
+  const ALT = {
+    'no-picture': 'No image in clipboard: copy an image or an image file, then press Alt+V.',
+    'no-placeholder': 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.',
+    busy: 'The session was busy, so nothing was pasted. The picture is on the clipboard: press Alt+V in the session.',
+    'no-clipboard-tool': 'The picture is on the clipboard, but Claude Code cannot read it here: on Linux it reads the clipboard with xclip (X11) or wl-paste (Wayland), and the one this desktop needs is not installed. Install xclip (on Wayland, wl-clipboard), then press Alt+V in the session.',
+  } as const
+  const OPTION = {
+    'no-picture': 'No image in clipboard: copy an image or an image file, then press Option+V.',
+    'no-placeholder': 'The picture is on the clipboard, but the session did not show it. Press Option+V in the session to paste it.',
+    busy: 'The session was busy, so nothing was pasted. The picture is on the clipboard: press Option+V in the session.',
+    'no-clipboard-tool': 'The picture is on the clipboard, but Claude Code cannot read it here: on Linux it reads the clipboard with xclip (X11) or wl-paste (Wayland), and the one this desktop needs is not installed. Install xclip (on Wayland, wl-clipboard), then press Option+V in the session.',
+  } as const
+
+  /** The module's answer for each of the four lines that name the key. */
+  async function linesOn(p: NodeJS.Platform): Promise<Record<keyof typeof ALT, unknown>> {
+    setPlatform(p)
+    paste.setPasteDeps({ rule: () => ({ ...CLAUDE_CLIPBOARD_PASTE, clipboardToolMissing: () => false }) })
+    onClipboard = null
+    files = []
+    const noPicture = await press('image', false)
+    onClipboard = picture()
+    doorAnswer = { outcome: 'no-placeholder' }
+    const noPlaceholder = await press('image', false)
+    doorAnswer = { outcome: 'busy' }
+    const busy = await press('image', false)
+    paste.setPasteDeps({ rule: () => ({ ...CLAUDE_CLIPBOARD_PASTE, clipboardToolMissing: () => true }) })
+    const noTool = await press('image', false)
+    return { 'no-picture': noPicture, 'no-placeholder': noPlaceholder, busy, 'no-clipboard-tool': noTool }
+  }
+
+  it('PASTE_NOTES is the Windows and Linux spelling, and only these four lines name the key', () => {
+    for (const [reason, line] of Object.entries(ALT)) expect(PASTE_NOTES[reason as keyof typeof ALT], reason).toBe(line)
+    expect(Object.keys(PASTE_NOTES).filter((r) => /Alt\+V/.test(PASTE_NOTES[r as keyof typeof PASTE_NOTES])).sort()).toEqual(Object.keys(ALT).sort())
+  })
+
+  it('macOS: Option+V, never Alt+V', async () => {
+    const got = await linesOn('darwin')
+    for (const [reason, line] of Object.entries(OPTION)) expect(got[reason as keyof typeof OPTION], reason).toEqual({ outcome: 'not-pasted', reason, note: line })
+    expect(JSON.stringify(got)).not.toContain('Alt+V')
+  })
+
+  it('Windows and Linux: Alt+V, as before', async () => {
+    for (const p of ['win32', 'linux'] as const) {
+      const got = await linesOn(p)
+      for (const [reason, line] of Object.entries(ALT)) expect(got[reason as keyof typeof ALT], `${p} ${reason}`).toEqual({ outcome: 'not-pasted', reason, note: line })
+      expect(JSON.stringify(got), p).not.toContain('Option+V')
+    }
+  })
+
+  it('a helper tab\'s lines, from the route, the same way', async () => {
+    where = 'helper'
+    const routeNote = 'The session was busy, so nothing was pasted. Press Alt+V in the session to try again.'
+    paste.setRemotePasteRoute({ paste: vi.fn(async () => ({ outcome: 'not-pasted' as const, reason: 'busy' as const, note: routeNote })) })
+    setPlatform('darwin')
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'busy', note: 'The session was busy, so nothing was pasted. Press Option+V in the session to try again.' })
+    setPlatform('win32')
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'busy', note: routeNote })
+  })
+
+  it('the key\'s name by platform', () => {
+    expect(imagePasteKeyName('darwin')).toBe('Option+V')
+    for (const p of ['win32', 'linux', undefined]) expect(imagePasteKeyName(p), String(p)).toBe('Alt+V')
   })
 })
