@@ -250,6 +250,38 @@ describe('Windows app exe ProductVersion', () => {
     await expect(afterSign!(context)).rejects.toThrow(/reads ProductVersion 2\.1\.3\.0, not 2\.1\.3-beta\.21/)
   })
 
+  // Mutation to prove this can fail: have afterSign check only the first
+  // language's string (found[0]); this exe's first one is right, so the
+  // build would go on with the second one still wrong.
+  it('the build stops when any one language of the app exe is not stamped, not only the first', async () => {
+    const { context } = await packWindows('2.1.3-beta.21', { hooks: false, appExeLanguages: [1033, 2057] })
+    const exePath = join(context.appOutDir, `${context.packager.appInfo.productFilename}.exe`)
+    // The full version in the en-US table only, written as writeExe writes it.
+    const exe = ResEdit.NtExecutable.from(readFileSync(exePath))
+    const res = ResEdit.NtExecutableResource.from(exe)
+    const info = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0]
+    info.setStringValues({ lang: 1033, codepage: 1200 }, { ProductVersion: '2.1.3-beta.21' })
+    info.outputToResourceEntries(res.entries)
+    res.outputResource(exe)
+    writeFileSync(exePath, Buffer.from(exe.generate()))
+    expect(readExe(exePath).productByLanguage).toEqual({ 1033: '2.1.3-beta.21', 2057: '44.11.3' })
+    await expect(hookFromConfig('afterSign')!(context)).rejects.toThrow(
+      /reads ProductVersion 2\.1\.3-beta\.21, 44\.11\.3, not 2\.1\.3-beta\.21/,
+    )
+  })
+
+  // Mutation to prove this can fail: drop afterSign's empty-list branch
+  // (found.length === 0); an exe with no version strings then passes, since
+  // no string in an empty list differs from the version.
+  it('the build stops when the app exe has no version strings at all', async () => {
+    const appOutDir = join(dir, 'no-version')
+    mkdirSync(appOutDir)
+    const productFilename = pkg.build.productName
+    writeFileSync(join(appOutDir, `${productFilename}.exe`), Buffer.from(ResEdit.NtExecutable.createEmpty(false, false).generate()))
+    const context = { appOutDir, electronPlatformName: 'win32', packager: { appInfo: { version: '2.1.3-beta.21', productFilename } } }
+    await expect(hookFromConfig('afterSign')!(context)).rejects.toThrow(/reads ProductVersion \(none\), not 2\.1\.3-beta\.21/)
+  })
+
   it('the build stops when electron-builder no longer signs the app exe through signIf', async () => {
     // What an electron-builder upgrade that moved the step between the resource edit and signing would hand afterPack.
     const appInfo = { version: '2.1.3-beta.21', productFilename: pkg.build.productName }
