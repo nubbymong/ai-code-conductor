@@ -231,7 +231,7 @@ describe('a sign-in tab counts as Claude Code in use for as long as its PTY is o
   it.each([
     ['a sign-in tab on this computer (useAddAccount, useReauthAccount)', 1, { shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId: 'p1' }],
     ['a plain terminal tab of the same account', 0, { shellOnly: true, provider: 'claude', profileId: 'p1' }],
-  ] as const)('%s: counts as %i Claude Code session while it waits and while it runs, none for Codex, and none once it is closed', async (which, claude, options) => {
+  ] as const)('%s: counts %i for Claude Code while it waits and while it runs, 0 for Codex, and 0 once it is closed', async (which, claude, options) => {
     const signIn = which.startsWith('a sign-in tab')
     holdTheLookup()
     const started = outcome(spawn({ ...options, cwd: h.resDir }))

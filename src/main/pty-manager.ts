@@ -335,8 +335,10 @@ export function countUnleasedAgentSessions(providerId: string): number {
     if (runs && !codexLaunchLeases.has(s.sessionId)) n++
   }
   // A spawn still waiting (a preparation, a refresh, the project gate) is a
-  // session about to start: counted too, unless a registered PTY of the same
-  // id was counted above.
+  // session about to start, and is counted too, unless a PTY of the same id is
+  // still registered. That PTY is the session this wait replaces (a respawn),
+  // and it already speaks for itself: counted above, or held by its Codex
+  // lease.
   for (const [id, w] of refreshWaitSpawns) if (w.agent === providerId && !ptySessions.has(id)) n++
   return n
 }
