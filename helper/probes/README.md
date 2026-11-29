@@ -557,6 +557,29 @@ or `FAIL` and, on a host line where both passed, the `REMOTE_REVIEW_PROVEN
 entry to set` line; the readings are `remote-review.json` in the readings
 folder. Exit 0 only when every step passed.
 
+The readings name what was tested and keep what each step read, among them:
+
+- `commit`: the commit of the checkout the file ran from (`git rev-parse
+  HEAD`), or why it did not read; `artifact-helper`: the helper's manifest
+  entry (architecture, path, version, SHA-256 and size), which the file was
+  checked against.
+- `record`: the machine's Check record (Codex's path, version and model
+  list, the git version). It does not say which lookup found Codex (`-il` or
+  the exec's PATH): the Check keeps only the path it chose.
+- `build-entry` and `gate-shut`: the build's own entry for the architecture
+  and the refusal while none is given.
+- `pv1-tty`, `pv1-run`, `pv1-output`: PV1's no-terminal run, the review
+  run's result line and the review read from its events.
+- `pv2-compared`: for each mode compared, each side's length (as before),
+  and each side's length, bytes and SHA-256 with whether the two are the
+  same bytes; `pv2-paths`: the same for each named file (or that it is
+  binary); `pv2-bound`: the exact text of both 512 KB refusals, and the one
+  file under the bound read whole. Each is noted before it is checked, so a
+  failed run keeps it.
+- `proven-entry` and `aicc-folder`: the entry to record and what is in
+  `~/.aicc` after the probes; `review` (a host line) or `review-call`,
+  `review-result` and `review-process` (CI): the review through the tab.
+
 ## Recording a PASS
 
 In one commit: the result under "Results" below (host, architecture, date,

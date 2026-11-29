@@ -80,6 +80,15 @@
  * Then: the tab ends, the fixture folders, the config folder, the env file
  * and the machine's device folder go; a ~/.codex it did not make stays.
  *
+ * The readings (remote-review.json in REMOTE_HELPER_OUT) name what was
+ * tested: the commit of this checkout (`git rev-parse HEAD`) and the
+ * artifact's helper (its manifest entry, SHA-256 included). For PV2 they keep
+ * each side's length, bytes and SHA-256 for every mode compared and whether
+ * the two are the same bytes, the same for each named file, and the exact
+ * text of both 512 KB refusals, each noted before it is checked. They do not
+ * say which lookup found Codex (`-il` or the exec's PATH): the machine's
+ * Check keeps only the path it chose (src/main/remote-helper/machines.ts).
+ *
  * Readings of the CI line with real Claude Code as the caller (2.1.3-beta.21,
  * phase 6 follow-up; remote-helper-e2e dispatches of fix/b21-p6ci):
  *   - run 46155764250, head f5d6294d: red. The stand-in read the prompt's
@@ -118,10 +127,12 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'child_process'
+import { createHash } from 'crypto'
 import { createRequire } from 'module'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { isDeepStrictEqual } from 'util'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, hostRunEnv, remoteCwd, remoteSessionId } from '../../src/main/remote-helper/session'
@@ -132,7 +143,7 @@ import { readHostReviewMaterial, runOnHost, type HostReviewCtx } from '../../src
 import { forgetRemoteReviewSession, registerRemoteReviewSession, remoteReviewTarget } from '../../src/main/remote-helper/review-sessions'
 import { REMOTE_REVIEW_PROVEN, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewProofEntry } from '../../src/main/codex-review-remote'
 import { codexRemoteReview } from '../../src/main/providers/codex/remote-review'
-import { REVIEW_DIFF_MAX_BYTES, produceReviewDiff, produceReviewFiles } from '../../src/main/review-diff'
+import { REVIEW_DIFF_MAX_BYTES, produceReviewDiff, produceReviewFiles, type ReviewFile } from '../../src/main/review-diff'
 import { mergeRegistry, type ModelRegistry } from '../../src/shared/model-registry'
 import { readClaudeScreen } from '../../src/shared/claude-screen'
 import registryJson from '../../resources/model-registry.json'
@@ -147,6 +158,33 @@ const need = (name: string): string => {
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
 const note = (k: string, v: unknown) => { readings[k] = v }
+
+/** The commit of the checkout this file runs from (`git rev-parse HEAD`),
+ *  read with a few named variables (never this process's whole environment);
+ *  the reason when it does not read. */
+function commitUnderTest(): string {
+  const pathName = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+  const env: Record<string, string> = { PATH: process.env[pathName] ?? '' }
+  for (const k of ['HOME', 'USERPROFILE', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP']) if (process.env[k]) env[k] = process.env[k] as string
+  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(__dirname, '..', '..'), env, encoding: 'utf8', timeout: 30_000 })
+  const head = String(r.stdout ?? '').trim()
+  if (r.status === 0 && /^[0-9a-f]{40}$/.test(head)) return head
+  return `not read (${r.error?.message ?? (String(r.stderr ?? '').trim().slice(0, 300) || `git exited ${String(r.status)}`)})`
+}
+
+const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
+/** A change as read, for the readings: its length, bytes and SHA-256, never its text. */
+function diffReading(r: { ok: true; diff: string } | { ok: true; kind: 'files' } | { ok: false; message: string }): Record<string, unknown> {
+  if (!r.ok) return { refused: r.message }
+  if (!('diff' in r)) return { kind: 'files' }
+  return { length: r.diff.length, bytes: Buffer.byteLength(r.diff, 'utf8'), sha256: sha256(r.diff) }
+}
+/** Named files as read, for the readings: each file's bytes and SHA-256 (or binary), never its text. */
+function filesReading(r: { ok: true; files: readonly ReviewFile[] } | { ok: true; kind: 'diff' } | { ok: false; message: string }): unknown {
+  if (!r.ok) return { refused: r.message }
+  if (!('files' in r)) return { kind: 'diff' }
+  return r.files.map((f) => ('text' in f ? { path: f.path, bytes: Buffer.byteLength(f.text, 'utf8'), sha256: sha256(f.text) } : { path: f.path, binary: true }))
+}
 
 /** Probe P11's model stand-in, with its one scripted review turn (CI only). */
 interface ModelEvent {
@@ -431,6 +469,8 @@ class Relay {
 }
 
 beforeAll(async () => {
+  // What was tested, first, so a run that fails early still names it.
+  note('commit', commitUnderTest())
   const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown }
   target = { host: String(hosts.host), user: String(hosts.user), port: Number(hosts.port ?? 22) }
   if (target.host === '192.168.50.185') throw new Error('never this host (owner rule)')
@@ -448,6 +488,8 @@ beforeAll(async () => {
   const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
+  // The artifact's helper: its manifest entry, which the file was checked against.
+  note('artifact-helper', { arch: helper.arch, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
   note('target', `${target.user}@${target.host}:${target.port}`)
   note('codex', codexKind)
   machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview })
@@ -591,11 +633,20 @@ describe('a review on the machine a remote session runs on', () => {
     localFixture(path.join(localDir, 'repo'))
     const here = path.join(localDir, 'repo')
     const there = `${hostDir}/repo`
+    // Each mode's lengths, as before, and each side's SHA-256 and whether they
+    // are the same bytes: noted as each is read, so a failed run keeps them.
     const compared: Record<string, unknown> = {}
+    note('pv2-compared', compared)
     for (const input of [{ mode: 'working' as const }, { mode: 'range' as const, range: 'HEAD~1..HEAD' }, { mode: 'range' as const, range: 'HEAD~1...HEAD' }]) {
       const local = await produceReviewDiff({ cwd: here, ...input })
       const host = await readHostReviewMaterial(ctx(), machine, { cwd: there, ...input })
-      compared[`${input.mode} ${'range' in input ? input.range : ''}`] = { local: local.ok ? local.diff.length : local.message, host: host.ok ? (host.kind === 'diff' ? host.diff.length : 'files') : host.message }
+      compared[`${input.mode} ${'range' in input ? input.range : ''}`] = {
+        local: local.ok ? local.diff.length : local.message,
+        host: host.ok ? (host.kind === 'diff' ? host.diff.length : 'files') : host.message,
+        localRead: diffReading(local),
+        hostRead: diffReading(host),
+        same: local.ok && host.ok && host.kind === 'diff' && host.diff === local.diff,
+      }
       expect(local.ok, JSON.stringify(local)).toBe(true)
       expect(host.ok, JSON.stringify(host)).toBe(true)
       if (!local.ok || !host.ok || host.kind !== 'diff') throw new Error('no diff')
@@ -605,11 +656,16 @@ describe('a review on the machine a remote session runs on', () => {
     const paths = ['a.ts', 'sub/b.txt', 'bin.dat', 'staged.ts']
     const localFiles = await produceReviewFiles({ cwd: here, paths })
     const hostFiles = await readHostReviewMaterial(ctx(), machine, { cwd: there, mode: 'paths', paths })
+    note('pv2-paths', {
+      paths,
+      local: filesReading(localFiles),
+      host: filesReading(hostFiles),
+      same: localFiles.ok && hostFiles.ok && hostFiles.kind === 'files' && isDeepStrictEqual(hostFiles.files, localFiles.files),
+    })
     expect(localFiles.ok, JSON.stringify(localFiles)).toBe(true)
     expect(hostFiles.ok, JSON.stringify(hostFiles)).toBe(true)
     if (!localFiles.ok || !hostFiles.ok || hostFiles.kind !== 'files') throw new Error('no files')
     expect(hostFiles.files).toEqual(localFiles.files)
-    note('pv2-compared', compared)
     // The bound: a change over 512 KB, and files over it together, are refused there, never cut.
     const big = [
       'set -e', 'GIT_CONFIG_NOSYSTEM=1; export GIT_CONFIG_NOSYSTEM',
@@ -623,11 +679,18 @@ describe('a review on the machine a remote session runs on', () => {
     ].join('\n')
     const made = sshRun(`cd '${hostDir}/big' && sh -s`, Buffer.from(big))
     expect(made.out, made.err).toContain('BIG-READY')
+    // Each answer there, noted before it is checked: a refusal's exact text,
+    // and a read's sizes and SHA-256 (never its text).
+    const bound: Record<string, unknown> = {}
+    note('pv2-bound', bound)
     const over = await readHostReviewMaterial(ctx(), machine, { cwd: `${hostDir}/big`, mode: 'working' })
+    bound.change = over.ok ? diffReading(over) : over
     expect(over).toEqual({ ok: false, message: `the change is larger than ${REVIEW_DIFF_MAX_BYTES / 1024} KB; review a narrower range, or name files with mode "paths"` })
     const files = await readHostReviewMaterial(ctx(), machine, { cwd: `${hostDir}/big`, mode: 'paths', paths: ['half1.txt', 'half2.txt'] })
+    bound.files = files.ok ? filesReading(files) : files
     expect(files).toEqual({ ok: false, message: `the files are larger than ${REVIEW_DIFF_MAX_BYTES / 1024} KB together; name fewer or smaller files` })
     const one = await readHostReviewMaterial(ctx(), machine, { cwd: `${hostDir}/big`, mode: 'paths', paths: ['half1.txt'] })
+    bound.oneFile = filesReading(one)
     expect(one.ok, JSON.stringify(one).slice(0, 300)).toBe(true)
     passed.pv2 = true
   }, 300_000)
