@@ -35,10 +35,11 @@ export function isLocalSignInSpawn(options: LocalSignInSpawnFields | null | unde
     && (options.provider ?? 'claude') === 'claude'
 }
 
-/** What a sign-in tab says when it has no account set up here to sign in to
- *  (it names none, or its account could not be found), so Claude Code is not
- *  started. A Claude Code started then would run on this computer's own
- *  Claude sign-in, and a /login in it would replace that sign-in. A sign-in
- *  tab that names an account whose folder is gone says what a Claude tab
- *  says (pty-manager REMOVED_ACCOUNT_REFUSAL). */
+/** What a sign-in tab says when it names no account, so Claude Code is not
+ *  started; and what pty-manager's backstop says if a sign-in tab ever
+ *  reaches the shell with no account home. A Claude Code started then would
+ *  run on this computer's own Claude sign-in, and a /login in it would
+ *  replace that sign-in. A sign-in tab that names an account not set up here
+ *  (its folder is gone, or the id is not an account's) says what a Claude
+ *  tab says instead (pty-manager REMOVED_ACCOUNT_REFUSAL). */
 export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again in Settings, Accounts.'

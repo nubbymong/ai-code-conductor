@@ -966,9 +966,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // Except a sign-in tab on this computer (nubbymong/aicc_planning#458): the
     // app starts Claude Code in it, so it is a Claude launch for this rule
     // and for the holds below (the Claude Code lookup above all, so its line
-    // names the Claude Code found without a walk of PATH in place).
-    // pty-manager asks the same rule (local-sign-in-tab.ts) before it starts
-    // Claude Code in the tab: never in an elevated one.
+    // names the Claude Code found without a walk of PATH in place). While a
+    // hold below keeps it waiting, it counts as a Claude session about to
+    // start (beginSpawnPreparation is handed this same launchProvider), so
+    // switching Claude Code off is refused then, as it is while pty-manager
+    // holds the tab for the project check. pty-manager asks the same rule
+    // (local-sign-in-tab.ts) before it starts Claude Code in the tab: never
+    // in an elevated one.
     const localSignIn = isLocalSignInSpawn(options)
     const launchProvider = options?.shellOnly ? (localSignIn ? 'claude' : null) : (options?.provider ?? 'claude')
     if (launchProvider) {
@@ -1066,7 +1070,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const elevatedWindowsShell = options?.shellOnly === true && !options.ssh && process.platform === 'win32'
       && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) === true
     const holdForGsudo = elevatedWindowsShell && launchLookupsArmed() && !gsudoAnswerKept()
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo ? beginSpawnPreparation(win, sessionId, options?.shellOnly ? null : (options?.provider ?? 'claude')) : null
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
