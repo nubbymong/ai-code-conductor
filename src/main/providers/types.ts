@@ -864,11 +864,12 @@ export interface SessionProvider {
   readonly clipboardPaste?: ClipboardPasteRule
   /** Optional (nubbymong/aicc_planning#458): this provider's accounts sign
    *  in on this computer in a tab the app starts the CLI in, so the user only
-   *  types the CLI's own sign-in command. The add-account and re-auth tabs
-   *  ask for it (pty:spawn's localAccountSignIn), and local-sign-in-tab.ts
-   *  asks here whether the tab's provider has it. Absent: such a tab is a
-   *  plain terminal tab and starts nothing. Claude Code's alone: the line the
-   *  tab types is its shell launch's (buildClaudeSignInLine). */
+   *  signs in, when the CLI asks or with its own sign-in command. The
+   *  add-account and re-auth tabs ask for it (pty:spawn's
+   *  localAccountSignIn), and local-sign-in-tab.ts asks here whether the
+   *  tab's provider has it. Absent: such a tab is a plain terminal tab and
+   *  starts nothing. Claude Code's alone: the line the tab types is its
+   *  shell launch's (buildClaudeSignInLine). */
   readonly localSignInTab?: true
   /** Subscribe to live telemetry for a spawned session (see TelemetryOptions). */
   ingestSessionTelemetry(

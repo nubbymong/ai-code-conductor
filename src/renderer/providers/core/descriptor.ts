@@ -69,10 +69,10 @@ export interface RendererProviderDescriptor {
   readonly authMethods: readonly AuthMethodDescriptor[]
   /** nubbymong/aicc_planning#458: an account signs in on this computer in a
    *  tab main starts the CLI in, so the add-account and re-auth tabs ask main
-   *  to (pty:spawn's localAccountSignIn) and the user only types the CLI's
-   *  own sign-in command (signInBanner.ts signInTabStartsClaude). Main asks
-   *  its own registry the same (SessionProvider.localSignInTab). Absent:
-   *  such a tab is a plain shell. */
+   *  to (pty:spawn's localAccountSignIn) and the user then only signs in,
+   *  when the CLI asks or with its own sign-in command (signInBanner.ts
+   *  signInTabStartsClaude). Main asks its own registry the same
+   *  (SessionProvider.localSignInTab). Absent: such a tab is a plain shell. */
   readonly localSignInTab?: true
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
