@@ -28,6 +28,27 @@ function partnerOnScreen(sessionId: string): boolean {
 }
 
 /**
+ * Whether an image paste press belongs to the element it was pressed in, so
+ * the outside paste leaves it alone (2.1.3-beta.21 final read, F-2).
+ *  - Inside a terminal (.xterm), on every OS: where the session's CLI takes
+ *    the paste, the terminal's own capture handler (terminalKeybindings.ts)
+ *    has claimed the press already; anywhere else there (a plain terminal,
+ *    the partner shell, a tab on the old SSH path) the key is the terminal's
+ *    own. On Windows and Linux xterm consumes Alt+V, so it never gets here;
+ *    on a Mac, with macOptionIsMeta off, xterm leaves Option+letter to the
+ *    browser to type, and the press bubbles to this listener.
+ *  - In a text field, on a Mac only: Option+V types a character there (the
+ *    square root sign on a US layout). On Windows and Linux Alt+V types
+ *    nothing in a field and pastes into the active session, as in beta.20.
+ */
+function pressBelongsToFocus(target: EventTarget | null): boolean {
+  const t = target as Element | null
+  if (t?.closest?.('.xterm')) return true
+  return window.electronPlatform === 'darwin'
+    && !!t?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+}
+
+/**
  * Global keyboard shortcuts (configurable via settings).
  */
 export function useKeyboardShortcuts(
@@ -121,6 +142,7 @@ export function useKeyboardShortcuts(
       // it has to and sends the CLI's own paste key, then the sentence and
       // Enter (utils/imagePaste.ts). No path is typed anywhere.
       if (matchesImagePasteShortcut(e, shortcuts.pasteImage)) {
+        if (pressBelongsToFocus(e.target)) return
         e.preventDefault()
         const sessionId = useSessionStore.getState().activeSessionId
         if (sessionId) pasteImageFromOutside(sessionId, partnerOnScreen(sessionId))
