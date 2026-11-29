@@ -152,16 +152,27 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // when the window regains focus (debounced to <=1/5min). Without this the
   // pill only appeared after a manual restart, so a release cut while the app
   // is open went unnoticed. Each check is a single cheap GitHub release call.
+  //
+  // It also checks once more whenever the saved update channel changes
+  // (aicc_planning#455). The footer mounts under the first-run pages, so its
+  // first check runs on the stable default; onboarding then saves beta for a
+  // beta build, and without this the pill missed a waiting beta until the next
+  // 30-min check. The new check reads the new channel: updateSettings sends the
+  // save before this effect runs, and main writes it before it answers the
+  // check. A check still out on the old channel is ignored when it answers
+  // (`current`), so it cannot hide the new channel's offer.
   useEffect(() => {
     const UPDATE_INTERVAL_MS = 30 * 60 * 1000
     const FOCUS_DEBOUNCE_MS = 5 * 60 * 1000
     let lastCheckedAt = 0
+    let current = true
     const runCheck = () => {
       lastCheckedAt = Date.now()
       window.electronAPI.update.check().then((available: boolean) => {
+        if (!current) return
         setUpdateAvailable(available)
         if (!available) { setOfferedVersion(null); return }
-        void readOfferedVersion().then(setOfferedVersion)
+        void readOfferedVersion().then((v) => { if (current) setOfferedVersion(v) })
       })
     }
     runCheck()
@@ -175,11 +186,12 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       if (!available) setOfferedVersion(null)
     })
     return () => {
+      current = false
       clearInterval(interval)
       window.removeEventListener('focus', onFocus)
       off()
     }
-  }, [])
+  }, [channel])
 
   // py-0.5 gives a wrapped account cluster breathing room instead of butting
   // against the border; min-h-7 is a MINIMUM, so the bar grows to fit it. The
