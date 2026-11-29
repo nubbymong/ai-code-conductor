@@ -13,8 +13,10 @@
  *   - Core tools: every hidden tool comes back from here -- per-session hides
  *     name the live session, a dead session is "a closed session", and the
  *     Logs row points at the General privacy toggle;
- *   - Snap: colour + auto-delete moved here from Snap's right-click (M4) and
- *     still write the magicButton store; the days field is clamped 1..365;
+ *   - Snap: auto-delete moved here from Snap's right-click (M4) and still
+ *     writes the magicButton store; the days field is clamped 1..365; and
+ *     there is no Button colour (2.1.3-beta.22: nothing drew the Snap button
+ *     in it, so the control did nothing);
  *   - Commands: a plain searchable list -- what kind, where it runs, where it
  *     shows -- with Edit (re-uses CommandDialog, the secret goes to the
  *     keychain) and Delete (a ConfirmCard that says what Global costs); and
@@ -157,7 +159,7 @@ beforeEach(() => {
   credentials().delete.mockClear()
   delete (globalThis as any).__cccDialogProps
   useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: true })
-  useMagicButtonStore.setState({ settings: { screenshotColor: '#00FFFF', autoDeleteDays: null }, isLoaded: true })
+  useMagicButtonStore.setState({ settings: { autoDeleteDays: null }, isLoaded: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -279,16 +281,17 @@ describe('Core tools card -- where hidden tools come back', () => {
   })
 })
 
-describe('Snap card -- colour and auto-delete, moved here from the right-click (M4)', () => {
-  it('draws the shared COLOR_SWATCHES with the current colour pressed; picking another writes the magicButton store', () => {
+describe('Snap card -- auto-delete, moved here from the right-click (M4)', () => {
+  // Mutation to prove this can fail: put the Button colour swatches back in
+  // the Snap card. Nothing draws the Snap button in that colour (the button's
+  // only read of it went with the path route, aicc_planning#459, and it was
+  // ignored there), so the control would do nothing.
+  it('has no Button colour: nothing draws the Snap button in one', () => {
     render()
-    const swatches = Array.from(must('settings-snap-colours').querySelectorAll('button'))
-    expect(swatches.map((b) => b.getAttribute('aria-label'))).toEqual(['Colour #00FFFF', 'Colour #FF00FF', 'Colour #00FF7F'])
-    expect(swatches.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
-    click(swatches[1])
-    expect(useMagicButtonStore.getState().settings.screenshotColor).toBe('#FF00FF')
-    const after = Array.from(must('settings-snap-colours').querySelectorAll('button'))
-    expect(after.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+    const card = must('settings-snap')
+    expect(card.querySelector('[data-testid="settings-snap-colours"]')).toBeNull()
+    expect(card.textContent).not.toMatch(/colour/i)
+    expect(card.querySelectorAll('button[aria-label^="Colour "]')).toHaveLength(0)
   })
 
   it('the auto-delete toggle flips autoDeleteDays between null and 7; the days field is disabled while null', () => {
@@ -307,7 +310,7 @@ describe('Snap card -- colour and auto-delete, moved here from the right-click (
   })
 
   it('typing a number of days writes it, clamped to 1..365 (0 becomes 1, 999 becomes 365)', () => {
-    useMagicButtonStore.setState({ settings: { screenshotColor: '#00FFFF', autoDeleteDays: 7 } })
+    useMagicButtonStore.setState({ settings: { autoDeleteDays: 7 } })
     render()
     const days = () => must('settings-snap-days') as HTMLInputElement
     expect(days().disabled).toBe(false)

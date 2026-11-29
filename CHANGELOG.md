@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Nothing changes for you on a packaged build: the old route that typed an image's file path into a session, kept for one beta behind a test switch, is deleted. Pictures reach Claude Code and Codex only through the assistant's own clipboard paste, as in beta.21. A tab on the usual SSH path still asks Claude to fetch the picture over the connection.
+- Settings, Custom Commands, Snap no longer shows a Button colour. Choosing one did nothing: the Snap button had long stopped being drawn in it.
 
 ### Fixed
 - A Resources folder chosen at first run now keeps that first session's settings. Before, the first session was saved in the default folder, and every later start read the chosen folder's empty settings: first run again, no What's New, and the update check back on the stable channel for a beta tester. Your settings folder now follows the Resources folder you choose. If a first session is still sitting in the default folder from an earlier version, the first start on this version can copy its settings across once. It adds only the files the chosen folder lacks, keeps any file already there, deletes nothing, and leaves a note, SETTINGS-COPIED-TO-CHOSEN-FOLDER.txt, in the old settings folder. Settings you saved on a start since then stay as they are.
