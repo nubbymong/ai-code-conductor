@@ -119,7 +119,8 @@ export const SNAP_RECTANGLE_SENTENCE = 'I just snapped a region of my screen, pl
 export const SNAP_WINDOW_SENTENCE = 'I just captured a window from my screen, please view it.'
 
 /** The paste hint's lines (ADR-032 decision 6: what a CLI does not take is
- *  reported, never typed; no path). */
+ *  reported, never typed; no path), as Windows and Linux name the image paste
+ *  key (Alt+V); noteForPlatform gives a Mac's spelling. */
 export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
   'no-picture': 'No image in clipboard: copy an image or an image file, then press Alt+V.',
   'too-large': 'Image too large to paste (max 10 MB).',
@@ -132,6 +133,20 @@ export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
   'not-written': 'The picture could not be put on the clipboard, so nothing was pasted.',
   'not-available': 'Image paste into this session is not available yet.',
   'session-gone': 'This session is not running, so nothing was pasted.',
+}
+
+/** The image paste key as the paste hint names it on `platform`: Option+V on
+ *  a Mac (plan 2.1.3-beta.21 phase 3: Option is its Alt, as the changelog and
+ *  the Feature Guide say), Alt+V everywhere else. */
+export function imagePasteKeyName(platform: string | undefined): 'Option+V' | 'Alt+V' {
+  return platform === 'darwin' ? 'Option+V' : 'Alt+V'
+}
+
+/** A paste hint line as `platform` names the image paste key (2.1.3-beta.21
+ *  final read, F-4). The lines are written with Alt+V: PASTE_NOTES and the
+ *  helper route's own. */
+export function noteForPlatform(note: string, platform: string | undefined): string {
+  return note.replace(/\bAlt\+V\b/g, imagePasteKeyName(platform))
 }
 
 /** A result that pasted nothing, with its hint line. */

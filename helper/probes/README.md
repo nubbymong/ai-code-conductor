@@ -517,10 +517,15 @@ caller is real Claude Code 2.1.332 (below).
 2. On the host, in the tester login: Codex installed into the login's own
    folder (no sudo), version 0.157.1 as the app tests with, on the PATH an
    interactive login shell sets, and signed in with the test account. git
-   on that PATH. Never 192.168.50.185. On the Pi's shared login, a note to its
-   admin through the inbox first, and Codex signed out again at the end.
+   on that PATH. Never the owner's production server. On the Pi's shared
+   login, a note to its admin through the inbox first, and Codex signed out
+   again at the end.
 3. Key sign-in to the host from the test PC, with its host key already known.
-4. A hosts file: `{ "host": "<address>", "user": "<tester login>", "port": 22 }`.
+4. A hosts file: `{ "host": "<address>", "user": "<tester login>", "port": 22,
+   "never": ["<host to refuse>"] }`. The run refuses a host on `never` (or on
+   `REMOTE_HELPER_NEVER`, separated by commas) and refuses to start when both
+   are missing or empty: name the owner's production server there, in your
+   own copy only, never in the repository (tests/live/never-hosts.ts).
 
 ## Run it
 
