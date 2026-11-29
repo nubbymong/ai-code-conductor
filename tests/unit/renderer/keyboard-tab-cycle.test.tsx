@@ -16,7 +16,7 @@ import type { ViewType } from '../../../src/renderer/types/views'
 // Onboarding gate: keep it not-due so the shortcut handler doesn't early-return.
 vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
 // Alt+V path pulls image transfer; unused here, mock so imports stay light.
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendImageToSession: vi.fn() }))
+vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFor: vi.fn() }))
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')

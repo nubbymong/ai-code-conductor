@@ -219,7 +219,7 @@ export function buildClaudeLocalSpawn(
   // for the shell itself; they only matter if a `claude` starts inside the
   // session. And a shell-only session is exactly where one DOES start: by
   // hand in any terminal tab, and by the app in a sign-in tab (signIn, where
-  // the user then types /login). The old exemption meant that claude kept mouse tracking:
+  // the user then signs in, when it asks or with /login). The old exemption meant that claude kept mouse tracking:
   // xterm's selection service was disabled, so right-click (which assumes "no
   // selection ⇒ paste") pasted the clipboard into the PTY — at a PowerShell
   // prompt that EXECUTES whatever was on the clipboard — and the forwarded

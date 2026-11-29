@@ -9,7 +9,7 @@
 // Claude tab types (buildClaudeLaunchCommand, through buildClaudeSignInLine),
 // for the Claude Code a Claude tab would start (resolveClaudeForPty: on
 // Windows the full path of claude.exe, claude.cmd or claude.bat), so the user
-// only types /login.
+// only signs in, when it asks or with /login.
 //
 // It does so only under the account the tab was opened for, as a Claude tab
 // runs only on its own account: a sign-in tab whose account is not set up
@@ -103,7 +103,7 @@ vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
 
 const consumers = await import('../../../src/main/profile-consumers')
 const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
-const { SIGN_IN_NO_ACCOUNT_REFUSAL, localSignInProvider } = await import('../../../src/main/local-sign-in-tab')
+const { SIGN_IN_NO_ACCOUNT_REFUSAL, SIGN_IN_REMOVED_ACCOUNT_REFUSAL, localSignInProvider } = await import('../../../src/main/local-sign-in-tab')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 const { _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
@@ -187,7 +187,7 @@ const account = (): string => {
 const signIn = (profileId: string): Record<string, unknown> => ({ shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId })
 const spawn = (options: Record<string, unknown>): void => { spawnPty(win, SID, { cwd: folder, ...options } as never) }
 
-describe('a sign-in tab starts the Claude Code a Claude tab would start, so the user only types /login', () => {
+describe('a sign-in tab starts the Claude Code a Claude tab would start, so the user only signs in there', () => {
   it('under its account, once the project check answers: the Claude tab\'s own line for the resolved Claude Code', async () => {
     const id = account()
     spawn(signIn(id))
@@ -266,16 +266,20 @@ describe('a sign-in tab with no account set up here starts nothing', () => {
   // Mutation to prove this can fail: keep a sign-in tab out of the
   // missing-account refusal (`!shellOnly` alone); the tab then types Claude
   // Code's line on the real home, or is stopped only by the second guard
-  // with the other sentence.
-  it('its account\'s folder is gone (the account was removed): refused as a Claude tab is, and Claude Code is not looked for', () => {
-    expect(() => spawn(signIn('profile-gone0000-abcdef'))).toThrow(REMOVED_ACCOUNT_REFUSAL)
+  // with the other sentence. Or give it the Claude tab's sentence again
+  // (REMOVED_ACCOUNT_REFUSAL), which tells the user to choose an account a
+  // sign-in tab has no way to choose.
+  it('its account\'s folder is gone (the account was removed): refused with the sign-in tab\'s own sentence, and Claude Code is not looked for', () => {
+    expect(() => spawn(signIn('profile-gone0000-abcdef'))).toThrow(SIGN_IN_REMOVED_ACCOUNT_REFUSAL)
+    expect(SIGN_IN_REMOVED_ACCOUNT_REFUSAL).not.toBe(REMOVED_ACCOUNT_REFUSAL)
+    expect(SIGN_IN_REMOVED_ACCOUNT_REFUSAL).not.toMatch(/Choose an account/)
     expect(h.spawned).toBe(0)
     expect(h.asked).toBe(0)
     expect(h.writes).toEqual([])
   })
 
   it('an id that is not an account\'s: refused the same way', () => {
-    expect(() => spawn(signIn('../profile-x'))).toThrow(REMOVED_ACCOUNT_REFUSAL)
+    expect(() => spawn(signIn('../profile-x'))).toThrow(SIGN_IN_REMOVED_ACCOUNT_REFUSAL)
     expect(h.spawned).toBe(0)
   })
 

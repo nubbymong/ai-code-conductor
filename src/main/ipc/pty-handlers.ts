@@ -358,12 +358,14 @@ export const spawnOptionsSchema = z.object({
   // nubbymong/aicc_planning#458: a sign-in tab on this computer (useAddAccount,
   // useReauthAccount). With shellOnly and no SSH, main starts the installed
   // Claude Code in the tab (pty-manager buildClaudeSignInLine), so the user
-  // only types /login. Only `true`. It starts nothing but Claude Code, and
-  // only under the account the spawn names and main finds set up here, as a
-  // Claude tab's launch is: a sign-in tab with no such account starts
-  // nothing (pty-manager, SIGN_IN_NO_ACCOUNT_REFUSAL and
-  // REMOVED_ACCOUNT_REFUSAL), so Claude Code never runs in it on this
-  // computer's own Claude sign-in.
+  // only signs in there (when it asks, or with /login). Only `true`. It
+  // starts nothing but Claude Code, and only under the account the spawn
+  // names and main finds set up here, as a Claude tab's launch is: a sign-in
+  // tab with no such account starts nothing (pty-manager, with
+  // local-sign-in-tab's SIGN_IN_NO_ACCOUNT_REFUSAL when it names none and
+  // SIGN_IN_REMOVED_ACCOUNT_REFUSAL when the one it names is not set up
+  // here), so Claude Code never runs in it on this computer's own Claude
+  // sign-in.
   localAccountSignIn: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.

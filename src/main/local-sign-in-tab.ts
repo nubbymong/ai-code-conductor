@@ -4,7 +4,8 @@
 // useReauthAccount), opens a shell-only tab under that account, and the
 // renderer marks its spawn with `localAccountSignIn`. Main then starts the
 // installed Claude Code in it (pty-manager, buildClaudeSignInLine), so the
-// user only types /login.
+// user only signs in there: when Claude Code asks (a new account's first
+// start), or by typing /login. A sign-in that is still valid renews by itself.
 //
 // Two places in main act on that mark and must agree on it: pty:spawn, which
 // treats the tab as a launch of the provider it starts (the provider-off
@@ -51,6 +52,13 @@ export function localSignInProvider(options: LocalSignInSpawnFields | null | und
  *  reaches the shell with no account home. A Claude Code started then would
  *  run on this computer's own Claude sign-in, and a /login in it would
  *  replace that sign-in. A sign-in tab that names an account not set up here
- *  (its folder is gone, or the id is not an account's) says what a Claude
- *  tab says instead (pty-manager REMOVED_ACCOUNT_REFUSAL). */
+ *  says SIGN_IN_REMOVED_ACCOUNT_REFUSAL instead. */
 export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again in Settings, Accounts.'
+
+/** What a sign-in tab says when the account it names is not set up here (its
+ *  folder is gone, as when the account was removed while the tab was open and
+ *  the tab is restarted, or the id is not an account's), so Claude Code is not
+ *  started. A Claude tab is told to choose another account
+ *  (pty-manager REMOVED_ACCOUNT_REFUSAL); a sign-in tab cannot be, since it was
+ *  opened to sign one account in, so it says how to get that account back. */
+export const SIGN_IN_REMOVED_ACCOUNT_REFUSAL = 'This sign-in tab\'s Claude account is no longer set up here, so Claude Code was not started. Add the account again in Settings, Accounts.'

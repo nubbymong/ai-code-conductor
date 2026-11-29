@@ -51,3 +51,21 @@ describe('tips for one operating system', () => {
     expect(mac).toBeLessThan(win)
   })
 })
+
+// The resources folder is the user's choice at first-run setup (and since
+// 2.1.3-beta.22 the settings follow it, aicc_planning#452), and a new install
+// on macOS defaults to AI Code Conductor, not the old Claude Conductor: a Mac
+// tip that names one fixed folder is wrong for both. The Windows variants
+// already say this.
+describe('the macOS tips that name the resources folder', () => {
+  // Mutation to prove this can fail: put back either bodyMac's fixed
+  // `~/Library/Application Support/Claude Conductor/resources/` path.
+  it('say it is your resources folder, and name the new-install folder before the upgraded one', () => {
+    for (const id of ['tip.transparency.resources-folder', 'tip.transparency.credential-storage']) {
+      const mac = TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.bodyMac!
+      expect(mac, id).toContain('under your resources folder')
+      expect(mac, id).toContain('~/Library/Application Support/AI Code Conductor/resources/')
+      expect(mac, id).toContain('on a new install, `.../Claude Conductor/...` if you upgraded')
+    }
+  })
+})

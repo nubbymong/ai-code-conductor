@@ -2,8 +2,10 @@ import { create } from 'zustand'
 import { saveConfigNow } from '../utils/config-saver'
 import type { SnapEngine } from '../../shared/snap-engine'
 
+// The Snap button's colour (screenshotColor) went in 2.1.3-beta.22: nothing
+// drew the button in it. A saved magic-buttons.json may still carry the key;
+// it is kept as it is and read by nothing.
 export interface MagicButtonSettings {
-  screenshotColor: string
   autoDeleteDays: number | null
   /** Snap on Windows: the user's own choice, saved only when made (no
    *  default here: src/shared/snap-engine.ts holds it, so a later default
@@ -19,7 +21,6 @@ interface MagicButtonState {
 }
 
 export const MAGIC_BUTTON_DEFAULTS: MagicButtonSettings = {
-  screenshotColor: '#00FFFF',
   autoDeleteDays: null
 }
 

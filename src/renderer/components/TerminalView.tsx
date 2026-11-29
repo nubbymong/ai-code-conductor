@@ -1316,7 +1316,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined
             // aicc_planning#458: a sign-in tab on this computer (useAddAccount,
             // useReauthAccount): main starts Claude Code in it, so the user
-            // only types /login (utils/signInBanner.ts).
+            // only signs in, when it asks or with /login (utils/signInBanner.ts).
             const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined
             // 2.1.3-beta.6: a Terminal only tab or a partner terminal (no
             // session record of its own), which the session helper may carry.

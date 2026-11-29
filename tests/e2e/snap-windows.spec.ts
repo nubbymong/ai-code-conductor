@@ -379,7 +379,7 @@ function runHelper(args: string[]): Promise<{ code: number; stdout: string; stde
 
 const magicButtons = (dataDir: string) => path.join(dataDir, 'resources', 'CONFIG', 'magic-buttons.json')
 const chooseSnap = (dataDir: string, engine: 'new' | 'previous') =>
-  fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ screenshotColor: '#00FFFF', autoDeleteDays: null, snapEngineWindows: engine }, null, 2))
+  fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ autoDeleteDays: null, snapEngineWindows: engine }, null, 2))
 
 /** The screenshots folder (getResourcesDirectory()/screenshots) and its JPEGs. */
 const shotsDir = () => path.join(ctx!.dataDir, 'resources', 'screenshots')
@@ -1034,7 +1034,7 @@ test.describe('Snap on Windows', () => {
   test('D5 DEFAULT: with no choice saved, a press uses the new Snap', async () => {
     test.setTimeout(PRESS_TEST_MS)
     const { dataDir } = ctx!
-    fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ screenshotColor: '#00FFFF', autoDeleteDays: null }, null, 2))
+    fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ autoDeleteDays: null }, null, 2))
     try {
       const before = jpegs()
       const { overlay, from } = await pressNew()

@@ -775,7 +775,10 @@ if (!gotTheLock) {
     // for updates; else stay on the current one. Non-blocking, fail-safe.
     void adoptRenamedRepoIfLive()
     registerSetupHandlers()
-    registerRegistryHandlers(getResourcesDirectory())
+    // getConfigDir, asked at each use: a read that ends after a Resources
+    // folder is chosen at first-run setup keeps its copy in the chosen
+    // folder's CONFIG (aicc_planning#452).
+    registerRegistryHandlers(getResourcesDirectory(), getConfigDir)
     // Model definitions are data (2.1.3-beta.1): the model file is read once,
     // in the background (5 s at most), so a new model needs no release.
     // Nothing waits for it: start-up and the window use the last good copy,

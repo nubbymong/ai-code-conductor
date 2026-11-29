@@ -80,7 +80,7 @@ import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
-import { localSignInProvider, SIGN_IN_NO_ACCOUNT_REFUSAL } from './local-sign-in-tab'
+import { localSignInProvider, SIGN_IN_NO_ACCOUNT_REFUSAL, SIGN_IN_REMOVED_ACCOUNT_REFUSAL } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
 import { readConfig, getConfigDir } from './config-manager'
@@ -2743,8 +2743,8 @@ function spawnPtyResolved(
     shellOnly?: boolean; plainTerminal?: boolean // plainTerminal: a Terminal only tab or a partner terminal, which the session helper may carry
     /** A sign-in tab on this computer (pty:spawn's localAccountSignIn): with
      *  shellOnly and no SSH, the tab starts the installed Claude Code itself
-     *  (buildClaudeSignInLine), so the user only types /login
-     *  (nubbymong/aicc_planning#458). */
+     *  (buildClaudeSignInLine), so the user only signs in, when it asks or
+     *  with /login (nubbymong/aicc_planning#458). */
     localAccountSignIn?: true
     /** Terminal-only launcher: command + args run once when the shell opens.
      *  `noCommandSecrets` marks the install or update tab the app opens to run
@@ -6137,10 +6137,12 @@ function spawnPtyResolved(
       // another account in its place. A sign-in tab is held to the same rule,
       // because the app starts Claude Code in it: on the bare global home a
       // /login there would replace this computer's own Claude sign-in. A
-      // deferred start writes this sentence to the terminal
+      // sign-in tab gets its own sentence: it was opened for this one account,
+      // so it cannot be told to choose another, as a Claude tab is. A
+      // deferred start writes the sentence to the terminal
       // (emitDeferredSpawnFailure); a direct one refuses pty:spawn.
       logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the ${signInTab ? 'sign-in tab' : 'session'} is not started`)
-      throw new Error(REMOVED_ACCOUNT_REFUSAL)
+      throw new Error(signInTab ? SIGN_IN_REMOVED_ACCOUNT_REFUSAL : REMOVED_ACCOUNT_REFUSAL)
     } else if (wantProfileId) {
       logWarn(`[profiles] session ${sessionId}: profile dir missing or invalid for profileId=${wantProfileId}; the terminal opens without an account`)
     } else if (signInTab) {

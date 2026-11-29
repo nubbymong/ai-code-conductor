@@ -20,7 +20,7 @@ vi.mock('../../../src/renderer/components/command-bar/chips', () => ({
   ReservedLabel: ({ current }: { current: string }) => React.createElement('span', null, current),
 }))
 const sendImageToSession = vi.fn()
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendImageToSession: (...a: unknown[]) => sendImageToSession(...a) }))
+vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendImageToSession: (...a: unknown[]) => sendImageToSession(...a), sendFetchRequestFor: vi.fn() }))
 
 const { default: ScreenshotButton } = await import('../../../src/renderer/components/ScreenshotButton')
 
