@@ -1,8 +1,10 @@
 /**
  * Codex's image placeholder, read from its screen (2.1.3-beta.17 section C6,
- * aicc_planning#415): what main's image rule for a Codex session
- * (src/main/providers/codex/session-screen.ts, pasteImageIntoCodexComposer)
- * reads beside the composer readers of ./codex-screen.ts. Pure: the rows of a
+ * aicc_planning#415): what main's clipboard paste rule for a Codex session
+ * (src/main/providers/codex/session-screen.ts,
+ * pasteClipboardIntoCodexComposer, since 2.1.3-beta.21; the C6 path rule it
+ * was written for was deleted in 2.1.3-beta.22) reads beside the composer
+ * readers of ./codex-screen.ts. Pure: the rows of a
  * terminal's live screen in, what they show out. It only calls those readers;
  * it never changes what they read.
  *

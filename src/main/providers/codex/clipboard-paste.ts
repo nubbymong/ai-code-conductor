@@ -31,7 +31,4 @@ export const CODEX_CLIPBOARD_PASTE: ClipboardPasteRule = {
   key: ({ platform }) => codexImagePasteKey(platform),
   readsCopiedFile: (platform) => platform === 'win32' || platform === 'darwin',
   formats: (platform) => (platform === 'win32' ? ['PNG', 'CF_DIB'] : platform === 'darwin' ? ['public.tiff', 'public.png'] : ['image/png']),
-  // The path route behind the test switch only (plan Q5; deleted in
-  // 2.1.3-beta.22): the renderer's Codex composer rule.
-  pathRouteLine: 'composer',
 }

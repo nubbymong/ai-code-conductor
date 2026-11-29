@@ -50,7 +50,7 @@ import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
 export type { HookEvent, HookEventKind, HooksGatewayStatus } from '../../shared/hook-types'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
-import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer, SnapPathRouteAnswer } from '../../shared/clipboard-paste'
+import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
 export type { ModelRegistry } from '../../shared/model-registry'
 import type {
   AccountsSnapshot as ProviderAccountsSnapshot, AccountsResult as ProviderAccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView,
@@ -205,9 +205,8 @@ export interface ElectronAPI {
     openFolder: () => Promise<string | null>
   }
   clipboard: {
-    /** PR-level ADR-009 round 1 (A1): off Windows, `posixShell` says whether
-     *  the shell a plain terminal runs is of the sh family ('sh') or not. */
-    saveImage: () => Promise<{ path: string; posixShell?: 'sh' | 'other' } | { error: 'no-image' | 'too-large' }>
+    // No saveImage since 2.1.3-beta.22: it answered a saved picture's path,
+    // for the path route only (ADR-032, aicc_planning#459).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
   }
@@ -315,14 +314,8 @@ export interface ElectronAPI {
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
     submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
-    /** 2.1.3-beta.16 X1.2: a saved image into a Claude Code session on this
-     *  computer, or since 2.1.3-beta.17 C6 a Codex one, as the CLI's own
-     *  paste: main types the path as a bracketed paste, then the sentence,
-     *  then Enter. `not-taken`: an image main did not paste (an SSH Persistent
-     *  session, or a Codex session it could not paste into); the caller sends
-     *  it its own way, or, with `left` (main's paste may still be at the Codex
-     *  prompt), types nothing more and says so. */
-    submitImage: (args: { sessionId: string; path: string; sentence: string }) => Promise<{ outcome: 'sent' } | { outcome: 'not-taken'; left?: true } | { outcome: 'not-sent'; reason: 'session-gone' | 'refused-text' }>
+    // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
+    // path (ADR-032, aicc_planning#459).
     resize: (sessionId: string, cols: number, rows: number) => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
@@ -724,11 +717,9 @@ export interface ElectronAPI {
      *  session it is for. Its answer: a one-shot token for the picture main
      *  keeps, bound to that session (SnapPasteAnswer, no path), which the
      *  renderer reports on paste:imageKey (chord 'snap'); a press that
-     *  captured nothing and says why (no desktop to capture); null; or, on
-     *  the path route behind the test switch only, the picture's file and
-     *  the session's image line. */
-    captureRectangle: (sessionId: string) => Promise<SnapPasteAnswer | SnapPathRouteAnswer | { notCaptured: 'no-desktop' } | null>
-    captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | SnapPathRouteAnswer | null>
+     *  captured nothing and says why (no desktop to capture); or null. */
+    captureRectangle: (sessionId: string) => Promise<SnapPasteAnswer | { notCaptured: 'no-desktop' } | null>
+    captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
     cleanup: (maxAgeDays: number) => Promise<number>
   }

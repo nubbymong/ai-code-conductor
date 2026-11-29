@@ -16,15 +16,16 @@
 // type Claude Code's way for every other session. Now it asks which provider
 // runs the session (the port's providerOf) and types through that provider's
 // run screen, by the package's rule for the door (SessionRunScreen's retry,
-// prompt, marker, image and ask): the Codex package's members are the Codex
+// prompt, marker and ask; since 2.1.3-beta.21 clipboard, and until its
+// deletion in 2.1.3-beta.22 image): the Codex package's members are the Codex
 // calls this module made (providers/codex/run-screen-doors.ts), and the
 // Claude Code package's are the Claude Code rules this module typed
 // (providers/claude/run-screen.ts), moved there unchanged. A provider with no
 // member for a door takes nothing there and the door logs one line: no
 // session is ever typed into by another provider's rule. What the doors
 // still decide themselves is the same for every provider: the order of a
-// session's presses and images, the repeat window, "Type it only", the image
-// door's checks, each door's waits (handed to the member), the dock's
+// session's presses and pastes, the repeat window, "Type it only", the
+// clipboard door's checks, each door's waits (handed to the member), the dock's
 // notices and the logs. Nothing typed into a Claude Code or Codex session
 // changes by one byte, in order or in time. The sections below that say
 // "Claude Code's" or "Codex's" describe those packages' members.
@@ -45,26 +46,15 @@
 // That door is new, not moved: it has its own rule, order and delay, written
 // at it. Everything said below about the moved bodies is about the others.
 //
-// Since 2.1.3-beta.16 section X1 (aicc_planning#405) it also types a saved
-// image's path into a Claude Code session on this computer as the CLI's own
-// paste (submitImage), asked by the renderer over pty:submitPrompt with the
-// image's path. That door is new too, with its own rule and waits, written at
-// it, and the same per-session order as the prompt buttons'.
-//
-// Since 2.1.3-beta.17 section C6 (aicc_planning#415) the same door pastes an
-// image into a Codex session on this computer too, by the Codex package's
-// image rule (SessionRunScreen.submitImage), reached through the registry as
-// the submit primitive is; what that rule cannot paste the renderer types by
-// its own Codex rule, written at submitImage.
-//
 // Since 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447) every picture goes
-// in through the CLI's own clipboard paste instead: a new door,
-// pasteFromClipboard, types the CLI's paste key as one write for the paste
-// module (src/main/paste), then reads its placeholder and, for a press from
-// outside the terminal and for Snap, types the sentence and Enter, through
-// the run screen's `clipboard` member. No path. submitImage stays, unchanged,
-// for the path route behind the test switch only (pty:submitPrompt refuses
-// an image path otherwise), and goes in 2.1.3-beta.22.
+// in through the CLI's own clipboard paste: a door, pasteFromClipboard, types
+// the CLI's paste key as one write for the paste module (src/main/paste),
+// then reads its placeholder and, for a press from outside the terminal and
+// for Snap, types the sentence and Enter, through the run screen's
+// `clipboard` member. No path. The image path door it replaced (submitImage,
+// 2.1.3-beta.16 X1 and 2.1.3-beta.17 C6: a saved image's path as a
+// bracketed paste, asked over pty:submitPrompt) stayed for one beta behind
+// a test switch and was deleted in 2.1.3-beta.22 (aicc_planning#459).
 //
 // Since 2.1.3-beta.10 section A2 the Watchdog's retry comes in through one
 // door, submitRetry: a Codex session's goes through the Codex package's
@@ -312,8 +302,9 @@ export const PROMPT_CODEX_MAX_CODE_POINTS = 8_000
  *  Commands): main reads which from the saved settings at each press. */
 export type PromptButtonMode = 'send' | 'type'
 
-/** Each session's prompt presses and images (submitImage), one at a time in
- *  the order asked for: the tail of its chain, kept only while one is in hand. */
+/** Each session's prompt presses and clipboard pastes (pasteFromClipboard),
+ *  one at a time in the order asked for: the tail of its chain, kept only
+ *  while one is in hand. */
 const promptChains = new Map<string, Promise<unknown>>()
 /** Each session's last prompt press, for the repeat window, kept for that long. */
 const lastPromptPress = new Map<string, { text: string; at: number }>()
@@ -447,141 +438,27 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   return next
 }
 
-/** 2.1.3-beta.16 X1.2: how long the image door waits after the path's
- *  bracketed paste has gone before it types the sentence, and how long the
- *  Enter follows the sentence. These are the waits probe P11 measured with
- *  (helper/probes/p11-probe.cjs; the Windows test machine, Claude Code
- *  2.1.330, 2026-11-23): in 5 of 5 paste runs Claude Code showed its
- *  "[Image #1]" placeholder 1.5 s after the paste and sent the picture with
- *  the turn. Shorter waits were not measured. */
-export const IMAGE_PASTE_SETTLE_MS = 1_500
+/** 2.1.3-beta.16 X1.2: how long the Enter follows the sentence typed after a
+ *  picture, the wait probe P11 measured with (helper/probes/p11-probe.cjs;
+ *  the Windows test machine, Claude Code 2.1.330, 2026-11-23). Since
+ *  2.1.3-beta.21 the clipboard paste's (CLIPBOARD_ENTER_DELAY_MS); the image
+ *  path door that first used it was deleted in 2.1.3-beta.22. */
 export const IMAGE_ENTER_DELAY_MS = 700
-/** X1.2: the longest image path and sentence the door takes. */
-export const IMAGE_PATH_MAX_CHARS = 4_096
+/** X1.2: the longest sentence typed after a picture. */
 export const IMAGE_SENTENCE_MAX_CHARS = 1_000
 
-/** 2.1.3-beta.17 C6: how long a Codex session's image waits for Codex's
+/** 2.1.3-beta.17 C6: how long a Codex session's picture waits for Codex's
  *  ready, empty composer, as a prompt button does. */
 export const IMAGE_CODEX_READY_WAIT_MS = PROMPT_CODEX_READY_WAIT_MS
 
-/** What the image door did: `sent`; `not-taken`, an image it did not paste
- *  (an SSH Persistent session, or since 2.1.3-beta.17 C6 a Codex session it
- *  could not paste the image into, or since 2.1.3-beta.18 section 4 a
- *  session whose provider has no image rule), which the caller then sends
- *  its own way (for that last one, none: the renderer types nothing),
- *  with `left` when the paste main typed may still be at the prompt (it could
- *  not take it back for certain), so the caller types nothing more; or
- *  `not-sent` and why. */
-export type ImageSubmitResult =
-  | { outcome: 'sent' }
-  | { outcome: 'not-taken'; left?: true }
-  | { outcome: 'not-sent'; reason: 'session-gone' | 'refused-text' }
-
-/** Whether `text` holds a control character (C0, DEL or C1): in a path one
- *  could end the bracketed paste early and be read as keys. */
+/** Whether `text` holds a control character (C0, DEL or C1): in a sentence
+ *  one could be read as keys. */
 function hasControlChar(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i)
     if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return true
   }
   return false
-}
-
-/** One image into the run `pressedFor` only (submitImage), by the image
- *  member of `screen`, the run screen of the provider that ran the session
- *  when the image was asked for (2.1.3-beta.18 section 4; C6's Codex rule and
- *  X1.2's Claude Code paste are those packages' members). What the member
- *  could not paste is `not-taken`, the log saying why: with `left` when what
- *  it typed may still be at the prompt, so the caller types nothing more and
- *  says the image is there; without, the caller types its own line. A
- *  provider with no image member takes nothing (`not-taken`). Never rejects:
- *  a write that throws is the session gone. */
-async function typeImage(sessionId: string, imagePath: string, sentence: string, pressedFor: IPty, screen: SessionRunScreen | undefined): Promise<{ result: ImageSubmitResult; why: string }> {
-  const gone: { result: ImageSubmitResult; why: string } = { result: { outcome: 'not-sent', reason: 'session-gone' }, why: '' }
-  try {
-    const typing = typingFor(sessionId, pressedFor)
-    if (!typing.live()) return gone
-    if (!screen?.image) return { result: { outcome: 'not-taken' }, why: 'the session\'s provider has no image rule, so main typed nothing' }
-    const r = await screen.image(sessionId, imagePath, sentence, { readyWaitMs: IMAGE_CODEX_READY_WAIT_MS, settleMs: IMAGE_PASTE_SETTLE_MS, enterDelayMs: IMAGE_ENTER_DELAY_MS }, typing)
-    if (r.pasted) return { result: { outcome: 'sent' }, why: '' }
-    if (r.reason === 'session-gone' || r.reason === 'refused-text') return { result: { outcome: 'not-sent', reason: r.reason }, why: '' }
-    return { result: r.left ? { outcome: 'not-taken', left: true } : { outcome: 'not-taken' }, why: `${r.reason}${r.left ? ', what it typed may still be at the prompt' : ''}` }
-  } catch {
-    return gone
-  }
-}
-
-/**
- * 2.1.3-beta.16 X1.2 (aicc_planning#405): a saved image (Snap's picture, or
- * Alt+V's) into a Claude Code session on this computer, as the CLI's own
- * paste. Probe P11 found Claude Code attaches a path it gets as a bracketed
- * paste, as its own paste does, and only reads a path typed as text as words
- * (ADR-030, the P11 result). So the path goes in as a bracketed paste
- * (ESC [200~ path ESC [201~), then, IMAGE_PASTE_SETTLE_MS after it went, a
- * space and the sentence, then, IMAGE_ENTER_DELAY_MS after that, Enter, each
- * its own write through the write port (writePty), and each only while the
- * session's terminal process is still the one it had when this was asked.
- * The Enter always goes: the prompt buttons' Type it only setting is theirs.
- * (Since 2.1.3-beta.18 section 4 this is the Claude Code package's image
- * member, handed IMAGE_PASTE_SETTLE_MS and IMAGE_ENTER_DELAY_MS by this door.)
- *
- * A Codex session (2.1.3-beta.17 C6, aicc_planning#415): the Codex package's
- * image rule, reached through the registry (the Codex package's image member
- * since 2.1.3-beta.18 section 4), since Codex's
- * submit primitive refuses a control character and a bracketed paste holds
- * two. It waits up to IMAGE_CODEX_READY_WAIT_MS for Codex's ready, empty
- * composer, as a prompt button does, pastes the path, reads Codex's image
- * placeholder on the screen the composer rule reads (the holder's for a held
- * session, main's pane otherwise), then has the submit primitive type the
- * sentence, confirm it and press Enter (providers/codex/session-screen.ts,
- * pasteImageIntoCodexComposer, says how). What it could not paste (not ready
- * in the wait, no placeholder, the sentence not confirmed; since
- * 2.1.3-beta.17 C9 Codex's warning count is read as its composer readers
- * read it, not refused) it takes back as the composer rule takes text back,
- * or, when it cannot do that for certain, leaves and types nothing more;
- * either way it answers `not-taken`, with one log line saying why. Taken
- * back: the renderer then types today's line by its own Codex rule, which
- * types only into a ready, empty composer and otherwise says why it typed
- * nothing. Left: the answer carries `left`, and the renderer types nothing
- * and says the image is at the prompt and was not sent.
- *
- * Not this door's (`not-taken`, nothing typed; the renderer keeps its own way
- * for it): an SSH Persistent session (tmux), and (2.1.3-beta.18 section 4)
- * a session whose provider has no image member. The renderer asks only for a
- * session on this computer: an SSH session gets the image through the host
- * fetch tool, and a plain terminal never reaches here. A path or sentence
- * holding a control character, an empty path, or one over its cap is refused
- * (`refused-text`) and nothing is typed. A session with no terminal process
- * takes nothing. Images and prompt presses for one session go one at a time,
- * in order (promptChains). The log names an image by its path's length only.
- * Throws before the PTY manager registers its ports, as every door does;
- * otherwise never rejects.
- */
-export function submitImage(sessionId: string, imagePath: string, sentence: string): Promise<ImageSubmitResult> {
-  const p = port()
-  const chars = [...imagePath].length
-  const done = (result: ImageSubmitResult, why = ''): ImageSubmitResult => {
-    const what = result.outcome === 'sent' ? 'sent as a paste'
-      : result.outcome === 'not-taken' ? `not taken (${why ? `${why}; ` : ''}${result.left ? 'nothing more is typed' : 'the session gets it its own way'})`
-        : `not sent (${result.reason})`
-    logInfo(`[image-paste] ${sessionId}: an image path of ${chars} characters ${what}`)
-    return result
-  }
-  if (p.tmuxWrapped(sessionId)) return Promise.resolve(done({ outcome: 'not-taken' }))
-  if (!imagePath || imagePath.length > IMAGE_PATH_MAX_CHARS || sentence.length > IMAGE_SENTENCE_MAX_CHARS || hasControlChar(imagePath) || hasControlChar(sentence)) {
-    return Promise.resolve(done({ outcome: 'not-sent', reason: 'refused-text' }))
-  }
-  const pressedFor = p.run(sessionId)
-  if (!pressedFor) return Promise.resolve(done({ outcome: 'not-sent', reason: 'session-gone' }))
-  // The provider that runs the session now decides the rule, as the Codex
-  // test did, at the ask and not at the chain's turn.
-  const screen = screenOf(sessionId)
-  const before = promptChains.get(sessionId)
-  const go = (): Promise<ImageSubmitResult> => typeImage(sessionId, imagePath, sentence, pressedFor, screen).then(({ result, why }) => done(result, why))
-  const next = before ? before.then(go, go) : go()
-  promptChains.set(sessionId, next)
-  void next.then(() => { if (promptChains.get(sessionId) === next) promptChains.delete(sessionId) })
-  return next
 }
 
 /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.3): how long the clipboard

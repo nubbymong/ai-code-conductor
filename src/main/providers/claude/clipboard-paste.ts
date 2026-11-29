@@ -194,7 +194,4 @@ export const CLAUDE_CLIPBOARD_PASTE: ClipboardPasteRule = {
   // plain "not found" `-l -i -c`), and no answer from it sends the key
   // (linux-clipboard-tools.ts).
   clipboardToolMissing: (platform) => claudeClipboardToolCheck(platform),
-  // The path route behind the test switch only (plan Q5; deleted in
-  // 2.1.3-beta.22): what the renderer types when main did not paste the path.
-  pathRouteLine: 'enter',
 }

@@ -1,216 +1,23 @@
-// P3.15 (row 70): Alt+V pressed with focus outside the terminal, on a Codex
-// session. The app saves the clipboard image and types a line naming it, as it
-// does for Claude; the VM run showed that in Codex the line's em dash was
-// dropped and its Enter, written with the line, did not submit it (Codex takes
-// a fast burst of typed characters ending in Enter as a paste). So for Codex
-// the line is ASCII and is typed the way the app types anything into Codex
-// (P3.8): only into the ready, empty composer, with Enter on its own after the
-// burst, and only when the screen then shows exactly that line. When it cannot
-// be sent, the user is told why.
-// Since 2.1.3-beta.17 C6 a Codex session gets this line only when main could
-// not paste the image as Codex's own paste (image-transfer-codex.test.ts).
+// P3.15 round 1 (F8): codexTextTyped, the reading that confirms a text Codex
+// wraps onto further composer rows. It was written for the line naming a
+// saved image's path, typed into a Codex session (sendImagePathToCodex),
+// which went with the path route in 2.1.3-beta.22 (ADR-032,
+// aicc_planning#459); the reading stays, as main's submit primitive confirms
+// a wrapped text by it (composer-submit.ts), so its cases stay here. LINE is
+// the text that line typed, kept as a long text to wrap.
 import { describe, it, expect } from 'vitest'
-import {
-  sendImagePathToCodex,
-  CODEX_IMAGE_LINE,
-  IMAGE_TYPED_NOT_SENT,
-  IMAGE_TAKEN_BACK,
-  IMAGE_BEHIND_QUESTION,
-  CODEX_SUBMIT_DELAY_MS,
-  CODEX_READY_POLL_MS,
-  NOT_AT_PROMPT,
-  BUSY_NOW,
-  TEXT_IN_PROMPT,
-  StartupDoneRuns,
-  codexTextTyped,
-  type ScreenLine,
-  type CodexComposerDeps,
-} from '../../../src/renderer/lib/codexComposer'
+import { codexTextTyped, type ScreenLine } from '../../../src/renderer/lib/codexComposer'
 import * as S from './codex-composer-screens'
 
 const GLYPH = String.fromCharCode(0x203a)
 const PATH = 'C:\\Users\\alex\\Conductor\\screenshots\\clipboard-1727791234567.jpg'
-const LINE = `${CODEX_IMAGE_LINE} ${PATH}`
+const LINE = `I just pasted an image - please view it. ${PATH}`
 
 /** READY with `row` in the composer's place (the footer still under it). */
 const composerShows = (...rows: string[]): ScreenLine[] => {
   const i = S.READY.findIndex((l) => l.text.startsWith(GLYPH))
   return [...S.READY.slice(0, i), ...rows.map(S.plain), ...S.READY.slice(i + 1)]
 }
-
-/** A fake session: its screen, its run, and what Codex draws after a write. */
-function harness(screen: ScreenLine[] | null, afterTyping?: (typed: string) => ScreenLine[]) {
-  const writes: string[] = []
-  const notes: string[] = []
-  let timers: Array<{ fn: () => void; at: number; id: number }> = []
-  let now = 0
-  let nextId = 1
-  const state = { screen, run: { createdAt: 1000, spawnToken: 7 } as { createdAt: number; spawnToken: number } | null }
-  const deps: CodexComposerDeps = {
-    readScreen: () => state.screen,
-    currentRun: () => state.run,
-    write: (_id, d) => {
-      writes.push(d)
-      if (d !== '\r' && !/^\x7f+$/.test(d)) state.screen = afterTyping ? afterTyping(d) : composerShows(`${GLYPH} ${d}`)
-    },
-    setTimeout: (fn, ms) => { const id = nextId++; timers.push({ fn, at: now + ms, id }); return id },
-    clearTimeout: (id) => { timers = timers.filter((t) => t.id !== id) },
-    pending: new Set<string>(),
-    startupDone: new StartupDoneRuns(),
-  }
-  const advance = (ms: number) => {
-    const until = now + ms
-    for (;;) {
-      const due = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0]
-      if (!due) break
-      timers = timers.filter((t) => t !== due)
-      now = due.at
-      due.fn()
-    }
-    now = until
-  }
-  const send = () => sendImagePathToCodex('s1', PATH, (n) => notes.push(n), deps)
-  return { writes, notes, state, advance, send }
-}
-
-describe('sendImagePathToCodex (P3.15, row 70)', () => {
-  it('types the line naming the image into the ready, empty composer, then Enter on its own once the burst is over', () => {
-    const h = harness(S.READY)
-    h.send()
-    expect(h.writes).toEqual([LINE])
-    h.advance(CODEX_SUBMIT_DELAY_MS - 1)
-    expect(h.writes).toEqual([LINE])
-    h.advance(1)
-    expect(h.writes).toEqual([LINE, '\r'])
-    expect(h.notes).toEqual([])
-  })
-
-  it('the line is plain ASCII (Codex dropped the em dash of the line Claude gets) and still asks the assistant to view the image', () => {
-    expect(CODEX_IMAGE_LINE).toBe('I just pasted an image - please view it.')
-    expect([...LINE.slice(0, CODEX_IMAGE_LINE.length)].every((c) => c.charCodeAt(0) < 0x80)).toBe(true)
-    expect(LINE.endsWith(` ${PATH}`)).toBe(true)
-  })
-
-  it('types nothing, and says why, when Codex is not at its prompt, is busy, or something is typed there already', () => {
-    for (const [screen, note] of [
-      [S.TRUST, NOT_AT_PROMPT], [S.MODEL_PICKER, NOT_AT_PROMPT], [null, NOT_AT_PROMPT],
-      [S.WORKING_NOW, BUSY_NOW], [S.USER_TYPING, TEXT_IN_PROMPT],
-    ] as const) {
-      const h = harness(screen as ScreenLine[] | null)
-      h.send()
-      h.advance(CODEX_SUBMIT_DELAY_MS * 4)
-      expect(h.writes, note).toEqual([])
-      expect(h.notes, note).toEqual([note])
-    }
-  })
-
-  // Round 1 (F8): in a narrow (split) pane the line wraps onto more composer
-  // rows. Codex draws the rows after the first indented under the text; the
-  // line is sent when those rows, read together, hold exactly the line, and
-  // the footer is still the last row (a wrap may fall at a space, which the
-  // wrap then takes, or inside a word).
-  it('round 1 (F8): a line that wraps onto the next composer rows is still sent, wherever the wrap falls', () => {
-    const atSpace = (d: string): ScreenLine[] => composerShows(`${GLYPH} ${CODEX_IMAGE_LINE}`, `  ${d.slice(CODEX_IMAGE_LINE.length + 1)}`)
-    const midWord = (d: string): ScreenLine[] => composerShows(`${GLYPH} ${d.slice(0, 30)}`, `  ${d.slice(30, 70)}`, `  ${d.slice(70)}`)
-    for (const [name, after] of [['at a space', atSpace], ['inside words', midWord]] as const) {
-      const h = harness(S.READY, after)
-      h.send()
-      h.advance(CODEX_SUBMIT_DELAY_MS)
-      expect(h.writes, name).toEqual([LINE, '\r'])
-      expect(h.notes, name).toEqual([])
-    }
-  })
-
-  it('round 2 (J7): a wrapped line that is withheld (the start-up row of Codex came up) is never taken back: it stays typed, and the hint says it was not sent', () => {
-    const booting = (d: string): ScreenLine[] => S.BOOTING_153.map((l) => (l.text.startsWith(GLYPH) ? S.plain(`${GLYPH} ${d.slice(0, 50)}`) : l))
-      .flatMap((l) => (l.text.startsWith(GLYPH) ? [l, S.plain(`  ${LINE.slice(50)}`)] : [l]))
-    const h = harness(S.READY, booting)
-    h.send()
-    h.advance(CODEX_SUBMIT_DELAY_MS + CODEX_READY_POLL_MS * 3)
-    expect(h.writes).toEqual([LINE])
-    expect(h.notes).toEqual([IMAGE_TYPED_NOT_SENT])
-    expect(IMAGE_TYPED_NOT_SENT).toMatch(/was not sent/)
-  })
-
-  it('round 1 (F8): wrapped rows holding anything more than the line are left typed, not sent, and the user is told to check it and press Enter', () => {
-    const more = (d: string): ScreenLine[] => composerShows(`${GLYPH} ${d.slice(0, 50)}`, `  ${d.slice(50)} and more`)
-    const h = harness(S.READY, more)
-    h.send()
-    h.advance(CODEX_SUBMIT_DELAY_MS + CODEX_READY_POLL_MS * 2)
-    expect(h.writes).toEqual([LINE])
-    expect(h.notes).toEqual([IMAGE_TYPED_NOT_SENT])
-  })
-
-  it('round 1 (F8): a row under the line that is not one of its wrapped rows (not indented) stops the Enter', () => {
-    const stray = (d: string): ScreenLine[] => composerShows(`${GLYPH} ${d.slice(0, 50)}`, `${d.slice(50)}`)
-    const h = harness(S.READY, stray)
-    h.send()
-    h.advance(CODEX_SUBMIT_DELAY_MS + CODEX_READY_POLL_MS * 2)
-    expect(h.writes).toEqual([LINE])
-    expect(h.notes).toEqual([IMAGE_TYPED_NOT_SENT])
-  })
-
-  it('when Codex\'s start-up row comes up under the line, what the app typed is taken back and the user is told', () => {
-    const booting = (d: string): ScreenLine[] => S.BOOTING_153.map((l) => (l.text.startsWith(GLYPH) ? S.plain(`${GLYPH} ${d}`) : l))
-    const h = harness(S.READY, booting)
-    h.send()
-    h.advance(CODEX_SUBMIT_DELAY_MS + CODEX_READY_POLL_MS * 2)
-    expect(h.writes).toEqual([LINE, String.fromCharCode(0x7f).repeat(LINE.length)])
-    expect(h.notes).toEqual([IMAGE_TAKEN_BACK])
-  })
-
-  it('when Codex puts up a question before the Enter, no Enter goes into it, and the user is told to answer it first', () => {
-    const asking = (d: string): ScreenLine[] => [S.plain('  Would you like to make the following edits?'), ...composerShows(`${GLYPH} ${d}`)]
-    const h = harness(S.READY, asking)
-    h.send()
-    h.advance(CODEX_SUBMIT_DELAY_MS + CODEX_READY_POLL_MS * 2)
-    expect(h.writes).toEqual([LINE])
-    expect(h.notes).toEqual([IMAGE_BEHIND_QUESTION])
-  })
-
-  it('says nothing when the session restarted before the Enter (the line went with that run)', () => {
-    const h = harness(S.READY)
-    h.send()
-    h.state.run = { createdAt: 2000, spawnToken: 8 }
-    h.advance(CODEX_SUBMIT_DELAY_MS * 4)
-    expect(h.writes).toEqual([LINE])
-    expect(h.notes).toEqual([])
-  })
-
-  // 2.1.3-beta.17 C6: the line a Codex session gets when main could not paste
-  // the image as Codex's own (imageTransfer.ts, sendImageToCodexSession).
-  it('C6: with the caller\'s words, the line is those words and the path', () => {
-    const words = 'I just snapped a region of my screen - please view it.'
-    const writes: string[] = []
-    const notes: string[] = []
-    const deps: CodexComposerDeps = {
-      readScreen: () => S.READY,
-      currentRun: () => ({ createdAt: 1, spawnToken: 1 }),
-      write: (_id, d) => { writes.push(d) },
-      setTimeout: () => 0,
-      clearTimeout: () => {},
-      pending: new Set<string>(),
-      startupDone: new StartupDoneRuns(),
-    }
-    sendImagePathToCodex('s1', PATH, (n) => notes.push(n), deps, words)
-    expect(writes).toEqual([`${words} ${PATH}`])
-    expect(notes).toEqual([])
-  })
-
-  // Whose image a placeholder is cannot be read from the screen (the user's
-  // own Alt+V or Ctrl+V paste reads the same as main's), so this rule says
-  // only what it reads; main's `left` is what says the image is at the prompt
-  // (image-transfer-codex.test.ts).
-  it('C6: a composer holding an image reads TEXT_IN_PROMPT, as any typed text', () => {
-    for (const row of [`${GLYPH} [Image #1]`, `${GLYPH} [Image #1]  I just pasted an image - please view it.`, `${GLYPH} half a question`]) {
-      const h = harness(composerShows(row))
-      h.send()
-      h.advance(CODEX_SUBMIT_DELAY_MS * 4)
-      expect(h.writes, row).toEqual([])
-      expect(h.notes, row).toEqual([TEXT_IN_PROMPT])
-    }
-  })
-})
 
 // Round 1 (F8): the wrapped reading itself.
 describe('codexTextTyped (round 1, F8)', () => {

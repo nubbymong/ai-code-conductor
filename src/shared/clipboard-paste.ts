@@ -8,9 +8,8 @@
  * the picture to this computer's clipboard only when the clipboard does not
  * already hold what the CLI reads, then sends the CLI's own paste key as one
  * write. No file path is typed or pasted into any session (ADR-032 decision
- * 1). The one exception is the path route behind the test switch
- * (pathRouteOn in src/main/paste), kept for this beta only so the proof can
- * run both routes in one job, and refused by a packaged app.
+ * 1). The path route 2.1.3-beta.21 kept behind a test switch for its proof
+ * was deleted in 2.1.3-beta.22 (aicc_planning#459), with its answers.
  */
 
 /** The renderer's report of one press (paste:imageKey). It carries no
@@ -79,9 +78,6 @@ export type PasteKeyResult =
    *  in the shared screenshots folder; the renderer types today's request
    *  naming that file for the host fetch tool (never its path). */
   | { outcome: 'fetch'; filename: string }
-  /** The test switch's path route only (never in a packaged app): the
-   *  renderer runs beta.20's path flow, by the session's own image line. */
-  | { outcome: 'path-route'; line: 'enter' | 'composer' | null }
 
 /** What Snap's capture answers once it has a picture (plan 2.1.5): a token
  *  for the picture main keeps, never its path. The renderer then reports the
@@ -89,20 +85,6 @@ export type PasteKeyResult =
  *  button is usable again as soon as the capture ends, while the paste runs. */
 export interface SnapPasteAnswer {
   snapToken: string
-}
-
-/** Snap's answer on the path route behind the test switch only (never in a
- *  packaged app): the saved file and the session's image line, for
- *  2.1.3-beta.20's path flow. */
-export interface SnapPathRouteAnswer {
-  pathRoute: { file: string; line: 'enter' | 'composer' | null }
-}
-
-/** Whether a capture answer is the path route's. */
-export function isSnapPathRouteAnswer(answer: unknown): answer is SnapPathRouteAnswer {
-  if (!answer || typeof answer !== 'object') return false
-  const route = (answer as { pathRoute?: unknown }).pathRoute
-  return !!route && typeof route === 'object' && typeof (route as { file?: unknown }).file === 'string'
 }
 
 /** Whether a capture answer is Snap's token for its picture. */

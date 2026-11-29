@@ -26,13 +26,21 @@
  * HELPER_ENTER_DELAY_MS later, as a prompt button's Enter goes into a Claude
  * Code session (#333). Any other tab gets the one write it always got.
  * Red on 1656fe80: the helper tab got the request and its Enter in one write.
+ *
+ * Since 2.1.3-beta.22 (ADR-032, aicc_planning#459) the request's one entry is
+ * sendFetchRequestFor, with the saved file's name as main's `fetch` answer
+ * names it: sendImageToSession, which took the saved file's path, went with
+ * the path route. The tool route itself is unchanged, so these cases are the
+ * same cases through that entry; the one for a tab on this computer (the
+ * image path door) went with the route.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 type FlowListener = (msg: { state: string }) => void
 const h = vi.hoisted(() => ({
   writeSessionInput: vi.fn(),
-  submitImage: vi.fn(),
   getState: vi.fn(),
   listeners: new Map<string, Set<(msg: { state: string }) => void>>(),
 }))
@@ -46,10 +54,10 @@ const ssh = {
     return () => { set.delete(cb) }
   },
 }
-const api: { pty: { submitImage: typeof h.submitImage }; ssh?: typeof ssh } = { pty: { submitImage: h.submitImage }, ssh }
+const api: { ssh?: typeof ssh } = { ssh }
 ;(globalThis as unknown as { window: unknown }).window = { electronAPI: api }
 
-const { sendImageToSession, composeFetchHostScreenshotPrompt } = await import('../../../src/renderer/utils/imageTransfer')
+const { sendFetchRequestFor, composeFetchHostScreenshotPrompt } = await import('../../../src/renderer/utils/imageTransfer')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 
 /**
@@ -66,18 +74,18 @@ function crIsEnter(read: string): boolean {
  *  (one frame, written whole), when the writes are apart in time. */
 const readsOf = (): string[] => h.writeSessionInput.mock.calls.map((c) => String(c[1]))
 
-const PATH = 'C:\\Users\\me\\AppData\\Local\\AI Code Conductor\\resources\\screenshots\\clipboard-1795606094143-e7db9b91.jpg'
-const ALT_V = 'I just pasted an image \u2014 please view it.'
-const SNAP_REGION = 'I just snapped a region of my screen \u2014 please view it.'
-const SNAP_WINDOW = 'I just captured a window from my screen \u2014 please view it.'
-const requestFor = (sentence: string): string => composeFetchHostScreenshotPrompt('clipboard-1795606094143-e7db9b91.jpg', sentence)
+/** The saved file's name, as main's `fetch` answer names it (never its path). */
+const FILE = 'clipboard-1795606094143-e7db9b91.jpg'
+const ALT_V = 'I just pasted an image — please view it.'
+const SNAP_REGION = 'I just snapped a region of my screen — please view it.'
+const SNAP_WINDOW = 'I just captured a window from my screen — please view it.'
+const requestFor = (sentence: string): string => composeFetchHostScreenshotPrompt(FILE, sentence)
 
 const settle = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(0) }
 
 beforeEach(() => {
   vi.useFakeTimers()
   h.writeSessionInput.mockReset()
-  h.submitImage.mockReset()
   h.getState.mockReset()
   h.listeners.clear()
   api.ssh = ssh
@@ -100,10 +108,9 @@ describe('the model of Claude Code\'s reads agrees with the host line', () => {
 describe('an image request into a tab through the session helper', () => {
   it.each([['Alt+V', ALT_V], ['Snap, Rectangle', SNAP_REGION], ['Snap, Window', SNAP_WINDOW]])('%s: the request, then its Enter as its own write 300 ms later, which Claude Code reads as the Enter', async (_name, sentence) => {
     h.getState.mockResolvedValue({ state: 'through-helper' })
-    sendImageToSession('rh1', PATH, sentence, 'ssh')
+    sendFetchRequestFor('rh1', FILE, sentence)
     await settle()
     expect(h.getState).toHaveBeenCalledWith('rh1')
-    expect(h.submitImage).not.toHaveBeenCalled()
     expect(readsOf()).toEqual([requestFor(sentence)])
     await vi.advanceTimersByTimeAsync(299)
     expect(readsOf()).toHaveLength(1)
@@ -116,7 +123,7 @@ describe('an image request into a tab through the session helper', () => {
 
   it('a new run of the tab while the Enter waits (main pushes a flow state at every start): no Enter', async () => {
     h.getState.mockResolvedValue({ state: 'through-helper' })
-    sendImageToSession('rh1', PATH, ALT_V, 'ssh')
+    sendFetchRequestFor('rh1', FILE, ALT_V)
     await settle()
     expect(readsOf()).toEqual([requestFor(ALT_V)])
     for (const cb of h.listeners.get('rh1') ?? []) cb({ state: 'through-helper' })
@@ -127,7 +134,7 @@ describe('an image request into a tab through the session helper', () => {
 
   it('the tab closed while the Enter waits: no Enter', async () => {
     h.getState.mockResolvedValue({ state: 'through-helper' })
-    sendImageToSession('rh1', PATH, ALT_V, 'ssh')
+    sendFetchRequestFor('rh1', FILE, ALT_V)
     await settle()
     useSessionStore.setState({ sessions: [{ id: 'ss1' }] } as never)
     await vi.advanceTimersByTimeAsync(1000)
@@ -138,38 +145,32 @@ describe('an image request into a tab through the session helper', () => {
 describe('every other tab types what it always typed', () => {
   it.each([['connected'], ['claude-running'], ['connecting']])('today\'s SSH tab (its flow reads %s): the request and its Enter in one write, byte for byte', async (state) => {
     h.getState.mockResolvedValue({ state })
-    sendImageToSession('ss1', PATH, ALT_V, 'ssh')
+    sendFetchRequestFor('ss1', FILE, ALT_V)
     await settle()
     await vi.advanceTimersByTimeAsync(1000)
     expect(h.writeSessionInput.mock.calls).toEqual([['ss1', `${requestFor(ALT_V)}\r`]])
   })
 
-  it('no session type given: the same one write', async () => {
-    h.getState.mockResolvedValue({ state: 'connected' })
-    sendImageToSession('ss1', PATH, ALT_V)
-    await settle()
-    expect(h.writeSessionInput.mock.calls).toEqual([['ss1', `${requestFor(ALT_V)}\r`]])
-  })
-
   it('a preload with no ssh bridge: the one write, at once', () => {
     api.ssh = undefined
-    sendImageToSession('ss1', PATH, ALT_V, 'ssh')
+    sendFetchRequestFor('ss1', FILE, ALT_V)
     expect(h.writeSessionInput.mock.calls).toEqual([['ss1', `${requestFor(ALT_V)}\r`]])
   })
 
   it('an ask that fails: the one write', async () => {
     h.getState.mockRejectedValue(new Error('no handler'))
-    sendImageToSession('ss1', PATH, ALT_V, 'ssh')
+    sendFetchRequestFor('ss1', FILE, ALT_V)
     await settle()
     expect(h.writeSessionInput.mock.calls).toEqual([['ss1', `${requestFor(ALT_V)}\r`]])
   })
+})
 
-  it('a tab on this computer: main\'s image door, and the flow is not asked', async () => {
-    h.submitImage.mockResolvedValue({ outcome: 'sent' })
-    sendImageToSession('cl1', PATH, ALT_V, 'local')
-    await settle()
-    expect(h.submitImage).toHaveBeenCalledTimes(1)
-    expect(h.getState).not.toHaveBeenCalled()
-    expect(h.writeSessionInput).not.toHaveBeenCalled()
+// Moved from image-transfer-line.test.ts (2.1.3-beta.18 section 4), which went
+// with the image line in 2.1.3-beta.22: the tool route's sender still compares
+// no provider.
+describe('the sender reads no provider', () => {
+  it('no \'claude\' or \'codex\' string in imageTransfer.ts', () => {
+    const text = readFileSync(resolve(__dirname, '../../../src/renderer/utils/imageTransfer.ts'), 'utf8')
+    expect(text.match(/(['"`])(claude|codex)\1/gi) ?? []).toEqual([])
   })
 })

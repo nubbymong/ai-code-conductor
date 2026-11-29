@@ -2,40 +2,34 @@ import React, { useState, useRef, useEffect } from 'react'
 import { useMagicButtonStore } from '../stores/magicButtonStore'
 import WindowPickerModal from './WindowPickerModal'
 import { ReservedLabel } from './command-bar/chips'
-import { sendImageToSession } from '../utils/imageTransfer'
 import { reportSnapPaste } from '../utils/imagePaste'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { SNAP_NO_DESKTOP_TEXT, isSnapNotCaptured } from '../../shared/snap-engine'
-import { isSnapPasteAnswer, isSnapPathRouteAnswer, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type SnapItem } from '../../shared/clipboard-paste'
+import { isSnapPasteAnswer, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type SnapItem } from '../../shared/clipboard-paste'
 
 /** How long the line a press that captured nothing stays up. */
 const SNAP_NOTE_MS = 6000
 
 interface Props {
-  sessionId: string
   // How the picture reaches the session (ADR-032; plan 2.1.3-beta.21 phase
   // 2, 2.1.5): main's capture keeps the picture and answers a token for it,
   // never its path; the token goes back on the paste channel, and the paste
   // module writes the picture to the clipboard and presses the CLI's own
   // paste key, then the sentence and Enter. A tab on the old SSH path gets
   // today's request naming the saved file for the Conductor MCP server's
-  // fetch_host_screenshot tool. Only the path route behind the test switch
-  // answers a file, for 2.1.3-beta.20's flow (sendImageToSession).
-  sessionType: 'local' | 'ssh'
+  // fetch_host_screenshot tool, from main's answer on that channel. (The
+  // path route's answer, a saved file for 2.1.3-beta.20's flow, went in
+  // 2.1.3-beta.22 with the session type it read: aicc_planning#459.)
+  sessionId: string
 }
 
 /** A capture's answer applied: its token handed to the paste (not awaited:
  *  the capture has ended and the button is usable again while the paste
- *  runs; its hint, or the old SSH path's request, follows), or on the path
- *  route only 2.1.3-beta.20's flow. */
-function applySnapAnswer(sessionId: string, answer: unknown, item: SnapItem, sessionType: 'local' | 'ssh'): boolean {
+ *  runs; its hint, or the old SSH path's request, follows). */
+function applySnapAnswer(sessionId: string, answer: unknown, item: SnapItem): boolean {
   const sentence = item === 'window' ? SNAP_WINDOW_SENTENCE : SNAP_RECTANGLE_SENTENCE
   if (isSnapPasteAnswer(answer)) {
     void reportSnapPaste(sessionId, answer.snapToken, item, sentence)
-    return true
-  }
-  if (isSnapPathRouteAnswer(answer)) {
-    sendImageToSession(sessionId, answer.pathRoute.file, sentence, sessionType, answer.pathRoute.line)
     return true
   }
   return false
@@ -63,7 +57,7 @@ function afterTwoFrames(): Promise<void> {
   })
 }
 
-export default function ScreenshotButton({ sessionId, sessionType }: Props) {
+export default function ScreenshotButton({ sessionId }: Props) {
   const color = useMagicButtonStore((s) => s.settings.screenshotColor)
   const [showDropdown, setShowDropdown] = useState(false)
   const [dropdownPos, setDropdownPos] = useState<{ left: number; bottom: number } | null>(null)
@@ -101,7 +95,7 @@ export default function ScreenshotButton({ sessionId, sessionType }: Props) {
       // close is drawn first, or the menu can be in the picture.
       await afterTwoFrames()
       const answer = await window.electronAPI.screenshot.captureRectangle(sessionId)
-      if (applySnapAnswer(sessionId, answer, 'rectangle', sessionType)) {
+      if (applySnapAnswer(sessionId, answer, 'rectangle')) {
         // the token went to the paste; its hint follows
       } else if (isSnapNotCaptured(answer)) {
         // 2.1.3-beta.19 fix round: nothing opened, so say why, above the bar.
@@ -117,7 +111,7 @@ export default function ScreenshotButton({ sessionId, sessionType }: Props) {
     setCapturing(true)
     try {
       const answer = await window.electronAPI.screenshot.captureWindow(sourceId, sessionId)
-      applySnapAnswer(sessionId, answer, 'window', sessionType)
+      applySnapAnswer(sessionId, answer, 'window')
     } finally {
       setCapturing(false)
     }

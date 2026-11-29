@@ -280,9 +280,13 @@ binding, because that would override the user's choice (PK1).
 - Code deleted once nothing uses it: the bracketed path paste of both CLIs,
   Codex's Ctrl+U take-back, the typed "sentence path" lines of both CLIs
   (Codex's composer line and Claude Code's 'enter' line), and the plain
-  terminal's typed path. They stay for one beta behind a test switch that only
-  an unpackaged run reads, so the proof can run both routes in one job, and go
-  in 2.1.3-beta.22.
+  terminal's typed path. They stayed for one beta (2.1.3-beta.21) behind a
+  test switch that only an unpackaged run read, so the proof could run both
+  routes in one job, and were deleted in 2.1.3-beta.22
+  (aicc_planning#459), with the switch, the `clipboard:saveImage` channel,
+  `pty:submitPrompt`'s image path and the gate job's path-route group. The
+  old SSH path's tool route (decision 9) and vision screenshots' target
+  (decision 8) are not part of that deletion.
 
 ## Probes and their fallbacks
 
@@ -331,8 +335,10 @@ go on aicc_planning#320.
   up. So the token is a new renderer-held capability on this channel, worth
   one paste of one picture into one session. The attack lens: a renderer that
   forges presses for a session it does not show, or replays or redirects a
-  Snap token. The old image branch of `PTY_SUBMIT_PROMPT` stays for this
-  beta, refused in main unless unpackaged with the switch.
+  Snap token. The old image branch of `PTY_SUBMIT_PROMPT` stayed for
+  2.1.3-beta.21, refused in main unless unpackaged with the switch, and was
+  deleted in 2.1.3-beta.22 (aicc_planning#459): the channel's strict payload
+  now refuses an image path outright.
 - **Writing the user's clipboard.** Only on the user's own Snap, or on Alt+V
   with a copied image file. The picture stays as an ordinary item, so Windows
   clipboard history and cloud sync follow the user's own settings, as Snipping

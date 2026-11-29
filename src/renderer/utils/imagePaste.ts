@@ -24,7 +24,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
 import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
 import { PASTE_SENTENCE, type PasteKeyResult, type SnapItem } from '../../shared/clipboard-paste'
-import { sendFetchRequestFor, pasteImageByPathRoute } from './imageTransfer'
+import { sendFetchRequestFor } from './imageTransfer'
 import type { Session } from '../stores/sessionStore'
 
 /** Alt+V as a terminal sends it: what a plain terminal or a partner shell gets. */
@@ -64,9 +64,10 @@ export function terminalTakesImagePaste(session: PasteSession | undefined, opts:
 /**
  * Main's answer to a press (or to Snap's capture) applied: the hint line for
  * what was not pasted; today's fetch request for a tab on the old SSH path,
- * with `sentence`; the path route's flow on the test switch only. `textChord`:
- * the press was Ctrl+V with no text, whose "nothing to paste" the caller
- * shows itself. Returns whether the press found nothing to paste.
+ * with `sentence`. (The path route's answer, behind the test switch, went in
+ * 2.1.3-beta.22: aicc_planning#459.) `textChord`: the press was Ctrl+V with
+ * no text, whose "nothing to paste" the caller shows itself. Returns whether
+ * the press found nothing to paste.
  */
 export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean; sentence: string }): boolean {
   switch (result.outcome) {
@@ -79,13 +80,6 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
       return false
     case 'fetch':
       sendFetchRequestFor(sessionId, result.filename, how.sentence)
-      return false
-    case 'path-route':
-      // beta.20: a focused Alt+V went to the CLI as xterm's ESC v, and
-      // Ctrl+V with no text said nothing to paste.
-      if (how.textChord) return true
-      if (how.focused) { writeSessionInput(sessionId, ALT_V_KEY); return false }
-      void pasteImageByPathRoute(sessionId, result.line)
       return false
   }
 }

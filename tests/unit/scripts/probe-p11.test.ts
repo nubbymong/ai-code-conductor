@@ -1,11 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
 import { createHash } from 'crypto'
 
-// imageTransfer.ts is read for today's typed form only; its writer is not run.
-vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: vi.fn() }))
-const { composeLocalPathPrompt } = await import('../../../src/renderer/utils/imageTransfer')
+/** The typed form the probe measured: the app's local prompt at the time,
+ *  imageTransfer.ts composeLocalPathPrompt (the sentence, a space, the path).
+ *  That line went with the path route in 2.1.3-beta.22 (ADR-032,
+ *  aicc_planning#459), so its form is written out here. */
+const typedLine = (path: string, sentence: string): string => `${sentence} ${path}`
 
 /**
  * The parts of probe P11 (helper/probes/p11-probe.cjs and its stand-in model,
@@ -132,10 +134,10 @@ describe('P11: what each form types', () => {
     expect(P.writesFor(form('paste'), path, sentence).map((w) => w.data)).toEqual([`\u001b[200~${path}\u001b[201~`, ` ${sentence}`])
     expect(P.writesFor(form('paste-quoted'), path, sentence)[0].data).toBe(`\u001b[200~"${path}"\u001b[201~`)
   })
-  it("typed: one write that is today's local prompt (imageTransfer.ts composeLocalPathPrompt), with no Enter in it", () => {
+  it("typed: one write that is the local prompt of its day (imageTransfer.ts composeLocalPathPrompt, deleted in 2.1.3-beta.22), with no Enter in it", () => {
     const w = P.writesFor(form('typed'), path, sentence)
     expect(w).toHaveLength(1)
-    expect(w[0].data).toBe(composeLocalPathPrompt(path, sentence))
+    expect(w[0].data).toBe(typedLine(path, sentence))
     expect(w[0].data).not.toMatch(/[\r\n\u001b]/)
   })
   it('the verdict forms are paste and typed; the plain and quoted paths are recorded once each', () => {
