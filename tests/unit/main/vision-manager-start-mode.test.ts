@@ -831,6 +831,68 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
     expect(sys.runs.filter((r) => r.sync)).toEqual([])
   })
 
+  it('a Stop that comes before the look, once the browser has handed off and exited, runs the look at once and ends the browser in its place by its pid and start time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    usersOwnEdge()
+    const { pid } = await launchBrowser('chrome', 9222, undefined, true)
+    handOff(pid)
+    // 1 s after the start: the look has not run yet.
+    vi.advanceTimersByTime(1000)
+    expect(logged(/exited within/)).toEqual([])
+    expect(scans()).toEqual([])
+    const stopping = stopGlobalVision()
+    expect(logged(new RegExp(`The vision browser \\(pid ${pid}\\) exited within 2 s of its start`))).toHaveLength(1)
+    await letTheCheckAnswer()
+    await letTheCheckAnswer()
+    await stopping
+    expect(scans()).toEqual(['scan'])
+    expect(logged(/took its place/)).toHaveLength(1)
+    expect(sys.procs.has(8740), 'the browser that took its place still runs').toBe(false)
+    expect(sys.runs.filter((r) => r.file === HELPER).map((r) => [r.args, r.sync, r.answer])).toEqual([[helperEnd(8740, '134078000000087400'), false, 'ended\r\n']])
+    expect(logged(/Ended the app-started browser/).map(([m]) => m)).toEqual(['[vision] Ended the app-started browser (pid 8740)'])
+    expect(recordText()).toBeNull()
+    // The look's own time comes and goes: it has already run, so nothing more.
+    vi.advanceTimersByTime(1000)
+    await letTheCheckAnswer()
+    vi.useRealTimers()
+    expect(scans()).toEqual(['scan'])
+    expect(logged(/exited within/)).toHaveLength(1)
+    // The user's own Edge is never tracked, and never ended.
+    expect(sys.procs.get(9100)).toBe('134077000000000010')
+    expect(sys.procs.get(9101)).toBe('134077000000000020')
+    expect(pidOnlyKills()).toEqual([])
+    // Nothing is left tracked for the quit to end.
+    killSpawnedBrowser()
+    expect(sys.runs.filter((r) => r.sync)).toEqual([])
+  })
+
+  it('a Stop before the look whose end cannot tell, of a browser that still runs, leaves the look to come at its time: a later hand-off is still tracked and the quit ends it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { pid } = await launchBrowser('chrome', 9222, undefined, true)
+    vi.advanceTimersByTime(1000)
+    // The Stop's end cannot tell, so the browser stays tracked.
+    sys.failAsync = true
+    const stopping = stopGlobalVision()
+    await letTheCheckAnswer()
+    await stopping
+    expect(sys.procs.has(pid)).toBe(true)
+    expect(logged(new RegExp(`Could not check the app-started browser \\(pid ${pid}\\), so it was not ended`))).toHaveLength(1)
+    expect(scans()).toEqual([])
+    // It then hands off and exits, and the look comes 2 s after the start.
+    sys.failAsync = false
+    handOff(pid)
+    vi.advanceTimersByTime(1000)
+    expect(logged(new RegExp(`The vision browser \\(pid ${pid}\\) exited within 2 s of its start`))).toHaveLength(1)
+    await letTheCheckAnswer()
+    vi.useRealTimers()
+    expect(scans()).toEqual(['scan'])
+    expect(recordText()).toBe(recordOf(8740, '134078000000087400'))
+    killSpawnedBrowser()
+    expect(sys.procs.has(8740), 'the browser that took its place still runs').toBe(false)
+    expect(sys.runs.filter((r) => r.sync).map((r) => [r.args, r.answer])).toEqual([[helperEnd(8740, '134078000000087400'), 'ended\r\n']])
+    expect(pidOnlyKills()).toEqual([])
+  })
+
   it('a relaunch that comes while the check runs keeps the new browser tracked: the check\'s late answer changes nothing', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const first = await launchBrowser('chrome', 9222, undefined, true)

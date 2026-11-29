@@ -675,6 +675,19 @@ let spawnedBrowser: TrackedBrowser | null = null
  *  while it runs waits for it (endSpawnedBrowserAtStop). */
 let placeCheck: { from: StartedBrowser; answer: Promise<StartedBrowser | null> } | null = null
 
+/** The look START_CHECK_MS after a start through the helper, while its timer
+ *  has not fired (lookAtStartedBrowserSoon): the browser it is for, its timer,
+ *  and the debug port and profile folders its check scans. A Stop that comes
+ *  before the timer, once that browser has already exited, runs the look at
+ *  once (endSpawnedBrowserAtStop). */
+interface PendingLook {
+  browser: StartedBrowser
+  timer: ReturnType<typeof setTimeout>
+  debugPort: number
+  profileDirs: string[]
+}
+let pendingLook: PendingLook | null = null
+
 /** How the owner checks reach the OS. Test seam: _setVisionOwnerPortsForTest. */
 let ownerPortsOverride: OwnerPorts | null = null
 const ownerPorts = (): OwnerPorts => ownerPortsOverride ?? defaultOwnerPorts()
@@ -885,13 +898,12 @@ async function killSpawnedBrowserForRelaunch(): Promise<void> {
  *  holds up nothing: only while its pid still has the creation time the
  *  helper reported or the scan read (vision-browser-owner endStartedBrowser,
  *  through the helper's end mode, or the PowerShell end when no helper can
- *  be used). It
- *  stays tracked until that has answered, so an exit that comes first
- *  (killSpawnedBrowser, synchronous) still ends it. A definite answer
- *  ('ended', or 'left': nothing of it runs) stops tracking it and removes
- *  its record. One that cannot tell keeps it tracked and recorded, with one
- *  line in the log that says why: after a stop until the next end, at quit
- *  at the latest; at a relaunch the next start replaces it (see
+ *  be used). It stays tracked until that has answered, so an exit that
+ *  comes first (killSpawnedBrowser, synchronous) still ends it. A definite
+ *  answer ('ended', or 'left': nothing of it runs) stops tracking it and
+ *  removes its record. One that cannot tell keeps it tracked and recorded,
+ *  with one line in the log that says why: after a stop until the next end,
+ *  at quit at the latest; at a relaunch the next start replaces it (see
  *  killSpawnedBrowserForRelaunch). Never throws. */
 async function endTrackedStartedBrowser(t: StartedBrowser): Promise<EndResult> {
   const result = await endStartedBrowser({ pid: t.pid, created: t.created }, endHelperPath(), ownerPorts())
@@ -919,13 +931,26 @@ async function endTrackedStartedBrowser(t: StartedBrowser): Promise<EndResult> {
  *  the browser tracked when the Stop came, and then ends only the browser
  *  that check tracked. So a Stop after a relaunch ends the new browser at
  *  once, without waiting for an older check, and no check's answer makes a
- *  Stop end a browser a later launch started. */
+ *  Stop end a browser a later launch started.
+ *
+ *  A Stop that comes before that look (in the first START_CHECK_MS after a
+ *  start, pendingLook), when the browser the helper started has already
+ *  exited, runs the look at once instead of at its timer, and then waits for
+ *  its check the same way. Without that the Stop would find that browser
+ *  gone and stop tracking it, the look would then do nothing, and the
+ *  browser in its place would run on untracked. One whose pid still runs is
+ *  ended as before, and its look still comes at its time. */
 async function endSpawnedBrowserAtStop(): Promise<void> {
   const first = spawnedBrowser
   if (!first) return
   if (first.kind === 'child') {
     killSpawnedBrowser()
     return
+  }
+  const look = pendingLook
+  if (look && look.browser === first && startedBrowserGone(first)) {
+    clearTimeout(look.timer)
+    lookAtStartedBrowser(look)
   }
   let t: StartedBrowser = first
   const check = placeCheck
@@ -990,20 +1015,36 @@ const START_CHECK_MS = 2000
  * is logged, and the browser that took its place, if one did, is tracked
  * instead (trackBrowserInItsPlace). That check is kept in placeCheck while
  * it runs, so a Stop that comes meanwhile waits for it. Nothing is logged
- * while the browser runs. The timer never holds the app open.
+ * while the browser runs. The timer never holds the app open. Until it
+ * fires the look is kept in pendingLook, so a Stop that comes first, once
+ * the browser has exited, runs it at once (endSpawnedBrowserAtStop).
  */
 function lookAtStartedBrowserSoon(t: StartedBrowser, debugPort: number, profileDirs: string[]): void {
-  const timer = setTimeout(() => {
-    if (spawnedBrowser !== t) return
-    let gone = false
-    try { gone = ownerPorts().pidGone?.(t.pid) === true } catch { /* it may still run */ }
-    if (!gone) return
-    logInfo(`[vision] The vision browser (pid ${t.pid}) exited within ${START_CHECK_MS / 1000} s of its start`)
-    const check = { from: t, answer: trackBrowserInItsPlace(t, debugPort, profileDirs) }
-    placeCheck = check
-    void check.answer.then(() => { if (placeCheck === check) placeCheck = null })
-  }, START_CHECK_MS)
-  if (typeof timer.unref === 'function') timer.unref()
+  // A look still pending for an earlier start is replaced here; when its
+  // timer fires it finds its browser no longer tracked and does nothing.
+  const look: PendingLook = { browser: t, debugPort, profileDirs, timer: setTimeout(() => lookAtStartedBrowser(look), START_CHECK_MS) }
+  if (typeof look.timer.unref === 'function') look.timer.unref()
+  pendingLook = look
+}
+
+/** The look itself, run by its timer, or at once by a Stop that comes first
+ *  (endSpawnedBrowserAtStop). It is no longer pending once it runs. */
+function lookAtStartedBrowser(look: PendingLook): void {
+  if (pendingLook === look) pendingLook = null
+  const t = look.browser
+  if (spawnedBrowser !== t) return
+  if (!startedBrowserGone(t)) return
+  logInfo(`[vision] The vision browser (pid ${t.pid}) exited within ${START_CHECK_MS / 1000} s of its start`)
+  const check = { from: t, answer: trackBrowserInItsPlace(t, look.debugPort, look.profileDirs) }
+  placeCheck = check
+  void check.answer.then(() => { if (placeCheck === check) placeCheck = null })
+}
+
+/** Whether no process has the pid of a browser the helper started: a
+ *  definite answer, read without starting a program. Any failure to tell is
+ *  false: it may still run. */
+function startedBrowserGone(t: StartedBrowser): boolean {
+  try { return ownerPorts().pidGone?.(t.pid) === true } catch { return false }
 }
 
 /**
@@ -1024,16 +1065,21 @@ function lookAtStartedBrowserSoon(t: StartedBrowser, debugPort: number, profileD
  * check that did not answer leaves nothing tracked, as before, and the next
  * launch's scan by profile ends what runs.
  *
- * The first browser stays tracked while the check runs (from about 1 s up to
- * the scan's time limit), and the answer is used only while it still is:
- * - a Stop that comes meanwhile waits for the answer, then ends the browser
- *   tracked in its place (endSpawnedBrowserAtStop);
+ * The first browser stays tracked until the check answers (the check runs
+ * from the look, START_CHECK_MS after the start or at once at a Stop that
+ * comes before then, for about 1 s up to the scan's time limit), and the
+ * answer is used only while it still is:
+ * - a Stop that comes while the check runs waits for the answer, then ends
+ *   the browser tracked in its place (endSpawnedBrowserAtStop); a Stop that
+ *   comes before the look, once the first browser has exited, runs the look
+ *   at once and then does the same;
  * - a relaunch that comes meanwhile ends the first browser (it is gone, so
  *   nothing is run), and its own scan by profile ends the one in its place
  *   (freeDebugPort); the answer then changes nothing, so it never replaces a
  *   newer browser's tracking;
- * - a quit that comes meanwhile (the window-close quit, the update install,
- *   a SIGTERM exit) does NOT end the browser in its place: the quit's end is
+ * - a quit before the check has answered (from the start on, including the
+ *   first START_CHECK_MS: the window-close quit, the update install, a
+ *   SIGTERM exit) does NOT end the browser in its place: the quit's end is
  *   synchronous and cannot wait for the scan, so it finds the first browser
  *   gone and stops tracking it. That browser then runs on, debug port open,
  *   until the next launch's scan by profile ends it.
