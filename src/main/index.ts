@@ -121,13 +121,14 @@ import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cl
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
 import { resolveHooksPort } from './hooks/hooks-types'
 import { fetchModelPricing } from './tokenomics/tk-pricing'
-import { killAllAgents, stopBackgroundAgentRuns } from './cloud-agent-manager'
+import { killAllAgents, stopBackgroundAgentRuns, reloadCloudAgentsFromConfig } from './cloud-agent-manager'
 import { startServiceStatusPoller, stopServiceStatusPoller, registerServiceStatusHandlers, refreshServiceStatus } from './service-status'
 import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp } from './update-watcher'
 import { startUpdateServer, stopUpdateServer } from './update-server'
 import { peekSessionState, hasSavedSessionState, SessionState } from './session-state'
 import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './config-manager'
+import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { exitOnSigterm } from './hard-exit'
 import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort } from './conductor-mcp-server'
@@ -459,6 +460,16 @@ if (!gotTheLock) {
   installClientCertificatePolicy(app)
 
   app.whenReady().then(() => {
+    // aicc_planning#452: the CONFIG folder follows the resources folder, and
+    // this comes FIRST, before anything reads or writes CONFIG. Once: a first
+    // session an earlier build wrote to the default folder after the user
+    // chose another is copied into the chosen one (only what it lacks). Then,
+    // when first-run setup chooses the folder during this run, what start-up
+    // wrote to the default CONFIG is carried over, and the cloud agent list,
+    // read at start from the old folder, is read again from the new one.
+    recoverFirstRunConfig()
+    followResourcesDirectoryChanges(() => reloadCloudAgentsFromConfig())
+
     // Refresh the help workspace at boot (#586), not only on Ask launch: the
     // installed helper skill's body POINTS at help/app-knowledge.md, so the
     // docs must match the running app version before any session invokes the
@@ -880,7 +891,9 @@ if (!gotTheLock) {
     // under the CONFIG dir alongside other app config. Session-level integration
     // state piggybacks on the existing session-state persistence helpers.
     registerGitHubHandlers({
-      resourcesDir: getConfigDir(),
+      // The getter, not its value: CONFIG moves when first-run setup chooses
+      // the resources folder after this has run (aicc_planning#452).
+      resourcesDir: getConfigDir,
       getWindow,
       // PR 4: the sidebar's reads are pure reads (peekSessionState): they never
       // set or reset the read-failure latch, so only session:load decides
