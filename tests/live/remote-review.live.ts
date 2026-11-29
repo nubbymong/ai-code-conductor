@@ -82,7 +82,8 @@
  *
  * The readings (remote-review.json in REMOTE_HELPER_OUT) name what was
  * tested: the commit of this checkout (`git rev-parse HEAD`) and the
- * artifact's helper (its manifest entry, SHA-256 included). For PV2 they keep
+ * artifact's helper as checked against its manifest (the row's arch and path,
+ * the manifest's version and SHA-256, the file's size). For PV2 they keep
  * each side's length, bytes and SHA-256 for every mode compared and whether
  * the two are the same bytes, the same for each named file, and the exact
  * text of both 512 KB refusals, each noted before it is checked. They do not
