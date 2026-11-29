@@ -7,7 +7,7 @@
  * start, as it does while pty-manager holds it for the project check. It used
  * to be held with no provider in pty:spawn and with Claude in pty-manager, so
  * the same tab followed two in-use rules, one per wait. And once its PTY is
- * open it counts for as long as the PTY is (pty-manager's `signIn` mark): its
+ * open it counts for as long as the PTY is (pty-manager's `signInProvider` mark): its
  * PTY is a terminal's, with no agent, so it used to stop counting just as
  * Claude Code started in it, and a switch-off was then accepted.
  *
@@ -74,7 +74,9 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {}, disposeCodexReviewUsage: () => {} }))
-vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ providerCapability: () => ({ enabled: true }), getProvider: () => ({ buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), resolveBinary: () => ({ cmd: 'claude', args: [] }), prepareSessionHooks: () => null, ingestSessionTelemetry: () => ({ stop: () => {} }) }) }))()))
+// The Claude Code provider says its accounts sign in in a tab the app starts
+// it in (SessionProvider.localSignInTab), which local-sign-in-tab.ts asks.
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ providerCapability: () => ({ enabled: true }), getProvider: (id: string) => ({ buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), resolveBinary: () => ({ cmd: 'claude', args: [] }), prepareSessionHooks: () => null, ingestSessionTelemetry: () => ({ stop: () => {} }), ...(id === 'claude' ? { localSignInTab: true } : {}) }) }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
@@ -224,7 +226,7 @@ describe('a sign-in tab held for the Claude Code lookup counts as a Claude sessi
 
 describe('a sign-in tab counts as Claude Code in use for as long as its PTY is open', () => {
   // Mutations to prove this can fail: register the sign-in tab's PTY without
-  // its `signIn` mark (it then counts 0 once Claude Code runs in it); count
+  // its `signInProvider` mark (it then counts 0 once Claude Code runs in it); count
   // the mark whatever provider is asked about (it then counts for Codex too);
   // or mark every shell-only PTY (a plain terminal tab then counts as Claude
   // Code while it runs).

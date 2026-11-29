@@ -49,6 +49,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 
 const { registerPtyHandlers, MAIN_INTERNAL_SPAWN_FIELDS } = await import('../../../src/main/ipc/pty-handlers')
+const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
@@ -152,13 +153,36 @@ describe('pty:spawn and command secrets', () => {
     expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
   })
 
+  // Whose tab a sign-in tab can be is the provider registry's answer
+  // (SessionProvider.localSignInTab, local-sign-in-tab.ts), so the Claude
+  // Code provider is registered saying so; nothing else of it is asked.
   it('gives a sign-in tab on this computer none: the app starts Claude Code in it (aicc_planning#458)', async () => {
-    commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
-    vault['aaa111_cmdsecret'] = 'tok-a'
-    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'p1', localAccountSignIn: true })
-    expect(spawnPty).toHaveBeenCalledTimes(1)
-    expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
-    expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
+    _resetProviderRegistryForTest()
+    registerProvider({ id: 'claude', localSignInTab: true } as never)
+    try {
+      commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
+      vault['aaa111_cmdsecret'] = 'tok-a'
+      await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'p1', localAccountSignIn: true })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
+      expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
+    } finally {
+      _resetProviderRegistryForTest()
+    }
+  })
+
+  it('gives the mark on a tab whose provider does not say its accounts sign in in such a tab the shell\'s secrets: it is no sign-in tab', async () => {
+    _resetProviderRegistryForTest()
+    registerProvider({ id: 'claude' } as never)
+    try {
+      commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
+      vault['aaa111_cmdsecret'] = 'tok-a'
+      await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'p1', localAccountSignIn: true })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
+    } finally {
+      _resetProviderRegistryForTest()
+    }
   })
 
   it('gives a shell spawn with NO config its GLOBAL secrets and nothing config-scoped -- a Global button runs in every session it can run in', async () => {

@@ -20,6 +20,8 @@
 // script policy refuses, and the account was never signed in.
 
 import type { UsageSignInProblem } from '../../shared/usage-types'
+import { DEFAULT_PROVIDER_ID, isProviderId } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
 
 /** What the tab does, as every banner says it. */
 const CLAUDE_STARTS_HERE = 'Claude Code starts in this tab'
@@ -51,14 +53,19 @@ export interface SignInTabSession {
 
 /**
  * Whether this tab's spawn asks main to start Claude Code for a sign-in
- * (pty:spawn's localAccountSignIn): a shell-only Claude tab on this computer
- * still waiting for its account (needsLogin, set by useAddAccount and
- * useReauthAccount). Never an SSH tab: a sign-in on another machine is the
- * session helper's (remoteAccountSignIn). Once the account is detected
- * needsLogin is cleared, so a Restart after that opens a plain shell.
+ * (pty:spawn's localAccountSignIn): a shell-only tab on this computer still
+ * waiting for its account (needsLogin, set by useAddAccount and
+ * useReauthAccount), of a provider whose descriptor says its accounts sign in
+ * in such a tab (localSignInTab: Claude Code's alone). The provider registry
+ * is asked, not a name written here; a tab that names no provider is the
+ * default provider's (DEFAULT_PROVIDER_ID). Never an SSH tab: a sign-in on
+ * another machine is the session helper's (remoteAccountSignIn). Once the
+ * account is detected needsLogin is cleared, so a Restart after that opens a
+ * plain shell.
  */
 export function signInTabStartsClaude(session: SignInTabSession | null | undefined): boolean {
   if (!session || session.needsLogin !== true || session.shellOnly !== true) return false
   if (session.sessionType === 'ssh' || session.remoteAccountSignIn === true) return false
-  return (session.provider ?? 'claude') === 'claude'
+  const providerId = session.provider ?? DEFAULT_PROVIDER_ID
+  return isProviderId(providerId) && tryGetRendererProvider(providerId)?.localSignInTab === true
 }

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "1f290a74700e301b7a8c4f80d848e1baac7b8be059411cc733d018fe1b2ee922",
-  "manifestHead": "8d1e14c5d5fcc667c9c682e75cb799491d21c245",
+  "manifestPathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
+  "manifestHead": "1163e04154cfe163ad9a9f7c4a76735887f88fbc",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9416,6 +9416,26 @@
       "note": "P3.5 added cases (replace)"
     },
     {
+      "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.22 test (tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts, aicc_planning#458): a sign-in tab on this computer counts as a Claude Code session while pty:spawn holds it for the Claude Code lookup and for as long as its PTY is open, never as a Codex one, and not once it is closed; a terminal tab of the same account, held or running, is not counted (WP1.16, WP1.60 enable/disable)",
+      "note": "created by aicc_planning#458; the P13 hits are the Codex count, asked to be 0, and the Conductor MCP mock"
+    },
+    {
+      "path": "tests/unit/main/sign-in-tab-starts-claude.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.22 test (tests/unit/main/sign-in-tab-starts-claude.test.ts, aicc_planning#458): a sign-in tab on this computer types the Claude tab's own line for the resolved Claude Code, under its account only; a terminal tab types only its folder line, the mark does nothing on an elevated terminal, a sign-in tab with no account set up here or no Claude Code found starts nothing, and a held one starts nothing once Claude Code is switched off; localSignInProvider gives no provider for another provider's tab, Codex included, and whose tab it can be is the provider registry's answer (SessionProvider.localSignInTab: the Claude Code package declares it, the Codex package does not) (WP1.60 enable/disable)",
+      "note": "created by aicc_planning#458; node-pty and the Claude Code lookup faked; the P13 hits are the Codex tab localSignInProvider refuses and the Codex package, which declares no sign-in tab"
+    },
+    {
       "path": "tests/unit/main/spawn-site-inventory.json",
       "predicates": [
         "P13"
@@ -12342,6 +12362,16 @@
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-banner.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.22 (aicc_planning#458) case in a 2.1.3-beta.20 test (tests/unit/renderer/sign-in-banner.test.ts): signInTabStartsClaude marks the add-account and re-auth tabs, and never a terminal tab, a Claude tab, an SSH tab, a sign-in on another machine or a Codex tab; whose tab it can be is the renderer provider registry's answer (the descriptor's localSignInTab: Claude's declares it, Codex's does not) (WP1.39)",
+      "note": "the P13 hits are the Codex tab signInTabStartsClaude refuses and the Codex descriptor, which declares no sign-in tab; pure, nothing started"
     },
     {
       "path": "tests/unit/renderer/sleep-indicator.test.tsx",

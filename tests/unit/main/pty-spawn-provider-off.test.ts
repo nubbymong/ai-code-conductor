@@ -85,6 +85,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 
 const { registerPtyHandlers, countSshClaudeLaunches } = await import('../../../src/main/ipc/pty-handlers')
 const { startCodexHookFolders, stopCodexHookFolders } = await import('../../../src/main/codex-hook-folders')
+const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const launchClaude = handlers.get('ssh:flow:launchClaude')!
@@ -211,21 +212,40 @@ describe('pty:spawn refuses a launch of a provider that is off', () => {
 
   // aicc_planning#458: a sign-in tab on this computer is shell-only, but the
   // app starts Claude Code in it, so it is a Claude launch for the rule.
-  it('a sign-in tab on this computer starts Claude Code: refused while Claude Code is off, started while it is on', async () => {
+  // Whose tab it can be is the provider registry's answer
+  // (SessionProvider.localSignInTab, local-sign-in-tab.ts), so the Claude
+  // Code provider is registered here saying so; nothing else of it is asked.
+  describe('a sign-in tab on this computer', () => {
     const signIn = { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'profile-abc', localAccountSignIn: true }
-    set('off')
-    await expect(spawn({}, SID, signIn)).resolves.toEqual(CLAUDE_OFF)
-    expect(spawnPty).not.toHaveBeenCalled()
-    set('on')
-    await spawn({}, SID, signIn)
-    expect(spawnPty).toHaveBeenCalledTimes(1)
-    expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
-  })
+    beforeEach(() => {
+      _resetProviderRegistryForTest()
+      registerProvider({ id: 'claude', localSignInTab: true } as never)
+    })
+    afterEach(() => { _resetProviderRegistryForTest() })
 
-  it('the mark on an elevated terminal is no sign-in tab (pty-manager starts nothing in one): it starts while Claude Code is off', async () => {
-    set('off')
-    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', localAccountSignIn: true, elevated: true })
-    expect(spawnPty).toHaveBeenCalledTimes(1)
+    it('a sign-in tab on this computer starts Claude Code: refused while Claude Code is off, started while it is on', async () => {
+      set('off')
+      await expect(spawn({}, SID, signIn)).resolves.toEqual(CLAUDE_OFF)
+      expect(spawnPty).not.toHaveBeenCalled()
+      set('on')
+      await spawn({}, SID, signIn)
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
+    })
+
+    it('the mark on an elevated terminal is no sign-in tab (pty-manager starts nothing in one): it starts while Claude Code is off', async () => {
+      set('off')
+      await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', localAccountSignIn: true, elevated: true })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+    })
+
+    it('the mark on a tab whose provider does not say its accounts sign in in such a tab is no sign-in tab: it starts while Claude Code is off', async () => {
+      _resetProviderRegistryForTest()
+      registerProvider({ id: 'claude' } as never)
+      set('off')
+      await spawn({}, SID, signIn)
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('a shell-only SSH session still connects while Claude Code is off', async () => {
