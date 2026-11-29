@@ -13,9 +13,12 @@ Plan 2.1.3-beta.22 (aicc_planning#453). Base: origin/beta at 34417bb1 (2.1.3-bet
   request condition, so it fired into the asking session. beta.21's remote review reused the
   same emit, so remote tabs got it too.
 - **Fix.** `src/main/channel-rules.ts`: the `codex-review:complete` handler fires the rules only
-  for a review tied to a pull request (a whole number above zero). The review tools, the
-  Conductor MCP server and the bus are unchanged; a review of a pull request still reaches
-  its author's session through the rule.
+  for a review tied to a pull request (a whole number above zero). The Conductor MCP server
+  and the bus are unchanged, and the review tools change only in one comment:
+  `CODEX_SPEC.onReview` in `src/main/codex-review-mcp-tool.ts` now says the event is dropped,
+  and that `authorSessionId` is the asking session, so a caller that adds a pull request
+  number must also pass the author's session. A review of a pull request still reaches its
+  author's session through the rule.
 - **Held by tests.** `tests/unit/main/codex-review-mcp-tool.test.ts` (a review here sends
   nothing; a review of PR 42 still goes to the author's session; a missing or malformed
   number sends nothing) and `tests/unit/main/codex-review-remote.test.ts` (a review on the
