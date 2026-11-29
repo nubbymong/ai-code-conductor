@@ -464,3 +464,235 @@ recorded as host off). Rocky Linux 10: not run; its one 8 s connect failed on 20
 (plan 2.1.3-beta.15 C7): P3 HOLDS, alive at 60 s in 3 of 3 runs of each form
 (KillUserProcesses no, Linger yes, so a host with cleanup on is still not measured), and
 P6 SAME, with the exec, `-l` and `-il` alike and claude found by all three.
+
+# Probes PV1 and PV2: does a review run on the machine a remote session runs on?
+
+The question (the 2.1.3-beta.21 plan, phase 6, 6.2; aicc_planning#446): on a
+Linux host reached through the session helper, does Codex's review run there
+(PV1), and does the change read there match what this computer would read
+(PV2)? Each pass proves a host kind, by architecture: Rocky for Linux x86-64,
+the Pi for Linux arm64. Until a build of the app records a PASS for a
+machine's architecture, it refuses a codex_review there and says why; nothing
+ever falls back to this computer, which would review a different copy of the
+change. Both run from one file, `tests/live/remote-review.live.ts`, through the app's
+own code (the machine's Check, the host read, the helper's run mode), so what
+they prove is what a review there does.
+
+- **PV1.** The machine's Check finds Codex by the login shell's `-il` lookup,
+  reads its version (not older than the oldest the app runs) and the models
+  its own picker lists there. The helper's run mode starts a program with no
+  terminal (`/usr/bin/tty` says so). The review's argv (ADR-031's, from the
+  Codex package) runs from one `ssh -T` exec with the prompt on standard input,
+  and its JSON events read as a review, with the result line saying it exited 0.
+- **PV2.** One fixture repository is made the same on the host and on this
+  computer (two commits, an unstaged change, a staged new file, a binary
+  file). The host read gives byte for byte what this computer's review-diff.ts
+  gives, for mode working, the ranges `HEAD~1..HEAD` and `HEAD~1...HEAD`, and
+  mode paths. A change over 512 KB, and named files over it together, are
+  refused there, never cut.
+
+The gate is a property of the app build, never a file on the host:
+`REMOTE_REVIEW_PROVEN` in `src/main/codex-review-remote.ts` has one entry for
+each architecture, null until a PASS is recorded. When both pass on a host
+line, the file prints the entry to set (`REMOTE_REVIEW_PROVEN entry to set
+... x86_64: Object.freeze({ codex: '<version>', git: '<version>' }),`), the
+Codex and git versions they passed with, and keeps it in the readings. The
+commit that records the PASS under "Results" below sets that entry: from then
+on that build runs a review on any machine of that architecture whose Codex is
+not older than the oldest the app runs, and whose git read at its Check (for
+a git change); no exact version is matched. Nothing is written on the host.
+Then the file runs one codex_review asked from a Claude Code tab through the
+session helper, given this run's PASS as its proof, and checks that it ran
+there and its footer names the machine. On a host line the tab's program is
+the fake CLI and the file sends the call itself, through the session's own
+tool server on the host: the model stand-in real Claude Code would ask
+listens on the test PC's loopback, which the host cannot reach. In CI the
+caller is real Claude Code 2.1.332 (below).
+
+## What you need
+
+1. The `remote-helper-e2e` artifact of the branch under test (its static
+   `aicc-helper`, its `manifest.json` and `aicc-fake-cli`), unpacked into a
+   folder of its own on the test PC (the Windows test VM).
+2. On the host, in the tester login: Codex installed into the login's own
+   folder (no sudo), version 0.157.1 as the app tests with, on the PATH an
+   interactive login shell sets, and signed in with the test account. git
+   on that PATH. Never the owner's production server. On the Pi's shared
+   login, a note to its admin through the inbox first, and Codex signed out
+   again at the end.
+3. Key sign-in to the host from the test PC, with its host key already known.
+4. A hosts file: `{ "host": "<address>", "user": "<tester login>", "port": 22,
+   "never": ["<host to refuse>"] }`. The run refuses a host on `never` (or on
+   `REMOTE_HELPER_NEVER`, separated by commas) and refuses to start when both
+   are missing or empty: name the owner's production server there, in your
+   own copy only, never in the repository (tests/live/never-hosts.ts).
+
+## Run it
+
+From a checkout of the branch, with its node_modules:
+
+```sh
+REMOTE_HELPER_HOSTS=<hosts file> \
+REMOTE_HELPER_BIN=<artifact>/aicc-helper \
+REMOTE_HELPER_MANIFEST=<artifact>/manifest.json \
+REMOTE_HELPER_FAKE_CLI=<artifact>/aicc-fake-cli \
+REMOTE_REVIEW_CODEX=real \
+REMOTE_HELPER_OUT=<readings folder> \
+npx vitest run --config vitest.live.config.ts tests/live/remote-review.live.ts --retry=0
+```
+
+In PowerShell, set each variable with `$env:NAME = "value"` first.
+
+## What it does and reports
+
+1. Adds the machine with a device folder of its own (its Check: Codex's path,
+   version and model list, and the git version).
+2. Shows a review there refused with the reason while its architecture has no
+   PASS recorded, and nothing read or run.
+3. PV1, then 4. PV2, as above, in a folder of the run's own inside the home
+   folder (`~/aicc-pv.<random>`), which it removes at the end.
+5. When both passed: the entry to record for the architecture (a host line
+   only; a stand-in run proves no Codex), and no file of the probes on the
+   host.
+6. The review through the tab.
+
+Then the tab ends, the run's folders go and the machine's device folder is
+removed. The last lines are `PV1 RESULT: PASS` or `FAIL`, `PV2 RESULT: PASS`
+or `FAIL` and, on a host line where both passed, the `REMOTE_REVIEW_PROVEN
+entry to set` line; the readings are `remote-review.json` in the readings
+folder. Exit 0 only when every step passed.
+
+The readings name what was tested and keep what each step read, among them:
+
+- `commit`: the commit of the checkout the file ran from (`git rev-parse
+  HEAD`), or why it did not read; `artifact-helper`: the helper whose file
+  was checked against its manifest: the table row's architecture and path,
+  the manifest's version and SHA-256 (the file's own SHA-256 matched it),
+  and the file's size.
+- `record`: the machine's Check record (Codex's path, version and model
+  list, the exec's git version). It does not say which lookup found Codex
+  (`-il` or the exec's PATH): the Check keeps only the path it chose.
+- `build-entry` and `gate-shut`: the build's own entry for the architecture
+  and the refusal while none is given.
+- `pv1-tty`, `pv1-run`, `pv1-output`: PV1's no-terminal run, the review
+  run's result line and the review read from its events.
+- `pv2-compared`: for each mode compared, each side's length as before
+  (`local`, `host`), then each side's length, bytes and SHA-256
+  (`localRead`, `hostRead`) and whether the two are the same bytes
+  (`same`); `pv2-paths`: the same for each named file (or that it is
+  binary); `pv2-bound`: the exact text of both 512 KB refusals, and the one
+  file under the bound read whole. Each is noted before it is checked, so a
+  failed run keeps it.
+- `proven-entry` and `aicc-folder`: the entry to record and what is in
+  `~/.aicc` after the probes; `review` (a host line) or `review-call`,
+  `review-result` and `review-process` (CI): the review through the tab.
+
+## Recording a PASS
+
+In one commit: the result under "Results" below (host, architecture, date,
+Codex and git versions, both RESULT lines), and the printed entry in
+`REMOTE_REVIEW_PROVEN` in place of that architecture's `null`. The unit test
+`tests/unit/main/codex-review-remote.test.ts` checks the record's shape.
+
+## Reading the answer
+
+- **PV1 FAIL:** the review is refused on that host with the reason (the Check
+  record, the run's result line and Codex's own error are in the readings).
+  A sign-in error means Codex is not signed in there.
+- **PV2 FAIL:** the host's git reads the change differently from this
+  computer's, or the bound did not hold there: the review stays refused on
+  that host, with the reason, until it is fixed and the probes pass.
+
+In CI, the `remote-helper-e2e` job runs the same file against its localhost
+sshd with `REMOTE_REVIEW_CODEX=stand-in`: a stand-in Codex
+(`pv-codex-stand-in.cjs`) on the login PATH, since the review's argv passes
+`--ignore-user-config` and so cannot be pointed at a loopback model. The real
+Codex is proven by the host lines only. The review there is asked by real
+Claude Code 2.1.332, the job's one install (the paste check runs it too,
+`REMOTE_REVIEW_CLAUDE`), in a tab on a config folder of the run's own,
+answering probe P11's model stand-in (`p11-model-stand-in.cjs`): on the marked
+prompt (run `review-tool-1`) the stand-in sends a tool_use of
+`mcp__conductor__codex_review` (mode working), Claude Code calls it through
+the session's relay, and the stand-in answers the request that carries the
+result with fixed text. P11 never sees a Codex review turn here: the stand-in
+Codex writes its own fixed review text, part of the one recorded change below.
+The check reads, from that result as Claude Code sent it back, that the
+footer names the machine (the runner's sshd host), and, from the one record
+the stand-in Codex wrote for the ask (the record whose byte count the result
+names), that the review started under that sshd by the helper's run mode and
+never under the check's own process (the runner's app side).
+
+## Status
+
+Written for 2.1.3-beta.21. The Rocky host line passed on 28 Nov 2026 (see
+"Results"), so this build runs a review on a Linux x86-64 machine. The Pi's
+line (Linux arm64) has not run yet. 2.1.3-beta.21 is cut without it: the
+plan's drop order (s6) moves the Pi lines to 2.1.3-beta.22. Until it passes,
+the arm64 entry is null and this build refuses a review on an arm64 machine,
+with the reason.
+
+The CI line's caller is real Claude Code 2.1.332, as plan 6.3's CI line says
+(since the 2.1.3-beta.21 aggregate with phase 5 merged: the job's one install
+of it, answering P11's model stand-in with its scripted review turn; the
+readings are in the header of `tests/live/remote-review.live.ts`). The one
+recorded change from that CI line is the stand-in Codex: the plan names real
+Codex 0.157.1 against P11, and the review's argv passes
+`--ignore-user-config` with a fixed host environment, so it cannot be pointed
+at a loopback model.
+
+## Results
+
+**Linux x86-64: PV1 PASS, PV2 PASS, 28 Nov 2026** (23:53Z, the readings'
+time stamp).
+
+- Build: b8d7d593, the 2.1.3-beta.21 aggregate head, with the
+  `remote-helper-e2e` artifact of CI run 46202116621 on that commit:
+  `aicc-helper` SHA-256
+  `acd68ed6662e70b1a19dc323e4150e2657ee364598bf28f697b9e88ec60a49e1`, its
+  manifest entry linux-x64 0.1.0.
+- Test PC: the Windows test VM (Windows 11 22621.6060, node 24.22.3), a
+  checkout of b8d7d593 with `npm ci --ignore-scripts`.
+- Host: the Rocky test host (Rocky Linux 10.2, x86_64), with
+  `REMOTE_REVIEW_CODEX=real` and Codex signed in there in the tester login.
+- Result: 6 of 6 tests passed, exit 0. `PV1 RESULT: PASS`, `PV2 RESULT:
+  PASS`, and the printed entry
+  `x86_64: Object.freeze({ codex: '0.157.1', git: '2.52.0' }),`, which is
+  now `REMOTE_REVIEW_PROVEN.x86_64`. The entry was set in 3210dc08 and this
+  Results entry in 28d59ec5, two commits later on fix/b21-pv-record, not in
+  the one commit "Recording a PASS" asks for.
+- Read there: the Check found Codex 0.157.1 at `~/.local/bin/codex`, with 7
+  models in its own list, and git 2.52.0. With the entry null, a review was
+  refused with the reason and nothing was read or run. `/usr/bin/tty` said
+  `not a tty` (exit 1). The review's argv ran with exit 0 and its events read
+  as a review. PV2's lengths were 325 (mode working), 326 (`HEAD~1..HEAD`)
+  and 326 (`HEAD~1...HEAD`) on both sides. The review through the fake CLI's
+  tab ran there, its footer naming the machine and its own Codex sign-in, and
+  this computer started only ssh for it.
+
+Scope: Codex 0.157.1 and git 2.52.0 on that host are both user-local copies
+in the tester login's own folder, in `~/.local/bin`. Codex is reached through
+that folder on the PATH of the interactive login shell or of the exec (the
+Check's `-il` lookup or its fallback to the exec; the readings do not say
+which, see below). git is the one the exec's own PATH found:
+the Check's `git --version` and PV2's host reads both run on the exec
+(`REVIEW_PROBE_READS` and the `reviewread` script in
+src/main/remote-helper/scripts.ts), so that PATH reached the same copy. The
+git is EL10's git-core 2.52.0 package (`git-core-2.52.0-1.el10`), unpacked
+without sudo. A system-installed git was not measured, and neither was a
+Codex installed any other way. The entry is a record of this run: a review
+there is not held to either version, since no exact version is matched (see
+above).
+
+What the readings did not show at the time: the commit and the artifact
+tested were recorded by hand, from the run's setup. Which lookup found Codex
+was inferred, not read: probe P6 had found Rocky's exec, `-l` and `-il`
+lookups the same. From the next run on the file records the commit, the
+artifact and PV2's hashes and refusals (see "What it does and reports"); it
+still cannot read which lookup found Codex, since the Check keeps only the
+path it chose. The Check keeps git's version, not its path: that the exec's
+git there is the `~/.local/bin` copy comes from the run's setup, not from the
+readings. PV2 kept only the lengths: its byte equality, the mode
+paths comparison and both 512 KB refusals were shown by its assertions
+passing, not in the readings. After the run, Codex's own folder in the
+tester login's home, which the run did not make and so leaves as it is, held
+SQLite `-wal` and `-shm` files.

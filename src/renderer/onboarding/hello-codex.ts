@@ -175,7 +175,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
         opts.claudeOn
           ? { lead: 'Sessions side by side.', rest: 'Codex sessions open as tabs next to Claude ones.' }
           : { lead: 'Sessions as tabs.', rest: 'Codex sessions open as tabs, like any other session.' },
-        { lead: 'On this computer.', rest: 'In this release, Codex sessions and Codex reviews run on this computer only, not over SSH.' },
+        { lead: 'On this computer.', rest: 'In this release, Codex sessions run on this computer only, not over SSH.' },
       ],
       localNote: 'Local sessions only in this release',
     },

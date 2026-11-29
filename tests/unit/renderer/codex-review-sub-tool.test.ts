@@ -156,6 +156,10 @@ describe('the review cards on the Conductor MCP page', () => {
     expect(text).toContain('Codex review (Claude-driven)')
     expect(text).toContain('Available')
     expect(text).toContain('Offered to local Claude Code sessions with a real project folder while Codex is on (Settings, Accounts), a Codex account there can run reviews, and Codex review is on (Settings, General, Built-in Tools).')
+    // An arm64 machine is offered the tool once its Check found Codex, but
+    // the review is refused there (codex-review-remote.ts REMOTE_REVIEW_PROVEN),
+    // so the card says the limit (C-10).
+    expect(text).toContain('and the review then runs on that machine (Linux x86-64 so far; an arm64 machine refuses it with a reason).')
     expect(text).toContain('codex_review')
     expect(text).not.toContain('Tokenomics')
     expect(reason('codexReview')).toBeUndefined()
