@@ -15,6 +15,17 @@ const recordReview = vi.fn()
 vi.mock('../../../src/main/codex-review-usage', () => ({
   recordReview: (sessionId: string, payload: any) => recordReview(sessionId, payload),
 }))
+// nubbymong/aicc_planning#453: the channel rules a finished review reaches run
+// for real here (the rules engine and the built-in rules it ships with); only
+// the bus that would type into a session is stubbed, and no fire count is saved.
+const channelSends = vi.hoisted(() => [] as Array<{ targetSessionId: string; payload: { kind: string; text: string }; meta: { source: string } }>)
+vi.mock('../../../src/main/channel-bus', () => ({
+  send: async (r: (typeof channelSends)[number]) => { channelSends.push(r); return { ok: true } },
+}))
+vi.mock('../../../src/main/channel-rules-store', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/channel-rules-store')>()
+  return { ...real, loadRules: () => real.BUILTIN_RULES.map((r) => ({ ...r })), saveRule: () => {} }
+})
 
 // debug-logger is already mocked globally in tests/unit/setup.ts; no per-file
 // mock needed here. (Source under test calls logInfo through that module.)
@@ -31,6 +42,9 @@ import { CODEX_REVIEW_DEFAULT_EFFORT, CODEX_REVIEW_EFFORTS, CODEX_AGENT_EFFORTS,
 import { EventEmitter } from 'node:events'
 import { CODEX_EFFORTS } from '../../../src/main/sanitize-restored-spawn-options'
 import registryJson from '../../../resources/model-registry.json'
+import { startRulesEngine } from '../../../src/main/channel-rules'
+import { emitCodexReviewComplete } from '../../../src/main/channel-emitters'
+import { updateSessionMeta, clearSessionMeta } from '../../../src/main/session-registry'
 
 const optedIn = new Set<string>(['sess-allowed'])
 
@@ -1178,5 +1192,67 @@ describe('nubbymong/aicc_planning#446: the caller chooses the review model and e
     expect(claude.model).toContain('opus[1m]')
     expect(claude.effort).toContain('one of: low, medium, high, xhigh, max, ultracode, where the chosen model supports it.')
     expect(claude.tool).toContain('where each came from (caller, default or environment; the model as Claude Code reports it, or marked not confirmed)')
+  })
+})
+
+// nubbymong/aicc_planning#453: every codex_review used to paste a second copy
+// of its findings into the prompt of the session that asked, as
+// "Codex review found 1 issues on #undefined", through the built-in Codex
+// Routing channel rule. That rule is for a review of a pull request, sent to
+// the session that wrote the pull request; a review asked from a session is
+// of no pull request, and its tool result already carries the findings.
+describe('a codex_review pastes nothing into the session that asked (nubbymong/aicc_planning#453)', () => {
+  let gitCwd: string
+  let h: Harness
+
+  beforeEach(() => {
+    testResourcesDir = mkdtempSync(join(tmpdir(), 'ccc-codex-review-channel-'))
+    gitCwd = mkdtempSync(join(tmpdir(), 'ccc-codex-review-channel-git-'))
+    mkdirSync(join(gitCwd, '.git'))
+    channelSends.length = 0
+    h = makeDeps()
+    startRulesEngine()
+  })
+
+  afterEach(() => {
+    rmSync(testResourcesDir, { recursive: true, force: true })
+    rmSync(gitCwd, { recursive: true, force: true })
+  })
+
+  it('a review run here gives its findings in the tool result only: no channel rule sends them to the asking session', async () => {
+    updateSessionMeta({ id: 'sess-allowed', label: 'Asking tab' })
+    try {
+      const r = await runCodexReview({ cccSessionId: 'sess-allowed', mode: 'working' }, optedIn, gitCwd, h.deps)
+      expect(r.isError, r.text).toBe(false)
+      expect(r.text.startsWith('1. A finding.\n')).toBe(true)
+      expect(channelSends).toEqual([])
+    } finally {
+      clearSessionMeta('sess-allowed')
+    }
+  })
+
+  it('the Codex Routing rule still sends a review of a pull request to the session that wrote it', () => {
+    updateSessionMeta({ id: 'sess-pr-author', label: 'PR author tab' })
+    try {
+      emitCodexReviewComplete({ prNumber: 42, authorSessionId: 'sess-pr-author', findingCount: 1, findings: '1. A finding.' })
+      expect(channelSends).toHaveLength(1)
+      expect(channelSends[0].targetSessionId).toBe('sess-pr-author')
+      expect(channelSends[0].meta.source).toBe('rule:codex-routing')
+      expect(channelSends[0].payload).toEqual({ kind: 'rule', text: 'Codex review found 1 issues on #42:\n1. A finding.' })
+    } finally {
+      clearSessionMeta('sess-pr-author')
+    }
+  })
+
+  it('a review whose pull request number is missing or not a whole number above zero sends nothing', () => {
+    updateSessionMeta({ id: 'sess-pr-author', label: 'PR author tab' })
+    try {
+      for (const prNumber of [undefined, 0, -3, 1.5, Number.NaN]) {
+        emitCodexReviewComplete({ prNumber, authorSessionId: 'sess-pr-author', findingCount: 1, findings: '1. A finding.' })
+      }
+      expect(channelSends).toEqual([])
+    } finally {
+      clearSessionMeta('sess-pr-author')
+    }
   })
 })
