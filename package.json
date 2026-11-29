@@ -121,6 +121,8 @@
   "build": {
     "appId": "com.claudeconductor.app",
     "productName": "AI Code Conductor",
+    "afterPack": "./scripts/win-exe-version.cjs",
+    "afterSign": "./scripts/win-exe-version.cjs",
     "files": [
       "out/**/*",
       "resources/**/*",
