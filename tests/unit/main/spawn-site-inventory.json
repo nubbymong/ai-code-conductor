@@ -268,11 +268,6 @@
    "how": "not-windows",
    "reason": "macOS and Linux only (inside the non-Windows branch): the user's login shell, started itself with an argument list (login-shell.ts loginShellRun), asked where codex is (for the CLI check and the check before a use) and where node is (for the resume list, before a launch that opens it), both off the main thread; the answers are kept and no launch asks the shell in place."
   },
-  "src/main/pty-manager.ts :: execFile(git": {
-   "count": 1,
-   "how": "full-path",
-   "reason": "git for the picker's worktree list by the full path found in PATH's fully qualified folders (pickerGitLookup), with NoDefaultCurrentDirectoryInExePath; none found lists nothing."
-  },
   "src/main/pty-manager.ts :: execFile(sshProgram()": {
    "count": 2,
    "how": "full-path",
@@ -307,6 +302,11 @@
    "count": 2,
    "how": "full-path",
    "reason": "ssh for remote step 1's one-shot execs (runScript) and the bridge exec (openScriptStream), 2.1.3-beta.17 A2: the runner's sshPath(), which main gives as sshProgram() (remote-machines-handlers.ts): on Windows ssh.exe by the full path found in PATH's fully qualified folders (ssh-program.ts; none found: sshProgram throws, nothing starts and the exec fails); elsewhere ssh by name. Arguments as a list with no shell: fixed options, -p, -l, --, the target and one fixed /bin/sh -c script command whose values are each pattern-checked first (scripts.ts), and an allow-listed environment (sshEnv)."
+  },
+  "src/main/resume-picker-worktrees.ts :: execFile(git": {
+   "count": 1,
+   "how": "full-path",
+   "reason": "git for the picker's worktree list by the full path found in PATH's fully qualified folders (pickerGitLookup), with NoDefaultCurrentDirectoryInExePath; none found lists nothing."
   },
   "src/main/review-diff.ts :: execFile(git": {
    "count": 1,
