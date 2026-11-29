@@ -209,6 +209,25 @@ describe('pty:spawn refuses a launch of a provider that is off', () => {
     expect(spawnPty).toHaveBeenCalledTimes(1)
   })
 
+  // aicc_planning#458: a sign-in tab on this computer is shell-only, but the
+  // app starts Claude Code in it, so it is a Claude launch for the rule.
+  it('a sign-in tab on this computer starts Claude Code: refused while Claude Code is off, started while it is on', async () => {
+    const signIn = { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'profile-abc', localAccountSignIn: true }
+    set('off')
+    await expect(spawn({}, SID, signIn)).resolves.toEqual(CLAUDE_OFF)
+    expect(spawnPty).not.toHaveBeenCalled()
+    set('on')
+    await spawn({}, SID, signIn)
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
+  })
+
+  it('the mark on an elevated terminal is no sign-in tab (pty-manager starts nothing in one): it starts while Claude Code is off', async () => {
+    set('off')
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', localAccountSignIn: true, elevated: true })
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
   it('a shell-only SSH session still connects while Claude Code is off', async () => {
     set('off')
     await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfgssh', ssh: { ...SSH } })

@@ -38,7 +38,9 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(view).toMatch(/\.spawn\(sessionId, \{ cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session\?\.remoteVia === 'helper' \? 'helper' : undefined, shellOnly, plainTerminal, /)
     // 2.1.3-beta.20 section 5: a sign-in tab's mark goes with its spawn too, on an SSH tab only.
     expect(view).toContain("const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined\n")
-    expect(view).toMatch(/shellOnly, plainTerminal, \.\.\.\(remoteAccountSignIn \? \{ remoteAccountSignIn \} : \{\}\), elevated,/)
+    // aicc_planning#458: and a sign-in tab on this computer carries its own mark, on a tab that is not SSH only.
+    expect(view).toContain('const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined\n')
+    expect(view).toMatch(/shellOnly, plainTerminal, \.\.\.\(remoteAccountSignIn \? \{ remoteAccountSignIn \} : \{\}\), \.\.\.\(localAccountSignIn \? \{ localAccountSignIn \} : \{\}\), elevated,/)
     // A Switch Account on a helper tab carries its conversation into one start (its SSH reconnect), consumed there.
     expect(view).toContain('const carry = !!ssh && session?.carryConversation === true\n')
     expect(view).toContain('if (carry) updateSession(sessionId, { carryConversation: undefined })\n')

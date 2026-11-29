@@ -1208,3 +1208,31 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
     ? windowsDirectLine(`& ${quotedBin}${agentsFlag}${extraFlags}${promptArg}`)
     : `cd '${escapedCwd}' && ${quotedBin}${agentsFlag}${extraFlags}${promptArg}; exit`
 }
+
+/**
+ * The line a sign-in tab on this computer types (nubbymong/aicc_planning#458):
+ * the installed Claude Code (`claudeBin`, resolveClaudeForPty's answer), in
+ * `cwd`, with no options, no resume list and no conversation to resume.
+ *
+ * It is buildClaudeLaunchCommand's line, not a line of its own, so it is
+ * quoted, refused and preceded by the program lookup exactly as a Claude
+ * tab's is. On Windows that means the full path of claude.exe, claude.cmd or
+ * claude.bat after PowerShell's call operator, never the bare name `claude`:
+ * the tab's shell is Windows PowerShell 5.1, which reads `claude` as npm's
+ * claude.ps1 when it sits beside claude.cmd, and the default script policy
+ * on Windows client editions refuses to run it. The user then only has to
+ * type /login. The account is the tab's own (withProfileHome), as for any
+ * shell of that account; pty-manager types this line only under that
+ * account's home, never on this computer's own Claude sign-in.
+ */
+export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string }): string {
+  return buildClaudeLaunchCommand({
+    platform: opts.platform,
+    cwd: opts.cwd,
+    claudeBin: opts.claudeBin,
+    extraFlags: '',
+    agentsFlag: '',
+    useResumePicker: false,
+    pickerScript: null,
+  })
+}

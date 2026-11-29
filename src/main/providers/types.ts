@@ -21,6 +21,12 @@ export interface SpawnOptions {
    *  PATH names in full (withFullyQualifiedProgramLookup). Any other terminal
    *  tab keeps the user's own lookup. */
   fullyQualifiedLookup?: boolean
+  /** A sign-in tab on this computer (pty:spawn's localAccountSignIn, decided in
+   *  pty-manager): a shell-only tab the app types Claude Code's own launch line
+   *  into (buildClaudeSignInLine), so its shell is the one a Claude session
+   *  runs under, with the same program lookup, never the user's own terminal
+   *  shell and never an elevated one (nubbymong/aicc_planning#458). */
+  signIn?: boolean
   /** Terminal-only secret argument, resolved from the OS keychain in main. Placed
    *  in the spawn ENV (never interpolated into the command text) so it cannot land
    *  in the shell's on-disk history. See buildSpawnCommand + the shell-only write. */

@@ -13,6 +13,7 @@ import { getAccountsService } from '../provider-accounts'
 import { awaitCodexHookFolders } from '../codex-hook-folders'
 import { getGateway } from '../hooks'
 import { providerLaunchRefusal } from '../provider-launch-gate'
+import { isLocalSignInSpawn } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
@@ -355,6 +356,16 @@ export const spawnOptionsSchema = z.object({
   // on the tab's machine, through the session helper only (remote-helper/index.ts
   // signInPty: never the usual SSH path). Only `true`; it does nothing without `ssh`.
   remoteAccountSignIn: z.literal(true).optional(),
+  // nubbymong/aicc_planning#458: a sign-in tab on this computer (useAddAccount,
+  // useReauthAccount). With shellOnly and no SSH, main starts the installed
+  // Claude Code in the tab (pty-manager buildClaudeSignInLine), so the user
+  // only types /login. Only `true`. It starts nothing but Claude Code, and
+  // only under the account the spawn names and main finds set up here, as a
+  // Claude tab's launch is: a sign-in tab with no such account starts
+  // nothing (pty-manager, SIGN_IN_NO_ACCOUNT_REFUSAL and
+  // REMOVED_ACCOUNT_REFUSAL), so Claude Code never runs in it on this
+  // computer's own Claude sign-in.
+  localAccountSignIn: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.
   isAsk: z.boolean().optional(),
@@ -866,6 +877,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     remoteVia?: 'helper'
     /** 2.1.3-beta.20 section 3.1.4: a sign-in tab (spawnOptionsSchema.remoteAccountSignIn). */
     remoteAccountSignIn?: true
+    /** nubbymong/aicc_planning#458: a sign-in tab on this computer (spawnOptionsSchema.localAccountSignIn). */
+    localAccountSignIn?: true
     ssh?: RendererSSHOptions
     shellOnly?: boolean
     /** A Terminal only tab or a partner terminal (spawnOptionsSchema.plainTerminal). */
@@ -950,7 +963,19 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // The boundary: a terminal-only session runs no provider and is never
     // refused. It runs whatever the user types, `claude` included; that is the
     // user's own command in their own shell, not a launch the app starts.
-    const launchProvider = options?.shellOnly ? null : (options?.provider ?? 'claude')
+    // Except a sign-in tab on this computer (nubbymong/aicc_planning#458): the
+    // app starts Claude Code in it, so it is a Claude launch for this rule
+    // and for the holds below (the Claude Code lookup above all, so its line
+    // names the Claude Code found without a walk of PATH in place). It
+    // counts as Claude Code in use while it waits and while it runs, so
+    // switching Claude Code off is refused all that time: while a hold below
+    // keeps it waiting (beginSpawnPreparation is handed this same
+    // launchProvider), while pty-manager holds it for the project check, and
+    // for as long as its PTY is open (pty-manager registers it with
+    // `signIn`). pty-manager asks the same rule (local-sign-in-tab.ts) before
+    // it starts Claude Code in the tab: never in an elevated one.
+    const localSignIn = isLocalSignInSpawn(options)
+    const launchProvider = options?.shellOnly ? (localSignIn ? 'claude' : null) : (options?.provider ?? 'claude')
     if (launchProvider) {
       const refused = providerLaunchRefusal(launchProvider)
       if (refused) return { started: false as const, refused }
@@ -1046,7 +1071,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const elevatedWindowsShell = options?.shellOnly === true && !options.ssh && process.platform === 'win32'
       && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) === true
     const holdForGsudo = elevatedWindowsShell && launchLookupsArmed() && !gsudoAnswerKept()
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo ? beginSpawnPreparation(win, sessionId, options?.shellOnly ? null : (options?.provider ?? 'claude')) : null
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1150,8 +1175,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // third party's, so the secrets are left out of the environment it
       // inherits. That keeps them out of its way; it is not a boundary against
       // a script running as the same user. Asking can only take secrets away,
-      // so it is honoured as sent.
-      if (options?.shellOnly && !options.ssh && options.terminalOptions?.noCommandSecrets !== true) {
+      // so it is honoured as sent. A sign-in tab gets none either: it runs
+      // Claude Code, and none go to a Claude spawn (localSignIn above).
+      if (options?.shellOnly && !options.ssh && !localSignIn && options.terminalOptions?.noCommandSecrets !== true) {
         const secrets = collectCommandSecrets(readConfig('commands'), options.configId, loadCredential)
         if (Object.keys(secrets).length > 0) resolvedOptions = { ...resolvedOptions, commandSecrets: secrets }
       }
