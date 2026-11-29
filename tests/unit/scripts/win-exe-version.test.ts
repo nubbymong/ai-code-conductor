@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { createRequire } from 'module'
 import { tmpdir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, join, resolve, sep } from 'path'
 
 /**
  * The Windows app exe's ProductVersion string (aicc_planning#457).
@@ -25,11 +25,25 @@ const builderLibPkg = requireHere.resolve('app-builder-lib/package.json', {
 const requireBuilderLib = createRequire(builderLibPkg)
 // Through the package's own entry: loading winPackager alone trips its import cycle.
 const { WinPackager, AppInfo } = requireBuilderLib('./out/index')
+// electron-builder's own matchers, which decide which project files go into the app.
+const { getMainFileMatchers, getFileMatchers } = requireBuilderLib('./out/fileMatcher')
 const ResEdit = requireBuilderLib('resedit')
 
 type Hook = (context: unknown) => Promise<void>
 type Numbers = [number, number, number, number]
-type ExeVersion = { strings: Record<string, string>; product: Numbers; file: Numbers }
+type ExeVersion = {
+  strings: Record<string, string>
+  productByLanguage: Record<number, string>
+  product: Numbers
+  file: Numbers
+}
+type Matcher = {
+  from: string
+  isEmpty(): boolean
+  containsOnlyIgnore(): boolean
+  prependPattern(pattern: string): void
+  createFilter(): (file: string, stat: ReturnType<typeof statSync>) => boolean
+}
 
 /** The four numbers in a pair of VS_FIXEDFILEINFO words. */
 function numbers(ms: number, ls: number): Numbers {
@@ -41,23 +55,30 @@ function readExe(file: string): ExeVersion {
   const exe = ResEdit.NtExecutable.from(readFileSync(file), { ignoreCert: true })
   const info = ResEdit.Resource.VersionInfo.fromEntries(ResEdit.NtExecutableResource.from(exe).entries)[0]
   const fixed = info.fixedInfo
+  const languages: { lang: number; codepage: number }[] = info.getAllLanguagesForStringValues()
   return {
     strings: info.getStringValues({ lang: 1033, codepage: 1200 }),
+    productByLanguage: Object.fromEntries(languages.map((l) => [l.lang, info.getStringValues(l).ProductVersion])),
     product: numbers(fixed.productVersionMS, fixed.productVersionLS),
     file: numbers(fixed.fileVersionMS, fixed.fileVersionLS),
   }
 }
 
-/** A small exe whose version resource is laid out as electron.exe's is (one en-US string table). */
-function writeExe(file: string, version: string): void {
+/**
+ * A small exe whose version resource is laid out as electron.exe's is: one
+ * en-US string table, unless more languages are asked for.
+ */
+function writeExe(file: string, version: string, languages: number[] = [1033]): void {
   const exe = ResEdit.NtExecutable.createEmpty(false, false)
   const res = ResEdit.NtExecutableResource.from(exe)
   const info = ResEdit.Resource.VersionInfo.createEmpty()
-  info.lang = 1033
+  info.lang = languages[0]
   // The numbers first: resedit's number setters also rewrite the strings.
   info.setFileVersion(version)
   info.setProductVersion(version)
-  info.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'Electron', FileVersion: version, ProductVersion: version })
+  for (const lang of languages) {
+    info.setStringValues({ lang, codepage: 1200 }, { ProductName: 'Electron', FileVersion: version, ProductVersion: version })
+  }
   info.outputToResourceEntries(res.entries)
   res.outputResource(exe)
   writeFileSync(file, Buffer.from(exe.generate()))
@@ -69,6 +90,44 @@ function hookFromConfig(name: 'afterPack' | 'afterSign'): Hook | null {
   if (typeof ref !== 'string') return null
   const mod = requireHere(resolve(root, ref))
   return mod[name] ?? mod.default ?? mod
+}
+
+/**
+ * Whether electron-builder would copy `file` from the project into the app for
+ * a platform: build.files (into the asar), extraResources and extraFiles, each
+ * decided by electron-builder's own matchers, with its default patterns.
+ */
+function isShipped(file: string, platformOptions: Record<string, unknown>): boolean {
+  const outDir = resolve(root, pkg.build.directories.output)
+  const info = {
+    isPrepackedAppAsar: false,
+    config: pkg.build,
+    projectDir: root,
+    buildResourcesDir: resolve(root, pkg.build.directories.buildResources),
+    debugLogger: { isEnabled: false },
+  }
+  const expand = (s: string) => s
+  const matchers: Matcher[] = [
+    ...getMainFileMatchers(root, join(dir, 'app'), expand, platformOptions, { info }, outDir, false),
+    ...['extraResources', 'extraFiles'].flatMap(
+      (name) =>
+        getFileMatchers(pkg.build, name, join(dir, 'resources'), {
+          macroExpander: expand,
+          customBuildOptions: platformOptions,
+          globalOutDir: outDir,
+          defaultSrc: root,
+        }) ?? [],
+    ),
+  ]
+  const stat = statSync(file)
+  return matchers.some((m) => {
+    // As electron-builder's copyFiles does: a file named as the source is copied as it is,
+    if (file === m.from) return true
+    if (!file.startsWith(m.from + sep)) return false
+    // and a folder with no patterns of its own (or only exclusions) is copied whole.
+    if (m.isEmpty() || m.containsOnlyIgnore()) m.prependPattern('**/*')
+    return m.createFilter()(file, stat)
+  })
 }
 
 let dir = ''
@@ -89,7 +148,10 @@ afterEach(() => {
  * Package an app at `version` as electron-builder does on Windows: afterPack,
  * then signApp (version resource edit, then signing), then afterSign.
  */
-async function packWindows(version: string, opts: { hooks?: boolean; platform?: string } = {}) {
+async function packWindows(
+  version: string,
+  opts: { hooks?: boolean; platform?: string; appExeLanguages?: number[] } = {},
+) {
   const hooks = opts.hooks ?? true
   const appOutDir = join(dir, 'win-unpacked')
   mkdirSync(appOutDir)
@@ -99,7 +161,7 @@ async function packWindows(version: string, opts: { hooks?: boolean; platform?: 
     pkg.build.win,
   )
   const exePath = join(appOutDir, `${appInfo.productFilename}.exe`)
-  writeExe(exePath, '44.11.3')
+  writeExe(exePath, '44.11.3', opts.appExeLanguages)
   // Another program at the top of the app folder, which electron-builder signs as it is.
   const otherPath = join(appOutDir, 'other.exe')
   writeExe(otherPath, '1.0.0')
@@ -164,6 +226,12 @@ describe('Windows app exe ProductVersion', () => {
     }
   })
 
+  it('an exe with more than one language says the full version in every one of them', async () => {
+    // electron-builder edits only the first string table; the stamp must reach all of them.
+    const { exe } = await packWindows('2.1.3-beta.21', { appExeLanguages: [1033, 2057] })
+    expect(exe.productByLanguage).toEqual({ 1033: '2.1.3-beta.21', 2057: '2.1.3-beta.21' })
+  })
+
   it('electron-builder on its own still writes the four-number form (if this fails, the hook may no longer be needed)', async () => {
     const { exe } = await packWindows('2.1.3-beta.21', { hooks: false })
     expect(exe.strings.ProductVersion).toBe('2.1.3.0')
@@ -182,6 +250,15 @@ describe('Windows app exe ProductVersion', () => {
     await expect(afterSign!(context)).rejects.toThrow(/reads ProductVersion 2\.1\.3\.0, not 2\.1\.3-beta\.21/)
   })
 
+  it('the build stops when electron-builder no longer signs the app exe through signIf', async () => {
+    // What an electron-builder upgrade that moved the step between the resource edit and signing would hand afterPack.
+    const appInfo = { version: '2.1.3-beta.21', productFilename: pkg.build.productName }
+    const context = { appOutDir: dir, electronPlatformName: 'win32', packager: { appInfo } }
+    await expect(hookFromConfig('afterPack')!(context)).rejects.toThrow(
+      /no longer signs the app exe through packager\.signIf/,
+    )
+  })
+
   it('macOS and Linux builds are left alone', async () => {
     for (const platform of ['darwin', 'linux']) {
       const signIf = async () => true
@@ -195,7 +272,13 @@ describe('Windows app exe ProductVersion', () => {
   it('package.json runs the stamp and the check for every packaging, from a file that is not shipped', () => {
     expect(pkg.build.afterPack).toBe('./scripts/win-exe-version.cjs')
     expect(pkg.build.afterSign).toBe('./scripts/win-exe-version.cjs')
-    expect(existsSync(join(root, 'scripts/win-exe-version.cjs'))).toBe(true)
-    expect(pkg.build.files).not.toContain('scripts/win-exe-version.cjs')
+    const hook = join(root, 'scripts', 'win-exe-version.cjs')
+    expect(existsSync(hook)).toBe(true)
+    for (const platform of ['win', 'mac', 'linux']) {
+      const options = pkg.build[platform] ?? {}
+      // The matching is live: a script the app does ship is matched.
+      expect(isShipped(join(root, 'scripts', 'vision-cli.js'), options), `${platform}: vision-cli.js`).toBe(true)
+      expect(isShipped(hook, options), `${platform}: win-exe-version.cjs`).toBe(false)
+    }
   })
 })

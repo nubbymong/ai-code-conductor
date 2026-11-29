@@ -23,8 +23,16 @@
 // package.json's version, so an electron-builder upgrade that moves this seam
 // stops the build instead of quietly shipping 2.1.3.0 again.
 //
-// Both hooks do nothing for macOS and Linux builds. This file is a build-time
-// hook only and is not packaged into the app (build.files is a list).
+// Both hooks do nothing for macOS and Linux builds. On macOS both run and
+// return at once. On Linux afterPack returns at once, and electron-builder
+// never calls afterSign at all, because nothing is signed there: every Linux
+// packaging logs `skipping "afterSign" hook as no signing occurred, perhaps
+// you intended "afterPack"?`. That warning is expected and does not mean a
+// hook is misconfigured. afterSign can only be set at the top level of the
+// build config, not per platform, so the Windows check has to live there.
+//
+// This file is a build-time hook only and is not packaged into the app
+// (build.files does not match it).
 
 const { readFile, writeFile } = require('fs/promises')
 const path = require('path')
