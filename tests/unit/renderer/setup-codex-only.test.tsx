@@ -26,7 +26,8 @@
  *     inside first-run setup's config load, before its stamp; a later start
  *     that still finds the CLI not ready offers it again. Run with React's
  *     own scheduling through a copy of App's parts, which a source check
- *     holds to App.
+ *     holds to App. A test after those starts from the file's own mock
+ *     answers again, not the later-task ones they swap in.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -79,10 +80,12 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  setup.probeCli.mockReset()
-  setup.probeCli.mockResolvedValue({ installed: false, probe: 'where claude' })
-  setup.spawnCliSetup.mockClear()
-  setup.killCliSetup.mockClear()
+  // Every setup answer, and the config load, back to the default it was made
+  // with (mockReset puts back the function given to vi.fn) and its calls
+  // cleared: the #456 describe swaps them for answers that come in a later
+  // task, and a test after it must not get those.
+  for (const answer of Object.values(setup)) answer.mockReset()
+  ;(window.electronAPI.config.loadAll as any).mockReset()
   configSave.mockClear()
   resetProviderChoiceForTests()
   // Each test is a run of its own: what one setup screen offered is not
@@ -414,9 +417,7 @@ describe('the Claude CLI step is offered once (aicc_planning#456)', () => {
     setup.killCliSetup.mockImplementation(() => later(true))
     // Claude Code is installed, and signed out: the CLI is not ready.
     setup.probeCli.mockImplementation(() => later({ installed: true, path: 'C:\\bin\\claude.cmd', probe: 'where claude.cmd' }))
-    setup.isCliReady.mockReset()
     setup.isCliReady.mockImplementation(() => later(false, 30))
-    setup.isComplete.mockReset()
     // A fresh install: no folders chosen yet, and nothing on disk.
     setup.isComplete.mockImplementation(() => later(false))
     ;(window.electronAPI.config.loadAll as any).mockImplementation(() => later({ data: {}, needsMigration: false }))
@@ -527,5 +528,41 @@ describe('the Claude CLI step is offered once (aicc_planning#456)', () => {
     expect(APP.slice(first, APP.indexOf('})} />', first))).toContain('close: () => { setSetupComplete(true); setNeedsCliSetup(false) },')
     expect(APP.slice(change, APP.indexOf('})} />', change))).toContain('close: () => setNeedsCliSetup(false),')
     expect(APP.indexOf('if (!setupComplete) {')).toBeLessThan(APP.indexOf('if (needsCliSetup) {'))
+  })
+})
+
+// Keep this after the #456 describe: it checks what that describe leaves
+// for a test that comes after it (the file's beforeEach and that describe's
+// afterEach put the shared mocks and act()'s environment back).
+describe('after the #456 tests, a test starts from the file defaults', () => {
+  it('each setup answer, and the config load, is its default and comes at once', async () => {
+    const asked: Record<string, Promise<unknown>> = {
+      getDefaultDataDir: setup.getDefaultDataDir(),
+      getResourcesDir: setup.getResourcesDir(),
+      setDataDir: setup.setDataDir(),
+      setResourcesDir: setup.setResourcesDir(),
+      killCliSetup: setup.killCliSetup(),
+      probeCli: setup.probeCli(),
+      isComplete: setup.isComplete(),
+      isCliReady: setup.isCliReady(),
+      loadAll: (window.electronAPI.config.loadAll as any)(),
+    }
+    const answers: Record<string, unknown> = {}
+    for (const [name, answer] of Object.entries(asked)) void answer.then((v) => { answers[name] = v })
+    // An answer given at once is in after a few turns of the microtask queue;
+    // one held for a timer cannot be, as no timer runs between those turns.
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    expect(answers).toEqual({
+      getDefaultDataDir: 'C:\\data',
+      getResourcesDir: 'C:\\resources',
+      setDataDir: true,
+      setResourcesDir: true,
+      killCliSetup: true,
+      probeCli: { installed: false, probe: 'where claude' },
+      isComplete: false,
+      isCliReady: false,
+      loadAll: { data: {}, needsMigration: false },
+    })
+    expect((globalThis as any).IS_REACT_ACT_ENVIRONMENT).toBe(true)
   })
 })
