@@ -296,6 +296,7 @@ describe('refused before anything is read or run there, and never run here inste
   })
 
   it('this build\'s own record: a review on a machine of each architecture it has no PASS for is refused, and nothing runs', async () => {
+    const refusedArchs: string[] = []
     for (const row of LINUX_HELPER_ROWS) {
       if (REMOTE_REVIEW_PROVEN[row.arch] !== null) continue
       const f = fake({ proven: undefined })
@@ -304,7 +305,25 @@ describe('refused before anything is read or run there, and never run here inste
       expect(r.isError, row.arch).toBe(true)
       expect(r.text).toBe(`Codex review refused: reviews on Linux ${row.name} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md). Nothing ran there or on this computer.`)
       nothingRan(f)
+      refusedArchs.push(row.arch)
     }
+    // Never empty while arm64 has no PASS: the refused path of this build's own record stays covered.
+    expect(refusedArchs).toEqual(['aarch64'])
+  })
+
+  it('this build records the PASS of probes PV1 and PV2 on the Rocky test host for Linux x86-64, the entry the live file printed, and none for arm64', () => {
+    expect(REMOTE_REVIEW_PROVEN.x86_64).toEqual({ codex: '0.157.1', git: '2.52.0' })
+    expect(REMOTE_REVIEW_PROVEN.aarch64).toBeNull()
+  })
+
+  it('this build\'s own record: a review on a Linux x86-64 machine runs there, once', async () => {
+    const f = fake({ proven: undefined })
+    f.machine.value = { ...MACHINE, arch: 'x86_64' }
+    const r = await review(f)
+    expect(r.isError, r.text).toBe(false)
+    expect(r.text.startsWith('1. A finding on the machine.')).toBe(true)
+    expect(f.read).toHaveBeenCalledTimes(1)
+    expect(f.run).toHaveBeenCalledTimes(1)
   })
 
   it('this build\'s record is frozen, names each architecture the app installs on, and each entry is a PASS\'s versions or none', () => {
