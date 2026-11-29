@@ -124,6 +124,44 @@ describe('a good model file', () => {
   })
 })
 
+// aicc_planning#452: a Resources folder chosen at first-run setup moves CONFIG
+// while the app runs. The read is in the background, so on a slow or offline
+// network it can end after the choice, and after the settings were carried
+// over: its copy must go to the chosen folder's CONFIG, the one the next
+// start reads, not the default folder's.
+describe('the last good copy follows the CONFIG folder in use', () => {
+  // Mutation to prove this can fail: build modelDataFile() from the starting
+  // resources folder again (path.join(overlayDir, 'CONFIG', ...)); the copy
+  // then lands in the default folder's CONFIG and the first check fails.
+  it('a read that ends after a Resources folder was chosen keeps its copy in the chosen folder\'s CONFIG', async () => {
+    const chosen = path.join(dir, 'chosen')
+    fs.mkdirSync(path.join(chosen, 'CONFIG'), { recursive: true })
+    let configDir = path.join(dir, 'CONFIG')
+    _initRegistryForTest(dir, () => configDir)
+    let answer: (read: { ok: true; text: string }) => void = () => {}
+    const read = refreshModelRegistry({ fetchText: () => new Promise((r) => { answer = r }) })
+    configDir = path.join(chosen, 'CONFIG')                 // the choice, while the read is out
+    answer({ ok: true, text: fileText() })
+    expect(await read).toBe(true)
+    expect(modelDataFile()).toBe(path.join(chosen, 'CONFIG', 'model-data.json'))
+    expect(fs.existsSync(path.join(chosen, 'CONFIG', 'model-data.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'CONFIG', 'model-data.json'))).toBe(false)
+    _initRegistryForTest(chosen)                            // the next start, from the chosen folder, before any read
+    expect(has('claude-fable-6')).toBe(true)
+  })
+
+  // Mutation to prove this can fail: drop getConfigDir from index.ts's call
+  // (or registry-handlers' forwarding of it); the app then keeps the starting
+  // folder's CONFIG for the whole run again. Read from the source: the start
+  // sequence runs inside Electron's ready handler, which no unit test starts.
+  it('the app hands the registry config-manager\'s CONFIG folder, asked at each use', () => {
+    const code = (rel: string): string => fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '')
+    expect(code('src/main/index.ts')).toMatch(/registerRegistryHandlers\(getResourcesDirectory\(\),\s*getConfigDir\)/)
+    expect(code('src/main/ipc/registry-handlers.ts')).toMatch(/initModelRegistry\(resourcesDir,\s*configDir\)/)
+  })
+})
+
 describe('a read that fails', () => {
   it('no last good copy: the bundled file, and one line that says why', async () => {
     expect(await refreshModelRegistry({ fetchText: fails('no answer within 5 s') })).toBe(false)

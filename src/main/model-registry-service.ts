@@ -5,9 +5,11 @@
 //  2. the model data (2.1.3-beta.1): the same file as it stands on the
 //     repository's model-data branch, read once at start-up in the
 //     background, checked (model-registry-data.ts) and kept as the last good
-//     copy in <resourcesDir>/CONFIG/model-data.json (only when that folder is
-//     already there: it is config-manager's to make), so a new model needs no
-//     release. On any failure the last good copy is used, else layer 1. Each
+//     copy in CONFIG/model-data.json, in the CONFIG folder in use when it is
+//     written (it follows a Resources folder chosen at first-run setup,
+//     aicc_planning#452), and only when that folder is already there: it is
+//     config-manager's to make. So a new model needs no release. On any
+//     failure the last good copy is used, else layer 1. Each
 //     file carries a revision, and model data older than layer 1's is never
 //     used: an older copy would put back the aliases, labels and prices a
 //     newer build has since corrected;
@@ -45,6 +47,8 @@ const { bundled, bundledRevision } = (() => {
 })()
 
 let overlayDir: string | null = null         // <resourcesDir> root; sentinel/ created lazily
+/** The CONFIG folder in use, asked at each use (initModelRegistry). */
+let configDirOf: (() => string) | null = null
 /** The model data in use (read just now, or the last good copy), if any, as
  *  the text it is kept as (its revision included). */
 let modelData: string | null = null
@@ -60,9 +64,13 @@ function overlayPath(): string | null {
   return overlayDir ? path.join(overlayDir, 'sentinel', 'registry-overlay.json') : null
 }
 
-/** Where the last good model data is kept: the app's own config folder. */
+/** Where the last good model data is kept: the app's own config folder, the
+ *  one in use when this is asked, not the one this start began with. A
+ *  Resources folder chosen at first-run setup moves CONFIG while the app runs
+ *  (aicc_planning#452), so a read that ends after the choice keeps its copy in
+ *  the chosen folder's CONFIG, where the next start looks for it. */
 export function modelDataFile(): string | null {
-  return overlayDir ? path.join(overlayDir, 'CONFIG', 'model-data.json') : null
+  return overlayDir && configDirOf ? path.join(configDirOf(), 'model-data.json') : null
 }
 
 export function loadOverlay(): RegistryOverlay | null {
@@ -233,9 +241,14 @@ export function refreshModelRegistry(deps: { fetchText?: () => Promise<ModelData
 /** Production init: call once at bootstrap with the resources directory.
  *  Synchronous and offline: the bundled file, the last good model data when
  *  there is one, and the overlay. The read itself is refreshModelRegistry;
- *  the installed Codex's list (layer 4) comes later, from its own read. */
-export function initModelRegistry(resourcesDir: string): void {
+ *  the installed Codex's list (layer 4) comes later, from its own read.
+ *  `configDir`: the CONFIG folder in use, asked at each read and write of the
+ *  last good copy (the app passes config-manager's getConfigDir, which follows
+ *  the Resources folder chosen at first-run setup); without it, the CONFIG of
+ *  `resourcesDir`. The overlay stays in `resourcesDir` either way. */
+export function initModelRegistry(resourcesDir: string, configDir?: () => string): void {
   overlayDir = resourcesDir
+  configDirOf = configDir ?? (() => path.join(resourcesDir, 'CONFIG'))
   refresh = null
   installedCodex = null
   useModelData(readLastGood())
@@ -243,4 +256,4 @@ export function initModelRegistry(resourcesDir: string): void {
 }
 
 /** Test seam. */
-export function _initRegistryForTest(dir: string): void { initModelRegistry(dir) }
+export function _initRegistryForTest(dir: string, configDir?: () => string): void { initModelRegistry(dir, configDir) }
