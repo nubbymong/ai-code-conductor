@@ -41,11 +41,11 @@ describe('verifyToken', () => {
                 } as Record<string, string>
               )[h.toLowerCase()] ?? null),
           },
-          json: async () => ({ login: 'nub', avatar_url: 'https://a' }),
+          json: async () => ({ login: 'octocat', avatar_url: 'https://a' }),
         }) as unknown as Response,
     ) as unknown as typeof fetch
     const r = await verifyToken('ghp_x')
-    expect(r!.username).toBe('nub')
+    expect(r!.username).toBe('octocat')
     expect(r!.scopes).toEqual(['repo', 'read:org'])
     expect(r!.expiresAt).toBeGreaterThan(Date.now())
   })

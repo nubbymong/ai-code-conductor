@@ -175,7 +175,7 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
     expect(q('[data-testid="session-pill-github"]')).toBeNull()
     // Slug -> shimmer AND the real GitHub pill.
-    render(sshNoIdentity({ githubIntegration: { enabled: true, repoSlug: 'nubbymong/web', autoDetected: true } as any }))
+    render(sshNoIdentity({ githubIntegration: { enabled: true, repoSlug: 'octocat/web', autoDetected: true } as any }))
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
     expect(q('[data-testid="session-pill-github"]')).not.toBeNull()
   })

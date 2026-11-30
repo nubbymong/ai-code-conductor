@@ -63,19 +63,19 @@ describe('SessionHeader', () => {
   })
 
   it('renders repo slug + connected state when GitHub integration is enabled', () => {
-    render(makeSession({ githubIntegration: { enabled: true, repoSlug: 'nubbymong/web', autoDetected: true } as any }))
+    render(makeSession({ githubIntegration: { enabled: true, repoSlug: 'octocat/web', autoDetected: true } as any }))
     // The repo slug is on HOVER now (title), not inline; the pill reads "GitHub".
     const gh = container.querySelector('[data-testid="session-pill-github"]')
     expect(gh).not.toBeNull()
-    expect(gh?.getAttribute('title')).toContain('nubbymong/web')
+    expect(gh?.getAttribute('title')).toContain('octocat/web')
     expect(container.textContent).toContain('GitHub')
-    expect(container.textContent).not.toContain('nubbymong/web') // not inline
+    expect(container.textContent).not.toContain('octocat/web') // not inline
     expect(gh?.querySelector('svg')).toBeNull() // dot + word only — no octocat logo (owner, 2026-08-24)
   })
 
   it('renders no repo slug when there is no GitHub integration', () => {
     render(makeSession({ githubIntegration: undefined }))
-    expect(container.textContent).not.toContain('nubbymong')
+    expect(container.textContent).not.toContain('octocat')
   })
 
   it('shows the Claude Code + claude.ai pills with this account status for a local Claude session', () => {
@@ -167,7 +167,7 @@ describe('SessionHeader', () => {
   })
 
   it('an SSH session still shows the GitHub pill (on hover) but not the Claude pills', () => {
-    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } as any, githubIntegration: { enabled: true, repoSlug: 'nubbymong/web', autoDetected: true } as any }))
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } as any, githubIntegration: { enabled: true, repoSlug: 'octocat/web', autoDetected: true } as any }))
     expect(container.querySelector('[data-testid="session-pill-github"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="session-pill-claudecode"]')).toBeNull()
     // No remote account known (no live tick, no setup sentinel) — no account pill.

@@ -566,8 +566,8 @@ describe('resume-picker readSidecarName', () => {
   const sidecar = () => join(dir, `${UUID}.ccc-name.json`)
 
   it('reads the trimmed name from <uuid>.ccc-name.json beside the transcript', () => {
-    writeFileSync(sidecar(), JSON.stringify({ name: '  aai-core | INSIGHTS FU  ', updatedAt: 1 }), 'utf-8')
-    expect(picker.readSidecarName(transcript())).toBe('aai-core | INSIGHTS FU')
+    writeFileSync(sidecar(), JSON.stringify({ name: '  web-app | RELEASE NOTES  ', updatedAt: 1 }), 'utf-8')
+    expect(picker.readSidecarName(transcript())).toBe('web-app | RELEASE NOTES')
   })
 
   it('fail-safe: missing sidecar, bad JSON, blank name, or non-.jsonl path → null', () => {
