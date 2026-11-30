@@ -18,18 +18,34 @@ the GitHub panel's Session Context found no transcript for a Claude session in s
   note in `providers/claude/telemetry.ts`, whose example was also wrong).
 - **macOS and Linux.** Only the Windows installer saves the install folder, so there the check
   had no folder and always answered "not ready": a user with no configs and no command buttons
-  saw Claude CLI Setup on every update. With no install folder saved, the check now answers
-  ready on macOS and Linux (there is nothing to look for; the setup terminal runs in the home
-  folder). Windows with no install folder saved still answers "not ready", as before.
-  First-run setup still offers the Claude CLI step on every platform.
+  saw Claude CLI Setup on every update. The check now looks for the folder Claude Code makes
+  for the folder the setup terminal really runs in, worked out by one helper that
+  `setup:spawnCliSetup` uses too (`cliSetupFolder`): the install folder when one is saved and
+  is there, else the home folder. So on macOS and Linux it looks for the home folder's.
+- **Why not simply answer "ready" there.** A first build of this fix answered "ready" whenever
+  no install folder was saved off Windows. Review found that the same answer is what brings a
+  user back to an unfinished first run: the folder step marks setup as done, so a user who
+  left at the Claude CLI step, or at its full stop for a computer with no Claude Code (Exit),
+  would on the next start have been taken into the app with Claude Code on and not installed.
+  Looking for the home folder's project folder keeps that: a computer with no Claude Code has
+  no such folder, so the step comes back.
+- **Never throws.** The check is now one existence test for the expected folder, not a listing
+  of `~/.claude/projects`. A listing threw when that path was a file or could not be read, and
+  the start-up step that asks the check (`App.tsx`, `postConfigInit`) has no catch, so the rest
+  of start-up did not run. It also compared names exactly, so on Windows a name that differed
+  only in letter case was missed.
 - **Not built here.** Reading the folder-trust flag in `~/.claude.json` instead of looking for
   the folder (Fix direction item 2) waits on the VM check in the ticket: whether accepting
-  folder trust alone, with no message sent, makes Claude Code create the project folder.
+  folder trust alone, with no message sent, makes Claude Code create the project folder. The
+  same unknown decides whether the repeat ends on macOS and Linux (with the home folder), so
+  that check needs a macOS or Linux leg as well as the Windows one.
 - **No recovery needed.** The bug left nothing wrong on disk. The setup version is stamped only
   when the setup screen is completed, and the next start after an update asks the corrected
   check again.
 - **Tests.** `tests/unit/main/setup-cli-ready.test.ts` (new) and a new case in
-  `tests/unit/github/transcript-loader.test.ts`, with the expected folder names written out as
-  literal strings. Both are red with the old helper put back (five assertions). The loader
+  `tests/unit/github/transcript-loader.test.ts`, with the expected Windows folder names written
+  out as literal strings; the temporary home and install folders are named by the rule written
+  out by hand in the test, from their real paths. Every new case is red with the beta code put
+  back, and the macOS and Linux cases are red with the first build's "ready" answer. The loader
   test's other cases and the C7 characterization in `tests/wp1/claude-characterization.test.ts`
   no longer build the folder name with the old helper.
