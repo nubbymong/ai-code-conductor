@@ -286,7 +286,7 @@ describe('the surface sweep for the Machines page', () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
     expect(body).toContain('and then Attached when the app is attached to it or Detached when it is waiting for the app; either adds no tab shows it when no tab shows the terminal.')
-    expect(body).toContain('(Self-test passed 09:14, for example; point at it for what the test found)')
+    expect(body).toContain('(Self-test passed 09:14, for example; point at it for what the test found, and a failed one says why after the time)')
     expect(body).toContain('Each account\'s row reads Signed in, Signed in as another account (that sign-in is never used, and Sign out is offered), Not signed in (with Sign in), or Unknown while the machine was not read yet (press Check)')
     expect(body).toContain('Sign in, on the account\'s row on the machine\'s card, opens a tab on the machine')
     expect(body).not.toContain('reads Waiting for the app')

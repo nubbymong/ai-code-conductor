@@ -137,14 +137,18 @@ function newer(a: SelfTestResult | undefined, b: SelfTestResult | undefined): Se
 }
 
 /** "Self-test passed 09:14" (the approved mockup's), with what it found as
- *  the hover text, and read out after it. */
+ *  the hover text, and read out after it. The mockup draws only a passing
+ *  test: a failed one prints its reason after the words ("Self-test failed
+ *  09:14. No reply."), so the card says why without a hover. */
 function SelfTestLine({ result }: { result: SelfTestResult | undefined }) {
   if (!result) return <span data-testid="machines-self-test-result">Self-test not run yet</span>
   const color = result.ok ? 'var(--status-success)' : 'var(--status-danger)'
   return (
-    <span data-testid="machines-self-test-result" title={result.detail || undefined}>
+    <span data-testid="machines-self-test-result" title={(result.ok && result.detail) || undefined}>
       Self-test <span style={{ color }}>{result.ok ? 'passed' : 'failed'}</span> {formatWhen(result.at)}
-      {result.detail && <span className="sr-only">{`. ${result.detail}`}</span>}
+      {result.detail && (result.ok
+        ? <span className="sr-only">{`. ${result.detail}`}</span>
+        : <span style={{ color: 'var(--text-primary)' }} data-testid="machines-self-test-why">{`. ${result.detail}`}</span>)}
     </span>
   )
 }
@@ -446,7 +450,10 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                   )}
                   {status && (
                     <div className="text-[11px] mt-[3px] leading-4" style={{ color: 'var(--text-muted)' }}>
-                      Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper?.version ? helper.version : 'Not known'}</span>
+                      {/* "Helper 0.4.1", or in words when there is none (the helper off, say). */}
+                      {helper?.version
+                        ? <>Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper.version}</span></>
+                        : <span data-testid="machines-version">Helper version not known</span>}
                       {' · '}
                       {/* A live region that is always there, so a finished (or failed) self-test is
                           announced without moving focus. */}

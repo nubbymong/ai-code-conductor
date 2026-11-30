@@ -127,7 +127,10 @@ describe('Machines page: what it shows for each helper state', () => {
     // The default source gives no detail for Off: the sentence above already says it all.
     expect(byTestId('machines-detail')).toBeNull()
     expect(byTestId('machines-empty')?.textContent).toBe(EMPTY_SENTENCE)
-    expect(byTestId('machines-version')?.textContent).toBe('Not known')
+    // Recheck of the fixes: the default view's line reads in words, not
+    // "Helper Not known" (beta's two-column "Helper version | Not known").
+    expect(byTestId('machines-version')?.textContent).toBe('Helper version not known')
+    expect(byTestId('machines-version')?.parentElement?.textContent).toBe('Helper version not known · Self-test not run yet')
     expect(byText('Run self-test')?.disabled).toBe(true)
     expect(container.querySelectorAll('[data-testid="machines-session"]')).toHaveLength(0)
   })
@@ -341,8 +344,11 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(byTestId('machines-state')?.textContent).toContain('Failed')
     expect(byTestId('machines-state-text')?.textContent).toBe('The session helper failed.')
     expect(byTestId('machines-detail')?.textContent).toBe('It stopped answering after the last update.')
-    expect(visible(byTestId('machines-self-test-result'))).toMatch(/^Self-test failed \S.*$/)
-    expect(byTestId('machines-self-test-result')?.title).toBe('No reply.')
+    // Recheck of the fixes: a failed self-test says why on the card, not
+    // only on hover (the mockup draws only a passing one).
+    expect(visible(byTestId('machines-self-test-result'))).toMatch(/^Self-test failed .+\. No reply\.$/)
+    expect(byTestId('machines-self-test-why')?.textContent).toBe('. No reply.')
+    expect(byTestId('machines-self-test-result')?.title).toBe('')
     expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test failed .+\. No reply\.$/)
     expect(byText('Run self-test')?.disabled).toBe(false)
   })
@@ -433,10 +439,12 @@ describe('Machines page: Refresh and the actions', () => {
     bridge.runSelfTest.mockResolvedValueOnce({ ok: false, at: Date.now(), detail: 'The check timed out.' })
     await click(byText('Run self-test'))
     expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test failed .+\. The check timed out\.$/)
-    expect(byTestId('machines-self-test-result')?.title).toBe('The check timed out.')
+    // Its reason is on the card, not only on hover.
+    expect(visible(byTestId('machines-self-test-result'))).toMatch(/^Self-test failed .+\. The check timed out\.$/)
+    expect(byTestId('machines-self-test-result')?.title).toBe('')
     bridge.runSelfTest.mockRejectedValueOnce(new Error('gone'))
     await click(byText('Run self-test'))
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/The session helper did not answer\.$/)
+    expect(visible(byTestId('machines-self-test-result'))).toMatch(/The session helper did not answer\.$/)
   })
 
   it('a self-test that passed is dropped once the helper is no longer running: Off never sits beside "passed"', async () => {
