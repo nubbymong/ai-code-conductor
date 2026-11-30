@@ -22,14 +22,22 @@ import { act } from 'react'
 ;(globalThis as any).__APP_VERSION__ = '9.9.9-test'
 
 const { CheckForUpdatesField } = await import('../../../src/renderer/components/SettingsPage')
+const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const initialSettings = useSettingsStore.getState().settings
 
-function renderComponent(ui: React.ReactElement): { container: HTMLElement; unmount: () => void } {
+/** Changes the saved update channel the way the store does, without the disk save. */
+const changeChannel = (updateChannel: 'stable' | 'beta') => {
+  act(() => { useSettingsStore.setState((s) => ({ settings: { ...s.settings, updateChannel } })) })
+}
+
+function renderComponent(ui: React.ReactElement): { container: HTMLElement; rerender: (next: React.ReactElement) => void; unmount: () => void } {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root: Root = createRoot(container)
   act(() => { root.render(ui) })
   return {
     container,
+    rerender: (next) => { act(() => { root.render(next) }) },
     unmount: () => {
       act(() => { root.unmount() })
       container.remove()
@@ -61,10 +69,14 @@ function stubUpdateApi(opts: { available: boolean; version?: string }) {
 
 describe('Settings > Check for Updates (#142)', () => {
   let cleanup: (() => void) | null = null
-  beforeEach(() => { cleanup = null })
+  beforeEach(() => {
+    cleanup = null
+    useSettingsStore.setState({ settings: { ...initialSettings, updateChannel: 'stable' } })
+  })
   afterEach(() => {
     cleanup?.()
     delete (globalThis as any).window.electronAPI
+    useSettingsStore.setState({ settings: initialSettings })
   })
 
   it('starts as "Check now" with no install action', () => {
@@ -143,5 +155,139 @@ describe('Settings > Check for Updates (#142)', () => {
     await click(install)
 
     expect(onUpdateRequested).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * aicc_planning#461: main now installs only what a fresh check on the saved
+ * channel finds. A field still offering what the earlier channel found would
+ * send the user to Install now and Installer not found, so a change of
+ * channel starts the field over.
+ */
+describe('Settings > Check for Updates after a change of update channel (aicc_planning#461)', () => {
+  let cleanup: (() => void) | null = null
+  beforeEach(() => {
+    cleanup = null
+    useSettingsStore.setState({ settings: { ...initialSettings, updateChannel: 'beta' } })
+  })
+  afterEach(() => {
+    cleanup?.()
+    delete (globalThis as any).window.electronAPI
+    useSettingsStore.setState({ settings: initialSettings })
+  })
+
+  it('an offer found on the beta channel is no longer shown after a switch to stable', async () => {
+    stubUpdateApi({ available: true, version: '2.1.3-beta.23' })
+    const { container, unmount } = renderComponent(<CheckForUpdatesField />)
+    cleanup = unmount
+    await click(buttonByText(container, 'Check now')!)
+    expect(buttonByText(container, 'Install now')).toBeTruthy()
+
+    changeChannel('stable')
+
+    expect(buttonByText(container, 'Install now')).toBeUndefined()
+    expect(buttonByText(container, 'Check now')).toBeTruthy()
+    expect(container.textContent).not.toContain('2.1.3-beta.23')
+  })
+
+  it('a check still out on the beta channel does not bring its offer back after a switch to stable', async () => {
+    stubUpdateApi({ available: true, version: '2.1.3-beta.23' })
+    let answerOnBeta: (available: boolean) => void = () => {}
+    ;(globalThis as any).window.electronAPI.update.check = vi.fn(
+      () => new Promise<boolean>((resolve) => { answerOnBeta = resolve }),
+    )
+    const { container, unmount } = renderComponent(<CheckForUpdatesField />)
+    cleanup = unmount
+    await click(buttonByText(container, 'Check now')!)
+
+    changeChannel('stable')
+    await act(async () => { answerOnBeta(true) })
+
+    expect(buttonByText(container, 'Install now')).toBeUndefined()
+    expect(buttonByText(container, 'Check now')).toBeTruthy()
+    expect(container.textContent).not.toContain('2.1.3-beta.23')
+  })
+
+  it('after Install now and a switch of channel, an offer found on the new channel can be installed', async () => {
+    const onUpdateRequested = vi.fn()
+    stubUpdateApi({ available: true, version: '2.1.3-beta.23' })
+    const { container, unmount } = renderComponent(
+      <CheckForUpdatesField onUpdateRequested={onUpdateRequested} />,
+    )
+    cleanup = unmount
+    await click(buttonByText(container, 'Check now')!)
+    await click(buttonByText(container, 'Install now')!)
+    expect(buttonByText(container, 'Installing...')).toBeTruthy()
+
+    changeChannel('stable')
+    expect(buttonByText(container, 'Check now')).toBeTruthy()
+    await click(buttonByText(container, 'Check now')!)
+
+    const install = buttonByText(container, 'Install now')
+    expect(install).toBeTruthy()
+    expect(install!.disabled).toBe(false)
+  })
+})
+
+/**
+ * aicc_planning#461: Install now stayed on a disabled Installing... after the
+ * update dialog was cancelled, or after an install that failed, until Settings
+ * was opened again. App now tells the field (updateBusy) while its update
+ * dialog shows or an install runs; when that ends with the app still here,
+ * Install now can be pressed again. Since #461 a re-check that cannot reach
+ * GitHub ends at Installer not found, so this is the path to trying again.
+ */
+describe('Settings > Check for Updates after an update that does not go ahead (aicc_planning#461)', () => {
+  let cleanup: (() => void) | null = null
+  beforeEach(() => {
+    cleanup = null
+    useSettingsStore.setState({ settings: { ...initialSettings, updateChannel: 'stable' } })
+  })
+  afterEach(() => {
+    cleanup?.()
+    delete (globalThis as any).window.electronAPI
+    useSettingsStore.setState({ settings: initialSettings })
+  })
+
+  it('after the update dialog is cancelled, Install now can be pressed again', async () => {
+    stubUpdateApi({ available: true, version: '2.1.4' })
+    const onUpdateRequested = vi.fn()
+    const field = (updateBusy: boolean) => <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
+    const { container, rerender, unmount } = renderComponent(field(false))
+    cleanup = unmount
+    await click(buttonByText(container, 'Check now')!)
+    await click(buttonByText(container, 'Install now')!)
+
+    rerender(field(true)) // the update dialog is showing
+    expect(buttonByText(container, 'Installing...')?.disabled).toBe(true)
+
+    rerender(field(false)) // Cancel on the update dialog
+    const install = buttonByText(container, 'Install now')
+    expect(install).toBeTruthy()
+    expect(install!.disabled).toBe(false)
+    await click(install!)
+    expect(onUpdateRequested).toHaveBeenCalledTimes(2)
+  })
+
+  it('after an install that fails, Install now can be pressed again', async () => {
+    stubUpdateApi({ available: true, version: '2.1.4' })
+    // As App does with no session open: the click itself starts the install,
+    // so the field is told it is busy within the same click.
+    let rerenderField: (updateBusy: boolean) => void = () => {}
+    const onUpdateRequested = vi.fn(() => rerenderField(true))
+    const field = (updateBusy: boolean) => <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
+    const { container, rerender, unmount } = renderComponent(field(false))
+    cleanup = unmount
+    rerenderField = (updateBusy) => rerender(field(updateBusy))
+    await click(buttonByText(container, 'Check now')!)
+    await click(buttonByText(container, 'Install now')!)
+    expect(buttonByText(container, 'Installing...')?.disabled).toBe(true)
+
+    rerenderField(false) // the install failed: Installer not found, and the app stays
+    const install = buttonByText(container, 'Install now')
+    expect(install).toBeTruthy()
+    expect(install!.disabled).toBe(false)
+    await click(install!)
+    expect(onUpdateRequested).toHaveBeenCalledTimes(2)
   })
 })

@@ -917,6 +917,9 @@ export default function App() {
       console.error('[App] Error during graceful shutdown:', err)
       if (!isUpdate) window.electronAPI.window.allowClose()
       setIsClosing(false)
+      // The update failed and the app stays: a later plain close must read
+      // Closing..., not Updating...
+      setIsUpdating(false)
     }
   }
 
@@ -938,8 +941,16 @@ export default function App() {
       installAndRestart: () => window.electronAPI.update.installAndRestart({ discarded: true }),
       allowClose: () => window.electronAPI.window.allowClose(),
     })
-    if (!ok) setIsClosing(false)
+    if (!ok) {
+      setIsClosing(false)
+      setIsUpdating(false)
+    }
   }
+
+  // True while an update is under way: its dialog is showing or an install is
+  // running. Settings > Check for Updates reads it, so Install now can be
+  // pressed again once a cancelled or failed update is over.
+  const updateBusy = closeDialog === 'update' || (isClosing && isUpdating)
 
   // Single entry point for "install the update now", shared by the bottom-bar
   // Update pill and the Settings > Check for Updates button (#142). Never call
@@ -990,7 +1001,7 @@ export default function App() {
   // active — the same way sessions stay alive.
   const renderPage = (v: ViewType) => {
     if (v === 'logs') return <GlobalLogsView initialSessionId={pendingLogsSessionId} onInitialSessionConsumed={() => setPendingLogsSessionId(null)} />
-    if (v === 'settings') return <SettingsPage initialTab={pendingSettingsTab ?? undefined} onNavigateToSessions={() => setView('sessions')} onUpdateRequested={handleUpdateRequested} />
+    if (v === 'settings') return <SettingsPage initialTab={pendingSettingsTab ?? undefined} onNavigateToSessions={() => setView('sessions')} onUpdateRequested={handleUpdateRequested} updateBusy={updateBusy} />
     if (v === 'insights') return <InsightsPage onNavigateToSessions={() => setView('sessions')} />
     if (v === 'cloud-agents') return <CloudAgentsPage />
     if (v === 'tokenomics') return <TokenomicsPage />
