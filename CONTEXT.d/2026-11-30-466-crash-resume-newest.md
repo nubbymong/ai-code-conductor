@@ -80,7 +80,7 @@ was, so a row newer than it still wins. A file an older version wrote has no
 itself is still the tab list's own save time. A row the file has seen never
 replaces the file's target; a tab can still come back on an older
 conversation only when both its row and the file's write of its later move
-were lost.
+were lost, or once on a file an older version wrote (see Existing users).
 
 **Log lines.** A save that returns false is logged as "not written (the
 read-failure latch REFUSED it, or the write failed)": saveSessionState
@@ -91,7 +91,11 @@ running times' lines, which named only the latch.
 with rows older than its `savedAt`, restores exactly as before. A user whose
 crash left the newer row in place (no start since) is recovered once by item 2
 at the first start of this version. A start since the crash already wrote the
-old conversation over the row, and nothing is left to recover.
+old conversation over the row, and nothing is left to recover. The first
+start on a file an older version wrote still compares rows with its `savedAt`:
+if that version quit cleanly and the row of a tab's last move was lost, the
+row of the move before it is newer than `savedAt` and brings that
+conversation back, once.
 
 **Limits.** The folder holding session-state.json is not fsynced after the
 rename. The synced upsert is pinned by a unit test with a stand-in database;
