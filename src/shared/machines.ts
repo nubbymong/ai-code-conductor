@@ -64,7 +64,9 @@ export interface MachineStatus {
   sessions: HeldSession[]
   /** 2.1.3-beta.23 (aicc_planning#464): this computer's system, for its
    *  card's mark and OS line. Main adds it to every status answer the app's
-   *  window gets (machines-handlers.ts); absent, the card shows neither. */
+   *  window gets (machines-handlers.ts). A failed read sends no system: the
+   *  card's mark and OS line then come from the platform, with the system's
+   *  plain name and no version or architecture. */
   system?: ThisComputerSystem
 }
 

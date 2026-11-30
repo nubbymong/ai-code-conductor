@@ -5,7 +5,9 @@
 // its hue, named for screen readers and on hover; greyed, and named so, for a
 // machine that did not answer; a question mark in a dashed tile while the
 // system is not known, and for any kind this build does not know. No mark
-// carries an id, so many cards can show the same one.
+// carries an id, so many cards can show the same one. macOS is a neutral
+// glyph, not Apple's logo (the owner's decision, 30 Nov 2026: Apple's
+// trademark guidelines do not allow its logo without permission).
 //
 // PURE: the real component, rendered alone.
 import React from 'react'
@@ -50,6 +52,25 @@ describe('the mark for each kind of machine', () => {
     }
     // No two kinds share a drawing.
     expect(new Set(drawn.values()).size).toBe(MACHINE_KINDS.length)
+  })
+
+  // An apple, however it is drawn, is a filled and curved silhouette: each
+  // check below fails if one comes back, and the exact drawing is pinned too.
+  it('macOS is a neutral glyph, never an apple: a laptop outline, nothing filled, no curve, named macOS', () => {
+    const tile = render(<MachineMark kind="macos" />)
+    expect(tile.getAttribute('aria-label')).toBe('macOS')
+    expect(tile.title).toBe('macOS')
+    const svg = tile.querySelector('svg')!
+    expect(svg.innerHTML).toBe(
+      '<g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+      + '<rect x="7" y="7.5" width="18" height="12.5" rx="1.6"></rect><path d="M3.8 24.2H28.2"></path></g>',
+    )
+    const shapes = [...svg.querySelectorAll('*')]
+    for (const el of shapes) expect(['g', 'rect', 'path'], el.tagName).toContain(el.tagName)
+    // Outlines only: nothing is filled.
+    for (const el of shapes) if (el.hasAttribute('fill')) expect(el.getAttribute('fill'), el.tagName).toBe('none')
+    // Straight lines only: no curve (C, S, Q, T or A) in any path.
+    for (const p of svg.querySelectorAll('path')) expect(p.getAttribute('d')).toMatch(/^[MLHVZmlhvz\d\s.,-]+$/)
   })
 
   it('names each system as the card does', () => {

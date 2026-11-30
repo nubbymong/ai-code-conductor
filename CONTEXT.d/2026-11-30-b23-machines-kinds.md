@@ -6,7 +6,8 @@ was built without another review, as asked). The first build was cut off by a PC
 work resumed from its uncommitted tree.
 
 - **What a card shows.** Each machine's card leads with the mark of its system
-  (`src/renderer/components/MachineMark.tsx`): Windows, macOS, Ubuntu, Rocky Linux, Debian,
+  (`src/renderer/components/MachineMark.tsx`): Windows, macOS (a neutral glyph: the owner's call
+  below), Ubuntu, Rocky Linux, Debian,
   Fedora, Raspberry Pi, a plain Linux penguin for any other Linux, and a question mark while the
   system is not known. The marks are the app's own simplified drawings, with no id, so any number
   of cards can draw one. Then the system by name and version ("Rocky Linux 9.5"), the
@@ -72,13 +73,15 @@ fixed in its own commit after the first.
   Machines paragraph and the protocol reference (docs/remote/helper-protocol.md: the probe's
   `os-release`, `board` and `rpi-os` lines) updated.
 
-**Before any push or cut: the owner's call on the marks.** The ticket says to check each owner's
-trademark terms before a mark ships, and to use a neutral glyph with the OS name where a mark is
-not allowed; Apple's logo in particular is generally not licensed for third-party UI. The build
-draws the apple, Windows and Raspberry Pi shapes as the approved mockup does, and no check is on
-record. A pushed beta is public (on a Mac, This computer's card would show the apple), so the
-owner chooses before beta.23 is pushed: ship the marks as approved, or swap the named ones
-(Apple first) for a neutral glyph with the OS name now. Answer: not given yet.
+**The owner's call on the marks.** The ticket says to check each owner's trademark terms before a
+mark ships, and to use a neutral glyph with the OS name where a mark is not allowed. The first
+build drew the apple, Windows and Raspberry Pi shapes as the approved mockup does. Answer (owner,
+30 Nov 2026): Apple's trademark guidelines do not allow its logo without permission, so macOS
+uses a neutral glyph, a plain laptop outline, shown with the OS name "macOS" (This computer's
+card on a Mac, a machine's card; the Kind filter names it "macOS" in words and draws no mark).
+The Windows, Raspberry Pi, Tux and Linux distribution marks ship as approved. The mark test
+fails if an apple shape comes back (anything filled or curved, or any other drawing), and the
+Feature Guide says what a Mac shows.
 
 **Before stable.** The guided tour's Machines screenshot (`step-machines.jpg`) shows the page
 before this change and is retaken on the test VM. The ADR-009 adversarial pass covers this

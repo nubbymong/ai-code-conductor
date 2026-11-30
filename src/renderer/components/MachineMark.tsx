@@ -4,10 +4,13 @@ import type { MachineKind } from '../../shared/machine-kinds'
 // The mark a Machines page card leads with (2.1.3-beta.23, aicc_planning#464;
 // the approved mockup "machines-464"): each system's familiar shape and
 // colour, drawn here as the app's own simplified marks (no vendor logo file),
-// in a rounded tile tinted with the mark's hue. A machine that did not answer
-// its last Check has its mark greyed; one whose system is not known yet has a
-// question mark in a dashed tile. No mark uses an id (a gradient or a clip),
-// so any number of cards can show the same one.
+// in a rounded tile tinted with the mark's hue. macOS is the exception: Apple's
+// trademark guidelines do not allow its logo without permission, so a Mac gets
+// a plain laptop outline (the owner's decision, 30 Nov 2026), and its card
+// names it "macOS" beside it. A machine that did not answer its last Check has
+// its mark greyed; one whose system is not known yet has a question mark in a
+// dashed tile. No mark uses an id (a gradient or a clip), so any number of
+// cards can show the same one.
 
 /** What a mark is called, for its tile's label and hover text. */
 export const MARK_LABELS: Readonly<Record<MachineKind, string>> = {
@@ -39,10 +42,11 @@ const MARKS: Readonly<Record<MachineKind, React.ReactNode>> = {
       <rect x="16.7" y="16.7" width="10.9" height="10.9" rx=".7" />
     </g>
   ),
+  // A neutral glyph, not a logo: a laptop's screen and base, outlines only.
   macos: (
-    <g fill="currentColor">
-      <path d="M16.1 10.9C15 10.9 13.3 9.6 11.5 9.6C8.1 9.6 5.7 12.6 5.7 16.6C5.7 21.4 9 27.4 12 27.4C13.5 27.4 14.4 26.4 16.1 26.4C17.8 26.4 18.6 27.4 20.2 27.4C22.6 27.4 24.8 23.9 25.8 21.2C23.7 20.3 22.4 18.4 22.4 16.2C22.4 14.3 23.4 12.7 25 11.8C23.9 10.3 22.2 9.6 20.6 9.6C18.8 9.6 17.2 10.9 16.1 10.9Z" />
-      <path d="M16.1 9.1C16 6.6 18 4.2 20.6 4C20.8 6.6 18.8 9 16.1 9.1Z" />
+    <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="7" y="7.5" width="18" height="12.5" rx="1.6" />
+      <path d="M3.8 24.2H28.2" />
     </g>
   ),
   ubuntu: (

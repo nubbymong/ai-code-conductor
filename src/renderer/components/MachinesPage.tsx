@@ -11,7 +11,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { hostAccountNamer } from '../utils/hostAccounts'
 import { isAccountActive } from '../../shared/account-types'
 import type { MachineKind } from '../../shared/machine-kinds'
-import { MachineMark } from './MachineMark'
+import { MARK_LABELS, MachineMark } from './MachineMark'
 import { ProviderMark } from './sidebar/Badges'
 import { ROW_CLASS, RowButton, RowState, TerminalBadge } from './MachineRows'
 import type { RowTone } from '../utils/machineList'
@@ -38,7 +38,9 @@ const headerIcon = (
   </svg>
 )
 
-/** This computer's mark before main has said its system (or from a main that does not). */
+/** This computer's mark, and its system's plain name, while main has not
+ *  said its system: before its first answer, or when main's read of it
+ *  failed (that answer carries no system). */
 const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 
 const STATE_LABEL: Record<HelperState, string> = {
@@ -401,6 +403,9 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
 
   const system = status?.system
   const mark: MachineKind = system?.kind ?? PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown'
+  // The mark is never shown without its system's name (a Mac's is a neutral
+  // glyph, so its name says what it is): without main's read, the plain name.
+  const systemName = system?.name ?? (mark === 'unknown' ? '' : MARK_LABELS[mark])
   const rowName = hostAccountNamer(profiles, aliases, 'Account')
   const accounts = profilesInAddedOrder(profiles)
   const card = 'rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0'
@@ -433,10 +438,10 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                       </span>
                     )}
                   </div>
-                  {system && (
+                  {systemName && (
                     <div className="flex items-center gap-1.5 flex-wrap mt-[3px] text-xs" style={{ color: 'var(--text-secondary)' }} data-testid="machines-system">
-                      <span>{system.name}</span>
-                      <span className="font-mono text-[10.5px] leading-[14px] px-[5px] rounded border" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}>{system.arch}</span>
+                      <span>{systemName}</span>
+                      {system?.arch && <span className="font-mono text-[10.5px] leading-[14px] px-[5px] rounded border" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}>{system.arch}</span>}
                     </div>
                   )}
                   {status && (

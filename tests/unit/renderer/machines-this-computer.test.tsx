@@ -54,10 +54,32 @@ describe('This computer\'s card', () => {
     expect(card.querySelector('h2')?.textContent).toBe('This computer')
   })
 
-  it('before main says its system, the mark is the platform\'s, and no OS line is drawn', async () => {
+  // The owner's decision (30 Nov 2026): a Mac's mark is a neutral glyph, so
+  // the card always names it macOS beside it.
+  it('on a Mac: the neutral macOS glyph, named macOS with its version', async () => {
+    await open(status({ system: { kind: 'macos', name: 'macOS 15.1', arch: 'arm64' } }))
+    const mark = q('[data-testid="machines-this-card"] [data-testid="machine-mark"]')!
+    expect(mark.dataset.kind).toBe('macos')
+    expect(mark.querySelector('svg rect')).not.toBeNull()
+    expect(q('[data-testid="machines-system"]')?.textContent).toBe('macOS 15.1arm64')
+  })
+
+  it('before main says its system (or when its read failed): the platform\'s mark, with the system\'s plain name and no architecture', async () => {
     ;(window as any).electronPlatform = 'darwin'
     await open(status())
     expect(q('[data-testid="machines-this-card"] [data-testid="machine-mark"]')?.getAttribute('data-kind')).toBe('macos')
+    expect(q('[data-testid="machines-system"]')?.textContent).toBe('macOS')
+    ;(window as any).electronPlatform = 'win32'
+    act(() => root.unmount())
+    root = createRoot(container)
+    await open(status())
+    expect(q('[data-testid="machines-system"]')?.textContent).toBe('Windows')
+    // A platform this build has no mark for: neither a name nor a mark to name.
+    ;(window as any).electronPlatform = 'aix'
+    act(() => root.unmount())
+    root = createRoot(container)
+    await open(status())
+    expect(q('[data-testid="machines-this-card"] [data-testid="machine-mark"]')?.getAttribute('data-kind')).toBe('unknown')
     expect(q('[data-testid="machines-system"]')).toBeNull()
   })
 
