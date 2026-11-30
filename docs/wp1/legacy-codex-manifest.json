@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-30T04:52:59.887Z",
-  "head": "4c2589dce8f4f66366dde44a1ce1a648599f019c",
-  "tree": "96a36502a232f819c0bd8145f4b7d66176de598b",
+  "generatedAt": "2026-11-30T05:15:22.356Z",
+  "head": "3ac052134e3f3297459fbd51066c9b8e511df0d9",
+  "tree": "32de1eb8c03347c63ca9ec6838558e1865d3c6b5",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4103,
-  "excludedFileCount": 666,
+  "trackedFileCount": 4104,
+  "excludedFileCount": 667,
   "scannedFileCount": 3437,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1165,
-  "pathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
+  "matchedPathCount": 1164,
+  "pathDigest": "79a67771a2f79cae0c423fc0fdfc9cbb3ed6e42036ae155ebf7747bb40f0cdb0",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1552,25 +1552,18 @@
       "lineCount": 67
     },
     {
-      "path": "src/main/channel-emitters.ts",
+      "path": "src/main/channel-rules-store.ts",
       "predicates": [
         "P14"
       ],
       "lineCount": 2
     },
     {
-      "path": "src/main/channel-rules-store.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 3
-    },
-    {
       "path": "src/main/channel-rules.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 5
+      "lineCount": 1
     },
     {
       "path": "src/main/claude-account-identity.ts",
@@ -1611,7 +1604,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 80
+      "lineCount": 76
     },
     {
       "path": "src/main/codex-review-remote.ts",
@@ -1751,7 +1744,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 2
+      "lineCount": 1
     },
     {
       "path": "src/main/ipc/canvas-handlers.ts",
@@ -3833,7 +3826,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 2
     },
     {
       "path": "src/shared/codex-conversation-key.ts",
@@ -4952,7 +4945,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 14
     },
     {
       "path": "tests/unit/claude-cli-options-registry.test.ts",
@@ -5128,7 +5121,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 5
     },
     {
       "path": "tests/unit/logging/codex-log-binder.test.ts",
@@ -5592,7 +5585,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 212
+      "lineCount": 206
     },
     {
       "path": "tests/unit/main/codex-review-remote.test.ts",
