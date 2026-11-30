@@ -188,3 +188,31 @@ describe('the pane is drawn before it is read (ADR-009 round 1)', () => {
     expect(vi.mocked(logInfo).mock.calls.map((c) => String(c[0]))).toContain(`[codex-submit] ${SID}: a prompt came up as the text was typed; no further key sent`)
   })
 })
+
+describe('the clipboard paste\'s log line (aicc_planning#465)', () => {
+  // Codex attaches what its clipboard read finds, a picture or a copied
+  // image file, and this rule cannot tell which: its line says what came of
+  // "the clipboard's image" and never that a picture was pasted (the paste
+  // module's own line says what the clipboard held). Red on 82c146fd: "the
+  // clipboard picture pasted", for a copied file too.
+  it('a press in the terminal: what came of the clipboard\'s image, and no claim of a picture', async () => {
+    const { logInfo } = await import('../../../src/main/debug-logger')
+    vi.mocked(logInfo).mockClear()
+    let composer = ''
+    screen.openCodexScreen(SID, {
+      cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk,
+      // Codex's paste key, one write, attaches what its clipboard read finds.
+      write: (data) => {
+        if (data === '\u001bv') composer += '[Image #1] '
+        setTimeout(() => screen.feedCodexScreen(SID, composer ? draw(`${P} ${composer}`) : READY), 20)
+      },
+    })
+    screen.feedCodexScreen(SID, READY)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await screen.submitCodexClipboard(SID, '\u001bv', null, { readyWaitMs: 5_000, placeholderWaitMs: 5_000 })).toEqual({ outcome: 'placeholder' })
+    const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith(`[codex-paste] ${SID}:`))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(new RegExp(`^\\[codex-paste\\] ${SID}: the clipboard's image pasted \\(a press in the terminal: nothing more typed\\); the rule read `))
+    expect(lines[0]).not.toMatch(/picture/)
+  })
+})

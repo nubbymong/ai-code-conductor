@@ -88,8 +88,12 @@ describe('the fixed chord-to-bytes table', () => {
 })
 
 describe('the account\'s config folder and its keybindings file', () => {
-  it('a launch\'s account folder, else CLAUDE_CONFIG_DIR, else ~/.claude', () => {
-    expect(claudeConfigDirOf('C:\\acct\\one')).toBe('C:\\acct\\one')
+  // The account's config folder is the `.claude` folder its launch's home
+  // gives Claude Code, never the profile home (aicc_planning#465; the IPC
+  // layer works it out: paste-keybindings-folder.test.ts). This table takes
+  // the folder it is given as it is.
+  it('a launch\'s account config folder (its .claude) as given, else CLAUDE_CONFIG_DIR, else ~/.claude', () => {
+    expect(claudeConfigDirOf('C:\\acct\\one\\.claude')).toBe('C:\\acct\\one\\.claude')
     const before = process.env.CLAUDE_CONFIG_DIR
     try {
       process.env.CLAUDE_CONFIG_DIR = 'C:\\elsewhere'

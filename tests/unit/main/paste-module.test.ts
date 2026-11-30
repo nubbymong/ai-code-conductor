@@ -23,11 +23,15 @@
 //    sentences alike.
 //  - Snap's token is taken for the press's own session (review round 1,
 //    R1-2).
-//  - The session's account folder (the profile it spawned under) reaches
-//    the table. With none, this computer's own config folder is read, and
+//  - The session's account config folder (its profile's `.claude` folder,
+//    as the IPC layer works it out: paste-keybindings-folder.test.ts)
+//    reaches the table. With none, this computer's own config folder is read, and
 //    here that is a scratch folder of this file's own (CLAUDE_CONFIG_DIR
 //    pointed at it before every test), never the real one: red with that
 //    line removed (the default ESC v, not the scratch folder's Ctrl+G).
+//  - The log line says what the clipboard held, a picture or a copied image
+//    file (aicc_planning#465: the Codex line said a picture for a copied
+//    file; red on 82c146fd, whose line named neither).
 //  (The path route behind the test switch, and its cases here, went in
 //  2.1.3-beta.22: ADR-032, aicc_planning#459; path-route-deleted.test.ts
 //  holds that it stays gone.)
@@ -59,6 +63,7 @@ const paste = await import('../../../src/main/paste')
 const { CLAUDE_CLIPBOARD_PASTE } = await import('../../../src/main/providers/claude/clipboard-paste')
 const { CODEX_CLIPBOARD_PASTE } = await import('../../../src/main/providers/codex/clipboard-paste')
 const { PASTE_SENTENCE, PASTE_NOTES, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, imagePasteKeyName } = await import('../../../src/shared/clipboard-paste')
+const { logInfo } = await import('../../../src/main/debug-logger')
 import type { NativeImage } from 'electron'
 import type { PasteSessionWhere } from '../../../src/main/paste'
 
@@ -72,8 +77,8 @@ const FILE = 'C:\\Users\\me\\Pictures\\shot.png'
  */
 const SHOTS = join(parse(process.cwd()).root, 'res', 'screenshots')
 const SNAP_FILE = join(SHOTS, 'screenshot-2026-11-28-101500.jpg')
-/** A session's account folder, in this OS's own shape, as main's profile folders are. */
-const ACCOUNT_DIR = join(parse(process.cwd()).root, 'acct', 'one')
+/** A session's account config folder, in this OS's own shape, as main's profile folders are. */
+const ACCOUNT_DIR = join(parse(process.cwd()).root, 'acct', 'one', '.claude')
 /**
  * This computer's own Claude Code config folder, for a session with no
  * account folder (accountDir null: claudeConfigDirOf reads CLAUDE_CONFIG_DIR,
@@ -206,6 +211,21 @@ describe('a Claude Code or Codex session on this computer', () => {
       expect(written, p).toEqual([])
       expect(door, p).toHaveLength(1)
     }
+  })
+
+  it('the log line says what the clipboard held: a picture, or a copied image file that Codex reads as it is (aicc_planning#465)', async () => {
+    vi.mocked(logInfo).mockClear()
+    await press('image', false)
+    provider = 'codex'
+    onClipboard = null
+    files = [FILE]
+    sizes = { [FILE]: 1000 }
+    await press('image', true)
+    const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[paste] s1:'))
+    expect(lines).toEqual([
+      '[paste] s1: the image paste key from outside the terminal, with a picture on the clipboard: sent',
+      '[paste] s1: the image paste key in the terminal, with a copied image file on the clipboard: sent',
+    ])
   })
 
   it('a copied image file for Claude Code that this computer\'s clipboard did not take: no key, and the hint says it was not written', async () => {

@@ -1064,7 +1064,8 @@ export type PasteKey =
 export interface ClipboardPasteRule {
   /** The key the app sends for the CLI's image paste in a session on this
    *  computer: `accountDir` is the config folder the session's launch gave
-   *  the CLI (its account's own folder; null on this computer's own
+   *  the CLI (its account's own config folder, the one the CLI reads its
+   *  files from, not the account's home; null on this computer's own
    *  sign-in), whose own keybindings a CLI may read. */
   key(ctx: { platform: NodeJS.Platform; accountDir: string | null }): PasteKey
   /** Whether the CLI's clipboard read takes a copied image file itself, so
