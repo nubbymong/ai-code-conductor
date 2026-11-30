@@ -332,6 +332,17 @@ export interface SessionState {
   sessions: SavedSession[]
   activeSessionId: string | null
   savedAt: number
+  /** aicc_planning#466, set by main only: main's clock just before it last
+   *  read the transcript binder for every tab's resume target in this file.
+   *  Stamped at every write main makes (a save of the tab list, a save on a
+   *  move, an exit flush), not only at a save of the tab list as savedAt is,
+   *  so it says what the file's targets already reflect. A tab's conversation
+   *  record counts as newer than the file only when it is later than this
+   *  (and than savedAt, should that be later; session-restore-newest.ts). A
+   *  refused or failed write leaves the time on disk as it was. Absent on
+   *  files written before #466; those compare with savedAt. The renderer
+   *  never sends it (buildSessionState makes a new object). */
+  resumeTargetsAt?: number
   /** SSH Persistent (Phase 1): remotes left running for a later reattach. Absent
    *  on files written before this feature; round-trips untouched through the
    *  main-side save/load (only `sessions` is migrated). */

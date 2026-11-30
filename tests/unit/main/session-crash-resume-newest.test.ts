@@ -18,6 +18,10 @@
 //      at the first message) is saved with no target and the conversation
 //      it is bound to (pendingResumeUuid), so a save of the tab list before
 //      that first message does not hide its record from the next start.
+//   5. Every write main makes stamps when it read the binder for the file's
+//      targets (resumeTargetsAt), and a record counts as newer only when it
+//      is later than that: a record from before a later move whose own
+//      record was lost never brings back the conversation the tab left.
 import { describe, it, expect, vi } from 'vitest'
 import { createSessionDurability } from '../../../src/main/session-durability'
 import { makeTranscriptBinder } from '../../../src/main/logging/transcript-binder'
@@ -50,6 +54,10 @@ function rig() {
     }
   }
   const rows = new Map<string, ConversationRecord>()
+  /** While on, a bind's record never reaches the database (the logging worker
+   *  not listening at the bind and the app stopping before it is back, a quit
+   *  while it is busy, a stop before it commits). */
+  let recordsLost = false
   /** Conversations whose transcript is not there (or its head cannot be read) yet. */
   const unwritten = new Set<string>()
   const resolve = (p: string) => {
@@ -65,6 +73,7 @@ function rig() {
     debounceMs: 100,
     heuristicDelayMs: 20_000,
     persist: (sessionId, path, uuid) => {
+      if (recordsLost) return
       for (const [other, r] of rows) if (other !== sessionId && r.uuid === uuid) rows.delete(other)
       rows.set(sessionId, { uuid, path, updatedAt: now })
     },
@@ -96,6 +105,8 @@ function rig() {
     },
     save,
     retainSessions: (open: ReadonlySet<string>) => binder.retainLastExact(open),
+    // Main's one clock: the records' times and the file's resumeTargetsAt.
+    now: () => now,
     log,
   })
   /** A hook or status line reports the tab's transcript; the debounce settles. */
@@ -118,7 +129,8 @@ function rig() {
       resolveResumeTargetFromTranscript: resolve,
     })
   }
-  return { binder, d: core, save, failWrites, file, log, rows, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
+  const loseRecords = (on: boolean) => { recordsLost = on }
+  return { binder, d: core, save, failWrites, file, log, rows, loseRecords, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
 }
 
 describe('a move to another conversation is saved at once (aicc_planning#466, part 1)', () => {
@@ -160,7 +172,7 @@ describe('a move to another conversation is saved at once (aicc_planning#466, pa
     expect(r.save).not.toHaveBeenCalled()
   })
 
-  it("the write keeps the tab list's own save time", () => {
+  it("the write keeps the tab list's own save time, and stamps the time main read the binder for it", () => {
     const r = rig()
     r.binder.registerRun('T', A.cwd, 1)
     r.bind('T', A)
@@ -169,6 +181,36 @@ describe('a move to another conversation is saved at once (aicc_planning#466, pa
     r.advance(60_000)
     r.bind('T', B)
     expect(r.file().savedAt).toBe(savedAt)
+    expect(r.file().resumeTargetsAt).toBe(r.clock())
+    // The move's own record is not later than the write that holds it.
+    expect(r.file().resumeTargetsAt).toBeGreaterThanOrEqual(r.rows.get('T')!.updatedAt)
+  })
+
+  it('every write main makes stamps that time (a save of the tab list, a save on a move, an exit flush); a write that fails leaves the time on disk as it was', () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.advance(1_000)
+    // The renderer dates its save before the IPC hop; main stamps its own time.
+    r.d.saveEnriched({ sessions: [{ id: 'T', provider: 'claude' }], activeSessionId: null, savedAt: r.clock() - 50 } as unknown as SessionState)
+    expect(r.file().savedAt).toBe(r.clock() - 50)
+    expect(r.file().resumeTargetsAt).toBe(r.clock())
+    r.advance(1_000)
+    r.bind('T', B)
+    expect(r.file().resumeTargetsAt).toBe(r.clock())
+    r.advance(1_000)
+    r.d.flushOnExit('before-quit')
+    expect(r.file().resumeTargetsAt).toBe(r.clock())
+    const onDisk = r.file()
+    const stampOnDisk = onDisk.resumeTargetsAt
+    r.failWrites(true)
+    r.advance(1_000)
+    r.bind('T', C)
+    r.d.flushOnExit('SIGTERM')
+    expect(r.save).toHaveBeenCalledTimes(5)
+    expect(r.file()).toBe(onDisk)
+    expect(r.file().resumeTargetsAt).toBe(stampOnDisk)
+    expect(stampOnDisk).toBeLessThan(r.clock())
   })
 
   it('nothing is written before the first save this run, after a clear, or for a tab the saved state does not hold', () => {
@@ -374,6 +416,72 @@ describe('the next start takes the newer record (aicc_planning#466, parts 2 and 
     expect(state!.sessions[0].resumeUuid).toBeUndefined()
   })
 
+  it('the same with no save of the tab list between the two /clears: no conversation, never the one the tab left', async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(B.uuid)
+    r.unwritten.add(C.uuid)
+    r.advance(1_000)
+    r.bind('T', B) // its record is written
+    r.advance(1_000)
+    r.loseRecords(true)
+    r.bind('T', C) // the file marks T bound to C; C's record never reaches the database
+    expect(r.boundUnwritten('T')).toBe(C.uuid)
+    expect(r.rows.get('T')!.uuid).toBe(B.uuid)
+    r.unwritten.delete(B.uuid)
+    r.unwritten.delete(C.uuid)
+    const state = await r.nextStart()
+    expect(state!.sessions[0].resumeUuid).toBeUndefined()
+  })
+
+  it("a later move whose record is lost, then a hard stop: the conversation the file holds, never the one the tab left", async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.advance(1_000)
+    r.bind('T', B) // its record is written, later than the save of the tab list
+    r.advance(1_000)
+    r.loseRecords(true)
+    r.bind('T', C) // the file holds C; C's record never reaches the database
+    expect(r.written('T')).toEqual(C)
+    expect(r.rows.get('T')!.uuid).toBe(B.uuid)
+    const state = await r.nextStart()
+    expect(state!.sessions[0]).toMatchObject({ resumeUuid: C.uuid, resumeCwd: C.cwd })
+  })
+
+  it('the same after a clean quit (its exit flush): the conversation the file holds', async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.advance(1_000)
+    r.bind('T', B)
+    r.advance(1_000)
+    r.loseRecords(true) // the quit lands while the logging worker is busy
+    r.bind('T', C)
+    r.advance(1_000)
+    r.d.flushOnExit('before-quit')
+    expect(r.written('T')).toEqual(C)
+    const state = await r.nextStart()
+    expect(state!.sessions[0]).toMatchObject({ resumeUuid: C.uuid, resumeCwd: C.cwd })
+  })
+
+  it('a move whose write fails: the time on disk is as it was, so its record still wins at the next start', async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.failWrites(true) // a held file, a full disk, or the read-failure latch
+    r.advance(1_000)
+    r.bind('T', B)
+    expect(r.written('T')).toEqual(A)
+    const state = await r.nextStart()
+    expect(state!.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+  })
+
   it('two tabs in one folder, each moved since the save: each resumes its own, never swapped or shared', async () => {
     const r = rig()
     r.binder.registerRun('T1', A.cwd, 1)
@@ -448,6 +556,27 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
 
   it('a record from the same moment as the save is not newer: the saved target', async () => {
     const { result } = run(file([onA()]), { T: rec(B, SAVED_AT) })
+    expect((await result)!.sessions[0].resumeUuid).toBe(A.uuid)
+  })
+
+  it("a record later than the tab list's save but not than main's last write of the targets: the saved target", async () => {
+    // A save on a move or an exit flush since: the file's targets already reflect the record.
+    const before = { ...file([onA()]), resumeTargetsAt: SAVED_AT + 10 }
+    const copy = JSON.parse(JSON.stringify(before))
+    const { result, log } = run(before, { T: rec(B, SAVED_AT + 5) })
+    expect(await result).toEqual(copy)
+    expect(log.mock.calls[0][0]).toMatch(/tab T resumes 11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa \(the saved tab state; its conversation record is not newer\)/)
+  })
+
+  it("a record later than main's last write of the targets wins, and the log names that write's time", async () => {
+    const { result, log } = run({ ...file([onA()]), resumeTargetsAt: SAVED_AT + 10 }, { T: rec(B, SAVED_AT + 11) })
+    expect((await result)!.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+    const lastWrite = new Date(SAVED_AT + 10).toISOString()
+    expect(log.mock.calls.map((c) => c[0]).join('\n')).toContain(`newer than the saved tab state, last written at ${lastWrite}, which had ${A.uuid}`)
+  })
+
+  it('a save time later than the stamped one (a clock set back between them): the later one counts', async () => {
+    const { result } = run({ ...file([onA()]), resumeTargetsAt: SAVED_AT - 100 }, { T: rec(B, SAVED_AT - 50) })
     expect((await result)!.sessions[0].resumeUuid).toBe(A.uuid)
   })
 

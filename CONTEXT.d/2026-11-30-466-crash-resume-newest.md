@@ -22,8 +22,9 @@ unclean stop, is out of scope).**
 2. Prefer the newer record at the start. `session:load` now runs
    `loadNewest`: `load()`, then `session-restore-newest.ts`. A Claude Code tab
    takes its own row (keyed by the tab's id, never the newest file in a folder)
-   when the row is newer than the file's `savedAt` (or names the conversation
-   the file saved the tab as bound to, below), names a different
+   when the row is newer than the file's last write (`resumeTargetsAt`,
+   below) or names the conversation the file saved the tab as bound to
+   (below), names a different
    conversation, and its transcript is there with a readable head. This runs
    before any restored tab spawns, so the first spawn resumes the newer
    conversation and its resume bind keeps the row on it. If a row would put a
@@ -51,18 +52,35 @@ bind names (session-resume-enrich.ts). Only main sets it. The renderer never
 sets or reads it, but while the resume prompt is unanswered every save of the
 tab list hands back, untouched, the saved set the prompt offers, mark included,
 so `session:save` must keep it. At the next start a tab saved with no target
-takes its own row for that same conversation whatever `savedAt` says, once the
-transcript is there.
-So a save of the tab list between the `/clear` and the first message (a tab
-opened or closed, an account pin), later than the row, no longer hides it, and
-a new tab whose first bind lands before its first save is covered the same
-way. A bind that decides the target any other way removes the mark, and a
-change of the mark alone (a second `/clear` before the first message) is
-written, so a lost row never brings back a conversation the tab left. A save
-on a move still keeps the file's `savedAt`. Chosen over a save when the
-transcript first becomes readable: that needs a callback on every repeat
-bind (every hook and status line tick), a set of owed tabs and a rate limit,
-and still loses the tab if the app stops before the next tick.
+takes its own row for that same conversation whatever the file's times say,
+once the transcript is there. So a save of the tab list between the `/clear`
+and the first message (a tab opened or closed, an account pin), later than
+the row, no longer hides it, and a new tab whose first bind lands before its
+first save is covered the same way. A bind that decides the target any other
+way removes the mark, and a change of the mark alone (a second `/clear` before
+the first message) is written. Chosen over a save when the transcript first
+becomes readable: that needs a callback on every repeat bind (every hook and
+status line tick), a set of owed tabs and a rate limit, and still loses the
+tab if the app stops before the next tick.
+
+**Decision: a row is compared with the file's last write, not the tab list's
+save time.** `savedAt` moves only at a save of the tab list, while the save on
+a move and the exit flush also write every tab's target. Compared with
+`savedAt`, the row of a tab's earlier move still counted as newer when the
+row of its later move was lost (the logging worker not listening at the bind,
+a quit while it was busy, a stop before it committed), and the start brought
+back the conversation the tab had left, after a clean quit too. So main now
+stamps `resumeTargetsAt` (src/shared/types.ts) at every write it makes: its
+own clock, taken just before it reads the binder, the clock the row's
+`updatedAt` comes from. The file's targets reflect every row up to that time,
+and the start counts a row as newer only when it is later than it (the later
+of it and `savedAt`). A refused or failed write leaves the time on disk as it
+was, so a row newer than it still wins. A file an older version wrote has no
+`resumeTargetsAt` and is compared with its `savedAt`, as before. `savedAt`
+itself is still the tab list's own save time. A row the file has seen never
+replaces the file's target; a tab can still come back on an older
+conversation only when both its row and the file's write of its later move
+were lost.
 
 **Log lines.** A save that returns false is logged as "not written (the
 read-failure latch REFUSED it, or the write failed)": saveSessionState

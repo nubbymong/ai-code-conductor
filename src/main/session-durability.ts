@@ -41,11 +41,17 @@ export interface DurabilityDeps {
    *  durable conversation record when the saved file is behind it
    *  (session-restore-newest.ts has the rules). Absent: the state as loaded. */
   preferNewer?: (state: SessionState) => Promise<SessionState | null>
+  /** aicc_planning#466: main's clock, for the state's resumeTargetsAt (the
+   *  conversation records' times come from the same clock). Default Date.now. */
+  now?: () => number
   log?: (msg: string) => void
 }
 
 export interface SessionDurability {
-  /** Enrich (from the binder) + cache + persist. The single `session:save` path. */
+  /** Enrich (from the binder) + cache + persist. The single `session:save` path.
+   *  Like every write main makes (the save on a move, the exit flush), it
+   *  stamps the state's resumeTargetsAt with main's time just before the
+   *  binder is read (aicc_planning#466). */
   saveEnriched: (state: SessionState) => boolean
   /** The single `session:load` path: the saved state, and main's own records
    *  in it read back (P3.6: the uncertain claims). Null when none. While a
@@ -73,8 +79,10 @@ export interface SessionDurability {
    *  it is bound to (pendingResumeUuid, session-resume-enrich.ts); the next
    *  start takes its conversation record for that conversation once the
    *  transcript is there (loadNewest), even after a later save of the tab
-   *  list. The state's savedAt is left as it was. True when written. Never
-   *  throws. */
+   *  list. The state's savedAt (the tab list's own save time) is left as it
+   *  was; its resumeTargetsAt is stamped, as at every write main makes, so a
+   *  record the write already reflects never counts as newer than the file
+   *  at the next start. True when written. Never throws. */
   persistOnMove: (sessionId: string) => boolean
   /** Re-enrich the cached state and persist it on an exit path. No-op until a
    *  state has been saved this run; honest about a latch refusal. Never throws.
@@ -118,6 +126,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
    *  save succeeds (the saved state replaces the set): retryClear. */
   let bakLeft = false
   const log = deps.log ?? (() => {})
+  const now = deps.now ?? (() => Date.now())
 
   function saveEnriched(state: SessionState): boolean {
     return persist(state, 'save')
@@ -125,11 +134,15 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
 
   function persist(state: SessionState, why: string): boolean {
     cleared = false
+    // aicc_planning#466: taken before the binder is read, so every bind this
+    // write reflects was committed at or before it (resumeTargetsAt).
+    const at = now()
     // aicc_planning#104: a session whose lookup gives no target carries the one
     // it had in the state saved before (never after a clear: `last` is null
     // then), and only while it names the conversation the session's live or
     // last exact bind does (session-resume-enrich.ts).
     const enriched = enrichSessionStateWithResumeTargets(state, deps.enrichDeps, last)
+    enriched.resumeTargetsAt = at
     last = enriched
     retainOpenSessions(enriched)
     return write(enriched, why)
@@ -158,9 +171,18 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
       // A tab no save holds: nothing of it is in the file to bring up to date.
       if (!Array.isArray(state.sessions) || !state.sessions.some((s) => s && s.id === sessionId)) return false
       const before = conversationsOf(state)
+      // Taken before the binder is read, as at every write (persist).
+      const at = now()
       // The exit flush's re-stamp, from the binder as it is now.
       enrichSessionStateWithResumeTargets(state, deps.enrichDeps, state)
       if (conversationsOf(state) === before) return false
+      // aicc_planning#466: the file's targets now reflect every bind up to
+      // `at`, this move's included, so at the next start an earlier record
+      // of the tab (one whose later move's record was lost) does not count
+      // as newer than the file. A write that fails leaves the file and the
+      // time in it as they were, so this move's record still counts as newer
+      // there; every later write takes its own time.
+      state.resumeTargetsAt = at
       const ok = write(state, why)
       // saveSessionState answers false both when the read-failure latch
       // refuses and when the write fails; either way the file is as it was.

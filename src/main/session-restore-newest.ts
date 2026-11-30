@@ -13,8 +13,8 @@
  * older version that never saved on a move. So the `session:load` step
  * (session-durability.ts loadNewest) hands the loaded state here, and a
  * Claude tab takes its record instead of its saved target when the record:
- *   - is newer than the file's savedAt, or names the conversation the tab
- *     was saved as bound to with its transcript not written yet
+ *   - is newer than the file's last write (below), or names the conversation
+ *     the tab was saved as bound to with its transcript not written yet
  *     (pendingResumeUuid, on a tab saved with no target: a save of the tab
  *     list after the /clear and before the first message is later than the
  *     record, but says which conversation the tab was on),
@@ -24,6 +24,19 @@
  *     in (the same read every save makes, resolveResumeTargetFromTranscript).
  * Anything else keeps the saved target, so a file written by an older version
  * with no newer record restores exactly as before.
+ *
+ * The file's last write is its resumeTargetsAt: main's time just before it
+ * last read the binder for every target in the file, stamped at every write
+ * main makes (a save of the tab list, a save on a move, an exit flush), so
+ * the file's targets already reflect every record up to it. Not savedAt
+ * alone: savedAt moves only at a save of the tab list, and a record from
+ * before a later move whose own record was lost (the logging worker not
+ * listening, a quit while it was busy, a stop before it committed) would
+ * then count as newer and bring back the conversation the tab left. A
+ * refused or failed write leaves that time on disk as it was, so a record
+ * newer than it still wins. A file an older version wrote has no
+ * resumeTargetsAt and is compared with its savedAt; when both are there,
+ * the later one counts.
  *
  * Per tab, keyed by the tab's own id: never the newest file in a folder
  * (#480). Two tabs never end up on one conversation: a tab whose record names
@@ -111,13 +124,18 @@ export async function preferNewerConversationRecords(
   const log = deps.log ?? (() => {})
   const tabs = state.sessions.filter(isClaudeTab)
   if (tabs.length === 0) return state
-  const savedAt = typeof state.savedAt === 'number' && Number.isFinite(state.savedAt) ? state.savedAt : null
+  const timeOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  const savedAt = timeOf(state.savedAt)
   const saved = (s: SavedSession) => (typeof s.resumeUuid === 'string' && s.resumeUuid ? s.resumeUuid : 'no conversation')
   if (savedAt === null) {
     // Nothing to compare a record with: every tab as saved.
     for (const s of tabs) log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (the saved tab state; it has no save time to compare its conversation record with)`)
     return state
   }
+  // The file's last write (the rules above): the later of its resumeTargetsAt
+  // and its savedAt; savedAt alone for a file an older version wrote.
+  const targetsAt = timeOf(state.resumeTargetsAt)
+  const writtenAt = targetsAt === null ? savedAt : Math.max(savedAt, targetsAt)
 
   const now = deps.now ?? (() => Date.now())
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as { unref?: () => void }).unref?.() }))
@@ -159,7 +177,7 @@ export async function preferNewerConversationRecords(
     if ('unavailable' in got) { reasons.set(s, 'the saved tab state; its conversation record could not be read in time'); continue }
     const r = got.record
     if (!r) { reasons.set(s, 'the saved tab state; it has no conversation record'); continue }
-    const newer = r.updatedAt > savedAt
+    const newer = r.updatedAt > writtenAt
     if (!newer && !sameConversation(r.uuid, boundUnwritten(s))) { reasons.set(s, 'the saved tab state; its conversation record is not newer'); continue }
     if (sameConversation(r.uuid, s.resumeUuid)) { reasons.set(s, 'the saved tab state, which its newer conversation record confirms'); continue }
     let target: Target | null = null
@@ -199,8 +217,8 @@ export async function preferNewerConversationRecords(
       s.resumeCwd = m.target.cwd
       delete s.pendingResumeUuid
       log(m.newer
-        ? `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, newer than the saved tab state of ${describeTime(savedAt)}, which had ${was})`
-        : `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, the conversation the saved tab state of ${describeTime(savedAt)} names as bound before its transcript was written)`)
+        ? `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, newer than the saved tab state, last written at ${describeTime(writtenAt)}, which had ${was})`
+        : `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, the conversation the saved tab state, last written at ${describeTime(writtenAt)}, names as bound before its transcript was written)`)
     } else {
       log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (${reasons.get(s) ?? 'the saved tab state'})`)
     }
