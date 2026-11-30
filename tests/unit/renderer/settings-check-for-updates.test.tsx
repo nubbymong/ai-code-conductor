@@ -161,8 +161,8 @@ describe('Settings > Check for Updates (#142)', () => {
 /**
  * aicc_planning#461: main now installs only what a fresh check on the saved
  * channel finds. A field still offering what the earlier channel found would
- * send the user to Install now and Installer not found, with the button then
- * stuck on Installing... until Settings is opened again.
+ * send the user to Install now and Installer not found, so a change of
+ * channel starts the field over.
  */
 describe('Settings > Check for Updates after a change of update channel (aicc_planning#461)', () => {
   let cleanup: (() => void) | null = null
