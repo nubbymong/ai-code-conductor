@@ -627,7 +627,7 @@ describe('github-update', () => {
   // The channel is now the saved choice, or else the running build's own
   // (effectiveUpdateChannel). The running version is the build-time define,
   // set here as the build sets it. Each release carries the Mac download named
-  // with its macOS 13 floor (see the #369 block below), so the macOS CI leg
+  // with its macOS 13 floor (see the aicc_planning#369 block below), so the macOS CI leg
   // answers as the others do.
   describe('the channel a build starts on (aicc_planning#469)', () => {
     const proc = process as unknown as { getSystemVersion?: () => string }
@@ -689,7 +689,7 @@ describe('github-update', () => {
       expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3, channel: stable)')
     })
 
-    it('a stable build keeps a saved beta, with or without the flag, and a chosen beta', async () => {
+    it('a stable build keeps a saved beta, with or without the flag', async () => {
       vi.stubGlobal('__APP_VERSION__', '2.1.3')
       for (const saved of [{ updateChannel: 'beta' }, { updateChannel: 'beta', updateChannelChosen: true }]) {
         settingsOnDisk = saved

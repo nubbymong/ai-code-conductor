@@ -42,5 +42,10 @@ chip and pill read the same saved value, so they were missing for the same time.
   `tests/unit/main/verbose-baseline-channel-wiring.test.ts` (the baseline asks
   `getUpdateChannel`). Red with the source fix reverted; the chosen-stable cases are red with
   only the flag check removed, and the downgrade pin is red with `>= 0` or no version check.
+  aicc_planning#455's test (`tests/unit/renderer/bottombar-update-channel-change.test.ts`)
+  told the old story (a stable default, then onboarding saves beta), which no longer happens.
+  It now starts from a chosen stable and has the user pick beta, the write the Review page and
+  Settings make, and its mocked main reads the saved settings through `effectiveUpdateChannel`.
+  Its cases are red with `channel` dropped from the footer effect's dependency list.
 - **Still to do.** The two VM checks the ticket asks for (a fresh beta install, and a beta over
   a finished stable install) are not run here.

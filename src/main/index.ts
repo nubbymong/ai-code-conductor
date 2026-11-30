@@ -785,7 +785,7 @@ if (!gotTheLock) {
     // else the bundled file, and a good read is pushed as a registry reload.
     void refreshModelRegistry().then((changed) => { if (changed) sentinelModelDataChanged() })
     // Sentinel (spec 2026-06-11): optional service; OFF = no init, dot hidden, zero impact.
-    // readConfig('settings') is available here (same pattern as the beta-channel read below).
+    // readConfig('settings') is available here (getUpdateChannel reads the same file for the beta-channel check below).
     {
       const sentinelSettings = readConfig<{ sentinelEnabled?: boolean }>('settings')
       if (isSentinelEnabled(sentinelSettings?.sentinelEnabled)) {
