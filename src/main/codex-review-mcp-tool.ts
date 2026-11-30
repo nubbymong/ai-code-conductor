@@ -19,7 +19,6 @@ import { providerLaunchRefusal } from './provider-launch-gate'
 import type { ProviderId, ProviderLaunchRefusal } from '../shared/providers'
 import { recordReview } from './codex-review-usage'
 import { logInfo } from './debug-logger'
-import { emitCodexReviewComplete } from './channel-emitters'
 import { produceReviewDiff, produceReviewFiles } from './review-diff'
 import type { ReviewDiffResult, ReviewFilesResult } from './review-diff'
 import { withInstalledCodexModels } from '../shared/model-registry'
@@ -135,8 +134,6 @@ interface ReviewSpec {
   ranOn: (pick: ReviewPick, reported: readonly string[] | undefined | null) => string
   /** After the run, whatever the outcome (a failed turn still used quota). */
   onUsage?: (sessionId: string, usage: ReviewUsage) => void
-  /** A finished review, for channel routing. Best-effort. */
-  onReview?: (sessionId: string, review: string) => void
 }
 
 const CODEX_SPEC: ReviewSpec = {
@@ -151,22 +148,6 @@ const CODEX_SPEC: ReviewSpec = {
   choose: (args, registry) => chooseCodexReview(args, registry),
   ranOn: (pick) => codexRanOn(pick),
   onUsage: (sid, usage) => recordReview(sid, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, rateLimit: null }),
-  onReview: (sid, review) => {
-    // The event names no pull request, so the channel rules engine drops it
-    // (channel-rules.ts, nubbymong/aicc_planning#453): the tool result is the
-    // review's only delivery. authorSessionId is the session that asked, not a
-    // pull request author: a caller that adds a prNumber must also pass the
-    // author's session, or Codex Routing pastes the review a second time into
-    // the session that asked. Best-effort: never breaks the review result.
-    // Count numbered list items as a rough finding count (at least one).
-    const findingCount = (review.match(/^\s*\d+\./gm) ?? []).length || 1
-    emitCodexReviewComplete({
-      prNumber: undefined,
-      authorSessionId: sid,
-      findingCount,
-      findings: review.slice(0, 500),
-    })
-  },
 }
 
 const CLAUDE_SPEC: ReviewSpec = {
@@ -381,9 +362,7 @@ async function runReview(
         }
         return { isError: true, text: `${name} review failed: ${out.message}${formatFooter(out.usage, name, ranOn)}` }
       }
-      const review = out.text
-      try { spec.onReview?.(cccSessionId, review) } catch { /* channels emit is best-effort */ }
-      return { isError: false, text: review + formatFooter(out.usage, name, ranOn) }
+      return { isError: false, text: out.text + formatFooter(out.usage, name, ranOn) }
     } finally {
       // The run has settled: it exited, or a stop killed its chain, or the
       // bound (CODEX_KILL_SETTLE_MS) passed with its processes still being
@@ -576,7 +555,7 @@ export function codexRemoteReview(): ProviderRemoteReview | undefined {
 }
 
 /** The running app's deps for a review on a machine: the machine side, the
- *  registry, main's launch rule, the usage record and the channels. */
+ *  registry, main's launch rule and the usage record. */
 function runningAppRemoteDeps(host: RemoteReviewHost | null): RemoteReviewDeps | null {
   if (!host) return null
   return {
@@ -585,7 +564,6 @@ function runningAppRemoteDeps(host: RemoteReviewHost | null): RemoteReviewDeps |
     launchRefusal: (providerId) => providerLaunchRefusal(providerId),
     reviewer: () => codexRemoteReview(),
     onUsage: (sid, usage) => CODEX_SPEC.onUsage?.(sid, usage),
-    onReview: (sid, review) => CODEX_SPEC.onReview?.(sid, review),
   }
 }
 
