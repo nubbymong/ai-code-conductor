@@ -30,8 +30,8 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 const NAMES: ScriptName[] = SCRIPT_NAMES
 const SHA = 'a'.repeat(64)
 const PI: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'pi.lan', port: 22, user: 'nick', label: 'Pi', addedAt: 1,
-  os: 'Linux', arch: 'aarch64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
+  did: '0123456789abcdef0123456789abcdef', host: 'pi.lan', port: 22, user: 'dev', label: 'Pi', addedAt: 1,
+  os: 'Linux', arch: 'aarch64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
   path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: '', linger: 'no' },
 }
@@ -41,7 +41,7 @@ describe('the Pi\'s note 3: no linger, no systemd --user, no /run/user', () => {
     expect(NAMES).toContain('field')
   })
   it('an SSH Persistent tab goes through the helper, kept until it is ended, on a machine with Linger no and KillUserProcesses no', () => {
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~' }, shellOnly: false, machine: PI, bundledSha256: () => SHA })).toMatchObject({ via: 'helper', kind: 'until-ended' })
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~' }, shellOnly: false, machine: PI, bundledSha256: () => SHA })).toMatchObject({ via: 'helper', kind: 'until-ended' })
   })
   for (const name of NAMES) {
     it(`${name}: asks for no linger, starts no systemd unit, and uses no /run/user`, () => {
@@ -98,7 +98,7 @@ describe('the Pi\'s note 7: only the helper\'s own sessions, by its own ids', ()
 
 describe('the Pi\'s note 8: no TCP listener', () => {
   it('every exec is one ssh with no forwarding flag', () => {
-    const args = execArgv({ host: 'pi.lan', port: 22, user: 'nick' }, { version: [9, 2] }, 'true')
+    const args = execArgv({ host: 'pi.lan', port: 22, user: 'dev' }, { version: [9, 2] }, 'true')
     for (const flag of ['-L', '-R', '-D', '-W', '-N', '-f', '-M', '-S']) expect(args).not.toContain(flag)
     // Each forwarding option the exec gives turns one off, and every forwarding is cleared.
     expect(args).toContain('ClearAllForwardings=yes')

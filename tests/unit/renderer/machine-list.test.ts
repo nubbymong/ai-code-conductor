@@ -57,7 +57,7 @@ const LIST: ListedMachine[] = [
   machine({ key: 'garage-pi', kind: 'pi', os: 'Raspberry Pi OS 12', address: 'pi@192.0.2.33:22', lastSeen: NOW - HOUR }),
   machine({ key: 'attic-server', kind: 'ubuntu', os: 'Ubuntu 24.04', status: 'down', lastSeen: NOW - 3 * DAY }),
   machine({ key: 'old-tower', kind: 'debian', os: 'Debian 11', status: 'down' }),
-  machine({ key: 'render-node', kind: 'unknown', os: '', status: 'new', address: 'kit@198.51.100.7:22' }),
+  machine({ key: 'render-node', kind: 'unknown', os: '', status: 'new', address: 'dev@198.51.100.7:22' }),
   machine({ key: 'win-box', kind: 'windows', os: 'Windows', lastSeen: NOW - 2 * HOUR }),
 ]
 const keys = (l: ListedMachine[]) => l.map((m) => m.key)
@@ -96,7 +96,9 @@ describe('the filters', () => {
   it('the search finds a name or an address, in any case', () => {
     expect(only({ text: 'PI' })).toEqual(['garage-pi'])
     expect(only({ text: '192.0.2.33' })).toEqual(['garage-pi'])
-    expect(only({ text: ' kit@ ' })).toEqual(['render-node'])
+    expect(only({ text: ' DEV@198.51.100.7 ' })).toEqual(['render-node'])
+    // An address written in capitals is found in any case too (the name here does not match).
+    expect(matchesFilter(machine({ key: 'x', address: 'dev@Box.LAN:22' }), { ...NO_FILTER, text: 'box.lan' })).toBe(true)
     expect(only({ text: 'nothing like it' })).toEqual([])
     expect(filtering({ ...NO_FILTER, text: 'x' })).toBe(true)
   })

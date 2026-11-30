@@ -31,7 +31,7 @@ const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => 
   bundled: { ok: true, version: '0.1.0', files: [{ arch: 'x86_64', size: 3_000_000, sha12: 'abcdef012345' }, { arch: 'aarch64', size: 2_800_000, sha12: '0123456789ab' }] },
   machines: [],
   candidates: [
-    { configId: 'cfg-key', label: 'Rocky', target: 'nick@rocky.lan:22', addable: true },
+    { configId: 'cfg-key', label: 'Rocky', target: 'dev@rocky.lan:22', addable: true },
     { configId: 'cfg-pass', label: 'Pi', target: 'pi@pi.lan:22', addable: false, why: 'It signs in with a password.' },
   ],
   ...over,
@@ -42,7 +42,7 @@ let root: Root
 function install(s: RemoteMachinesState) {
   const remote = {
     state: vi.fn(async () => s),
-    prepare: vi.fn(async () => ({ ok: true, token: TOKEN, target: 'nick@rocky.lan:22', details: ['One file into ~/.aicc in your account there: 2.9 MB.', 'SHA-256 abcdef012345 (x86-64)'] })),
+    prepare: vi.fn(async () => ({ ok: true, token: TOKEN, target: 'dev@rocky.lan:22', details: ['One file into ~/.aicc in your account there: 2.9 MB.', 'SHA-256 abcdef012345 (x86-64)'] })),
     add: vi.fn(async () => ({ ok: true, message: 'Added rocky.lan. Its self-test passed.' })),
     check: vi.fn(async () => ({ ok: true, message: 'rocky.lan passed its check.' })),
     remove: vi.fn(async () => ({ ok: true, message: 'Removed the session helper from rocky.lan.' })),
@@ -115,7 +115,7 @@ describe('Other machines on the Machines page', () => {
   })
 
   it('a card says whether the machine is checked and which configs run through the helper, Check checks it, Remove asks first', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'its self-test failed (pty)' }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'its self-test failed (pty)' }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     const remote = install(state({ machines: [m] }))
     await mount()
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toContain('Not checked: its self-test failed (pty)')
@@ -137,7 +137,7 @@ describe('Other machines on the Machines page', () => {
   // version" beside 0.1.0, the version both builds' helpers carry; the file is
   // compared by its SHA-256, so the line names the file, never a version.
   it('a machine holding another helper file than this build\'s says Check installs this one, and never claims another version', async () => {
-    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: REMOTE_OTHER_HELPER }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }] }))
+    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: REMOTE_OTHER_HELPER }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }] }))
     await mount()
     const line = container.querySelector('[data-testid="remote-machine-state"]')?.textContent
     expect(line).toBe('Not checked: this build of the app carries a different session helper file; press Check to install it; until then a new tab there takes the usual SSH path, and a tab whose session the helper keeps there opens again after that Check and a Restart')
@@ -149,7 +149,7 @@ describe('Other machines on the Machines page', () => {
   // opened under the green notice of the machine's Add five minutes before,
   // so the page showed an old answer beside a new question.
   it('opening the Remove question clears the last action\'s notice', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     const remote = install(state({ machines: [m] }))
     await mount()
     const notice = () => container.querySelector('[data-testid="remote-notice"]')?.textContent
@@ -170,21 +170,21 @@ describe('Other machines on the Machines page', () => {
   // (machines.ts machineName), but the Remove question still named only
   // user@host:port. It now names it the same way, from the card's name, which
   // main builds with that same helper. Red on 38e0edcb: the question read
-  // "Remove the session helper from nick@rocky.lan:22?".
+  // "Remove the session helper from dev@rocky.lan:22?".
   it('the Remove question names the machine as the notices do: its label, then user@host:port', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     install(state({ machines: [m] }))
     await mount()
     await click(button('Remove'))
     const question = container.querySelector('[aria-label="Confirm removing Rocky"]')
-    expect(question?.querySelector('span')?.textContent).toBe('Remove the session helper from Rocky (nick@rocky.lan:22)? Its folder in ~/.aicc there is deleted.')
+    expect(question?.querySelector('span')?.textContent).toBe('Remove the session helper from Rocky (dev@rocky.lan:22)? Its folder in ~/.aicc there is deleted.')
   })
 
   // 2.1.3-beta.19 release smoke (j03-kept-left.png): an Add's notice still sat
   // under the card 7 minutes and other pages later. The page stays mounted
   // while another tab is in front, so leaving it clears the notice.
   it('leaving the page clears the last action\'s notice', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     install(state({ machines: [m] }))
     await mount()
     const notice = () => container.querySelector('[data-testid="remote-notice"]')?.textContent
@@ -201,7 +201,7 @@ describe('Other machines on the Machines page', () => {
   })
 
   it('Remove is not offered while a tab runs through the helper there', async () => {
-    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 1 }] }))
+    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 1 }] }))
     await mount()
     expect(button('Remove')?.disabled).toBe(true)
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toBe('A tab runs through the helper here')
@@ -212,7 +212,7 @@ describe('Other machines on the Machines page', () => {
   // not checked) the line keeps only the tabs: its pill says Not reachable,
   // and the line is not a warning, as it carries no Not checked words.
   it('a Not reachable card with a tab running: the tabs line in the quiet colour, not a warning', async () => {
-    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'rocky.lan could not be reached: it did not answer.' }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: false, inUse: 1 }] }))
+    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'rocky.lan could not be reached: it did not answer.' }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: false, inUse: 1 }] }))
     await mount()
     const line = container.querySelector('[data-testid="remote-machine-state"]') as HTMLElement
     expect(line.textContent).toBe('A tab runs through the helper here')
@@ -294,8 +294,8 @@ describe('the remote sessions switch in Settings', () => {
 describe('the Add list when no saved SSH config is left to add', () => {
   it('every one added already: one line that says so, not an empty box; Add stays off', async () => {
     install(state({ candidates: [
-      { configId: 'cfg-a', label: 'Rocky', target: 'nick@rocky.lan:22', addable: false, why: 'Added already.' },
-      { configId: 'cfg-b', label: 'Ubuntu', target: 'nick@ubuntu.lan:22', addable: false, why: 'Added already.' },
+      { configId: 'cfg-a', label: 'Rocky', target: 'dev@rocky.lan:22', addable: false, why: 'Added already.' },
+      { configId: 'cfg-b', label: 'Ubuntu', target: 'dev@ubuntu.lan:22', addable: false, why: 'Added already.' },
     ] }))
     await mount()
     const select = container.querySelector('select[aria-label="Saved SSH config to add"]') as HTMLSelectElement
@@ -308,8 +308,8 @@ describe('the Add list when no saved SSH config is left to add', () => {
   // target the helper does not take (machines.ts candidates), so the line names both cases.
   it('one added and one with key sign-in to a Windows host: the same line, true for both', async () => {
     install(state({ candidates: [
-      { configId: 'cfg-a', label: 'Rocky', target: 'nick@rocky.lan:22', addable: false, why: 'Added already.' },
-      { configId: 'cfg-w', label: 'Win box', target: 'nick@win.lan:22', addable: false, why: 'Its remote OS is set to Windows. This preview adds Linux machines only.' },
+      { configId: 'cfg-a', label: 'Rocky', target: 'dev@rocky.lan:22', addable: false, why: 'Added already.' },
+      { configId: 'cfg-w', label: 'Win box', target: 'dev@win.lan:22', addable: false, why: 'Its remote OS is set to Windows. This preview adds Linux machines only.' },
     ] }))
     await mount()
     const select = container.querySelector('select[aria-label="Saved SSH config to add"]') as HTMLSelectElement

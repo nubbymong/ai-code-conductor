@@ -32,7 +32,7 @@ const MACHINES: RemoteMachineView[] = [
   view({ did: did('a'), label: 'build-box', target: 'dev@build.lan:22', kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: T0 - 10_000, reachable: true }),
   view({ did: did('b'), label: 'garage-pi', target: 'pi@192.0.2.33:22', kind: 'pi', os: 'Raspberry Pi OS 12', arch: 'arm64', board: 'Raspberry Pi 5', lastSeen: T0 - HOUR, reachable: true }),
   view({ did: did('c'), label: 'attic-server', target: 'ops@198.51.100.24:2222', kind: 'ubuntu', os: 'Ubuntu 24.04', arch: 'x86-64', lastSeen: T0 - 3 * 24 * HOUR, reachable: false, checked: false, lastCheck: { at: T0, ok: false, detail: '198.51.100.24 could not be reached: it did not answer.' } }),
-  view({ did: did('d'), label: 'studio-mac', target: 'sam@192.0.2.21:22', kind: 'macos', os: 'macOS 15.1', arch: 'arm64', lastSeen: T0 - 30 * 60_000, reachable: true }),
+  view({ did: did('d'), label: 'studio-mac', target: 'dev@192.0.2.21:22', kind: 'macos', os: 'macOS 15.1', arch: 'arm64', lastSeen: T0 - 30 * 60_000, reachable: true }),
   // A machine an earlier build added, not checked since: plain Linux, and no time kept.
   view({ did: did('e'), label: 'legacy-box', target: 'dev@old.lan:22' }),
 ]
@@ -41,7 +41,7 @@ const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => 
   switchOn: true,
   bundled: { ok: true, version: '0.1.0', files: [{ arch: 'x86_64', size: 3_000_000, sha12: 'abcdef012345' }] },
   machines: MACHINES,
-  candidates: [{ configId: 'cfg-render', label: 'render-node', target: 'kit@198.51.100.7:22', addable: true }],
+  candidates: [{ configId: 'cfg-render', label: 'render-node', target: 'dev@198.51.100.7:22', addable: true }],
   ...over,
 })
 const DETAILS = ['One file into ~/.aicc in your account there: x86-64 (2.9 MB); this build carries no other, so only a Linux x86-64 machine can be added.', 'No root, no service: nothing runs when no session uses it. Remove takes it away.', 'SHA-256 abcdef012345 (x86-64)']
@@ -52,7 +52,7 @@ function install(s: RemoteMachinesState) {
   const remote = {
     state: vi.fn(async () => s),
     sessions: vi.fn(async () => ({ machines: [] })),
-    prepare: vi.fn(async () => ({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', details: DETAILS })),
+    prepare: vi.fn(async () => ({ ok: true, token: 'c'.repeat(32), target: 'dev@198.51.100.7:22', details: DETAILS })),
     add: vi.fn(async () => ({ ok: true, message: 'Added.' })),
     check: vi.fn(async () => ({ ok: true, message: 'ok' })),
     remove: vi.fn(async () => ({ ok: true, message: 'ok' })),

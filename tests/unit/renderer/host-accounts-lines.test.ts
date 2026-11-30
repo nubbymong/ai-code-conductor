@@ -19,7 +19,7 @@ import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
 
 const facts = (identity: string | null): HostSignInFacts => ({ identity, plan: 'max', tier: null, expiresAt: 1, credentials: true })
 const DID = 'a'.repeat(32)
-const ROCKY = { did: DID, name: 'Rocky', target: 'nick@rocky.lan:22', label: 'Rocky' }
+const ROCKY = { did: DID, name: 'Rocky', target: 'dev@rocky.lan:22', label: 'Rocky' }
 
 describe('an account card\'s line for one machine (frame 1)', () => {
   it('signed in in its own folder: "Signed in on <machine>", no button', () => {
@@ -98,15 +98,15 @@ describe('the Switch Account list\'s mark on a helper tab (frame 3)', () => {
 describe('which machine a tab runs on, and which saved config a sign-in tab starts from', () => {
   const PI = { did: 'b'.repeat(32), name: 'Pi', target: 'tester@pi.lan:22', label: 'Pi' }
   it('the kept session\'s machine first, else the machine its SSH target is', () => {
-    expect(sessionMachine({ remoteDid: PI.did, sshConfig: { host: 'rocky.lan', port: 22, username: 'nick' } }, [ROCKY, PI])).toBe(PI)
-    expect(sessionMachine({ sshConfig: { host: 'rocky.lan', port: 22, username: 'nick' } }, [ROCKY, PI])).toBe(ROCKY)
-    expect(sessionMachine({ sshConfig: { host: 'other.lan', port: 22, username: 'nick' } }, [ROCKY, PI])).toBeUndefined()
+    expect(sessionMachine({ remoteDid: PI.did, sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } }, [ROCKY, PI])).toBe(PI)
+    expect(sessionMachine({ sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } }, [ROCKY, PI])).toBe(ROCKY)
+    expect(sessionMachine({ sshConfig: { host: 'other.lan', port: 22, username: 'dev' } }, [ROCKY, PI])).toBeUndefined()
     expect(sessionMachine({}, [ROCKY])).toBeUndefined()
-    expect(sshTarget({ host: 'rocky.lan', port: 2222, username: 'nick' })).toBe('nick@rocky.lan:2222')
+    expect(sshTarget({ host: 'rocky.lan', port: 2222, username: 'dev' })).toBe('dev@rocky.lan:2222')
   })
   it('a config the helper takes, to the machine\'s target, the one it was added from first', () => {
     const base = { workingDirectory: '', color: '#fff', sessionType: 'ssh' as const }
-    const cfg = (id: string, label: string, ssh: Partial<NonNullable<TerminalConfig['sshConfig']>>): TerminalConfig => ({ ...base, id, label, sshConfig: { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~', ...ssh } }) as TerminalConfig
+    const cfg = (id: string, label: string, ssh: Partial<NonNullable<TerminalConfig['sshConfig']>>): TerminalConfig => ({ ...base, id, label, sshConfig: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', ...ssh } }) as TerminalConfig
     const password = cfg('p', 'Rocky', { hasPassword: true })
     const post = cfg('q', 'Rocky', { postCommand: 'docker exec -it x bash' })
     const container = cfg('c', 'Rocky', { runtime: { type: 'container', container: 'x' } })
