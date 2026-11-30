@@ -268,11 +268,12 @@ export interface AppSettings {
    *  profiles — there is nothing to pick. */
   resumeAccountMode?: 'ask' | 'auto-last'
   updateChannel: UpdateChannel
-  /** True once the user has explicitly picked an update channel (onboarding
-   *  Transparency recap, or Settings -> General). Absent/false means
-   *  `updateChannel` is still just the default, which lets onboarding
-   *  pre-select the channel matching the running build WITHOUT ever
-   *  overriding a real choice. */
+  /** True once the user has explicitly picked an update channel (the
+   *  onboarding Review page, or Settings -> General). A real choice, kept
+   *  either way. Without it the channel follows the build: a saved 'beta'
+   *  stays beta, otherwise the running build's own channel
+   *  (effectiveUpdateChannel, applied in hydrate and by main's updater;
+   *  aicc_planning#469). */
   updateChannelChosen?: boolean
   showTips: boolean
   /** Ask Conductor's entry point in the sidebar dock. Hidden from the dock's own
