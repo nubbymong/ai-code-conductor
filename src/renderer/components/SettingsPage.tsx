@@ -1253,6 +1253,20 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
   // is the build-time define already shown in the footer.
   const channel = useSettingsStore((s) => s.settings.updateChannel)
 
+  // A change of update channel starts the field over, so it never keeps
+  // offering what the earlier channel found (aicc_planning#461): main installs
+  // only what a fresh check on the new channel finds, so Install now would end
+  // at Installer not found. A check still out on the earlier channel is
+  // ignored when it answers (`channelNow` no longer matches what it was asked on).
+  const channelNow = useRef(channel)
+  useEffect(() => {
+    if (channelNow.current === channel) return
+    channelNow.current = channel
+    setStatus('idle')
+    setFoundVersion(null)
+    setInstalling(false)
+  }, [channel])
+
   // Route through App's handler so an install with sessions open goes via the
   // 'update' close dialog (session state saved first). The direct call is only
   // a fallback for a parent that didn't pass the prop — same shape as BottomBar.
@@ -1268,21 +1282,24 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
 
   const handleCheck = async () => {
     if (status === 'checking') return
+    const askedOn = channelNow.current
+    const stale = () => channelNow.current !== askedOn
     setStatus('checking')
     setFoundVersion(null)
     try {
       const available = await window.electronAPI.update.check()
+      if (stale()) return
       if (available) {
         setStatus('available')
         try {
           const ver = await window.electronAPI.update.getVersion()
-          if (ver) setFoundVersion(ver)
+          if (ver && !stale()) setFoundVersion(ver)
         } catch { /* version label is optional */ }
       } else {
         setStatus('up-to-date')
       }
     } catch {
-      setStatus('idle')
+      if (!stale()) setStatus('idle')
     }
   }
 

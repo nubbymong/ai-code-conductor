@@ -151,6 +151,18 @@ describe('checks that answer out of order keep the newer answer (aicc_planning#4
     expect(await offeredVersion()).toBe('2.1.4')
   })
 
+  it('an older check that fails after a newer one started is told what the newer one found', async () => {
+    const first = check()
+    const askedFirst = await question(1)
+    const second = check()
+    const askedSecond = await question(2)
+    askedSecond.answer(STABLE)
+    expect(await second).toBe(true)
+    askedFirst.fail(new Error('GitHub could not be reached'))
+    expect(await first).toBe(true)
+    expect(await offeredVersion()).toBe('2.1.4')
+  })
+
   it('a newer check that answers last is the one kept', async () => {
     const first = check()
     const askedFirst = await question(1)
@@ -184,6 +196,9 @@ describe('the install path installs only what its own re-check found (aicc_plann
     expect(gh.downloads).toEqual([])
     expect(result).toMatch(/Installer not found/)
     expect(gh.launches).toEqual([])
+    // A check that fails says nothing about what is newest, so the offered
+    // version stays as it was: only a check that answers changes it.
+    expect(await offeredVersion()).toBe('2.1.3-beta.23')
   })
 
   it('a re-check that finds a release downloads that release, not the earlier offer', async () => {

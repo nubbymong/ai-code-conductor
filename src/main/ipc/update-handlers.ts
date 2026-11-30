@@ -19,21 +19,20 @@ type Release = NonNullable<Awaited<ReturnType<typeof checkGitHubRelease>>>
  *  (aicc_planning#461). */
 let cachedRelease: Release | null = null
 
-/** How many GitHub checks have started, and the newest one. Two can be out at
- *  once (the check on a channel change, #455, and a scheduled or Check now
- *  one), and the one asked on the earlier channel can answer last. */
-let checksStarted = 0
+/** The newest GitHub check started. Two can be out at once (the check on a
+ *  channel change, #455, and a scheduled or Check now one), and the one asked
+ *  on the earlier channel can answer last. */
 let newestCheck: Promise<Release | null> = Promise.resolve(null)
 
 function startCheck(): Promise<Release | null> {
-  const mine = ++checksStarted
-  newestCheck = checkGitHubRelease().then((release) => {
+  const mine: Promise<Release | null> = checkGitHubRelease().then((release) => {
     // Only the newest check started writes the cache, and a check that finds
     // nothing clears it. A check that throws leaves it: nothing installs from it.
-    if (mine === checksStarted) cachedRelease = release
+    if (mine === newestCheck) cachedRelease = release
     return release
   })
-  return newestCheck
+  newestCheck = mine
+  return mine
 }
 
 /** Asks GitHub for the newest release on the saved channel. A check that a
