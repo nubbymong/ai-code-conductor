@@ -186,11 +186,14 @@ describe('remote machines: nothing is uploaded without a yes', () => {
     expect(await m.add('f'.repeat(32))).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
     const q = await m.prepare(CONFIGS, 'cfg-key')
     expect(q.ok).toBe(true)
-    // The question names the file's size and hash and where it goes, and starts nothing.
-    if (q.ok) expect(q.text).toContain(`SHA-256 ${SHA.slice(0, 12)}`)
-    // It names the account, host and port, as Remove does: two saved configs
-    // for one host differ by account (the beta.17 release smoke).
-    if (q.ok) expect(q.text.startsWith('Install the session helper on nick@rocky.lan:22? One file, ')).toBe(true)
+    // The question names the file's size and hash and where it goes (the
+    // lines under its card's Details), and starts nothing.
+    if (q.ok) expect(q.details[2]).toContain(`SHA-256 ${SHA.slice(0, 12)}`)
+    if (q.ok) expect(q.details[0].startsWith('One file into ~/.aicc in your account there: ')).toBe(true)
+    // Its card names the account, host and port, as Remove does: two saved
+    // configs for one host differ by account (the beta.17 release smoke).
+    if (q.ok) expect(q.target).toBe('nick@rocky.lan:22')
+    expect(q).not.toHaveProperty('text')
     expect(ssh.calls).toHaveLength(0)
     if (!q.ok) return
     await m.add(q.token)

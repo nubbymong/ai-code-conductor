@@ -42,7 +42,7 @@ let root: Root
 function install(s: RemoteMachinesState) {
   const remote = {
     state: vi.fn(async () => s),
-    prepare: vi.fn(async () => ({ ok: true, token: TOKEN, target: 'nick@rocky.lan:22', text: 'Install the session helper on nick@rocky.lan:22? One file, 2.9 MB, SHA-256 abcdef012345, into ~/.aicc in your account there.', details: ['One file into ~/.aicc in your account there: 2.9 MB.', 'SHA-256 abcdef012345 (x86-64)'] })),
+    prepare: vi.fn(async () => ({ ok: true, token: TOKEN, target: 'nick@rocky.lan:22', details: ['One file into ~/.aicc in your account there: 2.9 MB.', 'SHA-256 abcdef012345 (x86-64)'] })),
     add: vi.fn(async () => ({ ok: true, message: 'Added rocky.lan. Its self-test passed.' })),
     check: vi.fn(async () => ({ ok: true, message: 'rocky.lan passed its check.' })),
     remove: vi.fn(async () => ({ ok: true, message: 'Removed the session helper from rocky.lan.' })),
@@ -115,7 +115,7 @@ describe('Other machines on the Machines page', () => {
   })
 
   it('a card says whether the machine is checked and which configs run through the helper, Check checks it, Remove asks first', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'its self-test failed (pty)' }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'its self-test failed (pty)' }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     const remote = install(state({ machines: [m] }))
     await mount()
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toContain('Not checked: its self-test failed (pty)')
@@ -134,7 +134,7 @@ describe('Other machines on the Machines page', () => {
   // version" beside 0.1.0, the version both builds' helpers carry; the file is
   // compared by its SHA-256, so the line names the file, never a version.
   it('a machine holding another helper file than this build\'s says Check installs this one, and never claims another version', async () => {
-    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: REMOTE_OTHER_HELPER }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }] }))
+    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: REMOTE_OTHER_HELPER }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }] }))
     await mount()
     const line = container.querySelector('[data-testid="remote-machine-state"]')?.textContent
     expect(line).toBe('Not checked: this build of the app carries a different session helper file; press Check to install it; until then a new tab there takes the usual SSH path, and a tab whose session the helper keeps there opens again after that Check and a Restart')
@@ -146,7 +146,7 @@ describe('Other machines on the Machines page', () => {
   // opened under the green notice of the machine's Add five minutes before,
   // so the page showed an old answer beside a new question.
   it('opening the Remove question clears the last action\'s notice', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     const remote = install(state({ machines: [m] }))
     await mount()
     const notice = () => container.querySelector('[data-testid="remote-notice"]')?.textContent
@@ -169,7 +169,7 @@ describe('Other machines on the Machines page', () => {
   // main builds with that same helper. Red on 38e0edcb: the question read
   // "Remove the session helper from nick@rocky.lan:22?".
   it('the Remove question names the machine as the notices do: its label, then user@host:port', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     install(state({ machines: [m] }))
     await mount()
     await click(button('Remove'))
@@ -181,7 +181,7 @@ describe('Other machines on the Machines page', () => {
   // under the card 7 minutes and other pages later. The page stays mounted
   // while another tab is in front, so leaving it clears the notice.
   it('leaving the page clears the last action\'s notice', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     install(state({ machines: [m] }))
     await mount()
     const notice = () => container.querySelector('[data-testid="remote-notice"]')?.textContent
@@ -198,7 +198,7 @@ describe('Other machines on the Machines page', () => {
   })
 
   it('Remove is not offered while a tab runs through the helper there', async () => {
-    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 1 }] }))
+    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 1 }] }))
     await mount()
     expect(button('Remove')?.disabled).toBe(true)
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toBe('A tab runs through the helper here')
@@ -208,7 +208,7 @@ describe('Other machines on the Machines page', () => {
   // how accounts sign in, are said once, behind How remote tabs work beside
   // the section's title, closed until asked, whether the switch is on or off.
   it('says once, beside its title, how remote tabs work, closed until asked', async () => {
-    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
     for (const switchOn of [true, false]) {
       if (!switchOn) { act(() => root.unmount()); container.remove() }
       install(state({ switchOn, machines: [m, { ...m, did: 'e'.repeat(32), label: 'Ubuntu' }] }))

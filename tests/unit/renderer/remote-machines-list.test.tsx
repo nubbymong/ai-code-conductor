@@ -25,14 +25,14 @@ const HOUR = 60 * 60_000
 const T0 = Date.now()
 const did = (c: string) => c.repeat(32)
 const view = (over: Partial<RemoteMachineView> & Pick<RemoteMachineView, 'did' | 'label' | 'target'>): RemoteMachineView => ({
-  name: `${over.label} (${over.target})`, checked: true, lastCheck: { at: T0, ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0,
+  name: `${over.label} (${over.target})`, checked: true, lastCheck: { at: T0, ok: true }, helperVersion: '0.1.0', inUse: 0,
   kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, ...over,
 })
 const MACHINES: RemoteMachineView[] = [
   view({ did: did('a'), label: 'build-box', target: 'dev@build.lan:22', kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: T0 - 10_000, reachable: true }),
-  view({ did: did('b'), label: 'garage-pi', target: 'pi@192.0.2.33:22', kind: 'pi', os: 'Raspberry Pi OS 12', arch: 'arm64', board: 'Raspberry Pi 5', lastSeen: T0 - HOUR, reachable: true, system: 'Linux arm64' }),
+  view({ did: did('b'), label: 'garage-pi', target: 'pi@192.0.2.33:22', kind: 'pi', os: 'Raspberry Pi OS 12', arch: 'arm64', board: 'Raspberry Pi 5', lastSeen: T0 - HOUR, reachable: true }),
   view({ did: did('c'), label: 'attic-server', target: 'ops@198.51.100.24:2222', kind: 'ubuntu', os: 'Ubuntu 24.04', arch: 'x86-64', lastSeen: T0 - 3 * 24 * HOUR, reachable: false, checked: false, lastCheck: { at: T0, ok: false, detail: '198.51.100.24 could not be reached: it did not answer.' } }),
-  view({ did: did('d'), label: 'studio-mac', target: 'sam@192.0.2.21:22', kind: 'macos', os: 'macOS 15.1', arch: 'arm64', lastSeen: T0 - 30 * 60_000, reachable: true, system: 'Darwin arm64' }),
+  view({ did: did('d'), label: 'studio-mac', target: 'sam@192.0.2.21:22', kind: 'macos', os: 'macOS 15.1', arch: 'arm64', lastSeen: T0 - 30 * 60_000, reachable: true }),
   // A machine an earlier build added, not checked since: plain Linux, and no time kept.
   view({ did: did('e'), label: 'legacy-box', target: 'dev@old.lan:22' }),
 ]
@@ -52,7 +52,7 @@ function install(s: RemoteMachinesState) {
   const remote = {
     state: vi.fn(async () => s),
     sessions: vi.fn(async () => ({ machines: [] })),
-    prepare: vi.fn(async () => ({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', text: 'Install the session helper on kit@198.51.100.7:22? One file.', details: DETAILS })),
+    prepare: vi.fn(async () => ({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', details: DETAILS })),
     add: vi.fn(async () => ({ ok: true, message: 'Added.' })),
     check: vi.fn(async () => ({ ok: true, message: 'ok' })),
     remove: vi.fn(async () => ({ ok: true, message: 'ok' })),

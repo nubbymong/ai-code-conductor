@@ -98,7 +98,8 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     const { m, clock, view } = await added(probeOf(ROCKY))
     expect(m.list()[0].release).toEqual({ id: 'rocky', version: '9.5', name: 'Rocky Linux', pretty: 'Rocky Linux 9.5 (Blue Onyx)', rpi: false, board: '' })
     expect(m.list()[0].seenAt).toBe(clock.t)
-    expect(view()).toMatchObject({ kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: clock.t, reachable: true, system: 'Linux x86-64' })
+    expect(view()).toMatchObject({ kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: clock.t, reachable: true })
+    expect(view()).not.toHaveProperty('system')
     expect(view().board).toBeUndefined()
   })
 

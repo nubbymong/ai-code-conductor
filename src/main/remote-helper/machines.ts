@@ -449,21 +449,11 @@ interface Pending {
   expires: number
 }
 
-/** The question asked before anything is sent: each file this build may send,
- *  with its size and the first 12 of its SHA-256; the machine's own answer
- *  picks one. */
-export function consentText(target: string, helpers: readonly BundledLinuxHelper[]): string {
-  const name = (h: BundledLinuxHelper) => linuxHelperRow(h.arch)?.name ?? h.arch
-  const files = helpers.map((h) => `${name(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB, SHA-256 ${h.sha256.slice(0, 12)})`)
-  const which = files.length > 1
-    ? `${files.join(' or ')}, whichever the machine says it is`
-    : `${files[0]} (this build carries no other, so only a Linux ${name(helpers[0])} machine can be added)`
-  return `Install the session helper on ${target}? One file, ${which}, into ~/.aicc in your account there. No root, no service: nothing runs when no session uses it. Remove takes it away.`
-}
-
-/** 2.1.3-beta.23 (aicc_planning#464): the same question as consentText, as
- *  the card that asks it shows it: the question names the machine by its
- *  config's name, and these lines, under Details, say what goes there. */
+/** The question asked before anything is sent, as the card of the machine
+ *  being added shows it under Details (2.1.3-beta.23, aicc_planning#464; the
+ *  card's question names the machine by its config's name): each file this
+ *  build may send, with its size and the first 12 of its SHA-256; the
+ *  machine's own answer picks one. */
 export function consentDetails(helpers: readonly BundledLinuxHelper[]): string[] {
   const name = (h: BundledLinuxHelper) => linuxHelperRow(h.arch)?.name ?? h.arch
   const size = (h: BundledLinuxHelper) => `${name(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
@@ -545,7 +535,7 @@ export class RemoteMachines {
       const board = m.release?.board ? boardName(m.release.board) : ''
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck,
-        helperVersion: m.helper.version, system: `${m.os} ${archName(m.arch)}`, inUse: this.deps.inUse(m.did),
+        helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
         kind: machineKind(m.os, m.release), os: systemName(m.os, m.release), arch: archName(m.arch),
         ...(board ? { board } : {}),
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
@@ -589,7 +579,7 @@ export class RemoteMachines {
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
     this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS })
-    return { ok: true, token, target: cand.target, text: consentText(cand.target, b.helpers), details: consentDetails(b.helpers) }
+    return { ok: true, token, target: cand.target, details: consentDetails(b.helpers) }
   }
 
   /** Steps 2 to 5, on the token prepare made (the user's yes). */

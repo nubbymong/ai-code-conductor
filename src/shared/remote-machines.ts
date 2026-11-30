@@ -86,8 +86,6 @@ export interface RemoteMachineView {
   /** When it was last checked (ms since the epoch), and what that said. */
   lastCheck: { at: number; ok: boolean; detail?: string }
   helperVersion: string
-  /** For example "Linux x86-64" or "Linux arm64" (as the consent names them). */
-  system: string
   /** How many open tabs go through the helper there now. */
   inUse: number
   /** Why SSH Persistent tabs keep the usual SSH path there (2.1.3-beta.19
@@ -147,10 +145,12 @@ export interface RemoteMachinesState {
 }
 
 /** The question asked before anything goes to a machine, or why it cannot be
- *  asked. `details` (2.1.3-beta.23): the same question in the lines the card
- *  that asks it shows under Details (machines.ts consentDetails). */
+ *  asked. The card of the machine being added asks it ("Install the session
+ *  helper on <config's name>?"), with `details` (2.1.3-beta.23) under
+ *  Details: what goes there, each file's size, and its SHA-256
+ *  (machines.ts consentDetails). */
 export type RemoteConsent =
-  | { ok: true; token: string; target: string; text: string; details: string[] }
+  | { ok: true; token: string; target: string; details: string[] }
   | { ok: false; message: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each
