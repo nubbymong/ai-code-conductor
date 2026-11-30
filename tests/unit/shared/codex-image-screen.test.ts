@@ -12,9 +12,9 @@
 //    empty composer is not the composer's.
 //  - The screen past the placeholder: the composer row without it, so the
 //    composer readers read it empty, and read the sentence after it as the
-//    whole text; no reading while the placeholder is gone (before the
-//    sentence); an empty composer once the sentence was typed (the take-back)
-//    reads as it is; a prompt reads as it is.
+//    whole text; no reading while the placeholder is gone, the composer
+//    emptied included (the clipboard rule takes nothing back, so there is no
+//    clear to read); a prompt reads as it is.
 //  - 2.1.3-beta.17 C9 (aicc_planning#420): with Codex's warning count showing
 //    (C7's recorded rows: alone under the footer once the composer holds
 //    something, at the right of the hint row at rest), the placeholder reads
@@ -27,9 +27,16 @@
 // read only by the C6 path rule that was deleted with the path route, went
 // with it, and so did its cases.
 //
+// 2.1.3-beta.23 (aicc_planning#462): codexScreenPastPlaceholder's `typed`
+// flag and its one case (an empty composer read as it is once the sentence
+// was written), which served only that rule's take-back, went too, and so did
+// their cases. Its third argument is the session's models, as the caller
+// passes them; with them given, an emptied composer is still no reading.
+//
 // Red on beta: no src/shared/codex-image-screen.ts. Mutants this must catch:
 // the placeholder read anywhere on the screen (the transcript's); the screen
-// past the placeholder read as empty with the placeholder gone; C9: the count
+// past the placeholder read as empty with the placeholder gone (the `typed`
+// case put back included: the models given third land in it); C9: the count
 // alone kept past the placeholder; any last row with a warning sign left out
 // (not C7's anchored count); the count alone left out under an empty composer.
 import { describe, it, expect } from 'vitest'
@@ -86,13 +93,13 @@ describe('codexImagePlaceholderShown', () => {
 
 describe('codexScreenPastPlaceholder', () => {
   it('the composer holding only the placeholder reads ready and empty', () => {
-    const past = codexScreenPastPlaceholder(PLACEHOLDER, '[Image #1]', false)
+    const past = codexScreenPastPlaceholder(PLACEHOLDER, '[Image #1]')
     expect(readCodexScreen(past)).toEqual({ screen: 'ready', text: '' })
     expect(codexComposerDraft(past)).toBe('')
   })
 
   it('the sentence after the placeholder reads as the whole text, as the submit primitive confirms it', () => {
-    const past = codexScreenPastPlaceholder(WITH_SENTENCE, '[Image #1]', true)
+    const past = codexScreenPastPlaceholder(WITH_SENTENCE, '[Image #1]')
     expect(codexTextTyped(past, ` ${SENTENCE}`)).toBe(true)
     expect(codexTextTyped(past, `${SENTENCE} and more`)).toBe(false)
     // The unread screen: the placeholder is part of the text.
@@ -101,25 +108,27 @@ describe('codexScreenPastPlaceholder', () => {
 
   it('cuts the placeholder from the row\'s typed reading at the same cells (a dim placeholder too)', () => {
     const dim = withComposer(`${P} [Image #1]`).map((l) => (l.text.startsWith(P) ? row(l.text, 1) : l))
-    const past = codexScreenPastPlaceholder(dim, '[Image #1]', false)!
+    const past = codexScreenPastPlaceholder(dim, '[Image #1]')!
     expect(past.find((l) => l.text.startsWith(P))!.text.trim()).toBe(P)
     expect(readCodexScreen(past)).toEqual({ screen: 'ready', text: '' })
   })
 
-  it('no reading while the placeholder is gone before the sentence, or the composer holds something before it', () => {
-    expect(codexScreenPastPlaceholder(READY, '[Image #1]', false)).toBeNull()
-    expect(codexScreenPastPlaceholder(withComposer(`${P} hello [Image #1]`), '[Image #1]', false)).toBeNull()
-    expect(codexScreenPastPlaceholder(withComposer(`${P} ${SENTENCE}`), '[Image #1]', true)).toBeNull()
+  it('no reading while the placeholder is gone (the composer emptied too), or the composer holds something before it', () => {
+    expect(codexScreenPastPlaceholder(READY, '[Image #1]')).toBeNull()
+    expect(codexScreenPastPlaceholder(withComposer(`${P} hello [Image #1]`), '[Image #1]')).toBeNull()
+    expect(codexScreenPastPlaceholder(withComposer(`${P} ${SENTENCE}`), '[Image #1]')).toBeNull()
   })
 
-  it('once the sentence was typed, an empty composer (taken back) reads as it is', () => {
-    expect(codexScreenPastPlaceholder(READY, '[Image #1]', true)).toBe(READY)
+  it('the session\'s models go third, as the caller passes them: the placeholder is still cut, and an emptied composer is still no reading (nothing is taken back, so there is no clear to read)', () => {
+    const models = ['p19-probe']
+    expect(readCodexScreen(codexScreenPastPlaceholder(PLACEHOLDER, '[Image #1]', models), models)).toEqual({ screen: 'ready', text: '' })
+    expect(codexScreenPastPlaceholder(READY, '[Image #1]', models)).toBeNull()
   })
 
   it('a prompt reads as it is; nothing to read gives no reading', () => {
     const prompt = [row('  Do you trust the contents of this directory?'), ...PLACEHOLDER]
-    expect(codexScreenPastPlaceholder(prompt, '[Image #1]', false)).toBe(prompt)
-    expect(codexScreenPastPlaceholder(null, '[Image #1]', false)).toBeNull()
+    expect(codexScreenPastPlaceholder(prompt, '[Image #1]')).toBe(prompt)
+    expect(codexScreenPastPlaceholder(null, '[Image #1]')).toBeNull()
   })
 })
 
@@ -148,7 +157,7 @@ describe('C9: with Codex\'s warning count showing', () => {
 
   it('the placeholder over the count alone reads as the placeholder, and past it ready and empty', () => {
     expect(codexImagePlaceholderShown(PLACEHOLDER_COUNT, null, 'work')).toBe('[Image #1]')
-    const past = codexScreenPastPlaceholder(PLACEHOLDER_COUNT, '[Image #1]', false)
+    const past = codexScreenPastPlaceholder(PLACEHOLDER_COUNT, '[Image #1]')
     expect(readCodexScreen(past, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
     expect(codexComposerDraft(past)).toBe('')
     // The rows above the composer are left as they are; only the count alone goes.
@@ -156,7 +165,7 @@ describe('C9: with Codex\'s warning count showing', () => {
   })
 
   it('the sentence after it, over the count alone: confirmed as the whole text', () => {
-    const past = codexScreenPastPlaceholder(SENT_COUNT, '[Image #1]', true)
+    const past = codexScreenPastPlaceholder(SENT_COUNT, '[Image #1]')
     expect(codexTextTyped(past, ` ${SENTENCE}`, null, 'work')).toBe(true)
     expect(codexTextTyped(past, `${SENTENCE} and more`, null, 'work')).toBe(false)
     // A turn running (the title's spinner): never confirmed.
@@ -166,7 +175,7 @@ describe('C9: with Codex\'s warning count showing', () => {
   it('the hint row with the count under the placeholder, should Codex keep it: read past it, ready and empty', () => {
     const hinted = WARNING.map((l) => (l.text.startsWith(P) ? row(`${P} [Image #1]`) : l))
     expect(codexImagePlaceholderShown(hinted)).toBe('[Image #1]')
-    expect(readCodexScreen(codexScreenPastPlaceholder(hinted, '[Image #1]', false))).toEqual({ screen: 'ready', text: '' })
+    expect(readCodexScreen(codexScreenPastPlaceholder(hinted, '[Image #1]'))).toEqual({ screen: 'ready', text: '' })
   })
 
   it('a row under the placeholder that is not Codex\'s count stays, so past it no ready screen', () => {
@@ -176,13 +185,13 @@ describe('C9: with Codex\'s warning count showing', () => {
       'not at the right edge': { ...count, text: count.text.slice(1), typed: count.typed.slice(1), end: 118 },
       'words about a warning': row(`  ${String.fromCharCode(0x26a0)} 2 warnings in the build log`),
     })) {
-      const past = codexScreenPastPlaceholder(placeholderOver(last), '[Image #1]', false)
+      const past = codexScreenPastPlaceholder(placeholderOver(last), '[Image #1]')
       expect(readCodexScreen(past).screen, what).not.toBe('ready')
     }
   })
 
   it('the placeholder gone before the sentence, over the count: no reading', () => {
-    expect(codexScreenPastPlaceholder(countComposer(`${P} Ask Codex to do anything`, 1), '[Image #1]', false)).toBeNull()
+    expect(codexScreenPastPlaceholder(countComposer(`${P} Ask Codex to do anything`, 1), '[Image #1]')).toBeNull()
   })
 
   it('codexScreenLessCountAlone: the count alone under a composer that holds something goes, as C7\'s readers take it; under an empty one (not recorded) it stays', () => {
@@ -231,17 +240,17 @@ describe('on the screens C6\'s reading recorded from Codex 0.157.1', () => {
   it('after the paste: the composer reads ready but not empty, so the submit primitive alone would never type the sentence', () => {
     expect(readCodexScreen(REC_PLACEHOLDER, null, { title: 'work' })).toEqual({ screen: 'ready', text: '[Image #1]' })
     expect(codexImagePlaceholderShown(REC_PLACEHOLDER, null, 'work')).toBe('[Image #1]')
-    expect(readCodexScreen(codexScreenPastPlaceholder(REC_PLACEHOLDER, '[Image #1]', false), null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
+    expect(readCodexScreen(codexScreenPastPlaceholder(REC_PLACEHOLDER, '[Image #1]'), null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
   })
 
   it('after the sentence: read past the placeholder, the sentence as typed (a space first) is the whole text', () => {
     expect(codexImagePlaceholderShown(REC_SENT, null, 'work')).toBeNull()
-    expect(codexTextTyped(codexScreenPastPlaceholder(REC_SENT, '[Image #1]', true), ` ${REC_SENTENCE}`, null, 'work')).toBe(true)
+    expect(codexTextTyped(codexScreenPastPlaceholder(REC_SENT, '[Image #1]'), ` ${REC_SENTENCE}`, null, 'work')).toBe(true)
   })
 
-  it('after Ctrl+U: ready and empty, read as it is once the sentence was typed, and no reading before', () => {
+  it('after Ctrl+U (recorded for the deleted path rule): ready and empty as Codex shows it, and past the placeholder no reading, with the session\'s models or without', () => {
     expect(readCodexScreen(REC_CLEARED, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
-    expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', true)).toBe(REC_CLEARED)
-    expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', false)).toBeNull()
+    expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]')).toBeNull()
+    expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', ['gpt-5.5'])).toBeNull()
   })
 })

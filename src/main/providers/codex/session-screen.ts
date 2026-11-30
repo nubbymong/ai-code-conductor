@@ -478,11 +478,9 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   // 4. The sentence, through the primitive, past the placeholder.
   if (sentence === null || placeholder === null) return { outcome: 'placeholder' }
   const shown = placeholder
-  let typed = false
   const past: ComposerSubmitDeps = {
     ...deps,
-    readScreen: () => codexScreenPastPlaceholder(deps.readScreen(), shown, typed, models),
-    write: (data) => { typed = true; deps.write(data) },
+    readScreen: () => codexScreenPastPlaceholder(deps.readScreen(), shown, models),
     log: (msg) => { try { deps.log?.(`the sentence: ${msg}`) } catch { /* a log line never breaks the rule */ } },
   }
   const result = await submitToCodexComposer(` ${sentence}`, past, { readyWaitMs: IMAGE_SENTENCE_READY_WAIT_MS, takeBack: false })
