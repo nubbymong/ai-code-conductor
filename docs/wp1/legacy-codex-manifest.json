@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-30T05:23:01.291Z",
-  "head": "82c146fdd3844356343850fcbd27a0ec5898e68c",
-  "tree": "2571edcc26713544cce5c14f40196fd9d1689598",
+  "generatedAt": "2026-11-30T05:50:40.851Z",
+  "head": "b0ea49a4a52ae030786a922e023e417e459d3df9",
+  "tree": "1db17e89496f535f30648ae307af23f3d8528deb",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4097,
-  "excludedFileCount": 663,
+  "trackedFileCount": 4098,
+  "excludedFileCount": 664,
   "scannedFileCount": 3434,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -5440,7 +5440,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 26
+      "lineCount": 27
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
@@ -9141,7 +9141,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 85
+      "lineCount": 89
     },
     {
       "path": "tests/unit/shared/codex-screen-footer-model.test.ts",

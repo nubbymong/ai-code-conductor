@@ -61,7 +61,11 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  *   types nothing more and presses no Enter. The clipboard rule takes
  *   nothing back, so an emptied composer is no clear to read. (The case that
  *   read it as ready once the sentence was written served the deleted C6
- *   path rule's take-back; it went in 2.1.3-beta.23, aicc_planning#462.)
+ *   path rule's take-back; it went in 2.1.3-beta.23, aicc_planning#462. For
+ *   the clipboard rule it changed nothing on an emptied composer or on any
+ *   recorded screen, but on one screen not recorded, the placeholder gone
+ *   and the whole sentence on a row under an empty composer row, it let
+ *   Enter through without the placeholder.)
  */
 export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefined, placeholder: string, models?: readonly string[] | null): ScreenLine[] | null {
   if (!lines) return null

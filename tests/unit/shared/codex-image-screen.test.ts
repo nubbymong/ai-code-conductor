@@ -31,14 +31,21 @@
 // flag and its one case (an empty composer read as it is once the sentence
 // was written), which served only that rule's take-back, went too, and so did
 // their cases. Its third argument is the session's models, as the caller
-// passes them; with them given, an emptied composer is still no reading.
+// passes them; with them given, an emptied composer is still no reading. For
+// the clipboard rule nothing differs on an emptied composer or on any
+// recorded screen. On one screen not recorded (the picture gone, the composer
+// row the glyph alone, the whole sentence on the row under it) the old case
+// let Enter through without the placeholder, and no longer can: pinned here
+// as no reading, and at the rule in tests/unit/main/codex-clipboard-paste.test.ts.
 //
 // Red on beta: no src/shared/codex-image-screen.ts. Mutants this must catch:
 // the placeholder read anywhere on the screen (the transcript's); the screen
 // past the placeholder read as empty with the placeholder gone (the `typed`
-// case put back included: the models given third land in it); C9: the count
-// alone kept past the placeholder; any last row with a warning sign left out
-// (not C7's anchored count); the count alone left out under an empty composer.
+// case put back in its old third position included: the models given third
+// land in it; put back in another position, the rule's case catches it);
+// C9: the count alone kept past the placeholder; any last row with a warning
+// sign left out (not C7's anchored count); the count alone left out under an
+// empty composer.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -123,6 +130,17 @@ describe('codexScreenPastPlaceholder', () => {
     const models = ['p19-probe']
     expect(readCodexScreen(codexScreenPastPlaceholder(PLACEHOLDER, '[Image #1]', models), models)).toEqual({ screen: 'ready', text: '' })
     expect(codexScreenPastPlaceholder(READY, '[Image #1]', models)).toBeNull()
+  })
+
+  it('the picture gone, the composer row the glyph alone and the whole sentence on the row under it (not recorded): no reading with the session\'s models, so the sentence is never confirmed', () => {
+    const models = ['p19-probe']
+    const i = READY.findIndex((l) => l.text.startsWith(P))
+    const under = withComposer(`${P} `).map((l, k) => (k === i + 1 ? row(`  ${SENTENCE}`) : l))
+    // The screen as it is would confirm it: the reader joins the empty composer row and the row under it.
+    expect(codexTextTyped(under, ` ${SENTENCE}`, models)).toBe(true)
+    const past = codexScreenPastPlaceholder(under, '[Image #1]', models)
+    expect(past).toBeNull()
+    expect(codexTextTyped(past, ` ${SENTENCE}`, models)).toBe(false)
   })
 
   it('a prompt reads as it is; nothing to read gives no reading', () => {
