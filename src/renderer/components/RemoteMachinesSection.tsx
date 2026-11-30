@@ -9,7 +9,7 @@ import { keptRows, keptState, type KeptRow } from '../utils/keptRows'
 import { ROW_CLASS, ROW_DOT, RowButton, RowState, TerminalBadge } from './MachineRows'
 import { persistSessionState } from '../session-persistence'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
-import { useAccountProfilesStore } from '../stores/accountProfilesStore'
+import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import type { HostAccountSignIn, HostMachineAccounts } from '../../shared/host-accounts'
 import type { ProviderId } from '../../shared/providers'
@@ -329,7 +329,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
     )
   }
   const summary = accounts
-    ? accountsSummary(accounts.profiles.map((p) => ({ name: p.name, mark: accountMark(accountOf(p.id), accounts.read, hostElsewhere(accounts.read, p.id)) })))
+    ? accountsSummary(accounts.profiles.map((p) => ({ name: p.name, mark: accountMark(accountOf(p.id), accounts.read) })))
     : ''
   // The one line under the address: why it is not checked, and the tabs that run through it.
   const notes: string[] = []
@@ -658,7 +658,8 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
   // Round 3 (F3-1): one this computer does not hold, as main names it.
   const rowName = hostAccountNamer(profiles, aliases, 'Account')
   const nameOf = hostAccountNamer(profiles, aliases)
-  const accountList = profiles.map((p) => ({ id: p.id, name: rowName(p.id) }))
+  // In the order they were added, as This computer's card and Settings list them.
+  const accountList = profilesInAddedOrder(profiles).map((p) => ({ id: p.id, name: rowName(p.id) }))
   const accountsOf = (m: RemoteMachineView): CardAccounts | undefined => accountsDoor
     ? {
         read: hostByDid[m.did],

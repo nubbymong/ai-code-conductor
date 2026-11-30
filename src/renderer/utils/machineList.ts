@@ -148,11 +148,13 @@ export function shortAddress(target: string): string {
 export type AccountMark = 'in' | 'out' | 'unknown'
 
 /** Signed in there (its own folder, or the machine's own sign-in), not
- *  signed in (or as another account, or its folder another computer's), or
- *  not read. `blocked`: its folder there is another computer's. */
-export function accountMark(a: Pick<HostAccountSignIn, 'state'> | undefined, read: HostMachineAccounts | undefined, blocked = false): AccountMark {
+ *  signed in (or as another account), or not read. The state alone decides,
+ *  as the account's row does (machineAccountLine): a folder there that the
+ *  app on another computer made changes the row's words only while the
+ *  account is not signed in, which reads `out` here too, and the machine's
+ *  own sign-in as the account reads Signed in on the row whoever made it. */
+export function accountMark(a: Pick<HostAccountSignIn, 'state'> | undefined, read: HostMachineAccounts | undefined): AccountMark {
   if (!read || !read.ok || !a) return 'unknown'
-  if (blocked) return 'out'
   if (a.state === 'signed-in-here' || a.state === 'machine-own') return 'in'
   if (a.state === 'not-signed-in' || a.state === 'someone-else') return 'out'
   return 'unknown'

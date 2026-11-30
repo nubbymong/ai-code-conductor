@@ -159,8 +159,13 @@ describe('the one line a card\'s accounts fold to', () => {
     expect(accountMark({ state: 'not-signed-in' }, read())).toBe('out')
     expect(accountMark({ state: 'someone-else' }, read())).toBe('out')
     expect(accountMark({ state: 'not-read' }, read())).toBe('unknown')
-    // Its folder there is another computer's: not this computer's sign-in.
-    expect(accountMark({ state: 'not-signed-in' }, read(), true)).toBe('out')
+    // Recheck of the fixes: the state alone decides, as the row does. A
+    // folder the app on another computer made changes nothing here: not
+    // signed in reads out, and the machine's own sign-in as the account
+    // reads in (its row says Signed in, with Sign out).
+    const elsewhere = { ...read(), elsewhere: ['p1'] }
+    expect(accountMark({ state: 'not-signed-in' }, elsewhere)).toBe('out')
+    expect(accountMark({ state: 'machine-own' }, elsewhere)).toBe('in')
     // The machine's accounts were not read, or not this run.
     expect(accountMark({ state: 'signed-in-here' }, read(false))).toBe('unknown')
     expect(accountMark({ state: 'signed-in-here' }, undefined)).toBe('unknown')

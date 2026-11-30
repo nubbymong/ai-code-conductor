@@ -157,6 +157,33 @@ describe("a card's accounts fold to one line", () => {
     await mount()
     expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('No account signed in')
   })
+
+  // Recheck of the fixes: the folded line and the rows say the same. The
+  // machine's own sign-in as an account whose folder there the app on
+  // another computer made reads Signed in on its row (with Sign out), so the
+  // line counts it signed in too; one not signed in there reads not.
+  it('agrees with the rows when a folder there is another computer\'s', async () => {
+    install({ read: { ...READ, elsewhere: ['p2', 'p3'] } })
+    await mount()
+    expect(shown(stateOf('Shared'))).toBe('Signed in')
+    expect(row('Shared')?.querySelector('[data-testid="remote-account-signout"]')).not.toBeNull()
+    expect(shown(stateOf('Personal'))).toBe('Used by the app on another computer')
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Work and Shared signed in, Personal not')
+  })
+
+  // Recheck of the fixes: the accounts in the order they were added, as
+  // This computer's card and Settings list them, not the file's order.
+  it('rows and the folded line list the accounts in the order they were added', async () => {
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'p3', name: 'Shared', accountEmail: 's@x.io', active: true, createdAt: 3 } as never,
+      { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true, createdAt: 1 } as never,
+      { id: 'p2', name: 'Personal', accountEmail: 'p@x.io', active: true, createdAt: 2 } as never,
+    ] })
+    install()
+    await mount()
+    expect(rows().map((r) => r.dataset.who)).toEqual(['Work', 'Personal', 'Shared'])
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Work and Shared signed in, Personal not')
+  })
 })
 
 // MINOR-2 (round 1): an account whose folder there the app on another computer made.
