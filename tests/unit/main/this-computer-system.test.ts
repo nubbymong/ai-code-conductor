@@ -8,7 +8,21 @@
  * PURE: thisComputerSystem over given facts.
  */
 import { describe, it, expect } from 'vitest'
-import { thisComputerSystem } from '../../../src/main/this-computer-system'
+import { systemVersion, thisComputerSystem } from '../../../src/main/this-computer-system'
+
+describe('the version it names the OS by', () => {
+  // Review of the build: on macOS os.release() is the Darwin kernel's version
+  // (24.1.0 on macOS 15.1), so without Electron's own it must not stand in.
+  it('Electron\'s when it gives one; else os.release() on Windows only, and nothing on macOS', () => {
+    const kernel = (v: string) => () => v
+    expect(systemVersion('darwin', '15.1.0', kernel('24.1.0'))).toBe('15.1.0')
+    expect(systemVersion('darwin', '', kernel('24.1.0'))).toBe('')
+    expect(thisComputerSystem({ platform: 'darwin', version: systemVersion('darwin', '', kernel('24.1.0')), arch: 'arm64' }).name).toBe('macOS')
+    expect(systemVersion('win32', '', kernel('10.0.22631'))).toBe('10.0.22631')
+    expect(thisComputerSystem({ platform: 'win32', version: systemVersion('win32', '', kernel('10.0.22631')), arch: 'x64' }).name).toBe('Windows 11')
+    expect(systemVersion('linux', '', kernel('6.8.0'))).toBe('')
+  })
+})
 
 describe('this computer\'s system', () => {
   it('Windows 11 from build 22000, Windows 10 below it, Windows when the version does not read', () => {

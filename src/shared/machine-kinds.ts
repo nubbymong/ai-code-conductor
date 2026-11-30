@@ -42,7 +42,9 @@ const DISTRO_NAMES: Readonly<Record<string, string>> = {
 /** A Windows host as `uname -s` names it (Git for Windows, MSYS2, Cygwin) or as main does. */
 const WINDOWS_OS = /^(windows|windows_nt|mingw|msys|cygwin)/i
 
-/** The board is a Raspberry Pi, by the model its device tree names. */
+/** The machine is a Raspberry Pi: the model its device tree names says so,
+ *  or it runs Raspberry Pi OS (its own /etc/rpi-issue is there, or
+ *  os-release's ID is raspbian, as the 32-bit release names itself). */
 function isRaspberryPi(r: HostRelease | null | undefined): boolean {
   return !!r && (r.board.startsWith('Raspberry Pi') || r.rpi || r.id === 'raspbian')
 }

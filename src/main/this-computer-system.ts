@@ -15,7 +15,7 @@ import { BOARD_MAX, OS_RELEASE_MAX, boardText, parseOsRelease } from './remote-h
 export interface ThisComputerFacts {
   platform: NodeJS.Platform
   /** The OS version: Electron's process.getSystemVersion() ("10.0.22631",
-   *  "15.1.0"), else os.release(). */
+   *  "15.1.0"), else what systemVersion falls back to. */
   version: string
   /** os.machine(), else process.arch. */
   arch: string
@@ -39,6 +39,18 @@ function macVersion(version: string): string {
   const parts = version.split('.')
   while (parts.length > 1 && parts[parts.length - 1] === '0') parts.pop()
   return parts.join('.')
+}
+
+/**
+ * The version thisComputerSystem names the OS by: Electron's
+ * process.getSystemVersion() when it gives one. Without it, os.release() on
+ * Windows only, where it is the NT version ("10.0.22631"); on macOS it is the
+ * Darwin kernel's (24.1.0 on macOS 15.1), which would read "macOS 24.1", so
+ * the card reads plain "macOS" instead. Linux names itself from os-release.
+ */
+export function systemVersion(platform: NodeJS.Platform, electronVersion: string, kernelRelease: () => string): string {
+  if (electronVersion) return electronVersion
+  return platform === 'win32' ? kernelRelease() : ''
 }
 
 export function thisComputerSystem(f: ThisComputerFacts): ThisComputerSystem {
@@ -89,7 +101,7 @@ export function readThisComputerSystem(): ThisComputerSystem {
   try { if (typeof os.machine === 'function') arch = os.machine() } catch { arch = process.arch }
   cached = thisComputerSystem({
     platform: process.platform,
-    version: version || os.release(),
+    version: systemVersion(process.platform, version, () => os.release()),
     arch,
     readOsRelease: () => readHead('/etc/os-release', OS_RELEASE_MAX) ?? readHead('/usr/lib/os-release', OS_RELEASE_MAX),
     readBoard: () => readHead('/proc/device-tree/model', BOARD_MAX),

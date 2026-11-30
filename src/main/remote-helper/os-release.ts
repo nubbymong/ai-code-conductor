@@ -33,8 +33,10 @@ function plainText(v: string): string {
   return s.length > 0 && s.length <= TEXT_MAX && !CONTROL.test(s) ? s : ''
 }
 
-/** Hex from the host decoded as UTF-8, or null when it is not hex of at most `maxBytes` bytes. */
-export function hexText(v: string | undefined, maxBytes: number): string | null {
+/** Hex from the host (the probe's `hx`: lower case, no spaces) decoded as
+ *  UTF-8, or null when it is not such hex of at most `maxBytes` bytes. The
+ *  one decoder for it: a review's host read uses it too (review.ts). */
+export function hexText(v: string | undefined, maxBytes = Number.POSITIVE_INFINITY): string | null {
   if (typeof v !== 'string' || v.length > 2 * maxBytes || v.length % 2 !== 0 || !/^[0-9a-f]*$/.test(v)) return null
   return Buffer.from(v, 'hex').toString('utf8')
 }

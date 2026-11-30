@@ -40,10 +40,48 @@ work resumed from its uncommitted tree.
 - **Surfaces.** Feature Guide (app-knowledge.ts), tips and the guided tour updated: the boxes
   each card had before ("How accounts sign in here", "Accounts here") are gone, and "Add a Linux
   machine" is "Add a machine". No changelog entry: it is written at the cut.
-- **Open.** The ticket asks for a trademark check of each mark before it ships (Apple's logo in
-  particular); the approved mockup uses these marks, so that check is the owner's call before
-  stable. Windows and macOS hosts cannot be added yet; their kinds are drawn already.
+- **Open.** Windows and macOS hosts cannot be added yet; their kinds are drawn already.
 - **Tests**: `machine-kinds`, `os-release`, `machines-system`, `this-computer-system`,
   `machine-list`, `machine-mark`, `machines-this-computer`, `remote-machines-list`, plus the
   updated section, accounts, handler, nav and Pi-notes tests. Each new pin was proven red under
   a mutant of the behaviour it pins.
+
+### Review of the build (same day)
+
+A separate review (spec and quality) found one behaviour bug and several smaller things; each is
+fixed in its own commit after the first.
+
+- **The install question stays in view.** The machine being added is a card in the filtered
+  list, so a Kind, Status or search filter set before Add a machine could hide the question
+  while Add waited on it. The question opening now clears the filters.
+- **"No other machines yet" only when it is true**: not under a list that did not load, nor in a
+  build with no Linux helper (where Add is off). The line above the list says why instead.
+- **One-line rows, as the mockup draws them** (`src/renderer/components/MachineRows.tsx`): held
+  terminals (name, kind and start time, Attached or Detached), sessions kept on a machine (Open
+  in a tab, Kept running, Ends soon, Program ended), account rows on a machine's card (Signed
+  in, Not signed in, Unknown; Sign in and Sign out without the machine's name, which the card
+  already is), and "Self-test passed 09:14". The longer sentence each said before is the hover
+  text, and a screen reader hears it after the words.
+- **Required fields.** Main always sends a card's kind, system, architecture and reach, and the
+  question's Details lines (main and the page ship in one build), so the page's fallbacks for an
+  "earlier main" are gone.
+- **This computer on macOS** without Electron's own system version reads "macOS", not the Darwin
+  kernel's version (os.release() stands in on Windows only).
+- **Small things.** `hx` is written once in scripts.ts; one hex decoder (os-release.ts hexText)
+  serves the review's host read too; stale "Accounts here" comments reworded; the README's
+  Machines paragraph and the protocol reference (docs/remote/helper-protocol.md: the probe's
+  `os-release`, `board` and `rpi-os` lines) updated.
+
+**Before any push or cut: the owner's call on the marks.** The ticket says to check each owner's
+trademark terms before a mark ships, and to use a neutral glyph with the OS name where a mark is
+not allowed; Apple's logo in particular is generally not licensed for third-party UI. The build
+draws the apple, Windows and Raspberry Pi shapes as the approved mockup does, and no check is on
+record. A pushed beta is public (on a Mac, This computer's card would show the apple), so the
+owner chooses before beta.23 is pushed: ship the marks as approved, or swap the named ones
+(Apple first) for a neutral glyph with the OS name now. Answer: not given yet.
+
+**Before stable.** The guided tour's Machines screenshot (`step-machines.jpg`) shows the page
+before this change and is retaken on the test VM. The ADR-009 adversarial pass covers this
+change (an IPC answer and the remote probe script). The Pi's admin hears that the probe now
+reads world-readable system files: /etc/os-release (else /usr/lib/os-release), the device tree's
+model, and whether /etc/rpi-issue is there.

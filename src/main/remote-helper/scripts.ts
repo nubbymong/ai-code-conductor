@@ -401,17 +401,21 @@ export const LOGIND_READS: readonly string[] = [
   'r linger "$(loginctl show-user "$(id -un)" -p Linger --value </dev/null 2>/dev/null)"',
 ]
 
+/** `hx`: standard input as one run of lower-case hex (the probe's system
+ *  reads below, and the review's git, REVIEW_GIT). */
+const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
+
 /** 2.1.3-beta.23 (aicc_planning#464): the probe's reads of what the machine
  *  is, for its card's mark and name: the first 4 KiB of os-release (where
  *  os-release(5) puts it: /etc, else /usr/lib), the first 128 bytes of the
  *  device tree's model (an Arm board's, a Raspberry Pi's included), each
- *  printed as hex (`hx`, defined with them), so nothing in either file can
+ *  printed as hex (`hx`, HEX, defined with them), so nothing in either file can
  *  end its line or reach `echo` as an escape; and whether Raspberry Pi OS's
  *  own file is there (a word, nothing read from it). They only read, as the
  *  user, and nothing read is used again on the machine. A file that is not
  *  there reads as an empty line. */
 export const SYSTEM_READS: readonly string[] = [
-  'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }',
+  HEX,
   'f=/etc/os-release; [ -f "$f" ] || f=/usr/lib/os-release',
   'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
   'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
@@ -452,9 +456,6 @@ export const CLI_READ_MAX = 4 * 1024 * 1024 + 64 * 1024
 /** A CLI read's words: plain words, each a letter or one or two dashes then
  *  letters, digits and dashes, joined by commas (at most 8). */
 export const CLI_ARGS_RE = /^-{0,2}[a-z][a-z0-9-]{0,63}(?:,-{0,2}[a-z][a-z0-9-]{0,63}){0,7}$/
-
-/** `hx`: standard input as one run of lower-case hex. */
-const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
 
 /**
  * The hardened git of review-diff.ts, as a fixed script (aicc_planning#446):
