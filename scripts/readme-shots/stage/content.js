@@ -59,7 +59,7 @@ const CONFIGS = [
     claudeOptions: { model: 'opus', effortLevel: 'max', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-wh', label: 'warehouse', workingDirectory: '/home/deploy/warehouse', color: '#fab387', identityColorKey: 'plum',
     sessionType: 'ssh', provider: 'claude', sectionId: 'sec-data', profileKey: 'jordan',
-    sshConfig: { host: 'build-box.internal', port: 22, username: 'deploy', remotePath: '/home/deploy/warehouse', hasPassword: false, detachable: true, remoteOs: 'auto', postCommand: '', dockerContainer: '' },
+    sshConfig: { host: 'build-box', port: 22, username: 'deploy', remotePath: '/home/deploy/warehouse', hasPassword: false, detachable: true, remoteOs: 'auto', postCommand: '', dockerContainer: '' },
     claudeOptions: { model: 'opus', effortLevel: 'high', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   // loose (no section, no group) — the divider row sits above these
   { id: 'cfg-notes', label: 'notes', workingDirectory: 'C:\\dev\\notes', color: '#f9e2af', identityColorKey: 'indigo',
