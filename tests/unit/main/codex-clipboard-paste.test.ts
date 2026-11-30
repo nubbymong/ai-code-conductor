@@ -24,9 +24,18 @@
 //    placeholder, with a sentence or without: `prompt-on-screen`, the key
 //    only (the `no-placeholder` hint asks for Alt+V, and ESC v at an
 //    approval form can act on it). Red on 55b75e70 (`no-placeholder`).
+//  - 2.1.3-beta.23 (aicc_planning#462), a screen not recorded: once the
+//    sentence draws, the picture is gone, the composer row shows the prompt
+//    glyph alone and the whole sentence sits on a row under it, above the
+//    footer. `sentence-not-sent`, no Enter, no turn. Red on beta 82c146fd
+//    (`sent`, Enter, a turn without the picture): the screen past the
+//    placeholder took an empty composer as it is once the sentence was
+//    written (its `typed` case), and the primitive read the row under it as
+//    the whole sentence.
 // Red on 0c54a1c6: no such rule. Mutants this must catch: the key split over
 // two writes; the key sent inside a bracketed paste; a take-back after no
-// placeholder; the sentence handed to the primitive without `takeBack: false`.
+// placeholder; the sentence handed to the primitive without `takeBack: false`;
+// the `typed` case put back, in whichever argument position.
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -59,6 +68,10 @@ interface SimOptions {
   textDrawMs?: number
   /** A trust prompt comes up this long after typed text (not the key). */
   promptAfterTextMs?: number
+  /** Not recorded: once typed text draws, the picture is gone, the composer
+   *  row shows the prompt glyph alone, and the text sits whole on a row
+   *  under it, above the footer. */
+  pictureGoneTextUnder?: boolean
 }
 
 function sim(opts: SimOptions = {}) {
@@ -67,6 +80,7 @@ function sim(opts: SimOptions = {}) {
   let pending: { data: string; at: number } | null = null
   const images: string[] = []
   let text = opts.typed ?? ''
+  let textUnder = false
   let promptFrom = Number.POSITIVE_INFINITY
   const writes: Array<{ at: number; data: string }> = []
   const turns: Array<{ text: string; images: string[] }> = []
@@ -81,6 +95,7 @@ function sim(opts: SimOptions = {}) {
     }
     if (d === '\u001b') return // Escape: nothing drawn
     text += d
+    if (opts.pictureGoneTextUnder) { images.length = 0; text = text.replace(/\[Image #\d+\]\s*/g, ''); textUnder = true }
   }
   const readScreen = (): Line[] => {
     draw()
@@ -88,8 +103,10 @@ function sim(opts: SimOptions = {}) {
     if (t >= promptFrom) return [...head, plain('  Do you trust the contents of this directory?'), plain(`${P} 1. Yes, continue`), plain('  Press enter to continue')]
     const busy = (opts.busyUntil ?? 0) > t
     const shown = text.replace(/\s+$/, '')
+    const footer = plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
+    if (textUnder && shown !== '') return [...head, plain(`${P} `), plain(`  ${shown}`), footer]
     const row = shown === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${shown}`)
-    return [...head, ...(busy ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), row, plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
+    return [...head, ...(busy ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), row, footer]
   }
   const deps: Deps = {
     readScreen,
@@ -171,6 +188,13 @@ describe('a press from outside the terminal, and Snap', () => {
     expect(s.turns).toEqual([])
   })
 
+  it('the picture gone once the sentence draws, the composer row the glyph alone and the whole sentence on a row under it (not recorded): sentence-not-sent, no Enter, no turn', async () => {
+    const s = sim({ pictureGoneTextUnder: true })
+    const result = await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)
+    // One comparison, so a failure shows the answer, the keys and the turn together.
+    expect({ result, writes: datas(s.writes), turns: s.turns }).toEqual({ result: { outcome: 'sentence-not-sent' }, writes: [ESC_V, ` ${SENTENCE}`], turns: [] })
+  })
+
   it('a prompt after the sentence is typed: prompt-on-screen (its hint asks for no Enter), nothing more written', async () => {
     const s = sim({ promptAfterTextMs: 50 })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'prompt-on-screen' })
@@ -217,7 +241,7 @@ describe('a press in the terminal (the user is writing)', () => {
 
 describe('what the rule never writes', () => {
   it('no Ctrl+C, no take-back, no bracketed paste, no path, in any case above', async () => {
-    for (const o of [{}, { clipboard: null }, { busyUntil: 60_000 }, { promptAfterKeyMs: 10 }, { typed: 'x ' }, { textDrawMs: 8_000 }, { promptAfterTextMs: 50 }] as SimOptions[]) {
+    for (const o of [{}, { clipboard: null }, { busyUntil: 60_000 }, { promptAfterKeyMs: 10 }, { typed: 'x ' }, { textDrawMs: 8_000 }, { promptAfterTextMs: 50 }, { pictureGoneTextUnder: true }] as SimOptions[]) {
       for (const sentence of [SENTENCE, null]) {
         const s = sim(o)
         await pasteClipboardIntoCodexComposer(ESC_V, sentence, s.deps, OPTS)
