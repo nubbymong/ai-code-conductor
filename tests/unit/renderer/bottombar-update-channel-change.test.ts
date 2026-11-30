@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * aicc_planning#455: the footer Update pill must follow the update channel the
- * user picks, on the first-run Review page or in Settings. Before #455 was
+ * user picks, on the first-run Review page or in Settings. Before that bug was
  * fixed, nothing checked again until the next 30-minute timer, so after a
  * switch to beta a waiting beta showed in Settings "Check now" but not in the
  * footer. (Back then the first check ran on the stable default and onboarding
