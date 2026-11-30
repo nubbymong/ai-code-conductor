@@ -4024,10 +4024,27 @@ export function profileLaunchRefusal(
  *  refused here (the missing-account refusal and the launch checks cover
  *  those): only an account that is there and switched off is. */
 export function inactiveAccountRefusal(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
+  const w = inactiveAccountWords(profileId, list)
+  if (w === null) return null
+  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${w.name} in Settings, Accounts.`
+}
+
+/** How a refusal names an account that is in the list and switched off:
+ *  `opening` starts the sentence and `name` is the account later in it.
+ *  The account is called what its row in Settings, Accounts is titled: its
+ *  name, else its email (a new account has no name until one is set, by
+ *  design: makeProfileHome), in quotes. With neither, the sentence opens
+ *  "This Claude account" and calls it "this account". Null when it is not
+ *  refused: it is active (the primary always is), or it is not in the list.
+ *  The one rule behind a Claude session's refusal (inactiveAccountRefusal)
+ *  and a sign-in tab's (local-sign-in-tab.ts signInTabInactiveRefusal). */
+export function inactiveAccountWords(profileId: string, list: () => AccountProfile[] = listProfiles): { opening: string; name: string } | null {
   const p = list().find((x) => x && x.id === profileId)
   if (!p || isAccountActive(p)) return null
-  const name = typeof p.name === 'string' && p.name.trim() ? `"${p.name.trim()}"` : 'this account'
-  return `The Claude account ${name} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${name} in Settings, Accounts.`
+  const named = typeof p.name === 'string' ? p.name.trim() : ''
+  const shown = named || (typeof p.accountEmail === 'string' ? p.accountEmail.trim() : '')
+  if (!shown) return { opening: 'This Claude account', name: 'this account' }
+  return { opening: `The Claude account "${shown}"`, name: `"${shown}"` }
 }
 
 /** The one call a launch makes to refuse a switched-off account: logs the

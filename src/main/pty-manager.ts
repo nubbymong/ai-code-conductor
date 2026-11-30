@@ -81,7 +81,7 @@ import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
-import { localSignInProvider, localSignInLine, signInTabAccountRefusal } from './local-sign-in-tab'
+import { localSignInProvider, localSignInLine, signInTabAccountRefusal, assertSignInTabAccountActive } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
 import { readConfig, getConfigDir } from './config-manager'
@@ -6017,7 +6017,7 @@ function spawnPtyResolved(
     // account that is not set up here, below, and getProfileConfigDir's throw
     // stays genuinely unreachable.
     if (wantProfileId && isValidProfileId(wantProfileId) && fs.existsSync(getProfileConfigDir(wantProfileId))) {
-      if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
+      if (signInTab) assertSignInTabAccountActive(wantProfileId, sessionId); else if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
       resolvedProfileId = wantProfileId
     } else if (signInTab) {
       // A sign-in tab whose account is not set up here, or that names none,

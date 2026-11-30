@@ -365,7 +365,9 @@ export const spawnOptionsSchema = z.object({
   // (pty-manager, with local-sign-in-tab's SIGN_IN_NO_ACCOUNT_REFUSAL when it
   // names none and SIGN_IN_REMOVED_ACCOUNT_REFUSAL when the one it names is
   // not set up here), so Claude Code never runs in it on this computer's own
-  // Claude sign-in.
+  // Claude sign-in. Nor on an account that is inactive: pty-manager refuses
+  // that tab before anything starts (local-sign-in-tab's
+  // assertSignInTabAccountActive, nubbymong/aicc_planning#463).
   localAccountSignIn: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.
