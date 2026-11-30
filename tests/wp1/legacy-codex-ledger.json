@@ -3757,6 +3757,16 @@
       "note": "created by 2.1.3-beta.9 section A1; the P14 hits are the Codex run screen and Ask Conductor on Codex, moved from pty-manager.ts"
     },
     {
+      "path": "src/main/session-restore-newest.ts",
+      "predicates": [
+        "P05"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.23 module (aicc_planning#466): at the start, before any restored tab spawns, a Claude Code tab whose durable conversation record is newer than session-state.json resumes that record's conversation; its provider check reads Claude Code tabs only and never reads or changes a Codex or Terminal only tab; no Codex code path (WP1.33); tests/unit/main/session-crash-resume-newest.test.ts",
+      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P05 hit is the Claude-only provider check"
+    },
+    {
       "path": "src/main/session-resume-enrich.ts",
       "predicates": [
         "P05",
@@ -7450,6 +7460,16 @@
       "note": "created by WP2 PR 3 P3.12 (fixes)"
     },
     {
+      "path": "tests/unit/logging/logging-service-conversation-move.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.23 test (aicc_planning#466): the app's transcript binder tells main of each conversation move, so the session state is saved at once; the Codex log binder is an empty stand-in (WP1.68); tests/unit/logging/logging-service-conversation-move.test.ts",
+      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P13 hit is the codex-log-binder stand-in; nothing started"
+    },
+    {
       "path": "tests/unit/logging/search-dedupe.test.ts",
       "predicates": [
         "P13"
@@ -9228,6 +9248,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 owner answers review test (C-S1, C-Q1, C-Q2; row 36's clear): a Close sessions clear that cannot remove the saved file is kept across a restart in a marker beside the file, so the next start offers nothing and retries; a later save, or every copy removed, ends it; a marker that cannot be read counts as owed; a clear the read-failure latch refused is not retried and the next load still reads the file; the GitHub sidebar's reads answer nothing while a clear is owed and leave the latch alone (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts; WP2 PR 4 follow-up (0683b134): the GitHub sidebar's session reads are pure reads for the save guard (never set or reset the read-failure latch; a failed read gives nothing and a sidebar save whose read fails writes nothing) (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts; WP2 PR 4 re-review (5dc19c55, R-1, R-2): the marker keeps the time of the user's clear, and nothing that may hold a later save is removed (marker mtime fallback; when the marker or the file cannot be read, nothing removed and saves held) (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts; WP2 PR 4 ADR-009 L4 (9a3a38ff): a marker dated in the future is dropped with nothing removed; a damaged file is moved aside while a clear is owed (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts",
       "note": "created by the PR 4 owner answers review fix pass (FC, 9d606305); the P13 hits are the pty-manager stand-ins for main's Codex conversation records"
+    },
+    {
+      "path": "tests/unit/main/session-crash-resume-newest.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.23 test (aicc_planning#466): a move to another conversation is saved at once, and the start takes a Claude Code tab's newer conversation record; a Codex tab is never read or changed (WP1.68); tests/unit/main/session-crash-resume-newest.test.ts",
+      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P13 hits are a Codex tab the restore step leaves alone; pure rows, nothing started"
     },
     {
       "path": "tests/unit/main/session-helper-agent-screen.test.ts",

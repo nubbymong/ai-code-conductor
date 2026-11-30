@@ -49,6 +49,13 @@ vi.mock('fs', async (orig) => {
     if (fault.mainWrite && /session-state\.json\.[0-9a-f-]{36}\.tmp$/.test(String(p))) throw busy()
     return real.writeFileSync(p, d, o)
   }) as typeof real.writeFileSync
+  // aicc_planning#466: the session file's staging file is opened first, then
+  // written and flushed to the disk through that handle, so a held file
+  // fails at the open.
+  const openSync = ((p: Parameters<typeof real.openSync>[0], flags?: Parameters<typeof real.openSync>[1], mode?: Parameters<typeof real.openSync>[2]) => {
+    if (fault.mainWrite && /session-state\.json\.[0-9a-f-]{36}\.tmp$/.test(String(p))) throw busy()
+    return real.openSync(p, flags, mode)
+  }) as typeof real.openSync
   const lstatSync = ((p: Parameters<typeof real.lstatSync>[0], o?: Parameters<typeof real.lstatSync>[1]) => {
     if (fault.markerStat && isMarker(p)) throw Object.assign(new Error('EACCES: denied'), { code: 'EACCES' })
     return real.lstatSync(p, o as never)
@@ -62,7 +69,7 @@ vi.mock('fs', async (orig) => {
     if (fault.mainRename && isMain(a)) throw busy()
     return real.renameSync(a, b)
   }) as typeof real.renameSync
-  const patched = { ...real, unlinkSync, readFileSync, writeFileSync, lstatSync, statSync, renameSync }
+  const patched = { ...real, unlinkSync, readFileSync, writeFileSync, openSync, lstatSync, statSync, renameSync }
   return { ...patched, default: patched }
 })
 

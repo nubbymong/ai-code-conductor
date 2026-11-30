@@ -60,9 +60,14 @@ export type ToTranscriptsWorker =
    *  go): its tail is drained and retired; what it gave stays. */
   | { type: 'transcript-unbind'; sessionId: string; path: string }
   | {
-      // #480: durable session->conversation mapping, written on every EXACT bind.
-      // Independent of the runs/transcripts index so restart resume has a single
-      // authoritative, crash-durable source keyed by AICC sessionId.
+      // #480: durable session->conversation mapping, keyed by AICC sessionId,
+      // written on every EXACT bind, independent of the runs/transcripts index.
+      // aicc_planning#466: the start takes it over session-state.json only when
+      // that file is behind it for the tab (newer than its last write, its
+      // resumeTargetsAt or, from an older version, its savedAt; or the
+      // conversation it saved the tab as bound to before the transcript was
+      // written; session-restore-newest.ts). Save and close reads it for a tab
+      // with no live exact bind (resume-handlers.ts).
       type: 'session-conversation-upsert'
       sessionId: string
       path: string

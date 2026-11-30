@@ -21,12 +21,16 @@ const sessionIdSchema = z.string().min(1).max(200)
 
 export function registerResumeHandlers(): void {
   // T8b (bug #5) + #480: resolve a session's exact-conversation resume target.
-  // Source of truth is the durable session_conversation map (survives restart /
-  // crash), written on every authenticated EXACT bind; the live EXACT bind is the
-  // fallback. A heuristic (newest-file) guess is NEVER used — that folder scan is
-  // what resumed a sibling card's conversation for same-repo sessions. Returns
-  // {uuid,cwd} or null; fully fail-safe (any miss => null) so the renderer's
-  // save-time enrichment simply omits the field.
+  // The live EXACT bind first; the durable session_conversation row (written on
+  // every authenticated EXACT bind) when the session has none. A heuristic
+  // (newest-file) guess is used only in the hooks-off fallback below, never with
+  // hooks on — that folder scan is what resumed a sibling card's conversation
+  // for same-repo sessions. Its only caller is Save and close (App.tsx). Restore
+  // does not come here: it resumes what session-state.json names, or the row
+  // when that file is behind it (aicc_planning#466: the session:load step,
+  // session-restore-newest.ts has the rules). Returns {uuid,cwd} or null; fully
+  // fail-safe (any miss => null) so the renderer's save-time enrichment simply
+  // omits the field.
   ipcMain.handle(IPC.LOGS_GET_RESUME_TARGET, async (_e, sessionId: string) => {
     try {
       sessionIdSchema.parse(sessionId)
