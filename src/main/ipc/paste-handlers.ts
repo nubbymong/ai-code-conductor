@@ -32,7 +32,7 @@ import { saveClipboardImage } from './clipboard-handlers'
 import { getSshFlow, isSessionLiveOrStarting } from '../pty-manager'
 import { isRemoteHelperTab, remoteTabPaste } from '../remote-helper'
 import { getClaudeProfileId } from '../claude-account-identity'
-import { getProfileConfigDir } from '../account-profiles'
+import { profileClaudeConfigDir } from '../account-profiles'
 import { takeSnapForPaste } from '../screenshot-capture'
 
 /** Where a session's CLI runs, from the remote helper's record of the tabs
@@ -45,12 +45,16 @@ export function sessionWhere(sessionId: string): PasteSessionWhere | null {
   return 'local'
 }
 
-/** The config folder a local session's launch gave Claude Code: its
- *  account's own (the profile it spawned under, claude-account-identity's
- *  record), or null on this computer's own sign-in. */
+/** The config folder a local session's launch gave Claude Code, where it
+ *  reads its keybindings: its account's own (the profile it spawned under,
+ *  claude-account-identity's record), or null on this computer's own sign-in.
+ *  For an account that is the `.claude` folder the launch's home gives
+ *  Claude Code, never the profile home itself (aicc_planning#465: Alt+V read
+ *  `<home>/keybindings.json`, a file Claude Code never reads, so a rebound
+ *  image paste key was missed). */
 export function sessionAccountDir(sessionId: string): string | null {
   const profileId = getClaudeProfileId(sessionId)
-  return profileId ? getProfileConfigDir(profileId) : null
+  return profileId ? profileClaudeConfigDir(profileId) : null
 }
 
 /** A copied file's size, or null when it is gone or not a plain file. */

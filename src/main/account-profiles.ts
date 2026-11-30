@@ -1,7 +1,11 @@
 // src/main/account-profiles.ts
-// Per-session multi-account via per-process CLAUDE_CONFIG_DIR. Identity files
-// are private per profile; projects/memory/etc are junctioned back to the shared
-// ~/.claude. SAFETY: this module only ever copies into / links from the shared
+// Per-session multi-account: each account has its own profile home. A managed
+// launch removes any CLAUDE_CONFIG_DIR it inherited and makes the profile home
+// Claude Code's home (USERPROFILE on Windows, HOME on Linux; not on macOS,
+// where HOME stays the real home), so on Windows and Linux Claude Code's config
+// folder is <profile home>/.claude (profileClaudeConfigDir, aicc_planning#465). Identity
+// files are private per profile; projects/memory/etc are junctioned back to the
+// shared ~/.claude. SAFETY: this module only ever copies into / links from the shared
 // root; it never moves or recursive-deletes through a junction. All path roots
 // are injectable so tests never touch the live ~/.claude. Profile metadata is
 // persisted as an atomic profiles.json under the profiles root (NOT via
@@ -72,6 +76,10 @@ export function getProfilesRoot(): string { return path.join(resourcesDir(), PRO
 // caller either passes an id from listProfiles()/createProfile() (always
 // `profile-<base36>-<hex>`) or validates first. A future unguarded caller gets a
 // loud failure instead of a silent traversal.
+//
+// Despite its name, this returns the profile HOME, not Claude Code's config
+// folder: the files Claude Code reads (keybindings.json, settings.json) are in
+// the folder profileClaudeConfigDir(id) names (aicc_planning#465).
 export function getProfileConfigDir(id: string): string {
   if (!isValidProfileId(id)) throw new Error('invalid profile id')
   return path.join(getProfilesRoot(), id)
@@ -2232,8 +2240,9 @@ function makeProfileHome(name?: string): AccountProfile {
 
 /** Create a fresh, EMPTY profile dir + shared junctions + metadata. The account
  *  email is filled in later by readProfileAccountEmail once the user runs /login
- *  under this profile's CLAUDE_CONFIG_DIR. Never copies credentials; never
- *  touches the default ~/.claude. */
+ *  in a session on this profile (the profile is its home on Windows and Linux;
+ *  no CLAUDE_CONFIG_DIR is set). Never copies credentials; never touches the
+ *  default ~/.claude. */
 export function createProfile(name?: string): AccountProfile {
   // The list is read before anything is made, and the write uses that read:
   // with a list that cannot be read no folder is made for the account.
@@ -3875,6 +3884,37 @@ function profileRealmSet(home: string): Record<string, string> {
   const secureStorageRoot = profileSecureStorageRoot(home)
   if (secureStorageRoot) realmSet.CLAUDE_SECURESTORAGE_CONFIG_DIR = secureStorageRoot
   return realmSet
+}
+
+/**
+ * The folder Claude Code reads its own files from (keybindings.json,
+ * settings.json) under the variables a launch sets, as Claude Code finds it:
+ * CLAUDE_CONFIG_DIR when the launch sets one, else `.claude` in the home the
+ * launch gives it (USERPROFILE on Windows, HOME elsewhere), else in this
+ * computer's own home when the launch leaves that variable as it was.
+ */
+export function claudeConfigDirOfLaunch(
+  set: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const configDir = set.CLAUDE_CONFIG_DIR
+  if (configDir && configDir.trim() !== '') return configDir
+  const home = platform === 'win32' ? set.USERPROFILE : set.HOME
+  return path.join(home && home.trim() !== '' ? home : os.homedir(), '.claude')
+}
+
+/**
+ * The folder Claude Code reads its own files from in a session on this
+ * profile (aicc_planning#465): `<profile home>/.claude` on Windows and Linux,
+ * the real `~/.claude` on macOS, where HOME is not redirected. It is worked
+ * out from the realm selector a launch under the profile applies last
+ * (profileRealmSet, through withProfileHome and profileRealmLaunch), after
+ * the launch has removed any CLAUDE_CONFIG_DIR it inherited, so it follows
+ * the launch rather than a second copy of its rule. Not the profile home
+ * itself: Claude Code reads no keybindings or settings file there.
+ */
+export function profileClaudeConfigDir(profileId: string): string {
+  return claudeConfigDirOfLaunch(profileRealmSet(getProfileConfigDir(profileId)))
 }
 
 /** A reviewer launch in a Claude account's home (WP2 commit 5b). */

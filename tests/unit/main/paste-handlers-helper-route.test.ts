@@ -60,7 +60,7 @@ vi.mock('../../../src/main/clipboard-file', async (orig) => ({ ...(await orig<ty
 vi.mock('../../../src/main/paste/clipboard-writer', () => ({ writeClipboardPicture: async () => 'written' }))
 vi.mock('../../../src/main/ipc/clipboard-handlers', () => ({ saveClipboardImage: async () => { h.saves++; return { path: path.join(SHOTS, 'clipboard-9-abcd.jpg') } } }))
 vi.mock('../../../src/main/claude-account-identity', () => ({ getClaudeProfileId: () => null }))
-vi.mock('../../../src/main/account-profiles', () => ({ getProfileConfigDir: () => null }))
+vi.mock('../../../src/main/account-profiles', () => ({ profileClaudeConfigDir: () => null }))
 vi.mock('../../../src/main/screenshot-capture', () => ({ takeSnapForPaste: () => null }))
 vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
