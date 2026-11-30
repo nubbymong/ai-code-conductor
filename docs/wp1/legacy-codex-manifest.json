@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-30T06:01:35.460Z",
-  "head": "f36500ef218de45ca945feea2fc524721d61b503",
-  "tree": "d29f7d3be36af9f7a943d294c3f328777a1f06f8",
+  "generatedAt": "2026-11-30T09:49:59.542Z",
+  "head": "bd56a3eab1852975b431a61692c1dfd75da4306f",
+  "tree": "67bdf484451512fc02a286fe131254dd83f31446",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4105,
-  "excludedFileCount": 668,
-  "scannedFileCount": 3437,
+  "trackedFileCount": 4111,
+  "excludedFileCount": 669,
+  "scannedFileCount": 3442,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1164,
-  "pathDigest": "79a67771a2f79cae0c423fc0fdfc9cbb3ed6e42036ae155ebf7747bb40f0cdb0",
+  "matchedPathCount": 1167,
+  "pathDigest": "121e9ce087d824136712a7dfbdf15c050f63ac612f1190e60ca8423955208a78",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2569,6 +2569,13 @@
         "P14"
       ],
       "lineCount": 49
+    },
+    {
+      "path": "src/main/session-restore-newest.ts",
+      "predicates": [
+        "P05"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/main/session-resume-enrich.ts",
@@ -5156,6 +5163,13 @@
       "lineCount": 7
     },
     {
+      "path": "tests/unit/logging/logging-service-conversation-move.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/logging/search-dedupe.test.ts",
       "predicates": [
         "P13"
@@ -6430,6 +6444,13 @@
     },
     {
       "path": "tests/unit/main/session-clear-owed-restart.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/main/session-crash-resume-newest.test.ts",
       "predicates": [
         "P13"
       ],
