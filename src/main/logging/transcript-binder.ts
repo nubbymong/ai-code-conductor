@@ -335,8 +335,8 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
     }
     supervisor.bindTranscript(sessionId, canonical, 'exact')
     // #480: durable record, keyed by sessionId, of the exact conversation. The
-    // start prefers it over session-state.json when it is newer
-    // (aicc_planning#466, session-restore-newest.ts).
+    // start prefers it over session-state.json when that file is behind it
+    // (aicc_planning#466, session-restore-newest.ts has the rules).
     if (uuid) persist(sessionId, canonical, uuid)
     // #536: the transcript path is now known — write any pending CCC name sidecar.
     onExactBind(sessionId, canonical)

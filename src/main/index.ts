@@ -305,8 +305,8 @@ function registerMainWindowIpc(): void {
   })
 
   // aicc_planning#466: before any restored tab spawns, a Claude tab whose
-  // conversation record is newer than the saved file resumes that record's
-  // conversation (session-restore-newest.ts).
+  // conversation record the saved file is behind resumes that record's
+  // conversation (session-restore-newest.ts has the rules).
   ipcMain.handle('session:load', async () => {
     return sessionDurability.loadNewest()
   })

@@ -38,8 +38,8 @@ export interface DurabilityDeps {
   retainSessions?: (open: ReadonlySet<string>) => void
   /** aicc_planning#466: the `session:load` step's second half, handed the
    *  loaded state before any restored tab spawns: each Claude tab takes its
-   *  durable conversation record when that is newer
-   *  (session-restore-newest.ts). Absent: the state as loaded. */
+   *  durable conversation record when the saved file is behind it
+   *  (session-restore-newest.ts has the rules). Absent: the state as loaded. */
   preferNewer?: (state: SessionState) => Promise<SessionState | null>
   log?: (msg: string) => void
 }
@@ -64,12 +64,17 @@ export interface SessionDurability {
    *  binder, as the exit flush does, and writes it when any tab's conversation
    *  in it changed, so a hard stop after the move restores the tab on it.
    *  Writes nothing before the first save this run or after a clear (no cached
-   *  state), for a tab the cached state does not hold, or when no conversation
-   *  changed (a repeat of the same bind). The state's savedAt is left as it
-   *  was: a move whose new transcript cannot be read yet (Claude Code writes
-   *  it at the first message) is saved with no conversation for that tab, and
-   *  its conversation record, newer than that savedAt, is what the next start
-   *  restores it on (loadNewest). True when written. Never throws. */
+   *  state), or when no conversation changed (a repeat of the same bind).
+   *  Nothing either for a tab the cached state does not hold (a tab opened
+   *  since the last save, or one never saved): its own save holds it, and a
+   *  move of a tab no save holds is no reason to rewrite the others. A move
+   *  whose new transcript cannot be read yet (Claude Code writes it at the
+   *  first message) is saved with no target for that tab and the conversation
+   *  it is bound to (pendingResumeUuid, session-resume-enrich.ts); the next
+   *  start takes its conversation record for that conversation once the
+   *  transcript is there (loadNewest), even after a later save of the tab
+   *  list. The state's savedAt is left as it was. True when written. Never
+   *  throws. */
   persistOnMove: (sessionId: string) => boolean
   /** Re-enrich the cached state and persist it on an exit path. No-op until a
    *  state has been saved this run; honest about a latch refusal. Never throws.
@@ -139,9 +144,10 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     return ok
   }
 
-  /** Each session's conversation in the state, to tell whether a re-stamp changed one. */
+  /** Each session's conversation in the state (its target, or the one it is
+   *  bound to with no transcript yet), to tell whether a re-stamp changed one. */
   function conversationsOf(state: SessionState): string {
-    return JSON.stringify(state.sessions.map((s) => (s ? [s.id, s.resumeUuid ?? null, s.resumeCwd ?? null] : null)))
+    return JSON.stringify(state.sessions.map((s) => (s ? [s.id, s.resumeUuid ?? null, s.resumeCwd ?? null, s.pendingResumeUuid ?? null] : null)))
   }
 
   function persistOnMove(sessionId: string): boolean {
@@ -149,15 +155,18 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     if (!state) return false
     const why = `the move of session ${sessionId} to another conversation`
     try {
+      // A tab no save holds: nothing of it is in the file to bring up to date.
       if (!Array.isArray(state.sessions) || !state.sessions.some((s) => s && s.id === sessionId)) return false
       const before = conversationsOf(state)
       // The exit flush's re-stamp, from the binder as it is now.
       enrichSessionStateWithResumeTargets(state, deps.enrichDeps, state)
       if (conversationsOf(state) === before) return false
       const ok = write(state, why)
+      // saveSessionState answers false both when the read-failure latch
+      // refuses and when the write fails; either way the file is as it was.
       log(ok
         ? `[session-state] saved on ${why}`
-        : `[session-state] save on ${why} REFUSED (read-failure latch); on-disk file kept`)
+        : `[session-state] the save on ${why} was not written (the read-failure latch REFUSED it, or the write failed); the file on disk is as it was`)
       return ok
     } catch (err) {
       log(`[session-state] save on ${why} failed: ${(err as Error)?.message ?? err}`)
@@ -196,7 +205,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
       const ok = persist(last, `exit flush on ${reason}`)
       log(ok
         ? `[session-state] durable flush on ${reason}`
-        : `[session-state] durable flush on ${reason} REFUSED (read-failure latch); on-disk file kept`)
+        : `[session-state] durable flush on ${reason} was not written (the read-failure latch REFUSED it, or the write failed); the file on disk is as it was`)
     } catch (err) {
       log(`[session-state] durable flush on ${reason} failed: ${(err as Error)?.message ?? err}`)
     }
@@ -224,7 +233,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
       const ok = deps.save(state)
       log(ok
         ? `[session-state] the conversations' running times kept on their own (${why})`
-        : `[session-state] the conversations' running times REFUSED (read-failure latch) on ${why}; on-disk file kept`)
+        : `[session-state] the conversations' running times were not written on ${why} (the read-failure latch REFUSED it, or the write failed); the file on disk is as it was`)
     } catch (err) {
       log(`[session-state] keeping the conversations' running times on ${why} failed: ${(err as Error)?.message ?? err}`)
     }

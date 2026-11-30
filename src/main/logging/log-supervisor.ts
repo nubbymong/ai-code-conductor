@@ -344,9 +344,9 @@ export class LogSupervisor {
    *  other lifecycle message. `updatedAt` is the bind's time, taken here even
    *  when the message waits in the buffer. Read back via the
    *  `session-conversation` query: at the start, where a Claude tab takes it
-   *  over session-state.json when it is newer (aicc_planning#466,
-   *  session-restore-newest.ts), and by Save and close for a tab with no live
-   *  exact bind (resume-handlers.ts). */
+   *  over session-state.json when that file is behind it (aicc_planning#466,
+   *  session-restore-newest.ts has the rules), and by Save and close for a
+   *  tab with no live exact bind (resume-handlers.ts). */
   persistSessionConversation(sessionId: string, path: string, uuid: string): void {
     this.enqueueOrSend({ type: 'session-conversation-upsert', sessionId, path, uuid, updatedAt: Date.now() })
   }

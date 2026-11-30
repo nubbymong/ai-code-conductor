@@ -17,11 +17,13 @@ unclean stop, is out of scope).**
    `sessionDurability.persistOnMove`. That re-stamps the cached state from the
    binder, as the exit flush does, and writes it only when a tab's
    conversation in it changed. It writes nothing before the first save of the
-   run, after a clear, or for a tab the cached state does not hold.
+   run, after a clear, or for a move of a tab the cached state does not hold
+   (its own save holds it; such a move is no reason to rewrite the others).
 2. Prefer the newer record at the start. `session:load` now runs
    `loadNewest`: `load()`, then `session-restore-newest.ts`. A Claude Code tab
    takes its own row (keyed by the tab's id, never the newest file in a folder)
-   when the row is newer than the file's `savedAt`, names a different
+   when the row is newer than the file's `savedAt` (or names the conversation
+   the file saved the tab as bound to, below), names a different
    conversation, and its transcript is there with a readable head. This runs
    before any restored tab spawns, so the first spawn resumes the newer
    conversation and its resume bind keeps the row on it. If a row would put a
@@ -37,14 +39,32 @@ unclean stop, is out of scope).**
    before the transaction, put back to NORMAL after it).
 4. Comments corrected: transcripts-db.ts (the table and both methods),
    resume-handlers.ts (live bind first, row second, its only caller is Save and
-   close), log-supervisor.ts, transcript-binder.ts and logging-service.ts.
+   close), log-supervisor.ts, log-worker-transport.ts, transcript-binder.ts
+   and logging-service.ts.
 
-**Decision: a save on a move keeps the file's `savedAt`.** Claude Code writes a
-new transcript at its first message, so the bind right after a `/clear`
-usually names a file that is not there yet. The move is then saved with no
-conversation for the tab (the aicc_planning#104 rule). Its row, newer than the
-unchanged `savedAt`, is what the next start restores it on once the transcript
-exists. Moving `savedAt` forward would hide that row.
+**Decision: a tab bound to a transcript not written yet is saved with that
+conversation's id.** Claude Code writes a new transcript at its first message
+(after a `/clear`, and in a new tab), so the bind right after it usually names
+a file that is not there yet. The tab is then saved with no resume target (the
+aicc_planning#104 rule) and, new, `pendingResumeUuid`: the conversation its
+bind names (session-resume-enrich.ts; main only, the renderer never sends or
+reads it). At the next start a tab saved with no target takes its own row for
+that same conversation whatever `savedAt` says, once the transcript is there.
+So a save of the tab list between the `/clear` and the first message (a tab
+opened or closed, an account pin), later than the row, no longer hides it, and
+a new tab whose first bind lands before its first save is covered the same
+way. A bind that decides the target any other way removes the mark, and a
+change of the mark alone (a second `/clear` before the first message) is
+written, so a lost row never brings back a conversation the tab left. A save
+on a move still keeps the file's `savedAt`. Chosen over a save when the
+transcript first becomes readable: that needs a callback on every repeat
+bind (every hook and status line tick), a set of owed tabs and a rate limit,
+and still loses the tab if the app stops before the next tick.
+
+**Log lines.** A save that returns false is logged as "not written (the
+read-failure latch REFUSED it, or the write failed)": saveSessionState
+answers false for both. The same fix went into the exit flush's and the
+running times' lines, which named only the latch.
 
 **Existing users.** A file saved by an older version, with no newer row, or
 with rows older than its `savedAt`, restores exactly as before. A user whose
@@ -52,12 +72,9 @@ crash left the newer row in place (no start since) is recovered once by item 2
 at the first start of this version. A start since the crash already wrote the
 old conversation over the row, and nothing is left to recover.
 
-**Limits.** A save of the tab list between a `/clear` and the first message
-in the new conversation, then a hard stop, restores that tab with no
-conversation (the resume picker), not the new one: its row is older than that
-save. The folder holding session-state.json is not fsynced after the rename.
-The synced upsert is pinned by a unit test with a stand-in database; the
-native database tests were not run on this PC.
+**Limits.** The folder holding session-state.json is not fsynced after the
+rename. The synced upsert is pinned by a unit test with a stand-in database;
+the native database tests were not run on this PC.
 
 **Tests.** New: tests/unit/main/session-crash-resume-newest.test.ts,
 tests/unit/logging/logging-service-conversation-move.test.ts,

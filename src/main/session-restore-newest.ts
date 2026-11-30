@@ -13,7 +13,11 @@
  * older version that never saved on a move. So the `session:load` step
  * (session-durability.ts loadNewest) hands the loaded state here, and a
  * Claude tab takes its record instead of its saved target when the record:
- *   - is newer than the file's savedAt,
+ *   - is newer than the file's savedAt, or names the conversation the tab
+ *     was saved as bound to with its transcript not written yet
+ *     (pendingResumeUuid, on a tab saved with no target: a save of the tab
+ *     list after the /clear and before the first message is later than the
+ *     record, but says which conversation the tab was on),
  *   - names a different conversation than the tab's saved target (or the tab
  *     has none), and
  *   - names a transcript that is there and whose head gives the folder it ran
@@ -136,8 +140,14 @@ export async function preferNewerConversationRecords(
     }
   }
 
+  /** The conversation a tab saved with no target was bound to, its transcript not written yet. */
+  const boundUnwritten = (s: SavedSession): string | undefined => {
+    if (typeof s.resumeUuid === 'string' && s.resumeUuid) return undefined
+    return typeof s.pendingResumeUuid === 'string' ? s.pendingResumeUuid : undefined
+  }
+
   // Pass 1: which tabs a newer record moves, and why each other tab stays.
-  const moves = new Map<SavedSession, { target: Target; record: ConversationRecord }>()
+  const moves = new Map<SavedSession, { target: Target; record: ConversationRecord; newer: boolean }>()
   const reasons = new Map<SavedSession, string>()
   for (const s of tabs) {
     let got: Read
@@ -149,7 +159,8 @@ export async function preferNewerConversationRecords(
     if ('unavailable' in got) { reasons.set(s, 'the saved tab state; its conversation record could not be read in time'); continue }
     const r = got.record
     if (!r) { reasons.set(s, 'the saved tab state; it has no conversation record'); continue }
-    if (!(r.updatedAt > savedAt)) { reasons.set(s, 'the saved tab state; its conversation record is not newer'); continue }
+    const newer = r.updatedAt > savedAt
+    if (!newer && !sameConversation(r.uuid, boundUnwritten(s))) { reasons.set(s, 'the saved tab state; its conversation record is not newer'); continue }
     if (sameConversation(r.uuid, s.resumeUuid)) { reasons.set(s, 'the saved tab state, which its newer conversation record confirms'); continue }
     let target: Target | null = null
     try {
@@ -158,10 +169,10 @@ export async function preferNewerConversationRecords(
       target = null
     }
     if (!target || !sameConversation(target.uuid, r.uuid) || typeof target.cwd !== 'string' || !target.cwd) {
-      reasons.set(s, `the saved tab state; its newer conversation record names ${r.uuid}, whose transcript is not there or cannot be read`)
+      reasons.set(s, `the saved tab state; its ${newer ? 'newer ' : ''}conversation record names ${r.uuid}, whose transcript is not there or cannot be read`)
       continue
     }
-    moves.set(s, { target: { uuid: target.uuid, cwd: target.cwd }, record: r })
+    moves.set(s, { target: { uuid: target.uuid, cwd: target.cwd }, record: r, newer })
   }
 
   // Pass 2: never two tabs on one conversation. A move onto a conversation
@@ -174,7 +185,7 @@ export async function preferNewerConversationRecords(
       const clash = state.sessions.find((o) => o && o !== s && sameConversation(finalUuid(o), m.target.uuid))
       if (clash) {
         moves.delete(s)
-        reasons.set(s, `the saved tab state; its newer conversation record names ${m.target.uuid}, which tab ${clash.id} is restored on`)
+        reasons.set(s, `the saved tab state; its ${m.newer ? 'newer ' : ''}conversation record names ${m.target.uuid}, which tab ${clash.id} is restored on`)
         changed = true
       }
     }
@@ -186,7 +197,10 @@ export async function preferNewerConversationRecords(
       const was = saved(s)
       s.resumeUuid = m.target.uuid
       s.resumeCwd = m.target.cwd
-      log(`[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, newer than the saved tab state of ${describeTime(savedAt)}, which had ${was})`)
+      delete s.pendingResumeUuid
+      log(m.newer
+        ? `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, newer than the saved tab state of ${describeTime(savedAt)}, which had ${was})`
+        : `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, the conversation the saved tab state of ${describeTime(savedAt)} names as bound before its transcript was written)`)
     } else {
       log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (${reasons.get(s) ?? 'the saved tab state'})`)
     }

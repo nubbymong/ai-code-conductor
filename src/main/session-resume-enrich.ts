@@ -147,6 +147,17 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
  * bind whose file name is not a conversation id says nothing, and is treated
  * as no bind.)
  *
+ * aicc_planning#466: a session saved with none that way also carries the
+ * conversation its bind names (pendingResumeUuid): Claude Code writes the
+ * transcript only at the first message after a /clear, and in a new tab, so
+ * the head is usually unreadable right after the bind. The next start takes
+ * the session's conversation record for that same conversation once its
+ * transcript is there, whatever the save time says (session-restore-newest.ts),
+ * so a save of the tab list before the first message no longer hides it. A
+ * bind that decides the target any other way removes it; a session with no
+ * bind this run keeps what its record carries (a restored record offered
+ * again while the resume prompt is unanswered).
+ *
  * A session with no exact bind this run (a restored session before its first
  * bind) is saved with what it carries: its own target, else the one it was
  * last saved with, the latter only while a binder runs and the hooks setting
@@ -208,6 +219,7 @@ export function enrichSessionStateWithResumeTargets(
         if (target && target.uuid && target.cwd) {
           s.resumeUuid = target.uuid
           s.resumeCwd = target.cwd
+          delete s.pendingResumeUuid
           continue
         }
         // The head could not be read, but the file name still says which
@@ -217,9 +229,13 @@ export function enrichSessionStateWithResumeTargets(
           if (carried && carried.uuid.toLowerCase() === bound.toLowerCase()) {
             s.resumeUuid = carried.uuid
             s.resumeCwd = carried.cwd
+            delete s.pendingResumeUuid
           } else {
             delete s.resumeUuid
             delete s.resumeCwd
+            // aicc_planning#466: the conversation it is on, its transcript
+            // not written yet; the next start takes its record for this one.
+            s.pendingResumeUuid = bound
           }
           continue
         }

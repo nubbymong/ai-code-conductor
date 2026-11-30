@@ -16,7 +16,8 @@
  * aicc_planning#466: persistOnMove saves the cached state when a tab's exact
  * bind moves it to another conversation (index.ts wires it to the binder
  * through initLogging), and loadNewest, the session:load step, takes each
- * Claude tab's conversation record when it is newer than the saved file.
+ * Claude tab's conversation record when the saved file is behind it
+ * (session-restore-newest.ts has the rules).
  */
 import { createSessionDurability, type SessionDurability } from './session-durability'
 import { saveSessionState, loadSessionState, clearSessionState } from './session-state'
@@ -94,8 +95,8 @@ export function createAppSessionDurability(): SessionDurability {
       }
     },
     // aicc_planning#466: at the session:load, a Claude tab whose conversation
-    // record is newer than the saved tab state resumes the record's
-    // conversation (session-restore-newest.ts).
+    // record the saved tab state is behind resumes the record's conversation
+    // (session-restore-newest.ts has the rules).
     preferNewer: (state) => preferNewerConversationRecords(state, {
       readRecord: readConversationRecord,
       resolveResumeTargetFromTranscript,

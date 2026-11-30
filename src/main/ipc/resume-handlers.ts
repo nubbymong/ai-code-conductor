@@ -27,8 +27,8 @@ export function registerResumeHandlers(): void {
   // hooks on — that folder scan is what resumed a sibling card's conversation
   // for same-repo sessions. Its only caller is Save and close (App.tsx). Restore
   // does not come here: it resumes what session-state.json names, or the row
-  // when the row is newer than that file (aicc_planning#466: the session:load
-  // step, session-restore-newest.ts). Returns {uuid,cwd} or null; fully
+  // when that file is behind it (aicc_planning#466: the session:load step,
+  // session-restore-newest.ts has the rules). Returns {uuid,cwd} or null; fully
   // fail-safe (any miss => null) so the renderer's save-time enrichment simply
   // omits the field.
   ipcMain.handle(IPC.LOGS_GET_RESUME_TARGET, async (_e, sessionId: string) => {

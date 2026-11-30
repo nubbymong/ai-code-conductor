@@ -316,8 +316,10 @@ export interface TranscriptsDb {
    * no live exact bind (resume-handlers.ts), and by every start's
    * session:load, before any restored tab spawns: a Claude tab resumes this
    * row's conversation when the row is newer than session-state.json's
-   * savedAt (aicc_planning#466, session-restore-newest.ts). Otherwise a
-   * restored tab resumes the conversation session-state.json names.
+   * savedAt, or names the conversation that file saved the tab as bound to
+   * before its transcript was written (aicc_planning#466,
+   * session-restore-newest.ts). Otherwise a restored tab resumes the
+   * conversation session-state.json names.
    */
   getSessionConversation(sessionId: string): { uuid: string; path: string; updatedAt: number } | null
 
@@ -406,8 +408,10 @@ INSERT OR IGNORE INTO meta(key, value) VALUES ('schemaVersion', '1');
 -- that share one repo folder). Keyed by sessionId so each card resolves to the
 -- conversation the hook confirmed for IT, never a sibling's newest file.
 -- Restore reads session-state.json; at the start (session:load) a Claude tab
--- takes its row instead only when the row is newer than that file's savedAt,
--- names another conversation and its transcript is there (aicc_planning#466).
+-- takes its row instead only when the row is newer than that file's savedAt
+-- (or names the conversation that file saved the tab as bound to before its
+-- transcript was written), names another conversation and its transcript is
+-- there (aicc_planning#466).
 -- Save and close reads it for a tab with no live exact bind.
 CREATE TABLE IF NOT EXISTS session_conversation (
   sessionId  TEXT PRIMARY KEY,

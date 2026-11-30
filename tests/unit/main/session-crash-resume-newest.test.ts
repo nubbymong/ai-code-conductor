@@ -14,10 +14,15 @@
 //      exactly as before.
 //   3. That runs before the first spawn, so the spawn's resume bind keeps
 //      the record on the newer conversation.
+//   4. A tab whose new transcript is not written yet (Claude Code writes it
+//      at the first message) is saved with no target and the conversation
+//      it is bound to (pendingResumeUuid), so a save of the tab list before
+//      that first message does not hide its record from the next start.
 import { describe, it, expect, vi } from 'vitest'
 import { createSessionDurability } from '../../../src/main/session-durability'
 import { makeTranscriptBinder } from '../../../src/main/logging/transcript-binder'
 import { preferNewerConversationRecords, type ConversationRecord } from '../../../src/main/session-restore-newest'
+import { enrichSessionStateWithResumeTargets } from '../../../src/main/session-resume-enrich'
 import type { SessionState } from '../../../src/main/session-state'
 
 const A = { uuid: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cwd: 'P:/repo' }
@@ -87,6 +92,8 @@ function rig() {
     const s = save.mock.calls.at(-1)![0].sessions.find((x) => x.id === id)
     return s ? { uuid: s.resumeUuid, cwd: s.resumeCwd } : undefined
   }
+  /** The conversation the last write marks a tab as bound to with no transcript yet. */
+  const boundUnwritten = (id: string) => save.mock.calls.at(-1)![0].sessions.find((x) => x.id === id)?.pendingResumeUuid
   /** The renderer's save of the tab list, stamped with the clock now. */
   const rendererSave = (tabs: Array<Record<string, unknown>>) =>
     core.saveEnriched({ sessions: tabs.map((t) => ({ provider: 'claude', ...t })) as any, activeSessionId: null, savedAt: now } as SessionState)
@@ -98,7 +105,7 @@ function rig() {
       resolveResumeTargetFromTranscript: resolve,
     })
   }
-  return { binder, d: core, save, log, rows, unwritten, bind, written, rendererSave, nextStart, advance, clock: () => now }
+  return { binder, d: core, save, log, rows, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
 }
 
 describe('a move to another conversation is saved at once (aicc_planning#466, part 1)', () => {
@@ -166,6 +173,96 @@ describe('a move to another conversation is saved at once (aicc_planning#466, pa
     expect(r.save).not.toHaveBeenCalled()
   })
 
+  it('a move of a tab no save holds writes nothing, even when a held tab has changed since the last write', () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(B.uuid)
+    r.bind('T', B) // /clear: B is not written yet, so T is saved with no target
+    expect(r.written('T')).toEqual(none)
+    r.unwritten.delete(B.uuid) // T's first message writes B: a repeat bind, no move
+    r.bind('T', B)
+    r.save.mockClear()
+    r.binder.registerRun('X', C.cwd, 2)
+    r.bind('X', C) // a tab opened since the last save moves to its first conversation
+    expect(r.save).not.toHaveBeenCalled()
+  })
+
+  it('a /clear whose transcript is not written yet: saved with no target, and with the conversation the tab is bound to', () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    expect(r.boundUnwritten('T')).toBeUndefined()
+    r.unwritten.add(B.uuid)
+    r.bind('T', B)
+    expect(r.written('T')).toEqual(none)
+    expect(r.boundUnwritten('T')).toBe(B.uuid)
+  })
+
+  it('a second /clear before the first message: written again, now bound to the newer conversation', () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(B.uuid)
+    r.unwritten.add(C.uuid)
+    r.bind('T', B)
+    r.save.mockClear()
+    r.bind('T', C)
+    expect(r.save).toHaveBeenCalledOnce()
+    expect(r.written('T')).toEqual(none)
+    expect(r.boundUnwritten('T')).toBe(C.uuid)
+  })
+
+  it('once the transcript is there, the next write names it as the target and drops the bound mark (an exit flush, then a save of the tab list)', () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(B.uuid)
+    r.bind('T', B)
+    expect(r.boundUnwritten('T')).toBe(B.uuid)
+    r.unwritten.delete(B.uuid)
+    // The exit flush re-stamps main's own cached state, which carries the mark.
+    r.d.flushOnExit('before-quit')
+    expect(r.written('T')).toEqual(B)
+    expect(r.boundUnwritten('T')).toBeUndefined()
+    r.rendererSave([{ id: 'T' }])
+    expect(r.written('T')).toEqual(B)
+    expect(r.boundUnwritten('T')).toBeUndefined()
+  })
+
+  it('a save that is not written is logged as refused or failed, never as a refusal alone (the move, the exit flush, the running times)', () => {
+    const notWritten = /was not written \(the read-failure latch REFUSED it, or the write failed\); the file on disk is as it was/
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.save.mockReturnValue(false)
+    r.log.mockClear()
+    r.bind('T', B)
+    expect(r.log.mock.calls.map((c) => c[0]).join('\n')).toMatch(new RegExp(`the save on the move of session T [^\\n]*${notWritten.source}`))
+    r.log.mockClear()
+    r.d.flushOnExit('SIGTERM')
+    expect(r.log.mock.calls.map((c) => c[0]).join('\n')).toMatch(new RegExp(`durable flush on SIGTERM ${notWritten.source}`))
+    const log = vi.fn()
+    const times = createSessionDurability({
+      enrichDeps: {
+        getExactResumeTarget: () => null,
+        getLatestTranscriptPath: () => null,
+        isExactBindSourceActive: () => true,
+        resolveResumeTargetFromTranscript: () => null,
+        getConversationRunningTimes: () => [{ id: A.uuid, ms: 1_000, until: 1 }],
+      },
+      save: () => false,
+      log,
+    })
+    times.noteCleared(true)
+    expect(log.mock.calls.map((c) => c[0]).join('\n')).toMatch(new RegExp(`running times were not written on clear \\(the read-failure latch REFUSED it, or the write failed\\)`))
+  })
+
   it('two tabs in one project folder: one moves, the other keeps its own, and neither takes the other\'s', () => {
     const r = rig()
     r.binder.registerRun('T1', A.cwd, 1)
@@ -207,6 +304,61 @@ describe('the next start takes the newer record (aicc_planning#466, parts 2 and 
     r.unwritten.delete(B.uuid) // the first message writes it; no bind, no save follows
     const state = await r.nextStart()
     expect(state!.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+  })
+
+  it('a /clear, then a save of the tab list before the first message, then that message: the tab resumes the new conversation', async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(B.uuid)
+    r.advance(1_000)
+    r.bind('T', B) // /clear: the hook names B before Claude Code has written it
+    r.advance(1_000)
+    r.rendererSave([{ id: 'T' }, { id: 'U' }]) // a tab opened: saved later than T's record
+    expect(r.save.mock.calls.at(-1)![0].savedAt).toBeGreaterThan(r.rows.get('T')!.updatedAt)
+    r.advance(60_000)
+    r.unwritten.delete(B.uuid) // the first message writes B
+    r.bind('T', B) // its hooks repeat the same path: no move, nothing saved
+    const state = await r.nextStart()
+    expect(state!.sessions.find((s) => s.id === 'T')).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+  })
+
+  it('a new tab whose first bind lands before its first save, then its first message: it resumes its conversation', async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(C.uuid)
+    r.binder.registerRun('X', C.cwd, 2)
+    r.advance(500)
+    r.bind('X', C) // no save holds X yet: nothing written
+    r.advance(1_000)
+    r.rendererSave([{ id: 'T' }, { id: 'X' }]) // its first save, before its first message
+    r.unwritten.delete(C.uuid)
+    const state = await r.nextStart()
+    expect(Object.fromEntries(state!.sessions.map((s) => [s.id, s.resumeUuid]))).toEqual({ T: A.uuid, X: C.uuid })
+  })
+
+  it('two /clears before the first message and the second record lost: never the conversation the tab left', async () => {
+    const r = rig()
+    r.binder.registerRun('T', A.cwd, 1)
+    r.bind('T', A)
+    r.rendererSave([{ id: 'T' }])
+    r.unwritten.add(B.uuid)
+    r.unwritten.add(C.uuid)
+    r.advance(1_000)
+    r.bind('T', B)
+    const bRecord = { ...r.rows.get('T')! }
+    r.advance(1_000)
+    r.rendererSave([{ id: 'T' }])
+    r.advance(1_000)
+    r.bind('T', C)
+    r.rows.set('T', bRecord) // the record of the move to C never reached the disk
+    r.unwritten.delete(B.uuid)
+    r.unwritten.delete(C.uuid)
+    const state = await r.nextStart()
+    expect(state!.sessions[0].resumeUuid).toBeUndefined()
   })
 
   it('two tabs in one folder, each moved since the save: each resumes its own, never swapped or shared', async () => {
@@ -312,6 +464,39 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
   it('a tab saved with no conversation takes its newer record', async () => {
     const { result } = run(file([{ id: 'T' }]), { T: rec(B, SAVED_AT + 1) })
     expect((await result)!.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+  })
+
+  it('a tab saved with no target, bound to its record\'s conversation: takes it even when the record is older than the save, and the log says why', async () => {
+    const { result, log } = run(file([{ id: 'T', pendingResumeUuid: B.uuid }]), { T: rec(B, SAVED_AT - 1_000) })
+    const s = (await result)!.sessions[0]
+    expect(s).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+    expect(s).not.toHaveProperty('pendingResumeUuid')
+    expect(log.mock.calls.map((c) => c[0]).join('\n')).toMatch(/tab T resumes 22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb \(its conversation record of .*names as bound before its transcript was written\)/)
+  })
+
+  it('bound to one conversation, an older record naming another: as saved, with no target', async () => {
+    const before = file([{ id: 'T', pendingResumeUuid: C.uuid }])
+    const copy = JSON.parse(JSON.stringify(before))
+    const { result } = run(before, { T: rec(B, SAVED_AT - 1) })
+    expect(await result).toEqual(copy)
+  })
+
+  it('a tab saved with a target: a bound mark beside it is not followed, and an older record keeps the saved target', async () => {
+    const { result } = run(file([{ ...onA(), pendingResumeUuid: B.uuid }]), { T: rec(B, SAVED_AT - 1) })
+    expect((await result)!.sessions[0]).toMatchObject({ resumeUuid: A.uuid, resumeCwd: A.cwd })
+  })
+
+  it('bound to the record\'s conversation but its transcript is still not there: as saved, with no target', async () => {
+    const { result, log } = run(file([{ id: 'T', pendingResumeUuid: B.uuid }]), { T: rec(B, SAVED_AT - 1) }, { resolveResumeTargetFromTranscript: () => null })
+    expect((await result)!.sessions[0].resumeUuid).toBeUndefined()
+    // Not "newer": the record is older than the save and was read for the mark.
+    expect(log.mock.calls[0][0]).toMatch(/tab T resumes no conversation \(the saved tab state; its conversation record names 22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb, whose transcript is not there or cannot be read\)/)
+  })
+
+  it('bound to the conversation another tab is restored on: as saved, never two tabs on one conversation', async () => {
+    const { result, log } = run(file([{ id: 'T1', pendingResumeUuid: B.uuid }, { id: 'T2', resumeUuid: B.uuid, resumeCwd: B.cwd }]), { T1: rec(B, SAVED_AT - 1) })
+    expect((await result)!.sessions.map((x) => x.resumeUuid)).toEqual([undefined, B.uuid])
+    expect(log.mock.calls.map((c) => c[0]).join('\n')).toMatch(/tab T1 resumes no conversation \(the saved tab state; its conversation record names 22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb, which tab T2 is restored on\)/)
   })
 
   it('a newer record onto the conversation another tab is restored on: both keep their saved targets', async () => {
@@ -425,5 +610,32 @@ describe('loadNewest: the session:load step (aicc_planning#466)', () => {
     const d = createSessionDurability({ enrichDeps, save: () => true, load: () => null, preferNewer })
     expect(await d.loadNewest()).toBeNull()
     expect(preferNewer).not.toHaveBeenCalled()
+  })
+})
+
+describe('the bound mark at a save (session-resume-enrich.ts, aicc_planning#466)', () => {
+  const deps = (bound: Record<string, string>, readable: (p: string) => { uuid: string; cwd: string } | null) => ({
+    getExactResumeTarget: (id: string) => bound[id] ?? null,
+    getLatestTranscriptPath: () => null,
+    isExactBindSourceActive: () => true,
+    isBinderAvailable: () => true,
+    getLastExactResumeTarget: () => null,
+    resolveResumeTargetFromTranscript: readable,
+  })
+  const one = (record: Record<string, unknown>) =>
+    ({ sessions: [{ provider: 'claude', ...record }], activeSessionId: null, savedAt: 1 }) as unknown as SessionState
+
+  it('a tab with no bind this run keeps the mark its record carries (a restored tab offered again while the resume prompt is unanswered)', () => {
+    const state = one({ id: 'T', pendingResumeUuid: B.uuid })
+    enrichSessionStateWithResumeTargets(state, deps({}, () => null))
+    expect(state.sessions[0].pendingResumeUuid).toBe(B.uuid)
+    expect(state.sessions[0].resumeUuid).toBeUndefined()
+  })
+
+  it('a bind whose head cannot be read but that names the conversation the tab carries: that target, and no mark', () => {
+    const state = one({ id: 'T', resumeUuid: B.uuid, resumeCwd: B.cwd, pendingResumeUuid: C.uuid })
+    enrichSessionStateWithResumeTargets(state, deps({ T: pathOf(B) }, () => null))
+    expect(state.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+    expect(state.sessions[0]).not.toHaveProperty('pendingResumeUuid')
   })
 })

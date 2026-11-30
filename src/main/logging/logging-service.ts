@@ -76,8 +76,8 @@ export function initLogging(opts: {
   // first-/resumed-session bind failures are visible after the fact.
   // #480: `persist` writes the durable session->conversation record on every
   // exact bind. aicc_planning#466: the start reads it back (session:load,
-  // session-restore-newest.ts) and takes it over the saved tab state when it
-  // is newer; Save and close reads it when a tab has no live exact bind
+  // session-restore-newest.ts) and takes it over the saved tab state when
+  // that is behind it; Save and close reads it when a tab has no live exact bind
   // (resume-handlers.ts).
   const onConversationMoved = opts.onConversationMoved
   _binder = makeTranscriptBinder({
