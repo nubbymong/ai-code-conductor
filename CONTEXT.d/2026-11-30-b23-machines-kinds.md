@@ -63,9 +63,9 @@ fixed in its own commit after the first.
   in, Not signed in, Unknown; Sign in and Sign out without the machine's name, which the card
   already is), and "Self-test passed 09:14". The longer sentence each said before is the hover
   text, and a screen reader hears it after the words.
-- **Required fields.** Main always sends a card's kind, system, architecture and reach, and the
-  question's Details lines (main and the page ship in one build), so the page's fallbacks for an
-  "earlier main" are gone.
+- **Required fields.** Main always sends a card's kind, system name, architecture and reach, and
+  the question's Details lines (main and the page ship in one build), so the page's fallbacks for
+  an "earlier main" are gone.
 - **This computer on macOS** without Electron's own system version reads "macOS", not the Darwin
   kernel's version (os.release() stands in on Windows only).
 - **Small things.** `hx` is written once in scripts.ts; one hex decoder (os-release.ts hexText)
@@ -83,8 +83,32 @@ The Windows, Raspberry Pi, Tux and Linux distribution marks ship as approved. Th
 fails if an apple shape comes back (anything filled or curved, or any other drawing), and the
 Feature Guide says what a Mac shows.
 
+### Recheck of the fixes (same day)
+
+A second review of the fix commits found one logic slip and some smaller things; each is fixed
+in its own commit.
+
+- **The folded Accounts line agrees with its rows.** It counted any account whose folder there
+  the app on another computer made as not signed in, though the row reads Signed in (with Sign
+  out) when the machine's own sign-in is that account. `accountMark` now takes the state alone,
+  as the row does. A machine's card lists the accounts in the order they were added, as This
+  computer's card and Settings do.
+- **No field nothing reads.** A card no longer carries the old system line ("Linux x86-64"), and
+  the install question no longer carries its sentence (`consentText` is gone); the card asks its
+  own question and shows the Details lines.
+- **This computer's card.** A failed self-test prints its reason after the time ("Self-test
+  failed 09:14. No reply."); a passing one keeps its detail on hover. With no helper version
+  (the helper off, the default) the line reads "Helper version not known". Without main's read
+  of its system, the card still names the platform's system beside its mark.
+- **Small things.** The card of the machine being added is a plain list item, with the question
+  as the group; the tabs line on a Not reachable card is no longer drawn as a warning; the
+  Status filter's dots are the rows' RowDot; two comments say what happens when main sends no
+  system. Fixture user names in this branch's files are dev (others are a separate sweep).
+
 **Before stable.** The guided tour's Machines screenshot (`step-machines.jpg`) shows the page
 before this change and is retaken on the test VM. The ADR-009 adversarial pass covers this
-change (an IPC answer and the remote probe script). The Pi's admin hears that the probe now
-reads world-readable system files: /etc/os-release (else /usr/lib/os-release), the device tree's
+change (an IPC answer and the remote probe script).
+
+**Before a beta.23 build checks the Pi.** Its admin hears that the probe now reads
+world-readable system files: /etc/os-release (else /usr/lib/os-release), the device tree's
 model, and whether /etc/rpi-issue is there.
