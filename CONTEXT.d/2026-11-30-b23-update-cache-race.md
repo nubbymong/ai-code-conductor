@@ -34,9 +34,16 @@ they answered, so the one asked on the earlier channel, answering last, could pu
 - **No recovery needed.** The cache lives only in memory; nothing was written to disk. A
   stable-channel copy that already took a beta this way stays on it until a stable release newer
   than that beta: the updater never downgrades.
+- **Install now can be pressed again after an update that does not go ahead.** Since #142 the
+  Settings button stayed on a disabled Installing... after the update dialog was cancelled, or
+  after an install that failed, until Settings was opened again; this change made that more
+  likely, since a re-check that cannot reach GitHub now ends at Installer not found. App now
+  hands Settings `updateBusy` (its update dialog is showing, or an install is running), and the
+  field lets go of Installing... when that goes back to false. App also resets its Updating
+  state when an update fails, so a later plain close reads Closing..., not Updating...
 - **Tests:** `tests/unit/main/update-handlers-check-order.test.ts` (9 tests; with the main fix
-  reverted 7 fail and the 2 positive controls pass) and three new cases in
-  `tests/unit/renderer/settings-check-for-updates.test.tsx` (all three fail with the Settings
-  change reverted; each also fails under its own narrower mutant).
-- **Follow-up, not in this change:** the Settings Install now latch is still never reset after
-  a cancelled update dialog or a failed install when the channel does not change.
+  reverted 7 fail and the 2 positive controls pass); five new cases in
+  `tests/unit/renderer/settings-check-for-updates.test.tsx` and three in
+  `tests/unit/renderer/app-lifecycle-wiring.test.ts`. With `App.tsx` and `SettingsPage.tsx` put
+  back to origin/beta, all eight fail and the other 21 in those two files pass; each also fails
+  under its own narrower mutant.

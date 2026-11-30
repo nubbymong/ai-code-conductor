@@ -123,9 +123,13 @@ interface SettingsPageProps {
   // 'update' close dialog when sessions are open, instead of restarting on top
   // of them (#142). Omitted => the field falls back to a direct install.
   onUpdateRequested?: () => void
+  // True while App is busy with an update: its update dialog is showing, or an
+  // install is running. When it goes back to false with the app still here, the
+  // update was cancelled or failed, so Install now can be pressed again.
+  updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const updateAppMeta = useAppMetaStore((s) => s.update)
@@ -270,7 +274,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <option value="system">System -- follow OS preference</option>
                   </select>
                 </Field>
-                <CheckForUpdatesField onUpdateRequested={onUpdateRequested} />
+                <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
                 {/* Both of these are also switchable from the sidebar dock's own
                     right-click menu, which is how most people will turn them off.
                     This is the only way back, so the hide dialog names it. */}
@@ -1243,7 +1247,7 @@ function MockRateDots({ label, pct }: { label: string; pct: number }) {
 
 type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available'
 
-export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?: () => void }) {
+export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpdateRequested?: () => void; updateBusy?: boolean }) {
   const [status, setStatus] = useState<UpdateCheckStatus>('idle')
   const [foundVersion, setFoundVersion] = useState<string | null>(null)
   const [installing, setInstalling] = useState(false)
@@ -1263,9 +1267,18 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
     if (channelNow.current === channel) return
     channelNow.current = channel
     setStatus('idle')
-    setFoundVersion(null)
     setInstalling(false)
   }, [channel])
+
+  // App's update ended with the app still running: the update dialog was
+  // cancelled, or the install failed (Installer not found, a download or
+  // integrity error). Install now can be pressed again. Without this the
+  // button stayed on Installing... until Settings was opened again. After the
+  // first render this runs only when updateBusy changes, so a false here means
+  // it was just true; on the first render nothing is installing yet.
+  useEffect(() => {
+    if (!updateBusy) setInstalling(false)
+  }, [updateBusy])
 
   // Route through App's handler so an install with sessions open goes via the
   // 'update' close dialog (session state saved first). The direct call is only

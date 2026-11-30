@@ -344,6 +344,68 @@ describe('App.tsx wires the R6/R7 helpers', () => {
   })
 })
 
+// aicc_planning#461: Install now in Settings stayed on Installing... after the
+// update dialog was cancelled or an install failed. App now tells Settings
+// whether an update is under way, and lets go of the Updating state when an
+// update fails, so a later plain close no longer reads Updating...
+describe('App tells Settings when an update is under way, and lets go of it when the update fails (aicc_planning#461)', () => {
+  const quiet = { log: () => {}, error: () => {} }
+
+  it('updateBusy is true while the update dialog shows or an update runs, and reaches the Settings field', () => {
+    const m = /\n {2}const updateBusy = ([^\n]+)\n/.exec(APP)
+    expect(m, 'the updateBusy value').not.toBeNull()
+    const busy = (closeDialog: string | null, isClosing: boolean, isUpdating: boolean) =>
+      run<boolean>(m![1], { closeDialog, isClosing, isUpdating })
+    expect(busy('update', false, false), 'the update dialog is showing').toBe(true)
+    expect(busy(null, true, true), 'an update is running').toBe(true)
+    expect(busy(null, false, false), 'nothing under way').toBe(false)
+    expect(busy('close', false, false), 'the plain close dialog').toBe(false)
+    expect(busy(null, true, false), 'a plain close running').toBe(false)
+    expect(/<SettingsPage [^\n]*updateBusy=\{updateBusy\}/.test(APP), 'App hands updateBusy to SettingsPage').toBe(true)
+    const SETTINGS = readSrc('src/renderer/components/SettingsPage.tsx')
+    expect(
+      SETTINGS.includes('<CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />'),
+      'SettingsPage hands updateBusy to Check for Updates',
+    ).toBe(true)
+  })
+
+  it('an update that fails after Save on the update dialog lets go of the Closing and Updating states', async () => {
+    const setIsClosing = vi.fn()
+    const setIsUpdating = vi.fn()
+    const api = {
+      session: { save: vi.fn(async () => true) },
+      update: { installAndRestart: vi.fn(async () => { throw new Error('Installer not found.') }) },
+      window: { allowClose: vi.fn() },
+    }
+    const save = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
+      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
+      flushPendingConfigSaves: vi.fn(async () => {}),
+      buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
+      window: { electronAPI: api },
+    })
+    await save()
+    expect(api.update.installAndRestart).toHaveBeenCalledTimes(1)
+    expect(api.window.allowClose, 'the app stays after a failed update').not.toHaveBeenCalled()
+    expect(setIsClosing).toHaveBeenLastCalledWith(false)
+    expect(setIsUpdating).toHaveBeenCalledWith(true)
+    expect(setIsUpdating).toHaveBeenLastCalledWith(false)
+  })
+
+  it('an update that fails after Close sessions on the update dialog lets go of the Closing and Updating states', async () => {
+    const setIsClosing = vi.fn()
+    const setIsUpdating = vi.fn()
+    const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
+      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
+      discardAndClose: vi.fn(async () => false), flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
+      window: { electronAPI: { session: {}, update: {}, window: {} } },
+    })
+    await handler()
+    expect(setIsClosing).toHaveBeenLastCalledWith(false)
+    expect(setIsUpdating).toHaveBeenCalledWith(true)
+    expect(setIsUpdating).toHaveBeenLastCalledWith(false)
+  })
+})
+
 describe('the Allow Multi Spawn grandfathering counts the restore-time tally, never live launches (walk fix N5)', () => {
   // The migration effect as App wires it, cut out and run. Its globals cover
   // both the fixed wiring and the earlier live-count one, so a revert runs
