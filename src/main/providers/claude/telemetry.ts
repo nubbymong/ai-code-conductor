@@ -170,10 +170,13 @@ export async function parseClaudeTranscriptFile(filePath: string): Promise<Claud
 }
 
 /**
- * Decode a Claude project folder name (encoded path) back to a real filesystem path.
- * e.g. F--MY-PROJECT -> F:/MY_PROJECT
+ * Decode a Claude project folder name (encoded path) back to a filesystem path.
+ * e.g. F--MY-PROJECT -> F:/MY/PROJECT
  *
- * Mirrors the inverse of pathToClaudeProjectFolder (claude-project-path.ts).
+ * A rough guess only: the name is made by the shared rule
+ * (src/shared/project-key.ts), which turns every character that is not a letter
+ * or a digit into `-`, so a space, an underscore, a dot or a hyphen in the real
+ * folder cannot be read back. Used only when the transcript names no cwd.
  */
 function decodeClaudeProjectDir(encoded: string): string {
   // Replace leading drive-letter pattern: "X--" -> "X:/"

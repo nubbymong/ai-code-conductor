@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import type { TranscriptToolCall } from './tool-call-inspector'
 import type { TranscriptMessage } from './transcript-scanner'
-import { pathToClaudeProjectFolder } from '../../utils/claude-project-path'
+import { claudeProjectDirName } from '../../logging/transcript-discovery'
 
 /**
  * Loads the most-recently-touched JSONL transcript under
@@ -13,8 +13,9 @@ import { pathToClaudeProjectFolder } from '../../utils/claude-project-path'
  * Conductor's internal session id is NOT the same as Claude CLI's
  * sessionId (the CLI picks its own UUID). We therefore locate the right
  * transcript by:
- *   1. Mapping the session's cwd to Claude's project-folder naming
- *      convention (same mapping as src/main/ipc/setup-handlers.ts).
+ *   1. Naming the session's folder as Claude Code names it
+ *      (claudeProjectDirName: the shared rule in src/shared/project-key.ts,
+ *      so a space, an underscore or a dot is a `-`; aicc_planning#467).
  *   2. Picking the JSONL with the most recent mtime — for an active
  *      session that's overwhelmingly the running conversation.
  *
@@ -61,7 +62,7 @@ export async function loadTranscriptEvents(cwd: string | undefined): Promise<Tra
   if (!cwd) return empty
 
   const projectsDir = path.join(homedir(), '.claude', 'projects')
-  const folder = path.join(projectsDir, pathToClaudeProjectFolder(cwd))
+  const folder = path.join(projectsDir, claudeProjectDirName(cwd))
 
   let entries: string[]
   try {
