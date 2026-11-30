@@ -252,6 +252,42 @@ describe('the machine being added', () => {
     expect(q('[data-testid="remote-consent"]')).toBeNull()
   })
 
+  // Review of the build (MAJOR): the question is a card in the filtered list,
+  // so a filter set before Add could hide it while Add and the config list
+  // wait on it. The question opening clears every filter.
+  it('a filter set before Add is cleared when the question opens, so the question is in view', async () => {
+    const remote = install(state())
+    await mount()
+    await choose('remote-filter-kind', 'linux')
+    await click(button('Add a machine'))
+    expect(remote.prepare).toHaveBeenCalledTimes(1)
+    expect(q('[data-testid="remote-consent"]')).not.toBeNull()
+    expect((q('[data-testid="remote-filter-kind"]') as HTMLSelectElement).value).toBe('all')
+    expect(q('[data-testid="remote-filter-clear"]')).toBeNull()
+    expect(count()).toBe('6 machines')
+    await click(button('Cancel'))
+    // The same with the Status filter on Not reachable, and with a search.
+    await click(button('Not reachable', q('[data-testid="remote-filter-status"]')!))
+    await type('attic')
+    expect(names()).toEqual(['attic-server'])
+    await click(button('Add a machine'))
+    expect(q('[data-testid="remote-consent"]')).not.toBeNull()
+    expect(button('All', q('[data-testid="remote-filter-status"]')!)?.getAttribute('aria-pressed')).toBe('true')
+    expect((q('[data-testid="remote-filter-search"]') as HTMLInputElement).value).toBe('')
+    expect(names()[names().length - 1]).toBe('adding')
+  })
+
+  it('an Add that cannot ask keeps the filters as they were', async () => {
+    const remote = install(state())
+    remote.prepare.mockResolvedValueOnce({ ok: false, message: 'render-node could not be reached.' } as never)
+    await mount()
+    await choose('remote-filter-kind', 'pi')
+    await click(button('Add a machine'))
+    expect(q('[data-testid="remote-consent"]')).toBeNull()
+    expect((q('[data-testid="remote-filter-kind"]') as HTMLSelectElement).value).toBe('pi')
+    expect(q('[data-testid="remote-notice"]')?.textContent).toBe('render-node could not be reached.')
+  })
+
   it('an earlier main\'s question with no Details lines shows its sentence there', async () => {
     const remote = install(state())
     remote.prepare.mockResolvedValueOnce({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', text: 'Install the session helper on kit@198.51.100.7:22? One file.' } as never)
@@ -274,5 +310,22 @@ describe('no machine yet', () => {
     install(state({ machines: [], candidates: [] }))
     await mount()
     expect(q('[data-testid="remote-empty"]')?.textContent).toBe('No other machines yet. Save an SSH config that signs in with a key, then add it here.')
+  })
+
+  // Review of the build (MINOR): when the list did not load, or the build
+  // carries no Linux helper, the line above the list says why, and "No other
+  // machines yet" (with "press Add a machine") would not be true.
+  it('a list that did not load, or a build with no Linux helper, says only why: no empty-list line', async () => {
+    const unread = 'The list of other machines did not load. Nothing on it was changed; the app\'s log says why.'
+    install(state({ machines: [], candidates: [], bundled: { ok: false, why: unread } }))
+    await mount()
+    expect(q('[data-testid="remote-no-helper"]')?.textContent).toBe(unread)
+    expect(q('[data-testid="remote-empty"]')).toBeNull()
+    act(() => root.unmount())
+    container.remove()
+    install(state({ machines: [], bundled: { ok: false, why: 'This build of the app carries no Linux session helper, so no machine can be added from it.' } }))
+    await mount()
+    expect(button('Add a machine')?.disabled).toBe(true)
+    expect(q('[data-testid="remote-empty"]')).toBeNull()
   })
 })

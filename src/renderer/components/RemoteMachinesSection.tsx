@@ -713,8 +713,13 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
     try {
       const r = await remote.prepare(choice)
       if (!mounted.current) return
-      if (r.ok) setConsent({ token: r.token, text: r.text, target: r.target, label: label || r.target, ...(r.details ? { details: r.details } : {}) })
-      else setNotice({ ok: false, text: r.message })
+      if (r.ok) {
+        setConsent({ token: r.token, text: r.text, target: r.target, label: label || r.target, ...(r.details ? { details: r.details } : {}) })
+        // The question is the machine's own card (kind not known yet, Not
+        // added yet), so a Kind, Status or search filter could hide it while
+        // Add waits on it: clear the filters so it is in view.
+        setFilter(NO_FILTER)
+      } else setNotice({ ok: false, text: r.message })
     } catch {
       if (mounted.current) setNotice({ ok: false, text: 'The app did not answer. Try again.' })
     } finally {
@@ -766,7 +771,8 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
         </p>
       )}
       {!state.bundled.ok && <p className="text-xs mb-3" style={{ color: 'var(--status-warning)' }} data-testid="remote-no-helper">{state.bundled.why}</p>}
-      {cards.length === 0 && (
+      {/* Only while the list loaded and Add can work: otherwise the line above says why, and "No other machines yet" would not be true. */}
+      {cards.length === 0 && state.bundled.ok && (
         <p className="text-xs" style={{ color: 'var(--text-muted)' }} data-testid="remote-empty">
           {state.candidates.length === 0
             ? 'No other machines yet. Save an SSH config that signs in with a key, then add it here.'
