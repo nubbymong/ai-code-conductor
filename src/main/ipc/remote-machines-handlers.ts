@@ -96,7 +96,7 @@ export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper 
 /** The state's answer on Windows when the list did not load (its records file
  *  does not read, or no answer in time): the section stays, lists nothing and
  *  offers no Add, and says so. */
-export const REMOTE_STATE_UNREAD = 'The Linux machines list did not load. Nothing on it was changed; the app\'s log says why.'
+export const REMOTE_STATE_UNREAD = 'The list of other machines did not load. Nothing on it was changed; the app\'s log says why.'
 const NOT_LISTED = 'That machine is not on this computer\'s list.'
 /** A helper session id, as End takes it. */
 const HELPER_SID_RE = /^rm[0-9a-f]{30}$/

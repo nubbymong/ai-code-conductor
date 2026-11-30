@@ -17,7 +17,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
-import { RemoteMachines, MACHINE_TEXT, consentText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { RemoteMachines, MACHINE_TEXT, consentDetails, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
@@ -125,7 +125,8 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
     expect(rec).toMatchObject({ os: 'Linux', arch: 'aarch64', helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: ARM_SHA, folder: ARM.folder }, check: { ok: true } })
     // Its card reads this build's helper, and says the system it is.
     // The card names the architecture as the consent does (2.1.3-beta.19 text smoke #31).
-    expect(m.views(bundledFor([X64, ARM]))[0]).toMatchObject({ checked: true, system: 'Linux arm64' })
+    expect(m.views(bundledFor([X64, ARM]))[0]).toMatchObject({ checked: true, os: 'Linux', arch: 'arm64' })
+    expect(m.views(bundledFor([X64, ARM]))[0]).not.toHaveProperty('system')
   })
 
   it('a machine answering x86_64 gets linux-x64/aicc-helper, as before', async () => {
@@ -176,14 +177,23 @@ describe('the question names both files, and its token holds both hashes', () =>
     const ssh = new FakeSsh(host('aarch64'))
     const { m } = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-arm')
-    expect(q).toEqual({ ok: true, token: expect.stringMatching(/^[0-9a-f]{32}$/), target: 'dev@arm.lan:22', text: consentText('dev@arm.lan:22', [X64, ARM]) })
+    expect(q).toEqual({ ok: true, token: expect.stringMatching(/^[0-9a-f]{32}$/), target: 'dev@arm.lan:22', details: consentDetails([X64, ARM]) })
     if (!q.ok) return
-    expect(q.text).toBe(`Install the session helper on dev@arm.lan:22? One file, x86-64 (3.0 MB, SHA-256 ${X64_SHA.slice(0, 12)}) or arm64 (2.8 MB, SHA-256 ${ARM_SHA.slice(0, 12)}), whichever the machine says it is, into ~/.aicc in your account there. No root, no service: nothing runs when no session uses it. Remove takes it away.`)
+    // 2.1.3-beta.23 (aicc_planning#464): the same question as the card that asks it shows it, under Details.
+    expect(q.details).toEqual([
+      'One file into ~/.aicc in your account there: x86-64 (3.0 MB) or arm64 (2.8 MB), whichever the machine says it is.',
+      'No root, no service: nothing runs when no session uses it. Remove takes it away.',
+      `SHA-256 ${X64_SHA.slice(0, 12)} (x86-64) · ${ARM_SHA.slice(0, 12)} (arm64)`,
+    ])
     expect(ssh.calls).toHaveLength(0)
   })
 
   it('a build with one file names that one, and says only that kind of machine can be added', () => {
-    expect(consentText('dev@arm.lan:22', [X64])).toBe(`Install the session helper on dev@arm.lan:22? One file, x86-64 (3.0 MB, SHA-256 ${X64_SHA.slice(0, 12)}) (this build carries no other, so only a Linux x86-64 machine can be added), into ~/.aicc in your account there. No root, no service: nothing runs when no session uses it. Remove takes it away.`)
+    expect(consentDetails([X64])).toEqual([
+      'One file into ~/.aicc in your account there: x86-64 (3.0 MB); this build carries no other, so only a Linux x86-64 machine can be added.',
+      'No root, no service: nothing runs when no session uses it. Remove takes it away.',
+      `SHA-256 ${X64_SHA.slice(0, 12)} (x86-64)`,
+    ])
   })
 
   it('an arm64 file that changed after the question is refused before the machine is reached', async () => {
@@ -204,7 +214,8 @@ describe('the question names both files, and its token holds both hashes', () =>
     const { m, readFile } = machines(ssh, () => now)
     const q = await m.prepare(CONFIGS, 'cfg-arm')
     if (!q.ok) throw new Error(q.message)
-    expect(q.text).not.toContain(ARM_SHA.slice(0, 12))
+    expect(q.details.join(' ')).not.toContain(ARM_SHA.slice(0, 12))
+    expect(q.details.join(' ')).toContain(X64_SHA.slice(0, 12))
     now = [X64, ARM]
     expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.changed })
     expect(ssh.scripts()).toEqual(['probe'])
@@ -275,7 +286,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const { m } = machines(new FakeSsh(host('x86_64')), () => [X64, ARM], store)
     const [rec] = m.list()
     expect(rec).toMatchObject({ arch: 'x86_64', helper: { path: 'linux-x64/aicc-helper', sha256: X64_SHA } })
-    expect(m.views(bundledFor([X64, ARM]))[0]).toMatchObject({ checked: true, system: 'Linux x86-64' })
+    expect(m.views(bundledFor([X64, ARM]))[0]).toMatchObject({ checked: true, arch: 'x86-64' })
   })
 })
 

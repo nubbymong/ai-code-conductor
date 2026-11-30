@@ -139,11 +139,14 @@ export function cardMachineLine(a: Pick<HostAccountSignIn, 'state' | 'facts'> | 
 }
 
 /**
- * A row of a machine's "Accounts here" (frame 4): Sign out where the account
- * is signed in there (the machine's own sign-in too: that one asks first, Q5),
- * Sign in on that machine where it is not, and nothing while the machine was
- * not read or while its folder there is the app on another computer's. `who`
- * is the account's name on this computer.
+ * A row of a machine's Accounts (frame 4; 2.1.3-beta.23, aicc_planning#464:
+ * the approved mockup's one-line rows): Sign out where the account is signed
+ * in there (the machine's own sign-in too: that one asks first, Q5), Sign in
+ * where it is not, and nothing while the machine was not read ("Unknown") or
+ * while its folder there is the app on another computer's. The row is on the
+ * machine's own card, so its words leave the machine's name out ("Signed
+ * in"); `sub` is the longer sentence, the row's hover text. `who` is the
+ * account's name on this computer.
  */
 export function machineAccountLine(a: Pick<HostAccountSignIn, 'state' | 'facts'> | undefined, machine: string, who: string, opts: HostLineOptions = {}): HostSignInLine {
   if (blockedElsewhere(a, opts) && opts.earlierInstall) {
@@ -157,9 +160,9 @@ export function machineAccountLine(a: Pick<HostAccountSignIn, 'state' | 'facts'>
   const why = opts.why
   switch (a?.state) {
     case 'signed-in-here':
-      return { tone: 'ok', text: `Signed in on ${machine}`, action: 'sign-out', muted: false }
+      return { tone: 'ok', text: 'Signed in', action: 'sign-out', muted: false }
     case 'machine-own':
-      return { tone: 'ok', text: `Signed in on ${machine}`, sub: `${machine} was already signed in as ${who}, so that sign-in is used.`, action: 'sign-out', muted: false }
+      return { tone: 'ok', text: 'Signed in', sub: `${machine} was already signed in as ${who}, so that sign-in is used.`, action: 'sign-out', muted: false }
     case 'not-signed-in':
       return { tone: 'none', text: 'Not signed in', action: 'sign-in', muted: true }
     case 'someone-else': {
@@ -167,7 +170,7 @@ export function machineAccountLine(a: Pick<HostAccountSignIn, 'state' | 'facts'>
       return { tone: 'warn', text: 'Signed in as another account', sub: `Its sign-in there is ${as}, so it is not used. Sign it out, then sign in again as ${who}.`, action: 'sign-out', muted: false }
     }
     default:
-      return { tone: 'none', text: 'Not read yet', sub: why ? `Its last read did not answer: ${why}` : 'Press Check to read it.', muted: true }
+      return { tone: 'none', text: 'Unknown', sub: why ? `Its last read did not answer: ${why}` : 'Not read yet. Press Check to read it.', muted: true }
   }
 }
 
@@ -347,7 +350,7 @@ export { NAMELESS_ACCOUNT }
 export { hostAccountNamer }
 
 /** Round 4 (R4-5, R4-7), round 5 (R5-3): the Adopt button's hover text, on
- *  an account card and on a machine's Accounts here row alike: every folder
+ *  an account card and on a row of a machine's Accounts alike: every folder
  *  Adopt takes on that machine (`acc`, its last read), named as the confirm
  *  it opens names them. */
 export function adoptTitleOn(machine: string, acc: Pick<HostMachineAccounts, 'elsewhere'> | undefined, profiles: readonly HostNamedProfile[], aliases: Record<string, string> | undefined): string {
@@ -445,12 +448,6 @@ export function removeNotAnsweringText(machine: string, listing: RemoveListing):
  */
 export function machineOwnSignOutText(machine: string, who: string): string {
   return `${sentenceStart(who)} is signed in on ${machine} by that machine's own sign-in (its ~/.claude), not one the app made. Signing it out signs Claude Code out on ${machine} for everything that uses that sign-in.`
-}
-
-/** What This computer's card on the Machines page says of its accounts
- *  (frame 4). Lend from this computer is not built yet, so it is not named. */
-export function thisComputerAccountsLine(n: number): string {
-  return `${n === 1 ? 'Your Claude Code account signs' : `Your ${n} Claude Code accounts sign`} in on this computer. Add or remove accounts in Settings › Accounts; each Linux machine below keeps its own sign-ins.`
 }
 
 /** How many of this computer's Claude Code accounts are not signed in on a

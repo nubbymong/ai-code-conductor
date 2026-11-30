@@ -8,7 +8,9 @@
 // off a kept session is still listed and can be ended, and Re-attach says the
 // switch is off and opens nothing; End sends the machine and the helper's
 // session id, and drops a left-running entry once it is ended; a machine
-// whose list did not read says so; SSH Persistent's logind note shows.
+// whose list did not read says so; SSH Persistent's logind note shows. Each
+// row is the approved mockup's one line (2.1.3-beta.23, aicc_planning#464): a
+// dot with a few words, the sentence it said before as the hover text.
 //
 // PURE: the real section, a fake window.electronAPI.machines.remote, no IPC.
 import React from 'react'
@@ -28,7 +30,7 @@ const DID = 'd'.repeat(32)
 const SID_A = `rm${'a'.repeat(30)}`
 const SID_B = `rm${'b'.repeat(30)}`
 const SID_C = `rm${'c'.repeat(30)}`
-const machine = { did: DID, label: 'Pi', name: 'Pi (nick@pi.lan:22)', target: 'nick@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', system: 'Linux arm64', inUse: 0 }
+const machine = { did: DID, label: 'Pi', name: 'Pi (dev@pi.lan:22)', target: 'dev@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', kind: 'pi' as const, os: 'Raspberry Pi OS 12', arch: 'arm64', reachable: true, inUse: 0 }
 const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => ({
   available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [{ arch: 'aarch64', size: 3_000_000, sha12: 'abcdef012345' }] }, machines: [machine], candidates: [], ...over,
 })
@@ -63,10 +65,18 @@ async function mount(): Promise<void> {
 }
 const rowOf = (sid: string) => container.querySelector(`[data-testid="remote-kept-session"][data-sid="${sid}"]`) as HTMLElement | null
 const buttonIn = (el: HTMLElement | null, label: string) => [...(el?.querySelectorAll('button') ?? [])].find((b) => b.textContent === label) as HTMLButtonElement | undefined
+const stateIn = (el: HTMLElement | null) => el?.querySelector('[data-testid="remote-kept-state"]') as HTMLElement | null
+/** What it shows: its text without the words only a screen reader hears. */
+const shown = (el: Element | null | undefined): string => {
+  if (!el) return ''
+  const copy = el.cloneNode(true) as Element
+  copy.querySelectorAll('.sr-only').forEach((n) => n.remove())
+  return copy.textContent ?? ''
+}
 
 beforeEach(() => {
-  useDetachedRemotesStore.setState({ entries: [{ sessionId: 'left-1', configId: 'cfg-pi', host: 'pi.lan', username: 'nick', remotePath: '~/work', port: 22, mux: 'helper', did: DID, label: 'Pi work', detachedAt: 1 }] })
-  useConfigStore.setState({ configs: [{ id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' } }] as never })
+  useDetachedRemotesStore.setState({ entries: [{ sessionId: 'left-1', configId: 'cfg-pi', host: 'pi.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'helper', did: DID, label: 'Pi work', detachedAt: 1 }] })
+  useConfigStore.setState({ configs: [{ id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' } }] as never })
   useSessionStore.setState({ sessions: [{ id: 'open-1', label: 'Open tab', sessionType: 'ssh' }] as never, activeSessionId: null })
 })
 afterEach(() => {
@@ -83,8 +93,31 @@ describe('a machine card\'s kept sessions', () => {
     expect(buttonIn(rowOf(SID_A), 'End')).toBeDefined()
     expect(buttonIn(rowOf(SID_B), 'Re-attach')).toBeUndefined()
     expect(buttonIn(rowOf(SID_B), 'End')).toBeDefined()
-    expect(rowOf(SID_C)?.textContent).toContain('open in a tab')
+    expect(stateIn(rowOf(SID_C))?.textContent).toBe('Open in a tab')
+    expect(stateIn(rowOf(SID_C))?.dataset.tone).toBe('ok')
     expect(buttonIn(rowOf(SID_C), 'End')).toBeUndefined()
+    // Kept until it is ended, no tab on it: a few words, the sentence on hover.
+    expect(shown(stateIn(rowOf(SID_A)))).toBe('Kept running')
+    expect(stateIn(rowOf(SID_A))?.dataset.tone).toBe('info')
+    expect(stateIn(rowOf(SID_A))?.title).toBe('Kept until you end it.')
+    expect(buttonIn(rowOf(SID_A), 'Re-attach')?.getAttribute('aria-label')).toBe('Re-attach Pi work')
+    expect(buttonIn(rowOf(SID_A), 'End')?.getAttribute('aria-label')).toBe('End Pi work')
+  })
+
+  it('one its away clock ends reads Ends soon; one whose program ended says so, whatever else it is', async () => {
+    const SID_E = `rm${'f'.repeat(30)}`
+    const SID_F = `rm${'9'.repeat(30)}`
+    install(state(), { machines: [{ did: DID, ok: true, sessions: [
+      { sid: SID_E, appSessionId: null, untilEnded: false, attached: false, running: true },
+      { sid: SID_F, appSessionId: null, untilEnded: true, attached: false, running: false },
+    ] }] })
+    await mount()
+    expect(shown(stateIn(rowOf(SID_E)))).toBe('Ends soon')
+    expect(stateIn(rowOf(SID_E))?.title).toBe('Ends two minutes after its tab went.')
+    expect(stateIn(rowOf(SID_E))?.dataset.tone).toBe('warn')
+    expect(shown(stateIn(rowOf(SID_F)))).toBe('Program ended')
+    expect(stateIn(rowOf(SID_F))?.title).toBe('Kept until you end it. Its program has ended.')
+    expect(stateIn(rowOf(SID_F))?.dataset.tone).toBe('none')
   })
 
   // Fix round 2: a tab open on a kept session it is not attached to (a
@@ -98,7 +131,9 @@ describe('a machine card\'s kept sessions', () => {
       { sid: SID_D, appSessionId: 'open-2', untilEnded: true, attached: false, running: true },
     ] }] })
     await mount()
-    expect(rowOf(SID_D)?.textContent).toContain('open in a tab that is not attached to it')
+    expect(shown(stateIn(rowOf(SID_D)))).toBe('Open in a tab, not attached')
+    expect(stateIn(rowOf(SID_D))?.title).toBe('Open in a tab that is not attached to it. End it here.')
+    expect(stateIn(rowOf(SID_D))?.dataset.tone).toBe('warn')
     expect(buttonIn(rowOf(SID_D), 'Re-attach')).toBeUndefined()
     expect(buttonIn(rowOf(SID_D), 'End')).toBeDefined()
     expect(buttonIn(rowOf(SID_C), 'End')).toBeUndefined()
