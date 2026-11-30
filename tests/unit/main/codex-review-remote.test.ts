@@ -45,9 +45,9 @@ const recordReview = vi.fn()
 vi.mock('../../../src/main/codex-review-usage', () => ({
   recordReview: (sessionId: string, payload: unknown) => recordReview(sessionId, payload),
 }))
-// nubbymong/aicc_planning#453: the channel rules a finished review reaches run
-// for real here (the rules engine and the built-in rules it ships with); only
-// the bus that would type into a session is stubbed, and no fire count is saved.
+// nubbymong/aicc_planning#453: the rules engine and the built-in rules run for
+// real here, so a rule that sent a review anywhere would show; only the bus
+// that would type into a session is stubbed, and no fire count is saved.
 const channelSends = vi.hoisted(() => [] as Array<{ targetSessionId: string; payload: { kind: string; text: string }; meta: { source: string } }>)
 vi.mock('../../../src/main/channel-bus', () => ({
   send: async (r: (typeof channelSends)[number]) => { channelSends.push(r); return { ok: true } },

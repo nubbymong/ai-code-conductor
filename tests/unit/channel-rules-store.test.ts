@@ -50,29 +50,45 @@ describe('the removed Codex Routing rule (nubbymong/aicc_planning#460)', () => {
 
   it('the copy the app saved of it is dropped from the rules file once, and nothing else in the file changes', () => {
     const mine = userRule('user-1', 'My rule', 'pr:merged')
-    store.set(FILE, {
-      schemaVersion: 1,
-      rules: [mine],
-      overrides: {
-        'codex-routing': { enabled: true, fireCount: 3, lastFiredAt: '2026-11-20T10:00:00.000Z' },
-        'pr-cascade': { enabled: false, fireCount: 2 },
-      },
-    })
-    const rules = loadRules()
-    expect(rules.map(r => r.id)).not.toContain('codex-routing')
-    expect(rules.find(r => r.id === 'pr-cascade')!.enabled).toBe(false)
-    expect(store.get(FILE)).toEqual({ schemaVersion: 1, rules: [mine], overrides: { 'pr-cascade': { enabled: false, fireCount: 2 } } })
-    expect(writes.count).toBe(1)
-    loadRules()
-    loadRules()
-    expect(writes.count).toBe(1)
+    // A saved copy that does not say whether it is on counts as on, as the
+    // built-in shipped.
+    const untouched = [
+      { enabled: true, fireCount: 3, lastFiredAt: '2026-11-20T10:00:00.000Z' },
+      { fireCount: 2 },
+      {},
+    ]
+    for (const copy of untouched) {
+      store.clear()
+      writes.count = 0
+      store.set(FILE, {
+        schemaVersion: 1,
+        rules: [mine],
+        overrides: {
+          'codex-routing': structuredClone(copy),
+          'pr-cascade': { enabled: false, fireCount: 2 },
+        },
+      })
+      const rules = loadRules()
+      expect(rules.map(r => r.id), JSON.stringify(copy)).not.toContain('codex-routing')
+      expect(rules.find(r => r.id === 'pr-cascade')!.enabled, JSON.stringify(copy)).toBe(false)
+      expect(store.get(FILE), JSON.stringify(copy)).toEqual({ schemaVersion: 1, rules: [mine], overrides: { 'pr-cascade': { enabled: false, fireCount: 2 } } })
+      expect(writes.count, JSON.stringify(copy)).toBe(1)
+      loadRules()
+      loadRules()
+      expect(writes.count, JSON.stringify(copy)).toBe(1)
+    }
   })
 
   it('a copy someone changed (switched off, given a cooldown, or holding anything else) is left in the file as it is, and never used', () => {
-    const changed = [
+    const changed: unknown[] = [
       { enabled: false, fireCount: 0 },
       { enabled: true, cooldownMs: 5000, fireCount: 1 },
       { enabled: true, fireCount: 1, then: { template: 'My own text', target: 'pr-author' } },
+      // Not a copy the app could have written at all: left alone, and loading
+      // the rules does not fail on it.
+      null,
+      [],
+      'x',
     ]
     for (const copy of changed) {
       store.clear()

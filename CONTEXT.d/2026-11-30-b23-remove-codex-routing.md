@@ -28,12 +28,15 @@ Plan 2.1.3-beta.23 (aicc_planning#460). Base: origin/beta at 82c146fd (2.1.3-bet
   list), so app-knowledge, tips and the Feature Guide had nothing to change. The changelog
   line is written at the cut.
 - **Held by tests.** `tests/unit/channel-rules-store.test.ts` (five built-ins; no built-in
-  listens for a Codex review; the app's copy is dropped once and nothing else changes; a
-  changed copy, a user rule with the same id, name and event, another schema version and no
-  file are left alone) and `tests/unit/internal-emit-sites.test.ts` (no Codex review
-  emitter). With the source change reverted 7 cases fail; three mutants of the cleanup
-  (drop every copy, drop a user rule with the id, write on every load) each fail the case
-  that guards against them.
+  listens for a Codex review; the app's copy is dropped once and nothing else changes, also
+  when it does not say whether it is on; a changed copy, a saved value that is not a copy at
+  all (null, a list, a string), a user rule with the same id, name and event, another schema
+  version and no file are left alone, and loading never fails on them) and
+  `tests/unit/internal-emit-sites.test.ts` (no emitter names a Codex review; an emitter
+  added later for something else does not turn it red). With the source change reverted 7
+  cases fail; mutants of the cleanup (drop every copy, drop a user rule with the id, write on
+  every load, treat a copy without `enabled` as changed, drop the not-a-copy guard) each fail
+  the case that guards against them.
 - **WP1 ledger.** `src/main/channel-emitters.ts` no longer names Codex, so its retain row is
   dropped (`--skeleton --allow-drop`); the manifest is re-written and the candidate check
   passes. Two retained test rows record their change.
