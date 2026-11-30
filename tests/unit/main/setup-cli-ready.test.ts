@@ -118,6 +118,8 @@ describe('isCliReady looks where the setup terminal runs Claude Code', () => {
   // macOS and Linux never save an install folder, so a computer with no
   // Claude Code must answer not ready there too: that is what brings a first
   // run left at the Claude CLI step, or at its full stop, back on the next start.
+  // The check does not read the platform: these cases guard against a
+  // platform branch coming back.
   it.each(['darwin', 'linux', 'win32'] as const)('with no install folder saved, is not ready on %s until Claude Code has made the folder for the home folder', (platform) => {
     runAs(platform)
     expect(isCliReady()).toBe(false)
