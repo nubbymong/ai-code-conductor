@@ -8,7 +8,7 @@ import type { RowTone } from '../utils/machineList'
 // words, so nothing it said before is lost.
 
 /** Each tone's dot. */
-export const ROW_DOT: Readonly<Record<RowTone, React.CSSProperties>> = {
+const ROW_DOT: Readonly<Record<RowTone, React.CSSProperties>> = {
   ok: { background: 'var(--status-success)' },
   warn: { background: 'var(--status-warning)' },
   info: { background: 'var(--status-info)' },
