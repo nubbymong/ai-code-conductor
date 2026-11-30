@@ -54,14 +54,13 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
 export interface RemoteMachineView {
   /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
    *  (machine-kinds.ts machineKind), from its OS and what its last Check
-   *  read. Absent from an earlier main: the card reads its kind from
-   *  `system`. */
-  kind?: MachineKind
+   *  read. Main and the page ship in one build, so main always says it. */
+  kind: MachineKind
   /** Its system by name and version, as its last Check read it ("Rocky Linux
    *  9.5"); "Linux" until a Check of this build reads it. */
-  os?: string
+  os: string
   /** Its architecture as the app names it ("x86-64", "arm64"). */
-  arch?: string
+  arch: string
   /** The board it names, shortened (machine-kinds.ts boardName): a Raspberry
    *  Pi's model. Absent where the machine names none. */
   board?: string
@@ -69,7 +68,7 @@ export interface RemoteMachineView {
    *  absent when no record of that is kept. */
   lastSeen?: number
   /** False when its last Check could not reach it at all. */
-  reachable?: boolean
+  reachable: boolean
   /** The device id: what Check and Remove take. */
   did: string
   /** The saved config's name it was added from. */
@@ -149,10 +148,9 @@ export interface RemoteMachinesState {
 
 /** The question asked before anything goes to a machine, or why it cannot be
  *  asked. `details` (2.1.3-beta.23): the same question in the lines the card
- *  that asks it shows under Details (machines.ts consentDetails); absent, the
- *  card shows `text` there. */
+ *  that asks it shows under Details (machines.ts consentDetails). */
 export type RemoteConsent =
-  | { ok: true; token: string; target: string; text: string; details?: string[] }
+  | { ok: true; token: string; target: string; text: string; details: string[] }
   | { ok: false; message: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each

@@ -5,7 +5,6 @@
 // the one handed in.
 import type { MachineKind } from '../../shared/machine-kinds'
 import type { HostAccountSignIn, HostMachineAccounts } from '../../shared/host-accounts'
-import type { RemoteMachineView } from '../../shared/remote-machines'
 
 /** The kinds the Kind filter offers, in its order. A Linux distribution with
  *  a mark of its own is Linux; a Raspberry Pi is its own, whatever it runs. */
@@ -26,11 +25,10 @@ export function familyOf(kind: MachineKind): MachineFamily | null {
   return FAMILY_OF[kind] ?? null
 }
 
-/** A card's mark: main's, else (an earlier main) from its system line. */
-export function viewKind(m: Pick<RemoteMachineView, 'kind' | 'system'>): MachineKind {
-  if (m.kind) return m.kind
-  return /^Linux\b/.test(m.system) ? 'linux' : 'unknown'
-}
+/** The dot beside a row's state on the page's cards: fine (`ok`), needs a
+ *  look (`warn`), kept for you (`info`), or none of those (`none`: a hollow
+ *  dot). */
+export type RowTone = 'ok' | 'warn' | 'info' | 'none'
 
 /** A card's status, as the Status filter reads it: reached at its last
  *  Check (`ok`, whether or not it passed), not reached (`down`), or the

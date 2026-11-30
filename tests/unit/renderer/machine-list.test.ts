@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  accountMark, accountsSummary, familyOf, filtering, listCountText, matchesFilter, NO_FILTER, seenText, shortAddress, sortMachines, viewKind,
+  accountMark, accountsSummary, familyOf, filtering, listCountText, matchesFilter, NO_FILTER, seenText, shortAddress, sortMachines,
   type ListedMachine,
 } from '../../../src/renderer/utils/machineList'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
@@ -128,13 +128,7 @@ describe('the count', () => {
   })
 })
 
-describe('a card\'s mark from an earlier main, and its address', () => {
-  it('main\'s kind when it gives one, else Linux from its system line, else not known', () => {
-    expect(viewKind({ kind: 'rocky', system: 'Linux x86-64' })).toBe('rocky')
-    expect(viewKind({ system: 'Linux arm64' })).toBe('linux')
-    expect(viewKind({ system: 'Darwin arm64' })).toBe('unknown')
-  })
-
+describe('a card\'s address', () => {
   it('user@host, with its port only when it is not 22', () => {
     expect(shortAddress('dev@192.0.2.10:22')).toBe('dev@192.0.2.10')
     expect(shortAddress('dev@192.0.2.10:2222')).toBe('dev@192.0.2.10:2222')

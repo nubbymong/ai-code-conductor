@@ -25,14 +25,15 @@ const HOUR = 60 * 60_000
 const T0 = Date.now()
 const did = (c: string) => c.repeat(32)
 const view = (over: Partial<RemoteMachineView> & Pick<RemoteMachineView, 'did' | 'label' | 'target'>): RemoteMachineView => ({
-  name: `${over.label} (${over.target})`, checked: true, lastCheck: { at: T0, ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0, ...over,
+  name: `${over.label} (${over.target})`, checked: true, lastCheck: { at: T0, ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0,
+  kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, ...over,
 })
 const MACHINES: RemoteMachineView[] = [
   view({ did: did('a'), label: 'build-box', target: 'dev@build.lan:22', kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: T0 - 10_000, reachable: true }),
   view({ did: did('b'), label: 'garage-pi', target: 'pi@192.0.2.33:22', kind: 'pi', os: 'Raspberry Pi OS 12', arch: 'arm64', board: 'Raspberry Pi 5', lastSeen: T0 - HOUR, reachable: true, system: 'Linux arm64' }),
   view({ did: did('c'), label: 'attic-server', target: 'ops@198.51.100.24:2222', kind: 'ubuntu', os: 'Ubuntu 24.04', arch: 'x86-64', lastSeen: T0 - 3 * 24 * HOUR, reachable: false, checked: false, lastCheck: { at: T0, ok: false, detail: '198.51.100.24 could not be reached: it did not answer.' } }),
   view({ did: did('d'), label: 'studio-mac', target: 'sam@192.0.2.21:22', kind: 'macos', os: 'macOS 15.1', arch: 'arm64', lastSeen: T0 - 30 * 60_000, reachable: true, system: 'Darwin arm64' }),
-  // A view from an earlier main: no kind, no system name, no time.
+  // A machine an earlier build added, not checked since: plain Linux, and no time kept.
   view({ did: did('e'), label: 'legacy-box', target: 'dev@old.lan:22' }),
 ]
 const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => ({
@@ -100,7 +101,7 @@ async function choose(testId: string, value: string) {
 }
 
 describe('each card, as the mockup draws it', () => {
-  it('leads with its system\'s mark; one that did not answer is greyed, one from an earlier main is the Linux penguin', async () => {
+  it('leads with its system\'s mark; one that did not answer is greyed, one not checked since an earlier build is the Linux penguin', async () => {
     install(state())
     await mount()
     const mark = (label: string) => q('[data-testid="machine-mark"]', card(label))!
@@ -114,15 +115,15 @@ describe('each card, as the mockup draws it', () => {
     expect(mark('build-box').dataset.dim).toBeUndefined()
   })
 
-  it('its system and version with the architecture as a chip; an earlier main\'s system line as it was', async () => {
+  it('its system and version with the architecture as a chip; plain Linux until a Check of this build reads it', async () => {
     install(state())
     await mount()
     const system = (label: string) => q('[data-testid="remote-machine-system"]', card(label))!
     expect(system('build-box').textContent).toBe('Rocky Linux 9.5x86-64')
     expect(q('[data-testid="remote-machine-arch"]', system('build-box'))?.textContent).toBe('x86-64')
     expect(system('garage-pi').textContent).toBe('Raspberry Pi OS 12arm64')
-    expect(system('legacy-box').textContent).toBe('Linux x86-64')
-    expect(q('[data-testid="remote-machine-arch"]', system('legacy-box'))).toBeNull()
+    expect(system('legacy-box').textContent).toBe('Linuxx86-64')
+    expect(q('[data-testid="remote-machine-arch"]', system('legacy-box'))?.textContent).toBe('x86-64')
   })
 
   it('when it last answered: Seen just now, Seen at a time; Not reachable with when it last was', async () => {
@@ -140,7 +141,7 @@ describe('each card, as the mockup draws it', () => {
     expect(q('[data-testid="remote-machine-seen"]', card('build-box'))).toBeNull()
     // Not reachable is not "Not checked: ..." as well: the pill says it.
     expect(q('[data-testid="remote-machine-state"]', card('attic-server'))).toBeNull()
-    // An earlier main gave no time: the pill says checked.
+    // No time kept for it: the pill says checked.
     expect(status('legacy-box').textContent).toBe('Checked')
   })
 
@@ -288,13 +289,6 @@ describe('the machine being added', () => {
     expect(q('[data-testid="remote-notice"]')?.textContent).toBe('render-node could not be reached.')
   })
 
-  it('an earlier main\'s question with no Details lines shows its sentence there', async () => {
-    const remote = install(state())
-    remote.prepare.mockResolvedValueOnce({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', text: 'Install the session helper on kit@198.51.100.7:22? One file.' } as never)
-    await mount()
-    await click(button('Add a machine'))
-    expect(q('[data-testid="remote-consent-details"]')?.textContent).toBe('DetailsInstall the session helper on kit@198.51.100.7:22? One file.')
-  })
 })
 
 describe('no machine yet', () => {

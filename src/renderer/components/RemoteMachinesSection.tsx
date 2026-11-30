@@ -20,8 +20,9 @@ import {
 } from '../utils/hostAccounts'
 import { openHostSignInTab } from '../utils/hostSignIn'
 import { MachineMark } from './MachineMark'
+import type { MachineKind } from '../../shared/machine-kinds'
 import {
-  MACHINE_FAMILIES, MACHINE_SORTS, NO_FILTER, STATUS_FILTERS, accountMark, accountsSummary, filtering, listCountText, matchesFilter, seenText, shortAddress, sortMachines, viewKind,
+  MACHINE_FAMILIES, MACHINE_SORTS, NO_FILTER, STATUS_FILTERS, accountMark, accountsSummary, filtering, listCountText, matchesFilter, seenText, shortAddress, sortMachines,
   type ListedMachine, type MachineFamily, type MachineFilter, type MachineSort, type StatusFilter,
 } from '../utils/machineList'
 
@@ -212,7 +213,7 @@ function Pill({ tone, title, testId, children }: { tone: 'ok' | 'warn' | 'off'; 
 
 /** A card's head: the mark, the name with its status, the system line and the address line. */
 function CardHead({ mark, dim, name, title, status, system, address, children, actions }: {
-  mark: ReturnType<typeof viewKind>
+  mark: MachineKind
   dim?: boolean
   name: string
   title?: string
@@ -306,7 +307,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   const listing = removeListing(accounts?.read, nameOf)
   // How many accounts Remove signs out there first (its counted item counts each).
   const signingOut = listingCount(listing)
-  const down = m.reachable === false
+  const down = !m.reachable
   const remove = async (forget: boolean) => {
     setConfirming(false)
     const r = await onRemove(forget)
@@ -359,12 +360,12 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   return (
     <li className="rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0" style={{ background: 'var(--surface-base)', border: '1px solid var(--border-subtle)' }} data-testid="remote-machine" data-did={m.did}>
       <CardHead
-        mark={viewKind(m)}
+        mark={m.kind}
         dim={down}
         name={m.label}
         title={m.target}
         status={pill}
-        system={<SystemLine os={m.os ?? m.system} arch={m.os ? m.arch : undefined} muted={down} testId="remote-machine-system" />}
+        system={<SystemLine os={m.os} arch={m.arch} muted={down} testId="remote-machine-system" />}
         address={(
           <div className="flex flex-wrap gap-x-[1ch] mt-[3px] font-mono text-[11px] leading-4 min-w-0" style={{ color: 'var(--text-muted)' }} title={m.target} data-testid="remote-machine-address">
             <span className="truncate">{shortAddress(m.target)}</span>
@@ -439,7 +440,7 @@ const CONFIRM_STYLE: React.CSSProperties = { background: 'color-mix(in srgb, var
 
 /** The question asked before anything goes to a machine, as the card of the
  *  machine being added (last in the list, "Not added yet"). */
-interface Asking { token: string; text: string; target: string; label: string; details?: string[] }
+interface Asking { token: string; target: string; label: string; details: string[] }
 
 function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boolean; onInstall: () => void; onCancel: () => void }) {
   return (
@@ -461,7 +462,7 @@ function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boo
         <details className="text-[11px] leading-[16.5px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
           <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
           <div className="mt-1.5 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
-            {ask.details && ask.details.length > 0 ? ask.details.map((d) => <p key={d}>{d}</p>) : <p>{ask.text}</p>}
+            {ask.details.map((d) => <p key={d}>{d}</p>)}
           </div>
         </details>
       </div>
@@ -714,7 +715,7 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
       const r = await remote.prepare(choice)
       if (!mounted.current) return
       if (r.ok) {
-        setConsent({ token: r.token, text: r.text, target: r.target, label: label || r.target, ...(r.details ? { details: r.details } : {}) })
+        setConsent({ token: r.token, target: r.target, label: label || r.target, details: r.details })
         // The question is the machine's own card (kind not known yet, Not
         // added yet), so a Kind, Status or search filter could hide it while
         // Add waits on it: clear the filters so it is in view.
@@ -730,8 +731,8 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
   // Every card, as the toolbar filters and sorts it: each added machine, and
   // the machine being added (always last).
   const cards: ListCard[] = state.machines.map((m) => ({
-    adding: false as const, m, key: m.did, name: m.label, address: m.target, kind: viewKind(m), os: m.os ?? m.system,
-    status: m.reachable === false ? 'down' as const : 'ok' as const, ...(m.lastSeen !== undefined ? { lastSeen: m.lastSeen } : {}),
+    adding: false as const, m, key: m.did, name: m.label, address: m.target, kind: m.kind, os: m.os,
+    status: m.reachable ? 'ok' as const : 'down' as const, ...(m.lastSeen !== undefined ? { lastSeen: m.lastSeen } : {}),
   }))
   if (consent) cards.push({ adding: true, key: `adding:${consent.token}`, name: consent.label, address: consent.target, kind: 'unknown', os: '', status: 'new' })
   const shown = sortMachines(cards.filter((c) => matchesFilter(c, filter)), sort)
