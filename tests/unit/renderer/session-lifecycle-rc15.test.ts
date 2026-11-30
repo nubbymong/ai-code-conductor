@@ -31,7 +31,7 @@ const { loadSavedStateAtStartup, closeWithNoSessions, discardAndClose } = await 
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 
 const remote: DetachedRemote = {
-  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'dev', remotePath: '~/work',
   mux: 'tmux', label: 'pi', detachedAt: 1_700_000_000_000,
 }
 const card = { id: 'attached', label: 'work', workingDirectory: 'C:/work', sessionType: 'local', provider: 'claude' } as unknown as SessionState['sessions'][number]

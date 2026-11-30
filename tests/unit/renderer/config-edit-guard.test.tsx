@@ -16,11 +16,11 @@ import ConfigEditGuardDialog from '../../../src/renderer/components/sidebar/Conf
 
 const sshConfig = (over: Record<string, unknown> = {}): any => ({
   id: 'cfg-1', label: 'Pi · miner', sessionType: 'ssh',
-  sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' },
+  sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' },
   ...over,
 })
 const detached = (over: Partial<DetachedRemote> = {}): DetachedRemote => ({
-  sessionId: 'det-1', configId: 'cfg-1', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId: 'det-1', configId: 'cfg-1', host: 'pi.local', username: 'dev', remotePath: '~/work',
   port: 22, runtime: { type: 'host' }, mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
 })
 
@@ -51,7 +51,7 @@ describe('configEditGuardState (#54 decision)', () => {
     // The config now points at a different host, so its old detached session is an
     // orphan of that edit -- matchDetachedRemotes excludes it, so it is not a
     // "left running" session of THIS config any more.
-    const moved = sshConfig({ sshConfig: { host: 'other.box', port: 22, username: 'mong', remotePath: '~/work' } })
+    const moved = sshConfig({ sshConfig: { host: 'other.box', port: 22, username: 'dev', remotePath: '~/work' } })
     expect(configEditGuardState(moved, 0, [detached()]).leftRunningCount).toBe(0)
   })
 })

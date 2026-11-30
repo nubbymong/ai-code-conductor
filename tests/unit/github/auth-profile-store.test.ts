@@ -235,7 +235,7 @@ describe('AuthProfileStore', () => {
       username: 'x',
       scopes: [],
       capabilities: [],
-      ghCliUsername: 'nubbymong',
+      ghCliUsername: 'octocat',
       expiryObservable: false,
     })
     const originalCreatedAt = mem.config!.authProfiles[id].createdAt
@@ -257,7 +257,7 @@ describe('AuthProfileStore', () => {
     expect(p.id).toBe(id)
     expect(p.kind).toBe('gh-cli')
     expect(p.createdAt).toBe(originalCreatedAt)
-    expect(p.ghCliUsername).toBe('nubbymong')
+    expect(p.ghCliUsername).toBe('octocat')
     expect(p.label).toBe('renamed')
   })
 

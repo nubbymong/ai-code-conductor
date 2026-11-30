@@ -2360,21 +2360,21 @@ describe('the launch paths', () => {
       // addressing; a NEIGHBOUR on the same subnet stays network.
       const interfaces = vi.spyOn(os, 'networkInterfaces').mockReturnValue({
         eth0: [
-          { address: '192.168.50.146', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.168.50.146/24' },
-          { address: 'fd58:9bb6:1234:5678:abcd:ef01:2345:c5e2', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fd58:9bb6:1234:5678:abcd:ef01:2345:c5e2/64', scopeid: 0 },
-          { address: 'fe80::3576:3b6f:2640:6b98', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fe80::3576:3b6f:2640:6b98/64', scopeid: 23 },
+          { address: '192.0.2.146', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.0.2.146/24' },
+          { address: 'fdaa:bbcc:1234:5678:abcd:ef01:2345:c5e2', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fdaa:bbcc:1234:5678:abcd:ef01:2345:c5e2/64', scopeid: 0 },
+          { address: 'fe80::1a2b:3c4d:5e6f:7a80', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fe80::1a2b:3c4d:5e6f:7a80/64', scopeid: 23 },
         ],
-        tailscale0: [{ address: '100.86.182.17', netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '100.86.182.17/32' }],
+        tailscale0: [{ address: '100.64.0.17', netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '100.64.0.17/32' }],
       } as unknown as ReturnType<typeof os.networkInterfaces>)
       try {
-        for (const host of ['192.168.50.146', '100.86.182.17', 'fd58-9bb6-1234-5678-abcd-ef01-2345-c5e2.ipv6-literal.net', 'FD58:9BB6:1234:5678:ABCD:EF01:2345:C5E2',
-          'fe80--3576-3b6f-2640-6b98s23.ipv6-literal.net', 'fe80--3576-3b6f-2640-6b98.ipv6-literal.net', 'fe80::3576:3b6f:2640:6b98%23', '::ffff:192.168.50.146', '::ffff:c0a8:3292', '192.168.50.146.',
+        for (const host of ['192.0.2.146', '100.64.0.17', 'fdaa-bbcc-1234-5678-abcd-ef01-2345-c5e2.ipv6-literal.net', 'FDAA:BBCC:1234:5678:ABCD:EF01:2345:C5E2',
+          'fe80--1a2b-3c4d-5e6f-7a80s23.ipv6-literal.net', 'fe80--1a2b-3c4d-5e6f-7a80.ipv6-literal.net', 'fe80::1a2b:3c4d:5e6f:7a80%23', '::ffff:192.0.2.146', '::ffff:c000:292', '192.0.2.146.',
           // ...and the same own addresses spelled with their zeros written out, which only a normalised compare matches.
-          'fe80-0-0-0-3576-3b6f-2640-6b98.ipv6-literal.net', 'FE80:0000:0000:0000:3576:3B6F:2640:6B98', 'fe80-0000-0000-0000-3576-3b6f-2640-6b98s23.ipv6-literal.net']) {
+          'fe80-0-0-0-1a2b-3c4d-5e6f-7a80.ipv6-literal.net', 'FE80:0000:0000:0000:1A2B:3C4D:5E6F:7A80', 'fe80-0000-0000-0000-1a2b-3c4d-5e6f-7a80s23.ipv6-literal.net']) {
           expect(diag._isLoopbackHostForTest(host), `this machine's own address ${host} was treated as network`).toBe(true)
           expect(diag._isUncPathForTest(`${bs}${bs}${host}${bs}C$${bs}p`), `\\\\${host}\\C$ was treated as a network path`).toBe(false)
         }
-        for (const host of ['192.168.50.147', '100.86.182.18', 'fd58-9bb6-1234-5678-abcd-ef01-2345-c5e3.ipv6-literal.net', 'fe80--3576-3b6f-2640-6b99s23.ipv6-literal.net', '::ffff:192.168.50.147', '192.168.50.14']) {
+        for (const host of ['192.0.2.147', '100.64.0.18', 'fdaa-bbcc-1234-5678-abcd-ef01-2345-c5e3.ipv6-literal.net', 'fe80--1a2b-3c4d-5e6f-7a81s23.ipv6-literal.net', '::ffff:192.0.2.147', '192.0.2.14']) {
           expect(diag._isLoopbackHostForTest(host), `a neighbour ${host} was treated as this machine`).toBe(false)
         }
       } finally {
@@ -2384,7 +2384,7 @@ describe('the launch paths', () => {
       const noInterfaces = vi.spyOn(os, 'networkInterfaces').mockImplementation(() => { throw new Error('EPERM') })
       try {
         expect(diag._isLoopbackHostForTest('localhost')).toBe(true)
-        expect(diag._isLoopbackHostForTest('192.168.50.146')).toBe(false)
+        expect(diag._isLoopbackHostForTest('192.0.2.146')).toBe(false)
       } finally {
         noInterfaces.mockRestore()
       }

@@ -30,7 +30,7 @@ const entry = (id: string, host = 'pi.local'): DetachedRemote => ({
   sessionId: id,
   configId: 'cfg-1',
   host,
-  username: 'mong',
+  username: 'dev',
   remotePath: '~/work',
   mux: 'tmux',
   label: id,

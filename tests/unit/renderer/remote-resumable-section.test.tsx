@@ -82,7 +82,7 @@ const entry = (over: Partial<DetachedRemote> = {}): DetachedRemote => ({
   sessionId: 'det-1',
   configId: 'cfg-1',
   host: 'pi.local',
-  username: 'mong',
+  username: 'dev',
   remotePath: '~/work',
   mux: 'tmux',
   label: 'Pi-Miner',
@@ -97,7 +97,7 @@ const cfg = (over: Record<string, unknown> = {}): any => ({
   color: '#89b4fa',
   sessionType: 'ssh',
   provider: 'claude',
-  sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' },
+  sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' },
   ...over,
 })
 
@@ -224,14 +224,14 @@ describe('Remote Resumable — presence', () => {
     await mount()
     const card = cards()[0]
     expect(card.tagName).toBe('BUTTON')
-    expect(card.getAttribute('aria-label')).toBe('Resume Pi-Miner on mong@pi.local')
+    expect(card.getAttribute('aria-label')).toBe('Resume Pi-Miner on dev@pi.local')
   })
 
   it('shows the account dot and a mono host line with the detached age', async () => {
     useDetachedRemotesStore.setState({ entries: [entry({ accountEmail: 'a@b.com' })] })
     await mount()
     expect(q('[data-testid="rr-account-dot"]')).toBeTruthy()
-    expect(cards()[0].textContent).toContain('mong@pi.local · left 12m ago')
+    expect(cards()[0].textContent).toContain('dev@pi.local · left 12m ago')
   })
 })
 
@@ -618,7 +618,7 @@ describe('Remote Resumable — wiring', () => {
 
 describe('Remote Resumable — retargeted saved config (#54)', () => {
   const recorded = () => entry({ port: 22, runtime: { type: 'host' } })
-  const movedAway = () => cfg({ sshConfig: { host: 'other.box', port: 2222, username: 'mong', remotePath: '~/work' } })
+  const movedAway = () => cfg({ sshConfig: { host: 'other.box', port: 2222, username: 'dev', remotePath: '~/work' } })
 
   beforeEach(() => {
     useConfigStore.setState({ configs: [movedAway()] })
@@ -641,8 +641,8 @@ describe('Remote Resumable — retargeted saved config (#54)', () => {
     await click(cards()[0])
     const dialog = q('[data-testid="rr-retargeted-dialog"]')
     expect(dialog).toBeTruthy()
-    expect(dialog!.textContent).toMatch(/mong@pi\.local/)          // was
-    expect(dialog!.textContent).toMatch(/mong@other\.box:2222/)    // now (non-default port shown)
+    expect(dialog!.textContent).toMatch(/dev@pi\.local/)          // was
+    expect(dialog!.textContent).toMatch(/dev@other\.box:2222/)    // now (non-default port shown)
     // The exact-match target, quoted for any shell (zsh expands an unquoted `=word`).
     expect(dialog!.textContent).toContain("tmux kill-session -t '=ccc-det-1'")
     expect(q('[data-testid="rr-retargeted-remove"]')).toBeTruthy()

@@ -56,7 +56,7 @@ registerPtyHandlers(() => ({} as never))
 const endRemote = handlers.get('ssh:endRemote')!
 
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
-const SSH = { host: 'pi.local', port: 2222, username: 'mong', remotePath: '~/work' }
+const SSH = { host: 'pi.local', port: 2222, username: 'ops', remotePath: '~/work' }
 const sshCfg = (id: string, extra: Record<string, unknown> = {}) => ({ id, sessionType: 'ssh', sshConfig: { ...SSH, ...extra } })
 
 /** The (sessionId, target) endSshRemoteDetailed was actually asked to run. */
@@ -79,7 +79,7 @@ describe('ssh:endRemote — rebuilding a DETACHED remote\'s target from the save
 
     expect(endSshRemoteDetailed).toHaveBeenCalledTimes(1)
     expect(called()).toEqual([SID, {
-      username: 'mong', host: 'pi.local', port: 2222,
+      username: 'ops', host: 'pi.local', port: 2222,
       password: 'pw-A', sudoPassword: 'sudo-A', runtime: undefined,
     }])
   })
@@ -135,7 +135,7 @@ describe('ssh:endRemote — the payload names IDS and nothing else', () => {
     // Every field is the SAVED one. A compromised renderer cannot point a
     // config's keychain password at a host of its choosing.
     expect(called()[1]).toEqual({
-      username: 'mong', host: 'pi.local', port: 2222,
+      username: 'ops', host: 'pi.local', port: 2222,
       password: 'pw-A', sudoPassword: undefined, runtime: undefined,
     })
   })
@@ -243,7 +243,7 @@ describe('ssh:endRemote — the LIVE-session caller is unchanged', () => {
 // `ccc-<sid>` on the NEW host while the real remote kept running on the old one.
 describe('ssh:endRemote — refuses a config that no longer points where the session was left (#54)', () => {
   const recordedAt = (over: Record<string, unknown> = {}) => ({
-    sessionId: SID, configId: 'cfgA', host: 'pi.local', username: 'mong', remotePath: '~/work',
+    sessionId: SID, configId: 'cfgA', host: 'pi.local', username: 'ops', remotePath: '~/work',
     port: 2222, runtime: { type: 'host' }, mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
   })
 
@@ -266,7 +266,7 @@ describe('ssh:endRemote — refuses a config that no longer points where the ses
   })
 
   it('still builds the target when the config matches the recorded destination', async () => {
-    configsOnDisk = [sshCfg('cfgA')] // SSH fixture: pi.local:2222 mong ~/work, host runtime
+    configsOnDisk = [sshCfg('cfgA')] // SSH fixture: pi.local:2222 ops ~/work, host runtime
     vault['cfgA'] = 'pw-A'
     registryOnDisk = [recordedAt()]
     await endRemote({}, { sessionId: SID, configId: 'cfgA' })

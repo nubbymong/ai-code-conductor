@@ -144,7 +144,7 @@ describe('ssh password auto-type', () => {
     spawnPty(fakeWin, 's-pw-conpty', { ssh: { ...SSH, password: 'hunter2' } } as never)
     writeMock.mockClear()
 
-    feedPtyData("\x1b[?25lpi@192.168.50.201's password: \x1b]0;C:\\Windows\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h")
+    feedPtyData("\x1b[?25lpi@192.0.2.201's password: \x1b]0;C:\\Windows\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h")
     vi.advanceTimersByTime(500)
 
     expect(writes().some((w) => w.includes('hunter2'))).toBe(true)
@@ -155,7 +155,7 @@ describe('ssh password auto-type', () => {
     spawnPty(fakeWin, 's-pw-conpty2', { ssh: { ...SSH, password: 'hunter2' } } as never)
     writeMock.mockClear()
 
-    feedPtyData("pi@192.168.50.201's password:\x1b[1C\x1b]0;C:\\Windows\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h")
+    feedPtyData("pi@192.0.2.201's password:\x1b[1C\x1b]0;C:\\Windows\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h")
     vi.advanceTimersByTime(500)
 
     expect(writes().some((w) => w.includes('hunter2'))).toBe(true)

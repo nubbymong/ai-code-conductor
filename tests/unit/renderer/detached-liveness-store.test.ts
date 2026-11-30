@@ -29,14 +29,14 @@ const entry = (id: string, configId = 'cfg-1'): DetachedRemote => ({
   sessionId: id,
   configId,
   host: 'pi.local',
-  username: 'mong',
+  username: 'dev',
   remotePath: '~/work',
   mux: 'tmux',
   label: id,
   detachedAt: 1,
 })
 
-const sshConfig: any = { id: 'cfg-1', sessionType: 'ssh', sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' } }
+const sshConfig: any = { id: 'cfg-1', sessionType: 'ssh', sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' } }
 
 beforeEach(() => {
   checkDetachedLive.mockReset()
@@ -92,7 +92,7 @@ describe('refreshDetachedLiveness', () => {
 // session) and must never be pruned by the answer.
 describe('refreshDetachedLiveness — a retargeted entry is never probed or pruned (#54)', () => {
   const recorded = (id: string): DetachedRemote => ({ ...entry(id), port: 22, runtime: { type: 'host' } })
-  const edited: any = { id: 'cfg-1', sessionType: 'ssh', sshConfig: { host: 'other.box', port: 22, username: 'mong', remotePath: '~/work' } }
+  const edited: any = { id: 'cfg-1', sessionType: 'ssh', sshConfig: { host: 'other.box', port: 22, username: 'dev', remotePath: '~/work' } }
 
   it('files NO probe for the edited config and leaves the entry and its liveness untouched', async () => {
     useDetachedRemotesStore.setState({ entries: [recorded('a')] })

@@ -51,7 +51,7 @@ const state = (sessions: SavedSession[], extra: Partial<SessionState> = {}): Ses
   ...extra,
 })
 const remote: DetachedRemote = {
-  sessionId: 'left-1', configId: 'cfg-9', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId: 'left-1', configId: 'cfg-9', host: 'pi.local', username: 'dev', remotePath: '~/work',
   mux: 'tmux', label: 'pi', detachedAt: 1_700_000_000_000,
 }
 // configId null = a session with NO saved config (undefined would take the default)

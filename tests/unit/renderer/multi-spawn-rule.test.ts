@@ -42,7 +42,7 @@ const sshCfg = (id: string, over: Record<string, unknown> = {}) =>
     id,
     label: id,
     sessionType: 'ssh',
-    sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/w' },
+    sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/w' },
     ...over,
   }) as any
 
@@ -53,7 +53,7 @@ const remote = (sessionId: string, configId: string, over: Record<string, unknow
     sessionId,
     configId,
     host: 'pi.local',
-    username: 'mong',
+    username: 'dev',
     remotePath: '~/w',
     mux: 'tmux' as const,
     label: configId,

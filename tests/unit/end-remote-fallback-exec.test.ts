@@ -50,7 +50,7 @@ const execOk = () => execFile.mockImplementation((_bin: string, _args: string[],
   return { unref() {} }
 })
 
-const KEY_TARGET = { username: 'mong', host: 'pi.local', port: 2222 }
+const KEY_TARGET = { username: 'dev', host: 'pi.local', port: 2222 }
 /** argv of the single exec that ran. */
 const argv = () => execFile.mock.calls[0][1] as string[]
 /** The remote command ssh was given — the LAST positional, after the destination. */
@@ -87,7 +87,7 @@ describe('endSshRemote — a fallback target reaches the host', () => {
   it('with a fallback target it DOES dispatch the kill, to the saved host and user', async () => {
     await expect(endSshRemote('detached2', KEY_TARGET)).resolves.toBe('completed')
     expect(execFile).toHaveBeenCalledTimes(1)
-    expect(argv()).toContain('mong@pi.local')
+    expect(argv()).toContain('dev@pi.local')
     expect(argv()).toContain('2222')
   })
 

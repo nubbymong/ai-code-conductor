@@ -56,7 +56,7 @@ const { registerPtyHandlers, _resetPingInFlightForTest } = await import('../../.
 registerPtyHandlers(() => ({} as never))
 const ping = handlers.get('ssh:pingHost')!
 
-const SSH = { port: 22, username: 'mong', remotePath: '~/work' }
+const SSH = { port: 22, username: 'dev', remotePath: '~/work' }
 const sshCfg = (id: string, host: string) => ({ id, sessionType: 'ssh', sshConfig: { ...SSH, host } })
 
 /** Resolve every probe immediately, reachable. */

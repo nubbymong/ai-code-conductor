@@ -22,6 +22,28 @@ changes.
   the five files that already use `dev` as another user, host or container,
   the name is `ops` instead, so two names stay two names. The README
   scanner's non-example address is `ops@corp.com`.
+- **Third-party accounts (second pass, after review).** Some tests carried
+  real accounts from the development setup: addresses at a real company's
+  domain, numbered service accounts, an account named after a person, the
+  organisation's name and an admin shell prompt on a real server. They are
+  now `acct-01@example.com` to `acct-03@example.com`, `ops@example.com`,
+  `Example Org` and `[adm-ops@srv-app01 ~]$`. The account cross-check test
+  still has four profiles and three addresses, two of them reporting the
+  third's address.
+- **Other forms of the owner's name (second pass).** A short form of the
+  owner's handle used as an SSH user and in addresses, and a two-letter
+  initials user, are now `dev` (`ops` in the six files that already use `dev`
+  as a container name). The Pi's machine name is `pi-box` in two test
+  comments, one prompt fixture and one comment in `src/main/pty-manager.ts`
+  (comment only).
+- **Development network addresses and the GitHub login (second pass).** Real
+  LAN, tailnet-range and link-local addresses of the development machines are
+  now documentation or made-up values (`192.0.2.x`, `100.64.0.x`, made-up IPv6
+  hextets), with every spelling of one address changed together, the
+  IPv4-mapped hex form recomputed, and the string-prefix neighbour kept a
+  prefix. The owner's GitHub login used as a fixture user is `octocat` (and
+  `monalisa` for a shorter form). A repo slug under the owner's name is the
+  public repo's real owner and is kept.
 - **What the tests compare is kept.** A prefix sibling stays a prefix sibling
   (`/home/dev` against `/home/developer` and `/home/devx`, `PC\dev` against
   `PC\devname`), the same account on another machine stays the same account
@@ -45,3 +67,7 @@ Left as they are, on purpose:
 - **`docs/wp1/evidence/claude-settings-isolation-2026-09-21.md`.** A dated
   evidence record outside `src/` and `tests/`; it still holds a user name in
   a path and a real-looking profile id, for the owner to decide on.
+- **Five older `CONTEXT.d` fragments** (2026-07-18, 2026-08-03, 2026-08-26,
+  2026-08-28 and 2026-08-29) still name the third-party accounts above. The
+  log's rule is never to edit another entry's fragment, so they are for the
+  owner to decide on, with the evidence record.

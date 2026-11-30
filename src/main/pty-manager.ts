@@ -1351,7 +1351,7 @@ const sshTmuxWrappedBySession = new Set<string>()
  * #572: on a key/agent host this is the original BatchMode execFile. On a host
  * whose session authed by SAVED PASSWORD, BatchMode made End a SILENT NO-OP --
  * the exec failed fast, the remote tmux+claude survived, and every "ended"
- * session kept ~350MB of the host's RAM forever (the mongminer exhaustion,
+ * session kept ~350MB of the host's RAM forever (the pi-box exhaustion,
  * 2026-08-30: a box with zero visible sessions held two orphaned claudes).
  * Password targets now run the SAME argv (minus BatchMode, plus
  * NumberOfPasswordPrompts=1) under a small dedicated PTY, answer exactly one

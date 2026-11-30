@@ -721,7 +721,7 @@ describe('release-gate carry-forward (check 5)', () => {
     // And one release.yml made: its author is the workflow's token, exactly; a person, another bot or none refuses.
     expect(RELEASE_AUTHOR).toBe('github-actions[bot]')
     const BY = (who: string) => `v2.1.1's release was not published by the release workflow (its author is ${who}, not github-actions[bot])`
-    for (const [author, who] of [[{ login: 'nubbymong', type: 'User' }, 'nubbymong'], [{ login: 'dependabot[bot]', type: 'Bot' }, 'dependabot[bot]'], [{ login: 'github-actions', type: 'User' }, 'github-actions'],
+    for (const [author, who] of [[{ login: 'octocat', type: 'User' }, 'octocat'], [{ login: 'dependabot[bot]', type: 'Bot' }, 'dependabot[bot]'], [{ login: 'github-actions', type: 'User' }, 'github-actions'],
       [{ login: 'GitHub-Actions[bot]', type: 'Bot' }, 'GitHub-Actions[bot]'], [{ type: 'Bot' }, 'unknown'], [null, 'unknown'], [undefined, 'unknown'], ['github-actions[bot]', 'unknown']] as Array<[unknown, string]>) {
       expect(verdict({ release: { ...RELEASE, author }, latestRelease: { ...RELEASE, author } }).problems, JSON.stringify(author)).toEqual([BY(who)])
     }

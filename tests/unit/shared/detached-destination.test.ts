@@ -17,11 +17,11 @@ import {
 } from '../../../src/shared/detached-destination'
 
 const recorded = (over: Record<string, unknown> = {}) => ({
-  host: 'pi.local', username: 'mong', remotePath: '~/work', port: 22, runtime: { type: 'host' as const }, ...over,
+  host: 'pi.local', username: 'ops', remotePath: '~/work', port: 22, runtime: { type: 'host' as const }, ...over,
 }) as Parameters<typeof detachedDestinationAgrees>[0]
 
 const ssh = (over: Record<string, unknown> = {}) => ({
-  host: 'pi.local', username: 'mong', remotePath: '~/work', port: 22, ...over,
+  host: 'pi.local', username: 'ops', remotePath: '~/work', port: 22, ...over,
 }) as Parameters<typeof detachedDestinationAgrees>[1]
 
 describe('normalizeSshPort', () => {
@@ -119,11 +119,11 @@ describe('detachedDestinationAgrees', () => {
 
 describe('describeDestination', () => {
   it('reads user@host, shows a non-default port, and names a container', () => {
-    expect(describeDestination({ host: 'pi.local', username: 'mong' })).toBe('mong@pi.local')
-    expect(describeDestination({ host: 'pi.local', username: 'mong', port: 22 })).toBe('mong@pi.local')
-    expect(describeDestination({ host: 'pi.local', username: 'mong', port: 2222 })).toBe('mong@pi.local:2222')
-    expect(describeDestination({ host: 'pi.local', username: 'mong', runtime: { type: 'container', container: 'dev' } })).toBe('mong@pi.local (container dev)')
-    expect(describeDestination({ host: 'pi.local', username: 'mong', runtime: { type: 'container' } })).toBe('mong@pi.local (container)')
-    expect(describeDestination({ host: 'pi.local', username: 'mong', runtime: { type: 'host' } })).toBe('mong@pi.local')
+    expect(describeDestination({ host: 'pi.local', username: 'ops' })).toBe('ops@pi.local')
+    expect(describeDestination({ host: 'pi.local', username: 'ops', port: 22 })).toBe('ops@pi.local')
+    expect(describeDestination({ host: 'pi.local', username: 'ops', port: 2222 })).toBe('ops@pi.local:2222')
+    expect(describeDestination({ host: 'pi.local', username: 'ops', runtime: { type: 'container', container: 'dev' } })).toBe('ops@pi.local (container dev)')
+    expect(describeDestination({ host: 'pi.local', username: 'ops', runtime: { type: 'container' } })).toBe('ops@pi.local (container)')
+    expect(describeDestination({ host: 'pi.local', username: 'ops', runtime: { type: 'host' } })).toBe('ops@pi.local')
   })
 })
