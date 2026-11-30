@@ -1,0 +1,209 @@
+/**
+ * session-restore-newest.ts: at the start, before any restored tab spawns,
+ * each Claude tab resumes the newest conversation main knows it was on
+ * (aicc_planning#466).
+ *
+ * The saved tab state (session-state.json) is written at a save of the tab
+ * list, at the exit flushes, and (since #466) when an exact bind moves a tab
+ * to another conversation. The durable conversation record (the transcripts
+ * database's session_conversation row, one per tab, written on every exact
+ * bind: transcript-binder.ts) can still be newer than that file: a save that
+ * failed or was refused, a move whose new transcript had not been written yet
+ * when the tab was saved (Claude Code writes it at the first message), or an
+ * older version that never saved on a move. So the `session:load` step
+ * (session-durability.ts loadNewest) hands the loaded state here, and a
+ * Claude tab takes its record instead of its saved target when the record:
+ *   - is newer than the file's savedAt,
+ *   - names a different conversation than the tab's saved target (or the tab
+ *     has none), and
+ *   - names a transcript that is there and whose head gives the folder it ran
+ *     in (the same read every save makes, resolveResumeTargetFromTranscript).
+ * Anything else keeps the saved target, so a file written by an older version
+ * with no newer record restores exactly as before.
+ *
+ * Per tab, keyed by the tab's own id: never the newest file in a folder
+ * (#480). Two tabs never end up on one conversation: a tab whose record names
+ * the conversation another tab is restored on keeps its saved target, and
+ * that is checked again until nothing clashes (the database keeps one record
+ * per conversation, so a clash only comes from a record that was lost).
+ *
+ * The records live in the logging worker, which may still be opening the
+ * database when the renderer first asks for the saved state: a read it
+ * refuses is asked again until `waitMs` has passed, then every tab not yet
+ * read keeps its saved target. Every Claude tab's outcome is logged: the
+ * conversation it resumes and which record gave it.
+ *
+ * Pure and dependency-injected (no Electron, no database import), so it is
+ * unit-testable; app-session-durability.ts wires it to the logging worker.
+ * Never rejects: any failure leaves the state as loaded.
+ */
+import type { SavedSession, SessionState } from './session-state'
+
+/** A tab's durable conversation record, as the session_conversation row holds it. */
+export interface ConversationRecord {
+  uuid: string
+  /** The canonical transcript path the exact bind named. */
+  path: string
+  /** When main committed that bind (main's clock, epoch ms). */
+  updatedAt: number
+}
+
+export interface PreferNewerDeps {
+  /** The tab's record, or null when it has none. Rejects while the store
+   *  cannot answer (the logging worker not ready yet). */
+  readRecord: (sessionId: string) => Promise<ConversationRecord | null>
+  /** {uuid, cwd} from the transcript's head, or null when it is missing or
+   *  cannot be read. */
+  resolveResumeTargetFromTranscript: (transcriptPath: string) => { uuid: string; cwd: string } | null
+  /** How long to keep asking a store that refuses, in ms. Default 5000. */
+  waitMs?: number
+  /** The pause between two asks, in ms. Default 100. */
+  retryMs?: number
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+  log?: (msg: string) => void
+}
+
+const DEFAULT_WAIT_MS = 5_000
+const DEFAULT_RETRY_MS = 100
+
+/** A conversation id, as every resume target must carry (the spawn schema's form). */
+const CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+
+type Target = { uuid: string; cwd: string }
+
+/** What reading one tab's record gave. */
+type Read = { record: ConversationRecord | null } | { unavailable: true }
+
+function isClaudeTab(s: SavedSession | null | undefined): s is SavedSession {
+  return !!s && typeof s.id === 'string' && !s.shellOnly && (s.provider ?? 'claude') === 'claude'
+}
+
+function sameConversation(a: string | undefined, b: string | undefined): boolean {
+  return typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
+}
+
+function isRecord(r: unknown): r is ConversationRecord {
+  const x = r as ConversationRecord | null
+  return !!x && typeof x.uuid === 'string' && CONVERSATION_ID_RE.test(x.uuid)
+    && typeof x.path === 'string' && x.path !== ''
+    && typeof x.updatedAt === 'number' && Number.isFinite(x.updatedAt)
+}
+
+function describeTime(ms: number): string {
+  try { return new Date(ms).toISOString() } catch { return String(ms) }
+}
+
+/**
+ * Each Claude tab of `state` resumes its newer conversation record when there
+ * is one (the rules above). Mutates and returns the same state; a null state
+ * is returned as it is.
+ */
+export async function preferNewerConversationRecords(
+  state: SessionState | null,
+  deps: PreferNewerDeps,
+): Promise<SessionState | null> {
+  if (!state || !Array.isArray(state.sessions)) return state
+  const log = deps.log ?? (() => {})
+  const tabs = state.sessions.filter(isClaudeTab)
+  if (tabs.length === 0) return state
+  const savedAt = typeof state.savedAt === 'number' && Number.isFinite(state.savedAt) ? state.savedAt : null
+  const saved = (s: SavedSession) => (typeof s.resumeUuid === 'string' && s.resumeUuid ? s.resumeUuid : 'no conversation')
+  if (savedAt === null) {
+    // Nothing to compare a record with: every tab as saved.
+    for (const s of tabs) log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (the saved tab state; it has no save time to compare its conversation record with)`)
+    return state
+  }
+
+  const now = deps.now ?? (() => Date.now())
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as { unref?: () => void }).unref?.() }))
+  const deadline = now() + (deps.waitMs ?? DEFAULT_WAIT_MS)
+  const retryMs = deps.retryMs ?? DEFAULT_RETRY_MS
+
+  /** One tab's record, asked again while the store refuses, until the deadline. */
+  async function read(id: string): Promise<Read> {
+    for (;;) {
+      const left = deadline - now()
+      if (left <= 0) return { unavailable: true }
+      try {
+        const got = await withDeadline(deps.readRecord(id), left)
+        if (got === TIMED_OUT) return { unavailable: true }
+        return { record: isRecord(got) ? got : null }
+      } catch {
+        if (deadline - now() <= 0) return { unavailable: true }
+        await sleep(retryMs)
+      }
+    }
+  }
+
+  // Pass 1: which tabs a newer record moves, and why each other tab stays.
+  const moves = new Map<SavedSession, { target: Target; record: ConversationRecord }>()
+  const reasons = new Map<SavedSession, string>()
+  for (const s of tabs) {
+    let got: Read
+    try {
+      got = await read(s.id)
+    } catch {
+      got = { unavailable: true }
+    }
+    if ('unavailable' in got) { reasons.set(s, 'the saved tab state; its conversation record could not be read in time'); continue }
+    const r = got.record
+    if (!r) { reasons.set(s, 'the saved tab state; it has no conversation record'); continue }
+    if (!(r.updatedAt > savedAt)) { reasons.set(s, 'the saved tab state; its conversation record is not newer'); continue }
+    if (sameConversation(r.uuid, s.resumeUuid)) { reasons.set(s, 'the saved tab state, which its newer conversation record confirms'); continue }
+    let target: Target | null = null
+    try {
+      target = deps.resolveResumeTargetFromTranscript(r.path)
+    } catch {
+      target = null
+    }
+    if (!target || !sameConversation(target.uuid, r.uuid) || typeof target.cwd !== 'string' || !target.cwd) {
+      reasons.set(s, `the saved tab state; its newer conversation record names ${r.uuid}, whose transcript is not there or cannot be read`)
+      continue
+    }
+    moves.set(s, { target: { uuid: target.uuid, cwd: target.cwd }, record: r })
+  }
+
+  // Pass 2: never two tabs on one conversation. A move onto a conversation
+  // another tab ends up on is dropped (that tab keeps its saved target), and
+  // the check runs again until nothing clashes; each round only drops moves.
+  const finalUuid = (s: SavedSession): string | undefined => moves.get(s)?.target.uuid ?? (typeof s.resumeUuid === 'string' ? s.resumeUuid : undefined)
+  for (let changed = true; changed;) {
+    changed = false
+    for (const [s, m] of [...moves]) {
+      const clash = state.sessions.find((o) => o && o !== s && sameConversation(finalUuid(o), m.target.uuid))
+      if (clash) {
+        moves.delete(s)
+        reasons.set(s, `the saved tab state; its newer conversation record names ${m.target.uuid}, which tab ${clash.id} is restored on`)
+        changed = true
+      }
+    }
+  }
+
+  for (const s of tabs) {
+    const m = moves.get(s)
+    if (m) {
+      const was = saved(s)
+      s.resumeUuid = m.target.uuid
+      s.resumeCwd = m.target.cwd
+      log(`[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, newer than the saved tab state of ${describeTime(savedAt)}, which had ${was})`)
+    } else {
+      log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (${reasons.get(s) ?? 'the saved tab state'})`)
+    }
+  }
+  return state
+}
+
+const TIMED_OUT = Symbol('timed out')
+
+/** The promise's value, or TIMED_OUT once `ms` has passed. A rejection rejects. */
+function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => resolve(TIMED_OUT), ms)
+    ;(t as { unref?: () => void }).unref?.()
+    p.then(
+      (v) => { clearTimeout(t); resolve(v) },
+      (e) => { clearTimeout(t); reject(e) },
+    )
+  })
+}

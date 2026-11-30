@@ -304,13 +304,20 @@ export interface TranscriptsDb {
    * #480: upsert the durable session -> conversation record. Called on every
    * EXACT bind. Last write wins (a /clear rotation updates the row to the new
    * uuid). `updatedAt` is supplied by the caller (main-process clock).
+   * aicc_planning#466: committed with synchronous=FULL (the rest of the
+   * database stays NORMAL), so the row survives an OS crash or power loss
+   * right after the bind; it is a rare write, so the disk flush costs little.
    */
   upsertSessionConversation(row: { sessionId: string; uuid: string; path: string; updatedAt: number }): void
 
   /**
-   * #480: read the durable conversation for a sessionId, or null. Restart resume
-   * resolves {uuid, cwd} from this path when the in-memory exact bind is absent
-   * (e.g. after an app relaunch).
+   * #480: read the durable conversation for a sessionId, or null. Read
+   * through the `session-conversation` query by Save and close, for a tab with
+   * no live exact bind (resume-handlers.ts), and by every start's
+   * session:load, before any restored tab spawns: a Claude tab resumes this
+   * row's conversation when the row is newer than session-state.json's
+   * savedAt (aicc_planning#466, session-restore-newest.ts). Otherwise a
+   * restored tab resumes the conversation session-state.json names.
    */
   getSessionConversation(sessionId: string): { uuid: string; path: string; updatedAt: number } | null
 
@@ -394,11 +401,14 @@ CREATE TABLE IF NOT EXISTS meta (
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schemaVersion', '1');
 
 -- #480: durable session -> conversation map. One row per AICC sessionId,
--- upserted on every EXACT (authenticated) transcript bind. This is the
--- authoritative, crash-durable source restart resume reads back, independent of
--- the runs/transcripts index (which cross-attributes conversations among cards
+-- upserted on every EXACT (authenticated) transcript bind, independent of the
+-- runs/transcripts index (which cross-attributes conversations among cards
 -- that share one repo folder). Keyed by sessionId so each card resolves to the
 -- conversation the hook confirmed for IT, never a sibling's newest file.
+-- Restore reads session-state.json; at the start (session:load) a Claude tab
+-- takes its row instead only when the row is newer than that file's savedAt,
+-- names another conversation and its transcript is there (aicc_planning#466).
+-- Save and close reads it for a tab with no live exact bind.
 CREATE TABLE IF NOT EXISTS session_conversation (
   sessionId  TEXT PRIMARY KEY,
   uuid       TEXT NOT NULL,
@@ -1128,7 +1138,16 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     upsertSessionConversation(row) {
-      runUpsertSessionConversation(row)
+      // aicc_planning#466: a synced commit. With WAL and synchronous=NORMAL a
+      // commit is safe from an app crash but not from an OS crash or power
+      // loss; FULL syncs the WAL at this commit. Set before the transaction
+      // begins, and put back after it ends.
+      sqlite.pragma('synchronous = FULL')
+      try {
+        runUpsertSessionConversation(row)
+      } finally {
+        sqlite.pragma('synchronous = NORMAL')
+      }
     },
 
     getSessionConversation(sessionId: string) {

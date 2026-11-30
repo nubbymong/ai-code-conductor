@@ -26,6 +26,10 @@ const h = vi.hoisted(() => ({
     getLastExactResumeTarget: (id: string) => string | null
     retainLastExact: (open: ReadonlySet<string>) => void
   },
+  /** aicc_planning#466: the logging worker's supervisor, null when logging is off. */
+  supervisor: null as null | { query: (kind: string, args: Record<string, unknown>) => Promise<unknown[]> },
+  /** aicc_planning#466: the transcripts whose head can be read, by path. */
+  heads: new Map<string, { uuid: string; cwd: string }>(),
 }))
 
 vi.mock('../../../src/main/session-state', () => ({
@@ -42,11 +46,11 @@ vi.mock('../../../src/main/conversation-running-time', () => ({
   rememberConversationRunningTimesFrom: (state: unknown) => { h.timesReadBack.push(state) },
 }))
 vi.mock('../../../src/main/hooks', () => ({ isExactBindSourceActive: () => true }))
-vi.mock('../../../src/main/logging/logging-service', () => ({ getTranscriptBinder: () => h.binder }))
-vi.mock('../../../src/main/logging/transcript-discovery', () => ({ resolveResumeTargetFromTranscript: () => null }))
+vi.mock('../../../src/main/logging/logging-service', () => ({ getTranscriptBinder: () => h.binder, getLogSupervisor: () => h.supervisor }))
+vi.mock('../../../src/main/logging/transcript-discovery', () => ({ resolveResumeTargetFromTranscript: (p: string) => h.heads.get(p) ?? null }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {} }))
 
-const { createAppSessionDurability } = await import('../../../src/main/app-session-durability')
+const { createAppSessionDurability, readConversationRecord } = await import('../../../src/main/app-session-durability')
 const { claimConfigLaunch, _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
 
 const CONV = '019dd000-0001-7000-8000-0000000000e1'
@@ -62,13 +66,24 @@ beforeEach(() => {
   h.timesReadBack = []
   h.uncertainReadBackThrows = false
   h.binder = null
+  h.supervisor = null
+  h.heads.clear()
 })
 
 describe('the app\'s session durability core, as main composes it', () => {
-  // The session:load IPC is this core's load step, so the read-back runs on it.
-  it('index.ts: session:load returns sessionDurability.load()', () => {
+  // The session:load IPC is this core's load step, so the read-back runs on
+  // it; aicc_planning#466: through loadNewest, which then takes each Claude
+  // tab's newer conversation record.
+  it('index.ts: session:load returns sessionDurability.loadNewest()', () => {
     const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8')
-    expect(index).toMatch(/ipcMain\.handle\('session:load', async \(\) => \{\s*return sessionDurability\.load\(\)\s*\}\)/)
+    expect(index).toMatch(/ipcMain\.handle\('session:load', async \(\) => \{\s*return sessionDurability\.loadNewest\(\)\s*\}\)/)
+  })
+
+  // aicc_planning#466: the binder's move of a tab to another conversation
+  // reaches the core's save on a move.
+  it('index.ts: initLogging hands the binder sessionDurability.persistOnMove', () => {
+    const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8')
+    expect(index).toMatch(/const onConversationMoved = \(sessionId: string\) => \{ sessionDurability\.persistOnMove\(sessionId\) \}\r?\n\s*initLogging\(\{ emit: emitWithMerge, dbPath: [^}]*, onConversationMoved \}\)/)
   })
 
   it('load: the saved state is returned, and handed to main\'s read-back once', () => {
@@ -208,9 +223,54 @@ describe("the app core carries a session's conversation only while a binder runs
     const d = createAppSessionDurability()
     d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     d.saveEnriched(spawned())
-    // T2's head cannot be read here (resolveResumeTargetFromTranscript is null
-    // in this file) and it is not T1: none, never the older T1.
+    // T2's head cannot be read here (no head is readable unless a test adds
+    // it) and it is not T1: none, never the older T1.
     expect(lastTarget()).toEqual({ uuid: undefined, cwd: undefined })
     expect(retained).toEqual([['rune'], ['rune']])
+  })
+})
+
+// aicc_planning#466: the session:load step reads each Claude tab's durable
+// conversation record through the logging worker's `session-conversation`
+// query, and a record newer than the saved file wins. The rules themselves
+// are session-crash-resume-newest.test.ts's.
+describe('the app core restores each tab on its newer conversation record (aicc_planning#466)', () => {
+  const A = { uuid: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cwd: 'P:/repo' }
+  const B = { uuid: '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb', cwd: 'P:/repo' }
+  const pathB = `P:/home/.claude/projects/P--repo/${B.uuid}.jsonl`
+  const saved = () => ({ sessions: [{ id: 'T', provider: 'claude', resumeUuid: A.uuid, resumeCwd: A.cwd }], activeSessionId: 'T', savedAt: 5_000 }) as unknown as SessionState
+
+  it('the record is read by the tab\'s own id through the worker query', async () => {
+    const query = vi.fn(async () => [{ uuid: B.uuid, path: pathB, updatedAt: 6_000 }])
+    h.supervisor = { query }
+    expect(await readConversationRecord('T')).toEqual({ uuid: B.uuid, path: pathB, updatedAt: 6_000 })
+    expect(query).toHaveBeenCalledWith('session-conversation', { sessionId: 'T' })
+  })
+
+  it('logging off this run (no worker): no record, and nothing waits', async () => {
+    expect(await readConversationRecord('T')).toBeNull()
+  })
+
+  it('a row that is not a record: none', async () => {
+    h.supervisor = { query: async () => [{ uuid: B.uuid }] }
+    expect(await readConversationRecord('T')).toBeNull()
+    h.supervisor = { query: async () => [] }
+    expect(await readConversationRecord('T')).toBeNull()
+  })
+
+  it('loadNewest: a newer record whose transcript is there wins, before anything spawns', async () => {
+    h.loaded = saved()
+    h.heads.set(pathB, { ...B })
+    h.supervisor = { query: async () => [{ uuid: B.uuid, path: pathB, updatedAt: 6_000 }] }
+    const state = await createAppSessionDurability().loadNewest()
+    expect(state!.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+  })
+
+  it('loadNewest: a record older than the saved file restores exactly as before', async () => {
+    h.loaded = saved()
+    h.heads.set(pathB, { ...B })
+    h.supervisor = { query: async () => [{ uuid: B.uuid, path: pathB, updatedAt: 4_000 }] }
+    const state = await createAppSessionDurability().loadNewest()
+    expect(state).toEqual(saved())
   })
 })

@@ -304,8 +304,11 @@ function registerMainWindowIpc(): void {
     return sessionDurability.saveEnriched(state)
   })
 
+  // aicc_planning#466: before any restored tab spawns, a Claude tab whose
+  // conversation record is newer than the saved file resumes that record's
+  // conversation (session-restore-newest.ts).
   ipcMain.handle('session:load', async () => {
-    return sessionDurability.load()
+    return sessionDurability.loadNewest()
   })
 
   // #397 F1: a clear is the user intentionally discarding the saved set (Don't-open /
@@ -1041,7 +1044,9 @@ if (!gotTheLock) {
     // kept whether or not logging is on this run.
     try { initIndexingGaps(join(getDataDirectory(), 'logging-gaps.json')) } catch (err) { logError('[logs] indexing gaps failed:', err) }
     try {
-      initLogging({ emit: emitWithMerge, dbPath: join(getDataDirectory(), 'transcripts.db') })
+      // aicc_planning#466: a tab moved to another conversation is saved at once.
+      const onConversationMoved = (sessionId: string) => { sessionDurability.persistOnMove(sessionId) }
+      initLogging({ emit: emitWithMerge, dbPath: join(getDataDirectory(), 'transcripts.db'), onConversationMoved })
     } catch (err) {
       logError(`[logs] initLogging failed; session logging disabled this run: ${(err as Error)?.message ?? err}`)
     }

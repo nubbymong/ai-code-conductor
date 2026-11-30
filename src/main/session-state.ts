@@ -276,11 +276,15 @@ function settleOwedClear(): boolean {
  * atomic -- copyFileSync truncates the destination in-place and then
  * writes, so a crash mid-copy would leave session-state.json corrupted.
  * The Copilot review on 6384814 (P7.7.14) caught this.
+ *
+ * aicc_planning#466: the staged file is flushed to the disk (fsync) before
+ * the rename, so an OS crash or power loss just after a save cannot leave
+ * session-state.json replaced by an empty or partial file.
  */
 function atomicWriteSessionState(filePath: string, state: SessionState): void {
   // Staging, exclusive create, retry and cleanup all live in atomic-write.ts
   // (#233). Still rethrows, so the caller's contract is unchanged.
-  atomicWriteFileSync(filePath, JSON.stringify(state, null, 2))
+  atomicWriteFileSync(filePath, JSON.stringify(state, null, 2), { fsync: true })
 }
 
 /**

@@ -12,16 +12,39 @@
  * drops the cache on an intentional clear, whatever the removal did, so the
  * flush never resurrects a discarded set (F1). The binder is read
  * lazily per call: it may init after this module loads.
+ *
+ * aicc_planning#466: persistOnMove saves the cached state when a tab's exact
+ * bind moves it to another conversation (index.ts wires it to the binder
+ * through initLogging), and loadNewest, the session:load step, takes each
+ * Claude tab's conversation record when it is newer than the saved file.
  */
 import { createSessionDurability, type SessionDurability } from './session-durability'
 import { saveSessionState, loadSessionState, clearSessionState } from './session-state'
 import { isExactBindSourceActive } from './hooks'
-import { getTranscriptBinder } from './logging/logging-service'
+import { getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
 import { resolveResumeTargetFromTranscript } from './logging/transcript-discovery'
 import { getKeptCodexConversation, uncertainCodexConversationIds, rememberUncertainCodexConversationsFrom } from './pty-manager'
 import { conversationRunningTimesForSave, rememberConversationRunningTimesFrom } from './conversation-running-time'
 import { seedRestoredSessions } from './launch-one-at-a-time'
 import { logInfo } from './debug-logger'
+import { preferNewerConversationRecords, type ConversationRecord } from './session-restore-newest'
+
+/**
+ * aicc_planning#466: a tab's durable conversation record (the transcripts
+ * database's session_conversation row), read through the logging worker.
+ * Null when it has none, or when logging is off this run (no worker: nothing
+ * to wait for). Rejects while the worker cannot answer yet, so the caller
+ * asks again (session-restore-newest.ts).
+ */
+export async function readConversationRecord(sessionId: string): Promise<ConversationRecord | null> {
+  const supervisor = getLogSupervisor()
+  if (!supervisor) return null
+  const rows = await supervisor.query('session-conversation', { sessionId })
+  const row = (Array.isArray(rows) ? rows[0] : undefined) as Partial<ConversationRecord> | undefined
+  return row && typeof row.uuid === 'string' && typeof row.path === 'string' && typeof row.updatedAt === 'number'
+    ? { uuid: row.uuid, path: row.path, updatedAt: row.updatedAt }
+    : null
+}
 
 export function createAppSessionDurability(): SessionDurability {
   return createSessionDurability({
@@ -70,6 +93,14 @@ export function createAppSessionDurability(): SessionDurability {
         seedRestoredSessions(state)
       }
     },
+    // aicc_planning#466: at the session:load, a Claude tab whose conversation
+    // record is newer than the saved tab state resumes the record's
+    // conversation (session-restore-newest.ts).
+    preferNewer: (state) => preferNewerConversationRecords(state, {
+      readRecord: readConversationRecord,
+      resolveResumeTargetFromTranscript,
+      log: logInfo,
+    }),
     log: logInfo,
   })
 }

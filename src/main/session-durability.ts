@@ -36,6 +36,11 @@ export interface DurabilityDeps {
    *  closed) is dropped (the transcript binder's retainLastExact). A throw
    *  never fails the save. */
   retainSessions?: (open: ReadonlySet<string>) => void
+  /** aicc_planning#466: the `session:load` step's second half, handed the
+   *  loaded state before any restored tab spawns: each Claude tab takes its
+   *  durable conversation record when that is newer
+   *  (session-restore-newest.ts). Absent: the state as loaded. */
+  preferNewer?: (state: SessionState) => Promise<SessionState | null>
   log?: (msg: string) => void
 }
 
@@ -48,6 +53,24 @@ export interface SessionDurability {
    *  first, and if the set is still there the load answers as the clear would
    *  have: null, the file unread. */
   load: () => SessionState | null
+  /** aicc_planning#466: the `session:load` IPC. load(), then each Claude
+   *  tab's newer conversation record taken (deps.preferNewer), before any
+   *  restored tab spawns, so the first spawn resumes it and its resume bind
+   *  cannot write the older conversation over the record. Never rejects: when
+   *  that step fails, load()'s state as it is. */
+  loadNewest: () => Promise<SessionState | null>
+  /** aicc_planning#466: an exact bind moved a tab to another conversation
+   *  (/clear, /resume, or its first bind). Re-stamps the cached state from the
+   *  binder, as the exit flush does, and writes it when any tab's conversation
+   *  in it changed, so a hard stop after the move restores the tab on it.
+   *  Writes nothing before the first save this run or after a clear (no cached
+   *  state), for a tab the cached state does not hold, or when no conversation
+   *  changed (a repeat of the same bind). The state's savedAt is left as it
+   *  was: a move whose new transcript cannot be read yet (Claude Code writes
+   *  it at the first message) is saved with no conversation for that tab, and
+   *  its conversation record, newer than that savedAt, is what the next start
+   *  restores it on (loadNewest). True when written. Never throws. */
+  persistOnMove: (sessionId: string) => boolean
   /** Re-enrich the cached state and persist it on an exit path. No-op until a
    *  state has been saved this run; honest about a latch refusal. Never throws.
    *  After a clear (and no save since): main's running times only (P3.7),
@@ -104,12 +127,42 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     const enriched = enrichSessionStateWithResumeTargets(state, deps.enrichDeps, last)
     last = enriched
     retainOpenSessions(enriched)
-    const ok = deps.save(enriched)
+    return write(enriched, why)
+  }
+
+  function write(state: SessionState, why: string): boolean {
+    const ok = deps.save(state)
     // A saved state replaces the discarded set: no clear is owed any more. A
     // save that failed left the file as it was, the set still in it.
     if (ok) bakLeft = false
     else if (bakLeft) retryClear(why)
     return ok
+  }
+
+  /** Each session's conversation in the state, to tell whether a re-stamp changed one. */
+  function conversationsOf(state: SessionState): string {
+    return JSON.stringify(state.sessions.map((s) => (s ? [s.id, s.resumeUuid ?? null, s.resumeCwd ?? null] : null)))
+  }
+
+  function persistOnMove(sessionId: string): boolean {
+    const state = last
+    if (!state) return false
+    const why = `the move of session ${sessionId} to another conversation`
+    try {
+      if (!Array.isArray(state.sessions) || !state.sessions.some((s) => s && s.id === sessionId)) return false
+      const before = conversationsOf(state)
+      // The exit flush's re-stamp, from the binder as it is now.
+      enrichSessionStateWithResumeTargets(state, deps.enrichDeps, state)
+      if (conversationsOf(state) === before) return false
+      const ok = write(state, why)
+      log(ok
+        ? `[session-state] saved on ${why}`
+        : `[session-state] save on ${why} REFUSED (read-failure latch); on-disk file kept`)
+      return ok
+    } catch (err) {
+      log(`[session-state] save on ${why} failed: ${(err as Error)?.message ?? err}`)
+      return false
+    }
   }
 
   /** aicc_planning#104: every renderer save holds the whole open set (less
@@ -275,5 +328,16 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     return state
   }
 
-  return { saveEnriched, flushOnExit, clear, noteCleared, load, peek: () => last }
+  async function loadNewest(): Promise<SessionState | null> {
+    const state = load()
+    if (!state || !deps.preferNewer) return state
+    try {
+      return await deps.preferNewer(state)
+    } catch (err) {
+      log(`[session-state] the newer conversation records could not be applied, so every tab resumes from the saved tab state: ${(err as Error)?.message ?? err}`)
+      return state
+    }
+  }
+
+  return { saveEnriched, flushOnExit, clear, noteCleared, load, loadNewest, persistOnMove, peek: () => last }
 }
