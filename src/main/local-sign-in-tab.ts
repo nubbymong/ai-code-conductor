@@ -29,7 +29,7 @@
 import { tryGetProvider } from './providers'
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
 import { buildClaudeSignInLine } from './spawn-claude-command'
-import { inactiveAccountName } from './account-profiles'
+import { inactiveAccountWords } from './account-profiles'
 import type { AccountProfile } from '../shared/account-types'
 import { logWarn } from './debug-logger'
 
@@ -115,13 +115,15 @@ export function signInTabAccountRefusal(sessionId: string, wantProfileId: string
  * inactiveAccountRefusal); a sign-in tab cannot be, since it was opened for
  * this one account, so it says to make the account active first. The
  * account is found and named by the Claude tab's own rule
- * (inactiveAccountName): the primary account is always active, and an
- * account not in the list is left to the missing-account refusal.
+ * (inactiveAccountWords): by its name, else its email, as its row in
+ * Settings, Accounts is titled, else as this Claude account; the primary
+ * account is always active, and an account not in the list is left to the
+ * missing-account refusal.
  */
 export function signInTabInactiveRefusal(profileId: string, list?: () => AccountProfile[]): string | null {
-  const name = inactiveAccountName(profileId, list)
-  if (name === null) return null
-  return `The Claude account ${name} is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on ${name} in Settings, Accounts, then sign it in again.`
+  const w = inactiveAccountWords(profileId, list)
+  if (w === null) return null
+  return `${w.opening} is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on ${w.name} in Settings, Accounts, then sign it in again.`
 }
 
 /**

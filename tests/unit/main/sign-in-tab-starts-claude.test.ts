@@ -379,8 +379,6 @@ describe('a sign-in tab on an inactive account starts nothing, and says to make 
   it('the sentence follows the Claude tab\'s rule for which account is inactive, and differs from its sentence', () => {
     const list = (over: Partial<AccountProfile>) => (): AccountProfile[] => [{ id: 'p2', name: 'Side work', accountEmail: 'side@example.test', createdAt: 0, ...over }]
     expect(signInTabInactiveRefusal('p2', list({ active: false }))).toMatch(/^The Claude account "Side work" is inactive, so this sign-in tab did not start Claude Code\./)
-    // An account with no name is called this account, as in the Claude tab's sentence.
-    expect(signInTabInactiveRefusal('p2', list({ name: ' ', active: false }))).toContain('use Make active on this account in Settings, Accounts')
     expect(signInTabInactiveRefusal('p2', list({ active: true }))).toBeNull()
     expect(signInTabInactiveRefusal('p2', list({}))).toBeNull()
     // The primary account is always active, whatever the file says.
@@ -392,6 +390,25 @@ describe('a sign-in tab on an inactive account starts nothing, and says to make 
     expect(sentence).not.toMatch(/Choose another account/)
     expect(sentence).toContain('Make the account active first')
     expect(sentence).toContain('in Settings, Accounts')
+  })
+
+  // A new account has no name until one is set (account-profiles
+  // makeProfileHome), so this is the usual case, not a rare one.
+  // Mutation to prove this can fail: drop the email step from
+  // inactiveAccountWords (an account with no name is "this account" again),
+  // or open the sentence with "The Claude account" whatever the account is
+  // called; the sentences below are then not what is said.
+  it('an account with no name is called by its email, as its row in Settings, Accounts is, and one with neither still reads as plain English', () => {
+    const list = (over: Partial<AccountProfile>) => (): AccountProfile[] => [{ id: 'p2', name: '', accountEmail: 'side@example.test', createdAt: 0, active: false, ...over }]
+    const byEmail = 'The Claude account "side@example.test" is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on "side@example.test" in Settings, Accounts, then sign it in again.'
+    expect(signInTabInactiveRefusal('p2', list({}))).toBe(byEmail)
+    expect(signInTabInactiveRefusal('p2', list({ name: '  ' }))).toBe(byEmail)
+    // Not signed in yet: no name and no email.
+    const neither = 'This Claude account is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on this account in Settings, Accounts, then sign it in again.'
+    expect(signInTabInactiveRefusal('p2', list({ accountEmail: '' }))).toBe(neither)
+    expect(signInTabInactiveRefusal('p2', list({ name: ' ', accountEmail: ' ' }))).toBe(neither)
+    // A name, when there is one, comes before the email.
+    expect(signInTabInactiveRefusal('p2', list({ name: 'Side work' }))).toMatch(/^The Claude account "Side work" is inactive/)
   })
 
   it('the Feature Guide, and so Ask Conductor, quotes the sentence word for word, with the account name as NAME', () => {
