@@ -289,7 +289,7 @@ describe('accountProfiles:credentialStamp handler', () => {
 
   it('REGRESSION: an invalid id is refused before the credential file is touched', () => {
     const hostile: unknown[] = [
-      '..', '../x', 'a/../..', '..\\..\\.claude', 'C:\\Users\\nicho', '/etc/passwd', '', '.', 'P1',
+      '..', '../x', 'a/../..', '..\\..\\.claude', 'C:\\Users\\dev', '/etc/passwd', '', '.', 'P1',
       'x'.repeat(129), 'p1\0', { toString: () => 'p1' }, ['p1'], 42, null, undefined,
     ]
     for (const id of hostile) expect(stamp({ id }), JSON.stringify(id)).toEqual({ ok: false, stamp: null, signedIn: false })

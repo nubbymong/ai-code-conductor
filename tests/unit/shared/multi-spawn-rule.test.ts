@@ -92,7 +92,7 @@ describe('the partner terminal id', () => {
  */
 describe('the partner of an SSH session (#86)', () => {
   const session = {
-    host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj',
+    host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
     postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container', engine: 'docker', container: 'app' },
     dockerContainer: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
   } as const
@@ -106,7 +106,7 @@ describe('the partner of an SSH session (#86)', () => {
 
   it('is the session\'s own host, port, user and folder as a plain connection: no post-connect command, no container, persistence off', () => {
     expect(partnerSshOf(session)).toEqual({
-      host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj',
+      host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
       remoteOs: 'unix', hasPassword: true, hasSudoPassword: true, detachable: false,
     })
     // persistence off whatever the session says, and nothing reconnects

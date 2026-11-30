@@ -207,8 +207,8 @@ describe('what the release records of a kept session (describeLaunch)', () => {
 
   it('a Claude Code session: the conversation its transcript\'s name gives, and the profile it started under; none for the default account', () => {
     ports.claudeTranscripts.set(CL, `/home/u/.claude/projects/p/${ID2}.jsonl`)
-    h.profiles[CL] = 'profile-mt4okz66-147e4a'
-    expect(lb.describeLaunch(CL)).toEqual({ conversation: ID2, account: 'profile-mt4okz66-147e4a', hookFolder: null })
+    h.profiles[CL] = 'profile-abcd1234-0a1b2c'
+    expect(lb.describeLaunch(CL)).toEqual({ conversation: ID2, account: 'profile-abcd1234-0a1b2c', hookFolder: null })
     delete h.profiles[CL]
     expect(lb.describeLaunch(CL).account).toBeNull()
   })

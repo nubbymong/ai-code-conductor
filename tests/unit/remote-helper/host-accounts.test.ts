@@ -34,8 +34,8 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 const SHA = 'a'.repeat(64)
 const FOLDER = `0.1.0-${SHA.slice(0, 12)}`
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
   path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: FOLDER }, check: { at: 1, ok: true },
 }
 const INSTALL = 'f'.repeat(32)
@@ -232,7 +232,7 @@ describe('the read takes the fields on the helper\'s list, never a secret (3.1.2
       for (const part of key.split('.')) for (const s of secrets) expect(part.toLowerCase(), key).not.toBe(s.toLowerCase())
     }
     // The beta.19 label read's key too.
-    expect(allowed).toContain(claudeAccountField({ reconnect: false, cwd: '/home/nick', settings: null, tools: false }, MACHINE)?.key)
+    expect(allowed).toContain(claudeAccountField({ reconnect: false, cwd: '/home/dev', settings: null, tools: false }, MACHINE)?.key)
   })
 
   it('a field the host prints that was not asked for never reaches a shape; a value that does not read is dropped', () => {
@@ -302,7 +302,7 @@ describe('the launch\'s binding (3.1.7): the config\'s account decides', () => {
 
   it('signed in in its folder: that folder; the machine\'s own sign-in: the machine\'s own folder', async () => {
     const acc = await read()
-    expect(accountBinding(acc, 'profile-personal', MACHINE, 'Rocky', PROFILES)).toEqual({ via: 'folder', configDir: '/home/nick/.aicc/accounts/profile-personal' })
+    expect(accountBinding(acc, 'profile-personal', MACHINE, 'Rocky', PROFILES)).toEqual({ via: 'folder', configDir: '/home/dev/.aicc/accounts/profile-personal' })
     expect(accountBinding(acc, 'profile-work', MACHINE, 'Rocky', PROFILES)).toEqual({ via: 'own' })
   })
 
@@ -370,20 +370,20 @@ describe('the launch\'s binding (3.1.7): the config\'s account decides', () => {
   })
 
   it('the account\'s folder is under the home folder the check read, by its profile id only', () => {
-    expect(accountFolder({ home: '/home/nick/' }, 'profile-a1')).toBe('/home/nick/.aicc/accounts/profile-a1')
+    expect(accountFolder({ home: '/home/dev/' }, 'profile-a1')).toBe('/home/dev/.aicc/accounts/profile-a1')
     for (const bad of ['../x', 'Profile', 'a/b', '', 'a b', '-x', 'x'.repeat(129)]) expect(() => accountFolder(MACHINE, bad), bad).toThrow()
-    expect(ACCOUNT_PROFILE_RE.test('profile-mt4okz66-147e4a')).toBe(true)
+    expect(ACCOUNT_PROFILE_RE.test('profile-abcd1234-0a1b2c')).toBe(true)
   })
 
   it('the CLI runs with that folder as its config folder, and without one on the machine\'s own sign-in', () => {
-    const o = { reconnect: false, cwd: '/home/nick', settings: null, tools: false }
-    expect(claudeRemoteEnv({ ...o, configDir: '/home/nick/.aicc/accounts/profile-personal' }).CLAUDE_CONFIG_DIR).toBe('/home/nick/.aicc/accounts/profile-personal')
+    const o = { reconnect: false, cwd: '/home/dev', settings: null, tools: false }
+    expect(claudeRemoteEnv({ ...o, configDir: '/home/dev/.aicc/accounts/profile-personal' }).CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
     expect(claudeRemoteEnv(o)).not.toHaveProperty('CLAUDE_CONFIG_DIR')
     // Its label is read from that folder's own file, the host's own otherwise.
-    expect(claudeAccountField({ ...o, configDir: '/home/nick/.aicc/accounts/profile-personal' }, MACHINE)).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
+    expect(claudeAccountField({ ...o, configDir: '/home/dev/.aicc/accounts/profile-personal' }, MACHINE)).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
     expect(claudeAccountField(o, MACHINE)).toEqual({ file: '.claude.json', key: 'oauthAccount.emailAddress' })
     expect(claudeAccountField({ ...o, configDir: '/elsewhere/x' }, MACHINE)).toBeNull()
-    expect(claudeAccountField({ ...o, configDir: '/home/nick/.aicc/accounts/p', signIn: {} }, MACHINE)).toBeNull()
+    expect(claudeAccountField({ ...o, configDir: '/home/dev/.aicc/accounts/p', signIn: {} }, MACHINE)).toBeNull()
   })
 })
 

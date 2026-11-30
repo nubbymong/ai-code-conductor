@@ -35,7 +35,7 @@ import {
 import { scriptCommand, scriptText, holderLabel, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh } from './fake-ssh'
 
-const T = { host: 'rocky.lan', port: 2222, user: 'nick' }
+const T = { host: 'rocky.lan', port: 2222, user: 'dev' }
 const N = '0'.repeat(32)
 const D = '1'.repeat(32)
 const I = '2'.repeat(32)
@@ -53,7 +53,7 @@ describe('ssh exec: the argv', () => {
       expect(at, o).toBeGreaterThan(0)
       expect(a[at - 1]).toBe('-o')
     }
-    expect(a.slice(-7)).toEqual(['-p', '2222', '-l', 'nick', '--', 'rocky.lan', 'CMD'])
+    expect(a.slice(-7)).toEqual(['-p', '2222', '-l', 'dev', '--', 'rocky.lan', 'CMD'])
     // Nothing forwards, and no option comes after `--`.
     expect(a).not.toContain('-R')
     expect(a).not.toContain('-L')

@@ -27,7 +27,7 @@ type RemoteSignalDeps = import('../../../src/main/remote-helper').RemoteSignalDe
 type RemoteMachineRecord = import('../../../src/main/remote-helper/machines').RemoteMachineRecord
 
 const TAB = 'tab-remote-1'
-const REMOTE_TRANSCRIPT = '/home/nick/.claude/projects/-home-nick-work/8f0c2b1e-5d4a-4c3b-9a2f-1e0d9c8b7a65.jsonl'
+const REMOTE_TRANSCRIPT = '/home/dev/.claude/projects/-home-dev-work/8f0c2b1e-5d4a-4c3b-9a2f-1e0d9c8b7a65.jsonl'
 
 let emit: ReturnType<typeof vi.fn>
 let routed: Array<[string, string]>
@@ -75,8 +75,8 @@ describe('a remote tab\'s hook event (helperHookEvent, remote)', () => {
 describe('a remote tab\'s run ends its hook state (RemoteDriver.ending)', () => {
   const ID = 'tab-remote-restart'
   const MACHINE: RemoteMachineRecord = {
-    did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-    os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
+    did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+    os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
     path: '/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: 'a'.repeat(64), folder: `0.1.0-${'a'.repeat(12)}` }, check: { at: 1, ok: true },
   }
   /** The app's side as remote-machines-handlers.ts gives it, for the hooks. */
@@ -100,7 +100,7 @@ describe('a remote tab\'s run ends its hook state (RemoteDriver.ending)', () => 
     expect(hookFeedBuffer(ID, [])).toHaveLength(RING_BUFFER_CAP)
 
     // The tab closes: its holder ended, then the driver's end.
-    const driver = new RemoteDriver({ appPtyId: ID, machine: MACHINE, installId: 'f'.repeat(32), runner: {} as never, spec: { argv: ['/bin/sh'], cwd: '/home/nick', env: {}, cols: 80, rows: 24 }, log: () => {}, signals: deps })
+    const driver = new RemoteDriver({ appPtyId: ID, machine: MACHINE, installId: 'f'.repeat(32), runner: {} as never, spec: { argv: ['/bin/sh'], cwd: '/home/dev', env: {}, cols: 80, rows: 24 }, log: () => {}, signals: deps })
     driver.ending(remoteSessionId(ID), Promise.resolve())
     const start = Date.now()
     while (hookFeedBuffer(ID, []).length > 0 && Date.now() - start < 2000) await new Promise((r) => setTimeout(r, 10))

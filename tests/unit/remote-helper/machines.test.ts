@@ -24,7 +24,7 @@ const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helpe
 const BYTES = Buffer.alloc(4096, 7)
 
 const CONFIGS = [
-  { id: 'cfg-key', label: 'Rocky', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 22, username: 'nick' } },
+  { id: 'cfg-key', label: 'Rocky', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } },
   { id: 'cfg-pass', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'pi', hasPassword: true } },
   { id: 'cfg-win', label: 'Win', sessionType: 'ssh', sshConfig: { host: 'win.lan', port: 22, username: 'u', remoteOs: 'windows' } },
   { id: 'cfg-bad', label: 'Bad', sessionType: 'ssh', sshConfig: { host: 'bad host;rm', port: 22, username: 'u' } },
@@ -39,7 +39,7 @@ function linuxHost(over: Partial<Record<ExecCall['script'], (c: ExecCall) => Fak
       if (custom) return custom(c)
       const n = c.values[0]
       switch (c.script) {
-        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', home: '/home/nick', user: 'nick', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/nick/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/nick/.npm-global/bin/claude' })}` }
+        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude' })}` }
         case 'install': return { stdout: result(n, { hash: SHA }) }
         case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
         case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
@@ -103,7 +103,7 @@ describe('remote machines: the records file', () => {
       const m = machines(new FakeSsh(linuxHost()), store)
       expect(() => m.list()).toThrow(RECORDS_UNREAD)
       expect(() => m.installId()).toThrow(RECORDS_UNREAD)
-      expect(() => m.findByTarget({ host: 'rocky.lan', port: 22, username: 'nick' })).toThrow(RECORDS_UNREAD)
+      expect(() => m.findByTarget({ host: 'rocky.lan', port: 22, username: 'dev' })).toThrow(RECORDS_UNREAD)
       expect(write).not.toHaveBeenCalled()
     })
   }
@@ -190,7 +190,7 @@ describe('remote machines: nothing is uploaded without a yes', () => {
     if (q.ok) expect(q.text).toContain(`SHA-256 ${SHA.slice(0, 12)}`)
     // It names the account, host and port, as Remove does: two saved configs
     // for one host differ by account (the beta.17 release smoke).
-    if (q.ok) expect(q.text.startsWith('Install the session helper on nick@rocky.lan:22? One file, ')).toBe(true)
+    if (q.ok) expect(q.text.startsWith('Install the session helper on dev@rocky.lan:22? One file, ')).toBe(true)
     expect(ssh.calls).toHaveLength(0)
     if (!q.ok) return
     await m.add(q.token)
@@ -227,7 +227,7 @@ describe('remote machines: Add', () => {
     // commit names the install's nonce and the version-hash folder.
     expect(ssh.calls[2].values.slice(3)).toEqual([HELPER.folder, install.values[0]])
     const [rec] = m.list()
-    expect(rec).toMatchObject({ host: 'rocky.lan', port: 22, user: 'nick', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.npm-global/bin/claude', path: '/home/nick/.npm-global/bin:/usr/bin:/bin', helper: { version: '0.1.0', sha256: SHA, folder: HELPER.folder }, check: { ok: true } })
+    expect(rec).toMatchObject({ host: 'rocky.lan', port: 22, user: 'dev', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.npm-global/bin/claude', path: '/home/dev/.npm-global/bin:/usr/bin:/bin', helper: { version: '0.1.0', sha256: SHA, folder: HELPER.folder }, check: { ok: true } })
     // Every exec of the machine names the same device id and this install's id.
     const did = rec.did
     expect(ssh.calls.every((c) => c.values[1] === did && c.values[2] === m.installId())).toBe(true)
@@ -267,7 +267,7 @@ describe('remote machines: Add', () => {
     expect(r.message).toMatch(/not checked/)
     const [rec] = m.list()
     expect(rec.check).toMatchObject({ ok: false, detail: 'its self-test failed (pty)' })
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~', detachable: false }, shellOnly: false, machine: m.findByTarget({ host: 'rocky.lan', port: 22, username: 'nick' }), bundledSha256: () => SHA })
+    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.findByTarget({ host: 'rocky.lan', port: 22, username: 'dev' }), bundledSha256: () => SHA })
     expect(route).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
   })
 
@@ -281,7 +281,7 @@ describe('remote machines: Add', () => {
   })
 
   it('a refused key sign-in says so and uploads nothing', async () => {
-    const ssh = new FakeSsh(linuxHost({ probe: () => ({ code: 255, stderr: 'nick@rocky.lan: Permission denied (publickey).' }) }))
+    const ssh = new FakeSsh(linuxHost({ probe: () => ({ code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey).' }) }))
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
@@ -337,7 +337,7 @@ describe('remote machines: Remove', () => {
     const { ssh, m, did } = await added()
     const r = await m.remove(did)
     // Named as its card names it: the label, then user@host:port (2.1.3-beta.19 release smoke).
-    expect(r).toEqual({ ok: true, message: 'Removed the session helper from Rocky (nick@rocky.lan:22).' })
+    expect(r).toEqual({ ok: true, message: 'Removed the session helper from Rocky (dev@rocky.lan:22).' })
     expect(ssh.scripts()).toEqual(['list', 'remove'])
     expect(ssh.calls[1].values.slice(1)).toEqual([did, m.installId()])
     expect(m.list()).toEqual([])
@@ -428,12 +428,12 @@ describe('remote machines: Check', () => {
     expect(m.views(() => SHA)[0]).toMatchObject({ checked: true, lastCheck: { at, ok: true } })
     // PR 763 fix round 9: the card's name, for its Remove question, is the
     // notices' (machineName): its label, then user@host:port. Red on 38e0edcb.
-    expect(m.views(() => SHA)[0].name).toBe('Rocky (nick@rocky.lan:22)')
+    expect(m.views(() => SHA)[0].name).toBe('Rocky (dev@rocky.lan:22)')
     expect(m.views(() => 'b'.repeat(64))[0]).toMatchObject({ checked: false, lastCheck: { at, ok: false, detail: REMOTE_OTHER_HELPER } })
     // A build with no Linux helper: nothing to compare with (the page says the build has none).
     expect(m.views(() => null)[0]).toMatchObject({ checked: true })
     // The routing agrees: its tabs take the usual path until Check.
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
     // The compare is by the file's SHA-256: here the machine's helper and the
     // build's are both 0.1.0, so neither line may claim another version.
     expect(m.list()[0].helper.version).toBe('0.1.0')
@@ -578,7 +578,7 @@ describe('remote machines: no ssh on this computer', () => {
     const did = m.list()[0].did
     const c = await m.check(did)
     expect(c.ok).toBe(false)
-    expect(c.message).toMatch(/^Rocky \(nick@rocky\.lan:22\) did not pass its check: rocky\.lan could not be reached: ssh could not be started on this computer/)
+    expect(c.message).toMatch(/^Rocky \(dev@rocky\.lan:22\) did not pass its check: rocky\.lan could not be reached: ssh could not be started on this computer/)
     expect(c.message).not.toMatch(/bin\/sh/)
     expect(logged()).toHaveLength(1)
     const r = await m.remove(did)

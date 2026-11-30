@@ -104,9 +104,9 @@ describe('typedInto', () => {
   it('reports the FIELD, once per focus session, and never the value', async () => {
     const email = document.getElementById('email') as HTMLInputElement
     const events = collectEvents('typedInto', 250)
-    email.value = 'nick@example.com'
+    email.value = 'dev@example.com'
     email.dispatchEvent(new Event('input', { bubbles: true }))
-    email.value = 'nick@example.com more'
+    email.value = 'dev@example.com more'
     email.dispatchEvent(new Event('input', { bubbles: true }))
     const seen = await events
     expect(seen).toHaveLength(1)
@@ -115,7 +115,7 @@ describe('typedInto', () => {
     expect(hit.name).toContain('Email')
     // The whole point, asserted on the serialized event rather than on a field
     // list: nothing in it carries what was typed.
-    expect(JSON.stringify(seen[0])).not.toContain('nick@example.com')
+    expect(JSON.stringify(seen[0])).not.toContain('dev@example.com')
   })
 
   it('reports again after the field is left and returned to', async () => {

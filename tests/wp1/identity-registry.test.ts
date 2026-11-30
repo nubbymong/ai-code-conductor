@@ -122,7 +122,7 @@ describe('linking accounts to identities (WP1.12, WP1.13, WP1.14)', () => {
     // Work again: the name it had before the link was kept for this. Never
     // the Claude account's email: that is someone else's address.
     const rec = reconcileLegacyAccounts(withCodexAccount(), 'claude', [{
-      legacyId: 'profile-work', friendlyName: '', colourKey: 'rose', lifecycle: 'active', isDefault: true, providerLabel: 'nick@example.com',
+      legacyId: 'profile-work', friendlyName: '', colourKey: 'rose', lifecycle: 'active', isDefault: true, providerLabel: 'dev@example.com',
       realm: { kind: 'claude-config-home', ownership: 'conductor-managed', pathRef: 'claude-profile:profile-work' }, authMethod: 'browser', identityAssurance: 'user-asserted',
     }], { now: 20, deterministicId: (kind, seed) => `${ID_PREFIX[kind]}-${seed === 'profile-work' ? hex(2) : hex(3)}` })
     if (!rec.ok) throw new Error(rec.problems.join('; '))
@@ -137,7 +137,7 @@ describe('linking accounts to identities (WP1.12, WP1.13, WP1.14)', () => {
     expect(checkRegistryInvariants(out)).toEqual([])
     // The labelled account unlinked instead takes its OWN label as its name.
     const back = ok(unlinkAccountIdentity(doc, claude.id, idn(8), 41))
-    expect(back.identities.find((i) => i.id === idn(8))!.friendlyName).toBe('nick@example.com')
+    expect(back.identities.find((i) => i.id === idn(8))!.friendlyName).toBe('dev@example.com')
   })
 
   it('an account with no name and no label of its own before the link is unnamed again after it, never the other account\'s address (I2)', () => {

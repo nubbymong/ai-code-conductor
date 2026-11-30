@@ -29,9 +29,9 @@ const { adoptTitleOn, hostAccountNamer } = await import('../../../src/renderer/u
 const { hostAccountName } = await import('../../../src/renderer/utils/hostSignIn')
 
 const DID = 'd'.repeat(32)
-const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0 }
+const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0 }
 const STATE: RemoteMachinesState = { available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [ROCKY], candidates: [] }
-const SSH = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~' }
+const SSH = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' }
 const facts = (identity: string) => ({ identity, plan: 'max', tier: null, expiresAt: 1, credentials: true })
 const READ: HostMachineAccounts = {
   did: DID, readAt: 1, ok: true, own: facts('s@x.io'), others: [],
@@ -51,8 +51,8 @@ function install(opts: { read?: HostMachineAccounts; remove?: RemoteActionResult
     state: vi.fn(async () => STATE),
     sessions: vi.fn(async () => ({ machines: [] })),
     accounts: vi.fn(async () => ({ machines: [opts.read ?? READ] })),
-    accountSignOut: vi.fn(async () => opts.signOut ?? { ok: true, message: 'Signed Work out on Rocky (nick@rocky.lan:22), and removed its folder there.', signedOutWithService: true, state: 'not-signed-in' }),
-    remove: vi.fn(async () => opts.remove ?? { ok: true, message: 'Removed the session helper from Rocky (nick@rocky.lan:22).' }),
+    accountSignOut: vi.fn(async () => opts.signOut ?? { ok: true, message: 'Signed Work out on Rocky (dev@rocky.lan:22), and removed its folder there.', signedOutWithService: true, state: 'not-signed-in' }),
+    remove: vi.fn(async () => opts.remove ?? { ok: true, message: 'Removed the session helper from Rocky (dev@rocky.lan:22).' }),
     check: vi.fn(async () => ({ ok: true, message: 'ok' })),
     endSession: vi.fn(),
   }
@@ -232,7 +232,7 @@ describe('an account with no name, in a Machines card\'s sentences (final review
     await click(button('Remove'))
     expect([...(q('[data-testid="remote-remove-listing"]')?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(['Work', 'an account with no name'])
     await click(button('Sign out and remove'))
-    expect(q('[data-testid="remote-remove-not-answering"]')?.textContent).toContain('now. Work and an account with no name stay signed in on Rocky (nick@rocky.lan:22) until you sign them out there')
+    expect(q('[data-testid="remote-remove-not-answering"]')?.textContent).toContain('now. Work and an account with no name stay signed in on Rocky (dev@rocky.lan:22) until you sign them out there')
   })
 })
 
@@ -330,7 +330,7 @@ describe('Remove lists the accounts signed in there (frame 4)', () => {
     await click(button('Remove'))
     const listing = q('[data-testid="remote-remove-listing"]')
     expect([...(listing?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(['Work'])
-    expect(listing?.textContent).toContain('Remove Rocky (nick@rocky.lan:22)? This account is signed in there and is signed out first:')
+    expect(listing?.textContent).toContain('Remove Rocky (dev@rocky.lan:22)? This account is signed in there and is signed out first:')
     expect(listing?.textContent).toContain('Shared is signed in there by Rocky\'s own sign-in, which Remove leaves as it is.')
     expect(listing?.textContent).toContain('Then the session helper and its folder in ~/.aicc are deleted.')
     await click(button('Sign out and remove'))
@@ -343,7 +343,7 @@ describe('Remove lists the accounts signed in there (frame 4)', () => {
     await click(button('Remove'))
     await click(button('Sign out and remove'))
     const again = q('[data-testid="remote-remove-not-answering"]')
-    expect(again?.textContent).toContain('Rocky (nick@rocky.lan:22) did not answer, so nothing can be signed out there now. Work stays signed in on Rocky (nick@rocky.lan:22) until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. The app forgets Rocky (nick@rocky.lan:22); its folder in ~/.aicc stays.')
+    expect(again?.textContent).toContain('Rocky (dev@rocky.lan:22) did not answer, so nothing can be signed out there now. Work stays signed in on Rocky (dev@rocky.lan:22) until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. The app forgets Rocky (dev@rocky.lan:22); its folder in ~/.aicc stays.')
     expect(q('[data-testid="remote-notice"]')?.textContent).toBe('')
     await click(button('Remove anyway'))
     expect(remote.remove).toHaveBeenLastCalledWith(DID, { forget: true })
@@ -362,7 +362,7 @@ describe('Remove lists the accounts signed in there (frame 4)', () => {
     install({ read: { ...READ, own: null, accounts: READ.accounts.map((a) => ({ ...a, state: 'not-signed-in' as const, facts: null, folder: false })) } })
     await mount()
     await click(button('Remove'))
-    expect(q('[aria-label="Confirm removing Rocky"]')?.querySelector('span')?.textContent).toBe('Remove the session helper from Rocky (nick@rocky.lan:22)? Its folder in ~/.aicc there is deleted.')
+    expect(q('[aria-label="Confirm removing Rocky"]')?.querySelector('span')?.textContent).toBe('Remove the session helper from Rocky (dev@rocky.lan:22)? Its folder in ~/.aicc there is deleted.')
     expect(button('Sign out and remove')).toBeUndefined()
   })
 })

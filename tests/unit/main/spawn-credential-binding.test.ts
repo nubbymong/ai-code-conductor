@@ -9,11 +9,11 @@ import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../../.
 
 const SSH_CFG = {
   id: 'cfgA', sessionType: 'ssh', sessionTypeLabel: 'x',
-  sshConfig: { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', postCommand: 'docker exec -it app bash', hasPassword: true, detachable: false, remoteOs: 'unix' },
+  sshConfig: { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', postCommand: 'docker exec -it app bash', hasPassword: true, detachable: false, remoteOs: 'unix' },
 }
 const LOCAL_CFG = { id: 'cfgL', sessionType: 'local', shellOnly: true, terminalOptions: { command: 'tool.exe', args: '--token {secret}', hasSecretArg: true } }
 const CONFIGS = [SSH_CFG, LOCAL_CFG, { id: 'cfgPlain', sessionType: 'local' }]
-const REQ = { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', postCommand: 'docker exec -it app bash' }
+const REQ = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', postCommand: 'docker exec -it app bash' }
 
 describe('findSavedConfig', () => {
   it('finds by id; null for an unknown id, no id, or a malformed file', () => {
@@ -31,7 +31,7 @@ describe('bindSshToSavedConfig', () => {
     const r = bindSshToSavedConfig({ ...REQ, reconnect: true, ...( { dockerContainer: 'renderer-said' } as object) } as never, 'cfgA', CONFIGS)
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    expect(r.ssh).toEqual({ host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', postCommand: 'docker exec -it app bash', detachable: false, remoteOs: 'unix', reconnect: true })
+    expect(r.ssh).toEqual({ host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', postCommand: 'docker exec -it app bash', detachable: false, remoteOs: 'unix', reconnect: true })
     expect((r.ssh as { dockerContainer?: string }).dockerContainer).toBeUndefined()
   })
 
@@ -79,20 +79,20 @@ describe('bindSshToSavedConfig', () => {
  */
 describe('bindSshToSavedConfig, a plain shell (the partner of an SSH session)', () => {
   const PLAIN = { plainShell: true }
-  const PARTNER_REQ = { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj' }
+  const PARTNER_REQ = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj' }
   const PERSISTENT = {
     id: 'cfgP', sessionType: 'ssh',
-    sshConfig: { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container', container: 'app', sudo: true }, detachable: true, remoteOs: 'unix' },
+    sshConfig: { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container', container: 'app', sudo: true }, detachable: true, remoteOs: 'unix' },
   }
 
   it('binds to the saved host with no post-connect command, no runtime, no reconnect, and persistence off', () => {
     const r = bindSshToSavedConfig({ ...PARTNER_REQ, reconnect: true, detachable: true, ...({ runtime: { type: 'container', container: 'evil' } } as object) } as never, 'cfgP', [PERSISTENT], PLAIN)
-    expect(r).toEqual({ ok: true, ssh: { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', detachable: false, remoteOs: 'unix' } })
+    expect(r).toEqual({ ok: true, ssh: { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', detachable: false, remoteOs: 'unix' } })
   })
 
   it('a config with no post-connect command binds the same way', () => {
     const r = bindSshToSavedConfig(PARTNER_REQ, 'cfgA', CONFIGS, PLAIN)
-    expect(r).toEqual({ ok: true, ssh: { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', detachable: false, remoteOs: 'unix' } })
+    expect(r).toEqual({ ok: true, ssh: { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', detachable: false, remoteOs: 'unix' } })
   })
 
   it('a plain shell that asks for a post-connect command is refused, the saved one included', () => {

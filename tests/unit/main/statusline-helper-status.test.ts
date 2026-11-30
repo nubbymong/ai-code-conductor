@@ -62,7 +62,7 @@ describe('a helper tab\'s status line (dispatchHelperStatus)', () => {
   it('a transcript path (a path on the host) and usage buckets go to neither sink, nor to the strip', () => {
     dispatchHelperStatus('tab-remote', {
       model: 'Opus',
-      transcriptPath: '/home/nick/.claude/projects/-home-nick-work/00000000-0000-4000-8000-000000000000.jsonl',
+      transcriptPath: '/home/dev/.claude/projects/-home-dev-work/00000000-0000-4000-8000-000000000000.jsonl',
       usageBuckets: [{ key: 'session:', label: '5h', group: 'session', percent: 33, resetsAt: '', severity: 'normal' }],
     })
     expect(transcripts).toEqual([])

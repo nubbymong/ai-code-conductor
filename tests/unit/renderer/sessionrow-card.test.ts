@@ -133,13 +133,13 @@ describe('SessionRow card', () => {
   })
 
   it('renders a persistent account stamp (dot + name) when accountEmail is set', () => {
-    render(root, { accountEmail: 'nicholas@example.com', accountColour: 'mauve' })
+    render(root, { accountEmail: 'developer@example.com', accountColour: 'mauve' })
     expect(container.querySelector('[data-testid="account-dot"]')).toBeTruthy()
     const name = container.querySelector('[data-testid="account-name"]') as HTMLElement
     expect(name).toBeTruthy()
     // No profile/alias resolved here, so the visible name falls back to the email.
-    expect(name.textContent).toBe('nicholas@example.com')
-    expect(name.getAttribute('title')).toBe('nicholas@example.com')
+    expect(name.textContent).toBe('developer@example.com')
+    expect(name.getAttribute('title')).toBe('developer@example.com')
     // Account name now lives on its own line-3 row, not crammed into line-2.
     const line3 = container.querySelector('[data-testid="card-line3"]') as HTMLElement
     expect(line3).toBeTruthy()
@@ -215,7 +215,7 @@ describe('SessionRow card', () => {
   })
 
   it('meter row sits below the account line (row 4; row 3 accountless) and degrades gracefully with no usage data', () => {
-    render(root, { accountEmail: 'nicholas@example.com', accountColour: 'mauve', contextPercent: undefined })
+    render(root, { accountEmail: 'developer@example.com', accountColour: 'mauve', contextPercent: undefined })
     const meterRow = container.querySelector('[data-testid="context-meter-row"]') as HTMLElement
     expect(meterRow.className).toContain('row-start-4')
     // Unknown usage: empty track (0% fill) + blank %, same as pre-change.

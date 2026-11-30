@@ -199,7 +199,7 @@ function dirWithBroadGrant(broad: BroadGrant): { dir: string; broadPrincipal: st
 
 describe('windowsAclPrincipals (runs on every leg of the matrix)', () => {
   it('prefers DOMAIN\\user and keeps the bare name as a fallback', () => {
-    expect(windowsAclPrincipals('nicho', 'NICK_DESKTOP')).toEqual(['NICK_DESKTOP\\nicho', 'nicho'])
+    expect(windowsAclPrincipals('dev', 'DEV_DESKTOP')).toEqual(['DEV_DESKTOP\\dev', 'dev'])
   })
 
   it('accepts a non-ASCII account name — rejecting those would silently disable hardening for whole locales', () => {
@@ -231,7 +231,7 @@ describe('windowsAclPrincipals (runs on every leg of the matrix)', () => {
   })
 
   it('falls back to the bare name when there is no domain at all', () => {
-    expect(windowsAclPrincipals('nicho', '')).toEqual(['nicho'])
+    expect(windowsAclPrincipals('dev', '')).toEqual(['dev'])
   })
 })
 
@@ -240,11 +240,11 @@ describe('windowsAclRemovalArgs (runs on every leg of the matrix)', () => {
     expect(windowsAclRemovalArgs([
       'NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)',
       'BUILTIN\\Administrators:(I)(OI)(CI)(F)',
-      'NICK_DESKTOP\\nicho:(F)',
+      'DEV_DESKTOP\\dev:(F)',
     ])).toEqual([
       '/remove', 'NT AUTHORITY\\SYSTEM',
       '/remove', 'BUILTIN\\Administrators',
-      '/remove', 'NICK_DESKTOP\\nicho',
+      '/remove', 'DEV_DESKTOP\\dev',
     ])
   })
 
@@ -288,9 +288,9 @@ describe('windowsAclRemovalArgs (runs on every leg of the matrix)', () => {
 })
 
 describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
-  const OURS = ['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(F)']
+  const OURS = ['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(F)']
   /** What a read-back of a successful write taught the module on this machine. */
-  const PAIR = new Set(['NT AUTHORITY\\SYSTEM', 'NICK_DESKTOP\\nicho'])
+  const PAIR = new Set(['NT AUTHORITY\\SYSTEM', 'DEV_DESKTOP\\dev'])
 
   it('recognises exactly the DACL this module writes', () => {
     expect(windowsAclIsOwnerOnly(OURS, PAIR)).toBe(true)
@@ -309,24 +309,24 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
   // Full Control where the whole branch exists to remove it.
   it('does NOT accept a broad grant sitting where SYSTEM should be', () => {
     for (const broad of ['Everyone', 'NT AUTHORITY\\Authenticated Users', 'BUILTIN\\Users']) {
-      expect(windowsAclIsOwnerOnly([`${broad}:(OI)(CI)(F)`, 'NICK_DESKTOP\\nicho:(OI)(CI)(F)'], PAIR), broad).toBe(false)
+      expect(windowsAclIsOwnerOnly([`${broad}:(OI)(CI)(F)`, 'DEV_DESKTOP\\dev:(OI)(CI)(F)'], PAIR), broad).toBe(false)
     }
   })
 
   it('does NOT accept a same-named principal from another machine', () => {
-    // The resources directory may be a network share, where `EVILPC\nicho` is a
+    // The resources directory may be a network share, where `EVILPC\dev` is a
     // different person with the same account name.
     //
     // Each line answers a different mutation, which the first two did not: a
     // comparison that strips the domain and matches on the ACCOUNT half — the
-    // exact bug this block exists for — survives `EVILPC\nicho + EVILPC\bob`
+    // exact bug this block exists for — survives `EVILPC\dev + EVILPC\bob`
     // (bob matches nothing), so the case that catches it has to have BOTH
     // account halves matching the pair's.
-    expect(windowsAclIsOwnerOnly(['EVILPC\\nicho:(OI)(CI)(F)', 'EVILPC\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
-    expect(windowsAclIsOwnerOnly(['EVILPC\\nicho:(OI)(CI)(F)', 'EVILPC\\bob:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['EVILPC\\dev:(OI)(CI)(F)', 'EVILPC\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['EVILPC\\dev:(OI)(CI)(F)', 'EVILPC\\bob:(OI)(CI)(F)'], PAIR)).toBe(false)
     // ...and this one catches `every` weakened to `some`: the second entry IS
     // one of the pair, so a check that accepts any overlap accepts this DACL.
-    expect(windowsAclIsOwnerOnly(['EVILPC\\nicho:(OI)(CI)(F)', 'NT AUTHORITY\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['EVILPC\\dev:(OI)(CI)(F)', 'NT AUTHORITY\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
   })
 
   it('recognises a settled DACL of ONE entry, which is what running as SYSTEM produces', () => {
@@ -341,7 +341,7 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
     expect(windowsAclIsOwnerOnly(
       ['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NT AUTHORITY\\Authenticated Users:(OI)(CI)(F)'], SELF,
     )).toBe(false)
-    expect(windowsAclIsOwnerOnly(['NICK_DESKTOP\\nicho:(OI)(CI)(F)'], SELF)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['DEV_DESKTOP\\dev:(OI)(CI)(F)'], SELF)).toBe(false)
     expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)'], SELF)).toBe(false)
     expect(windowsAclIsOwnerOnly([], SELF)).toBe(false)
     // ...and a single entry is not accepted against a pair that has two.
@@ -349,7 +349,7 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
   })
 
   it('does NOT accept one principal listed twice in place of two', () => {
-    expect(windowsAclIsOwnerOnly(['NICK_DESKTOP\\nicho:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['DEV_DESKTOP\\dev:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(F)'], PAIR)).toBe(false)
   })
 
   it('does NOT recognise a DACL that merely contains ours', () => {
@@ -357,9 +357,9 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
   })
 
   it('does NOT recognise an inherited or weaker entry', () => {
-    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(F)'], PAIR)).toBe(false)
-    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(M)'], PAIR)).toBe(false)
-    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(M)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(F)'], PAIR)).toBe(false)
   })
 
   it('discounts a principal proven un-nameable, in the spelling icacls PRINTS', () => {

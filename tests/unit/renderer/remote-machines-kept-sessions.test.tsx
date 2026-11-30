@@ -28,7 +28,7 @@ const DID = 'd'.repeat(32)
 const SID_A = `rm${'a'.repeat(30)}`
 const SID_B = `rm${'b'.repeat(30)}`
 const SID_C = `rm${'c'.repeat(30)}`
-const machine = { did: DID, label: 'Pi', name: 'Pi (nick@pi.lan:22)', target: 'nick@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', system: 'Linux arm64', inUse: 0 }
+const machine = { did: DID, label: 'Pi', name: 'Pi (dev@pi.lan:22)', target: 'dev@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', system: 'Linux arm64', inUse: 0 }
 const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => ({
   available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [{ arch: 'aarch64', size: 3_000_000, sha12: 'abcdef012345' }] }, machines: [machine], candidates: [], ...over,
 })
@@ -65,8 +65,8 @@ const rowOf = (sid: string) => container.querySelector(`[data-testid="remote-kep
 const buttonIn = (el: HTMLElement | null, label: string) => [...(el?.querySelectorAll('button') ?? [])].find((b) => b.textContent === label) as HTMLButtonElement | undefined
 
 beforeEach(() => {
-  useDetachedRemotesStore.setState({ entries: [{ sessionId: 'left-1', configId: 'cfg-pi', host: 'pi.lan', username: 'nick', remotePath: '~/work', port: 22, mux: 'helper', did: DID, label: 'Pi work', detachedAt: 1 }] })
-  useConfigStore.setState({ configs: [{ id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' } }] as never })
+  useDetachedRemotesStore.setState({ entries: [{ sessionId: 'left-1', configId: 'cfg-pi', host: 'pi.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'helper', did: DID, label: 'Pi work', detachedAt: 1 }] })
+  useConfigStore.setState({ configs: [{ id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' } }] as never })
   useSessionStore.setState({ sessions: [{ id: 'open-1', label: 'Open tab', sessionType: 'ssh' }] as never, activeSessionId: null })
 })
 afterEach(() => {

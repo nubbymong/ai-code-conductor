@@ -64,7 +64,7 @@ function seed(): { canvasId: string; annotationId: string } {
   store.setCanvasSessionInfoResolver(() => ({
     cwd: path.join(getResourcesDirectory(), 'project'),
     configId: 'cfg-one',
-    auditLabels: { sessionLabel: 'Checkout tile', account: 'Work \u00b7 nick' },
+    auditLabels: { sessionLabel: 'Checkout tile', account: 'Work \u00b7 dev' },
   }))
   const rendered = store.renderVersion(SID, {
     mode: 'design',
@@ -161,7 +161,7 @@ describe('the canvas record', () => {
     const { canvasId } = seed()
     const state = store.getCanvasStateById(canvasId)!
     expect(state.configId).toBe('cfg-one')
-    expect(state.createdBy).toMatchObject({ sessionId: SID, sessionLabel: 'Checkout tile', account: 'Work \u00b7 nick' })
+    expect(state.createdBy).toMatchObject({ sessionId: SID, sessionLabel: 'Checkout tile', account: 'Work \u00b7 dev' })
     expect(state.versions[0].renderedBy).toMatchObject({ sessionId: SID })
     expect(Date.parse(state.createdBy!.at)).toBeLessThanOrEqual(Date.now())
   })
@@ -312,7 +312,7 @@ describe('the review record', () => {
   it('stamps the author at CREATE', () => {
     const { canvasId, annotationId } = seed()
     const note = reviews.getReviewStateForSession(SID)!.annotations.find((a) => a.id === annotationId)!
-    expect(note.author).toMatchObject({ sessionId: SID, sessionLabel: 'Checkout tile', account: 'Work \u00b7 nick' })
+    expect(note.author).toMatchObject({ sessionId: SID, sessionLabel: 'Checkout tile', account: 'Work \u00b7 dev' })
     expect(canvasId).toBeTruthy()
   })
 

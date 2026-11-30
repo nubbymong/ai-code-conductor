@@ -466,7 +466,7 @@ describe('dismiss and the shared mutation guard', () => {
 
 describe('the audit labels the spawn record carries', () => {
   it('stamps the tile label and the ACCOUNT display name onto the canvas it renders', () => {
-    h.profiles = [{ id: 'profile-work', name: 'Work \u00b7 nick' }]
+    h.profiles = [{ id: 'profile-work', name: 'Work \u00b7 dev' }]
     link.noteSessionSpawnForCanvas(OWNER, {
       cwd: PROJECT,
       resumeUuid: CONV,
@@ -478,8 +478,8 @@ describe('the audit labels the spawn record carries', () => {
 
     const state = store.getCanvasStateById(canvasId)!
     expect(state.configId).toBe('cfg-checkout')
-    expect(state.createdBy).toMatchObject({ sessionId: OWNER, sessionLabel: 'Checkout tile', account: 'Work \u00b7 nick' })
-    expect(state.versions[0].renderedBy).toMatchObject({ sessionId: OWNER, account: 'Work \u00b7 nick' })
+    expect(state.createdBy).toMatchObject({ sessionId: OWNER, sessionLabel: 'Checkout tile', account: 'Work \u00b7 dev' })
+    expect(state.versions[0].renderedBy).toMatchObject({ sessionId: OWNER, account: 'Work \u00b7 dev' })
   })
 
   it('stamps NO account for a single-account session — there is no per-session display name', () => {

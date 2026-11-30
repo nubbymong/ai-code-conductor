@@ -206,7 +206,7 @@ let container: HTMLDivElement
 let root: Root
 
 const DID = '0123456789abcdef0123456789abcdef'
-const SSH = { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~' }
+const SSH = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~' }
 const sshSession = (over: Record<string, unknown> = {}) => ({ id: 's-1', label: 'pi', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', model: '', ...over })
 const localSession = () => ({ id: 's-1', label: 'proj', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: '' })
 

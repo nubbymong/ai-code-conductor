@@ -74,7 +74,7 @@ beforeEach(() => {
   registerAccountWebHandlers(() => APP_WIN as never)
 })
 
-const PROFILE = 'profile-msf97sgf-eb8d26'
+const PROFILE = 'profile-uvwx1357-5f6a7b'
 
 describe('accountWeb:webStatus', () => {
   it('answers while the CLI probe is still hanging', async () => {

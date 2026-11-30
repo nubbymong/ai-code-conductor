@@ -23,8 +23,8 @@ import {
 describe('isValidProfileId', () => {
   it('accepts the ids the app actually generates', () => {
     // createProfile(): `profile-${Date.now().toString(36)}-${randomBytes(3).hex}`
-    expect(isValidProfileId('profile-ms2g2ioy-36efc8')).toBe(true)
-    expect(isValidProfileId('profile-mpwf25b0-90707c')).toBe(true)
+    expect(isValidProfileId('profile-ijkl9012-6a7b8c')).toBe(true)
+    expect(isValidProfileId('profile-efgh5678-3d4e5f')).toBe(true)
   })
 
   it('rejects every separator a traversal could be built from', () => {
@@ -75,8 +75,8 @@ describe('getProfileConfigDir', () => {
   })
 
   it('returns a contained path for a valid id', () => {
-    const dir = getProfileConfigDir('profile-ms2g2ioy-36efc8')
-    expect(resolve(dir)).toBe(resolve(getProfilesRoot(), 'profile-ms2g2ioy-36efc8'))
+    const dir = getProfileConfigDir('profile-ijkl9012-6a7b8c')
+    expect(resolve(dir)).toBe(resolve(getProfilesRoot(), 'profile-ijkl9012-6a7b8c'))
     expect(resolve(dir).startsWith(resolve(getProfilesRoot()) + sep)).toBe(true)
   })
 

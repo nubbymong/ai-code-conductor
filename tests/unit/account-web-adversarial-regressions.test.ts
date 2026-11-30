@@ -201,10 +201,10 @@ describe('MAJOR — the startup sweep only deletes things shaped like profile di
   })
 
   it('still sweeps a genuine abandoned profile', () => {
-    readdirSyncMock.mockReturnValue(['profile-mrbhy8is-b85405'] as never)
+    readdirSyncMock.mockReturnValue(['profile-mnop3456-9d0e1f'] as never)
     sweepAbandonedProfiles('C:/data')
     expect(rmSyncMock).toHaveBeenCalledTimes(1)
-    expect(String(rmSyncMock.mock.calls[0][0])).toContain('profile-mrbhy8is-b85405')
+    expect(String(rmSyncMock.mock.calls[0][0])).toContain('profile-mnop3456-9d0e1f')
   })
 })
 

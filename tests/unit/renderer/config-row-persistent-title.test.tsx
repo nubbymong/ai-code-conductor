@@ -39,10 +39,10 @@ const DID = '0123456789abcdef0123456789abcdef'
 
 const config: any = {
   id: 'cfg-pi', label: 'Pi', workingDirectory: '~', color: '', sessionType: 'ssh', provider: 'claude',
-  sshConfig: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' },
+  sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' },
 }
 const entry = (mux: 'helper' | 'tmux'): any => ({
-  sessionId: `left-${mux}`, configId: config.id, host: 'pi.lan', username: 'nick', remotePath: '~/work', port: 22,
+  sessionId: `left-${mux}`, configId: config.id, host: 'pi.lan', username: 'dev', remotePath: '~/work', port: 22,
   mux, ...(mux === 'helper' ? { did: DID } : {}), label: 'Pi', detachedAt: 1,
 })
 const tab = (remoteVia?: 'helper'): any => ({

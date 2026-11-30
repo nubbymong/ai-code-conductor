@@ -31,7 +31,7 @@ const { default: PartnerTerminalPane } = await import('../../../src/renderer/com
 const { isPartnerSshOf } = await import('../../../src/shared/multi-spawn-rule')
 
 const SSH = {
-  host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj',
+  host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
   postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container' as const, container: 'app' },
   dockerContainer: 'app', detachable: true, hasPassword: true, remoteOs: 'unix' as const,
 }
@@ -71,11 +71,11 @@ describe('the partner of a local session', () => {
 describe('the partner of an SSH session (#86)', () => {
   it('connects to the session\'s own host as a plain connection, and the strip names user@host', () => {
     const { note, view } = render(ssh)
-    expect(note).toBe('Partner terminal: a plain shell on nick@build-box, not Claude')
+    expect(note).toBe('Partner terminal: a plain shell on dev@build-box, not Claude')
     expect(note).not.toContain('this PC')
     expect(view).toMatchObject({ sessionId: 's1-partner', configId: 'cfg-ssh', shellOnly: true })
     expect(view.cwd).toBeUndefined() // a remote folder this PC cannot resolve: main takes it there on the host
-    expect(view.ssh).toEqual({ host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', hasPassword: true, remoteOs: 'unix', detachable: false })
+    expect(view.ssh).toEqual({ host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', hasPassword: true, remoteOs: 'unix', detachable: false })
   })
 
   it('is what main recognises as the session\'s partner (the same rule, renderer side)', () => {
@@ -95,7 +95,7 @@ describe('the partner of an SSH session (#86)', () => {
   })
 
   it('the machine is shown as the user\'s text made safe: no control or bidi characters reach the strip', () => {
-    const { note } = render({ ...ssh, sshConfig: { ...SSH, host: 'odd' + String.fromCharCode(0x202e) + 'xob', username: 'nick' + String.fromCharCode(27) + '[2J' } })
+    const { note } = render({ ...ssh, sshConfig: { ...SSH, host: 'odd' + String.fromCharCode(0x202e) + 'xob', username: 'dev' + String.fromCharCode(27) + '[2J' } })
     expect(note).not.toMatch(new RegExp('[\\x00-\\x1f' + String.fromCharCode(0x202e) + ']'))
     expect(note).toContain('@odd')
   })

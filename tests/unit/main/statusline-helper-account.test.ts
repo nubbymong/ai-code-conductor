@@ -148,7 +148,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
     expect(last()).toMatchObject({ sessionId: 'tab-remote', accountEmail: 'me@example.com', usageBuckets: BUCKETS, rateLimitExtra: { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 } })
     expect(last().remoteUsageNotShown).toBeUndefined()
     // A host frame carries the same, from this computer's reading.
-    dispatchHelperStatus('tab-remote', { model: 'Opus', transcriptPath: '/home/nick/.claude/projects/x/y.jsonl' })
+    dispatchHelperStatus('tab-remote', { model: 'Opus', transcriptPath: '/home/dev/.claude/projects/x/y.jsonl' })
     expect(last()).toMatchObject({ model: 'Opus', usageBuckets: BUCKETS })
     // The fan-out offers the tab's bars to the usage sink with no transcript path, so it files nothing (account-usage.ts recordLiveUsageForSession files a figure only for a transcript in the profile's folder).
     expect(usageSink.length).toBeGreaterThan(0)
@@ -372,8 +372,8 @@ describe('set again at each start (launch or attach)', () => {
   it('with a fake attach, a re-attached tab shows the label: each start\'s field read reaches the strip through the tab\'s signals, and sets the label and the bars\' source again', async () => {
     const SHA = 'a'.repeat(64)
     const machine: RemoteMachineRecord = {
-      did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-      os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
+      did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+      os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
       path: '/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
     }
     // Each account's own bars, so the attach's bars are told from the launch's.
@@ -394,7 +394,7 @@ describe('set again at each start (launch or attach)', () => {
       deps: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, account: (id, read, usage) => setHelperAccount(id, read, usage) },
     })
     // No host files named: the start reads the account's field alone.
-    const plan = { via: claudeRemoteLaunch, options: { reconnect: false, cwd: '/home/nick', settings: null, tools: false }, reads: [] } as unknown as RemoteLaunchPlan
+    const plan = { via: claudeRemoteLaunch, options: { reconnect: false, cwd: '/home/dev', settings: null, tools: false }, reads: [] } as unknown as RemoteLaunchPlan
     const start = () => readHostForStart({ runner: ssh, machine, installId: 'f'.repeat(32), log: () => {}, signals: tab }, plan, 'rs-tab-remote')
 
     // The launch.

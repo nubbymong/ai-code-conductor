@@ -44,11 +44,11 @@ import { FakeSsh } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
-const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~/work', detachable: false }
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 
 // ── d0be048e's launch, copied unchanged (remote-helper/index.ts:109-136,
 // session.ts:82-96); hostAccountEnv's one line written in place. ─────────────
@@ -130,7 +130,7 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
     { ...MACHINE, claudePath: null },
     { ...MACHINE, shellIsSh: false, shell: '/usr/bin/fish' },
     { ...MACHINE, lang: 'en_GB.UTF-8' },
-    { ...MACHINE, home: '/home/nick/' },
+    { ...MACHINE, home: '/home/dev/' },
   ]
   const PATHS: Array<string | undefined> = [undefined, '~', '~/work', '/srv/app', 'rel/dir']
 
@@ -293,8 +293,8 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     expect(byDefault.calls).toEqual([])
     const sid = remoteSessionId(id)
     // No app side plugged in here: the app's tools are not served to it.
-    const options: RemoteLaunchOptions = { model: 'm1', effortLevel: 'high', permissionMode: 'plan', extraArgs: '-a b', disableAutoMemory: true, reconnect: true, cwd: '/home/nick/work', settings: { remoteSessionsThroughHelper: true, theme: 'light', classicTerminalCopyPaste: false }, tools: false }
-    const helper = { helperPath: `/home/nick/.aicc/${MACHINE.did}/helper/${MACHINE.helper.folder}/aicc-helper`, store: `/home/nick/.aicc/${MACHINE.did}/store`, sid, folder: `/home/nick/.aicc/${MACHINE.did}/sessions/${sid}` }
+    const options: RemoteLaunchOptions = { model: 'm1', effortLevel: 'high', permissionMode: 'plan', extraArgs: '-a b', disableAutoMemory: true, reconnect: true, cwd: '/home/dev/work', settings: { remoteSessionsThroughHelper: true, theme: 'light', classicTerminalCopyPaste: false }, tools: false }
+    const helper = { helperPath: `/home/dev/.aicc/${MACHINE.did}/helper/${MACHINE.helper.folder}/aicc-helper`, store: `/home/dev/.aicc/${MACHINE.did}/store`, sid, folder: `/home/dev/.aicc/${MACHINE.did}/sessions/${sid}` }
     expect(other.calls).toEqual([
       { step: 'hostReads', options, machine: MACHINE },
       { step: 'launch', options, machine: MACHINE, helper, reads: [] },
@@ -302,8 +302,8 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     const launch = holder.launch as { argv: string[]; cwd: string; env: Record<string, string> }
     expect(launch.argv).toEqual(['/bin/bash', '-il', '-c', 'exec "$0" "$@"', '/opt/other-cli', '--x', 'y'])
-    expect(launch.cwd).toBe('/home/nick/work')
-    expect(launch.env).toEqual({ HOME: '/home/nick', USER: 'nick', LOGNAME: 'nick', SHELL: '/bin/bash', PATH: MACHINE.path, LANG: 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', FAKE_CLI_VAR: '1', COLORFGBG: '0;15' })
+    expect(launch.cwd).toBe('/home/dev/work')
+    expect(launch.env).toEqual({ HOME: '/home/dev', USER: 'dev', LOGNAME: 'dev', SHELL: '/bin/bash', PATH: MACHINE.path, LANG: 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', FAKE_CLI_VAR: '1', COLORFGBG: '0;15' })
     pty!.kill()
     await until('the holder to end', () => holder.ended)
   })
@@ -345,8 +345,8 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
 
 describe('the session helper\'s commands and the spec core builds', () => {
   it('name the helper and the store by the layout scripts.ts keeps, under the home the check read', () => {
-    expect(remoteHelperCommands(MACHINE, 'rmabc')).toEqual({ helperPath: `/home/nick/.aicc/${MACHINE.did}/helper/${MACHINE.helper.folder}/aicc-helper`, store: `/home/nick/.aicc/${MACHINE.did}/store`, sid: 'rmabc', folder: `/home/nick/.aicc/${MACHINE.did}/sessions/rmabc` })
-    expect(remoteHelperCommands({ ...MACHINE, home: '/home/nick//' }, 'rmabc').store).toBe(`/home/nick/.aicc/${MACHINE.did}/store`)
+    expect(remoteHelperCommands(MACHINE, 'rmabc')).toEqual({ helperPath: `/home/dev/.aicc/${MACHINE.did}/helper/${MACHINE.helper.folder}/aicc-helper`, store: `/home/dev/.aicc/${MACHINE.did}/store`, sid: 'rmabc', folder: `/home/dev/.aicc/${MACHINE.did}/sessions/rmabc` })
+    expect(remoteHelperCommands({ ...MACHINE, home: '/home/dev//' }, 'rmabc').store).toBe(`/home/dev/.aicc/${MACHINE.did}/store`)
   })
 
   it('core\'s own variables first, the package\'s next, the terminal\'s last; a package variable that is core\'s, in any case, is refused', () => {
@@ -365,7 +365,7 @@ describe('the real Claude package carries the group', () => {
     registerProvider(pkg.session)
     expect(tryGetProvider(pkg.id)?.remoteLaunch).toBe(claudeRemoteLaunch)
     // Section 3.2: the settings files whose hooks the session keeps, its own files, and its keep-lists.
-    const o: RemoteLaunchOptions = { reconnect: false, cwd: '/home/nick', settings: null, tools: true }
+    const o: RemoteLaunchOptions = { reconnect: false, cwd: '/home/dev', settings: null, tools: true }
     expect(claudeRemoteLaunch.hostReads(o, MACHINE)).toEqual([
       { from: 'home', path: '.claude/settings.json' },
       { from: 'cwd', path: '.claude/settings.json' },

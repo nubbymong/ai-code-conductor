@@ -64,7 +64,7 @@ describe('webPartitionForProfile — the isolation boundary', () => {
   })
 
   it('PROFILE_ID_RE matches the real on-disk profile id shape', () => {
-    expect(PROFILE_ID_RE.test('profile-mrdsqlsb-aefe03')).toBe(true)
+    expect(PROFILE_ID_RE.test('profile-qrst7890-2c3d4e')).toBe(true)
   })
 })
 

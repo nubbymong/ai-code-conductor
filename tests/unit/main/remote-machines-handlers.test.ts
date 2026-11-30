@@ -73,8 +73,8 @@ const strangers = [
 const DID = '0123456789abcdef0123456789abcdef'
 const TOKEN = 'c'.repeat(32)
 const record = (sha256 = h.SHA) => ({
-  did: DID, host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1, os: 'Linux', arch: 'x86_64',
-  home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude', path: '/usr/bin:/bin', lang: null,
+  did: DID, host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1, os: 'Linux', arch: 'x86_64',
+  home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude', path: '/usr/bin:/bin', lang: null,
   helper: { version: '0.1.0', sha256, folder: `0.1.0-${sha256.slice(0, 12)}` }, check: { at: 1, ok: true },
 })
 const CONFIGS = [{ id: 'cfg-key', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'pi' } }]

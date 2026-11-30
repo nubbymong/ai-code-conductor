@@ -92,7 +92,7 @@ const launchClaude = handlers.get('ssh:flow:launchClaude')!
 const runPostCommand = handlers.get('ssh:flow:runPostCommand')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const CLAUDE_OFF = { started: false, refused: { code: 'provider-off', providerId: 'claude', message: 'Claude Code is off. Turn it on in Settings, Accounts.' } }
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' }
 const lease = { release: vi.fn() }
 
 const set = (claude: State, codex: State = 'on') => { acct.state = { claude, codex } }

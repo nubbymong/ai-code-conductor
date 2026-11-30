@@ -44,7 +44,7 @@ registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 
-const SSH = { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj' }
 const sshCfg = (id: string, extra: Record<string, unknown> = {}) => ({ id, sessionType: 'ssh', sshConfig: { ...SSH, hasPassword: true, ...extra } })
 
 beforeEach(() => {

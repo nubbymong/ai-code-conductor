@@ -107,10 +107,10 @@ class FakeLink {
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
   path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
-  codex: { path: '/home/nick/.npm-global/bin/codex', version: '0.157.1' }, git: '2.47.1',
+  codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.157.1' }, git: '2.47.1',
 }
 const machine = { value: MACHINE as RemoteMachineRecord }
 const run = vi.fn(async () => ({ outcome: { code: 0, signal: null, timeout: false, cut: false }, stdout: `${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Reviewed on the machine.' } })}\n`, stderr: '', timedOut: false, cancelled: false }))
@@ -145,7 +145,7 @@ function stream(sid: string): FakeLink {
 describe('codex_review for a Claude Code tab through the session helper', () => {
   it('with no PASS of the probes recorded for the machine\'s architecture: offered, and a call is refused with the reason; nothing runs anywhere', async () => {
     runningProof.value = { x86_64: null, aarch64: null }
-    expect(sessions.registerRemoteReviewSession('rr-mcp-0', { did: MACHINE.did, cwd: '/home/nick/proj' }, MACHINE.home)).toBe(true)
+    expect(sessions.registerRemoteReviewSession('rr-mcp-0', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)).toBe(true)
     const link = stream('rr-mcp-0')
     expect((await link.tools()).map((t) => t.name)).toContain('codex_review')
     const answer = await link.call(3, 'tools/call', { name: 'codex_review', arguments: { mode: 'working' } })
@@ -158,23 +158,23 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
 
   it('is offered naming the machine, and runs the review there: no account of this computer is asked for', async () => {
     runningProof.value = { x86_64: { codex: '0.157.1', git: '2.47.1' }, aarch64: null }
-    expect(sessions.registerRemoteReviewSession('rr-mcp-1', { did: MACHINE.did, cwd: '/home/nick/proj' }, MACHINE.home)).toBe(true)
+    expect(sessions.registerRemoteReviewSession('rr-mcp-1', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)).toBe(true)
     const link = stream('rr-mcp-1')
     const tool = (await link.tools()).find((t) => t.name === 'codex_review')
     expect(tool, 'codex_review is listed').toBeDefined()
-    expect(tool!.description).toContain('Rocky (nick@rocky.lan:22)')
+    expect(tool!.description).toContain('Rocky (dev@rocky.lan:22)')
     const answer = await link.call(3, 'tools/call', { name: 'codex_review', arguments: { mode: 'working' } })
     const text = answer.result.content[0].text as string
     expect(answer.result.isError).toBeFalsy()
     expect(text).toContain('Reviewed on the machine.')
-    expect(text).toContain("Codex review on Rocky (nick@rocky.lan:22), with Rocky (nick@rocky.lan:22)'s own Codex sign-in")
+    expect(text).toContain("Codex review on Rocky (dev@rocky.lan:22), with Rocky (dev@rocky.lan:22)'s own Codex sign-in")
     expect(read).toHaveBeenCalledTimes(1)
     expect(run).toHaveBeenCalledTimes(1)
     expect(prepareLaunch).not.toHaveBeenCalled()
   })
 
   it('is not offered while the machine\'s record names no Codex', async () => {
-    sessions.registerRemoteReviewSession('rr-mcp-2', { did: MACHINE.did, cwd: '/home/nick/proj' }, MACHINE.home)
+    sessions.registerRemoteReviewSession('rr-mcp-2', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
     const noCodex = { ...MACHINE }
     delete (noCodex as Partial<RemoteMachineRecord>).codex
     machine.value = noCodex
@@ -183,7 +183,7 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
   })
 
   it('a tab that was never registered (its folder there was its home folder) is refused, and nothing runs anywhere', async () => {
-    expect(sessions.registerRemoteReviewSession('rr-mcp-3', { did: MACHINE.did, cwd: '/home/nick' }, MACHINE.home)).toBe(false)
+    expect(sessions.registerRemoteReviewSession('rr-mcp-3', { did: MACHINE.did, cwd: '/home/dev' }, MACHINE.home)).toBe(false)
     const link = stream('rr-mcp-3')
     const answer = await link.call(3, 'tools/call', { name: 'codex_review', arguments: { mode: 'working' } })
     expect(answer.result.isError).toBe(true)
@@ -193,7 +193,7 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
   })
 
   it('goes with the session', async () => {
-    sessions.registerRemoteReviewSession('rr-mcp-4', { did: MACHINE.did, cwd: '/home/nick/proj' }, MACHINE.home)
+    sessions.registerRemoteReviewSession('rr-mcp-4', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
     server.unregisterCodexReviewSession('rr-mcp-4')
     expect(sessions.remoteReviewTarget('rr-mcp-4')).toBeNull()
   })
