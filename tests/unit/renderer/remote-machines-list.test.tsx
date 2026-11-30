@@ -1,0 +1,278 @@
+// @vitest-environment jsdom
+//
+// The Machines page's other machines as the approved mockup draws them
+// (2.1.3-beta.23, aicc_planning#464; "machines-464" v2, and v3's toolbar):
+// each card leads with its system's mark, names its system and version with
+// its architecture, says when the machine last answered (or Not reachable,
+// with when it last did, its mark greyed), and shows its board beside its
+// address. The toolbar filters by name or address, kind and status, counts
+// what shows (with Clear), and sorts by last seen (the default), name or kind.
+// The machine being added is a card of its own, last, with the question.
+//
+// PURE: the real section, a fake window.electronAPI.machines.remote, no IPC.
+import React from 'react'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import type { RemoteMachineView, RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { seenText } from '../../../src/renderer/utils/machineList'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const { default: RemoteMachinesSection } = await import('../../../src/renderer/components/RemoteMachinesSection')
+
+const HOUR = 60 * 60_000
+const T0 = Date.now()
+const did = (c: string) => c.repeat(32)
+const view = (over: Partial<RemoteMachineView> & Pick<RemoteMachineView, 'did' | 'label' | 'target'>): RemoteMachineView => ({
+  name: `${over.label} (${over.target})`, checked: true, lastCheck: { at: T0, ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0, ...over,
+})
+const MACHINES: RemoteMachineView[] = [
+  view({ did: did('a'), label: 'build-box', target: 'dev@build.lan:22', kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: T0 - 10_000, reachable: true }),
+  view({ did: did('b'), label: 'garage-pi', target: 'pi@192.0.2.33:22', kind: 'pi', os: 'Raspberry Pi OS 12', arch: 'arm64', board: 'Raspberry Pi 5', lastSeen: T0 - HOUR, reachable: true, system: 'Linux arm64' }),
+  view({ did: did('c'), label: 'attic-server', target: 'ops@198.51.100.24:2222', kind: 'ubuntu', os: 'Ubuntu 24.04', arch: 'x86-64', lastSeen: T0 - 3 * 24 * HOUR, reachable: false, checked: false, lastCheck: { at: T0, ok: false, detail: '198.51.100.24 could not be reached: it did not answer.' } }),
+  view({ did: did('d'), label: 'studio-mac', target: 'sam@192.0.2.21:22', kind: 'macos', os: 'macOS 15.1', arch: 'arm64', lastSeen: T0 - 30 * 60_000, reachable: true, system: 'Darwin arm64' }),
+  // A view from an earlier main: no kind, no system name, no time.
+  view({ did: did('e'), label: 'legacy-box', target: 'dev@old.lan:22' }),
+]
+const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => ({
+  available: true,
+  switchOn: true,
+  bundled: { ok: true, version: '0.1.0', files: [{ arch: 'x86_64', size: 3_000_000, sha12: 'abcdef012345' }] },
+  machines: MACHINES,
+  candidates: [{ configId: 'cfg-render', label: 'render-node', target: 'kit@198.51.100.7:22', addable: true }],
+  ...over,
+})
+const DETAILS = ['One file into ~/.aicc in your account there: x86-64 (2.9 MB); this build carries no other, so only a Linux x86-64 machine can be added.', 'No root, no service: nothing runs when no session uses it. Remove takes it away.', 'SHA-256 abcdef012345 (x86-64)']
+
+let container: HTMLDivElement
+let root: Root
+function install(s: RemoteMachinesState) {
+  const remote = {
+    state: vi.fn(async () => s),
+    sessions: vi.fn(async () => ({ machines: [] })),
+    prepare: vi.fn(async () => ({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', text: 'Install the session helper on kit@198.51.100.7:22? One file.', details: DETAILS })),
+    add: vi.fn(async () => ({ ok: true, message: 'Added.' })),
+    check: vi.fn(async () => ({ ok: true, message: 'ok' })),
+    remove: vi.fn(async () => ({ ok: true, message: 'ok' })),
+  }
+  ;(window as any).electronAPI = { machines: { remote } }
+  return remote
+}
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve() })
+}
+async function mount(): Promise<void> {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => { root.render(<RemoteMachinesSection active />) })
+  await settle()
+}
+afterEach(() => {
+  act(() => root?.unmount())
+  container?.remove()
+  delete (window as any).electronAPI
+})
+
+const q = (sel: string, el: ParentNode = container) => el.querySelector(sel) as HTMLElement | null
+const cards = () => [...container.querySelectorAll('[data-testid="remote-machine"], [data-testid="remote-consent"]')] as HTMLElement[]
+const names = () => cards().map((c) => (c.dataset.did ? MACHINES.find((m) => m.did === c.dataset.did)!.label : 'adding'))
+const card = (label: string) => container.querySelector(`[data-did="${MACHINES.find((m) => m.label === label)!.did}"]`) as HTMLElement
+const count = () => q('[data-testid="remote-list-count"]')?.textContent
+const button = (label: string, el: ParentNode = container) => [...el.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined
+async function click(b: Element | null | undefined) {
+  expect(b, 'the control is there').toBeTruthy()
+  await act(async () => { (b as HTMLElement).click() })
+  await settle()
+}
+async function type(text: string) {
+  const input = q('[data-testid="remote-filter-search"]') as HTMLInputElement
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => { set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  await settle()
+}
+async function choose(testId: string, value: string) {
+  const select = q(`[data-testid="${testId}"]`) as HTMLSelectElement
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+  await act(async () => { set.call(select, value); select.dispatchEvent(new Event('change', { bubbles: true })) })
+  await settle()
+}
+
+describe('each card, as the mockup draws it', () => {
+  it('leads with its system\'s mark; one that did not answer is greyed, one from an earlier main is the Linux penguin', async () => {
+    install(state())
+    await mount()
+    const mark = (label: string) => q('[data-testid="machine-mark"]', card(label))!
+    expect(mark('build-box').dataset.kind).toBe('rocky')
+    expect(mark('garage-pi').dataset.kind).toBe('pi')
+    expect(mark('studio-mac').dataset.kind).toBe('macos')
+    expect(mark('legacy-box').dataset.kind).toBe('linux')
+    expect(mark('attic-server').dataset.kind).toBe('ubuntu')
+    expect(mark('attic-server').dataset.dim).toBe('true')
+    expect(mark('attic-server').getAttribute('aria-label')).toBe('Ubuntu, not reachable')
+    expect(mark('build-box').dataset.dim).toBeUndefined()
+  })
+
+  it('its system and version with the architecture as a chip; an earlier main\'s system line as it was', async () => {
+    install(state())
+    await mount()
+    const system = (label: string) => q('[data-testid="remote-machine-system"]', card(label))!
+    expect(system('build-box').textContent).toBe('Rocky Linux 9.5x86-64')
+    expect(q('[data-testid="remote-machine-arch"]', system('build-box'))?.textContent).toBe('x86-64')
+    expect(system('garage-pi').textContent).toBe('Raspberry Pi OS 12arm64')
+    expect(system('legacy-box').textContent).toBe('Linux x86-64')
+    expect(q('[data-testid="remote-machine-arch"]', system('legacy-box'))).toBeNull()
+  })
+
+  it('when it last answered: Seen just now, Seen at a time; Not reachable with when it last was', async () => {
+    install(state())
+    await mount()
+    const status = (label: string) => q('[data-testid="remote-machine-status"]', card(label))!
+    expect(status('build-box').textContent).toBe('Seen just now')
+    expect(status('build-box').dataset.tone).toBe('ok')
+    expect(status('garage-pi').textContent).toBe(`Seen ${seenText(T0 - HOUR, Date.now())}`)
+    expect(status('attic-server').textContent).toBe('Not reachable')
+    expect(status('attic-server').dataset.tone).toBe('warn')
+    expect(status('attic-server').title).toContain('could not be reached: it did not answer.')
+    expect(q('[data-testid="remote-machine-seen"]', card('attic-server'))?.textContent).toBe('· Last seen 3 days ago')
+    // A machine that answers says nothing of when it last did beside its address.
+    expect(q('[data-testid="remote-machine-seen"]', card('build-box'))).toBeNull()
+    // Not reachable is not "Not checked: ..." as well: the pill says it.
+    expect(q('[data-testid="remote-machine-state"]', card('attic-server'))).toBeNull()
+    // An earlier main gave no time: the pill says checked.
+    expect(status('legacy-box').textContent).toBe('Checked')
+  })
+
+  it('its address without :22, its port when it is another, and its board beside it', async () => {
+    install(state())
+    await mount()
+    const address = (label: string) => q('[data-testid="remote-machine-address"]', card(label))!
+    expect(address('build-box').textContent).toBe('dev@build.lan')
+    expect(address('build-box').title).toBe('dev@build.lan:22')
+    expect(address('attic-server').textContent).toContain('ops@198.51.100.24:2222')
+    expect(address('garage-pi').textContent).toBe('pi@192.0.2.33· Raspberry Pi 5')
+  })
+})
+
+describe('the toolbar', () => {
+  it('sorts by Last seen first: most recent first, never seen last', async () => {
+    install(state())
+    await mount()
+    expect((q('[data-testid="remote-sort"]') as HTMLSelectElement).value).toBe('seen')
+    expect(names()).toEqual(['build-box', 'studio-mac', 'garage-pi', 'attic-server', 'legacy-box'])
+    expect(count()).toBe('5 machines')
+    expect(q('[data-testid="remote-filter-clear"]')).toBeNull()
+  })
+
+  it('Name and Kind sort it their ways', async () => {
+    install(state())
+    await mount()
+    await choose('remote-sort', 'name')
+    expect(names()).toEqual(['attic-server', 'build-box', 'garage-pi', 'legacy-box', 'studio-mac'])
+    await choose('remote-sort', 'kind')
+    expect(names()).toEqual(['studio-mac', 'legacy-box', 'build-box', 'attic-server', 'garage-pi'])
+  })
+
+  it('the search filters by name or address, counts what shows, and Clear shows every card again', async () => {
+    install(state())
+    await mount()
+    await type('pi')
+    expect(names()).toEqual(['garage-pi'])
+    expect(count()).toBe('Showing 1 of 5')
+    await type('198.51.100.24')
+    expect(names()).toEqual(['attic-server'])
+    await click(q('[data-testid="remote-filter-clear"]'))
+    expect(names()).toHaveLength(5)
+    expect(count()).toBe('5 machines')
+    expect((q('[data-testid="remote-filter-search"]') as HTMLInputElement).value).toBe('')
+  })
+
+  it('Kind: Linux holds every distribution, a Raspberry Pi is its own, and macOS records are macOS', async () => {
+    install(state())
+    await mount()
+    expect([...(q('[data-testid="remote-filter-kind"]') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['All kinds', 'Windows', 'macOS', 'Linux', 'Raspberry Pi'])
+    await choose('remote-filter-kind', 'linux')
+    expect(names()).toEqual(['build-box', 'attic-server', 'legacy-box'])
+    await choose('remote-filter-kind', 'pi')
+    expect(names()).toEqual(['garage-pi'])
+    await choose('remote-filter-kind', 'macos')
+    expect(names()).toEqual(['studio-mac'])
+    await choose('remote-filter-kind', 'windows')
+    expect(names()).toEqual([])
+    expect(q('[data-testid="remote-no-match"]')?.textContent).toBe('No machines match.')
+    expect(count()).toBe('Showing 0 of 5')
+  })
+
+  it('Status: Reachable, Not reachable, pressed as chosen', async () => {
+    install(state())
+    await mount()
+    const seg = q('[data-testid="remote-filter-status"]')!
+    expect([...seg.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['All', 'Reachable', 'Not reachable', 'Not added yet'])
+    await click(button('Not reachable', seg))
+    expect(names()).toEqual(['attic-server'])
+    expect(button('Not reachable', seg)?.getAttribute('aria-pressed')).toBe('true')
+    expect(button('All', seg)?.getAttribute('aria-pressed')).toBe('false')
+    await click(button('Reachable', seg))
+    expect(names()).toEqual(['build-box', 'studio-mac', 'garage-pi', 'legacy-box'])
+  })
+})
+
+describe('the machine being added', () => {
+  it('is a card of its own, last whatever the sort, with the question and its Details', async () => {
+    const remote = install(state())
+    await mount()
+    await click(button('Add a machine'))
+    expect(remote.prepare).toHaveBeenCalledWith('cfg-render')
+    expect(names()).toEqual(['build-box', 'studio-mac', 'garage-pi', 'attic-server', 'legacy-box', 'adding'])
+    const adding = q('[data-testid="remote-consent"]')!
+    expect(q('[data-testid="machine-mark"]', adding)?.dataset.kind).toBe('unknown')
+    expect(adding.textContent).toContain('render-node')
+    expect(adding.textContent).toContain('Not added yet')
+    expect(adding.textContent).toContain('System not known yet')
+    expect(adding.textContent).toContain('Install the session helper on render-node?')
+    const details = q('[data-testid="remote-consent-details"]', adding) as HTMLDetailsElement
+    expect(details.open).toBe(false)
+    expect([...details.querySelectorAll('p')].map((p) => p.textContent)).toEqual(DETAILS)
+    expect(count()).toBe('6 machines')
+    // Add waits while the question is open.
+    expect(button('Add a machine')?.disabled).toBe(true)
+    await choose('remote-sort', 'name')
+    expect(names()[names().length - 1]).toBe('adding')
+  })
+
+  it('Not added yet shows it alone; Install sends the add with the question\'s token', async () => {
+    const remote = install(state())
+    await mount()
+    await click(button('Add a machine'))
+    await click(button('Not added yet', q('[data-testid="remote-filter-status"]')!))
+    expect(names()).toEqual(['adding'])
+    await click(button('Install'))
+    expect(remote.add).toHaveBeenCalledWith('c'.repeat(32))
+    expect(q('[data-testid="remote-consent"]')).toBeNull()
+  })
+
+  it('an earlier main\'s question with no Details lines shows its sentence there', async () => {
+    const remote = install(state())
+    remote.prepare.mockResolvedValueOnce({ ok: true, token: 'c'.repeat(32), target: 'kit@198.51.100.7:22', text: 'Install the session helper on kit@198.51.100.7:22? One file.' } as never)
+    await mount()
+    await click(button('Add a machine'))
+    expect(q('[data-testid="remote-consent-details"]')?.textContent).toBe('DetailsInstall the session helper on kit@198.51.100.7:22? One file.')
+  })
+})
+
+describe('no machine yet', () => {
+  it('one line says what to do, and there is no toolbar', async () => {
+    install(state({ machines: [] }))
+    await mount()
+    expect(q('[data-testid="remote-empty"]')?.textContent).toBe('No other machines yet. Pick a saved SSH config and press Add a machine.')
+    expect(q('[data-testid="remote-list-tools"]')).toBeNull()
+    expect(q('[data-testid="remote-machine-list"]')).toBeNull()
+  })
+
+  it('with no saved SSH config either, it says to save one', async () => {
+    install(state({ machines: [], candidates: [] }))
+    await mount()
+    expect(q('[data-testid="remote-empty"]')?.textContent).toBe('No other machines yet. Save an SSH config that signs in with a key, then add it here.')
+  })
+})

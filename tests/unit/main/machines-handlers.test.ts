@@ -12,6 +12,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ipcMain } from 'electron'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { HELD_SESSION_ID, MACHINES_NO_ANSWER, type MachinesSource, type MachineStatus } from '../../../src/shared/machines'
+import type { ThisComputerSystem } from '../../../src/shared/machine-kinds'
+
+// 2.1.3-beta.23 (aicc_planning#464): this computer's system is read by main
+// for its card; here it is a fixed answer, so nothing depends on the computer
+// the tests run on.
+const SYSTEM: ThisComputerSystem = { kind: 'windows', name: 'Windows 11', arch: 'x86-64' }
+const thisComputer = vi.hoisted(() => ({ read: vi.fn((): unknown => undefined) }))
+vi.mock('../../../src/main/this-computer-system', () => ({ readThisComputerSystem: () => thisComputer.read() }))
 
 const {
   registerMachinesHandlers, defaultMachinesSource, setMachinesSource, getMachinesSource,
@@ -57,6 +65,8 @@ beforeEach(() => {
   handlers.clear()
   vi.mocked(ipcMain.handle).mockReset()
   vi.mocked(ipcMain.handle).mockImplementation(((channel: string, fn: Handler) => { handlers.set(channel, fn) }) as any)
+  thisComputer.read.mockReset()
+  thisComputer.read.mockImplementation(() => SYSTEM)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -115,12 +125,26 @@ describe('registerMachinesHandlers', () => {
   it('passes each answer through from the source, and the id to End and Re-attach', async () => {
     const src = fakeSource()
     register(() => src)
-    expect(await call(IPC.MACHINES_STATUS)).toEqual(readyStatus)
+    // 2.1.3-beta.23 (aicc_planning#464): the status comes with this computer's system, for its card.
+    expect(await call(IPC.MACHINES_STATUS)).toEqual({ ...readyStatus, system: SYSTEM })
     expect(await call(IPC.MACHINES_SELF_TEST)).toEqual({ ok: true, at: 7, detail: 'fine' })
     expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: true })
     expect(await call(IPC.MACHINES_REATTACH, HELD)).toEqual({ ok: true })
     expect(src.endSession).toHaveBeenCalledWith(HELD)
     expect(src.reattach).toHaveBeenCalledWith(HELD)
+  })
+
+  // 2.1.3-beta.23 (aicc_planning#464): the system is added to every answer
+  // the app's window gets, a helper that did not answer included; a read of
+  // it that fails leaves the source's answer as it was, never a failed call.
+  it('adds this computer\'s system to a helper that did not answer too, and a read of it that throws adds nothing', async () => {
+    register(() => fakeSource({ status: vi.fn(async () => { throw new Error('gone') }) }))
+    const failed = (await call(IPC.MACHINES_STATUS)) as MachineStatus
+    expect(failed.helper).toEqual({ state: 'failed', detail: MACHINES_NO_ANSWER })
+    expect(failed.system).toEqual(SYSTEM)
+    thisComputer.read.mockImplementation(() => { throw new Error('EACCES') })
+    register(() => fakeSource())
+    expect(await call(IPC.MACHINES_STATUS)).toEqual(readyStatus)
   })
 
   it('reads the source on every call, so a later setMachinesSource shows at once', async () => {
@@ -228,6 +252,8 @@ describe('who may ask', () => {
     ]
     for (const stranger of strangers) {
       expect(((await handlers.get(IPC.MACHINES_STATUS)!(stranger)) as MachineStatus).helper.detail).toBe(MACHINES_NOT_APP)
+      // Nothing of this computer goes to a caller that is not the app's window.
+      expect(((await handlers.get(IPC.MACHINES_STATUS)!(stranger)) as MachineStatus).system).toBeUndefined()
       expect((await handlers.get(IPC.MACHINES_SELF_TEST)!(stranger)).detail).toBe(MACHINES_NOT_APP)
       expect(await handlers.get(IPC.MACHINES_END_SESSION)!(stranger, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP })
       expect(await handlers.get(IPC.MACHINES_REATTACH)!(stranger, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP })

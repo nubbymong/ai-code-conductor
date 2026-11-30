@@ -6,9 +6,13 @@ import type { ProviderId } from '../../shared/providers'
 import { showHeldTerminalTab } from '../utils/heldTerminalTab'
 import { PROVIDER_NAMES } from '../provider-names'
 import RemoteMachinesSection from './RemoteMachinesSection'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
-import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { thisComputerAccountsLine } from '../utils/hostAccounts'
+import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/accountProfilesStore'
+import { useSettingsStore } from '../stores/settingsStore'
+import { hostAccountNamer } from '../utils/hostAccounts'
+import { isAccountActive } from '../../shared/account-types'
+import type { MachineKind } from '../../shared/machine-kinds'
+import { MachineMark } from './MachineMark'
+import { ProviderMark } from './sidebar/Badges'
 
 // The Machines page (2.1.3-beta.6, plan section C): the This computer card.
 // It shows what the session helper is doing and the terminals it holds, and
@@ -17,6 +21,12 @@ import { thisComputerAccountsLine } from '../utils/hostAccounts'
 // after each action; nothing is pushed to it. Below it (2.1.3-beta.17, plan
 // section A2, Windows): the Linux machines added for remote sessions through
 // the session helper (RemoteMachinesSection).
+//
+// 2.1.3-beta.23 (aicc_planning#464, the approved mockup "machines-464"): This
+// computer is a card like the other machines', led by its system's mark,
+// with its OS and architecture, the helper's version and self-test, and this
+// computer's accounts with Manage (Settings, Accounts); the terminals the
+// helper holds are a card beside it.
 
 const headerIcon = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -25,6 +35,9 @@ const headerIcon = (
     <line x1="12" y1="17" x2="12" y2="21" />
   </svg>
 )
+
+/** This computer's mark before main has said its system (or from a main that does not). */
+const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 
 const STATE_LABEL: Record<HelperState, string> = {
   off: 'Off',
@@ -166,14 +179,14 @@ function SessionRow({
   return (
     <li
       ref={rowRef}
-      className="rounded-lg px-3 py-2.5 flex flex-col gap-2"
-      style={{ background: 'var(--surface-base)', border: '1px solid var(--border-subtle)' }}
+      className="flex flex-col gap-2 py-1.5 border-t first:border-t-0"
+      style={{ borderColor: 'var(--border-subtle)' }}
       data-testid="machines-session"
       data-session-id={session.id}
     >
       <div className="flex items-start gap-3 flex-wrap">
         <div className="min-w-0 flex-1">
-          <div className="text-sm text-text truncate" title={session.label}>{session.label}</div>
+          <div className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }} title={session.label}>{session.label}</div>
           <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
             {kindText(session.kind)} · Started at {formatWhen(session.startedAt)}
           </div>
@@ -246,10 +259,10 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   const [confirmEndId, setConfirmEndId] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [ranSelfTest, setRanSelfTest] = useState<SelfTestResult | undefined>(undefined)
-  // 2.1.3-beta.20 section 5 (frame 4): this computer's "Accounts here", while
-  // Linux machines can be added (the section below read them).
-  const hostAvailable = useHostAccountsStore((s) => s.available)
-  const accountCount = useAccountProfilesStore((s) => s.profiles.length)
+  // 2.1.3-beta.23: this computer's accounts on its card, in Settings,
+  // Accounts' order, each named as the other machines' cards name it.
+  const profiles = useAccountProfilesStore((s) => s.profiles)
+  const aliases = useSettingsStore((s) => s.settings.accountAliases)
 
   const mounted = useRef(true)
   // Newest read wins: an answer that arrives after a later read began is dropped.
@@ -378,79 +391,129 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
     </button>
   )
 
+  const system = status?.system
+  const mark: MachineKind = system?.kind ?? PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown'
+  const rowName = hostAccountNamer(profiles, aliases, 'Account')
+  const accounts = profilesInAddedOrder(profiles)
+  const card = 'rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0'
+  const cardStyle: React.CSSProperties = { background: 'var(--surface-base)', border: '1px solid var(--border-subtle)' }
+
   return (
     <PageFrame icon={headerIcon} iconAccent="sky" title="Machines" context="This computer" actions={refreshButton}>
-      <div className="max-w-3xl mx-auto p-5 space-y-4" data-testid="machines-page">
+      <div className="max-w-[1100px] mx-auto p-5 space-y-4" data-testid="machines-page">
         <section
           aria-label="This computer"
-          className="rounded-xl p-4 space-y-4"
+          className="rounded-xl p-4"
           style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
         >
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-text">{status?.name || 'This computer'}</h2>
-            {state && (
-              <span
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full"
-                data-testid="machines-state"
-                style={{ color: stateColor, background: `color-mix(in srgb, ${stateColor} 14%, transparent)` }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: stateColor }} aria-hidden />
-                {STATE_LABEL[state] ?? 'Unknown'}
-              </span>
-            )}
-          </div>
-
-          {!status && !readFailed && (
-            <p role="status" className="text-xs" style={{ color: 'var(--text-muted)' }}>Reading the session helper...</p>
-          )}
-          {readFailed && (
-            <p role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }} data-testid="machines-read-failed">
-              This page could not read the session helper. Press Refresh to try again.
-            </p>
-          )}
-
-          {status && (
-            <>
-              <div>
-                <p className="text-xs" style={{ color: 'var(--text-primary)' }} data-testid="machines-state-text">{stateText}</p>
-                {helper?.detail && (
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }} data-testid="machines-detail">{helper.detail}</p>
+          <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))' }}>
+            <div className={card} style={cardStyle} data-testid="machines-this-card">
+              <div className="flex items-start gap-3">
+                <MachineMark kind={mark} />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap min-h-[20px]">
+                    <h2 className="text-sm font-semibold text-text truncate">{status?.name || 'This computer'}</h2>
+                    {state && (
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full"
+                        data-testid="machines-state"
+                        title={stateText}
+                        style={{ color: stateColor, background: `color-mix(in srgb, ${stateColor} 14%, transparent)` }}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ background: stateColor }} aria-hidden />
+                        {STATE_LABEL[state] ?? 'Unknown'}
+                      </span>
+                    )}
+                  </div>
+                  {system && (
+                    <div className="flex items-center gap-1.5 flex-wrap mt-[3px] text-xs" style={{ color: 'var(--text-secondary)' }} data-testid="machines-system">
+                      <span>{system.name}</span>
+                      <span className="font-mono text-[10.5px] leading-[14px] px-[5px] rounded border" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}>{system.arch}</span>
+                    </div>
+                  )}
+                  {status && (
+                    <div className="text-[11px] mt-[3px] leading-4" style={{ color: 'var(--text-muted)' }}>
+                      Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper?.version ? helper.version : 'Not known'}</span>
+                      {' · '}Self-test{' '}
+                      {/* A live region that is always there, so a finished (or failed) self-test is
+                          announced without moving focus. */}
+                      <span role="status" aria-live="polite">
+                        <SelfTestLine result={selfTest} />
+                      </span>
+                    </div>
+                  )}
+                </div>
+                {status && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <DialogButton
+                      variant="secondary"
+                      onClick={() => { void onSelfTest() }}
+                      disabled={working || !state || !canAct(state)}
+                      title={state && canAct(state) ? 'Ask the session helper to test itself' : 'The self-test needs a running session helper'}
+                    >
+                      {busy === 'self-test' ? 'Running...' : 'Run self-test'}
+                    </DialogButton>
+                  </div>
                 )}
               </div>
 
-              <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 text-xs items-center">
-                <dt style={{ color: 'var(--text-muted)' }}>Helper version</dt>
-                <dd style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper?.version ? helper.version : 'Not known'}</dd>
-                <dt style={{ color: 'var(--text-muted)' }}>Self-test</dt>
-                <dd className="flex items-center gap-2 flex-wrap">
-                  {/* A live region that is always there, so a finished (or failed) self-test is
-                      announced without moving focus. */}
-                  <span role="status" aria-live="polite">
-                    <SelfTestLine result={selfTest} />
-                  </span>
-                  <DialogButton
-                    variant="secondary"
-                    onClick={() => { void onSelfTest() }}
-                    disabled={working || !state || !canAct(state)}
-                    title={state && canAct(state) ? 'Ask the session helper to test itself' : 'The self-test needs a running session helper'}
-                  >
-                    {busy === 'self-test' ? 'Running...' : 'Run self-test'}
-                  </DialogButton>
-                </dd>
-              </dl>
+              {!status && !readFailed && (
+                <p role="status" className="text-xs" style={{ color: 'var(--text-muted)' }}>Reading the session helper...</p>
+              )}
+              {readFailed && (
+                <p role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }} data-testid="machines-read-failed">
+                  This page could not read the session helper. Press Refresh to try again.
+                </p>
+              )}
 
-              {hostAvailable && accountCount > 0 && (
-                <div data-testid="machines-accounts-here">
-                  <h3 className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>Accounts here</h3>
-                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{thisComputerAccountsLine(accountCount)}</p>
+              {/* Ready says so in its pill; every other state says what it means, and what to do. */}
+              {status && (state !== 'ready' || helper?.detail) && (
+                <div>
+                  {state !== 'ready' && <p className="text-xs" style={{ color: 'var(--text-primary)' }} data-testid="machines-state-text">{stateText}</p>}
+                  {helper?.detail && (
+                    <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }} data-testid="machines-detail">{helper.detail}</p>
+                  )}
                 </div>
               )}
 
-              <div>
+              {accounts.length > 0 && (
+                <div className="flex items-center gap-2.5 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }} data-testid="machines-accounts-here">
+                  <ul className="flex-1 min-w-0 flex flex-col" aria-label="Accounts on this computer">
+                    {accounts.map((p) => {
+                      const on = isAccountActive(p)
+                      const signedIn = on && !!p.accountEmail
+                      return (
+                        <li key={p.id} className="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-2.5 items-center min-h-[28px] text-xs" data-testid="machines-account" data-who={rowName(p.id)}>
+                          <span title={PROVIDER_NAMES.claude}><ProviderMark providerId="claude" size={14} /></span>
+                          <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{rowName(p.id)}<span className="sr-only"> {PROVIDER_NAMES.claude}</span></span>
+                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap" style={{ color: signedIn ? 'var(--text-secondary)' : 'var(--text-muted)' }} data-testid="machines-account-state">
+                            <span className="w-[7px] h-[7px] rounded-full box-border" style={signedIn ? { background: 'var(--status-success)' } : { border: '1.5px solid var(--text-muted)' }} aria-hidden="true" />
+                            {!on ? 'Inactive' : signedIn ? 'Signed in' : 'Not signed in'}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <button
+                    type="button"
+                    className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap focus-ring"
+                    style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+                    title="Add or remove accounts in Settings, Accounts"
+                    onClick={() => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))}
+                    data-testid="machines-accounts-manage"
+                  >
+                    Manage
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {status && (
+              <div className={card} style={cardStyle} data-testid="machines-held">
                 <h3
                   ref={listHeading}
                   tabIndex={-1}
-                  className="text-[10px] uppercase tracking-wider font-semibold mb-2 outline-none"
+                  className="text-[10px] uppercase tracking-wider font-semibold outline-none"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   Held terminals
@@ -458,7 +521,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                 {sessions.length === 0 ? (
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-testid="machines-empty">{emptyListText}</p>
                 ) : (
-                  <ul className="space-y-2">
+                  <ul className="flex flex-col">
                     {sessions.map((s) => (
                       <SessionRow
                         key={s.id}
@@ -479,14 +542,14 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                     no room. */}
                 <div role="status" aria-live="polite" data-testid="machines-notice">
                   {notice && (
-                    <p className="text-xs mt-2" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
+                    <p className="text-xs" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
                       {notice.text}
                     </p>
                   )}
                 </div>
               </div>
-            </>
-          )}
+            )}
+          </div>
         </section>
         <RemoteMachinesSection active={active} />
       </div>

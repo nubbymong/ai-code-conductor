@@ -9,7 +9,9 @@
  *   script asks for linger, a systemd unit or /run/user;
  * - note 6: no privilege: no script calls sudo, su, doas or pkexec, and
  *   every path a script writes is under the user's own home (or the
- *   helper's own run folder, which only Remove's rmdir names);
+ *   helper's own run folder, which only Remove's rmdir names); the only
+ *   system files named are the four the probe reads, as any user may, to
+ *   say what the machine is (2.1.3-beta.23, aicc_planning#464);
  * - note 7: only the helper's own sessions, by its own ids: no script names
  *   tmux or screen, End on a card takes only a helper session id, and a tab's
  *   session id is the helper's own (rm and 30 hex), never another program's;
@@ -17,7 +19,7 @@
  *   and no script starts a listener.
  */
 import { describe, it, expect } from 'vitest'
-import { SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { SCRIPT_NAMES, SYSTEM_READS, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { execArgv } from '../../../src/main/remote-helper/ssh-exec'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
@@ -55,13 +57,30 @@ describe('the Pi\'s note 6: no privilege', () => {
       expect(scriptText(name)).not.toMatch(/\b(sudo|su|doas|pkexec)\b/)
     })
   }
-  it('no script names a system folder, and the only one outside the home folder is the helper\'s own run folder, named by Remove alone (an rmdir of an empty, private folder of the user\'s)', () => {
+  it('no script names a system folder outside the probe\'s reads of what the machine is, and the only one outside the home folder is the helper\'s own run folder, named by Remove alone (an rmdir of an empty, private folder of the user\'s)', () => {
     for (const name of NAMES) {
-      const t = scriptText(name)
+      let t = scriptText(name)
+      // 2.1.3-beta.23 (aicc_planning#464): the probe reads what the machine
+      // is, for its card (SYSTEM_READS, held to reading only below).
+      if (name === 'probe') for (const read of SYSTEM_READS) t = t.split(read).join('')
       expect(t, name).not.toMatch(/\/(etc|var|opt|usr|root|srv|run)\//)
       if (name === 'remove') expect(t).toContain('rmdir -- "/tmp/aicc-$u"')
       else expect(t, name).not.toContain('/tmp')
     }
+  })
+
+  // 2.1.3-beta.23 (aicc_planning#464): what the machine is, for its card's
+  // mark (the ticket names os-release and the device tree's model). Every one
+  // of these files can be read by any user: no privilege is asked for.
+  it('the probe\'s reads of what the machine is name four files anyone may read, and only read them, bounded', () => {
+    const reads = SYSTEM_READS.join('\n')
+    expect([...new Set(reads.match(/\/(?:etc|usr|proc)\/[\w./-]+/g))].sort()).toEqual(['/etc/os-release', '/etc/rpi-issue', '/proc/device-tree/model', '/usr/lib/os-release'])
+    // No redirection but errors sent nowhere: nothing is written.
+    expect(reads.replace(/2>\/dev\/null/g, '')).not.toMatch(/[<>]/)
+    // Each file is opened by head with a byte bound, or only tested for.
+    expect(reads.match(/head -c \d+ "?[$/][^"\s]*"?/g)).toEqual(['head -c 4096 "$f"', 'head -c 128 /proc/device-tree/model'])
+    expect(reads).toContain('[ -f /etc/rpi-issue ]')
+    expect(reads.match(/"\$f"/g)).toHaveLength(2)
   })
 })
 

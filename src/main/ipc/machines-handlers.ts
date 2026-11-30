@@ -10,6 +10,7 @@ import {
   type SelfTestResult,
 } from '../../shared/machines'
 import { logWarn } from '../debug-logger'
+import { readThisComputerSystem } from '../this-computer-system'
 import { appWindowSender } from './trusted-sender'
 
 /**
@@ -111,7 +112,15 @@ export function registerMachinesHandlers(
       logWarn('[machines] status refused: not the app window')
       return failedStatus(MACHINES_NOT_APP)
     }
-    return answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(), () => failedStatus(MACHINES_NO_ANSWER))
+    const status = await answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(), () => failedStatus(MACHINES_NO_ANSWER))
+    // 2.1.3-beta.23 (aicc_planning#464): this computer's system, for its card,
+    // whatever the source says of the helper. A read that fails adds nothing.
+    try {
+      return { ...status, system: readThisComputerSystem() }
+    } catch (err) {
+      logWarn(`[machines] this computer's system did not read: ${err instanceof Error ? err.message : String(err)}`)
+      return status
+    }
   })
 
   ipcMain.handle(IPC.MACHINES_SELF_TEST, async (event): Promise<SelfTestResult> => {

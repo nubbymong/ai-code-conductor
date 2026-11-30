@@ -156,7 +156,10 @@ describe('Machines page: what it shows for each helper state', () => {
     install(status())
     await open()
     expect(byTestId('machines-state')?.textContent).toContain('Ready')
-    expect(byTestId('machines-state-text')?.textContent).toBe('The session helper is ready.')
+    // 2.1.3-beta.23 (aicc_planning#464): Ready says so in its pill, with the
+    // sentence as its hover text; the card adds no line that repeats it.
+    expect(byTestId('machines-state')?.title).toBe('The session helper is ready.')
+    expect(byTestId('machines-state-text')).toBeNull()
     expect(byTestId('machines-version')?.textContent).toBe('0.4.1')
     expect(byTestId('machines-self-test-result')?.textContent).toBe('Not run yet.')
     expect(byTestId('machines-empty')?.textContent).toBe(EMPTY_SENTENCE)

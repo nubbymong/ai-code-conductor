@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 //
-// The Machines page's Linux machines (plan 2.1.3-beta.17, section A2;
+// The Machines page's other machines (plan 2.1.3-beta.17, section A2;
 // aicc_planning#411), over a fake bridge: nothing is shown where remote
 // sessions are not available; Add asks first, shows what goes to the machine,
 // and sends the add only on Install, with the question's token; Cancel sends
-// nothing; each machine's card says whether it is checked and, with the switch
-// on, which kind of config runs through the helper there; Remove asks first and
-// is not offered while a tab runs there.
+// nothing; each machine's card says whether it is checked; which kind of
+// config runs through the helper is said once, beside the section's title
+// (2.1.3-beta.23, aicc_planning#464); Remove asks first and is not offered
+// while a tab runs there.
 //
 // PURE: the real section, a fake window.electronAPI.machines.remote, no IPC.
 import React from 'react'
@@ -15,7 +16,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { REMOTE_OTHER_HELPER, REMOTE_ROUTE_NOTE, REMOTE_SESSIONS_SETTING, REMOTE_SWITCH_TEXT, type RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { REMOTE_OTHER_HELPER, REMOTE_ROUTE_POINTS, REMOTE_SESSIONS_SETTING, REMOTE_SWITCH_TEXT, type RemoteMachinesState } from '../../../src/shared/remote-machines'
 import { DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -72,7 +73,7 @@ afterEach(() => {
   delete (window as any).electronAPI
 })
 
-describe('Linux machines on the Machines page', () => {
+describe('Other machines on the Machines page', () => {
   it('shows nothing where remote sessions are not available, or with no bridge', async () => {
     install(state({ available: false }))
     await mount()
@@ -87,7 +88,7 @@ describe('Linux machines on the Machines page', () => {
   it('asks before anything is sent, and adds only on Install, with the question\'s token', async () => {
     const remote = install(state())
     await mount()
-    await click(button('Add a Linux machine'))
+    await click(button('Add a machine'))
     expect(remote.prepare).toHaveBeenCalledWith('cfg-key')
     expect(remote.add).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="remote-consent"]')?.textContent).toContain('SHA-256 abcdef012345')
@@ -99,7 +100,7 @@ describe('Linux machines on the Machines page', () => {
   it('Cancel sends nothing', async () => {
     const remote = install(state())
     await mount()
-    await click(button('Add a Linux machine'))
+    await click(button('Add a machine'))
     await click(button('Cancel'))
     expect(remote.add).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="remote-consent"]')).toBeNull()
@@ -110,7 +111,7 @@ describe('Linux machines on the Machines page', () => {
     await mount()
     expect(container.querySelector('[data-testid="remote-switch-off"]')?.textContent).toContain('Settings, General, under Terminal')
     expect(container.querySelector('[data-testid="remote-no-helper"]')?.textContent).toContain('no Linux session helper')
-    expect(button('Add a Linux machine')?.disabled).toBe(true)
+    expect(button('Add a machine')?.disabled).toBe(true)
   })
 
   it('a card says whether the machine is checked and which configs run through the helper, Check checks it, Remove asks first', async () => {
@@ -118,8 +119,8 @@ describe('Linux machines on the Machines page', () => {
     const remote = install(state({ machines: [m] }))
     await mount()
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toContain('Not checked: its self-test failed (pty)')
-    // Not checked: its tabs take the usual SSH path, so the line that they go through the helper is not shown (text smoke #32).
-    expect(container.querySelector('[data-testid="remote-machine-route"]')).toBeNull()
+    // 2.1.3-beta.23: no card carries the paragraph of which tabs go through the helper (text smoke #32 put it on checked cards only).
+    expect(container.querySelector('[data-testid="remote-machine"]')?.textContent).not.toContain(REMOTE_ROUTE_POINTS[0])
     await click(button('Check'))
     expect(remote.check).toHaveBeenCalledWith(DID)
     await click(button('Remove'))
@@ -138,7 +139,6 @@ describe('Linux machines on the Machines page', () => {
     const line = container.querySelector('[data-testid="remote-machine-state"]')?.textContent
     expect(line).toBe('Not checked: this build of the app carries a different session helper file; press Check to install it; until then a new tab there takes the usual SSH path, and a tab whose session the helper keeps there opens again after that Check and a Restart')
     expect(line).not.toMatch(/version/i)
-    expect(container.querySelector('[data-testid="remote-machine-route"]')).toBeNull()
     expect(button('Check')?.disabled).toBe(false)
   })
 
@@ -150,8 +150,6 @@ describe('Linux machines on the Machines page', () => {
     const remote = install(state({ machines: [m] }))
     await mount()
     const notice = () => container.querySelector('[data-testid="remote-notice"]')?.textContent
-    // A checked machine with the switch on says its tabs go through the helper (text smoke #32).
-    expect(container.querySelector('[data-testid="remote-machine-route"]')?.textContent).toBe(REMOTE_ROUTE_NOTE)
     await click(button('Check'))
     expect(notice()).toBe('rocky.lan passed its check.')
     await click(button('Remove'))
@@ -203,7 +201,29 @@ describe('Linux machines on the Machines page', () => {
     install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 1 }] }))
     await mount()
     expect(button('Remove')?.disabled).toBe(true)
-    expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toContain('a tab runs through the helper here')
+    expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toBe('A tab runs through the helper here')
+  })
+
+  // 2.1.3-beta.23 (aicc_planning#464): which tabs go through the helper, and
+  // how accounts sign in, are said once, behind How remote tabs work beside
+  // the section's title, closed until asked, whether the switch is on or off.
+  it('says once, beside its title, how remote tabs work, closed until asked', async () => {
+    const m = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0 }
+    for (const switchOn of [true, false]) {
+      if (!switchOn) { act(() => root.unmount()); container.remove() }
+      install(state({ switchOn, machines: [m, { ...m, did: 'e'.repeat(32), label: 'Ubuntu' }] }))
+      await mount()
+      expect(container.querySelector('h2')?.textContent).toBe('Other machines (preview)')
+      const notes = container.querySelectorAll('[data-testid="remote-route-note"]')
+      expect(notes).toHaveLength(1)
+      const note = notes[0] as HTMLDetailsElement
+      expect(note.tagName).toBe('DETAILS')
+      expect(note.open).toBe(false)
+      expect(note.querySelector('summary')?.textContent).toBe('How remote tabs work')
+      expect([...note.querySelectorAll('li')].map((li) => li.textContent)).toEqual([...REMOTE_ROUTE_POINTS])
+      // It sits in the section's head, not on a card.
+      for (const card of container.querySelectorAll('[data-testid="remote-machine"]')) expect(card.contains(note)).toBe(false)
+    }
   })
 })
 
@@ -264,7 +284,7 @@ describe('the Add list when no saved SSH config is left to add', () => {
     const select = container.querySelector('select[aria-label="Saved SSH config to add"]') as HTMLSelectElement
     expect(select.value).toBe('')
     expect(select.selectedOptions[0]?.textContent).toBe('No saved SSH config left to add: each one is added already, or cannot be added in this preview')
-    expect(button('Add a Linux machine')?.disabled).toBe(true)
+    expect(button('Add a machine')?.disabled).toBe(true)
   })
 
   // Second pass: a config is also left out for a password sign-in, a remote OS set to Windows or a

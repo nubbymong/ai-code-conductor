@@ -3,6 +3,7 @@
  * Linux machines a user adds on the Machines page, as the renderer sees them.
  * Nothing here names a path on this computer, a process id or a credential.
  */
+import type { MachineKind } from './machine-kinds'
 
 /** The setting (Settings, General, under Terminal; Windows; off unless saved true). */
 export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
@@ -26,11 +27,18 @@ export const REMOTE_SWITCH_TEXT = [
 ].join('\n\n')
 
 /** Which tabs go through the helper, and why another does not (plan finding
- *  5; 2.1.3-beta.19 section 1.2: SSH Persistent too, until it is ended): the
- *  machine's card says it while the switch is on, with what the preview
- *  still lacks. */
-export const REMOTE_ROUTE_NOTE =
-  'A Claude Code tab whose saved config uses key sign-in, no post-connect command and no container runs through the session helper here. With Connection set to SSH it ends when you close it. SSH Persistent (the default for a config that never chose) runs until you end it: close it and choose Leave running, quit the app, or lose the connection, and it waits here for you. A config with a session still under tmux keeps the usual SSH path until that session is ended. Not through the helper yet: password sign-in, containers, post-connect commands, macOS and Windows machines, and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).'
+ *  5; 2.1.3-beta.19 section 1.2: SSH Persistent too, until it is ended), how
+ *  accounts sign in on a machine, and what the preview still lacks. Until
+ *  2.1.3-beta.22 each checked machine's card said it, and each card said how
+ *  accounts sign in there; from 2.1.3-beta.23 (aicc_planning#464) the
+ *  section says it once, behind How remote tabs work beside its title. */
+export const REMOTE_ROUTE_POINTS: readonly string[] = [
+  'A Claude Code tab whose saved config uses key sign-in, no post-connect command and no container runs through the session helper on a checked machine.',
+  'With Connection set to SSH it ends when you close it. SSH Persistent (the default for a config that never chose) runs until you end it: close it and choose Leave running, quit the app, or lose the connection, and it waits there for you.',
+  'A config with a session still under tmux keeps the usual SSH path until that session is ended.',
+  'Each account signs in once on a machine, by Claude Code\'s own sign-in, and stays signed in there. Remote Control works.',
+  'Not through the helper yet: password sign-in, containers, post-connect commands, macOS and Windows machines, and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).',
+]
 
 /** A machine's card reads not checked, with this line, while the machine
  *  holds another session helper file than this build of the app carries
@@ -44,6 +52,24 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
 
 /** One added machine, for its card. */
 export interface RemoteMachineView {
+  /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
+   *  (machine-kinds.ts machineKind), from its OS and what its last Check
+   *  read. Absent from an earlier main: the card reads its kind from
+   *  `system`. */
+  kind?: MachineKind
+  /** Its system by name and version, as its last Check read it ("Rocky Linux
+   *  9.5"); "Linux" until a Check of this build reads it. */
+  os?: string
+  /** Its architecture as the app names it ("x86-64", "arm64"). */
+  arch?: string
+  /** The board it names, shortened (machine-kinds.ts boardName): a Raspberry
+   *  Pi's model. Absent where the machine names none. */
+  board?: string
+  /** When an Add or a Check last had an answer from it (ms since the epoch);
+   *  absent when no record of that is kept. */
+  lastSeen?: number
+  /** False when its last Check could not reach it at all. */
+  reachable?: boolean
   /** The device id: what Check and Remove take. */
   did: string
   /** The saved config's name it was added from. */
@@ -121,9 +147,12 @@ export interface RemoteMachinesState {
   candidates: RemoteAddCandidate[]
 }
 
-/** The question asked before anything goes to a machine, or why it cannot be asked. */
+/** The question asked before anything goes to a machine, or why it cannot be
+ *  asked. `details` (2.1.3-beta.23): the same question in the lines the card
+ *  that asks it shows under Details (machines.ts consentDetails); absent, the
+ *  card shows `text` there. */
 export type RemoteConsent =
-  | { ok: true; token: string; target: string; text: string }
+  | { ok: true; token: string; target: string; text: string; details?: string[] }
   | { ok: false; message: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each

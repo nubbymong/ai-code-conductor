@@ -447,12 +447,6 @@ export function machineOwnSignOutText(machine: string, who: string): string {
   return `${sentenceStart(who)} is signed in on ${machine} by that machine's own sign-in (its ~/.claude), not one the app made. Signing it out signs Claude Code out on ${machine} for everything that uses that sign-in.`
 }
 
-/** What This computer's card on the Machines page says of its accounts
- *  (frame 4). Lend from this computer is not built yet, so it is not named. */
-export function thisComputerAccountsLine(n: number): string {
-  return `${n === 1 ? 'Your Claude Code account signs' : `Your ${n} Claude Code accounts sign`} in on this computer. Add or remove accounts in Settings › Accounts; each Linux machine below keeps its own sign-ins.`
-}
-
 /** How many of this computer's Claude Code accounts are not signed in on a
  *  machine, counted once per machine (frame 1's summary). `active`: the
  *  accounts the page offers (a parked one is never signed in from it). */

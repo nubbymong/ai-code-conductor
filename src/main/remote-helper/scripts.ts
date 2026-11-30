@@ -401,6 +401,23 @@ export const LOGIND_READS: readonly string[] = [
   'r linger "$(loginctl show-user "$(id -un)" -p Linger --value </dev/null 2>/dev/null)"',
 ]
 
+/** 2.1.3-beta.23 (aicc_planning#464): the probe's reads of what the machine
+ *  is, for its card's mark and name: the first 4 KiB of os-release (where
+ *  os-release(5) puts it: /etc, else /usr/lib), the first 128 bytes of the
+ *  device tree's model (an Arm board's, a Raspberry Pi's included), each
+ *  printed as hex (`hx`, defined with them), so nothing in either file can
+ *  end its line or reach `echo` as an escape; and whether Raspberry Pi OS's
+ *  own file is there (a word, nothing read from it). They only read, as the
+ *  user, and nothing read is used again on the machine. A file that is not
+ *  there reads as an empty line. */
+export const SYSTEM_READS: readonly string[] = [
+  'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }',
+  'f=/etc/os-release; [ -f "$f" ] || f=/usr/lib/os-release',
+  'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
+  'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
+  '[ -f /etc/rpi-issue ] && r rpi-os yes',
+]
+
 // ── 2.1.3-beta.21: a review on the machine a remote session runs on ──────────
 
 /** The probe's reads for a review on the machine (aicc_planning#446): where
@@ -538,7 +555,8 @@ const SPECS = {
    *  architecture, home, user, login shell, the exec's PATH and LANG, and
    *  where `claude` is: on the exec's PATH, and on the PATH of the user's
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
-   *  that shell is of the sh family. Writes nothing. */
+   *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
+   *  its card (SYSTEM_READS). Writes nothing. */
   probe: {
     values: [],
     text: join([
@@ -546,6 +564,7 @@ const SPECS = {
       ...CHECKS,
       'r os "$(uname -s)"',
       'r arch "$(uname -m)"',
+      ...SYSTEM_READS,
       'r home "$HOME"',
       'r user "$(id -un)"',
       'S=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); [ -n "$S" ] || S=${SHELL:-/bin/sh}',

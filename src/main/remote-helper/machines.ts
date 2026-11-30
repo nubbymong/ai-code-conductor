@@ -52,10 +52,12 @@ import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  afterHashLine, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, targetProblem,
+  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper, type LinuxArch } from './manifest'
+import { readProbeRelease, readRecordRelease } from './os-release'
+import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
 import { REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
 
@@ -81,7 +83,21 @@ export interface RemoteMachineRecord {
   /** The helper installed there: its file (its manifest path, the row of the
    *  machine's architecture), version, SHA-256 and folder. */
   helper: { path: string; version: string; sha256: string; folder: string }
-  check: { at: number; ok: boolean; detail?: string }
+  /** The last Add or Check: when, whether it passed, why not, and (from
+   *  2.1.3-beta.23, aicc_planning#464) `unreachable` when its ssh could not
+   *  reach the machine at all (no answer, no route, refused, a name not
+   *  found): the card reads Not reachable. A sign-in it refused, or a probe
+   *  that answered, is not that. */
+  check: { at: number; ok: boolean; detail?: string; unreachable?: true }
+  /** 2.1.3-beta.23 (aicc_planning#464): what the last probe that answered
+   *  read of the machine's system (os-release.ts), for its card's mark and
+   *  name, kept so the card shows it while the machine is off. Absent on a
+   *  record no Check of this build wrote: its next Check fills it. */
+  release?: HostRelease
+  /** 2.1.3-beta.23: when an Add or a Check last had an answer from the
+   *  machine (its probe answered), ms since the epoch. A record no Check of
+   *  this build wrote reads its last passed check's time, else its Add's. */
+  seenAt?: number
   /** What the last Check read of logind (2.1.3-beta.19 section 1.2): its
    *  KillUserProcesses and the user's Linger (`yes`, `no`, or '' when it did
    *  not read) and its KillExcludeUsers (user names). Absent on a record no
@@ -278,10 +294,27 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     claudePath: r.claudePath === null ? null : hostPath(r.claudePath, 4096),
     path: p, lang: typeof r.lang === 'string' && LANG_RE.test(r.lang) ? r.lang : null,
     helper: { path: file, version: helper.version, sha256: helper.sha256, folder: helper.folder },
-    check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}) },
+    check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
+    ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...readReviewFields(r),
   }
+}
+
+/** A time a record keeps: a whole number of ms after the epoch. */
+function recordTime(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null
+}
+
+/** 2.1.3-beta.23 (aicc_planning#464): a record's system and when the machine
+ *  last answered, read strictly. A record no Check of this build wrote has
+ *  neither: its system is not known until its next Check, and it was last
+ *  seen at its last passed check, else at its Add (both had an answer from
+ *  it). */
+function readSystemFields(r: Record<string, unknown>, checkAt: number, checkOk: boolean): Pick<RemoteMachineRecord, 'release' | 'seenAt'> {
+  const release = readRecordRelease(r.release)
+  const seenAt = recordTime(r.seenAt) ?? (checkOk ? recordTime(checkAt) : null) ?? recordTime(r.addedAt)
+  return { ...(release ? { release } : {}), ...(seenAt !== null ? { seenAt } : {}) }
 }
 
 /** 2.1.3-beta.21: a record's Codex and git fields, read strictly; each one
@@ -305,11 +338,6 @@ export interface SavedConfigLike {
     remoteOs?: unknown
   }
 }
-
-/** A machine's architecture as the app names it to the user (as the consent
- *  and Add's refusal do): x86-64 and arm64, not Linux's own x86_64 and
- *  aarch64 (2.1.3-beta.19 text smoke #31); any other as the host reports it. */
-const ARCH_NAME: Readonly<Record<string, string>> = { x86_64: 'x86-64', aarch64: 'arm64' }
 
 /** Plain sentences of the flow. */
 export const MACHINE_TEXT = {
@@ -433,6 +461,22 @@ export function consentText(target: string, helpers: readonly BundledLinuxHelper
   return `Install the session helper on ${target}? One file, ${which}, into ~/.aicc in your account there. No root, no service: nothing runs when no session uses it. Remove takes it away.`
 }
 
+/** 2.1.3-beta.23 (aicc_planning#464): the same question as consentText, as
+ *  the card that asks it shows it: the question names the machine by its
+ *  config's name, and these lines, under Details, say what goes there. */
+export function consentDetails(helpers: readonly BundledLinuxHelper[]): string[] {
+  const name = (h: BundledLinuxHelper) => linuxHelperRow(h.arch)?.name ?? h.arch
+  const size = (h: BundledLinuxHelper) => `${name(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
+  const which = helpers.length > 1
+    ? `${helpers.map(size).join(' or ')}, whichever the machine says it is`
+    : `${size(helpers[0])}; this build carries no other, so only a Linux ${name(helpers[0])} machine can be added`
+  return [
+    `One file into ~/.aicc in your account there: ${which}.`,
+    'No root, no service: nothing runs when no session uses it. Remove takes it away.',
+    `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${name(h)})`).join(' · ')}`,
+  ]
+}
+
 /** The SHA-256 of each helper, by architecture. */
 function hashesOf(helpers: readonly BundledLinuxHelper[]): Partial<Record<LinuxArch, string>> {
   const out: Partial<Record<LinuxArch, string>> = {}
@@ -441,6 +485,13 @@ function hashesOf(helpers: readonly BundledLinuxHelper[]): Partial<Record<LinuxA
 }
 
 export const CONSENT_TTL_MS = 10 * 60_000
+
+/** When a probe last answered, and (when it was not refused) what it read of the machine's system. */
+interface ProvisionSeen { at: number; release?: HostRelease }
+/** A provision that did not pass: why; `unreachable` when its ssh reached
+ *  nothing; `seen` once the machine's probe answered (2.1.3-beta.23). */
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen }
+type Provisioned = { ok: true; record: RemoteMachineRecord; installed: boolean } | ProvisionRefused
 
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
@@ -489,9 +540,16 @@ export class RemoteMachines {
       const want = bundledSha256(m.arch)
       const other = want !== null && m.helper.sha256 !== want
       const lastCheck = other ? { at: m.check.at, ok: false, detail: REMOTE_OTHER_HELPER } : m.check
+      // 2.1.3-beta.23 (aicc_planning#464): its mark, its system by name and
+      // version, its board, and when it last answered, as its record keeps them.
+      const board = m.release?.board ? boardName(m.release.board) : ''
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck,
-        helperVersion: m.helper.version, system: `${m.os} ${ARCH_NAME[m.arch] ?? m.arch}`, inUse: this.deps.inUse(m.did),
+        helperVersion: m.helper.version, system: `${m.os} ${archName(m.arch)}`, inUse: this.deps.inUse(m.did),
+        kind: machineKind(m.os, m.release), os: systemName(m.os, m.release), arch: archName(m.arch),
+        ...(board ? { board } : {}),
+        ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
+        reachable: m.check.unreachable !== true,
         ...(persistentNote(m) ? { persistentNote: persistentNote(m) } : {}),
       }
     })
@@ -531,7 +589,7 @@ export class RemoteMachines {
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
     this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS })
-    return { ok: true, token, target: cand.target, text: consentText(cand.target, b.helpers) }
+    return { ok: true, token, target: cand.target, text: consentText(cand.target, b.helpers), details: consentDetails(b.helpers) }
   }
 
   /** Steps 2 to 5, on the token prepare made (the user's yes). */
@@ -552,7 +610,8 @@ export class RemoteMachines {
       for (const [arch, sha256] of Object.entries(p.offered)) if (now[arch as LinuxArch] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       const did = this.rand()
       const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, addedAt: this.now() })
-      if (!made.ok) return made
+      // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
+      if (!made.ok) return { ok: false, message: made.message }
       const f = this.load()
       f.machines = [...f.machines.filter((m) => m.did !== did), made.record]
       this.save(f)
@@ -576,7 +635,13 @@ export class RemoteMachines {
       if (!b.ok) return { ok: false, message: b.why }
       const made = await this.provision({ did: m.did, target: { host: m.host, port: m.port, user: m.user }, label: m.label, helpers: b.helpers, first: false, addedAt: m.addedAt, known: m })
       const f = this.load()
-      const record = made.ok ? made.record : { ...m, check: { at: this.now(), ok: false, detail: made.message } }
+      // 2.1.3-beta.23 (aicc_planning#464): a Check that did not pass still
+      // says when the machine last answered, and whether it could be reached.
+      const record: RemoteMachineRecord = made.ok ? made.record : {
+        ...m,
+        ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
+        check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
+      }
       f.machines = f.machines.map((x) => (x.did === m.did ? record : x))
       this.save(f)
       this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
@@ -667,37 +732,46 @@ export class RemoteMachines {
    * first connection (a host key not known yet is kept); a failure then
    * removes what this Add made.
    */
-  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<{ ok: true; record: RemoteMachineRecord; installed: boolean } | { ok: false; message: string }> {
+  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
     const { did, target } = a
     const install = this.installId()
-    const fail = async (message: string, cleanUp: boolean): Promise<{ ok: false; message: string }> => {
+    // 2.1.3-beta.23: set once the probe answered, so every refusal after it
+    // says when the machine last answered, and what it read of its system.
+    let seen: ProvisionSeen | undefined
+    const no = (message: string): ProvisionRefused => ({ ok: false, message, ...(seen ? { seen } : {}) })
+    const fail = async (message: string, cleanUp: boolean): Promise<ProvisionRefused> => {
       if (cleanUp) {
         const gone = await this.runRemove(target, did, install).catch(() => ({ ok: false, message: '' }))
         if (!gone.ok) this.deps.log(`[remote-helper] ${target.host}: what the failed Add made could not be removed (${gone.message})`)
       }
-      return { ok: false, message }
+      return no(message)
     }
     // 2. probe
     let nonce = newNonce()
     const probed = await runScript(this.deps.runner, target, 'probe', [nonce, did, install], { firstConnection: a.first })
     const pf = this.sshFailed(target.host, probed)
-    if (pf) return { ok: false, message: `${target.host} could not be reached: ${pf}.` }
+    // Its ssh reached nothing (no answer, no route, refused, a name not
+    // found): the card reads Not reachable. One this computer could not start,
+    // or a sign-in or host key the machine refused, had an answer or none to have.
+    if (pf) return { ok: false, message: `${target.host} could not be reached: ${pf}.`, ...(!probed.notStarted && !isFinalSshFailure(probed) ? { unreachable: true as const } : {}) }
     const probe = readScriptResult(probed.stdout, nonce)
-    if (!probe) return { ok: false, message: `${target.host} did not answer the session helper's questions (is /bin/sh there?).` }
-    if (!probe.ok) return { ok: false, message: `${target.host} was not used: ${refusalText(probe.refused)}.` }
+    if (!probe) return no(`${target.host} did not answer the session helper's questions (is /bin/sh there?).`)
+    // A refused probe stops at its first checks, before its system reads: what the record had stays.
+    seen = probe.ok ? { at: this.now(), release: readProbeRelease(probe.values) } : { at: this.now() }
+    if (!probe.ok) return no(`${target.host} was not used: ${refusalText(probe.refused)}.`)
     const os = hostText(probe.values.get('os'), 64) ?? 'unknown'
     const arch = hostText(probe.values.get('arch'), 64) ?? 'unknown'
     // The host's answer only selects a row of the fixed table, by equality;
     // the file is the row's, never a path made from the answer.
     const row = os === 'Linux' ? linuxHelperRow(arch) : null
-    if (!row) return { ok: false, message: MACHINE_TEXT.notLinux(os, arch) }
+    if (!row) return no(MACHINE_TEXT.notLinux(os, arch))
     const helper = a.helpers.find((h) => h.arch === row.arch && h.path === row.path)
-    if (!helper) return { ok: false, message: MACHINE_TEXT.noArchHelper(row.name) }
-    if (a.offered && a.offered[row.arch] !== helper.sha256) return { ok: false, message: MACHINE_TEXT.changed }
+    if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
+    if (a.offered && a.offered[row.arch] !== helper.sha256) return no(MACHINE_TEXT.changed)
     const home = hostPath(probe.values.get('home'))
     const shell = hostPath(probe.values.get('shell'), 4096)
-    if (!home || !shell) return { ok: false, message: `${target.host} gave a home folder or login shell the session helper does not take.` }
-    if (a.known && a.known.home !== home) return { ok: false, message: `Its home folder is not the one it had when it was added (${a.known.home}). Remove it and add it again.` }
+    if (!home || !shell) return no(`${target.host} gave a home folder or login shell the session helper does not take.`)
+    if (a.known && a.known.home !== home) return no(`Its home folder is not the one it had when it was added (${a.known.home}). Remove it and add it again.`)
     const shellIsSh = /\/(bash|zsh|sh|dash|ksh|mksh|ash|yash)$/.test(shell)
     const ilPath = hostText(probe.values.get('il-path'), 32767)
     const execPath = hostText(probe.values.get('path'), 32767) ?? '/usr/local/bin:/usr/bin:/bin'
@@ -718,7 +792,7 @@ export class RemoteMachines {
     if (!inPlace) {
       nonce = newNonce()
       const bytes = await (this.deps.readFile ?? fs.promises.readFile)(helper.file)
-      if (bytes.length !== helper.size) return { ok: false, message: 'The app\'s Linux helper changed while it was being read. Try again.' }
+      if (bytes.length !== helper.size) return no('The app\'s Linux helper changed while it was being read. Try again.')
       const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(helper.size)], { stdin: bytes, timeoutMs: 180_000 })
       const uf = this.sshFailed(target.host, up)
       if (uf) return fail(`${target.host} could not be reached: ${uf}.`, a.first)
@@ -749,6 +823,7 @@ export class RemoteMachines {
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       os, arch: row.arch, home, shell, shellIsSh, claudePath,
+      ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
       path: shellIsSh && ilPath ? ilPath : execPath,
       lang: typeof lang === 'string' && LANG_RE.test(lang) ? lang : null,
       helper: { path: helper.path, version: helper.version, sha256: helper.sha256, folder: helper.folder },

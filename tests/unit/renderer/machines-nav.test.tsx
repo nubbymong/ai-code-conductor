@@ -225,12 +225,13 @@ describe('the surface sweep for the Machines page', () => {
     expect(`${tip.variants.primary.title} ${body}`).not.toMatch(/—/)
   })
 
-  it('the Feature Guide reference says what the page is, that it holds This computer and, on Windows, the Linux machines added for the remote preview, and that the helper is off by default', () => {
+  it('the Feature Guide reference says what the page is, that it holds This computer and, on Windows, Other machines: the Linux machines added for the remote preview, and that the helper is off by default', () => {
     const section = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!
     expect(section).toBeTruthy()
     expect(section.title).toBe('The Machines page')
     // 2.1.3-beta.17 A2 (aicc_planning#411): Linux machines join This computer, on Windows; the remote switch decides whether a tab uses them.
-    expect(section.body).toContain('In this release it holds This computer and, on Windows, the Linux machines you added for Remote sessions through the session helper (a preview, below).')
+    // 2.1.3-beta.23 (aicc_planning#464): the section is Other machines on the page.
+    expect(section.body).toContain('In this release it holds This computer and, on Windows, Other machines: the Linux machines you added for Remote sessions through the session helper (a preview, below).')
     expect(section.body).not.toContain('on Windows with Remote sessions through the session helper on')
     expect(section.body).toContain('On Windows the Machines page also lists the Linux machines you added, each with Check and Remove, whether the setting is on or off; a machine you add is used once the setting is on.')
     expect(section.body).not.toContain('one machine, This computer')
@@ -246,6 +247,30 @@ describe('the surface sweep for the Machines page', () => {
     expect(section.body).toContain('switches the session helper on')
     expect(section.body).not.toContain('The session helper is the setting')
     expect(section.body).not.toMatch(/—/)
+  })
+
+  // 2.1.3-beta.23 (aicc_planning#464): what the page shows of each machine,
+  // and how its list filters and sorts, in the Feature Guide (Ask Conductor
+  // answers from it), the tips and the guided tour. Nothing still names the
+  // boxes each card had before (How accounts sign in here, Accounts here).
+  it('the Feature Guide, the tips and the tour say what each card shows now, and how the list filters and sorts', async () => {
+    const { trainingSteps } = await import('../../../src/renderer/training-steps')
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
+    expect(body).toContain('The page has a card for This computer, led by the mark of its system, with the system\'s name and version (Windows 11, for example) and its architecture (x86-64 or arm64).')
+    expect(body).toContain('Manage opens Settings, Accounts. The card beside it, Held terminals, lists the terminals the helper holds:')
+    expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')
+    expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
+    expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')
+    expect(body).toContain('filter the list by name or address, by kind (Windows, macOS, Linux or Raspberry Pi) and by status (Reachable, Not reachable or Not added yet), and sort it by Last seen (the default), Name or Kind')
+    expect(body).toContain('Add a machine there (a Linux machine, x86-64 or arm64)')
+    expect(body).toContain('Each machine\'s card lists your Claude Code accounts under Accounts, folded to one line until you open it.')
+    const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
+    expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (Linux, x86-64 or arm64)')
+    expect(tip('tip.remote-account-sign-in').body).toContain('under **Accounts**, folded to one line until you open it')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!
+    expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**')
+    const all = [body, ...TIPS_LIBRARY.flatMap((t) => [t.variants.primary.body, t.variants.primary.focusHint ?? '']), ...tour.highlights, ...(tour.howToTrigger ?? []).map((h) => h.value)].join('\n')
+    expect(all).not.toMatch(/How accounts sign in here|Accounts here|Add a Linux machine/)
   })
 
   it('the list of rail pages, which Ask Conductor answers from, names Machines', () => {

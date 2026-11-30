@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 //
 // 2.1.3-beta.20 section 5, frame 4 of the approved mockup "Accounts across
-// machines" (Claude Code rows only): each Linux machine's card says how
-// accounts sign in there (Sign in on this machine; Lend from this computer is
-// left out, not greyed: Q7), lists this computer's accounts with their sign-in
-// there (Sign in on <machine>, Sign out; the machine's own sign-in asks first,
-// naming it so: Q5), and Remove lists the accounts it signs out first, or,
-// when the machine does not answer, what stays signed in there, with Remove
-// anyway.
+// machines" (Claude Code rows only): each Linux machine's card lists this
+// computer's accounts with their sign-in there (Sign in on <machine>, Sign
+// out; the machine's own sign-in asks first, naming it so: Q5), and Remove
+// lists the accounts it signs out first, or, when the machine does not
+// answer, what stays signed in there, with Remove anyway. From 2.1.3-beta.23
+// (aicc_planning#464) the rows fold to one line, and how accounts sign in is
+// said once, beside the section's title (Lend from this computer is still
+// left out, not greyed: Q7).
 //
 // PURE: the real section over a fake window.electronAPI.machines.remote, no IPC.
 import React from 'react'
@@ -15,7 +16,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { HostMachineAccounts, HostSignOutResult } from '../../../src/shared/host-accounts'
-import type { RemoteActionResult, RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, type RemoteActionResult, type RemoteMachinesState } from '../../../src/shared/remote-machines'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -95,16 +96,50 @@ afterEach(() => {
   delete (window as any).electronAPI
 })
 
-describe('a machine card says how accounts sign in there (frame 4)', () => {
-  it('one way, Sign in on this machine, checked; Lend from this computer is left out, not greyed', async () => {
+describe('how accounts sign in on a machine (frame 4)', () => {
+  // 2.1.3-beta.23: each card said it in a box of its own; the section says
+  // it once now, in How remote tabs work. Still one way, as plain text.
+  it('one way, Sign in on that machine, said once beside the title; Lend from this computer is left out, not greyed', async () => {
     install()
     await mount()
-    const how = q('[data-testid="remote-machine-how"]')
-    expect(how?.textContent).toContain('How accounts sign in here')
-    expect(q('[data-testid="remote-machine-how-signin"]')?.textContent).toBe('Sign in on this machineEach account signs in once on Rocky and stays signed in there. Remote Control works.')
+    expect(q('[data-testid="remote-machine-how"]')).toBeNull()
+    expect(container.textContent).not.toContain('How accounts sign in here')
+    const how = q('[data-testid="remote-route-note"]')
+    const point = "Each account signs in once on a machine, by Claude Code's own sign-in, and stays signed in there. Remote Control works."
+    expect(how?.textContent).toContain(point)
+    expect(REMOTE_ROUTE_POINTS).toContain(point)
     // NIT-5 (round 1): one way is static text, not a radio group the keyboard cannot reach.
-    expect(how?.querySelectorAll('[role="radio"], [role="radiogroup"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[role="radio"], [role="radiogroup"]')).toHaveLength(0)
     expect(container.textContent).not.toMatch(/lend/i)
+  })
+})
+
+// 2.1.3-beta.23 (aicc_planning#464, the approved mockup's fold): a card's
+// accounts are one line while closed, and open to the rows and their buttons.
+describe("a card's accounts fold to one line", () => {
+  it('closed by default, its line names who is signed in there; opened, the rows', async () => {
+    install()
+    await mount()
+    const fold = q('[data-testid="remote-machine-accounts"]') as HTMLDetailsElement
+    expect(fold.tagName).toBe('DETAILS')
+    expect(fold.open).toBe(false)
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Work and Shared signed in, Personal not')
+    expect(fold.querySelector('summary')?.textContent).toBe('Work and Shared signed in, Personal notAccounts')
+    // The rows and their buttons are inside the fold.
+    expect(rows()).toHaveLength(3)
+    for (const r of rows()) expect(fold.contains(r)).toBe(true)
+  })
+
+  it('a machine whose accounts were not read: Accounts unknown', async () => {
+    install({ read: { ...READ, ok: false, why: 'it did not answer', accounts: [] } })
+    await mount()
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Accounts unknown')
+  })
+
+  it('none signed in there: No account signed in', async () => {
+    install({ read: { ...READ, own: null, accounts: READ.accounts.map((a) => ({ ...a, state: 'not-signed-in' as const, facts: null, folder: false })) } })
+    await mount()
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('No account signed in')
   })
 })
 
@@ -240,7 +275,7 @@ describe('"Accounts here" lists this computer\'s accounts with their sign-in the
   it('signed in: Sign out; not signed in: Sign in on <machine>; the machine\'s own sign-in says so', async () => {
     install()
     await mount()
-    expect(q('[data-testid="remote-machine-accounts"]')?.textContent).toContain('Accounts here')
+    expect(q('[data-testid="remote-machine-accounts"]')?.querySelector('summary')?.textContent).toContain('Accounts')
     expect(rows().map((r) => r.dataset.who)).toEqual(['Work', 'Personal', 'Shared'])
     expect(row('Work')?.querySelector('[data-testid="remote-account-state"]')?.textContent).toBe('Signed in on Rocky')
     expect(row('Work')?.querySelector('[data-testid="remote-account-signout"]')).not.toBeNull()
