@@ -3984,10 +3984,20 @@ export function profileLaunchRefusal(
  *  refused here (the missing-account refusal and the launch checks cover
  *  those): only an account that is there and switched off is. */
 export function inactiveAccountRefusal(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
+  const name = inactiveAccountName(profileId, list)
+  if (name === null) return null
+  return `The Claude account ${name} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${name} in Settings, Accounts.`
+}
+
+/** How a refusal names an account that is in the list and switched off: its
+ *  name in quotes, or "this account" when it has none. Null when it is not
+ *  refused: it is active (the primary always is), or it is not in the list.
+ *  The one rule behind a Claude session's refusal (inactiveAccountRefusal)
+ *  and a sign-in tab's (local-sign-in-tab.ts signInTabInactiveRefusal). */
+export function inactiveAccountName(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
   const p = list().find((x) => x && x.id === profileId)
   if (!p || isAccountActive(p)) return null
-  const name = typeof p.name === 'string' && p.name.trim() ? `"${p.name.trim()}"` : 'this account'
-  return `The Claude account ${name} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${name} in Settings, Accounts.`
+  return typeof p.name === 'string' && p.name.trim() ? `"${p.name.trim()}"` : 'this account'
 }
 
 /** The one call a launch makes to refuse a switched-off account: logs the

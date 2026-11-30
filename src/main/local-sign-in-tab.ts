@@ -22,10 +22,15 @@
 // Like a Claude tab, a sign-in tab runs only on the account it names and
 // that is set up here, never on this computer's own Claude sign-in:
 // pty-manager's account checks ask signInTabAccountRefusal, and the line is
-// built only under the account's own home (localSignInLine).
+// built only under the account's own home (localSignInLine). And, like a
+// Claude tab, never on an account that is inactive (Make inactive in
+// Settings, Accounts): pty-manager asks assertSignInTabAccountActive
+// (nubbymong/aicc_planning#463).
 import { tryGetProvider } from './providers'
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
 import { buildClaudeSignInLine } from './spawn-claude-command'
+import { inactiveAccountName } from './account-profiles'
+import type { AccountProfile } from '../shared/account-types'
 import { logWarn } from './debug-logger'
 
 /** The spawn option fields that decide it. pty:spawn's options and
@@ -98,6 +103,39 @@ export function signInTabAccountRefusal(sessionId: string, wantProfileId: string
   }
   logWarn(`[profiles] session ${sessionId}: a sign-in tab names no account; Claude Code is not started`)
   return SIGN_IN_NO_ACCOUNT_REFUSAL
+}
+
+/**
+ * What a sign-in tab says when the account it names is inactive (Make
+ * inactive in Settings, Accounts), so Claude Code is not started; null when
+ * the account may start (nubbymong/aicc_planning#463). Inactive means the
+ * account is not used: a sign-in tab starts Claude Code under it, and after
+ * /login that is a full Claude Code session on it. A Claude tab on such an
+ * account is told to choose another account (account-profiles
+ * inactiveAccountRefusal); a sign-in tab cannot be, since it was opened for
+ * this one account, so it says to make the account active first. The
+ * account is found and named by the Claude tab's own rule
+ * (inactiveAccountName): the primary account is always active, and an
+ * account not in the list is left to the missing-account refusal.
+ */
+export function signInTabInactiveRefusal(profileId: string, list?: () => AccountProfile[]): string | null {
+  const name = inactiveAccountName(profileId, list)
+  if (name === null) return null
+  return `The Claude account ${name} is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on ${name} in Settings, Accounts, then sign it in again.`
+}
+
+/**
+ * The one call pty-manager makes, before anything starts, for a sign-in tab
+ * whose account is set up here: logs and throws the sentence above when that
+ * account is inactive. A direct start refuses pty:spawn with it; a held one
+ * (asked again when its wait ends) writes it to the tab
+ * (pty-manager emitDeferredSpawnFailure). A plain terminal tab is not asked.
+ */
+export function assertSignInTabAccountActive(profileId: string, sessionId: string): void {
+  const why = signInTabInactiveRefusal(profileId)
+  if (!why) return
+  logWarn(`[profiles] session ${sessionId}: the account its sign-in tab names is switched off; Claude Code is not started`)
+  throw new Error(why)
 }
 
 /**

@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import type { AccountProfile } from '../../../src/shared/account-types'
 
 type Refusal = { code: string; providerId: string; message: string }
 const h = vi.hoisted(() => ({
@@ -103,7 +104,9 @@ vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
 
 const consumers = await import('../../../src/main/profile-consumers')
 const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
-const { SIGN_IN_NO_ACCOUNT_REFUSAL, SIGN_IN_REMOVED_ACCOUNT_REFUSAL, localSignInProvider } = await import('../../../src/main/local-sign-in-tab')
+const { SIGN_IN_NO_ACCOUNT_REFUSAL, SIGN_IN_REMOVED_ACCOUNT_REFUSAL, localSignInProvider, signInTabInactiveRefusal } = await import('../../../src/main/local-sign-in-tab')
+const { _setRootsForTest, upsertProfile, inactiveAccountRefusal } = await import('../../../src/main/account-profiles')
+const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 const { _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
@@ -291,6 +294,109 @@ describe('a sign-in tab with no account set up here starts nothing', () => {
     expect(h.spawned).toBe(0)
     expect(h.asked).toBe(0)
     expect(h.homes).toEqual([])
+  })
+})
+
+// nubbymong/aicc_planning#463: inactive means the account is not used. A
+// sign-in tab starts Claude Code under its account, and after /login that is
+// a full Claude Code session on it, so a sign-in tab on an inactive account
+// starts nothing, as a Claude tab on it starts nothing. It says to make the
+// account active first: it was opened for this one account, so it cannot be
+// told to choose another, as a Claude tab is. A plain terminal tab of the
+// account is not a launch the app starts, and opens as before.
+//
+// The saved account list is this test's own (profiles.json under the test's
+// root), so the account is made inactive as Settings, Accounts makes it.
+describe('a sign-in tab on an inactive account starts nothing, and says to make the account active first', () => {
+  beforeEach(() => {
+    _setRootsForTest({ resourcesDir: path.join(h.root, 'resources'), sharedRoot: path.join(h.root, 'shared') })
+  })
+  afterEach(() => { _setRootsForTest(null) })
+
+  /** The account's entry in the saved list, active or made inactive. */
+  const save = (id: string, active: boolean): void => {
+    upsertProfile({ id, name: 'Side work', accountEmail: 'side@example.test', createdAt: 0, active })
+  }
+
+  // Mutation to prove this can fail: keep a sign-in tab out of the inactive
+  // check again (`if (!shellOnly) assertAccountActive(...)` alone); the tab
+  // then starts Claude Code under the inactive account and types its line.
+  // Or give it the Claude tab's check (`!shellOnly || signInTab`): it is then
+  // refused with the Claude tab's sentence, which says to choose another
+  // account a sign-in tab has no way to choose.
+  it('refused before anything starts, with the sign-in tab\'s own sentence: Claude Code is not looked for and no shell opens', () => {
+    const id = account()
+    save(id, false)
+    const why = signInTabInactiveRefusal(id)!
+    expect(why).toBe('The Claude account "Side work" is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on "Side work" in Settings, Accounts, then sign it in again.')
+    expect(() => spawn(signIn(id))).toThrow(why)
+    expect(h.spawned).toBe(0)
+    expect(h.asked).toBe(0)
+    expect(h.writes).toEqual([])
+    // No launch environment was made for it either.
+    expect(h.homes).toEqual([])
+  })
+
+  it('an active account\'s sign-in tab still starts Claude Code under it', async () => {
+    const id = account()
+    save(id, true)
+    spawn(signIn(id))
+    await until(() => h.writes.length > 0, 'the sign-in tab to type its line')
+    const claudeBin = WIN ? path.join(h.bin, 'claude.cmd') : 'claude'
+    expect(h.writes).toEqual([`${buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin })}\r`])
+    expect(h.homes).toEqual([path.join(h.root, 'profiles', id)])
+  })
+
+  // Mutation to prove this can fail: drop the re-check on the held start
+  // (ask the account only on the first pass); the tab then starts Claude
+  // Code on the account made inactive while it waited.
+  it('made inactive while it waits for the project check: nothing starts, and the tab says why', async () => {
+    const id = account()
+    save(id, true)
+    spawn(signIn(id))
+    expect(h.spawned).toBe(0)
+    save(id, false)
+    // Either way the held start ends: it says it did not start, or it types its line.
+    await until(() => sent(`pty:exit:${SID}`).length > 0 || h.writes.length > 0, 'the held sign-in tab to end its wait')
+    expect(h.spawned).toBe(0)
+    expect(h.asked).toBe(0)
+    expect(h.writes).toEqual([])
+    expect(terminal()).toContain(signInTabInactiveRefusal(id)!)
+  })
+
+  // Mutation to prove this can fail: ask the check of every shell-only
+  // spawn (`if (shellOnly)`); a terminal tab of the account is then refused.
+  it('a plain terminal tab of the inactive account opens as before: it starts no provider', async () => {
+    const id = account()
+    save(id, false)
+    spawn({ shellOnly: true, provider: 'claude', profileId: id })
+    await until(() => h.writes.length > 0, 'the terminal tab to start')
+    expect(h.spawned).toBe(1)
+    expect(h.asked).toBe(0)
+    expect(h.homes).toEqual([path.join(h.root, 'profiles', id)])
+  })
+
+  it('the sentence follows the Claude tab\'s rule for which account is inactive, and differs from its sentence', () => {
+    const list = (over: Partial<AccountProfile>) => (): AccountProfile[] => [{ id: 'p2', name: 'Side work', accountEmail: 'side@example.test', createdAt: 0, ...over }]
+    expect(signInTabInactiveRefusal('p2', list({ active: false }))).toMatch(/^The Claude account "Side work" is inactive, so this sign-in tab did not start Claude Code\./)
+    // An account with no name is called this account, as in the Claude tab's sentence.
+    expect(signInTabInactiveRefusal('p2', list({ name: ' ', active: false }))).toContain('use Make active on this account in Settings, Accounts')
+    expect(signInTabInactiveRefusal('p2', list({ active: true }))).toBeNull()
+    expect(signInTabInactiveRefusal('p2', list({}))).toBeNull()
+    // The primary account is always active, whatever the file says.
+    expect(signInTabInactiveRefusal('p2', list({ isPrimary: true, active: false }))).toBeNull()
+    // An account not in the list is the missing-account refusal's.
+    expect(signInTabInactiveRefusal('p9', list({ active: false }))).toBeNull()
+    const sentence = signInTabInactiveRefusal('p2', list({ active: false }))!
+    expect(sentence).not.toBe(inactiveAccountRefusal('p2', list({ active: false })))
+    expect(sentence).not.toMatch(/Choose another account/)
+    expect(sentence).toContain('Make the account active first')
+    expect(sentence).toContain('in Settings, Accounts')
+  })
+
+  it('the Feature Guide, and so Ask Conductor, quotes the sentence word for word, with the account name as NAME', () => {
+    const accounts = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'accounts')!.body
+    expect(accounts).toContain(signInTabInactiveRefusal('p2', () => [{ id: 'p2', name: 'NAME', accountEmail: '', createdAt: 0, active: false }])!)
   })
 })
 
