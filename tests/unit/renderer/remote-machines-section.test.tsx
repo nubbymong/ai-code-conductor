@@ -119,6 +119,9 @@ describe('Other machines on the Machines page', () => {
     const remote = install(state({ machines: [m] }))
     await mount()
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toContain('Not checked: its self-test failed (pty)')
+    // The Not checked words are a warning.
+    expect((container.querySelector('[data-testid="remote-machine-state"]') as HTMLElement).dataset.tone).toBe('warn')
+    expect((container.querySelector('[data-testid="remote-machine-state"]') as HTMLElement).style.color).toBe('var(--status-warning)')
     // 2.1.3-beta.23: no card carries the paragraph of which tabs go through the helper (text smoke #32 put it on checked cards only).
     expect(container.querySelector('[data-testid="remote-machine"]')?.textContent).not.toContain(REMOTE_ROUTE_POINTS[0])
     await click(button('Check'))
@@ -202,6 +205,20 @@ describe('Other machines on the Machines page', () => {
     await mount()
     expect(button('Remove')?.disabled).toBe(true)
     expect(container.querySelector('[data-testid="remote-machine-state"]')?.textContent).toBe('A tab runs through the helper here')
+    expect((container.querySelector('[data-testid="remote-machine-state"]') as HTMLElement).dataset.tone).toBe('none')
+  })
+
+  // Recheck of the fixes: on a Not reachable card (its last Check failed, so
+  // not checked) the line keeps only the tabs: its pill says Not reachable,
+  // and the line is not a warning, as it carries no Not checked words.
+  it('a Not reachable card with a tab running: the tabs line in the quiet colour, not a warning', async () => {
+    install(state({ machines: [{ did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: false, lastCheck: { at: Date.now(), ok: false, detail: 'rocky.lan could not be reached: it did not answer.' }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: false, inUse: 1 }] }))
+    await mount()
+    const line = container.querySelector('[data-testid="remote-machine-state"]') as HTMLElement
+    expect(line.textContent).toBe('A tab runs through the helper here')
+    expect(line.dataset.tone).toBe('none')
+    expect(line.style.color).toBe('var(--text-muted)')
+    expect(container.querySelector('[data-testid="remote-machine-status"]')?.textContent).toBe('Not reachable')
   })
 
   // 2.1.3-beta.23 (aicc_planning#464): which tabs go through the helper, and

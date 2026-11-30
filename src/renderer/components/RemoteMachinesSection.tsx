@@ -6,7 +6,7 @@ import { useConfigStore } from '../stores/configStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useLaunchSessionAction } from '../hooks/useLaunchConfig'
 import { keptRows, keptState, type KeptRow } from '../utils/keptRows'
-import { ROW_CLASS, ROW_DOT, RowButton, RowState, TerminalBadge } from './MachineRows'
+import { ROW_CLASS, RowButton, RowDot, RowState, TerminalBadge } from './MachineRows'
 import { persistSessionState } from '../session-persistence'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -23,7 +23,7 @@ import { MachineMark } from './MachineMark'
 import type { MachineKind } from '../../shared/machine-kinds'
 import {
   MACHINE_FAMILIES, MACHINE_SORTS, NO_FILTER, STATUS_FILTERS, accountMark, accountsSummary, filtering, listCountText, matchesFilter, seenText, shortAddress, sortMachines,
-  type ListedMachine, type MachineFamily, type MachineFilter, type MachineSort, type StatusFilter,
+  type ListedMachine, type MachineFamily, type MachineFilter, type MachineSort, type RowTone, type StatusFilter,
 } from '../utils/machineList'
 
 // The Machines page's other machines (2.1.3-beta.17, plan section A2): Add a
@@ -332,8 +332,11 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
     ? accountsSummary(accounts.profiles.map((p) => ({ name: p.name, mark: accountMark(accountOf(p.id), accounts.read) })))
     : ''
   // The one line under the address: why it is not checked, and the tabs that run through it.
+  // It is a warning only while it carries the Not checked words (a Not
+  // reachable card says so in its pill instead).
   const notes: string[] = []
-  if (!down && !m.checked) notes.push(`Not checked: ${m.lastCheck.detail ?? 'its last check failed'}`)
+  const notChecked = !down && !m.checked
+  if (notChecked) notes.push(`Not checked: ${m.lastCheck.detail ?? 'its last check failed'}`)
   if (m.inUse > 0) notes.push(m.inUse === 1 ? 'a tab runs through the helper here' : `${m.inUse} tabs run through the helper here`)
   const state = notes.join(' · ')
   const pill = down
@@ -374,7 +377,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
           </div>
         )}
       >
-        {state && <div className="text-[11px] mt-1" style={{ color: m.checked ? 'var(--text-muted)' : 'var(--status-warning)' }} data-testid="remote-machine-state">{state.charAt(0).toUpperCase() + state.slice(1)}</div>}
+        {state && <div className="text-[11px] mt-1" style={{ color: notChecked ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="remote-machine-state" data-tone={notChecked ? 'warn' : 'none'}>{state.charAt(0).toUpperCase() + state.slice(1)}</div>}
         {switchOn && m.persistentNote && <div className="text-[11px] mt-1" style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</div>}
         {keptWhy && <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</div>}
       </CardHead>
@@ -430,7 +433,8 @@ interface Asking { token: string; target: string; label: string; details: string
 
 function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boolean; onInstall: () => void; onCancel: () => void }) {
   return (
-    <li className="rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0" style={{ background: 'var(--surface-base)', border: '1px dashed var(--border-strong)' }} role="group" aria-label="Install the session helper" data-testid="remote-consent">
+    // A plain list item, as the other cards are; the question is the group.
+    <li className="rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0" style={{ background: 'var(--surface-base)', border: '1px dashed var(--border-strong)' }} data-testid="remote-consent">
       <CardHead
         mark="unknown"
         name={ask.label}
@@ -439,7 +443,7 @@ function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boo
         system={<div className="mt-[3px] text-xs" style={{ color: 'var(--text-muted)' }}>System not known yet</div>}
         address={<div className="mt-[3px] font-mono text-[11px] leading-4 truncate" style={{ color: 'var(--text-muted)' }} title={ask.target}>{shortAddress(ask.target)}</div>}
       />
-      <div className="border-t pt-2.5 flex flex-col gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div className="border-t pt-2.5 flex flex-col gap-2" style={{ borderColor: 'var(--border-subtle)' }} role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
         <p className="text-[12.5px] leading-[18px]" style={{ color: 'var(--text-primary)' }}>Install the session helper on {ask.label}?</p>
         <div className="flex items-center gap-2">
           <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
@@ -506,7 +510,8 @@ function ListTools({ filter, onFilter, sort, onSort, shown, total }: {
       <div className="inline-flex h-7 rounded-md overflow-hidden border" style={{ background: 'var(--surface-base)', borderColor: 'var(--border-strong)' }} role="group" aria-label="Status" data-testid="remote-filter-status">
         {STATUS_FILTERS.map((s, i) => {
           const on = filter.status === s.id
-          const dot = s.id === 'ok' ? ROW_DOT.ok : s.id === 'down' ? ROW_DOT.warn : s.id === 'new' ? ROW_DOT.none : null
+          // The rows' dot for each status (All has none).
+          const tone: RowTone | null = s.id === 'ok' ? 'ok' : s.id === 'down' ? 'warn' : s.id === 'new' ? 'none' : null
           return (
             <button
               key={s.id}
@@ -517,7 +522,7 @@ function ListTools({ filter, onFilter, sort, onSort, shown, total }: {
               style={{ borderColor: 'var(--border-subtle)', color: on ? 'var(--color-text)' : 'var(--text-secondary)', background: on ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'transparent' }}
               data-status={s.id}
             >
-              {dot && <span className="w-[7px] h-[7px] rounded-full box-border" style={dot} aria-hidden="true" />}
+              {tone && <RowDot tone={tone} />}
               {s.label}
             </button>
           )

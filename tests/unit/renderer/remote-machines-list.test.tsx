@@ -210,6 +210,13 @@ describe('the toolbar', () => {
     await mount()
     const seg = q('[data-testid="remote-filter-status"]')!
     expect([...seg.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['All', 'Reachable', 'Not reachable', 'Not added yet'])
+    // Each status but All carries the rows' dot for it (RowDot, as the rows draw it).
+    const dot = (label: string) => (button(label, seg)!.querySelector('span[aria-hidden="true"]') as HTMLElement | null)?.style.background ?? null
+    expect(dot('All')).toBeNull()
+    expect(dot('Reachable')).toBe('var(--status-success)')
+    expect(dot('Not reachable')).toBe('var(--status-warning)')
+    expect(dot('Not added yet')).toBe('transparent')
+    expect(button('Reachable', seg)!.querySelector('span[aria-hidden="true"]')!.className).toContain('shrink-0')
     await click(button('Not reachable', seg))
     expect(names()).toEqual(['attic-server'])
     expect(button('Not reachable', seg)?.getAttribute('aria-pressed')).toBe('true')
@@ -232,6 +239,16 @@ describe('the machine being added', () => {
     expect(adding.textContent).toContain('Not added yet')
     expect(adding.textContent).toContain('System not known yet')
     expect(adding.textContent).toContain('Install the session helper on render-node?')
+    // Recheck of the fixes: the card stays a plain list item, as the others
+    // are; the question inside it (with Install, Cancel and Details) is the group.
+    expect(adding.tagName).toBe('LI')
+    expect(adding.hasAttribute('role')).toBe(false)
+    const question = q('[role="group"][aria-label="Install the session helper"]', adding)!
+    expect(question).not.toBeNull()
+    expect(question.textContent).toContain('Install the session helper on render-node?')
+    expect(button('Install', question)).toBeTruthy()
+    expect(button('Cancel', question)).toBeTruthy()
+    expect(q('[data-testid="remote-consent-details"]', question)).not.toBeNull()
     const details = q('[data-testid="remote-consent-details"]', adding) as HTMLDetailsElement
     expect(details.open).toBe(false)
     expect([...details.querySelectorAll('p')].map((p) => p.textContent)).toEqual(DETAILS)
