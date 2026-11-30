@@ -5,6 +5,14 @@ import { migrateTypography } from './migrateTypography'
 import { parseFooterHiddenEntry } from '../../shared/usage-labels'
 import { isProviderId } from '../../shared/providers/ids'
 import type { AskConductorProvider } from '../../shared/ask-conductor-provider'
+import { effectiveUpdateChannel } from '../../shared/build-identity'
+
+// Baked at build time by electron-vite's `define`; absent under vitest unless a
+// test sets it, hence the typeof guard.
+declare const __APP_VERSION__: string
+function runningAppVersion(): string {
+  return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+}
 
 export type StatusLineFont = 'sans' | 'mono'
 
@@ -639,6 +647,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...settings,
+      // aicc_planning#469: the channel main's updater uses (the saved choice, or
+      // else this build's own channel), so the title bar chip, the footer pill,
+      // Settings and the Review page show it from the first screen. It never
+      // sets updateChannelChosen: only the user's own pick does.
+      updateChannel: effectiveUpdateChannel(settings, runningAppVersion()),
       // Deep-merge nested objects so users with older saved configs still pick up
       // newly added fields (e.g. statusLine.font/fontSize) instead of getting undefined.
       statusLine: { ...DEFAULT_STATUS_LINE, ...(settings.statusLine || {}) },

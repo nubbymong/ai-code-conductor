@@ -30,6 +30,7 @@ import { readConfig } from './config-manager'
 import { readRegistry, writeRegistry } from './registry'
 import { getDataDirectory } from './data-paths'
 import { ghStartCommand } from './github/gh-program'
+import { effectiveUpdateChannel, type SavedUpdateChannel } from '../shared/build-identity'
 import macosFloorsJson from '../../resources/macos-release-floors.json'
 
 const execFileAsync = promisify(execFile)
@@ -513,13 +514,18 @@ function readSystemVersion(): string | null {
   }
 }
 
-/** Read the update channel from user settings */
-function getUpdateChannel(): UpdateChannel {
+/**
+ * The update channel in effect: the saved choice, or else the running build's
+ * channel (effectiveUpdateChannel, aicc_planning#469). A beta or rc build with
+ * no saved choice checks the beta channel from its first check. The verbose
+ * logging baseline at start (index.ts) reads this too.
+ */
+export function getUpdateChannel(): UpdateChannel {
+  let settings: SavedUpdateChannel | null = null
   try {
-    const settings = readConfig<{ updateChannel?: string }>('settings')
-    if (settings?.updateChannel === 'beta') return 'beta'
-  } catch { /* fall through */ }
-  return 'stable'
+    settings = readConfig<SavedUpdateChannel>('settings')
+  } catch { /* no saved settings: the build's own channel */ }
+  return effectiveUpdateChannel(settings, getRunningVersion())
 }
 
 // ── Public GitHub API (anonymous) ────────────────────────────────────────

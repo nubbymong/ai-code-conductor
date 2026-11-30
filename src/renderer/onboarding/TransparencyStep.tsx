@@ -60,9 +60,10 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
   }, [claudeOn])
 
   // Pre-select the channel that matches the running build -- once, and never
-  // over an explicit choice (updateChannelChosen). Written rather than merely
-  // displayed: the updater and the beta re-onboarding gate both read the
-  // PERSISTED value, so a pre-selection that isn't saved fixes nothing.
+  // over an explicit choice (updateChannelChosen), which this never sets.
+  // Since aicc_planning#469 the settings store already shows this build's
+  // channel when settings load (effectiveUpdateChannel) and main's updater
+  // applies the same rule, so this is a backstop that saves what is shown.
   useEffect(() => {
     const s = useSettingsStore.getState()
     if (buildChannel === 'stable') return

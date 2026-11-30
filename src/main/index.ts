@@ -45,7 +45,7 @@ import { providerUseWithoutLease } from './provider-in-use'
 import { registerDebugHandlers, registerAccountLogFolderHandlers } from './ipc/debug-handlers'
 import { disableDebugMode } from './debug-capture'
 import { registerUpdateHandlers } from './ipc/update-handlers'
-import { adoptRenamedRepoIfLive } from './github-update'
+import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
@@ -832,10 +832,11 @@ if (!gotTheLock) {
     // app.log) so field issues are captured. NEVER on stable. This enables only
     // the verbose level, NOT the per-event hot-path TRACE logs and NOT the heavy
     // per-PTY debug capture (debugMode) -- so it's perf-neutral. Sticky baseline:
-    // toggling debug mode off later won't silence it on beta.
+    // toggling debug mode off later won't silence it on beta. The channel is the
+    // one the updater uses (getUpdateChannel), so a beta build with no saved
+    // choice logs verbosely from its first run (aicc_planning#469).
     try {
-      const ch = readConfig<{ updateChannel?: string }>('settings')?.updateChannel
-      if (ch === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
+      if (getUpdateChannel() === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
     } catch { /* settings unreadable this early -- skip */ }
     registerAccountProfilesHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature

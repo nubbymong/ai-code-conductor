@@ -38,6 +38,35 @@ export function channelForVersion(version: string): ReleaseChannel {
   return m && m[1] ? 'beta' : 'stable'
 }
 
+/** The two saved settings the update channel rule reads, as the settings file holds them. */
+export interface SavedUpdateChannel {
+  updateChannel?: unknown
+  updateChannelChosen?: unknown
+}
+
+/**
+ * The update channel in effect: what the updater asks, what the verbose
+ * logging baseline follows, and what the Beta chip, the footer pill, Settings
+ * and the Review page show (aicc_planning#469). Main and the renderer both
+ * use this, so they cannot disagree.
+ *
+ *   - A choice the user made (`updateChannelChosen`) is kept, either way.
+ *   - Otherwise a saved `beta` stays beta: choices made before the flag
+ *     existed (15 Aug 2026) carry no flag.
+ *   - Otherwise the channel of the build that is running (channelForVersion):
+ *     a beta or rc build is on beta from its first update check, and a stable
+ *     build is on stable.
+ *
+ * Before this, a prerelease build used the stable channel until the first-run
+ * Review page saved beta, and kept it on an install that never shows that page.
+ */
+export function effectiveUpdateChannel(saved: SavedUpdateChannel | null | undefined, runningVersion: string): ReleaseChannel {
+  const savedBeta = saved?.updateChannel === 'beta'
+  if (saved?.updateChannelChosen === true) return savedBeta ? 'beta' : 'stable'
+  if (savedBeta) return 'beta'
+  return channelForVersion(runningVersion)
+}
+
 /**
  * Normalise a sha for display: the first 7 hex chars of whatever was baked in
  * (a full 40-char GITHUB_SHA or an already-short local one). Anything that is
