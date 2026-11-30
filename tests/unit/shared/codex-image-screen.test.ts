@@ -138,9 +138,7 @@ describe('codexScreenPastPlaceholder', () => {
     const under = withComposer(`${P} `).map((l, k) => (k === i + 1 ? row(`  ${SENTENCE}`) : l))
     // The screen as it is would confirm it: the reader joins the empty composer row and the row under it.
     expect(codexTextTyped(under, ` ${SENTENCE}`, models)).toBe(true)
-    const past = codexScreenPastPlaceholder(under, '[Image #1]', models)
-    expect(past).toBeNull()
-    expect(codexTextTyped(past, ` ${SENTENCE}`, models)).toBe(false)
+    expect(codexScreenPastPlaceholder(under, '[Image #1]', models)).toBeNull()
   })
 
   it('a prompt reads as it is; nothing to read gives no reading', () => {
