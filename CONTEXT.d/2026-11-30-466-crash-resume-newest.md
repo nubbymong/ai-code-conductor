@@ -47,9 +47,12 @@ conversation's id.** Claude Code writes a new transcript at its first message
 (after a `/clear`, and in a new tab), so the bind right after it usually names
 a file that is not there yet. The tab is then saved with no resume target (the
 aicc_planning#104 rule) and, new, `pendingResumeUuid`: the conversation its
-bind names (session-resume-enrich.ts; main only, the renderer never sends or
-reads it). At the next start a tab saved with no target takes its own row for
-that same conversation whatever `savedAt` says, once the transcript is there.
+bind names (session-resume-enrich.ts). Only main sets it. The renderer never
+sets or reads it, but while the resume prompt is unanswered every save of the
+tab list hands back, untouched, the saved set the prompt offers, mark included,
+so `session:save` must keep it. At the next start a tab saved with no target
+takes its own row for that same conversation whatever `savedAt` says, once the
+transcript is there.
 So a save of the tab list between the `/clear` and the first message (a tab
 opened or closed, an account pin), later than the row, no longer hides it, and
 a new tab whose first bind lands before its first save is covered the same

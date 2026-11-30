@@ -70,7 +70,20 @@ function rig() {
     },
     onExactBind: (sessionId) => { core.persistOnMove(sessionId) },
   })
-  const save = vi.fn((_s: SessionState) => true)
+  /** The saved file: a copy of the state taken at each write that succeeded.
+   *  A copy, because the state main hands to the write is its own cache, which
+   *  a later re-stamp changes in place; the file does not change with it. */
+  const disk: SessionState[] = []
+  let writesFail = false
+  const save = vi.fn((s: SessionState) => {
+    if (writesFail) return false
+    disk.push(JSON.parse(JSON.stringify(s)) as SessionState)
+    return true
+  })
+  /** Every later write fails (a held file, a full disk, the read-failure latch), or works again. */
+  const failWrites = (on: boolean) => { writesFail = on }
+  /** The saved file as the last write that succeeded left it. */
+  const file = () => disk.at(-1)!
   const log = vi.fn()
   const core = createSessionDurability({
     enrichDeps: {
@@ -87,25 +100,25 @@ function rig() {
   })
   /** A hook or status line reports the tab's transcript; the debounce settles. */
   const bind = (id: string, t: { uuid: string }) => { binder.notifyTranscriptPath(id, pathOf(t)); advance(100) }
-  /** What the last write holds for a tab. */
+  /** What the saved file holds for a tab. */
   const written = (id: string) => {
-    const s = save.mock.calls.at(-1)![0].sessions.find((x) => x.id === id)
+    const s = file().sessions.find((x) => x.id === id)
     return s ? { uuid: s.resumeUuid, cwd: s.resumeCwd } : undefined
   }
-  /** The conversation the last write marks a tab as bound to with no transcript yet. */
-  const boundUnwritten = (id: string) => save.mock.calls.at(-1)![0].sessions.find((x) => x.id === id)?.pendingResumeUuid
+  /** The conversation the saved file marks a tab as bound to with no transcript yet. */
+  const boundUnwritten = (id: string) => file().sessions.find((x) => x.id === id)?.pendingResumeUuid
   /** The renderer's save of the tab list, stamped with the clock now. */
   const rendererSave = (tabs: Array<Record<string, unknown>>) =>
     core.saveEnriched({ sessions: tabs.map((t) => ({ provider: 'claude', ...t })) as any, activeSessionId: null, savedAt: now } as SessionState)
-  /** The next start: the file as last written, read back through the restore step. */
+  /** The next start: the saved file, read back through the restore step. */
   const nextStart = async () => {
-    const file = JSON.parse(JSON.stringify(save.mock.calls.at(-1)![0])) as SessionState
-    return preferNewerConversationRecords(file, {
+    const loaded = JSON.parse(JSON.stringify(file())) as SessionState
+    return preferNewerConversationRecords(loaded, {
       readRecord: async (id) => rows.get(id) ?? null,
       resolveResumeTargetFromTranscript: resolve,
     })
   }
-  return { binder, d: core, save, log, rows, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
+  return { binder, d: core, save, failWrites, file, log, rows, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
 }
 
 describe('a move to another conversation is saved at once (aicc_planning#466, part 1)', () => {
@@ -152,10 +165,10 @@ describe('a move to another conversation is saved at once (aicc_planning#466, pa
     r.binder.registerRun('T', A.cwd, 1)
     r.bind('T', A)
     r.rendererSave([{ id: 'T' }])
-    const savedAt = r.save.mock.calls.at(-1)![0].savedAt
+    const savedAt = r.file().savedAt
     r.advance(60_000)
     r.bind('T', B)
-    expect(r.save.mock.calls.at(-1)![0].savedAt).toBe(savedAt)
+    expect(r.file().savedAt).toBe(savedAt)
   })
 
   it('nothing is written before the first save this run, after a clear, or for a tab the saved state does not hold', () => {
@@ -240,7 +253,7 @@ describe('a move to another conversation is saved at once (aicc_planning#466, pa
     r.binder.registerRun('T', A.cwd, 1)
     r.bind('T', A)
     r.rendererSave([{ id: 'T' }])
-    r.save.mockReturnValue(false)
+    r.failWrites(true)
     r.log.mockClear()
     r.bind('T', B)
     expect(r.log.mock.calls.map((c) => c[0]).join('\n')).toMatch(new RegExp(`the save on the move of session T [^\\n]*${notWritten.source}`))
@@ -316,7 +329,7 @@ describe('the next start takes the newer record (aicc_planning#466, parts 2 and 
     r.bind('T', B) // /clear: the hook names B before Claude Code has written it
     r.advance(1_000)
     r.rendererSave([{ id: 'T' }, { id: 'U' }]) // a tab opened: saved later than T's record
-    expect(r.save.mock.calls.at(-1)![0].savedAt).toBeGreaterThan(r.rows.get('T')!.updatedAt)
+    expect(r.file().savedAt).toBeGreaterThan(r.rows.get('T')!.updatedAt)
     r.advance(60_000)
     r.unwritten.delete(B.uuid) // the first message writes B
     r.bind('T', B) // its hooks repeat the same path: no move, nothing saved
@@ -383,7 +396,7 @@ describe('the next start takes the newer record (aicc_planning#466, parts 2 and 
     r.binder.registerRun('T', A.cwd, 1)
     r.bind('T', A)
     r.rendererSave([{ id: 'T' }])
-    const stale = JSON.parse(JSON.stringify(r.save.mock.calls.at(-1)![0])) as SessionState
+    const stale = JSON.parse(JSON.stringify(r.file())) as SessionState
     r.advance(1_000)
     r.bind('T', B)
     expect(r.rows.get('T')?.uuid).toBe(B.uuid)

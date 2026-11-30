@@ -247,14 +247,17 @@ export interface SavedSession {
   resumeUuid?: string
   resumeCwd?: string
   /**
-   * aicc_planning#466, main only (the renderer never sends or reads it): the
-   * conversation the tab's exact bind named at this save while its transcript
-   * could not be read yet (Claude Code writes it at the first message after a
-   * /clear, and in a new tab), so the tab is saved with no resume target.
-   * Written by main's save (session-resume-enrich.ts). At the next start the
-   * tab takes its conversation record for this same conversation whatever
-   * the save time says, once the transcript is there
-   * (session-restore-newest.ts).
+   * aicc_planning#466, set by main only: the conversation the tab's exact
+   * bind named at this save while its transcript could not be read yet
+   * (Claude Code writes it at the first message after a /clear, and in a new
+   * tab), so the tab is saved with no resume target. Written by main's save
+   * (session-resume-enrich.ts). At the next start the tab takes its
+   * conversation record for this same conversation whatever the save time
+   * says, once the transcript is there (session-restore-newest.ts). The
+   * renderer never sets or reads it, but it does send it back: while the
+   * resume prompt is unanswered, every save of the tab list hands back,
+   * untouched, the saved set the prompt offers (session-persistence.ts
+   * buildSessionState). So session:save must keep it, never strip it.
    */
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
