@@ -40,15 +40,15 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const FISH: RemoteMachineRecord = { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }
 const SID = remoteSessionId('tab-1')
-const FOLDER = `/home/nick/.aicc/${MACHINE.did}/sessions/${SID}`
+const FOLDER = `/home/dev/.aicc/${MACHINE.did}/sessions/${SID}`
 const BIN = `${FOLDER}/bin`
-const CLI = { program: '/home/nick/.local/bin/claude', args: ['--model', 'opus'], env: { ONE: '1' } }
+const CLI = { program: '/home/dev/.local/bin/claude', args: ['--model', 'opus'], env: { ONE: '1' } }
 const TERMINAL = { COLORFGBG: '15;0' }
 
 describe('remoteLaunchSpec: the stand-in\'s bin/ first on PATH, in both shapes', () => {
@@ -65,7 +65,7 @@ describe('remoteLaunchSpec: the stand-in\'s bin/ first on PATH, in both shapes',
     // The PATH the rc files start from is the host account's, unchanged.
     expect(spec.env.PATH).toBe(MACHINE.path)
     expect(Object.keys(spec.env)).toEqual(['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TERM', 'COLORTERM', 'ONE', 'COLORFGBG'])
-    expect(spec.cwd).toBe('/home/nick/work')
+    expect(spec.cwd).toBe('/home/dev/work')
   })
 
   it('a login shell outside the sh family (no wrapper, no rc file): the folder goes in front of the host account\'s PATH', () => {
@@ -97,7 +97,7 @@ describe('remoteLaunchSpec: the stand-in\'s bin/ first on PATH, in both shapes',
       expect(remoteLaunchSpec(m, { ...CLI, clipStandIn: true }, TERMINAL, '~', 100, 30, folder).argv[3]).toBe(PLAIN_WRAPPER)
       expect(remoteLaunchSpec({ ...FISH, home }, { ...CLI, clipStandIn: true }, TERMINAL, '~', 100, 30, folder).env.PATH).toBe(MACHINE.path)
     }
-    expect(clipStandInFolder(MACHINE, { clipStandIn: true }, 'home/nick/x')).toBeNull()
+    expect(clipStandInFolder(MACHINE, { clipStandIn: true }, 'home/dev/x')).toBeNull()
     expect(clipStandInFolder(MACHINE, { clipStandIn: true }, '')).toBeNull()
     // A space or another plain character is fine, and a trailing slash goes.
     expect(clipStandInFolder(MACHINE, { clipStandIn: true }, '/home/my name/s/')).toBe('/home/my name/s/bin')
@@ -115,12 +115,12 @@ describe('remoteLaunchSpec: the stand-in\'s bin/ first on PATH, in both shapes',
 })
 
 describe('the Claude package asks for the stand-in for a session, never for a sign-in', () => {
-  const o: RemoteLaunchOptions = { reconnect: false, cwd: '/home/nick', settings: null, tools: true }
+  const o: RemoteLaunchOptions = { reconnect: false, cwd: '/home/dev', settings: null, tools: true }
   it('its session launch carries clipStandIn; remoteLaunchOf builds the spec with the session folder\'s bin/', () => {
     const helper = remoteHelperCommands(MACHINE, SID)
     expect(claudeRemoteLaunch.launch(o, MACHINE, helper, []).clipStandIn).toBe(true)
-    expect(claudeRemoteLaunch.launch({ ...o, configDir: '/home/nick/.aicc/accounts/p1', signIn: {} }, MACHINE, helper, []).clipStandIn).not.toBe(true)
-    const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~', detachable: false } }, null, () => true, SID, 100, 30, true)
+    expect(claudeRemoteLaunch.launch({ ...o, configDir: '/home/dev/.aicc/accounts/p1', signIn: {} }, MACHINE, helper, []).clipStandIn).not.toBe(true)
+    const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false } }, null, () => true, SID, 100, 30, true)
     expect(plan.first.clipStandIn).toBe(true)
     expect(plan.spec.argv.slice(0, 6)).toEqual(['/bin/bash', '-il', '-c', CLIP_STAND_IN_WRAPPER, MACHINE.claudePath, `${helper.folder}/bin`])
     expect(plan.spec.argv.slice(6, 8)).toEqual(['--settings', `${helper.folder}/settings.json`])
@@ -173,7 +173,7 @@ let store = ''
 let logs: string[] = []
 let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
-const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~/work', detachable: false }
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 
 function plugIn(machine: RemoteMachineRecord): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })

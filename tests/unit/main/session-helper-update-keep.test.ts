@@ -133,7 +133,7 @@ beforeEach(() => {
   helper = new FakeHelper()
   logs = []
   facts = {
-    [CLAUDE_TAB]: { conversation: CONV, account: 'profile-mt4okz66-147e4a', hookFolder: null },
+    [CLAUDE_TAB]: { conversation: CONV, account: 'profile-abcd1234-0a1b2c', hookFolder: null },
     [OTHER_TAB]: { conversation: OTHER_CONV, account: 'acct-7', hookFolder: HOOK_FOLDER },
   }
   removed = []
@@ -188,9 +188,9 @@ describe('an app update keeps a held agent session running (S16 step 4)', () => 
     expect(logs).toContain('[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again, and 2 agent session(s) are let go of with their CLIs running, recorded for the next start; 0 kept terminal(s) are left running')
     // Recorded before the kill: provider, conversation, account and hook folder.
     expect(keptOnDisk()).toEqual([`${claudeSid}.json`, `${otherSid}.json`].sort())
-    expect(readKept(claudeSid)).toEqual({ v: 1, session: claudeSid, label: CLAUDE_TAB, provider: 'claude', conversation: CONV, account: 'profile-mt4okz66-147e4a', hookFolder: null, folder: CWD, hooks: 'holder', at: expect.any(Number) })
+    expect(readKept(claudeSid)).toEqual({ v: 1, session: claudeSid, label: CLAUDE_TAB, provider: 'claude', conversation: CONV, account: 'profile-abcd1234-0a1b2c', hookFolder: null, folder: CWD, hooks: 'holder', at: expect.any(Number) })
     expect(readKept(otherSid)).toMatchObject({ session: otherSid, label: OTHER_TAB, provider: 'codex', conversation: OTHER_CONV, account: 'acct-7', hookFolder: HOOK_FOLDER })
-    expect(logs).toContain(`[session-helper] ${claudeSid}: an app update lets go of this claude session of tab ${CLAUDE_TAB} with its CLI running, and records it for the next start (conversation ${CONV}, account profile-mt4okz66-147e4a, hook folder none)`)
+    expect(logs).toContain(`[session-helper] ${claudeSid}: an app update lets go of this claude session of tab ${CLAUDE_TAB} with its CLI running, and records it for the next start (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none)`)
     // The launch bindings keep each one's files at its kill while the update goes on.
     expect(launchKeptForUpdate(CLAUDE_TAB)).toBe(true)
     expect(launchKeptForUpdate(OTHER_TAB)).toBe(true)
@@ -373,7 +373,7 @@ describe('the next start, with no take-over wired for the provider (S16 step 5 n
     void m2.start(ON_AGENTS)
     setSessionHelper(m2)
     // Synchronous: read, logged, removed, before the copy, the listing or any tab.
-    expect(keptLine(claudeSid)).toBe(`[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-mt4okz66-147e4a, hook folder none); it is ended, and its tab resumes the conversation as before, because a take-over of this provider's sessions is not built`)
+    expect(keptLine(claudeSid)).toBe(`[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none); it is ended, and its tab resumes the conversation as before, because a take-over of this provider's sessions is not built`)
     expect(keptLine(otherSid)).toBe(`[session-helper] ${otherSid}: the last run's update kept this codex session of tab ${OTHER_TAB} running (conversation ${OTHER_CONV}, account acct-7, hook folder ccc-codex-hook-AbC123); it is ended, and its tab resumes the conversation as before, because a take-over of this provider's sessions is not built`)
     expect(bySession(removed)).toEqual([
       { sessionId: CLAUDE_TAB, provider: 'claude', hookFolder: null },

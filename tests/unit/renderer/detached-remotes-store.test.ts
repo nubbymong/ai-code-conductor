@@ -16,7 +16,7 @@ const entry = (over: Partial<DetachedRemote> = {}): DetachedRemote => ({
   sessionId: 'sess-1',
   configId: 'cfg-1',
   host: 'pi.local',
-  username: 'mong',
+  username: 'ops',
   remotePath: '~/work',
   mux: 'tmux',
   label: 'Pi',

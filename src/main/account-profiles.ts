@@ -466,10 +466,10 @@ function entryGrantLeaves(entry: string): boolean {
  * earlier version of this tried to recognise the pair by shape instead: two
  * full-control entries, one of whose ACCOUNT name matched the current user. An
  * adversarial pass showed on a real machine that a DACL of
- * `[Everyone:(OI)(CI)(F), NICK_DESKTOP\nicho:(OI)(CI)(F)]` satisfies that and
+ * `[Everyone:(OI)(CI)(F), DEV_DESKTOP\dev:(OI)(CI)(F)]` satisfies that and
  * was reported hardened with the write skipped -- leaving Everyone in Full
  * Control of a credential directory, which is the exposure this whole branch
- * exists to remove. `[EVILPC\nicho:(OI)(CI)(F), EVILPC\bob:(OI)(CI)(F)]` passed
+ * exists to remove. `[EVILPC\dev:(OI)(CI)(F), EVILPC\bob:(OI)(CI)(F)]` passed
  * it too: the account half is compared without its domain, so a same-named
  * principal from another machine (the resources dir is allowed to be a network
  * share) read as the current user. Nothing about the second entry was checked

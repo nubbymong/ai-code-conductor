@@ -273,9 +273,9 @@ describe('a provider whose answer is no wait: what was queued goes at once', () 
 describe('a tab through the session helper on its machine names its provider to its terminal', () => {
   const SHA = 'a'.repeat(64)
   const MACHINE: RemoteMachineRecord = {
-    did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'nick', label: 'Ubuntu', addedAt: 1,
-    os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true,
-    claudePath: '/home/nick/.npm-global/bin/claude', path: '/home/nick/.npm-global/bin:/usr/bin:/bin', lang: 'C.UTF-8',
+    did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'dev', label: 'Ubuntu', addedAt: 1,
+    os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
+    claudePath: '/home/dev/.npm-global/bin/claude', path: '/home/dev/.npm-global/bin:/usr/bin:/bin', lang: 'C.UTF-8',
     helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   }
   const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~/work', 100, 30)

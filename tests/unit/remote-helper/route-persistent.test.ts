@@ -15,12 +15,12 @@ import type { SSHOptions } from '../../../src/main/ssh-options'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'nick', label: 'Ubuntu', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
+  did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'dev', label: 'Ubuntu', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
   path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
-const PERSISTENT: SSHOptions = { host: 'ubuntu.lan', port: 22, username: 'nick', remotePath: '~' }
+const PERSISTENT: SSHOptions = { host: 'ubuntu.lan', port: 22, username: 'dev', remotePath: '~' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
 const MARKED: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
@@ -41,7 +41,7 @@ describe('route: an SSH Persistent tab, switch on', () => {
   })
 
   it('a user KillExcludeUsers names is admitted where KillUserProcesses is yes', () => {
-    expect(route({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root nick', linger: 'no' } } })).toMatchObject({ via: 'helper' })
+    expect(route({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root dev', linger: 'no' } } })).toMatchObject({ via: 'helper' })
   })
 
   const today: Array<[string, Partial<RouteInput>, string]> = [
@@ -116,22 +116,22 @@ describe('logind as the last Check read it', () => {
   const cases: Array<[RemoteMachineRecord['logind'], 'on' | 'off' | 'unknown' | 'unread']> = [
     [{ kill: 'no', exclude: '', linger: '' }, 'off'],
     [{ kill: 'yes', exclude: 'root', linger: 'yes' }, 'on'],
-    [{ kill: 'yes', exclude: 'root nick', linger: 'no' }, 'off'],
+    [{ kill: 'yes', exclude: 'root dev', linger: 'no' }, 'off'],
     // This build's Check wrote it and read nothing: 'unread' (no Check mends it).
     [{ kill: '', exclude: 'root', linger: 'no' }, 'unread'],
     // No Check of this build wrote it: 'unknown' (a Check mends it).
     [undefined, 'unknown'],
   ]
   for (const [logind, want] of cases) {
-    it(`${JSON.stringify(logind)} reads ${want}`, () => { expect(logoutCleanUp({ user: 'nick', logind })).toBe(want) })
+    it(`${JSON.stringify(logind)} reads ${want}`, () => { expect(logoutCleanUp({ user: 'dev', logind })).toBe(want) })
   }
   it('the card says why SSH Persistent keeps the usual path, and nothing where it may go through the helper', () => {
-    expect(persistentNote({ user: 'nick', logind: { kill: 'no', exclude: '', linger: 'no' } })).toBeUndefined()
-    expect(persistentNote({ user: 'nick', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toContain('KillUserProcesses yes, Linger no')
-    expect(persistentNote({ user: 'nick', logind: undefined })).toContain('Press Check')
+    expect(persistentNote({ user: 'dev', logind: { kill: 'no', exclude: '', linger: 'no' } })).toBeUndefined()
+    expect(persistentNote({ user: 'dev', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toContain('KillUserProcesses yes, Linger no')
+    expect(persistentNote({ user: 'dev', logind: undefined })).toContain('Press Check')
   })
   it('a Check that read nothing from logind is never told to press Check again', () => {
-    const note = persistentNote({ user: 'nick', logind: { kill: '', exclude: '', linger: '' } })
+    const note = persistentNote({ user: 'dev', logind: { kill: '', exclude: '', linger: '' } })
     expect(note).toBe('SSH Persistent tabs keep the usual SSH path here: its last check got no answer from logind (no loginctl there, or no logind).')
     expect(note).not.toContain('Press Check')
     expect(ROUTE_WHY.cleanUpUnread).not.toMatch(/press Check/i)

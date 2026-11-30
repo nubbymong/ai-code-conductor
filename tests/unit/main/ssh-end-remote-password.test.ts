@@ -1,7 +1,7 @@
 // #572: "End remote" on a password-auth host was a SILENT NO-OP — the kill
 // exec ran with BatchMode=yes (key/agent only), failed fast, and the remote
 // tmux+claude survived every End click, accumulating ~350MB orphans per
-// "ended" session until the host ran out of memory (the mongminer incident,
+// "ended" session until the host ran out of memory (the pi-box incident,
 // 2026-08-30). endSshRemote now answers exactly one real password prompt over
 // a dedicated PTY for password targets, and stays the BatchMode exec for key
 // targets. These tests pin both shapes and the prompt discipline: the match
@@ -430,13 +430,13 @@ describe('endSshRemote — container runtime (#572 one hop deeper)', () => {
   // THE T21 SHAPE: password host + rootful container = two prompts, in order.
   it('password host + rootful container: answers ssh THEN sudo, each with its own secret', async () => {
     _setSshTargetForTest('sid-ctr-two', {
-      username: 'nm', host: 'hT', port: 22, password: 'ssh-pw',
+      username: 'dev', host: 'hT', port: 22, password: 'ssh-pw',
       runtime: { ...CONTAINER, sudo: true }, sudoPassword: 'sudo-pw',
     })
     const p = endSshRemote('sid-ctr-two')
     const fake = lastPty()
     // 1) ssh's own prompt, in the RC9 ConPTY-glued shape.
-    fake.data!("\x1b[?25lnm@hT's password: ")
+    fake.data!("\x1b[?25ldev@hT's password: ")
     expect(fake.writes).toEqual(['ssh-pw\r'])
     // ssh answers its prompt with a bare newline. Before the tail was consumed
     // on answering, THIS chunk still ended on the already-answered prompt line
@@ -456,11 +456,11 @@ describe('endSshRemote — container runtime (#572 one hop deeper)', () => {
   })
 
   it('password host + ROOTLESS container: still exactly ONE prompt, and no sudo in the remote command', async () => {
-    _setSshTargetForTest('sid-ctr-pw-rootless', { username: 'nm', host: 'hR', port: 22, password: 'ssh-pw', runtime: CONTAINER })
+    _setSshTargetForTest('sid-ctr-pw-rootless', { username: 'dev', host: 'hR', port: 22, password: 'ssh-pw', runtime: CONTAINER })
     const p = endSshRemote('sid-ctr-pw-rootless')
     const fake = lastPty()
     expect(fake.args.join(' ')).not.toContain('sudo')
-    fake.data!("nm@hR's password: ")
+    fake.data!("dev@hR's password: ")
     expect(fake.writes).toEqual(['ssh-pw\r'])
     // No sudo prompt can follow, so a later prompt-shaped line writes nothing.
     fake.data!('\r\npassword:')
@@ -492,7 +492,7 @@ describe('endSshRemote — container runtime (#572 one hop deeper)', () => {
       // key, so ssh never prompts and the FIRST prompt to arrive is sudo's.
       // Positionally that was the ssh password — typed at sudo's prompt.
       _setSshTargetForTest('sid-stale-pw', {
-        username: 'nm', host: 'hSt', port: 22, password: 'ssh-pw',
+        username: 'dev', host: 'hSt', port: 22, password: 'ssh-pw',
         runtime: { ...CONTAINER, sudo: true }, sudoPassword: 'sudo-pw',
       })
       const p = endSshRemote('sid-stale-pw')
@@ -500,7 +500,7 @@ describe('endSshRemote — container runtime (#572 one hop deeper)', () => {
       fake.data!('password:')
       expect(fake.writes).toEqual(['sudo-pw\r'])
       // And the ssh secret is still available for a prompt of its own shape.
-      fake.data!("\r\nnm@hSt's password: ")
+      fake.data!("\r\ndev@hSt's password: ")
       expect(fake.writes).toEqual(['sudo-pw\r', 'ssh-pw\r'])
       fake.exit!({ exitCode: 0 })
       await expect(p).resolves.toBe('completed')
@@ -556,12 +556,12 @@ describe('endSshRemote — container runtime (#572 one hop deeper)', () => {
 
   it('neither the sudo password nor the ssh password reaches a log line', async () => {
     _setSshTargetForTest('sid-ctr-log', {
-      username: 'nm', host: 'hL', port: 22, password: 'sshhunter2',
+      username: 'dev', host: 'hL', port: 22, password: 'sshhunter2',
       runtime: { ...CONTAINER, sudo: true }, sudoPassword: 'sudohunter2',
     })
     const p = endSshRemote('sid-ctr-log')
     const fake = lastPty()
-    fake.data!("nm@hL's password: ")
+    fake.data!("dev@hL's password: ")
     fake.data!('\r\n')
     fake.data!('password:')
     fake.exit!({ exitCode: 0 })
@@ -662,11 +662,11 @@ describe('endSshRemote -- rootful container with no saved sudo password (T24)', 
   })
 
   it('password host (PTY): the sentinel is read through ConPTY-glued escapes', async () => {
-    _setSshTargetForTest('sid-t24-pw', { username: 'nm', host: 'rocky.lan', port: 22, password: 'ssh-pw', runtime: ROOTFUL })
+    _setSshTargetForTest('sid-t24-pw', { username: 'dev', host: 'rocky.lan', port: 22, password: 'ssh-pw', runtime: ROOTFUL })
     const p = endSshRemoteDetailed('sid-t24-pw')
     const fake = lastPty()
     const nonce = nonceOf(remoteOf(fake.args))
-    fake.data!("\x1b[?25lnm@rocky.lan's password: ")
+    fake.data!("\x1b[?25ldev@rocky.lan's password: ")
     expect(fake.writes).toEqual(['ssh-pw\r'])
     fake.data!('\r\n')
     // The token split by a colour reset, and wrapped in cursor show/hide.
@@ -681,11 +681,11 @@ describe('endSshRemote -- rootful container with no saved sudo password (T24)', 
   // endSshRemoteDetailed's onData, change `output = (output + d).slice(-CAP)`
   // to `output = d.slice(-CAP)`.
   it('password host (PTY): a sentinel split across two chunks, then a repaint chunk, then exit, still resolves container-needs-sudo', async () => {
-    _setSshTargetForTest('sid-t24-split', { username: 'nm', host: 'rocky.lan', port: 22, password: 'ssh-pw', runtime: ROOTFUL })
+    _setSshTargetForTest('sid-t24-split', { username: 'dev', host: 'rocky.lan', port: 22, password: 'ssh-pw', runtime: ROOTFUL })
     const p = endSshRemoteDetailed('sid-t24-split')
     const fake = lastPty()
     const nonce = nonceOf(remoteOf(fake.args))
-    fake.data!("nm@rocky.lan's password: ")
+    fake.data!("dev@rocky.lan's password: ")
     expect(fake.writes).toEqual(['ssh-pw\r'])
     fake.data!('\r\n')
     fake.data!('\r\nCCC_END_SUDO_NEE')

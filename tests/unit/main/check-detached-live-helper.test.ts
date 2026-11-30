@@ -28,7 +28,7 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => ({ record: vi.fn(), report: vi.fn() }) }))
 vi.mock('../../../src/main/canvas/canvas-session-link', () => ({ noteSessionSpawnForCanvas: vi.fn() }))
 vi.mock('../../../src/main/config-manager', () => ({
-  readConfig: (key: string) => (key === 'configs' ? [{ id: 'cfgA', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' } }] : null),
+  readConfig: (key: string) => (key === 'configs' ? [{ id: 'cfgA', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' } }] : null),
 }))
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => undefined }))
 let registryOnDisk: unknown[] = []
@@ -41,7 +41,7 @@ const check = handlers.get(IPC.SSH_CHECK_DETACHED_LIVE)!
 
 const DID = '0123456789abcdef0123456789abcdef'
 const entry = (sessionId: string, over: Record<string, unknown> = {}) => ({
-  sessionId, configId: 'cfgA', host: 'pi.lan', username: 'nick', remotePath: '~/work', port: 22, runtime: { type: 'host' }, mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
+  sessionId, configId: 'cfgA', host: 'pi.lan', username: 'dev', remotePath: '~/work', port: 22, runtime: { type: 'host' }, mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
 })
 
 beforeEach(() => {
@@ -57,7 +57,7 @@ describe('ssh:checkDetachedLive: a helper entry\'s liveness is list mode\'s', ()
     remoteHelperLiveness.mockImplementation(async () => ({ outcome: 'verified', liveSessionIds: ['kept-1'] }))
     const res = await check({}, { configId: 'cfgA', sessionIds: ['kept-1', 'kept-2'] })
     expect(remoteHelperLiveness).toHaveBeenCalledTimes(1)
-    expect(remoteHelperLiveness.mock.calls[0][0]).toMatchObject({ host: 'pi.lan', port: 22, username: 'nick' })
+    expect(remoteHelperLiveness.mock.calls[0][0]).toMatchObject({ host: 'pi.lan', port: 22, username: 'dev' })
     expect(remoteHelperLiveness.mock.calls[0][1]).toEqual(['kept-1', 'kept-2'])
     expect(probeTmuxLive).not.toHaveBeenCalled()
     expect(res).toEqual({ outcome: 'verified', liveSessionIds: ['kept-1'] })

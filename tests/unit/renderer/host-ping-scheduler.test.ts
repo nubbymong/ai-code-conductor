@@ -48,7 +48,7 @@ const entry = (id: string, host: string, configId = 'cfg-1'): DetachedRemote => 
   sessionId: id,
   configId,
   host,
-  username: 'mong',
+  username: 'dev',
   remotePath: '~/work',
   mux: 'tmux',
   label: id,
@@ -59,7 +59,7 @@ const cfg = (id: string, host: string): any => ({
   id,
   label: id,
   sessionType: 'ssh',
-  sshConfig: { host, port: 22, username: 'mong', remotePath: '~/work' },
+  sshConfig: { host, port: 22, username: 'dev', remotePath: '~/work' },
 })
 
 const reachable = (host: string): HostPingResult => ({ host, reachable: true, via: 'icmp' })

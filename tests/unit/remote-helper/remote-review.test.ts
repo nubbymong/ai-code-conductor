@@ -56,11 +56,11 @@ import registryJson from '../../../resources/model-registry.json'
 const SHA = 'a'.repeat(64)
 const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: '', linger: 'no' },
-  codex: { path: '/home/nick/.npm-global/bin/codex', version: '0.157.1' }, git: '2.47.1',
+  codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.157.1' }, git: '2.47.1',
 }
 const INSTALL = 'f'.repeat(32)
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
@@ -75,18 +75,18 @@ describe('a remote tab\'s registration for a review on its machine', () => {
   afterEach(() => { forgetRemoteReviewSession('rr-reg') })
 
   it('a project folder there is registered; the home folder, a folder above it, the root or a relative path never is', () => {
-    expect(registerRemoteReviewSession('rr-reg', { did: MACHINE.did, cwd: '/home/nick/proj' }, '/home/nick')).toBe(true)
-    expect(remoteReviewTarget('rr-reg')).toEqual({ did: MACHINE.did, cwd: '/home/nick/proj' })
-    for (const cwd of ['/home/nick', '/home/nick/', '/home/nick/.', '/home', '/', '//', 'proj', '/home/nick/proj/..']) {
-      expect(registerRemoteReviewSession('rr-reg', { did: MACHINE.did, cwd }, '/home/nick'), cwd).toBe(false)
+    expect(registerRemoteReviewSession('rr-reg', { did: MACHINE.did, cwd: '/home/dev/proj' }, '/home/dev')).toBe(true)
+    expect(remoteReviewTarget('rr-reg')).toEqual({ did: MACHINE.did, cwd: '/home/dev/proj' })
+    for (const cwd of ['/home/dev', '/home/dev/', '/home/dev/.', '/home', '/', '//', 'proj', '/home/dev/proj/..']) {
+      expect(registerRemoteReviewSession('rr-reg', { did: MACHINE.did, cwd }, '/home/dev'), cwd).toBe(false)
       expect(remoteReviewTarget('rr-reg'), cwd).toBeNull()
     }
-    expect(hostFolderIsHomeOrAbove('/home/nicholas', '/home/nick')).toBe(false)
-    expect(hostFolderIsHomeOrAbove('/home/nick/x', '/home/nick')).toBe(false)
+    expect(hostFolderIsHomeOrAbove('/home/developer', '/home/dev')).toBe(false)
+    expect(hostFolderIsHomeOrAbove('/home/dev/x', '/home/dev')).toBe(false)
   })
 
   it('goes when the session does', () => {
-    registerRemoteReviewSession('rr-reg', { did: MACHINE.did, cwd: '/home/nick/proj' }, '/home/nick')
+    registerRemoteReviewSession('rr-reg', { did: MACHINE.did, cwd: '/home/dev/proj' }, '/home/dev')
     forgetRemoteReviewSession('rr-reg')
     expect(remoteReviewTarget('rr-reg')).toBeNull()
   })
@@ -120,13 +120,13 @@ describe('a Claude Code tab through the helper registers its folder there at its
   const start = (id: string, remotePath: string, extra: Record<string, unknown> = {}) => {
     forgetRemoteHelperTab(id)
     forgetRemoteReviewSession(id)
-    const pty = remoteHelperPty(win, id, { provider: 'claude', ssh: { host: 'rocky.lan', port: 22, username: 'nick', remotePath, detachable: false }, ...extra }, 100, 30)
+    const pty = remoteHelperPty(win, id, { provider: 'claude', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath, detachable: false }, ...extra }, 100, 30)
     pty?.kill()
     return { through: pty !== null, target: remoteReviewTarget(id) }
   }
 
   it('its folder there, from the config\'s remote path', () => {
-    expect(start('rr-tab-proj', 'proj')).toEqual({ through: true, target: { did: MACHINE.did, cwd: '/home/nick/proj' } })
+    expect(start('rr-tab-proj', 'proj')).toEqual({ through: true, target: { did: MACHINE.did, cwd: '/home/dev/proj' } })
     expect(start('rr-tab-abs', '/srv/code/app')).toEqual({ through: true, target: { did: MACHINE.did, cwd: '/srv/code/app' } })
   })
 
@@ -158,7 +158,7 @@ function host(over: Partial<Record<ExecCall['script'], (c: ExecCall) => FakeAnsw
       if (custom) return custom(c)
       const n = c.values[0]
       switch (c.script) {
-        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', home: '/home/nick', user: 'nick', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/nick/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/nick/.npm-global/bin/claude', ...probe })}` }
+        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude', ...probe })}` }
         case 'install': return { stdout: result(n, { hash: SHA }) }
         case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
         case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
@@ -172,7 +172,7 @@ function host(over: Partial<Record<ExecCall['script'], (c: ExecCall) => FakeAnsw
   }
 }
 const CODEX_PROBE = {
-  'il-codex': '/home/nick/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1', git: 'git version 2.47.1',
+  'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1', git: 'git version 2.47.1',
 }
 
 function memoryStore(): MachineStore & { value: () => unknown } {
@@ -184,7 +184,7 @@ const machinesOn = (ssh: SshRunner, store: MachineStore) => new RemoteMachines({
 
 async function added(ssh: FakeSsh, store: MachineStore = memoryStore()): Promise<RemoteMachines> {
   const m = machinesOn(ssh, store)
-  const q = await m.prepare([{ id: 'cfg', label: 'Rocky', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 22, username: 'nick' } }], 'cfg')
+  const q = await m.prepare([{ id: 'cfg', label: 'Rocky', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } }], 'cfg')
   if (!q.ok) throw new Error(q.message)
   const r = await m.add(q.token)
   expect(r.ok, r.message).toBe(true)
@@ -197,7 +197,7 @@ describe('a Check reads Codex, its model list and the git there', () => {
     const store = memoryStore()
     const m = await added(ssh, store)
     const [rec] = m.list()
-    expect(rec.codex).toEqual({ path: '/home/nick/.npm-global/bin/codex', version: '0.157.1', models: { version: '0.157.1', models: [{ id: 'gpt-host-1', label: 'GPT Host 1', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-host-2', label: 'GPT Host 2' }] } })
+    expect(rec.codex).toEqual({ path: '/home/dev/.npm-global/bin/codex', version: '0.157.1', models: { version: '0.157.1', models: [{ id: 'gpt-host-1', label: 'GPT Host 1', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-host-2', label: 'GPT Host 2' }] } })
     expect(rec.git).toBe('2.47.1')
     // Read back from the records file, the same.
     const again = machinesOn(new FakeSsh(host()), { read: store.read, write: () => {} }).list()
@@ -219,7 +219,7 @@ describe('a Check reads Codex, its model list and the git there', () => {
   it('a Codex older than the oldest this app runs: kept with its version, and no model list read', async () => {
     const ssh = new FakeSsh(host({}, { ...CODEX_PROBE, 'il-codex-version': 'codex-cli 0.150.0' }))
     const [rec] = (await added(ssh)).list()
-    expect(rec.codex).toEqual({ path: '/home/nick/.npm-global/bin/codex', version: '0.150.0' })
+    expect(rec.codex).toEqual({ path: '/home/dev/.npm-global/bin/codex', version: '0.150.0' })
     expect(ssh.scripts()).not.toContain('cliread')
   })
 
@@ -227,7 +227,7 @@ describe('a Check reads Codex, its model list and the git there', () => {
     const ssh = new FakeSsh(host({ cliread: (c) => ({ stdout: result(c.values[0], { out: hex('no marker here\n{}') }) }) }, CODEX_PROBE))
     const [rec] = (await added(ssh)).list()
     expect(rec.check.ok).toBe(true)
-    expect(rec.codex).toEqual({ path: '/home/nick/.npm-global/bin/codex', version: '0.157.1' })
+    expect(rec.codex).toEqual({ path: '/home/dev/.npm-global/bin/codex', version: '0.157.1' })
     expect(logs.filter((l) => l.includes('the Codex model list there was not read'))).toHaveLength(1)
   })
 
@@ -294,14 +294,14 @@ describe('a Check reads Codex, its model list and the git there', () => {
   it('both lookups find a Codex: the -il one, with its own version, never the exec\'s', async () => {
     const ssh = new FakeSsh(host({}, { ...CODEX_PROBE, codex: '/usr/bin/codex', 'codex-version': 'codex-cli 0.150.0' }))
     const [rec] = (await added(ssh)).list()
-    expect(rec.codex?.path).toBe('/home/nick/.npm-global/bin/codex')
+    expect(rec.codex?.path).toBe('/home/dev/.npm-global/bin/codex')
     expect(rec.codex?.version).toBe('0.157.1')
   })
 
   it('the -il lookup found a Codex whose version did not read: its version is not read from the exec\'s other Codex', async () => {
-    const ssh = new FakeSsh(host({}, { 'il-codex': '/home/nick/.npm-global/bin/codex', 'il-codex-version': '', codex: '/usr/bin/codex', 'codex-version': 'codex-cli 0.157.1', git: 'git version 2.47.1' }))
+    const ssh = new FakeSsh(host({}, { 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': '', codex: '/usr/bin/codex', 'codex-version': 'codex-cli 0.157.1', git: 'git version 2.47.1' }))
     const [rec] = (await added(ssh)).list()
-    expect(rec.codex).toEqual({ path: '/home/nick/.npm-global/bin/codex', version: null })
+    expect(rec.codex).toEqual({ path: '/home/dev/.npm-global/bin/codex', version: null })
   })
 
   it('the model list is read in a fresh, empty Codex home in the device folder, removed after it', () => {
@@ -361,17 +361,17 @@ describe('the change, read on the machine', () => {
   it('its request on standard input; the change back as data', async () => {
     const diff = 'diff --git a/x b/x\n+ünï "q" \\ $(id)\n'
     const { ssh, read } = reading((c) => ({ stdout: `rc text\n${result(c.values[0], { diff: hex(diff) })}` }))
-    expect(await read({ cwd: '/home/nick/proj', mode: 'range', range: 'HEAD~1..HEAD' })).toEqual({ ok: true, kind: 'diff', diff })
+    expect(await read({ cwd: '/home/dev/proj', mode: 'range', range: 'HEAD~1..HEAD' })).toEqual({ ok: true, kind: 'diff', diff })
     const call = ssh.calls[0]
     expect(call.script).toBe('reviewread')
     expect(call.values).toEqual([call.values[0], MACHINE.did, INSTALL])
-    expect(call.stdin.toString('utf8')).toBe('/home/nick/proj\nrange\nHEAD~1..HEAD\n')
+    expect(call.stdin.toString('utf8')).toBe('/home/dev/proj\nrange\nHEAD~1..HEAD\n')
   })
 
   it('its refusals in review-diff.ts\'s words', async () => {
     const said = async (lines: Record<string, string>, word: string) => {
       const { read } = reading((c) => ({ stdout: result(c.values[0], lines, `refused ${word}`) }))
-      const r = await read({ cwd: '/home/nick/proj', mode: 'working' })
+      const r = await read({ cwd: '/home/dev/proj', mode: 'working' })
       if (r.ok) throw new Error('read')
       return r.message
     }
@@ -385,42 +385,42 @@ describe('the change, read on the machine', () => {
   it('a host that sends more than the bound is refused here', async () => {
     const big = 'x'.repeat(REVIEW_DIFF_MAX_BYTES + 1)
     const { read } = reading((c) => ({ stdout: result(c.values[0], { diff: hex(big) }) }))
-    const r = await read({ cwd: '/home/nick/proj', mode: 'working' })
+    const r = await read({ cwd: '/home/dev/proj', mode: 'working' })
     expect(r).toEqual({ ok: false, message: `the change is larger than ${REVIEW_DIFF_MAX_BYTES / 1024} KB; review a narrower range, or name files with mode "paths"` })
   })
 
   it('mode paths: each file, and a binary one named; the bound counted as here over what came back', async () => {
     const { ssh, read } = reading((c) => ({ stdout: `AICC-RESULT ${c.values[0]} file ${hex('src/a.ts')} ${hex('const a = 1\n')}\nAICC-RESULT ${c.values[0]} binary ${hex('img.png')}\nAICC-RESULT ${c.values[0]} file ${hex('empty.txt')} \n${result(c.values[0], {})}` }))
-    expect(await read({ cwd: '/home/nick/proj', mode: 'paths', paths: ['src/a.ts', 'img.png', 'empty.txt'] })).toEqual({ ok: true, kind: 'files', files: [{ path: 'src/a.ts', text: 'const a = 1\n' }, { path: 'img.png', binary: true }, { path: 'empty.txt', text: '' }] })
-    expect(ssh.calls[0].stdin.toString('utf8')).toBe('/home/nick/proj\npaths\nsrc/a.ts\nimg.png\nempty.txt\n')
+    expect(await read({ cwd: '/home/dev/proj', mode: 'paths', paths: ['src/a.ts', 'img.png', 'empty.txt'] })).toEqual({ ok: true, kind: 'files', files: [{ path: 'src/a.ts', text: 'const a = 1\n' }, { path: 'img.png', binary: true }, { path: 'empty.txt', text: '' }] })
+    expect(ssh.calls[0].stdin.toString('utf8')).toBe('/home/dev/proj\npaths\nsrc/a.ts\nimg.png\nempty.txt\n')
     const over = reading((c) => ({ stdout: `AICC-RESULT ${c.values[0]} file ${hex('a.ts')} ${hex('y'.repeat(REVIEW_DIFF_MAX_BYTES))}\n${result(c.values[0], {})}` }))
-    expect(await over.read({ cwd: '/home/nick/proj', mode: 'paths', paths: ['a.ts'] })).toEqual({ ok: false, message: `the files are larger than ${REVIEW_DIFF_MAX_BYTES / 1024} KB together; name fewer or smaller files` })
+    expect(await over.read({ cwd: '/home/dev/proj', mode: 'paths', paths: ['a.ts'] })).toEqual({ ok: false, message: `the files are larger than ${REVIEW_DIFF_MAX_BYTES / 1024} KB together; name fewer or smaller files` })
   })
 
   it('a range this computer would refuse is refused before ssh starts, in the same words; a good one goes as review-diff.ts reads it', async () => {
     const { ssh, read } = reading((c) => ({ stdout: result(c.values[0], { diff: hex('') }) }))
     for (const range of ['-x..HEAD', 'HEAD', 'HEAD~1..HEAD:src', 'a b..c', '..', `${'a'.repeat(201)}..HEAD`, 'HEAD~1..--output=x']) {
-      const r = await read({ cwd: '/home/nick/proj', mode: 'range', range })
+      const r = await read({ cwd: '/home/dev/proj', mode: 'range', range })
       expect(r, range).toEqual({ ok: false, message: 'the range must be two revisions joined by ".." or "..." (for example HEAD~1..HEAD): no spaces, no leading "-", no ":"' })
     }
     expect(ssh.calls).toHaveLength(0)
     for (const range of ['HEAD~1..HEAD', 'main...feature/x', '..HEAD', 'abc123..']) {
-      expect((await read({ cwd: '/home/nick/proj', mode: 'range', range })).ok, range).toBe(true)
+      expect((await read({ cwd: '/home/dev/proj', mode: 'range', range })).ok, range).toBe(true)
     }
     expect(ssh.calls.map((c) => c.stdin.toString('utf8').split('\n')[2])).toEqual(['HEAD~1..HEAD', 'main...feature/x', '..HEAD', 'abc123..'])
   })
 
   it('a request that holds a line end, or names past the bound, is refused before ssh starts', async () => {
     const { ssh, read } = reading(() => ({ code: 0 }))
-    expect((await read({ cwd: '/home/nick/proj', mode: 'range', range: 'HEAD\nx' })).ok).toBe(false)
-    expect((await read({ cwd: '/home/nick/proj\n/etc', mode: 'working' })).ok).toBe(false)
-    expect((await read({ cwd: '/home/nick/proj', mode: 'paths', paths: ['z'.repeat(REVIEW_DIFF_MAX_BYTES)] })).ok).toBe(false)
+    expect((await read({ cwd: '/home/dev/proj', mode: 'range', range: 'HEAD\nx' })).ok).toBe(false)
+    expect((await read({ cwd: '/home/dev/proj\n/etc', mode: 'working' })).ok).toBe(false)
+    expect((await read({ cwd: '/home/dev/proj', mode: 'paths', paths: ['z'.repeat(REVIEW_DIFF_MAX_BYTES)] })).ok).toBe(false)
     expect(ssh.calls).toHaveLength(0)
   })
 
   it('mode paths\' names: inside the folder, relative, as a path on the machine', () => {
-    expect(hostReviewPaths('/home/nick/proj', ['a.ts', './b/../c.ts', '/home/nick/proj/d/e.ts'])).toEqual({ ok: true, paths: ['a.ts', 'c.ts', 'd/e.ts'] })
-    for (const p of ['../x', '/etc/passwd', '.', 'a\nb', '/home/nick/projx/a']) expect(hostReviewPaths('/home/nick/proj', [p]).ok, p).toBe(false)
+    expect(hostReviewPaths('/home/dev/proj', ['a.ts', './b/../c.ts', '/home/dev/proj/d/e.ts'])).toEqual({ ok: true, paths: ['a.ts', 'c.ts', 'd/e.ts'] })
+    for (const p of ['../x', '/etc/passwd', '.', 'a\nb', '/home/dev/projx/a']) expect(hostReviewPaths('/home/dev/proj', [p]).ok, p).toBe(false)
   })
 
   it('the script runs review-diff.ts\'s hardened git, refuses the home folder there, and removes its own folder', () => {
@@ -438,7 +438,7 @@ describe('the change, read on the machine', () => {
 
 // ── the run ──────────────────────────────────────────────────────────────────
 
-const SPEC = { argv: ['/home/nick/.npm-global/bin/codex', 'exec', '--json', '-'], cwd: '/home/nick/proj', env: hostRunEnv(MACHINE) }
+const SPEC = { argv: ['/home/dev/.npm-global/bin/codex', 'exec', '--json', '-'], cwd: '/home/dev/proj', env: hostRunEnv(MACHINE) }
 /** The run mode's result line for nonce `n` (helper/src/run.rs). */
 const ok = (n: string, more: { code?: number | null; signal?: number | null; timeout?: boolean; cut?: boolean } = {}) =>
   `AICC-RESULT ${n} ${JSON.stringify({ code: 0, signal: null, timeout: false, cut: false, ...more })}\n`
@@ -458,7 +458,7 @@ describe('one program run on the machine through the helper\'s run mode', () => 
     const command = call.args[call.args.length - 1]
     for (const v of [SPEC.argv[0], SPEC.cwd, MACHINE.home]) expect(command).not.toContain(v)
     // The program's environment is the host account's own and LANG: nothing of this computer's.
-    expect(SPEC.env).toEqual({ HOME: '/home/nick', USER: 'nick', LOGNAME: 'nick', SHELL: '/bin/bash', PATH: MACHINE.path, LANG: 'C.UTF-8' })
+    expect(SPEC.env).toEqual({ HOME: '/home/dev', USER: 'dev', LOGNAME: 'dev', SHELL: '/bin/bash', PATH: MACHINE.path, LANG: 'C.UTF-8' })
     // The exec keeps more than the run mode copies: its 4 MiB, the line end
     // it may add, the preamble, the hash line and the result line.
     expect(RUN_OUTPUT_MAX).toBe(4 * 1024 * 1024)
@@ -532,9 +532,9 @@ ${big}${ok(c.values[0])}`, code: 0 }) })
       .toEqual({ outcome: { code: null, signal: 1, timeout: true, cut: false }, stdout: 'partial\n', stderr: '', timedOut: false, cancelled: false })
     expect((await answering({ stdout: `${hash}AICC-RESULT NONCE {"code":141,"signal":null,"timeout":false,"cut":true}\n`, code: 0 })).outcome).toEqual({ code: 141, signal: null, timeout: false, cut: true })
     // The run mode refused, or could not start the program: exit 1, its words on standard error.
-    const refused = await answering({ stdout: hash, stderr: 'aicc-helper: run: the program /home/nick/.npm-global/bin/codex is not a file there, so nothing was started\n', code: 1 })
+    const refused = await answering({ stdout: hash, stderr: 'aicc-helper: run: the program /home/dev/.npm-global/bin/codex is not a file there, so nothing was started\n', code: 1 })
     expect(refused.outcome).toBeNull()
-    expect(refused.failure).toBe('the session helper started nothing there: the program /home/nick/.npm-global/bin/codex is not a file there, so nothing was started')
+    expect(refused.failure).toBe('the session helper started nothing there: the program /home/dev/.npm-global/bin/codex is not a file there, so nothing was started')
     // A result line with an exit that is not 0, or an exit 0 with none: failures, never results.
     expect((await answering({ stdout: `${hash}AICC-RESULT NONCE {"code":0,"signal":null,"timeout":false,"cut":false}\n`, code: 1 })).failure).toMatch(/no result line/)
     expect((await answering({ stdout: `${hash}{"type":"x"}\n`, code: 0 })).failure).toMatch(/no result line/)
@@ -618,7 +618,7 @@ describe('the limits, and a stop', () => {
       proven: { x86_64: { codex: '0.157.1', git: '2.47.1' } },
     }
     let done = false
-    const p = runRemoteCodexReview({ cccSessionId: 'rr-slow', mode: 'working', timeoutSeconds: 900 }, { did: m.did, cwd: '/home/nick/proj' }, deps).then((r) => { done = true; return r })
+    const p = runRemoteCodexReview({ cccSessionId: 'rr-slow', mode: 'working', timeoutSeconds: 900 }, { did: m.did, cwd: '/home/dev/proj' }, deps).then((r) => { done = true; return r })
     await vi.advanceTimersByTimeAsync(600_001)
     expect(done).toBe(false)
     await vi.advanceTimersByTimeAsync(299_000)

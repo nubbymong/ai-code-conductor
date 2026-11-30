@@ -343,7 +343,7 @@ export function retryProfileRemoval(
  * handles on the profile directory. Observed 2026-08-08: the harvest succeeded,
  * `proc.kill()` returned, `proc` reported exit, and the very next `rmSync` threw
  *
- *   EPERM, Permission denied: ...\account-web\profile-mrbhy8is-b85405
+ *   EPERM, Permission denied: ...\account-web\profile-mnop3456-9d0e1f
  *
  * leaving a directory on disk that still contained `sessionKey`. That is the
  * exact outcome this module's dedicated-profile design exists to prevent, so the

@@ -5,8 +5,8 @@ import { useAccountProfilesStore } from '../../../src/renderer/stores/accountPro
 
 const profile: AccountProfile = {
   id: 'p1',
-  name: 'Personal · nicholas',
-  accountEmail: 'nicholas@example.com',
+  name: 'Personal · developer',
+  accountEmail: 'developer@example.com',
   colourKey: 'mauve',
   isPrimary: true,
   createdAt: 0,
@@ -34,7 +34,7 @@ describe('accountProfilesStore', () => {
 
   it('profileName() returns the matching profile name', async () => {
     await useAccountProfilesStore.getState().hydrate()
-    expect(useAccountProfilesStore.getState().profileName('p1')).toBe('Personal · nicholas')
+    expect(useAccountProfilesStore.getState().profileName('p1')).toBe('Personal · developer')
   })
 
   it('profileName() returns undefined for an unknown id or undefined id', async () => {

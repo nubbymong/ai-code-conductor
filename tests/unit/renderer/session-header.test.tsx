@@ -291,11 +291,11 @@ describe('SessionHeader', () => {
   // persistent / not-persistent pills. `ssh-connection-pill` is present in BOTH
   // states; the persistent variant ALSO keeps `ssh-persistent-pill`.
   it('SSH standard session: one "SSH" connection pill showing the address (no persistent/not-persistent chrome)', () => {
-    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: '192.168.1.5', port: 22, username: 'nick', remotePath: '~' } as any }))
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: '192.168.1.5', port: 22, username: 'ops', remotePath: '~' } as any }))
     const pill = container.querySelector('[data-testid="ssh-connection-pill"]')
     expect(pill).not.toBeNull()
     expect(pill?.textContent).toContain('SSH')
-    expect(pill?.textContent).toContain('nick@192.168.1.5') // address at a glance, not only on hover
+    expect(pill?.textContent).toContain('ops@192.168.1.5') // address at a glance, not only on hover
     expect(pill?.textContent).not.toContain('SSH-Persistent')
     // The old text span + both persistence pills are gone.
     expect(container.textContent).not.toContain('SSH: ')

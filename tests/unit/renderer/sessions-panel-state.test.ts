@@ -28,7 +28,7 @@ import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
 const cfg = (id: string, over: Partial<TerminalConfig> = {}): TerminalConfig => ({
   id,
   label: id,
-  workingDirectory: `/home/nick/${id}`,
+  workingDirectory: `/home/dev/${id}`,
   color: '',
   sessionType: 'local',
   provider: 'claude',

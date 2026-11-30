@@ -86,7 +86,7 @@ describe('SshCloseDialog', () => {
   })
 
   it('is the raised panel by token; "End remote session" is the danger tone; no palette class', () => {
-    ssh.pending = { sessionId: 's1', label: 'build box', host: 'h.example', remoteAccount: 'nick' }
+    ssh.pending = { sessionId: 's1', label: 'build box', host: 'h.example', remoteAccount: 'dev' }
     render()
     expectRaisedPanel(container.querySelector('[role="dialog"]'))
     const end = byTest('ssh-close-end')!
@@ -100,7 +100,7 @@ describe('SshCloseDialog', () => {
     expect(buttons[buttons.length - 1]).toBe(byTest('ssh-close-leave'))
     expect(paletteSurvivors(byTest('ssh-close-dialog')!)).toEqual([])
     expect(container.textContent).toContain('h.example')
-    expect(container.textContent).toContain('nick')
+    expect(container.textContent).toContain('signed in as dev')
   })
 
   it('the overlay has no click-to-close; Escape clears; the buttons keep their test ids and actions', async () => {

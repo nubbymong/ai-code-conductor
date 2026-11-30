@@ -65,7 +65,7 @@ describe('profileIdFromHome', () => {
     expect(profileIdFromHome('')).toBeNull()
     expect(profileIdFromHome('/home')).toBeNull()
     // The real user home: the basename passes the charset, the parent is not the profiles root.
-    expect(profileIdFromHome('C:\\Users\\nicho')).toBeNull()
+    expect(profileIdFromHome('C:\\Users\\dev')).toBeNull()
     expect(profileIdFromHome('/home/pi')).toBeNull()
     // A profile-shaped basename outside the profiles root is not a profile.
     expect(profileIdFromHome('/res/other/profile-a1b2-ff')).toBeNull()

@@ -62,12 +62,12 @@ const win = { webContents: { send(ch: string, d: unknown) { const m = /^pty:data
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'nick', label: 'Ubuntu', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
+  did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'ops', label: 'Ubuntu', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/ops', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
   path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
-const PERSISTENT: SSHOptions = { host: 'ubuntu.lan', port: 22, username: 'nick', remotePath: '~' }
+const PERSISTENT: SSHOptions = { host: 'ubuntu.lan', port: 22, username: 'ops', remotePath: '~' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 
 let logs: string[] = []
@@ -115,7 +115,7 @@ async function until(ok: () => boolean, ms = 4000): Promise<void> {
   }
 }
 
-const tmuxEntry = (o: Partial<DetachedRemote>): DetachedRemote => ({ sessionId: 'left-1', configId: 'cfg-ubuntu', host: 'ubuntu.lan', username: 'nick', remotePath: '~', port: 22, mux: 'tmux', label: 'Ubuntu', detachedAt: 1, ...o })
+const tmuxEntry = (o: Partial<DetachedRemote>): DetachedRemote => ({ sessionId: 'left-1', configId: 'cfg-ubuntu', host: 'ubuntu.lan', username: 'ops', remotePath: '~', port: 22, mux: 'tmux', label: 'Ubuntu', detachedAt: 1, ...o })
 
 beforeEach(() => {
   logs = []

@@ -67,7 +67,7 @@ describe('readProfileCredentialStamp', () => {
   })
 
   it('refuses an invalid id itself (the IPC handler is not the only gate)', () => {
-    for (const id of ['..', '../x', '..\\..\\.claude', 'C:\\Users\\nicho', '', 'P1', 'x'.repeat(129)]) {
+    for (const id of ['..', '../x', '..\\..\\.claude', 'C:\\Users\\dev', '', 'P1', 'x'.repeat(129)]) {
       expect(() => readProfileCredentialStamp(id), JSON.stringify(id)).toThrow()
     }
   })

@@ -50,13 +50,13 @@ const SHA = 'a'.repeat(64)
  *  at logout, with no linger: the owner's Raspberry Pi 5's defaults (its
  *  setup note 3: Linger=no, KillUserProcesses=no). */
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'pi.lan', port: 22, user: 'nick', label: 'Pi', addedAt: 1,
-  os: 'Linux', arch: 'aarch64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'pi.lan', port: 22, user: 'dev', label: 'Pi', addedAt: 1,
+  os: 'Linux', arch: 'aarch64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
 /** A config that never chose a Connection: SSH Persistent. */
-const PERSISTENT: SSHOptions = { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' }
+const PERSISTENT: SSHOptions = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' }
 const INSTALL = 'f'.repeat(32)
 
 const provider = {
@@ -140,7 +140,7 @@ function host(holder: FakeHolder, o: { untilEnded?: boolean; holds?: (c: ExecCal
       const n = c.values[0]
       if (c.script === 'reads') return { stdout: result(n, {}) }
       // Section 1.1's field mode through the launcher (section 3's account read).
-      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${(o.account ?? (() => 'nick@example.com'))()}\n` }
+      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${(o.account ?? (() => 'dev@example.com'))()}\n` }
       if (c.script === 'hold') {
         const own = o.holds?.(c)
         if (own) return own
@@ -227,7 +227,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     const s = signals()
     plugIn(s.deps)
     const holder = holderFor(id)
-    let account = 'nick@example.com'
+    let account = 'dev@example.com'
     host(holder, { account: () => account })
     let shown = ''
     const first = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
@@ -254,7 +254,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     // 1.1's contract: the host reads and the field read run at every start,
     // launch or attach (section 3's readHostForStart), so the label is set again.
     expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
-    expect(s.accounts).toEqual([[id, { account: 'nick@example.com' }], [id, { account: 'home@example.com' }]])
+    expect(s.accounts).toEqual([[id, { account: 'dev@example.com' }], [id, { account: 'home@example.com' }]])
     expect((second as RemoteHelperPty).attachedToKept).toBe(true)
     // The queued hook event comes once, as this tab's.
     await until('the hook event', () => s.events.length === 1)
@@ -626,9 +626,9 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     plugIn(signals().deps)
     const kept = holderFor('live-kept')
     listing([linuxRecord(kept)])
-    expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'nick' }, ['live-kept', 'live-gone'])).toEqual({ outcome: 'verified', liveSessionIds: ['live-kept'] })
+    expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['live-kept', 'live-gone'])).toEqual({ outcome: 'verified', liveSessionIds: ['live-kept'] })
     ssh.host = { answer: () => ({ code: 255, stderr: 'Connection timed out' }) }
-    expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'nick' }, ['live-kept'])).toEqual({ outcome: 'unverified', liveSessionIds: [] })
+    expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['live-kept'])).toEqual({ outcome: 'unverified', liveSessionIds: [] })
   })
 
   // 2.1.3-beta.19 final-head review: a kept tab whose machine was removed

@@ -40,8 +40,8 @@ const sshSession = (over: Record<string, unknown> = {}) => ({
   createdAt: 1,
   sessionType: 'ssh',
   provider: 'claude',
-  sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' },
-  sshRemoteAccount: 'mong@example.com',
+  sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' },
+  sshRemoteAccount: 'dev@example.com',
   sshTmuxPersistent: true,
   ...over,
 }) as never
@@ -64,10 +64,10 @@ describe('Leave running records the detached remote', () => {
       sessionId: 'ssh-1',
       configId: undefined,
       host: 'pi.local',
-      username: 'mong',
+      username: 'dev',
       remotePath: '~/work',
       mux: 'tmux',
-      accountEmail: 'mong@example.com',
+      accountEmail: 'dev@example.com',
       label: 'Pi',
     })
     expect(useSessionStore.getState().sessions).toHaveLength(0)
@@ -97,7 +97,7 @@ describe('End remote drops the registry entry', () => {
     useSessionStore.setState({ sessions: [sshSession()], activeSessionId: 'ssh-1' })
     useDetachedRemotesStore.setState({
       entries: [
-        { sessionId: 'ssh-1', configId: undefined, host: 'pi.local', username: 'mong', remotePath: '~/work', mux: 'tmux', label: 'Pi', detachedAt: 1 },
+        { sessionId: 'ssh-1', configId: undefined, host: 'pi.local', username: 'dev', remotePath: '~/work', mux: 'tmux', label: 'Pi', detachedAt: 1 },
         { sessionId: 'other', configId: undefined, host: 'h', username: 'u', remotePath: '/p', mux: 'tmux', label: 'O', detachedAt: 1 },
       ],
     })

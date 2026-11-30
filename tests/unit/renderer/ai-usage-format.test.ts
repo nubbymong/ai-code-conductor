@@ -152,7 +152,7 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
 
 describe('selectAiChip (cycle-scoped included credits)', () => {
   it('prefers the cycle figure over the whole-month report', () => {
-    // Real nubbymong slice: month report is dominated by pre-upgrade Plus usage
+    // A real usage slice: month report is dominated by pre-upgrade Plus usage
     // (9342 credits, $11.69 billed on Jun 12), but the Max cycle since Jun 13 is
     // only ~891 credits and fully covered. The chip must show the cycle number.
     const month = report([item({ grossQuantity: 9342, billedAmount: 11.69 })], 11.69)

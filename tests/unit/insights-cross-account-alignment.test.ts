@@ -13,12 +13,13 @@ import type { InsightsData } from '../../src/shared/types'
 // asserts an equivalence the data does not support. These tests pin the fix using
 // the exact values that exposed it in real archives.
 //
-// The real case: both accounts report `Outcomes.successRate`.
-//   aai-se01 -> 0.4231, label "Fully Achieved Rate"
-//   severson -> 0.787,  label "Mostly or Fully Achieved Rate"
-// severson's own fully-achieved rate is 0.128 -- the WORSE of the two -- but its
+// The real case (account names made up): both accounts report
+// `Outcomes.successRate`.
+//   acct-01 -> 0.4231, label "Fully Achieved Rate"
+//   ops     -> 0.787,  label "Mostly or Fully Achieved Rate"
+// ops's own fully-achieved rate is 0.128 -- the WORSE of the two -- but its
 // key (`fullyAchievedRate`) has no counterpart, so it was dropped. The table
-// therefore rendered severson green at 78.7% "Fully Achieved Rate": the exact
+// therefore rendered ops green at 78.7% "Fully Achieved Rate": the exact
 // inverse of the truth, in colour, presented as a measurement.
 
 function member(key: string, label: string, kpis: InsightsData): CrossAccountMember {
@@ -28,7 +29,7 @@ function member(key: string, label: string, kpis: InsightsData): CrossAccountMem
 const SAME_WINDOW = { start: '2026-07-01', end: '2026-07-31' }
 
 describe('label disagreement (the real successRate case)', () => {
-  const seA = member('A1', 'aai-se01', {
+  const seA = member('A1', 'acct-01', {
     period: SAME_WINDOW,
     kpis: {
       Outcomes: {
@@ -36,7 +37,7 @@ describe('label disagreement (the real successRate case)', () => {
       }
     }
   })
-  const seB = member('A2', 'severson', {
+  const seB = member('A2', 'ops', {
     period: SAME_WINDOW,
     kpis: {
       Outcomes: {

@@ -50,7 +50,7 @@ const H = vi.hoisted(() => {
   const sessionState = {
     sessions: [
       { id: 's-1', label: 'one', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet' },
-      { id: 's-2', label: 'two', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', model: 'sonnet', sshConfig: { host: 'build-box', port: 22, username: 'nick', remotePath: '~' } },
+      { id: 's-2', label: 'two', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', model: 'sonnet', sshConfig: { host: 'build-box', port: 22, username: 'dev', remotePath: '~' } },
     ],
     activeSessionId: 's-1',
     updateSession: () => {},
@@ -190,7 +190,7 @@ const flushRaf = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
 
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~', detachable: false }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~', detachable: false }
 let container: HTMLDivElement
 let root: Root
 

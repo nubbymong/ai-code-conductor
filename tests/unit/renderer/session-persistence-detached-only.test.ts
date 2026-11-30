@@ -23,7 +23,7 @@ const { persistDetachedOnlyOrClear, hydrateDetachedFromSavedState } = await impo
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 
 const entry: DetachedRemote = {
-  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'dev', remotePath: '~/work',
   mux: 'tmux', label: 'pi', detachedAt: 1_700_000_000_000,
 }
 

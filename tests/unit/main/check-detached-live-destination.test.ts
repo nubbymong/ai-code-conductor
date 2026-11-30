@@ -44,10 +44,10 @@ const check = handlers.get(IPC.SSH_CHECK_DETACHED_LIVE)!
 
 const A = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const B = 'b1b2c3d4e5f6a1b2c3d4e5f6'
-const SSH = { host: 'pi.local', port: 2222, username: 'mong', remotePath: '~/work' }
+const SSH = { host: 'pi.local', port: 2222, username: 'ops', remotePath: '~/work' }
 const sshCfg = (id: string, extra: Record<string, unknown> = {}) => ({ id, sessionType: 'ssh', sshConfig: { ...SSH, ...extra } })
 const recordedAt = (sessionId: string, over: Record<string, unknown> = {}) => ({
-  sessionId, configId: 'cfgA', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId, configId: 'cfgA', host: 'pi.local', username: 'ops', remotePath: '~/work',
   port: 2222, runtime: { type: 'host' }, mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
 })
 
@@ -62,7 +62,7 @@ describe('ssh:checkDetachedLive — refuses to ask the new host about a session 
     registryOnDisk = [recordedAt(A)]
     const res = await check({}, { configId: 'cfgA', sessionIds: [A] })
     expect(probeTmuxLive).toHaveBeenCalledTimes(1)
-    expect(probeTmuxLive.mock.calls[0][0]).toMatchObject({ host: 'pi.local', port: 2222, username: 'mong' })
+    expect(probeTmuxLive.mock.calls[0][0]).toMatchObject({ host: 'pi.local', port: 2222, username: 'ops' })
     expect(res).toEqual({ outcome: 'verified', liveSessionIds: [A] })
   })
 

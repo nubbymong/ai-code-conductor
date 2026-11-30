@@ -39,11 +39,11 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
-const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~/work', detachable: false }
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const INSTALL = 'f'.repeat(32)
 const NINE = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure']
 
@@ -112,7 +112,7 @@ function answering(holder: FakeHolder, o: { reads?: Record<string, string>; file
       const n = c.values[0]
       if (c.script === 'reads') return { stdout: `rc file text\n${result(n, o.reads ?? {})}` }
       // The helper's field mode (2.1.3-beta.19 section 3): the account the host's Claude Code is signed in as.
-      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\nnick@example.com\n` }
+      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\ndev@example.com\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(holder))}\n` }
       if (c.script === 'files') return o.files ? o.files(c) : { stdout: result(n, {}) }
       if (c.script === 'unsession') { o.unsession?.(c); return { stdout: result(n, {}) } }
@@ -187,7 +187,7 @@ describe('a helper tab\'s own files on its host', () => {
     // reads, then (2.1.3-beta.21) its keybindings file for the paste key, as
     // data on standard input.
     expect(ssh.calls[0].values.slice(1)).toEqual([MACHINE.did, INSTALL])
-    expect(ssh.calls[0].stdin.toString()).toBe('/home/nick/work\nhome .claude/settings.json\ncwd .claude/settings.json\ncwd .claude/settings.local.json\ncheckout .claude/settings.local.json\nhome .claude/keybindings.json\n')
+    expect(ssh.calls[0].stdin.toString()).toBe('/home/dev/work\nhome .claude/settings.json\ncwd .claude/settings.json\ncwd .claude/settings.local.json\ncheckout .claude/settings.local.json\nhome .claude/keybindings.json\n')
     // The files: the session's id and the layout on the command line, the bytes on standard input.
     const sid = remoteSessionId(id)
     const files = ssh.calls.find((c) => c.script === 'files')!
@@ -211,13 +211,13 @@ describe('a helper tab\'s own files on its host', () => {
     // bin/ folder, which the wrapper puts first on PATH and shifts off).
     const launch = holder.launch as { argv: string[] }
     expect(launch.argv.slice(4, 10)).toEqual([MACHINE.claudePath, `${h.folder}/bin`, '--settings', `${h.folder}/settings.json`, '--mcp-config', `${h.folder}/mcp.json`])
-    expect(h.folder).toBe(`/home/nick/.aicc/${MACHINE.did}/sessions/${sid}`)
+    expect(h.folder).toBe(`/home/dev/.aicc/${MACHINE.did}/sessions/${sid}`)
     // Its connection asks for the status line, hook events and tool streams.
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['core', 'local', 'hooks', 'mcp', 'status']))
     // 2.1.3-beta.19 section 3: the account its host's Claude Code is signed in
     // as, read beside the settings files, reached the app once, for this tab.
     expect(ssh.calls[1].values.slice(5)).toEqual(['.claude.json', 'oauthAccount.emailAddress'])
-    expect(s.accounts).toEqual([[id, { account: 'nick@example.com' }]])
+    expect(s.accounts).toEqual([[id, { account: 'dev@example.com' }]])
     // With the provider package's usage source for its bars: Claude Code's own.
     expect(s.usages).toHaveLength(1)
     expect(s.usages[0]).toBe(claudeRemoteLaunch.accountUsage?.())
@@ -230,7 +230,7 @@ describe('a helper tab\'s own files on its host', () => {
     const id = 'sig-merge'
     plugIn(signals().deps)
     const holder = holderFor(id)
-    const user = { matcher: '', hooks: [{ type: 'command', command: '/home/nick/bin/user-hook' }] }
+    const user = { matcher: '', hooks: [{ type: 'command', command: '/home/dev/bin/user-hook' }] }
     const project = { matcher: 'Bash', hooks: [{ type: 'command', command: './scripts/project-hook.sh' }] }
     const local = { matcher: '', hooks: [{ type: 'command', command: 'echo local' }] }
     const root = { matcher: '', hooks: [{ type: 'command', command: 'echo root' }] }
@@ -351,10 +351,10 @@ describe('a helper tab\'s own files on its host', () => {
 describe('the status line, hook events and tool streams of a helper tab', () => {
   const STATUS = {
     session_id: 'another-session',
-    transcript_path: '/home/nick/.claude/projects/-home-nick-work/abc.jsonl',
-    cwd: '/home/nick/work',
+    transcript_path: '/home/dev/.claude/projects/-home-dev-work/abc.jsonl',
+    cwd: '/home/dev/work',
     model: { id: 'claude-opus-4-1', display_name: 'Opus', secret: 'not kept' },
-    workspace: { current_dir: '/home/nick/work', project_dir: '/home/nick/work' },
+    workspace: { current_dir: '/home/dev/work', project_dir: '/home/dev/work' },
     version: '2.1.300',
     cost: { total_cost_usd: 1.25, total_duration_ms: 60000, total_lines_added: 10, total_lines_removed: 2, total_api_duration_ms: 5 },
     context_window: { used_percentage: 12, remaining_percentage: 88, context_window_size: 200000, current_usage: { input_tokens: 100, cache_creation_input_tokens: 20, cache_read_input_tokens: 30, output_tokens: 40 } },
@@ -390,7 +390,7 @@ describe('the status line, hook events and tool streams of a helper tab', () => 
     // The mapping was handed only what the keep-list names.
     expect(statusInputs).toHaveLength(1)
     expect(statusInputs[0]).toEqual({
-      session_id: 'another-session', transcript_path: STATUS.transcript_path, cwd: '/home/nick/work', version: '2.1.300',
+      session_id: 'another-session', transcript_path: STATUS.transcript_path, cwd: '/home/dev/work', version: '2.1.300',
       model: { id: 'claude-opus-4-1', display_name: 'Opus' },
       workspace: STATUS.workspace,
       cost: { total_cost_usd: 1.25, total_duration_ms: 60000, total_lines_added: 10, total_lines_removed: 2 },
@@ -409,14 +409,14 @@ describe('the status line, hook events and tool streams of a helper tab', () => 
     answering(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
     await until('attached', () => holder.attached !== null)
-    holder.hookEvent('Notification', { hook_event_name: 'Notification', session_id: 's1', transcript_path: '/home/nick/t.jsonl', message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt', cwd: '/home/nick/work' })
+    holder.hookEvent('Notification', { hook_event_name: 'Notification', session_id: 's1', transcript_path: '/home/dev/t.jsonl', message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt', cwd: '/home/dev/work' })
     holder.hookEvent('PreToolUse', { hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Bash', tool_input: { command: 'cat ~/.ssh/id_rsa' }, effort: { level: 'high', other: 1 }, agent_id: 'a1' })
     holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'my password is hunter2' })
     holder.hookEvent('StopFailure', { hook_event_name: 'StopFailure', session_id: 's1', error: 'overloaded_error', tool_response: { x: 1 } })
     await until('the events', () => s.events.length === 4)
     expect(s.events.map(([to]) => to)).toEqual([id, id, id, id])
     expect(s.events.map(([, e]) => ({ seq: e.seq, kind: e.kind, payload: e.payload }))).toEqual([
-      { seq: 1, kind: 'Notification', payload: { hook_event_name: 'Notification', session_id: 's1', message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt', transcript_path: '/home/nick/t.jsonl' } },
+      { seq: 1, kind: 'Notification', payload: { hook_event_name: 'Notification', session_id: 's1', message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt', transcript_path: '/home/dev/t.jsonl' } },
       { seq: 2, kind: 'PreToolUse', payload: { hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Bash', agent_id: 'a1', effort: { level: 'high' } } },
       { seq: 3, kind: 'UserPromptSubmit', payload: { hook_event_name: 'UserPromptSubmit', session_id: 's1' } },
       { seq: 4, kind: 'StopFailure', payload: { hook_event_name: 'StopFailure', session_id: 's1', error: 'overloaded_error' } },

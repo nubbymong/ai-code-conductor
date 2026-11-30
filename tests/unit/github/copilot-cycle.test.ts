@@ -14,7 +14,7 @@ import {
 function daySummary(copilotGross: number, copilotNet = 0) {
   return {
     timePeriod: { year: 2026, month: 6 },
-    user: 'nubbymong',
+    user: 'octocat',
     usageItems: [
       { product: 'Actions', sku: 'actions_linux', unitType: 'minutes', grossQuantity: 7104, netAmount: 23.55 },
       { product: 'Copilot', sku: 'copilot_premium_request', unitType: 'Requests', grossQuantity: 500, netAmount: 5 },
@@ -59,7 +59,7 @@ describe('cycleDays', () => {
 
 describe('fetchCycleCredits', () => {
   const jun14 = Date.UTC(2026, 5, 14, 9, 0, 0)
-  // Real nubbymong slice: Jun 13 = 815.1 credits, Jun 14 = 18.5, both fully
+  // A real usage slice: Jun 13 = 815.1 credits, Jun 14 = 18.5, both fully
   // covered (no overage on Max) -> ~833.6 used since the upgrade.
   const perDay: Record<string, number> = { '13': 815.1, '14': 18.5 }
 
@@ -72,7 +72,7 @@ describe('fetchCycleCredits', () => {
   }
 
   it('sums Copilot credits across the cycle window (matches the GitHub card)', async () => {
-    const cycle = await fetchCycleCredits('nubbymong', '2026-06-13', {
+    const cycle = await fetchCycleCredits('octocat', '2026-06-13', {
       tokenFn: async () => 'tok',
       fetchImpl: fetchImpl as unknown as typeof fetch,
       now: () => jun14,
@@ -86,7 +86,7 @@ describe('fetchCycleCredits', () => {
 
   it('returns null when every day errors (so the caller keeps any prior value)', async () => {
     const failing = vi.fn().mockResolvedValue({ ok: false } as Response)
-    const cycle = await fetchCycleCredits('nubbymong', '2026-06-13', {
+    const cycle = await fetchCycleCredits('octocat', '2026-06-13', {
       tokenFn: async () => 'tok',
       fetchImpl: failing as unknown as typeof fetch,
       now: () => jun14,
@@ -96,7 +96,7 @@ describe('fetchCycleCredits', () => {
 
   it('returns null when no cycle start is configured', async () => {
     expect(
-      await fetchCycleCredits('nubbymong', '', { tokenFn: async () => 'tok', now: () => jun14 }),
+      await fetchCycleCredits('octocat', '', { tokenFn: async () => 'tok', now: () => jun14 }),
     ).toBeNull()
   })
 })

@@ -493,7 +493,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
 })
 
 describe('windowsAclRemovalArgs: a principal the step grants', () => {
-  const ME_P = 'PC\\nick'
+  const ME_P = 'PC\\dev'
   const GRANTED = new Set([ME_P.toUpperCase(), SYSTEM.toUpperCase()])
   it('the entry the grant writes is not named, nor an inherited one; anyone else is', () => {
     expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(F)`, `${SYSTEM}:(I)(OI)(CI)(F)`, `${AUTH_USERS}:(OI)(CI)(F)`], undefined, GRANTED))
@@ -519,24 +519,24 @@ describe('windowsAclRemovalArgs: a principal the step grants', () => {
 describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a read-back', () => {
   const full = (p: string) => `${p}:(OI)(CI)(F)`
   it('a DOMAIN\\user spelling matches in full, in any letter case, and nothing else', () => {
-    expect(grantedUserEntryPrincipal([full('PC\\nick'), full(SYSTEM)], [], 'pc\\NICK')).toBe('PC\\nick')
-    expect(grantedUserEntryPrincipal([full('OTHER\\nick'), full(SYSTEM)], [], 'PC\\nick')).toBeNull()
+    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM)], [], 'pc\\DEV')).toBe('PC\\dev')
+    expect(grantedUserEntryPrincipal([full('OTHER\\dev'), full(SYSTEM)], [], 'PC\\dev')).toBeNull()
   })
   it('a bare spelling matches the account half of the entry the grant just made', () => {
-    expect(grantedUserEntryPrincipal([full(AUTH_USERS), full('PC\\nick'), full(SYSTEM)], [full(AUTH_USERS)], 'nick')).toBe('PC\\nick')
+    expect(grantedUserEntryPrincipal([full(AUTH_USERS), full('PC\\dev'), full(SYSTEM)], [full(AUTH_USERS)], 'dev')).toBe('PC\\dev')
     // A same-named account already there and one just made: the one just made.
-    expect(grantedUserEntryPrincipal([full('CORP\\nick'), full('PC\\nick')], [full('CORP\\nick')], 'NICK')).toBe('PC\\nick')
+    expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [full('CORP\\dev')], 'DEV')).toBe('PC\\dev')
   })
   it('a bare spelling matches the only such entry when the grant made none', () => {
-    expect(grantedUserEntryPrincipal([full('PC\\nick'), full(SYSTEM)], [full('PC\\nick')], 'nick')).toBe('PC\\nick')
+    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM)], [full('PC\\dev')], 'dev')).toBe('PC\\dev')
   })
   it('two candidates, or only an inherited, deny or narrower entry, are no answer', () => {
-    expect(grantedUserEntryPrincipal([full('CORP\\nick'), full('PC\\nick')], [], 'nick')).toBeNull()
-    expect(grantedUserEntryPrincipal([full('CORP\\nick'), full('PC\\nick')], [full('CORP\\nick'), full('PC\\nick')], 'nick')).toBeNull()
-    expect(grantedUserEntryPrincipal(['PC\\nick:(I)(OI)(CI)(F)'], [], 'nick')).toBeNull()
-    expect(grantedUserEntryPrincipal(['PC\\nick:(DENY)(OI)(CI)(F)'], [], 'nick')).toBeNull()
-    expect(grantedUserEntryPrincipal(['PC\\nick:(OI)(CI)(RX)'], [], 'nick')).toBeNull()
-    expect(grantedUserEntryPrincipal([full('PC\\nickname')], [], 'nick')).toBeNull()
-    expect(grantedUserEntryPrincipal([], [], 'nick')).toBeNull()
+    expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [], 'dev')).toBeNull()
+    expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [full('CORP\\dev'), full('PC\\dev')], 'dev')).toBeNull()
+    expect(grantedUserEntryPrincipal(['PC\\dev:(I)(OI)(CI)(F)'], [], 'dev')).toBeNull()
+    expect(grantedUserEntryPrincipal(['PC\\dev:(DENY)(OI)(CI)(F)'], [], 'dev')).toBeNull()
+    expect(grantedUserEntryPrincipal(['PC\\dev:(OI)(CI)(RX)'], [], 'dev')).toBeNull()
+    expect(grantedUserEntryPrincipal([full('PC\\devname')], [], 'dev')).toBeNull()
+    expect(grantedUserEntryPrincipal([], [], 'dev')).toBeNull()
   })
 })

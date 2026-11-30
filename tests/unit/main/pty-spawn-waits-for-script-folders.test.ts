@@ -201,7 +201,7 @@ describe('what the scripts folders\' check does not hold', () => {
   it('a launch over SSH and a terminal-only one start while the check still runs', async () => {
     holdTheFolders()
     const shapes: Array<Record<string, unknown>> = [
-      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' } },
+      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } },
       { cwd: 'C:/w', shellOnly: true },
     ]
     for (const [i, options] of shapes.entries()) {

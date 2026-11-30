@@ -96,7 +96,7 @@ const spawnInfo = new Map<string, SpawnInfo>()
  *
  * Main does hold a per-session account identity — `claude-account-identity`
  * captures the profile id and the email at spawn — but the only DISPLAY-NAME
- * form of it is `AccountProfile.name` ("Personal · nick", user-renameable),
+ * form of it is `AccountProfile.name` ("Personal · dev", user-renameable),
  * which exists only for a multi-account (profile) session. A single-account
  * session has just the email from the GLOBAL `~/.claude.json`, and that is not
  * a per-session name: putting it on an audit line would be inventing a global

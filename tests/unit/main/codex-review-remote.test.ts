@@ -73,18 +73,18 @@ import registryJson from '../../../resources/model-registry.json'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: 'C.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
-  codex: { path: '/home/nick/.npm-global/bin/codex', version: '0.157.1', models: { version: '0.157.1', models: [{ id: 'gpt-host-1', label: 'GPT Host 1', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-host-2', label: 'GPT Host 2' }] } },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: 'C.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.157.1', models: { version: '0.157.1', models: [{ id: 'gpt-host-1', label: 'GPT Host 1', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-host-2', label: 'GPT Host 2' }] } },
   git: '2.47.1',
 }
 /** A build that recorded PV1 and PV2 PASS on a Linux x86-64 host (Rocky), and none on arm64 yet. */
 const PROVEN: RemoteReviewProof = { x86_64: { codex: '0.157.1', git: '2.47.1' }, aarch64: null }
 /** A build with no PASS recorded on any architecture. */
 const UNPROVEN: RemoteReviewProof = { x86_64: null, aarch64: null }
-const NAME = 'Rocky (nick@rocky.lan:22)'
-const TARGET = { did: MACHINE.did, cwd: '/home/nick/proj' }
+const NAME = 'Rocky (dev@rocky.lan:22)'
+const TARGET = { did: MACHINE.did, cwd: '/home/dev/proj' }
 const SID = 'rr-sess-1'
 const DIFF = 'diff --git a/x.ts b/x.ts\n+const x = 1\n'
 const EVENTS = [
@@ -136,8 +136,8 @@ describe('a review on the machine runs ADR-031\'s argv there, never here', () =>
       if ('refused' in local) throw new Error(local.refused)
       expect(spec(f).argv).toEqual([MACHINE.codex!.path, ...local.args])
       // In the tab's folder there, on the machine's own environment, the prompt on its standard input.
-      expect(spec(f).cwd).toBe('/home/nick/proj')
-      expect(spec(f).env).toEqual({ HOME: '/home/nick', PATH: MACHINE.path, LANG: 'C.UTF-8' })
+      expect(spec(f).cwd).toBe('/home/dev/proj')
+      expect(spec(f).env).toEqual({ HOME: '/home/dev', PATH: MACHINE.path, LANG: 'C.UTF-8' })
       expect(f.run.mock.calls[0][2]).toContain(DIFF)
       expect(f.run.mock.calls[0][3]).toBe(300_000)
     })
@@ -146,16 +146,16 @@ describe('a review on the machine runs ADR-031\'s argv there, never here', () =>
   it('the host read gets the tab\'s folder, the mode, the range and the names inside the folder', async () => {
     const f = fake()
     await review(f, { mode: 'range', range: 'HEAD~1..HEAD' })
-    expect(f.read.mock.calls[0][1]).toMatchObject({ cwd: '/home/nick/proj', mode: 'range', range: 'HEAD~1..HEAD' })
+    expect(f.read.mock.calls[0][1]).toMatchObject({ cwd: '/home/dev/proj', mode: 'range', range: 'HEAD~1..HEAD' })
     f.read.mockResolvedValueOnce({ ok: true, kind: 'files', files: [{ path: 'src/a.ts', text: 'const a = 1\n' }] })
-    const r = await review(f, { mode: 'paths', paths: ['src/a.ts', '/home/nick/proj/src/a.ts', './src/../src/a.ts'] })
+    const r = await review(f, { mode: 'paths', paths: ['src/a.ts', '/home/dev/proj/src/a.ts', './src/../src/a.ts'] })
     expect(r.isError, r.text).toBe(false)
     expect(f.read.mock.calls[1][1]).toMatchObject({ mode: 'paths', paths: ['src/a.ts', 'src/a.ts', 'src/a.ts'] })
     expect(f.run.mock.calls[1][2]).toContain('const a = 1')
   })
 
   it('a name outside the folder there is refused, and nothing runs', async () => {
-    for (const p of ['../other/x.ts', '/home/nick/.ssh/id_rsa', '/etc/passwd', 'a\nb']) {
+    for (const p of ['../other/x.ts', '/home/dev/.ssh/id_rsa', '/etc/passwd', 'a\nb']) {
       const f = fake()
       const r = await review(f, { mode: 'paths', paths: [p] })
       expect(r.isError).toBe(true)
@@ -284,7 +284,7 @@ describe('refused before anything is read or run there, and never run here inste
     ['an architecture this app has no row for', { arch: 'riscv64' }, /reviews on Linux riscv64 machines have not been proven yet/],
     ['a record whose architecture names an object property', { arch: 'constructor' }, /reviews on Linux constructor machines have not been proven yet/],
     ['a record whose architecture names the prototype', { arch: '__proto__' }, /reviews on Linux __proto__ machines have not been proven yet/],
-    ['no git read there, for a git change', { git: undefined }, /git was not found on Rocky \(nick@rocky\.lan:22\) at its last Check/],
+    ['no git read there, for a git change', { git: undefined }, /git was not found on Rocky \(dev@rocky\.lan:22\) at its last Check/],
     ['a machine no longer on the list', null, /no longer on this computer's list/],
   ]
   for (const [what, change, words] of cases) {
@@ -418,19 +418,19 @@ describe('how a run there ends', () => {
   const ended = (more: Partial<NonNullable<HostRunResult['outcome']>>) => ({ outcome: { code: 0, signal: null, timeout: false, cut: false, ...more } })
   it('timed out there, by the run mode\'s own timeout or the exec\'s', async () => {
     const r = await ending(ended({ code: null, signal: 1, timeout: true }), { timeoutSeconds: 900 })
-    expect(r.text).toMatch(/^Codex review timed out on Rocky \(nick@rocky\.lan:22\) after 15 minutes \(on /)
+    expect(r.text).toMatch(/^Codex review timed out on Rocky \(dev@rocky\.lan:22\) after 15 minutes \(on /)
     const exec = await ending({ outcome: null, timedOut: true }, { timeoutSeconds: 900 })
-    expect(exec.text).toMatch(/^Codex review timed out on Rocky \(nick@rocky\.lan:22\) after 15 minutes\. /)
+    expect(exec.text).toMatch(/^Codex review timed out on Rocky \(dev@rocky\.lan:22\) after 15 minutes\. /)
   })
   it('not started there: nothing ran, so no model is named in its footer', async () => {
-    const r = await ending({ outcome: null, failure: 'the session helper started nothing there: the program /home/nick/.npm-global/bin/codex is not a file there, so nothing was started', stderr: 'aicc-helper: run: the program /home/nick/.npm-global/bin/codex is not a file there, so nothing was started\n' })
-    expect(r.text).toMatch(/^Codex review did not run on Rocky \(nick@rocky\.lan:22\): the session helper started nothing there: the program /)
+    const r = await ending({ outcome: null, failure: 'the session helper started nothing there: the program /home/dev/.npm-global/bin/codex is not a file there, so nothing was started', stderr: 'aicc-helper: run: the program /home/dev/.npm-global/bin/codex is not a file there, so nothing was started\n' })
+    expect(r.text).toMatch(/^Codex review did not run on Rocky \(dev@rocky\.lan:22\): the session helper started nothing there: the program /)
     expect(r.text).toMatch(/own Codex sign-in -- 1 message used\. Usage data unavailable\.$/)
     expect(r.text).not.toMatch(/effort/)
   })
   it('Codex failing there, by its own error event; a sign-in failure says to sign Codex in on that machine (Q10)', async () => {
     const r = await ending({ ...ended({ code: 1 }), stdout: `${JSON.stringify({ type: 'error', message: 'stream error: 401 Unauthorized' })}\n` })
-    expect(r.text).toMatch(/^Codex review failed on Rocky \(nick@rocky\.lan:22\): Codex exited with code 1: stream error: 401 Unauthorized\. Codex there may be signed out: sign it in on Rocky \(nick@rocky\.lan:22\) \(codex login, in a terminal there\), then try again\.\n\n---\n/)
+    expect(r.text).toMatch(/^Codex review failed on Rocky \(dev@rocky\.lan:22\): Codex exited with code 1: stream error: 401 Unauthorized\. Codex there may be signed out: sign it in on Rocky \(dev@rocky\.lan:22\) \(codex login, in a terminal there\), then try again\.\n\n---\n/)
     for (const message of ['Not logged in. Run codex login.', 'error: unauthorized']) {
       expect((await ending({ ...ended({ code: 1 }), stdout: `${JSON.stringify({ type: 'error', message })}\n` })).text, message).toContain('Codex there may be signed out')
     }
@@ -439,17 +439,17 @@ describe('how a run there ends', () => {
   })
   it('Codex ended by a signal there, with its last error line', async () => {
     const r = await ending({ ...ended({ code: null, signal: 9 }), stderr: 'thread main panicked\nkilled\n' })
-    expect(r.text).toMatch(/^Codex review failed on Rocky \(nick@rocky\.lan:22\): Codex was ended by signal 9: thread main panicked killed\./)
+    expect(r.text).toMatch(/^Codex review failed on Rocky \(dev@rocky\.lan:22\): Codex was ended by signal 9: thread main panicked killed\./)
   })
   it('the machine not reached', async () => {
     const r = await ending({ outcome: null, failure: 'rocky.lan could not be reached: it did not answer' })
-    expect(r.text).toMatch(/^Codex review did not run on Rocky \(nick@rocky\.lan:22\): rocky\.lan could not be reached: it did not answer\./)
+    expect(r.text).toMatch(/^Codex review did not run on Rocky \(dev@rocky\.lan:22\): rocky\.lan could not be reached: it did not answer\./)
   })
   it('the output cap there', async () => {
-    expect((await ending(ended({ code: null, signal: 13, cut: true }))).text).toMatch(/^Codex review failed on Rocky \(nick@rocky\.lan:22\): Codex printed more than 4 MiB, more than this app reads, so it was ended\./)
+    expect((await ending(ended({ code: null, signal: 13, cut: true }))).text).toMatch(/^Codex review failed on Rocky \(dev@rocky\.lan:22\): Codex printed more than 4 MiB, more than this app reads, so it was ended\./)
   })
   it('no review in what it printed', async () => {
-    expect((await ending({ ...ended({}), stdout: '' })).text).toMatch(/^Codex review failed on Rocky \(nick@rocky\.lan:22\): Codex returned no review\./)
+    expect((await ending({ ...ended({}), stdout: '' })).text).toMatch(/^Codex review failed on Rocky \(dev@rocky\.lan:22\): Codex returned no review\./)
   })
 })
 

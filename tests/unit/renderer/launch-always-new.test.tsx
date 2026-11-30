@@ -47,14 +47,14 @@ const sshCfg: any = {
   color: '#fff',
   sessionType: 'ssh',
   provider: 'claude',
-  sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' },
+  sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' },
 }
 
 const detEntry = (over: Record<string, unknown> = {}) => ({
   sessionId: 'det-1',
   configId: 'cfg-1',
   host: 'pi.local',
-  username: 'mong',
+  username: 'dev',
   remotePath: '~/work',
   mux: 'tmux' as const,
   label: 'Pi',

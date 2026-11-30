@@ -23,7 +23,7 @@ describe('SSH statusline matrix — Pi lane (LIVE, on-demand)', () => {
     report('T4 password+tmux', w, sid)
     // #572: THE leak this matrix used to plant on password hosts -- the old
     // key-auth-only cleanup silently no-opped here and every run left a claude
-    // eating ~350MB of the host forever (the mongminer exhaustion). The product
+    // eating ~350MB of the host forever (the pi-box exhaustion). The product
     // End path now answers the password prompt itself; assert it worked.
     const ended = await endSshRemote(sid)
     killPty(sid)
