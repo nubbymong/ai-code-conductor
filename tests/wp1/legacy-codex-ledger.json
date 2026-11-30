@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
-  "manifestHead": "1163e04154cfe163ad9a9f7c4a76735887f88fbc",
+  "manifestPathDigest": "79a67771a2f79cae0c423fc0fdfc9cbb3ed6e42036ae155ebf7747bb40f0cdb0",
+  "manifestHead": "82c146fdd3844356343850fcbd27a0ec5898e68c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2276,16 +2276,6 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 owner answers (2026-10-04) module (row 51, question 5 answered C; 785b886e, wired at start and on settings save in integration round 3): the three canvas skills copied into this computer's own Codex skills folder (the launch's prepared home: CODEX_HOME as inherited, else ~/.codex, the P04 hits), the folder recorded in the app's data folder before any copy, only marked real folders written or removed, never through a link, a same-named skill of the user's own never touched; removed when Codex or the built-in tools are off, refreshed (never added) while both are on (WP1.68); tests/unit/main/codex-user-skills.test.ts, tests/unit/main/codex-user-skills-swap.test.ts, tests/unit/main/canvas-codex-launch-wiring.test.ts; WP2 PR 4 owner answers review fix pass (aaa6990e; reviews B-Q2, B-Q3, ADR-009 delta L1-3): a record that cannot be read refuses, one that does not parse is kept aside and refused, never taken as empty; a folder leaves the record only when none of the app's copies is left in it or it is really gone; letter case folded for recorded folders on Windows only (WP1.68); tests/unit/main/codex-user-skills.test.ts, tests/unit/main/codex-user-skills-ownership.test.ts; WP2 PR 4 owner answers review round 2 (1e11f4db; ADR-009 delta L1-6, review B-S13): a record that does not parse is kept aside under the first free name and never replaces one kept before; a later pass takes back every folder a kept-aside record still names in full and lets that file go once they are recorded; the comment says what is and is not kept (WP1.68); tests/unit/main/codex-user-skills.test.ts; WP2 PR 4 polish (930c191d; ADR-009 delta L1-7, review B-Q14): with every kept-aside name taken, the oldest kept-aside record naming no folder is replaced, never one naming a folder; the listing helper only reads (WP1.68); tests/unit/main/codex-user-skills.test.ts; WP2 PR 4 final review nits: readRecord's comment repaired (its read-only mode) (WP1.68); tests/unit/main/codex-user-skills.test.ts",
       "note": "created by WP2 PR 4 owner answers (lane B); the link and race cases are HOST QUARANTINE files run on CI and the VM"
-    },
-    {
-      "path": "src/main/channel-emitters.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "REVIEW-MCP",
-      "disposition": "retain",
-      "evidence": "comment-level mention only, no Codex code path; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33)",
-      "note": ""
     },
     {
       "path": "src/main/channel-rules-store.ts",
@@ -7170,7 +7160,7 @@
       ],
       "category": "TEST",
       "disposition": "retain",
-      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; 2.1.3-beta.23 (nubbymong/aicc_planning#460): the built-in Codex Routing rule is removed, so five built-ins are seeded, and cases are added for its saved copy (the copy the app saved is dropped from the rules file once; a changed copy and every user rule are left as they are) (WP1.33)",
       "note": ""
     },
     {
@@ -7412,7 +7402,7 @@
       ],
       "category": "TEST",
       "disposition": "retain",
-      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; 2.1.3-beta.23 (nubbymong/aicc_planning#460): the finished Codex review emitter is removed with the Codex Routing rule it fed, and a case checks there is none (WP1.33)",
       "note": ""
     },
     {

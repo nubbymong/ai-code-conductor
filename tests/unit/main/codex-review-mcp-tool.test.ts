@@ -43,7 +43,6 @@ import { EventEmitter } from 'node:events'
 import { CODEX_EFFORTS } from '../../../src/main/sanitize-restored-spawn-options'
 import registryJson from '../../../resources/model-registry.json'
 import { startRulesEngine } from '../../../src/main/channel-rules'
-import { emitCodexReviewComplete } from '../../../src/main/channel-emitters'
 import { updateSessionMeta, clearSessionMeta } from '../../../src/main/session-registry'
 
 const optedIn = new Set<string>(['sess-allowed'])
@@ -1198,9 +1197,12 @@ describe('nubbymong/aicc_planning#446: the caller chooses the review model and e
 // nubbymong/aicc_planning#453: every codex_review used to paste a second copy
 // of its findings into the prompt of the session that asked, as
 // "Codex review found 1 issues on #undefined", through the built-in Codex
-// Routing channel rule. That rule is for a review of a pull request, sent to
+// Routing channel rule. That rule was for a review of a pull request, sent to
 // the session that wrote the pull request; a review asked from a session is
 // of no pull request, and its tool result already carries the findings.
+// Nothing made a review of a pull request, so the rule could never fire, and
+// it was removed (nubbymong/aicc_planning#460). The built-in rules that are
+// left still run for real here, and none of them sends a review anywhere.
 describe('a codex_review pastes nothing into the session that asked (nubbymong/aicc_planning#453)', () => {
   let gitCwd: string
   let h: Harness
@@ -1228,31 +1230,6 @@ describe('a codex_review pastes nothing into the session that asked (nubbymong/a
       expect(channelSends).toEqual([])
     } finally {
       clearSessionMeta('sess-allowed')
-    }
-  })
-
-  it('the Codex Routing rule still sends a review of a pull request to the session that wrote it', () => {
-    updateSessionMeta({ id: 'sess-pr-author', label: 'PR author tab' })
-    try {
-      emitCodexReviewComplete({ prNumber: 42, authorSessionId: 'sess-pr-author', findingCount: 1, findings: '1. A finding.' })
-      expect(channelSends).toHaveLength(1)
-      expect(channelSends[0].targetSessionId).toBe('sess-pr-author')
-      expect(channelSends[0].meta.source).toBe('rule:codex-routing')
-      expect(channelSends[0].payload).toEqual({ kind: 'rule', text: 'Codex review found 1 issues on #42:\n1. A finding.' })
-    } finally {
-      clearSessionMeta('sess-pr-author')
-    }
-  })
-
-  it('a review whose pull request number is missing or not a whole number above zero sends nothing', () => {
-    updateSessionMeta({ id: 'sess-pr-author', label: 'PR author tab' })
-    try {
-      for (const prNumber of [undefined, 0, -3, 1.5, Number.NaN]) {
-        emitCodexReviewComplete({ prNumber, authorSessionId: 'sess-pr-author', findingCount: 1, findings: '1. A finding.' })
-      }
-      expect(channelSends).toEqual([])
-    } finally {
-      clearSessionMeta('sess-pr-author')
     }
   })
 })

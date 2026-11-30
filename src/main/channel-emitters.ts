@@ -10,9 +10,6 @@ export const emitPrMerged = (p: InternalEventMap['pr:merged']): void =>
 export const emitCiFailed = (p: InternalEventMap['ci:failed']): void =>
   emitInternal('ci:failed', p)
 
-export const emitCodexReviewComplete = (p: InternalEventMap['codex-review:complete']): void =>
-  emitInternal('codex-review:complete', p)
-
 export const emitTokenomicsAnomaly = (p: InternalEventMap['tokenomics:anomaly']): void =>
   emitInternal('tokenomics:anomaly', p)
 
