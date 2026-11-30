@@ -61,10 +61,18 @@ describe('This computer\'s card', () => {
     expect(q('[data-testid="machines-system"]')).toBeNull()
   })
 
+  // The approved mockup's words: "Self-test passed 09:14", with what it found
+  // as the hover text (and read out after it), not "Passed at 09:14. ...".
   it('the helper\'s version and self-test on one line', async () => {
-    await open(status({ helper: { state: 'ready', version: '0.4.1', selfTest: { ok: true, at: Date.now(), detail: 'Every check passed.' } } }))
+    const at = Date.now()
+    await open(status({ helper: { state: 'ready', version: '0.4.1', selfTest: { ok: true, at, detail: 'Every check passed.' } } }))
     const line = q('[data-testid="machines-version"]')!.parentElement!
-    expect(line.textContent).toMatch(/^Helper 0\.4\.1 · Self-test Passed at .+\. Every check passed\.$/)
+    const shown = line.cloneNode(true) as HTMLElement
+    shown.querySelectorAll('.sr-only').forEach((n) => n.remove())
+    const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    expect(shown.textContent).toBe(`Helper 0.4.1 · Self-test passed ${time}`)
+    expect(q('[data-testid="machines-self-test-result"]')?.title).toBe('Every check passed.')
+    expect(line.textContent).toMatch(/^Helper 0\.4\.1 · Self-test passed .+\. Every check passed\.$/)
   })
 
   it('the terminals the helper holds are a card beside it, under their heading', async () => {

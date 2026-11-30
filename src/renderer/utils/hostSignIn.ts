@@ -1,7 +1,8 @@
 // src/renderer/utils/hostSignIn.ts
 //
-// 2.1.3-beta.20 section 5: "Sign in on <machine>" (an account card, a
-// machine's "Accounts here" row, the not-signed-in notice). It opens a
+// 2.1.3-beta.20 section 5: "Sign in on <machine>" (an account card, the
+// not-signed-in notice, and Sign in on a row of a machine's Accounts on the
+// Machines page, 2.1.3-beta.23). It opens a
 // sign-in tab: a pty spawn with the machine's saved SSH config, the account
 // (`profileId`) and HOST_SIGN_IN_SPAWN_FIELD, which main runs through the
 // session helper as the CLI's own sign-in in that account's folder there

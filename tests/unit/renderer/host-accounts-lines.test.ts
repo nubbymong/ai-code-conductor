@@ -1,8 +1,8 @@
 // tests/unit/renderer/host-accounts-lines.test.ts
 //
 // 2.1.3-beta.20 section 5 (Accounts across machines, the approved mockup
-// frames 1 to 4, Claude Code rows only): what an account card, a machine's
-// "Accounts here" row, the Switch Account list and Remove's question say of
+// frames 1 to 4, Claude Code rows only): what an account card, a row of a
+// machine's Accounts, the Switch Account list and Remove's question say of
 // one account's sign-in on one machine, per state of its last read.
 //
 // PURE: utils/hostAccounts.ts only, no React, no IPC.
@@ -50,14 +50,17 @@ describe('an account card\'s line for one machine (frame 1)', () => {
   })
 })
 
-describe('a machine\'s "Accounts here" row (frame 4)', () => {
+// 2.1.3-beta.23 (aicc_planning#464, the approved mockup's one-line rows):
+// the row is on the machine's own card, so its words leave the machine's
+// name out ("Signed in", "Unknown"); `sub` is its hover text.
+describe('a row of a machine\'s Accounts (frame 4)', () => {
   it('signed in: Sign out; the machine\'s own sign-in says so and offers Sign out too (it asks first)', () => {
-    expect(machineAccountLine({ state: 'signed-in-here', facts: facts('w@x.io') }, 'Rocky', 'Work')).toEqual({ tone: 'ok', text: 'Signed in on Rocky', action: 'sign-out', muted: false })
+    expect(machineAccountLine({ state: 'signed-in-here', facts: facts('w@x.io') }, 'Rocky', 'Work')).toEqual({ tone: 'ok', text: 'Signed in', action: 'sign-out', muted: false })
     expect(machineAccountLine({ state: 'machine-own', facts: facts('w@x.io') }, 'Rocky', 'Work')).toEqual({
-      tone: 'ok', text: 'Signed in on Rocky', sub: 'Rocky was already signed in as Work, so that sign-in is used.', action: 'sign-out', muted: false,
+      tone: 'ok', text: 'Signed in', sub: 'Rocky was already signed in as Work, so that sign-in is used.', action: 'sign-out', muted: false,
     })
   })
-  it('not signed in: Sign in on that machine', () => {
+  it('not signed in: Sign in', () => {
     expect(machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal')).toEqual({ tone: 'none', text: 'Not signed in', action: 'sign-in', muted: true })
   })
   it('signed in as another account: marked, Sign out offered, and what to do next', () => {
@@ -65,8 +68,9 @@ describe('a machine\'s "Accounts here" row (frame 4)', () => {
       tone: 'warn', text: 'Signed in as another account', sub: 'Its sign-in there is as other@x.io, so it is not used. Sign it out, then sign in again as Personal.', action: 'sign-out', muted: false,
     })
   })
-  it('not read: no button; says why the last read did not answer, or to press Check', () => {
-    expect(machineAccountLine({ state: 'not-read', facts: null }, 'Rocky', 'Work')).toEqual({ tone: 'none', text: 'Not read yet', sub: 'Press Check to read it.', muted: true })
+  it('not read: Unknown, no button; says why the last read did not answer, or to press Check', () => {
+    expect(machineAccountLine({ state: 'not-read', facts: null }, 'Rocky', 'Work')).toEqual({ tone: 'none', text: 'Unknown', sub: 'Not read yet. Press Check to read it.', muted: true })
+    expect(machineAccountLine(undefined, 'Rocky', 'Work').text).toBe('Unknown')
     expect(machineAccountLine({ state: 'not-read', facts: null }, 'Rocky', 'Work', { why: 'rocky.lan could not be reached' }).sub).toBe('Its last read did not answer: rocky.lan could not be reached')
   })
 })
@@ -293,7 +297,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
   // R4-5 (round 4): the hover text names the accounts as Adopt's confirm
   // names them (the profile's name, else its alias, else its email), so the
   // two always match. R4-7, R5-3 (rounds 4 and 5): adoptTitleOn is the one
-  // helper the account card's and the Accounts here row's hover text both
+  // helper the account card's and a machine's Accounts row's hover text both
   // call (the row's own test: remote-machines-accounts.test.tsx). R5-2
   // (round 5): hostAccountNamer is the one naming rule, the sign-in tab's
   // too. Final review round 3 (F3-1): an account with no name reads

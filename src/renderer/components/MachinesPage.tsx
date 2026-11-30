@@ -13,6 +13,8 @@ import { isAccountActive } from '../../shared/account-types'
 import type { MachineKind } from '../../shared/machine-kinds'
 import { MachineMark } from './MachineMark'
 import { ProviderMark } from './sidebar/Badges'
+import { ROW_CLASS, RowButton, RowState, TerminalBadge } from './MachineRows'
+import type { RowTone } from '../utils/machineList'
 
 // The Machines page (2.1.3-beta.6, plan section C): the This computer card.
 // It shows what the session helper is doing and the terminals it holds, and
@@ -93,13 +95,21 @@ function agentName(kind: HeldSession['kind']): string | null {
   return Object.prototype.hasOwnProperty.call(PROVIDER_NAMES, kind) ? PROVIDER_NAMES[kind as ProviderId] : null
 }
 
-/** What a held terminal is doing, in plain words. An agent session no tab
- *  shows is one a crash or a quit left: it is being ended, never shown again.
- *  One an update kept for its restored tab (tabOpen) waits for that tab. */
-function sessionStateText(s: Pick<HeldSession, 'attached' | 'tabOpen' | 'kind'>): string {
-  if (agentName(s.kind) !== null && !s.attached && !s.tabOpen) return 'Being ended'
-  if (s.attached) return s.tabOpen ? 'Attached to the app' : 'Attached to the app. No tab shows it.'
-  return s.tabOpen ? 'Waiting for the app' : 'Waiting for the app. No tab shows it.'
+/** What a held terminal is doing (2.1.3-beta.23, the approved mockup's
+ *  one-line rows): a dot, a few words, and the sentence as the hover text.
+ *  An agent session no tab shows is one a crash or a quit left: it is being
+ *  ended, never shown again. One an update kept for its restored tab
+ *  (tabOpen) waits for that tab. */
+function sessionState(s: Pick<HeldSession, 'attached' | 'tabOpen' | 'kind'>): { tone: RowTone; text: string; more?: string } {
+  if (agentName(s.kind) !== null && !s.attached && !s.tabOpen) return { tone: 'none', text: 'Being ended', more: 'A crash or a quit left it, and the app is ending it.' }
+  if (s.attached) {
+    return s.tabOpen
+      ? { tone: 'ok', text: 'Attached' }
+      : { tone: 'ok', text: 'Attached, no tab shows it', more: 'Attached to the app. No tab shows it.' }
+  }
+  return s.tabOpen
+    ? { tone: 'warn', text: 'Detached', more: 'Waiting for the app.' }
+    : { tone: 'warn', text: 'Detached, no tab shows it', more: 'Waiting for the app. No tab shows it.' }
 }
 
 /** What each kind is called on its row: a terminal by its kind, an agent
@@ -124,14 +134,15 @@ function newer(a: SelfTestResult | undefined, b: SelfTestResult | undefined): Se
   return b.at > a.at ? b : a
 }
 
+/** "Self-test passed 09:14" (the approved mockup's), with what it found as
+ *  the hover text, and read out after it. */
 function SelfTestLine({ result }: { result: SelfTestResult | undefined }) {
-  if (!result) return <span data-testid="machines-self-test-result" style={{ color: 'var(--text-muted)' }}>Not run yet.</span>
+  if (!result) return <span data-testid="machines-self-test-result">Self-test not run yet</span>
   const color = result.ok ? 'var(--status-success)' : 'var(--status-danger)'
   return (
-    <span data-testid="machines-self-test-result">
-      <span style={{ color }}>{result.ok ? 'Passed' : 'Failed'}</span>
-      <span style={{ color: 'var(--text-secondary)' }}> at {formatWhen(result.at)}</span>
-      {result.detail && <span style={{ color: 'var(--text-secondary)' }}>. {result.detail}</span>}
+    <span data-testid="machines-self-test-result" title={result.detail || undefined}>
+      Self-test <span style={{ color }}>{result.ok ? 'passed' : 'failed'}</span> {formatWhen(result.at)}
+      {result.detail && <span className="sr-only">{`. ${result.detail}`}</span>}
     </span>
   )
 }
@@ -176,52 +187,49 @@ function SessionRow({
     backedOut.current = true
     onCancelEnd()
   }
+  const st = sessionState(session)
+  const started = formatWhen(session.startedAt)
+  const known = Number.isFinite(new Date(session.startedAt).getTime())
   return (
     <li
       ref={rowRef}
-      className="flex flex-col gap-2 py-1.5 border-t first:border-t-0"
-      style={{ borderColor: 'var(--border-subtle)' }}
+      className="flex flex-col gap-1.5"
       data-testid="machines-session"
       data-session-id={session.id}
     >
-      <div className="flex items-start gap-3 flex-wrap">
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }} title={session.label}>{session.label}</div>
-          <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            {kindText(session.kind)} · Started at {formatWhen(session.startedAt)}
-          </div>
-          <div
-            className="text-[11px] mt-0.5"
-            data-testid="machines-session-state"
-            style={{ color: session.attached ? 'var(--status-success)' : 'var(--status-warning)' }}
-          >
-            {sessionStateText(session)}
-          </div>
-        </div>
-        {!confirming && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            {canReattach(session.kind) && (
-              <DialogButton
-                variant="secondary"
-                onClick={onReattach}
-                disabled={busy || session.attached}
-                title={session.attached ? 'Already attached to the app' : 'Attach this terminal to the app again'}
-                aria-label={`Re-attach ${session.label}`}
-              >
-                Re-attach
-              </DialogButton>
-            )}
-            <DialogButton
-              variant="danger"
+      {/* The approved mockup's one-line row: a mark, the name with its kind and start time, a dot with its state, small buttons. */}
+      <div className={`${ROW_CLASS} grid-cols-[16px_minmax(0,1fr)_auto_auto]`}>
+        <TerminalBadge title="Terminal held by the session helper" />
+        <span className="truncate min-w-0 font-medium" style={{ color: 'var(--text-primary)' }} title={session.label}>
+          {session.label}
+          <small className="ml-2 text-[11px] font-normal" style={{ color: 'var(--text-muted)' }} title={`Started at ${started}`} data-testid="machines-session-kind">
+            {kindText(session.kind)}{known ? ` · ${started}` : ''}
+          </small>
+        </span>
+        <RowState tone={st.tone} text={st.text} more={st.more} testId="machines-session-state" />
+        <span className="justify-self-end flex items-center gap-1.5">
+          {!confirming && canReattach(session.kind) && (
+            <RowButton
+              onClick={onReattach}
+              disabled={busy || session.attached}
+              title={session.attached ? 'Already attached to the app' : 'Attach this terminal to the app again'}
+              aria-label={`Re-attach ${session.label}`}
+            >
+              Re-attach
+            </RowButton>
+          )}
+          {!confirming && (
+            <RowButton
+              danger
               onClick={onAskEnd}
               disabled={busy}
               aria-label={`End ${session.label}`}
               data-machines-end=""
             >
               End
-            </DialogButton>
-          </div>
-        )}
+            </RowButton>
+          )}
+        </span>
       </div>
       {confirming && (
         <div
@@ -434,7 +442,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                   {status && (
                     <div className="text-[11px] mt-[3px] leading-4" style={{ color: 'var(--text-muted)' }}>
                       Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper?.version ? helper.version : 'Not known'}</span>
-                      {' · '}Self-test{' '}
+                      {' · '}
                       {/* A live region that is always there, so a finished (or failed) self-test is
                           announced without moving focus. */}
                       <span role="status" aria-live="polite">
@@ -483,27 +491,21 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                       const on = isAccountActive(p)
                       const signedIn = on && !!p.accountEmail
                       return (
-                        <li key={p.id} className="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-2.5 items-center min-h-[28px] text-xs" data-testid="machines-account" data-who={rowName(p.id)}>
+                        <li key={p.id} className={`${ROW_CLASS} grid-cols-[16px_minmax(0,1fr)_minmax(104px,auto)]`} data-testid="machines-account" data-who={rowName(p.id)}>
                           <span title={PROVIDER_NAMES.claude}><ProviderMark providerId="claude" size={14} /></span>
                           <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{rowName(p.id)}<span className="sr-only"> {PROVIDER_NAMES.claude}</span></span>
-                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap" style={{ color: signedIn ? 'var(--text-secondary)' : 'var(--text-muted)' }} data-testid="machines-account-state">
-                            <span className="w-[7px] h-[7px] rounded-full box-border" style={signedIn ? { background: 'var(--status-success)' } : { border: '1.5px solid var(--text-muted)' }} aria-hidden="true" />
-                            {!on ? 'Inactive' : signedIn ? 'Signed in' : 'Not signed in'}
-                          </span>
+                          <RowState tone={signedIn ? 'ok' : 'none'} text={!on ? 'Inactive' : signedIn ? 'Signed in' : 'Not signed in'} muted={!signedIn} testId="machines-account-state" />
                         </li>
                       )
                     })}
                   </ul>
-                  <button
-                    type="button"
-                    className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap focus-ring"
-                    style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+                  <RowButton
                     title="Add or remove accounts in Settings, Accounts"
                     onClick={() => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))}
                     data-testid="machines-accounts-manage"
                   >
                     Manage
-                  </button>
+                  </RowButton>
                 </div>
               )}
             </div>

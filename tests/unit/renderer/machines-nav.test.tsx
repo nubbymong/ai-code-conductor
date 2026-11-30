@@ -269,8 +269,34 @@ describe('the surface sweep for the Machines page', () => {
     expect(tip('tip.remote-account-sign-in').body).toContain('under **Accounts**, folded to one line until you open it')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
     expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**')
-    const all = [body, ...TIPS_LIBRARY.flatMap((t) => [t.variants.primary.body, t.variants.primary.focusHint ?? '']), ...tour.highlights, ...(tour.howToTrigger ?? []).map((h) => h.value)].join('\n')
+    // The README's Machines paragraph is a surface a user reads too (review of the build).
+    const readme = readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')
+    expect(readme).toContain('the machine\'s card lists them under **Accounts**, folded to one line until you open it, with **Sign in** on each account\'s row')
+    const all = [body, readme, ...TIPS_LIBRARY.flatMap((t) => [t.variants.primary.body, t.variants.primary.focusHint ?? '']), ...tour.highlights, ...(tour.howToTrigger ?? []).map((h) => h.value)].join('\n')
     expect(all).not.toMatch(/How accounts sign in here|Accounts here|Add a Linux machine/)
+  })
+
+  // Review of the build: the rows are the approved mockup's one-line rows,
+  // and the guide, the tips and the tour say their words. A card's account
+  // row says Sign in (the card is the machine's own); the not-signed-in
+  // notice and the Usage page's account cards still say Sign in on that machine.
+  it('the Feature Guide, the tips and the tour say the rows\' words: Attached or Detached, Signed in or Unknown, Sign in on a row, Self-test passed', async () => {
+    const { trainingSteps } = await import('../../../src/renderer/training-steps')
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
+    expect(body).toContain('and then Attached when the app is attached to it or Detached when it is waiting for the app; either adds no tab shows it when no tab shows the terminal.')
+    expect(body).toContain('(Self-test passed 09:14, for example; point at it for what the test found)')
+    expect(body).toContain('Each account\'s row reads Signed in, Signed in as another account (that sign-in is never used, and Sign out is offered), Not signed in (with Sign in), or Unknown while the machine was not read yet (press Check)')
+    expect(body).toContain('Sign in, on the account\'s row on the machine\'s card, opens a tab on the machine')
+    expect(body).not.toContain('reads Waiting for the app')
+    const known = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(known).toContain('Workaround: on each machine\'s card on the Machines page, press Sign in on the row of each account you want there')
+    const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
+    expect(tip('tip.remote-account-sign-in')).toContain('Press **Sign in** on an account\'s row')
+    expect(tip('tip.machines-page')).toContain('**Attached** or **Detached** (waiting for the app)')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('**Attached** or **Detached** (waiting for the app)')
+    expect(tour).toContain('**Sign in** on an account\'s row runs Claude Code\'s own sign-in there')
+    expect(tour).not.toContain('**Sign in on that machine** runs')
   })
 
   it('the list of rail pages, which Ask Conductor answers from, names Machines', () => {

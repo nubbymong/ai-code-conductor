@@ -68,6 +68,14 @@ async function open(active = true): Promise<void> {
 }
 
 const text = () => container.textContent ?? ''
+/** What an element shows: its text without the words only a screen reader hears. */
+const visible = (el: Element | null | undefined): string => {
+  if (!el) return ''
+  const copy = el.cloneNode(true) as Element
+  copy.querySelectorAll('.sr-only').forEach((n) => n.remove())
+  return copy.textContent ?? ''
+}
+const kindLine = (row: Element) => row.querySelector('[data-testid="machines-session-kind"]') as HTMLElement
 const byTestId = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const byLabel = (label: string) => container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null
 const byText = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement | undefined
@@ -161,11 +169,14 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(byTestId('machines-state')?.title).toBe('The session helper is ready.')
     expect(byTestId('machines-state-text')).toBeNull()
     expect(byTestId('machines-version')?.textContent).toBe('0.4.1')
-    expect(byTestId('machines-self-test-result')?.textContent).toBe('Not run yet.')
+    expect(byTestId('machines-self-test-result')?.textContent).toBe('Self-test not run yet')
     expect(byTestId('machines-empty')?.textContent).toBe(EMPTY_SENTENCE)
     expect(byText('Run self-test')?.disabled).toBe(false)
   })
 
+  // 2.1.3-beta.23 (aicc_planning#464): each row is the approved mockup's one
+  // line: the name with its kind and start time beside it, a dot with a few
+  // words of state (the longer sentence is the hover text), small buttons.
   it('ready with one attached terminal: its name, kind, start time and state, with Re-attach off and End on', async () => {
     install(status({}, [held()]))
     await open()
@@ -173,9 +184,10 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(row).toBeTruthy()
     expect(byTestId('machines-empty')).toBeNull()
     expect(row.textContent).toContain('build watcher')
-    expect(row.textContent).toContain('Terminal')
-    expect(row.textContent).toMatch(/Started /)
-    expect(byTestId('machines-session-state')?.textContent).toBe('Attached to the app')
+    expect(kindLine(row).textContent).toMatch(/^Terminal · \S/)
+    expect(kindLine(row).title).toMatch(/^Started at \S/)
+    expect(byTestId('machines-session-state')?.textContent).toBe('Attached')
+    expect(byTestId('machines-session-state')?.dataset.tone).toBe('ok')
     expect(byLabel('Re-attach build watcher')?.disabled).toBe(true)
     expect(byLabel('End build watcher')?.disabled).toBe(false)
   })
@@ -183,15 +195,20 @@ describe('Machines page: what it shows for each helper state', () => {
   it('one left by a crash (attached false, tabOpen false): waiting for the app, with no tab, and Re-attach on', async () => {
     install(status({}, [held({ attached: false, tabOpen: false })]))
     await open()
-    expect(byTestId('machines-session-state')?.textContent).toBe('Waiting for the app. No tab shows it.')
+    expect(visible(byTestId('machines-session-state'))).toBe('Detached, no tab shows it')
+    expect(byTestId('machines-session-state')?.title).toBe('Waiting for the app. No tab shows it.')
+    expect(byTestId('machines-session-state')?.dataset.tone).toBe('warn')
+    // A screen reader hears the sentence after the words.
+    expect(byTestId('machines-session-state')?.textContent).toBe('Detached, no tab shows it. Waiting for the app. No tab shows it.')
     expect(byLabel('Re-attach build watcher')?.disabled).toBe(false)
     expect(byLabel('End build watcher')?.disabled).toBe(false)
   })
 
-  it('attached to the app with no tab open: says so in two short sentences', async () => {
+  it('attached to the app with no tab open: says so, with the sentence on hover', async () => {
     install(status({}, [held({ attached: true, tabOpen: false })]))
     await open()
-    expect(byTestId('machines-session-state')?.textContent).toBe('Attached to the app. No tab shows it.')
+    expect(visible(byTestId('machines-session-state'))).toBe('Attached, no tab shows it')
+    expect(byTestId('machines-session-state')?.title).toBe('Attached to the app. No tab shows it.')
     expect(byLabel('Re-attach build watcher')?.disabled).toBe(true)
   })
 
@@ -208,16 +225,19 @@ describe('Machines page: what it shows for each helper state', () => {
     ]))
     await open()
     const rows = Array.from(container.querySelectorAll('[data-testid="machines-session"]')) as HTMLElement[]
-    expect(rows[0].textContent).toContain(`Started at ${time(today)}`)
+    expect(kindLine(rows[0]).textContent).toBe(`Terminal · ${time(today)}`)
+    expect(kindLine(rows[0]).title).toBe(`Started at ${time(today)}`)
     expect(rows[0].textContent).not.toContain(day(today))
-    expect(rows[1].textContent).toContain(`Started at ${day(earlier)}, ${time(earlier)}`)
+    expect(kindLine(rows[1]).textContent).toBe(`Terminal · ${day(earlier)}, ${time(earlier)}`)
+    expect(kindLine(rows[1]).title).toBe(`Started at ${day(earlier)}, ${time(earlier)}`)
   })
 
   it('a start time that is not a number reads as an unknown time, not as "Invalid Date"', async () => {
     install(status({}, [held({ startedAt: Number.NaN })]))
     await open()
     const row = byTestId('machines-session')!
-    expect(row.textContent).toContain('Started at an unknown time')
+    expect(kindLine(row).textContent).toBe('Terminal')
+    expect(kindLine(row).title).toBe('Started at an unknown time')
     expect(row.textContent).not.toMatch(/Invalid|NaN/)
   })
 
@@ -229,9 +249,9 @@ describe('Machines page: what it shows for each helper state', () => {
     await open()
     const rows = Array.from(container.querySelectorAll('[data-testid="machines-session"]')) as HTMLElement[]
     expect(rows.map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
-    expect(rows[0].textContent).toContain('Partner terminal')
-    expect(rows[1].textContent).toContain('Waiting for the app')
-    expect(rows[1].textContent).not.toContain('No tab shows it')
+    expect(kindLine(rows[0]).textContent).toMatch(/^Partner terminal · /)
+    expect(visible(rows[1].querySelector('[data-testid="machines-session-state"]'))).toBe('Detached')
+    expect(rows[1].textContent).not.toMatch(/no tab shows it/i)
   })
 
   it('an agent session is named by its CLI under its tab name, with End and no Re-attach (2.1.3-beta.7)', async () => {
@@ -246,9 +266,9 @@ describe('Machines page: what it shows for each helper state', () => {
     const rows = Array.from(container.querySelectorAll('[data-testid="machines-session"]')) as HTMLElement[]
     expect(rows.map((r) => r.getAttribute('data-session-id'))).toEqual(['c', 'x', 'p', 'n'])
     expect(rows[0].textContent).toContain('Payments')
-    expect(rows[0].textContent).toContain('Claude Code · Started at')
-    expect(rows[1].textContent).toContain('Codex · Started at')
-    expect(rows[3].textContent).toContain('Terminal · Started at')
+    expect(kindLine(rows[0]).textContent).toMatch(/^Claude Code · /)
+    expect(kindLine(rows[1]).textContent).toMatch(/^Codex · /)
+    expect(kindLine(rows[3]).textContent).toMatch(/^Terminal · /)
     for (const label of ['Payments', 'Docs', 'Later']) {
       expect(byLabel(`Re-attach ${label}`), `no Re-attach for ${label}`).toBeNull()
       expect(byLabel(`End ${label}`)?.disabled).toBe(false)
@@ -258,11 +278,12 @@ describe('Machines page: what it shows for each helper state', () => {
     // What each is doing (PR review): an agent session no tab shows is one a
     // crash or a quit left, being ended, never waiting to be shown again. One
     // its tab shows reads as attached; a plain one left reads as before.
-    const state = (r: HTMLElement) => r.querySelector('[data-testid="machines-session-state"]')?.textContent
+    const state = (r: HTMLElement) => visible(r.querySelector('[data-testid="machines-session-state"]'))
     expect(state(rows[0])).toBe('Being ended')
-    expect(state(rows[1])).toBe('Attached to the app')
-    expect(state(rows[2])).toBe('Waiting for the app. No tab shows it.')
-    expect(state(rows[3])).toBe('Waiting for the app. No tab shows it.')
+    expect((rows[0].querySelector('[data-testid="machines-session-state"]') as HTMLElement).title).toBe('A crash or a quit left it, and the app is ending it.')
+    expect(state(rows[1])).toBe('Attached')
+    expect(state(rows[2])).toBe('Detached, no tab shows it')
+    expect(state(rows[3])).toBe('Detached, no tab shows it')
     // End on an agent session asks first, in its own words (its tab keeps its
     // scrollback and can resume the conversation), and ends it through the bridge.
     await click(byLabel('End Payments'))
@@ -273,10 +294,11 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(bridge.endSession).toHaveBeenCalledWith('c')
   })
 
-  it('a Claude Code session an update kept for its restored tab (not attached, its tab open) reads Waiting for the app, not Being ended, and keeps End (aicc_planning#423)', async () => {
+  it('a Claude Code session an update kept for its restored tab (not attached, its tab open) reads Detached, waiting for the app, not Being ended, and keeps End (aicc_planning#423)', async () => {
     install(status({}, [held({ id: 'k', label: 'Payments', kind: 'claude', attached: false, tabOpen: true })]))
     await open()
-    expect(byTestId('machines-session-state')?.textContent).toBe('Waiting for the app')
+    expect(visible(byTestId('machines-session-state'))).toBe('Detached')
+    expect(byTestId('machines-session-state')?.title).toBe('Waiting for the app.')
     expect(byLabel('End Payments')?.disabled).toBe(false)
     expect(byLabel('Re-attach Payments')).toBeNull()
   })
@@ -319,7 +341,9 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(byTestId('machines-state')?.textContent).toContain('Failed')
     expect(byTestId('machines-state-text')?.textContent).toBe('The session helper failed.')
     expect(byTestId('machines-detail')?.textContent).toBe('It stopped answering after the last update.')
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Failed at .+\. No reply\.$/)
+    expect(visible(byTestId('machines-self-test-result'))).toMatch(/^Self-test failed \S.*$/)
+    expect(byTestId('machines-self-test-result')?.title).toBe('No reply.')
+    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test failed .+\. No reply\.$/)
     expect(byText('Run self-test')?.disabled).toBe(false)
   })
 
@@ -351,7 +375,9 @@ describe('Machines page: what it shows for each helper state', () => {
   it('shows the self-test the helper reports, with its time', async () => {
     install(status({ selfTest: { ok: true, at: Date.now(), detail: 'Every check passed.' } }))
     await open()
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Passed at .+\. Every check passed\.$/)
+    expect(visible(byTestId('machines-self-test-result'))).toMatch(/^Self-test passed \S.*$/)
+    expect(byTestId('machines-self-test-result')?.title).toBe('Every check passed.')
+    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test passed .+\. Every check passed\.$/)
   })
 
   it('says the page could not read the helper when the bridge fails, and recovers on Refresh', async () => {
@@ -398,7 +424,7 @@ describe('Machines page: Refresh and the actions', () => {
     await click(byText('Run self-test'))
     expect(bridge.runSelfTest).toHaveBeenCalledTimes(1)
     expect(bridge.status).toHaveBeenCalledTimes(2)
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Passed at .+\. All checks passed\.$/)
+    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test passed .+\. All checks passed\.$/)
   })
 
   it('a failed self-test reads as failed, and a bridge that throws reads as no answer', async () => {
@@ -406,22 +432,23 @@ describe('Machines page: Refresh and the actions', () => {
     await open()
     bridge.runSelfTest.mockResolvedValueOnce({ ok: false, at: Date.now(), detail: 'The check timed out.' })
     await click(byText('Run self-test'))
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Failed at .+\. The check timed out\.$/)
+    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test failed .+\. The check timed out\.$/)
+    expect(byTestId('machines-self-test-result')?.title).toBe('The check timed out.')
     bridge.runSelfTest.mockRejectedValueOnce(new Error('gone'))
     await click(byText('Run self-test'))
     expect(byTestId('machines-self-test-result')?.textContent).toMatch(/The session helper did not answer\.$/)
   })
 
-  it('a self-test that passed is dropped once the helper is no longer running: Off never sits beside "Passed"', async () => {
+  it('a self-test that passed is dropped once the helper is no longer running: Off never sits beside "passed"', async () => {
     install(status())
     await open()
     await click(byText('Run self-test'))
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Passed at /)
+    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test passed /)
     // The helper is switched off (or restarts and reports nothing yet), then the page reads again.
     bridge.status.mockResolvedValue(status({ state: 'off', version: undefined }))
     await click(byLabel('Refresh'))
     expect(byTestId('machines-state')?.textContent).toContain('Off')
-    expect(byTestId('machines-self-test-result')?.textContent).toBe('Not run yet.')
+    expect(byTestId('machines-self-test-result')?.textContent).toBe('Self-test not run yet')
   })
 
   it('a self-test result stays while the helper is still running and a later read does not carry one', async () => {
@@ -429,7 +456,7 @@ describe('Machines page: Refresh and the actions', () => {
     await open()
     await click(byText('Run self-test'))
     await click(byLabel('Refresh'))
-    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Passed at /)
+    expect(byTestId('machines-self-test-result')?.textContent).toMatch(/^Self-test passed /)
   })
 
   it('Re-attach calls the bridge with that terminal and reads the status again', async () => {
@@ -666,7 +693,7 @@ describe('Machines page: staying true to what is on screen', () => {
     await click(byText('Run self-test'))
     // The same region element is still there, now holding the answer.
     expect(byTestId('machines-self-test-result')!.closest('[role="status"]')).toBe(region)
-    expect(region!.textContent).toMatch(/Passed at /)
+    expect(region!.textContent).toMatch(/^Self-test passed .+\. All checks passed\.$/)
   })
 
   it('keeps the action notice region mounted, in the accessibility tree and out of the card\'s spacing, until an action reports', async () => {

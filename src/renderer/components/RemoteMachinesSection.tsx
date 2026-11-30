@@ -5,7 +5,8 @@ import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useConfigStore } from '../stores/configStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useLaunchSessionAction } from '../hooks/useLaunchConfig'
-import { keptRows, type KeptRow } from '../utils/keptRows'
+import { keptRows, keptState, type KeptRow } from '../utils/keptRows'
+import { ROW_CLASS, ROW_DOT, RowButton, RowState, TerminalBadge } from './MachineRows'
 import { persistSessionState } from '../session-persistence'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -16,7 +17,6 @@ import { ProviderMark } from './sidebar/Badges'
 import { PROVIDER_NAMES } from '../provider-names'
 import {
   adoptTitleOn, adoptableIds, earlierInstallStayText, elsewhereStayText, hostAccountNamer, hostEarlierInstall, hostElsewhere, listingCount, machineAccountLine, machineLabel, oldMarkerStayText, machineOwnSignOutText, ownStaysText, removeListing, removeNotAnsweringText, sessionMachine, signInOnTitle,
-  type HostLineTone,
 } from '../utils/hostAccounts'
 import { openHostSignInTab } from '../utils/hostSignIn'
 import { MachineMark } from './MachineMark'
@@ -35,9 +35,9 @@ import {
 //
 // 2.1.3-beta.20 section 5 (frame 4 of the approved mockup "Accounts across
 // machines", Claude Code rows only): each card lists this computer's accounts
-// with their sign-in there (Sign in on <machine>, Sign out; the machine's own
-// sign-in asks first, Q5), and Remove lists the accounts it signs out first,
-// or, when the machine does not answer, what stays signed in there.
+// with their sign-in there (Sign in, Sign out; the machine's own sign-in asks
+// first, Q5), and Remove lists the accounts it signs out first, or, when the
+// machine does not answer, what stays signed in there.
 //
 // 2.1.3-beta.23 (aicc_planning#464, the approved mockup "machines-464" v2 and
 // v3's toolbar): "Other machines (preview)". Each card leads with its
@@ -47,22 +47,22 @@ import {
 // through the helper, and how accounts sign in, is said once, behind How
 // remote tabs work beside the title. With many machines the list filters
 // (name or address, kind, status) and sorts (last seen, name, kind); a machine
-// being added is a card of its own, last, with the install question.
+// being added is a card of its own, last, with the install question. Account
+// rows and kept-session rows are one line each (MachineRows): a mark, the
+// name, a dot with a few words, and small buttons; the longer sentence is the
+// hover text.
 
 /** The only provider whose accounts sign in on machines in this release. */
 const HOST_PROVIDER: ProviderId = 'claude'
 
 interface Notice { ok: boolean; text: string }
 
-const DOT_STYLE: Record<HostLineTone, React.CSSProperties> = {
-  ok: { background: 'var(--status-success)' },
-  warn: { background: 'var(--status-warning)' },
-  none: { background: 'transparent', border: '1.5px solid var(--text-muted)' },
-}
-
-/** One account's row on a machine's card: the provider mark, the account,
- *  its sign-in there, and Sign in on that machine or Sign out. */
-function AccountHereRow({ who, said, line, label, busy, switchOn, tabOpen, onSignIn, onSignOut, onAdopt, adoptTitle }: {
+/** One account's row on a machine's card (the approved mockup's one-line
+ *  row): the provider mark, the account, its sign-in there in a few words
+ *  (the longer sentence is the hover text), and Sign in, Sign out or Adopt.
+ *  The card is the machine's own, so the words and buttons leave its name out;
+ *  each button's hover text and accessible name keep it. */
+function AccountRow({ who, said, line, label, busy, switchOn, tabOpen, onSignIn, onSignOut, onAdopt, adoptTitle }: {
   who: string
   /** Final review (F-3): how a sentence names it (CardAccounts.nameOf). */
   said: string
@@ -79,58 +79,41 @@ function AccountHereRow({ who, said, line, label, busy, switchOn, tabOpen, onSig
   adoptTitle?: string
 }) {
   return (
-    <div className="grid grid-cols-[16px_minmax(0,150px)_minmax(0,1fr)_auto] gap-2.5 items-baseline py-1 text-xs" data-testid="remote-account-row" data-who={who}>
-      <span className="self-center" title={PROVIDER_NAMES[HOST_PROVIDER]}><ProviderMark providerId={HOST_PROVIDER} size={14} /></span>
-      <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }} title={who}>
+    <div className={`${ROW_CLASS} grid-cols-[16px_minmax(5rem,1fr)_minmax(104px,auto)_auto]`} data-testid="remote-account-row" data-who={who}>
+      <span title={PROVIDER_NAMES[HOST_PROVIDER]}><ProviderMark providerId={HOST_PROVIDER} size={14} /></span>
+      <span className="truncate font-medium min-w-0" style={{ color: 'var(--text-primary)' }} title={who}>
         {who}<span className="sr-only"> {PROVIDER_NAMES[HOST_PROVIDER]}</span>
       </span>
-      <span className="inline-flex items-start gap-1.5 min-w-0" style={{ color: line.muted ? 'var(--text-muted)' : 'var(--text-secondary)' }} data-testid="remote-account-state">
-        <span className="w-[7px] h-[7px] rounded-full shrink-0 mt-1 box-border" style={DOT_STYLE[line.tone]} aria-hidden="true" />
-        <span className="min-w-0 break-words">
-          {line.text}
-          {line.sub && <small className="block text-[11px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-account-sub">{line.sub}</small>}
-        </span>
+      <RowState tone={line.tone} text={line.text} more={line.sub ?? line.title} muted={line.muted} testId="remote-account-state" moreTestId="remote-account-sub" />
+      <span className="justify-self-end flex items-center gap-1.5">
+        {line.action === 'sign-in' && (
+          <RowButton
+            disabled={busy || !switchOn}
+            title={switchOn ? signInOnTitle(label) : 'Remote sessions through the session helper are off. Turn them on in Settings, General, under Terminal.'}
+            aria-label={`Sign in ${said} on ${label}`}
+            onClick={onSignIn}
+            data-testid="remote-account-signin"
+          >
+            Sign in
+          </RowButton>
+        )}
+        {line.action === 'sign-out' && (
+          <RowButton
+            disabled={busy || tabOpen}
+            title={tabOpen ? 'A tab runs on this account here' : `Sign ${said} out on ${label}`}
+            aria-label={`Sign out ${said} on ${label}`}
+            onClick={onSignOut}
+            data-testid="remote-account-signout"
+          >
+            Sign out
+          </RowButton>
+        )}
+        {line.action === 'adopt' && (
+          <RowButton disabled={busy} title={adoptTitle} aria-label={`Adopt ${said} on ${label}`} onClick={onAdopt} data-testid="remote-account-adopt">
+            Adopt
+          </RowButton>
+        )}
       </span>
-      {line.action === 'sign-in' && (
-        <button
-          type="button"
-          className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
-          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-          disabled={busy || !switchOn}
-          title={switchOn ? signInOnTitle(label) : 'Remote sessions through the session helper are off. Turn them on in Settings, General, under Terminal.'}
-          onClick={onSignIn}
-          data-testid="remote-account-signin"
-        >
-          Sign in on {label}
-        </button>
-      )}
-      {line.action === 'sign-out' && (
-        <button
-          type="button"
-          className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
-          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-          disabled={busy || tabOpen}
-          title={tabOpen ? 'A tab runs on this account here' : `Sign ${said} out on ${label}`}
-          onClick={onSignOut}
-          data-testid="remote-account-signout"
-        >
-          Sign out
-        </button>
-      )}
-      {line.action === 'adopt' && (
-        <button
-          type="button"
-          className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus-ring"
-          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-          disabled={busy}
-          title={adoptTitle}
-          onClick={onAdopt}
-          data-testid="remote-account-adopt"
-        >
-          Adopt
-        </button>
-      )}
-      {!line.action && <span />}
     </div>
   )
 }
@@ -160,29 +143,32 @@ function KeptSessions({ rows, switchOn, busy, onReattach, onEnd }: {
   if (rows.length === 0) return null
   return (
     <ul className="flex flex-col border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }} aria-label="Sessions kept here" data-testid="remote-kept-sessions">
-      {rows.map((r) => (
-        <li key={r.session.sid} className="flex items-center gap-2 flex-wrap min-h-[28px] text-xs" data-testid="remote-kept-session" data-sid={r.session.sid}>
-          <span className="flex-1 min-w-[10rem] truncate font-medium" style={{ color: 'var(--text-primary)' }} title={r.label}>{r.label}</span>
-          <span style={{ color: 'var(--text-secondary)' }}>
-            {r.open ? (r.session.attached ? 'open in a tab' : 'open in a tab that is not attached to it') : r.session.untilEnded ? 'kept until you end it' : 'ends two minutes after its tab went'}
-            {r.session.running ? '' : ', its program has ended'}
-          </span>
-          {!r.open && r.session.untilEnded && r.config && (
-            <DialogButton
-              variant="secondary"
-              disabled={busy}
-              onClick={() => onReattach(r)}
-              title={switchOn ? 'Open it in a tab again' : 'Remote sessions through the session helper are off'}
-              data-testid="remote-kept-reattach"
-            >
-              Re-attach
-            </DialogButton>
-          )}
-          {(!r.open || !r.session.attached) && (
-            <DialogButton variant="danger" disabled={busy} onClick={() => onEnd(r)} data-testid="remote-kept-end">End</DialogButton>
-          )}
-        </li>
-      ))}
+      {rows.map((r) => {
+        const st = keptState(r)
+        return (
+          <li key={r.session.sid} className={`${ROW_CLASS} grid-cols-[16px_minmax(0,1fr)_auto_auto]`} data-testid="remote-kept-session" data-sid={r.session.sid}>
+            <TerminalBadge title="Session kept on this machine" />
+            <span className="truncate font-medium min-w-0" style={{ color: 'var(--text-primary)' }} title={r.label}>{r.label}</span>
+            <RowState tone={st.tone} text={st.text} more={st.more} testId="remote-kept-state" />
+            <span className="justify-self-end flex items-center gap-1.5">
+              {!r.open && r.session.untilEnded && r.config && (
+                <RowButton
+                  disabled={busy}
+                  onClick={() => onReattach(r)}
+                  title={switchOn ? 'Open it in a tab again' : 'Remote sessions through the session helper are off'}
+                  aria-label={`Re-attach ${r.label}`}
+                  data-testid="remote-kept-reattach"
+                >
+                  Re-attach
+                </RowButton>
+              )}
+              {(!r.open || !r.session.attached) && (
+                <RowButton danger disabled={busy} onClick={() => onEnd(r)} aria-label={`End ${r.label}`} data-testid="remote-kept-end">End</RowButton>
+              )}
+            </span>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -326,7 +312,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
     const a = accountOf(p.id)
     const why = accounts?.read && !accounts.read.ok ? accounts.read.why : undefined
     return (
-      <AccountHereRow
+      <AccountRow
         key={p.id}
         who={p.name}
         said={nameOf(p.id)}
@@ -520,7 +506,7 @@ function ListTools({ filter, onFilter, sort, onSort, shown, total }: {
       <div className="inline-flex h-7 rounded-md overflow-hidden border" style={{ background: 'var(--surface-base)', borderColor: 'var(--border-strong)' }} role="group" aria-label="Status" data-testid="remote-filter-status">
         {STATUS_FILTERS.map((s, i) => {
           const on = filter.status === s.id
-          const dot = s.id === 'ok' ? DOT_STYLE.ok : s.id === 'down' ? DOT_STYLE.warn : s.id === 'new' ? DOT_STYLE.none : null
+          const dot = s.id === 'ok' ? ROW_DOT.ok : s.id === 'down' ? ROW_DOT.warn : s.id === 'new' ? ROW_DOT.none : null
           return (
             <button
               key={s.id}
