@@ -480,11 +480,13 @@ describe('C7: setup:isCliReady and setup:spawnCliSetup on the base', () => {
 
   it('isCliReady is true only when ~/.claude/projects holds the mangled install folder', async () => {
     const { isCliReady } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
-    const { pathToClaudeProjectFolder } = await import('../../src/main/utils/claude-project-path')
+    // aicc_planning#467: the shared rule (the literal names are pinned in
+    // tests/unit/main/setup-cli-ready.test.ts).
+    const { claudeProjectDirName } = await import('../../src/main/logging/transcript-discovery')
     expect(isCliReady()).toBe(false)
     fs.mkdirSync(path.join(home, '.claude', 'projects', 'some-other-folder'), { recursive: true })
     expect(isCliReady()).toBe(false)
-    fs.mkdirSync(path.join(home, '.claude', 'projects', pathToClaudeProjectFolder(installPath)), { recursive: true })
+    fs.mkdirSync(path.join(home, '.claude', 'projects', claudeProjectDirName(installPath)), { recursive: true })
     expect(isCliReady()).toBe(true)
   })
 

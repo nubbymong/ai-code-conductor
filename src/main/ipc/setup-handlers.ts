@@ -73,24 +73,33 @@ export function isSetupComplete(): boolean {
   return isDataDirFromRegistry()
 }
 
-// Shared helper lives in utils/claude-project-path. Both this module and the
-// GitHub transcript loader map cwd → Claude's ~/.claude/projects/<folder>/
-// convention; keeping one source of truth avoids drift if the convention
-// ever changes upstream.
-import { pathToClaudeProjectFolder } from '../utils/claude-project-path'
+// The folder Claude Code names for a launch folder under ~/.claude/projects/:
+// the one shared rule (src/shared/project-key.ts), as the logs, resume and the
+// GitHub transcript loader read it (aicc_planning#467).
+import { claudeProjectDirName } from '../logging/transcript-discovery'
 
 /**
  * Check if the install path is already trusted by Claude CLI.
  * Looks for a matching folder in ~/.claude/projects/
+ *
+ * Only the Windows installer saves the install folder (build/installer.nsh).
+ * On macOS and Linux there is none, the setup terminal runs in the home folder,
+ * and there is no install folder for this check to look for: it answers ready,
+ * so a new version does not show the Claude CLI Setup screen again on every
+ * update (aicc_planning#467). First-run setup still offers that step.
  */
-export function isCliReady(): boolean {
+export function isCliReady(platform: NodeJS.Platform = process.platform): boolean {
   const installPath = getInstallPath()
-  if (!installPath) return false
+  if (!installPath) {
+    if (platform === 'win32') return false
+    logInfo('[setup] CLI check not applicable: no install folder is saved on this platform')
+    return true
+  }
 
   const claudeProjectsDir = path.join(homedir(), '.claude', 'projects')
   if (!fs.existsSync(claudeProjectsDir)) return false
 
-  const expectedFolder = pathToClaudeProjectFolder(installPath)
+  const expectedFolder = claudeProjectDirName(installPath)
   const projectFolders = fs.readdirSync(claudeProjectsDir)
 
   for (const folder of projectFolders) {
@@ -198,7 +207,8 @@ export function registerSetupHandlers(): void {
 
   // Is the CLI INSTALLED at all? Distinct from isCliReady (which asks whether
   // the install folder is trusted, and answers "no" identically for "missing
-  // binary" and "binary present, folder not trusted yet"). First-run setup
+  // binary" and "binary present, folder not trusted yet"; on macOS and Linux,
+  // with no install folder saved, it answers "yes" either way). First-run setup
   // hard-stops on this one. Fail CLOSED: a probe that throws reports "not
   // installed" with the reason, and the step offers Retry.
   // ASYNC and coalescing since the 2026-09-01 adversarial pass: the probe used
