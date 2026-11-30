@@ -17,9 +17,10 @@ describe('channel-emitters', () => {
 
   // nubbymong/aicc_planning#460: a finished Codex review's event fed only the
   // built-in Codex Routing rule, which could never fire and was removed.
-  // Only emitters that name a Codex review are checked, so an emitter added
-  // later for something else does not turn this red.
+  // Only emitters whose name holds both Codex and a review are checked, so an
+  // emitter added later for something else, a canvas or Claude review among
+  // them, does not turn this red.
   it('has no emitter for a finished Codex review', () => {
-    expect(Object.keys(emitters).filter((k) => /codex|review/i.test(k))).toEqual([])
+    expect(Object.keys(emitters).filter((k) => /codex.*review|review.*codex/i.test(k))).toEqual([])
   })
 })

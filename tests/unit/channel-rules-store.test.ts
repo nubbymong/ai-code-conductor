@@ -50,6 +50,10 @@ describe('the removed Codex Routing rule (nubbymong/aicc_planning#460)', () => {
 
   it('the copy the app saved of it is dropped from the rules file once, and nothing else in the file changes', () => {
     const mine = userRule('user-1', 'My rule', 'pr:merged')
+    // The app's own save of a built-in that is still shipped and has no
+    // cooldown has the same shape as the retired rule's copy. It is what a
+    // real rules file holds next to it, and it must stay.
+    const pulse = { enabled: true, fireCount: 7, lastFiredAt: '2026-11-22T09:00:00.000Z' }
     // A saved copy that does not say whether it is on counts as on, as the
     // built-in shipped.
     const untouched = [
@@ -66,12 +70,18 @@ describe('the removed Codex Routing rule (nubbymong/aicc_planning#460)', () => {
         overrides: {
           'codex-routing': structuredClone(copy),
           'pr-cascade': { enabled: false, fireCount: 2 },
+          'attention-pulse': structuredClone(pulse),
         },
       })
       const rules = loadRules()
       expect(rules.map(r => r.id), JSON.stringify(copy)).not.toContain('codex-routing')
       expect(rules.find(r => r.id === 'pr-cascade')!.enabled, JSON.stringify(copy)).toBe(false)
-      expect(store.get(FILE), JSON.stringify(copy)).toEqual({ schemaVersion: 1, rules: [mine], overrides: { 'pr-cascade': { enabled: false, fireCount: 2 } } })
+      expect(rules.find(r => r.id === 'attention-pulse')!.fireCount, JSON.stringify(copy)).toBe(7)
+      expect(store.get(FILE), JSON.stringify(copy)).toEqual({
+        schemaVersion: 1,
+        rules: [mine],
+        overrides: { 'pr-cascade': { enabled: false, fireCount: 2 }, 'attention-pulse': pulse },
+      })
       expect(writes.count, JSON.stringify(copy)).toBe(1)
       loadRules()
       loadRules()
@@ -89,6 +99,8 @@ describe('the removed Codex Routing rule (nubbymong/aicc_planning#460)', () => {
       null,
       [],
       'x',
+      7,
+      true,
     ]
     for (const copy of changed) {
       store.clear()
@@ -120,6 +132,8 @@ describe('the removed Codex Routing rule (nubbymong/aicc_planning#460)', () => {
     const files = [
       { schemaVersion: 2, rules: [], overrides: { 'codex-routing': { enabled: true, fireCount: 1 } } },
       { schemaVersion: 1, rules: [], overrides: { 'pr-cascade': { enabled: false } } },
+      // The app's own copy of a built-in that is still shipped is nothing to drop.
+      { schemaVersion: 1, rules: [], overrides: { 'attention-pulse': { enabled: true, fireCount: 7, lastFiredAt: '2026-11-22T09:00:00.000Z' } } },
       { schemaVersion: 1, rules: [] },
     ]
     for (const file of files) {
