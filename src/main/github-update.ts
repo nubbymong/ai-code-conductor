@@ -30,6 +30,7 @@ import { readConfig } from './config-manager'
 import { readRegistry, writeRegistry } from './registry'
 import { getDataDirectory } from './data-paths'
 import { ghStartCommand } from './github/gh-program'
+import { effectiveUpdateChannel, type SavedUpdateChannel } from '../shared/build-identity'
 import macosFloorsJson from '../../resources/macos-release-floors.json'
 
 const execFileAsync = promisify(execFile)
@@ -341,33 +342,10 @@ function compareTags(aTag: string, bTag: string): number {
 }
 
 /**
- * Compare a GitHub tag against the currently-running app version.
- *
- * The running app version (from `app.getVersion()` which reads `package.json`)
- * does not carry a prerelease suffix — electron-builder strips it from the
- * packaged version. So we compare the running version as if it were a final
- * release at that base version.
- *
- * Implications:
- *   - A user on 1.2.3 running the stable channel will NOT be offered
- *     1.2.3-beta.1 (1.2.3 > 1.2.3-beta.1 under our ordering). ✓
- *   - A user on 1.2.3 running the beta channel will NOT be offered
- *     1.2.3-beta.2 either — they must wait for 1.2.4-beta.* or a newer
- *     final release.
- *
- * Release-process constraint: this means our release workflow CANNOT
- * publish hotfix prereleases with a `.N` suffix (v1.2.3-beta.1 →
- * v1.2.3-beta.2) and expect existing users to see them. Every release
- * must bump the base version. `.github/workflows/release.yml` enforces
- * this by only emitting `v${version}-beta` and `v${version}-dev` tags
- * with no `.N` suffix — so the edge case above cannot occur in practice.
- *
- * If that ever changes, we'd need to persist the installed tag (including
- * any prerelease suffix) in app-meta at install time and compare against
- * that instead of `app.getVersion()`.
+ * Compare a GitHub tag against the running app version, tag against tag
+ * (compareTags). The running version keeps its prerelease part (getRunningVersion).
  */
 function compareTagToCurrentVersion(tag: string, currentVersion: string): number {
-  // Build a synthetic "final release" tag from the current version for comparison
   return compareTags(tag, `v${currentVersion}`)
 }
 
@@ -513,13 +491,18 @@ function readSystemVersion(): string | null {
   }
 }
 
-/** Read the update channel from user settings */
-function getUpdateChannel(): UpdateChannel {
+/**
+ * The update channel in effect: the saved choice, or else the running build's
+ * channel (effectiveUpdateChannel, aicc_planning#469). A beta or rc build with
+ * no saved choice checks the beta channel from its first check. The verbose
+ * logging baseline at start (index.ts) reads this too.
+ */
+export function getUpdateChannel(): UpdateChannel {
+  let settings: SavedUpdateChannel | null = null
   try {
-    const settings = readConfig<{ updateChannel?: string }>('settings')
-    if (settings?.updateChannel === 'beta') return 'beta'
-  } catch { /* fall through */ }
-  return 'stable'
+    settings = readConfig<SavedUpdateChannel>('settings')
+  } catch { /* no saved settings: the build's own channel */ }
+  return effectiveUpdateChannel(settings, getRunningVersion())
 }
 
 // ── Public GitHub API (anonymous) ────────────────────────────────────────

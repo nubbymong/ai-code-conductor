@@ -41,6 +41,8 @@ dot-numbered prerelease suffixes:
 - `beta` — final **plus** `-beta.N` and `-rc.N` prereleases.
 - `-dev` tags are **not** served by the updater — manual download only.
 
+Which channel a build starts on: the user's own choice when they made one (either way), otherwise `beta` if `beta` is saved or the running build is a beta or rc, otherwise `stable` (`effectiveUpdateChannel` in `src/shared/build-identity.ts`).
+
 ## Ordering: which build is "newer"
 
 The updater ranks by **semver, not by date**:

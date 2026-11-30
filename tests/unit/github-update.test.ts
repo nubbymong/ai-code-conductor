@@ -199,6 +199,9 @@ vi.mock('../../src/main/registry', () => ({
 
 // ── Mock electron + config-manager ─────────────────────────────────────
 let currentChannel: string = 'stable'
+/** The whole settings file, when a case sets it (null: no file); otherwise
+ *  the file holds `{ updateChannel: currentChannel }`. */
+let settingsOnDisk: Record<string, unknown> | null | undefined = undefined
 vi.mock('electron', async () => {
   const actual = await vi.importActual<any>('electron')
   return {
@@ -217,7 +220,7 @@ vi.mock('../../src/main/data-paths', () => ({
 }))
 
 vi.mock('../../src/main/config-manager', () => ({
-  readConfig: vi.fn(() => ({ updateChannel: currentChannel })),
+  readConfig: vi.fn(() => (settingsOnDisk !== undefined ? settingsOnDisk : { updateChannel: currentChannel })),
 }))
 vi.mock('../../src/main/debug-logger', () => ({
   logInfo: vi.fn(),
@@ -225,7 +228,7 @@ vi.mock('../../src/main/debug-logger', () => ({
 }))
 
 import { logInfo } from '../../src/main/debug-logger'
-import { checkGitHubRelease, downloadGitHubRelease, downloadInstallerFile, InstallerIntegrityError, installerExtForPlatform, prepareLinuxAppImageUpdate, isPathOnNoexecMount } from '../../src/main/github-update'
+import { checkGitHubRelease, downloadGitHubRelease, downloadInstallerFile, InstallerIntegrityError, installerExtForPlatform, prepareLinuxAppImageUpdate, isPathOnNoexecMount, getUpdateChannel } from '../../src/main/github-update'
 
 // Helper to build release fixtures with installers for ALL platforms.
 // checkGitHubRelease returns null if no matching asset exists for the current
@@ -275,6 +278,7 @@ describe('github-update', () => {
     httpsState.callUrls = []
     httpsState.destroyed = 0
     currentChannel = 'stable'
+    settingsOnDisk = undefined
     mockReadRegistry.mockReturnValue(null)
     mockExistsSync.mockReturnValue(true)
     mockMkdtempSync.mockImplementation((prefix: string) => `${prefix}TEST`)
@@ -614,6 +618,110 @@ describe('github-update', () => {
       }
       const result = await checkGitHubRelease()
       expect(result).toBeNull()
+    })
+  })
+
+  // aicc_planning#469: a beta build asked the stable channel until the
+  // first-run Review page saved beta, and kept asking it on an install that
+  // never shows that page (a beta installed over a finished stable install).
+  // The channel is now the saved choice, or else the running build's own
+  // (effectiveUpdateChannel). The running version is the build-time define,
+  // set here as the build sets it. Each release carries the Mac download named
+  // with its macOS 13 floor (see the aicc_planning#369 block below), so the macOS CI leg
+  // answers as the others do.
+  describe('the channel a build starts on (aicc_planning#469)', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realGetSystemVersion = proc.getSystemVersion
+    beforeEach(() => {
+      settingsOnDisk = null
+      vi.stubGlobal('__APP_VERSION__', '2.1.3-beta.22')
+      proc.getSystemVersion = () => '15.0'
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+
+    function built(tag: string) {
+      const version = tag.slice(1)
+      const rel = releaseWithBothAssets(tag, version, tag.includes('-'))
+      rel.assets.push({ name: `AICodeConductor-${version}-macos13.dmg`, browser_download_url: `https://x/${version}-macos13.dmg` })
+      return rel
+    }
+    async function checkAgainst(tags: string[]) {
+      httpsState.nextResponse = { statusCode: 200, body: tags.map(built) }
+      return checkGitHubRelease()
+    }
+    const logLines = () => vi.mocked(logInfo).mock.calls.map((c) => String(c[0]))
+
+    it('a beta build with no saved settings checks the beta channel and is offered the newer beta', async () => {
+      const result = await checkAgainst(['v2.1.3-beta.23', 'v2.1.2'])
+      expect(result?.tagName).toBe('v2.1.3-beta.23')
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-beta.22, channel: beta)')
+      expect(logLines().some((l) => l.includes('Up to date'))).toBe(false)
+    })
+
+    it('a beta installed over a finished stable install (stable saved, never chosen) checks the beta channel', async () => {
+      settingsOnDisk = { updateChannel: 'stable', theme: 'dark' }
+      const result = await checkAgainst(['v2.1.3-beta.23', 'v2.1.2'])
+      expect(result?.tagName).toBe('v2.1.3-beta.23')
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-beta.22, channel: beta)')
+    })
+
+    it('an rc build with no saved settings checks the beta channel too', async () => {
+      vi.stubGlobal('__APP_VERSION__', '2.1.3-rc.1')
+      const result = await checkAgainst(['v2.1.3-rc.2', 'v2.1.2'])
+      expect(result?.tagName).toBe('v2.1.3-rc.2')
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-rc.1, channel: beta)')
+    })
+
+    it('a stable choice on a beta build is kept: nothing is offered', async () => {
+      settingsOnDisk = { updateChannel: 'stable', updateChannelChosen: true }
+      expect(await checkAgainst(['v2.1.3-beta.23', 'v2.1.2'])).toBeNull()
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-beta.22, channel: stable)')
+      expect(logLines()).toContain('[github-update] Up to date (channel: stable)')
+    })
+
+    it('a stable build with no saved settings stays on stable: a newer beta is not offered', async () => {
+      vi.stubGlobal('__APP_VERSION__', '2.1.3')
+      expect(await checkAgainst(['v2.1.3-beta.23', 'v2.1.4-beta.1'])).toBeNull()
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3, channel: stable)')
+    })
+
+    it('a stable build keeps a saved beta, with or without the flag', async () => {
+      vi.stubGlobal('__APP_VERSION__', '2.1.3')
+      for (const saved of [{ updateChannel: 'beta' }, { updateChannel: 'beta', updateChannelChosen: true }]) {
+        settingsOnDisk = saved
+        expect((await checkAgainst(['v2.1.4-beta.1']))?.tagName, JSON.stringify(saved)).toBe('v2.1.4-beta.1')
+      }
+    })
+
+    // Never a downgrade, on either channel: isOfferableTag needs a tag strictly
+    // newer than the running build, prerelease part included.
+    it('never offers 2.1.3-beta.22 an older release or itself, whatever the channel', async () => {
+      for (const saved of [null, { updateChannel: 'stable' }, { updateChannel: 'beta' }, { updateChannel: 'stable', updateChannelChosen: true }, { updateChannel: 'beta', updateChannelChosen: true }]) {
+        settingsOnDisk = saved
+        expect(await checkAgainst(['v2.1.2', 'v2.1.3-beta.21', 'v2.1.3-beta.22', 'v2.1.3-beta.3', 'v2.0.9-rc.1']), JSON.stringify(saved)).toBeNull()
+      }
+    })
+
+    it('the final release of the same line is offered to its beta on both channels', async () => {
+      for (const saved of [null, { updateChannel: 'stable', updateChannelChosen: true }]) {
+        settingsOnDisk = saved
+        expect((await checkAgainst(['v2.1.3', 'v2.1.2']))?.tagName, JSON.stringify(saved)).toBe('v2.1.3')
+      }
+    })
+
+    it('the channel the verbose logging baseline reads at start is the one the update check uses', () => {
+      expect(getUpdateChannel()).toBe('beta')
+      settingsOnDisk = { updateChannel: 'stable' }
+      expect(getUpdateChannel()).toBe('beta')
+      settingsOnDisk = { updateChannel: 'stable', updateChannelChosen: true }
+      expect(getUpdateChannel()).toBe('stable')
+      vi.stubGlobal('__APP_VERSION__', '2.1.3')
+      settingsOnDisk = null
+      expect(getUpdateChannel()).toBe('stable')
     })
   })
 

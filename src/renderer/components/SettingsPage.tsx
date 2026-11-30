@@ -254,8 +254,8 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                 <Field label="Update Channel">
                   <select
                     value={settings.updateChannel}
-                    // updateChannelChosen records that this is a real choice, so the
-                    // onboarding recap never pre-selects over the top of it.
+                    // updateChannelChosen records a real choice, kept either way:
+                    // the build's own channel never replaces it (effectiveUpdateChannel).
                     onChange={(e) => save({ updateChannel: e.target.value as UpdateChannel, updateChannelChosen: true })}
                     className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors"
                   >

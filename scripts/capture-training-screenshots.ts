@@ -400,8 +400,9 @@ function seedSampleData(): BackupInfo {
     'commands.json': SAMPLE_COMMANDS,
     'command-sections.json': SAMPLE_SECTIONS,
     // P4.11: Claude Code and Codex both on (Codex's on/off answered), the
-    // Conductor tools on, Sentinel off (capture-seed.ts).
-    'settings.json': { localMachineName: 'Demo Workstation', terminalFontSize: 14, updateChannel: 'stable', colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false, ...CAPTURE_PROVIDER_SETTINGS },
+    // Conductor tools on, Sentinel off (capture-seed.ts). Stable is marked as a
+    // choice: without the flag a beta build reads it as beta (aicc_planning#469).
+    'settings.json': { localMachineName: 'Demo Workstation', terminalFontSize: 14, updateChannel: 'stable', updateChannelChosen: true, colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false, ...CAPTURE_PROVIDER_SETTINGS },
     // Boot gates. A "very high" sentinel works only for the >= comparisons
     // (lastSeenVersion / lastTrainingVersion / lastWhatsNewVersion). The Claude
     // CLI-setup wizard is gated on `setupVersion !== __APP_VERSION__`, so

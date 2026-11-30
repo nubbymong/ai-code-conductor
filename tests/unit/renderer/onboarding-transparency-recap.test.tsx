@@ -3,11 +3,12 @@
  * Onboarding Transparency recap: the two rows that are load-bearing rather
  * than informational.
  *
- * 1. Update channel. `updateChannel` defaults to 'stable', so someone who
- *    deliberately installed a beta build silently received no further betas
- *    (and the beta re-onboarding gate, which reads the same value, never
- *    fired). The row pre-selects the channel matching the running build,
- *    PERSISTS it, and never overrides a choice the user actually made.
+ * 1. Update channel. The row shows the channel matching the running build and
+ *    never overrides a choice the user actually made. In the app the settings
+ *    store already holds the build's channel once settings load
+ *    (effectiveUpdateChannel, aicc_planning#469; pinned in
+ *    update-channel-follows-build.test.tsx). These cases set the store
+ *    directly, not through hydrate, so they pin the page's own write too.
  * 2. Session events. The hooks gateway is on by default and opens a loopback
  *    listener; nothing else in the flow mentioned it.
  */

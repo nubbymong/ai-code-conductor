@@ -36,7 +36,8 @@ async function main() {
   const backupSuffix = '.tip-test-bak'
   const files = {
     'configs.json': [{ id: 'test-config', label: 'Test Session', workingDirectory: os.homedir(), model: '', color: '#89B4FA', sessionType: 'local', shellOnly: true }],
-    'settings.json': { localMachineName: 'TipTest', terminalFontSize: 14, updateChannel: 'stable', showTips: true },
+    // Stable is marked as a choice: without the flag a beta build reads it as beta (aicc_planning#469).
+    'settings.json': { localMachineName: 'TipTest', terminalFontSize: 14, updateChannel: 'stable', updateChannelChosen: true, showTips: true },
     'app-meta.json': { setupVersion: '99.99.99', lastTrainingVersion: '99.99.99', lastWhatsNewVersion: '99.99.99', lastSeenVersion: '99.99.99', hasCreatedFirstConfig: true },
     'usage-tracking.json': { features: {}, tipsShown: {}, tipsDismissed: {}, tipsActed: {} },
   }
