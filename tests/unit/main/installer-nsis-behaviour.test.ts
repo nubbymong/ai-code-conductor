@@ -982,7 +982,9 @@ const UNINSTALL_PROBE_MACROS = [
   'RemoveUserCaches',
   'customUnInstall',
   // The elevated copy takes the Your data answer the copy the user started
-  // gave (un.onInit's hook).
+  // gave (un.onInit's hook), and Remove them only from a copy that runs as
+  // the same Windows user and named the same two folders.
+  'CccRunsAsThisUser',
   'customUnInit',
 ]
 
@@ -1075,12 +1077,18 @@ Var cccProbeClaudeDir
 Var cccProbeCodexHome
 Var cccProbeSilent
 ; The Your data page's answer (un.CccDataPage), which a case sets in its ini,
-; and whether the page was shown. The copy the user started has its own pair:
-; the two values below stand in for them while a label runs there.
+; where the question was settled, and the two folders the page named. The
+; copy the user started has its own four: the values below stand in for them
+; while a label runs there.
 Var cccUnRemove
 Var cccUnAsked
+Var cccUnData
+Var cccUnRes
 Var cccProbeOuterAsked
 Var cccProbeOuterRemove
+Var cccProbeOuterData
+Var cccProbeOuterRes
+Var cccProbeOuterPid
 
 ; electron-builder's update flag (StdUtils) and UAC.nsh's two tests, driven by
 ; the ini instead of a real update or a real elevation.
@@ -1093,11 +1101,14 @@ Var cccProbeOuterRemove
 ; started, and copies the registers there and back (UAC_SYNCREGISTERS), but
 ; not the stack. Here: the same code, in this process, logged. While it runs,
 ; a detail line is logged as hidden: that copy has no window, and the Your
-; data page's two variables hold that copy's values (outerAsked,
-; outerRemove), not this one's. A stack the label leaves changed is logged
-; too. With outerGone the first copy is gone and the call does nothing. The
-; call customUnInit makes is logged apart, so the clean-ups' calls still
-; count alone.
+; data page's four variables hold that copy's values (outerAsked,
+; outerRemove, outerData, outerRes), not this one's. A stack the label leaves
+; changed is logged too. With outerGone the first copy is gone and the call
+; does nothing. The call customUnInit makes is logged apart, so the
+; clean-ups' calls still count alone. That copy's process id comes back as
+; the label read it, which here is this process's own, so the same Windows
+; user; outerPid stands in for another copy's (0 for none, 4 for the System
+; process, which runs as another user).
 !macro UAC_AsUser_Call TYPE NAME FLAGS
   !if "\${TYPE}" != "Label"
     !error "the probe's UAC_AsUser_Call takes a Label"
@@ -1110,8 +1121,12 @@ Var cccProbeOuterRemove
   \${If} $cccProbeOuterGone != "1"
     Push $cccUnAsked
     Push $cccUnRemove
+    Push $cccUnData
+    Push $cccUnRes
     StrCpy $cccUnAsked $cccProbeOuterAsked
     StrCpy $cccUnRemove $cccProbeOuterRemove
+    StrCpy $cccUnData $cccProbeOuterData
+    StrCpy $cccUnRes $cccProbeOuterRes
     Push "ccc-probe-stack"
     StrCpy $cccProbeOuter 1
     Call :\${NAME}
@@ -1121,8 +1136,15 @@ Var cccProbeOuterRemove
       FileWrite $cccProbeLog "stack=bad$\\r$\\n"
     \${EndIf}
     Pop $0
+    Pop $cccUnRes
+    Pop $cccUnData
     Pop $cccUnRemove
     Pop $cccUnAsked
+    !if "\${NAME}" == "cccUnAnswerThere"
+      \${If} $cccProbeOuterPid != ""
+        StrCpy $8 $cccProbeOuterPid
+      \${EndIf}
+    !endif
   \${EndIf}
 !macroend
 
@@ -1159,6 +1181,9 @@ ${readCfg('$cccProbeSilent', 'silent')}
 ${readCfg('$cccUnRemove', 'remove')}
 ${readCfg('$cccProbeOuterAsked', 'outerAsked')}
 ${readCfg('$cccProbeOuterRemove', 'outerRemove')}
+${readCfg('$cccProbeOuterData', 'outerData')}
+${readCfg('$cccProbeOuterRes', 'outerRes')}
+${readCfg('$cccProbeOuterPid', 'outerPid')}
   StrCpy $cccProbeOuter 0
   ClearErrors
   FileOpen $cccProbeLog "${log}" w
@@ -1360,15 +1385,19 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
    *  CODEX_HOME name (unset when left out); `silent` says the run stands for
    *  a silent one, `remove` is the Your data page's Remove them, and `args`
    *  is the uninstaller's command line (aicc_planning #468). `legacyData`
-   *  records a data folder under a name the app had before as well. Returns
-   *  the probe's log, the details list of the helper clean-up (`details`),
-   *  of the pick folders' (`pickDetails`, after it), of the caches'
-   *  (`cacheDetails`, after that) and of the data removal (`dataDetails`,
-   *  last), the brand key's two folder values and the legacy key's data
-   *  folder as the uninstall left them (`key`), and how long the uninstall
-   *  took. A loop that never ends fails at 30 seconds instead of hanging the
-   *  suite. */
-  function runUninstall(cfg: { localAppData: string; profile: string; temp?: string; tmp?: string; updated?: boolean; admin?: boolean; inner?: boolean; outerGone?: boolean; data?: string; res?: string; appData?: string; claudeDir?: string; codexHome?: string; silent?: boolean; remove?: boolean; args?: string[]; legacyData?: string; outerAsked?: boolean; outerRemove?: boolean }) {
+   *  records a data folder under a name the app had before as well. The
+   *  `outer` values are the user copy's, for customUnInit to fetch: whether
+   *  its Your data page was shown (`outerAsked`), its answer
+   *  (`outerRemove`), the two folders it named (`outerData`, `outerRes`)
+   *  and, left out for this process's own, its process id (`outerPid`).
+   *  Returns the probe's log, the details list of the helper clean-up
+   *  (`details`), of the pick folders' (`pickDetails`, after it), of the
+   *  caches' (`cacheDetails`, after that) and of the data removal
+   *  (`dataDetails`, last), the brand key's two folder values and the legacy
+   *  key's data folder as the uninstall left them (`key`), what customUnInit
+   *  left (`asked`, `choice`), and how long the uninstall took. A loop that
+   *  never ends fails at 30 seconds instead of hanging the suite. */
+  function runUninstall(cfg: { localAppData: string; profile: string; temp?: string; tmp?: string; updated?: boolean; admin?: boolean; inner?: boolean; outerGone?: boolean; data?: string; res?: string; appData?: string; claudeDir?: string; codexHome?: string; silent?: boolean; remove?: boolean; args?: string[]; legacyData?: string; outerAsked?: boolean; outerRemove?: boolean; outerData?: string; outerRes?: string; outerPid?: number }) {
     regClear()
     if (cfg.data !== undefined) regSet('AI Code Conductor', 'DataDirectory', cfg.data)
     if (cfg.res !== undefined) regSet('AI Code Conductor', 'ResourcesDirectory', cfg.res)
@@ -1391,6 +1420,9 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       `remove=${cfg.remove ? 1 : 0}`,
       `outerAsked=${cfg.outerAsked ? 1 : ''}`,
       `outerRemove=${cfg.outerRemove === undefined ? '' : cfg.outerRemove ? 1 : 0}`,
+      `outerData=${cfg.outerData ?? ''}`,
+      `outerRes=${cfg.outerRes ?? ''}`,
+      `outerPid=${cfg.outerPid ?? ''}`,
       '',
     ].join('\r\n'))
     rmSync(ulog(), { force: true })
@@ -1427,7 +1459,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // The helper clean-up's notes, then the pick folders', then the caches',
     // then the data removal's lines, each all together.
     expect([...details, ...pickDetails, ...cacheDetails, ...dataDetails], all.join('\n')).toEqual(all)
-    // What customUnInit left: this copy's asked mark and the answer it uses.
+    // What customUnInit left: where this copy found the question settled
+    // (3: the user copy's Remove them, refused here), and the answer it uses.
     const val = (k: string) => log.split(/\r?\n/).find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1)
     return { log, ms, details, pickDetails, cacheDetails, dataDetails, key: key!, asked: val('asked'), choice: val('choice') }
   }
@@ -2420,39 +2453,74 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
   }, 60_000)
 
   it('asks once: the elevated copy of an all-users uninstall takes the Your data answer the copy the user started gave, and asks itself only when there is none', () => {
-    // Remove them in the first copy: this copy's pages are skipped (asked 2)
-    // and the data goes, whatever this copy held.
+    // Remove them in the first copy, which runs as this same user (the probe's
+    // own process) and named these two folders: this copy's pages are
+    // skipped (asked 2) and the data goes, whatever this copy held.
     const removed = appTree('un468-ask-once-remove')
-    const r = runOn(removed, { admin: true, inner: true, outerAsked: true, outerRemove: true, remove: false })
+    const r = runOn(removed, { admin: true, inner: true, outerAsked: true, outerRemove: true, outerData: removed.data, outerRes: removed.res, remove: false })
     expect(r.log).toContain('asuser-answer=1')
     expect([r.asked, r.choice]).toEqual(['2', '1'])
     expectDataGone(removed, r)
     expectLinksNeverFollowed(removed)
 
-    // Keep them in the first copy: kept.
+    // Keep them in the first copy: kept, whoever that copy runs as.
     const kept = appTree('un468-ask-once-keep')
-    const k = runOn(kept, { admin: true, inner: true, outerAsked: true, outerRemove: false, remove: true })
+    const k = runOn(kept, { admin: true, inner: true, outerAsked: true, outerRemove: false, outerData: kept.data, outerRes: kept.res, outerPid: 4, remove: true })
     expect([k.asked, k.choice]).toEqual(['2', '0'])
     expectDataKept(kept, k)
 
     // The first copy never showed the page, or is gone: no answer is taken,
     // and this copy shows its own page (its ini answer stands for it).
     const none = appTree('un468-ask-once-none')
-    const n = runOn(none, { admin: true, inner: true, outerRemove: true, remove: false })
+    const n = runOn(none, { admin: true, inner: true, outerRemove: true, outerData: none.data, outerRes: none.res, remove: false })
     expect([n.asked, n.choice]).toEqual(['', '0'])
     expectDataKept(none, n)
     const gone = appTree('un468-ask-once-gone')
-    const g = runOn(gone, { admin: true, inner: true, outerGone: true, outerAsked: true, outerRemove: true, remove: false })
+    const g = runOn(gone, { admin: true, inner: true, outerGone: true, outerAsked: true, outerRemove: true, outerData: gone.data, outerRes: gone.res, remove: false })
     expect([g.asked, g.choice]).toEqual(['', '0'])
     expectDataKept(gone, g)
 
     // Not the elevated copy: no call, nothing taken.
     const user = appTree('un468-ask-once-user')
-    const u = runOn(user, { outerAsked: true, outerRemove: true, remove: false })
+    const u = runOn(user, { outerAsked: true, outerRemove: true, outerData: user.data, outerRes: user.res, remove: false })
     expect(u.log).not.toContain('asuser-answer=1')
     expect([u.asked, u.choice]).toEqual(['', '0'])
     expectDataKept(user, u)
   }, 120_000)
+
+  /** The details line of a Remove them the elevated copy would not act on. */
+  const REMOVE_REFUSED = 'Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them.'
+
+  it('fails closed: the elevated copy acts on the first copy\'s Remove them only when that copy runs as the same Windows user and named the same two folders; otherwise it keeps the data and says so', () => {
+    // Each: the first copy showed the page and chose Remove them; this copy
+    // skips its pages (asked 2) but keeps everything, and its details list
+    // says why. Nothing else is removed from the data, and the caches still go.
+    const refused = (name: string, outer: (t: AppTree) => Partial<Parameters<typeof runUninstall>[0]>) => {
+      const t = appTree(name)
+      const r = runOn(t, { admin: true, inner: true, outerAsked: true, outerRemove: true, outerData: t.data, outerRes: t.res, remove: false, ...outer(t) })
+      expect(r.log).toContain('asuser-answer=1')
+      expect([r.asked, r.choice], name).toEqual(['3', '0'])
+      for (const [k, p] of Object.entries({ ...t.dataApp, ...t.resApp })) expect(existsSync(p), `${name}: ${k} stays`).toBe(true)
+      expect(existsSync(join(t.electron, 'Partitions', 'acct', 'Cookies')), `${name}: Electron's folder stays`).toBe(true)
+      expect(r.key.data, `${name}: the data folder stays recorded`).toBe(t.data)
+      expect(r.key.res, `${name}: the resources folder stays recorded`).toBe(t.res)
+      expect(r.dataDetails, name).toEqual([REMOVE_REFUSED])
+      expectCachesGone(t, r.cacheDetails)
+      expectLinksNeverFollowed(t)
+    }
+    // Another Windows user: the System process (pid 4) runs as SYSTEM, never
+    // as the user running the tests, so its user is either read and found
+    // different or cannot be read; either way it is not this user.
+    refused('un468-refuse-other-user', () => ({ outerPid: 4 }))
+    // No process id handed back: cannot tell.
+    refused('un468-refuse-no-pid', () => ({ outerPid: 0 }))
+    // This same user, but the page named another data folder, or another
+    // resources folder, than this copy finds.
+    refused('un468-refuse-other-data', (t) => ({ outerData: join(t.root, 'other-data') }))
+    refused('un468-refuse-other-res', (t) => ({ outerRes: join(t.root, 'other-res') }))
+    // The page named no folders at all.
+    refused('un468-refuse-no-folders', () => ({ outerData: '', outerRes: '' }))
+  }, 240_000)
 
   it('removes a folder with more folders in it than the walk keeps waiting at once (1024), in further rounds', () => {
     // One folder per canvas (canvas/canvas-store.ts), as a heavy user has them.

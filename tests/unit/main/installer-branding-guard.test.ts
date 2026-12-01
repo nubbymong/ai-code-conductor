@@ -1770,9 +1770,11 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
   it('Keep them is the default; Remove them is chosen first only when the uninstaller was given --delete-app-data, and the choice is read when the page is left', () => {
     const lines = analyse(readNsh())
     const page = functionBody(lines, 'un.CccDataPage').map((l) => l.code)
-    expect(page.slice(0, 14)).toEqual([
-      // Skipped where the copy the user started already asked (customUnInit).
+    expect(page.slice(0, 15)).toEqual([
+      // Skipped where the copy the user started already asked (customUnInit),
+      // whether its answer was taken (2) or its Remove them refused (3).
       '${If} $cccUnAsked == 2',
+      '${OrIf} $cccUnAsked == 3',
       'Abort',
       '${EndIf}',
       '${If} $cccUnAsked != 1',
@@ -1798,63 +1800,250 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${EndIf}',
     ])
     // Nothing else writes the choice: the page, and the elevated copy taking
-    // the answer the copy the user started gave (customUnInit).
+    // the answer the copy the user started gave (customUnInit), where only
+    // the proven Remove them writes 1.
     const writers = (v: string) => lines.filter((l) => new RegExp(`^StrCpy \\$${v}\\b`).test(l.code)).map((l) => l.fn ?? l.macro)
-    expect(writers('cccUnRemove')).toEqual(['customUnInit', 'customUnInit', 'un.CccDataPage', 'un.CccDataPage', 'un.CccDataPageLeave', 'un.CccDataPageLeave'])
-    expect(writers('cccUnAsked')).toEqual(['customUnInit', 'customUnInit', 'un.CccDataPage'])
+    expect(writers('cccUnRemove')).toEqual(['customUnInit', 'customUnInit', 'customUnInit', 'un.CccDataPage', 'un.CccDataPage', 'un.CccDataPageLeave', 'un.CccDataPageLeave'])
+    expect(writers('cccUnAsked')).toEqual(['customUnInit', 'customUnInit', 'customUnInit', 'un.CccDataPage'])
     // The page's variables exist in the uninstaller pass only.
     for (const v of varDefs(lines).filter((x) => /^cccUn/.test(x.name))) expect(v.passes, v.name).toEqual(['un'])
   })
 
-  it('asks once: the elevated copy of an all-users uninstall takes the answer the copy the user started gave, and skips both pages', () => {
-    // An all-users uninstall started without administrator rights shows the
-    // Welcome and Your data pages, then starts itself again as administrator
-    // from the install mode page after them, and that copy starts its wizard
-    // again from page 1. Read from the pinned electron-builder.
+  it('asks once: with only an install for everyone the uninstaller starts again as administrator before any page; with one for this user too, the elevated copy takes the first copy\'s answer and skips both pages', () => {
+    // Read from the pinned electron-builder: where an all-users uninstall
+    // started without administrator rights starts itself again as
+    // administrator depends on what is installed.
     const tpl = (f: string) => read('node_modules', 'app-builder-lib', 'templates', 'nsis', f)
+    const clean = (s: string) => s.split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')
+    // This app's settings take the templates' assisted branch that reads both
+    // installs, not the one forced to everyone, and start as this user when
+    // both are there.
+    const nsis = pkg().build.nsis
+    expect(nsis.oneClick).toBe(false)
+    expect(nsis.perMachine).not.toBe(true)
+    expect(nsis.selectPerMachineByDefault).not.toBe(true)
+    // setInstallModePerAllUsers starts the uninstaller again as administrator
+    // when it is not one ...
+    const mu = clean(tpl('multiUser.nsh'))
+    const perAll = mu.indexOf('!macro setInstallModePerAllUsers')
+    expect(perAll).toBeGreaterThan(-1)
+    expect(mu.slice(perAll, perAll + 10)).toEqual([
+      '!macro setInstallModePerAllUsers',
+      'StrCpy $installMode all',
+      'SetShellVarContext all',
+      '!ifdef BUILD_UNINSTALLER',
+      '${IfNot} ${UAC_IsAdmin}',
+      'ShowWindow $HWNDPARENT ${SW_HIDE}',
+      '!insertmacro UAC_RunElevated',
+      'Quit',
+      '${endif}',
+      '!endif',
+    ])
+    // ... and initMultiUser, in un.onInit before any page, inserts it when
+    // only the install for everyone is recorded. With one for this user too,
+    // it starts as this user, and no page is skipped.
     const assisted = tpl('assistedInstaller.nsh')
+    const ai = clean(assisted)
+    const init = ai.indexOf('!macro initMultiUser')
+    const initBody = ai.slice(init, ai.indexOf('!macroend', init))
+    const onlyAll = initBody.indexOf('${elseif} $hasPerUserInstallation == "0"')
+    expect(onlyAll).toBeGreaterThan(-1)
+    expect(initBody.slice(onlyAll, onlyAll + 3)).toEqual(['${elseif} $hasPerUserInstallation == "0"', '${andif} $hasPerMachineInstallation == "1"', '!insertmacro setInstallModePerAllUsers'])
+    const orElse = initBody.lastIndexOf('${else}')
+    expect(initBody.slice(orElse)).toEqual([
+      '${else}',
+      '!ifdef INSTALL_MODE_PER_ALL_USERS',
+      '!insertmacro setInstallModePerAllUsers',
+      '!else',
+      '!ifdef INSTALL_MODE_PER_ALL_USERS_DEFAULT',
+      '!insertmacro setInstallModePerAllUsers',
+      '!else',
+      '!insertmacro setInstallModePerUser',
+      '!endif',
+      '!endif',
+      '${endif}',
+      '!endif',
+    ])
+    // With both installs, the install mode page comes after both pages, and
+    // its leave function starts the copy for everyone as administrator.
     const welcome = assisted.indexOf('!insertmacro customUnWelcomePage')
     expect(welcome).toBeGreaterThan(-1)
     expect(assisted.indexOf('!insertmacro PAGE_INSTALL_MODE', welcome)).toBeGreaterThan(welcome)
     expect(assisted.indexOf('!insertmacro MUI_UNPAGE_INSTFILES', welcome)).toBeGreaterThan(assisted.indexOf('!insertmacro PAGE_INSTALL_MODE', welcome))
-    expect(tpl('multiUserUi.nsh').match(/!insertmacro UAC_RunElevated/g)?.length).toBeGreaterThan(0)
-    // customUnInit is electron-builder's hook, last in un.onInit, after the
-    // check that quits an elevated copy without administrator rights.
+    const ui = clean(tpl('multiUserUi.nsh'))
+    const leave = ui.indexOf('Function "${UNINSTALLER_FUNCPREFIX}${LEAVE}"')
+    expect(leave).toBeGreaterThan(-1)
+    expect(ui.slice(leave, ui.indexOf('FunctionEnd', leave))).toContain('!insertmacro UAC_RunElevated')
+    // customUnInit is electron-builder's hook, last in un.onInit, after
+    // initMultiUser and its check that quits an elevated copy without
+    // administrator rights.
     const onInit = tpl('uninstaller.nsh').match(/^Function un\.onInit\n([\s\S]*?)^FunctionEnd/m)?.[1]
-    const code = onInit!.split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')
+    const code = clean(onInit!)
     expect(code.slice(-3)).toEqual(['!ifmacrodef customUnInit', '!insertmacro customUnInit', '!endif'])
     expect(code.indexOf('!insertmacro initMultiUser')).toBeLessThan(code.indexOf('!insertmacro customUnInit'))
 
     // The answer comes from the first copy, and only a whole answer of the
-    // page's ("1:" then Remove them or Keep them) is taken; anything else
-    // leaves this copy to ask itself, Keep them first.
+    // page's ("1:" then Keep them or Remove them) is taken; anything else
+    // leaves this copy to ask itself, Keep them first. Keep them is taken as
+    // it is; Remove them only as the next case says.
     const lines = analyse(readNsh())
     expect(bodyCode(lines, 'customUnInit')).toEqual([
+      'Push $6',
+      'Push $7',
+      'Push $8',
       'Push $9',
       'StrCpy $9 ""',
       '${If} ${UAC_IsInnerInstance}',
       '!insertmacro UAC_AsUser_Call Label cccUnAnswerThere ${UAC_SYNCREGISTERS}',
       '${EndIf}',
-      '${If} $9 == "1:1"',
-      'StrCpy $cccUnAsked 2',
-      'StrCpy $cccUnRemove 1',
-      '${ElseIf} $9 == "1:0"',
+      '${If} $9 == "1:0"',
       'StrCpy $cccUnAsked 2',
       'StrCpy $cccUnRemove 0',
+      '${ElseIf} $9 == "1:1"',
+      'StrCpy $cccUnAsked 3',
+      'StrCpy $cccUnRemove 0',
+      '!insertmacro CccRunsAsThisUser $8 $9',
+      '${If} $9 == 1',
+      '!insertmacro CccUserFolders $8 $9',
+      '${If} $7 != ""',
+      '${AndIf} $8 == $7',
+      '${AndIf} $9 == $6',
+      'StrCpy $cccUnAsked 2',
+      'StrCpy $cccUnRemove 1',
+      '${EndIf}',
+      '${EndIf}',
       '${EndIf}',
       'Pop $9',
+      'Pop $8',
+      'Pop $7',
+      'Pop $6',
       'Goto cccUnAnswerDone',
       'cccUnAnswerThere:',
       'StrCpy $9 "$cccUnAsked:$cccUnRemove"',
+      "System::Call 'kernel32::GetCurrentProcessId() i .r8'",
+      'StrCpy $7 "$cccUnData"',
+      'StrCpy $6 "$cccUnRes"',
       'Return',
       'cccUnAnswerDone:',
     ])
     // A hook: this file never inserts it, so its UAC call compiles late.
     expect(lines.filter((l) => /^!insertmacro\s+"?customUnInit\b/.test(l.code))).toEqual([])
-    // Both pages are skipped on that answer, and only on it.
-    expect(functionBody(lines, 'un.CccUnWelcomePre').map((l) => l.code)).toEqual(['${If} $cccUnAsked == 2', 'Abort', '${EndIf}'])
-    expect(lines.filter((l) => /\$cccUnAsked == 2\b/.test(l.code)).map((l) => l.fn)).toEqual(['un.CccUnWelcomePre', 'un.CccDataPage'])
+    // Both pages are skipped on either answer from there (2 taken, 3
+    // refused), and only on those.
+    expect(functionBody(lines, 'un.CccUnWelcomePre').map((l) => l.code)).toEqual(['${If} $cccUnAsked == 2', '${OrIf} $cccUnAsked == 3', 'Abort', '${EndIf}'])
+    expect(lines.filter((l) => /\$cccUnAsked == [23]\b/.test(l.code)).map((l) => `${l.fn ?? l.macro}: ${l.code}`)).toEqual([
+      // The refusal is said where the data would have gone (next case).
+      'CccRemoveUserDataIfAsked: ${ElseIf} $cccUnAsked == 3',
+      'un.CccUnWelcomePre: ${If} $cccUnAsked == 2',
+      'un.CccUnWelcomePre: ${OrIf} $cccUnAsked == 3',
+      'un.CccDataPage: ${If} $cccUnAsked == 2',
+      'un.CccDataPage: ${OrIf} $cccUnAsked == 3',
+    ])
     expect(lines.filter((l) => /^Abort\b/.test(l.code) && /^un\.Ccc/.test(l.fn ?? '')).map((l) => l.fn)).toEqual(['un.CccUnWelcomePre', 'un.CccDataPage'])
+  })
+
+  it('fails closed: the elevated copy acts on the first copy\'s Remove them only when that copy runs as the same Windows user and named the same two folders, and otherwise keeps the data and says so', () => {
+    // An administrator's password typed for a standard user's uninstall makes
+    // the elevated copy that administrator: another registry, other folders.
+    const lines = analyse(readNsh())
+    const un = bodyCode(lines, 'customUnInit')
+    // The one write of Remove them there sits inside all three proofs: the
+    // first copy runs as this user, its page named a data folder, and this
+    // copy finds the same data and resources folders.
+    const yes = un.filter((c) => c === 'StrCpy $cccUnRemove 1')
+    expect(yes).toHaveLength(1)
+    const at = un.indexOf('StrCpy $cccUnRemove 1')
+    expect(enclosingBlocks(un, at)).toEqual([
+      { open: ['${If} $7 != ""', '${AndIf} $8 == $7', '${AndIf} $9 == $6'], via: [] },
+      { open: ['${If} $9 == 1'], via: [] },
+      { open: ['${If} $9 == "1:0"'], via: ['${ElseIf} $9 == "1:1"'] },
+    ])
+    // The user is proved first, then the folders are read in this copy, and
+    // the answer is marked taken (2) only beside the Remove them.
+    expect(un.indexOf('!insertmacro CccRunsAsThisUser $8 $9')).toBe(un.indexOf('${If} $9 == 1') - 1)
+    expect(un.indexOf('!insertmacro CccUserFolders $8 $9')).toBe(un.indexOf('${If} $9 == 1') + 1)
+    expect(un[at - 1]).toBe('StrCpy $cccUnAsked 2')
+    // Before any proof, the answer is Keep and marked refused (3).
+    const removeAnswer = un.indexOf('${ElseIf} $9 == "1:1"')
+    expect(un.slice(removeAnswer, removeAnswer + 3)).toEqual(['${ElseIf} $9 == "1:1"', 'StrCpy $cccUnAsked 3', 'StrCpy $cccUnRemove 0'])
+    // What the first copy hands back: its answer, its own process id, and
+    // the two folders its page named.
+    const there = un.indexOf('cccUnAnswerThere:')
+    expect(un.slice(there + 1, un.indexOf('Return', there))).toEqual([
+      'StrCpy $9 "$cccUnAsked:$cccUnRemove"',
+      "System::Call 'kernel32::GetCurrentProcessId() i .r8'",
+      'StrCpy $7 "$cccUnData"',
+      'StrCpy $6 "$cccUnRes"',
+    ])
+
+    // The user check: this copy's own SID, read as the app check reads it,
+    // against the SID in the other process's token (CccProcessIsMine). Only
+    // "this user's" is 1; "another user's" and "cannot tell" are both 0.
+    const runs = bodyCode(lines, 'CccRunsAsThisUser')
+    expect(runs).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'Push $6',
+      'Push $R5',
+      'Push $R6',
+      'Push $R9',
+      'System::Alloc 256',
+      'Pop $R9',
+      'System::Alloc 256',
+      'Pop $R5',
+      'StrCpy $R6 0',
+      "System::Call 'kernel32::GetCurrentProcess() p .r0'",
+      "System::Call 'advapi32::OpenProcessToken(p r0, i 8, *p .r1) i .r2'",
+      '${If} $2 != 0',
+      "System::Call 'advapi32::GetTokenInformation(p r1, i 1, p R9, i 256, *i .r2) i .r2'",
+      '${If} $2 != 0',
+      "System::Call '*$R9(p .R6)'",
+      '${EndIf}',
+      "System::Call 'kernel32::CloseHandle(p r1)'",
+      '${EndIf}',
+      'StrCpy $2 0',
+      '${If} $R6 != 0',
+      '${AndIf} ${PID} > 0',
+      '!insertmacro CccProcessIsMine "${PID}" $6',
+      '${If} $6 == 1',
+      'StrCpy $2 1',
+      '${Else}',
+      'StrCpy $2 0',
+      '${EndIf}',
+      '${EndIf}',
+      'System::Free $R5',
+      'System::Free $R9',
+      'StrCpy ${OUT} $2',
+      'Pop $R9',
+      'Pop $R6',
+      'Pop $R5',
+      'Pop $6',
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
+    ])
+    // The own-user read is the app check's, line for line.
+    const close = bodyCode(lines, 'CccCloseAppCopies')
+    const own = close.indexOf("System::Call 'kernel32::GetCurrentProcess() p .r0'")
+    expect(own).toBeGreaterThan(-1)
+    const ownRead = runs.indexOf("System::Call 'kernel32::GetCurrentProcess() p .r0'")
+    expect(runs.slice(ownRead, ownRead + 9)).toEqual(close.slice(own, own + 9))
+
+    // The refusal is said in the details list of the copy with the window,
+    // in place of the removal, never beside it. A refused answer has Keep
+    // ($cccUnRemove 0), so the removal's own test is false on it.
+    const asked = bodyCode(lines, 'CccRemoveUserDataIfAsked')
+    const refusal = asked.indexOf('${ElseIf} $cccUnAsked == 3')
+    expect(refusal).toBeGreaterThan(1)
+    expect(asked.slice(refusal - 2, refusal + 3)).toEqual([
+      '${If} $R0 == 1',
+      '!insertmacro CccRemoveUserData',
+      '${ElseIf} $cccUnAsked == 3',
+      'DetailPrint "Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them."',
+      '${EndIf}',
+    ])
+    expect(un.filter((c) => c === 'StrCpy $cccUnAsked 3')).toHaveLength(1)
   })
 
   it('the page inserts no macro that uses a ccc variable: those are declared later, by customHeader, so -WX would fail the uninstaller pass', () => {
@@ -1924,6 +2113,9 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'ClearErrors',
       '${If} $R0 == 1',
       '!insertmacro CccRemoveUserData',
+      // A Remove them the elevated copy refused (customUnInit): kept, and said.
+      '${ElseIf} $cccUnAsked == 3',
+      'DetailPrint "Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them."',
       '${EndIf}',
       'Pop $R2',
       'Pop $R1',

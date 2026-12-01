@@ -2952,15 +2952,22 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
   const stays = () => APP_KNOWLEDGE_SECTIONS.flatMap((s) => s.body.split(/\n\n/)).find((p) => p.startsWith('What stays after removing the app.'))
   const read = (...f: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...f), 'utf8')
 
-  it('the installer paragraph names what every uninstall removes, the Your data page and its two answers, and the silent and update rules', () => {
+  it('the installer paragraph names what every uninstall removes, the Your data page and its two answers, the administrator prompt, and the silent and update rules', () => {
     const p = installer()
     expect(p).toContain("Uninstalling always removes the program, the updates the app downloaded, the in-app browser's temporary files, and the copy of the installer that Setup leaves in the claude-conductor-updater folder")
     expect(p).toContain('Its second page, Your data, names your data and resources folders and asks whether to keep them, which is the default, or remove them.')
     expect(p).toContain('so the next install opens on first-run setup and accounts you added in the app need signing in again')
-    // What a first start wrote in the default data folder goes too, when other
-    // folders were chosen (CccRemoveUserData, CccDefaultDataFolder).
-    expect(p).toContain('If you chose other folders at first-run setup, what the app wrote in its default data folder (AI Code Conductor in your local app data folder) before you chose them goes too.')
+    // What the app made in its default data folder goes too whenever the data
+    // folder is another one, however it got there: the condition
+    // CccRemoveUserData tests (CccDefaultDataFolder against the data folder).
+    expect(p).toContain('If your data folder is not the default one, what the app made in its default data folder (AI Code Conductor in your local app data folder) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
+    expect(p).not.toContain('If you chose other folders at first-run setup')
     expect(p).toContain('and so do your own Claude Code, Codex and SSH folders')
+    // Where Windows asks for administrator rights (the pinned electron-builder
+    // templates), and the elevated copy that will not act on another Windows
+    // user's Remove them (customUnInit).
+    expect(p).toContain('An uninstall for everyone needs administrator rights. With only that install, Windows asks before the first page, and the pages then show the folders of the Windows user who signed in at that prompt.')
+    expect(p).toContain('If you also have an install just for you, Windows asks after Your data, and if the uninstall then runs as a different Windows user from the one who chose Remove them, it removes none of the data and its details say so.')
     expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, and an update never removes any of it.')
     // The CONFIG question it replaced is gone, here and in the uninstaller.
     expect(p).not.toContain('the uninstaller asks whether to remove that too')
@@ -3020,6 +3027,12 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     const flat = section.replace(/\s+/g, ' ')
     expect(flat).toContain('Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
     expect(flat).not.toContain('stays until Windows next restarts')
+    // The same default data folder condition, and the same administrator
+    // prompt and refusal, as the Feature Guide.
+    expect(flat).toContain('If your data folder is not the default one, what CCC made in its default data folder (`%LOCALAPPDATA%\\AI Code Conductor`) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
+    expect(flat).not.toContain('If you chose other folders at first-run setup')
+    expect(flat).toContain('With only that install, Windows asks before the first page, and the pages then show the folders of the Windows user who signed in at that prompt.')
+    expect(flat).toContain('If you also have an install just for you, Windows asks after **Your data**; if the uninstall then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data, and its details list says so.')
   })
 
   it('none of the new text uses an em dash or says Codex tab', () => {

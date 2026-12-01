@@ -707,13 +707,21 @@ asks once:
 - **Remove them**: deletes what CCC made in those two folders,
   `%APPDATA%\claude-conductor` and the registry key, so the next install opens
   on first-run setup, and accounts you added in CCC need signing in again. If
-  you chose other folders at first-run setup, what CCC wrote in its default
-  data folder (`%LOCALAPPDATA%\AI Code Conductor`) before you chose them goes
-  too. Anything else in those folders stays, and so do your own `~\.claude`,
-  `~\.codex` and `~\.ssh` folders. From a folder you chose that also holds
-  things of yours, only what no other program makes is removed: names another
-  program could also use (`logs`, `config`, `scripts` and the like) stay
-  there, and so does the folder.
+  your data folder is not the default one, what CCC made in its default data
+  folder (`%LOCALAPPDATA%\AI Code Conductor`) goes too: what a first start
+  wrote there before you chose folders, and any sessions and logs from before
+  you moved your data. Anything else in those folders stays, and so do your
+  own `~\.claude`, `~\.codex` and `~\.ssh` folders. From a folder you chose
+  that also holds things of yours, only what no other program makes is
+  removed: names another program could also use (`logs`, `config`, `scripts`
+  and the like) stay there, and so does the folder.
+
+An uninstall for everyone needs administrator rights. With only that install,
+Windows asks before the first page, and the pages then show the folders of the
+Windows user who signed in at that prompt. If you also have an install just
+for you, Windows asks after **Your data**; if the uninstall then runs as a
+different Windows user from the one who chose **Remove them**, it removes none
+of the data, and its details list says so.
 
 A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`.
 An update never removes anything. After either choice the uninstaller's own

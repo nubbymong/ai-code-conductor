@@ -1720,18 +1720,28 @@ FunctionEnd
 ;   - Terminals the session helper still holds are ended
 ;     (RemoveUserHelperFolder).
 ; Known edge: the page and the removal read the folders from HKCU of the
-; account this copy runs as. An uninstall for everyone run as another
-; account from the start (a standard user who typed an administrator's
-; password) names and removes that account's folders, not the standard
-; user's; the standard user's stay. The same was true of the CONFIG question
-; this page replaces.
-; Asked once: an uninstall for everyone started without administrator rights
-; shows both pages in the copy the user started, then starts itself again as
-; administrator from the install mode page that follows (multiUserUi.nsh,
-; UAC_RunElevated), and the elevated copy starts its wizard again from page
-; 1. That copy takes the answer the first one gave (customUnInit, below) and
-; skips both pages (un.CccUnWelcomePre, un.CccDataPage), as Setup's elevated
-; copy skips its Welcome page (CccWelcomePre).
+; account this copy runs as. An uninstall for everyone that runs as another
+; account before any page is shown (a standard user who typed an
+; administrator's password, at Windows' own prompt or at the one in
+; un.onInit, first case below) names and removes that account's folders, not
+; the standard user's; the standard user's stay. The same was true of the
+; CONFIG question this page replaces.
+; Asked once. An uninstall for everyone started without administrator rights
+; starts itself again as administrator (UAC_RunElevated), and where depends on
+; what is installed (the pinned electron-builder, multiUser.nsh and
+; multiUserUi.nsh):
+;   - Only the install for everyone: in un.onInit, before any page
+;     (initMultiUser inserts setInstallModePerAllUsers, which elevates in the
+;     uninstaller). The first copy shows nothing, and the elevated copy shows
+;     both pages, once.
+;   - An install for this user too: after both pages, from the install mode
+;     page, when the user picks the install for everyone. The elevated copy
+;     starts its wizard again from page 1, takes the answer the first copy
+;     gave (customUnInit, below) and skips both pages (un.CccUnWelcomePre,
+;     un.CccDataPage), as Setup's elevated copy skips its Welcome page
+;     (CccWelcomePre). It acts on Remove them from there only when it runs as
+;     the same Windows user and finds the same two folders the page named;
+;     otherwise it keeps the data, and its details list says so.
 !macro customUnWelcomePage
   !define MUI_WELCOMEPAGE_TITLE "Uninstall AI Code Conductor"
   !define MUI_WELCOMEPAGE_TEXT "Setup will remove AI Code Conductor from this computer.$\r$\n$\r$\nDownloaded updates and the in-app browser's temporary files are always removed.$\r$\n$\r$\nOn the next page you choose whether to keep your settings and sessions.$\r$\n$\r$\nAny terminals the app is still running are ended.$\r$\n$\r$\nClick Next to continue."
@@ -1741,35 +1751,66 @@ FunctionEnd
 !macroend
 
 ; In the uninstaller's elevated copy of an all-users uninstall, the answer
-; the copy the user started gave on the Your data page (see
-; customUnWelcomePage). electron-builder inserts customUnInit last in
-; un.onInit (uninstaller.nsh), after the whole generated header, so the UAC
-; call here finds its plugin; a file-scope Function would not (PLUGIN
-; ANSWERS). The first copy waits for this one and runs the label with its own
-; variables; $9 comes back with the other registers (UAC_SYNCREGISTERS), as
-; the helper clean-up's notes do. It reads "1:1" or "1:0" when that copy
-; showed the page ($cccUnAsked 1) and left it with Remove them or Keep them
-; ($cccUnRemove). Then this copy takes the answer and marks it asked there
-; ($cccUnAsked 2), which skips both pages. Anything else (that copy never
-; showed the page, is gone, or this copy is not the elevated one) leaves this
-; copy to show both pages itself, Keep them first. Saves $9.
+; the copy the user started gave on the Your data page, when that copy showed
+; it (see customUnWelcomePage for when it does). electron-builder inserts
+; customUnInit last in un.onInit (uninstaller.nsh), after the whole generated
+; header, so the UAC call here finds its plugin; a file-scope Function would
+; not (PLUGIN ANSWERS). The first copy waits for this one and runs the label
+; with its own variables, and the registers come back (UAC_SYNCREGISTERS), as
+; the helper clean-up's notes do: $9 "1:1" or "1:0" when that copy showed the
+; page ($cccUnAsked 1) and left it with Remove them or Keep them
+; ($cccUnRemove), $8 that copy's process id, and $7 and $6 the data and
+; resources folders its page named. On either answer this copy skips both
+; pages ($cccUnAsked 2 or 3).
+;   - Keep them is taken as it is ($cccUnAsked 2): it removes nothing.
+;   - Remove them is taken only when this copy can prove it would remove what
+;     the page named: that copy runs as the same Windows user as this one, by
+;     the SID in each one's token (CccRunsAsThisUser), and this copy finds the
+;     same two folders (CccUserFolders). An administrator's password typed for
+;     a standard user's uninstall makes this copy that administrator, with
+;     another registry and other folders. Anything short of that proof keeps
+;     the data ($cccUnRemove 0) and marks the answer refused ($cccUnAsked 3),
+;     so the details list says why (CccRemoveUserDataIfAsked); it never asks
+;     again.
+; Anything else (that copy never showed the page, is gone, or this copy is
+; not the elevated one) leaves this copy to show both pages itself, Keep them
+; first. Saves $6 to $9.
 !macro customUnInit
+  Push $6
+  Push $7
+  Push $8
   Push $9
   StrCpy $9 ""
   ${If} ${UAC_IsInnerInstance}
     !insertmacro UAC_AsUser_Call Label cccUnAnswerThere ${UAC_SYNCREGISTERS}
   ${EndIf}
-  ${If} $9 == "1:1"
-    StrCpy $cccUnAsked 2
-    StrCpy $cccUnRemove 1
-  ${ElseIf} $9 == "1:0"
+  ${If} $9 == "1:0"
     StrCpy $cccUnAsked 2
     StrCpy $cccUnRemove 0
+  ${ElseIf} $9 == "1:1"
+    StrCpy $cccUnAsked 3
+    StrCpy $cccUnRemove 0
+    !insertmacro CccRunsAsThisUser $8 $9
+    ${If} $9 == 1
+      !insertmacro CccUserFolders $8 $9
+      ${If} $7 != ""
+      ${AndIf} $8 == $7
+      ${AndIf} $9 == $6
+        StrCpy $cccUnAsked 2
+        StrCpy $cccUnRemove 1
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
   Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
   Goto cccUnAnswerDone
   cccUnAnswerThere:
     StrCpy $9 "$cccUnAsked:$cccUnRemove"
+    System::Call 'kernel32::GetCurrentProcessId() i .r8'
+    StrCpy $7 "$cccUnData"
+    StrCpy $6 "$cccUnRes"
     Return
   cccUnAnswerDone:
 !macroend
@@ -2046,6 +2087,61 @@ FunctionEnd
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p r0)'
   ${EndIf}
+!macroend
+
+; ${OUT} = 1 when process ${PID} runs as the same Windows user as this copy:
+; the SID in its token equals the SID in this copy's own token, read as
+; CccEndUserHelpers reads it, and compared by CccProcessIsMine. ${OUT} = 0
+; otherwise, and also whenever that cannot be told: no process id, this
+; copy's own user unread, or that process or its token not opened or read.
+; customUnInit asks it about the copy the user started before it acts on
+; Remove them from there. ${PID} and ${OUT} must not be any of $0 $1 $2 $6
+; $R5 $R6 $R9, which it saves and restores.
+!macro CccRunsAsThisUser PID OUT
+  Push $0
+  Push $1
+  Push $2
+  Push $6
+  Push $R5
+  Push $R6
+  Push $R9
+  ; This copy's own user: TOKEN_USER in $R9, its SID at $R6. $R5 is
+  ; CccProcessIsMine's buffer for the other process's.
+  System::Alloc 256
+  Pop $R9
+  System::Alloc 256
+  Pop $R5
+  StrCpy $R6 0
+  System::Call 'kernel32::GetCurrentProcess() p .r0'
+  System::Call 'advapi32::OpenProcessToken(p r0, i 8, *p .r1) i .r2'
+  ${If} $2 != 0
+    System::Call 'advapi32::GetTokenInformation(p r1, i 1, p R9, i 256, *i .r2) i .r2'
+    ${If} $2 != 0
+      System::Call '*$R9(p .R6)'
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+  ; Only "this user's" counts: "another user's" and "cannot tell" are both 0.
+  StrCpy $2 0
+  ${If} $R6 != 0
+  ${AndIf} ${PID} > 0
+    !insertmacro CccProcessIsMine "${PID}" $6
+    ${If} $6 == 1
+      StrCpy $2 1
+    ${Else}
+      StrCpy $2 0
+    ${EndIf}
+  ${EndIf}
+  System::Free $R5
+  System::Free $R9
+  StrCpy ${OUT} $2
+  Pop $R9
+  Pop $R6
+  Pop $R5
+  Pop $6
+  Pop $2
+  Pop $1
+  Pop $0
 !macroend
 
 ; ${OUT} = when process ${PID} started (a 64-bit FILETIME), or "" when that
@@ -3389,9 +3485,12 @@ FunctionEnd
 ; never removes anything, and the new install has by then written its
 ; folders to the registry and made them. In the copy with the window, the
 ; page's, so what goes is what the page named, read from the same registry.
-; The page asks once: the elevated copy of an all-users uninstall takes the
-; answer the copy the user started already gave (customUnInit). Then
-; CccRemoveUserData removes:
+; The page asks once. When the elevated copy of an all-users uninstall takes
+; the answer the copy the user started already gave (customUnInit), it takes
+; Remove them only when it runs as the same Windows user and finds the same
+; two folders that copy's page named, so what goes is still what the page
+; named; otherwise it removes none of the data and the details list says so.
+; Then CccRemoveUserData removes:
 ;   - the app's names in the resources folder, in the data folder's own
 ;     resources folder when that is another folder, and in the data folder;
 ;   - the app's names in its default data folder and the resources folder
@@ -4166,7 +4265,10 @@ FunctionEnd
 ; Removes the user's data only when asked (ONLY WHEN ASKED, above): Remove
 ; them on the Your data page ($cccUnRemove), or on a silent run the
 ; --delete-app-data option. Never on Setup's own run (/KEEP_APP_DATA), and
-; the caller never inserts it on an update. On Keep it does nothing at all.
+; the caller never inserts it on an update. On Keep it removes nothing. When
+; the elevated copy refused the Remove them the copy the user started gave
+; ($cccUnAsked 3, customUnInit), it removes nothing either, and says why in
+; the details list: this copy has a window, the one that answered may not.
 ; This is the uninstaller's one test of a silent run here. Saves $R0 $R1 $R2.
 !macro CccRemoveUserDataIfAsked
   Push $R0
@@ -4190,6 +4292,8 @@ FunctionEnd
   ClearErrors
   ${If} $R0 == 1
     !insertmacro CccRemoveUserData
+  ${ElseIf} $cccUnAsked == 3
+    DetailPrint "Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them."
   ${EndIf}
   Pop $R2
   Pop $R1
@@ -4203,7 +4307,9 @@ FunctionEnd
 ; wording is the owner's (see customUnWelcomePage). A silent run never shows
 ; it, and the elevated copy of an all-users uninstall skips it, and the
 ; Welcome page before it, when the copy the user started already asked
-; ($cccUnAsked 2, set by customUnInit).
+; (customUnInit). $cccUnAsked says where the question was settled: "" not
+; yet, 1 on this copy's page, 2 in the copy the user started, its answer
+; taken, 3 in that copy, its Remove them refused here, so the data is kept.
 !ifdef BUILD_UNINSTALLER
   Var cccUnData
   Var cccUnRes
@@ -4215,12 +4321,14 @@ FunctionEnd
 
   Function un.CccUnWelcomePre
     ${If} $cccUnAsked == 2
+    ${OrIf} $cccUnAsked == 3
       Abort
     ${EndIf}
   FunctionEnd
 
   Function un.CccDataPage
     ${If} $cccUnAsked == 2
+    ${OrIf} $cccUnAsked == 3
       Abort
     ${EndIf}
     ${If} $cccUnAsked != 1

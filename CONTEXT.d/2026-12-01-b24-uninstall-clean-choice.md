@@ -57,8 +57,10 @@ approved wording, the gates, the walk's link checks, every delete line, the
 name lists against the app's source. `installer-nsis-behaviour.test.ts` (real
 makensis, CI and VM only): silent keep, silent remove, page keep and remove,
 Setup's run, update, shared and dedicated folders, one folder for both,
-nothing recorded, refusals, nested folders, the elevated copy, the browser
-profile as a link; plus Setup's copy removed after install. The makensis cases
+nothing recorded, refusals, nested folders, the elevated copy (asked once, and
+its refusal of a Remove them it cannot prove is about its own user's
+folders), the browser profile as a link; plus Setup's copy removed after
+install. The makensis cases
 were not run on the owner's machine. `app-knowledge.test.ts` holds the Feature
 Guide and user guide text.
 
@@ -78,10 +80,15 @@ uninstaller reads `.codex` and `CODEX_HOME` only to refuse them).
   copied the defect, so `installer-branding-guard.test.ts` now also scans
   every `!insertmacro` for an answer register the inserted macro holds saved
   while it writes the answer (through nested macros), with a self-test.
-- The elevated copy of an all-users uninstall started without administrator
-  rights started its wizard again and asked a second time, dropping the first
-  answer. `customUnInit` now asks the first copy for its answer
-  (`UAC_AsUser_Call`, as the helper clean-up does) and both pages are skipped.
+- An all-users uninstall started without administrator rights, when the user
+  also has a per-user install, shows both pages first and elevates from the
+  install mode page after them; the elevated copy started its wizard again
+  and asked a second time, dropping the first answer. `customUnInit` now asks
+  the first copy for its answer (`UAC_AsUser_Call`, as the helper clean-up
+  does) and both pages are skipped. With only the all-users install, the
+  uninstaller elevates in `un.onInit` before any page (`initMultiUser`,
+  `setInstallModePerAllUsers` in electron-builder's `multiUser.nsh`), so the
+  first copy shows nothing and the elevated copy asks once.
 - The walk's cap of 1024 waiting folders left the rest of a wider folder
   (one folder per canvas) behind. It now runs again from the root while a
   round both hit the cap and removed a folder (at most 64 rounds, 200000
@@ -93,10 +100,43 @@ uninstaller reads `.codex` and `CODEX_HOME` only to refuse them).
   data folder and its resources folder too, through the same checks.
 - The temp-copy wording above was corrected.
 
+**Review round 2 (same day).** A recheck found:
+
+- The elevated copy took the first copy's Remove them without checking that
+  both run as the same Windows user. An administrator's password typed at the
+  prompt makes the elevated copy that administrator, so Remove would have
+  deleted the administrator's data, which no page named, and kept the
+  standard user's, which the page did name. Fixed, failing closed: the first
+  copy also hands back its process id and the two folders its page named.
+  The elevated copy takes Keep as it is, and takes Remove only when
+  `CccRunsAsThisUser` proves that process runs as its own user (the SID in
+  each token, compared by the existing `CccProcessIsMine`) and its own
+  `CccUserFolders` gives the same two folders. Anything else keeps the data,
+  skips the pages (`$cccUnAsked` 3) and says why in the details list.
+- The route was described wrongly (here, in the installer comment and in a
+  test's name): the hand-over applies only when a per-user install exists
+  too. Corrected, and the template behaviour is now pinned in the static
+  test.
+- The user guide and the Feature Guide said the default data folder is
+  cleared "if you chose other folders at first-run setup". The code clears
+  it whenever the data folder is another one, which can hold a whole earlier
+  set of sessions and logs. Both now say so, and both describe the
+  administrator prompt and the refusal.
+
 **Open.** ADR-009 adversarial pass on the delete code before merge. The
 makensis behaviour cases (`installer-nsis-behaviour.test.ts`) have not run on
-the owner's machine; CI and the VM run them. VM checks still to do: an
-all-users uninstall started from the uninstaller in its folder without
-administrator rights (asked once), and whether a non-elevated per-user
-uninstall leaves `Un_A.exe`. Mac and Linux still have no uninstaller (an
-in-app reset would be a separate ticket).
+the owner's machine; CI and the VM run them. VM checks still to do:
+
+1. An all-users install only, `Uninstall.exe` started from its folder without
+   elevation: expect the administrator prompt first, then Welcome and Your
+   data once, no hang (the new UAC call in `customUnInit` runs from
+   `un.onInit` here), and the answer honoured, for Remove and for Keep.
+2. A per-user and an all-users install both present, "for everyone" picked on
+   the install mode page: expect Welcome, Your data, the install mode page,
+   the administrator prompt, then straight to Uninstalling with the first
+   answer. Once with the same user's consent (Remove honoured), once with
+   another administrator's password (data kept, the refusal line shown).
+3. Whether a non-elevated per-user uninstall leaves `Un_A.exe`.
+
+Mac and Linux still have no uninstaller (an in-app reset would be a separate
+ticket).
