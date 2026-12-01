@@ -25,9 +25,35 @@
 import { getTranscriptBinder } from './logging/logging-service'
 import { isExactBindSourceActive } from './hooks'
 import { resolveResumeTargetFromTranscript } from './logging/transcript-discovery'
-import { logWarn } from './debug-logger'
+import { logInfo, logWarn } from './debug-logger'
 
 export interface ResumeTarget { uuid: string; cwd: string }
+
+/**
+ * aicc_planning#235: the conversation a Claude Code launch of `sessionId` may
+ * resume, its restored tab's target or the one its Restart carries on with.
+ * One another tab's live run is on (that tab's exact bind owns it, the
+ * transcript binder's one-owner rule) is not resumed: two CLIs would write
+ * one transcript. A restored tab not started yet still carries its target on
+ * the renderer's record after another tab opened that conversation with
+ * /resume, and nothing else stops it. The launch then starts without it, in
+ * the tab's own folder, and the log says why. The tab's own conversation,
+ * or one no live tab is on, passes as it is; so does every target when the
+ * binder cannot say (logging off, or its answer fails). The binder only
+ * ever owns conversations it records, so another provider's target passes.
+ */
+export function resumableTarget<T extends ResumeTarget>(sessionId: string, target: T | undefined): T | undefined {
+  if (!target) return target
+  try {
+    const owner = getTranscriptBinder()?.liveOwnerOf(target.uuid) ?? null
+    if (owner === null || owner === sessionId) return target
+    logInfo(`[pty] T8b resume target dropped for ${sessionId}: tab ${owner} is live on conversation ${target.uuid}, and one conversation is never resumed by two tabs, so this tab starts without it`)
+    return undefined
+  } catch (err) {
+    logWarn(`[pty] T8b could not ask which tab is live on conversation ${target.uuid} for ${sessionId}, so it is resumed as asked: ${(err as Error)?.message ?? err}`)
+    return target
+  }
+}
 
 /** Each session's latest run: whether its spawn could read a target. */
 const readableRuns = new Map<string, boolean>()

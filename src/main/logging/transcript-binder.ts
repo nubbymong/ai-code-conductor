@@ -159,6 +159,14 @@ export interface TranscriptBinder {
    * holds any more was closed.
    */
   retainLastExact(open: ReadonlySet<string>): void
+  /**
+   * aicc_planning#235: the session whose live run owns the conversation (its
+   * exact bind, the one-owner rule below), or null when no live session does.
+   * The conversation id is matched whatever its case. A launch asks it before
+   * it resumes a conversation, so a second tab never starts on one another
+   * tab is live on (restart-resume-target.ts resumableTarget).
+   */
+  liveOwnerOf(uuid: string): string | null
 }
 
 export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBinder {
@@ -332,6 +340,14 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
     if (uuid) {
       uuidOwners.set(uuid, sessionId)
       s.ownedUuid = uuid
+      // aicc_planning#235: the conversation is this session's now. Another
+      // session's kept last exact bind of it (its CLI exited with the tab
+      // still open, then this tab took the conversation with /resume) no
+      // longer says which conversation that tab is on, so main's save stops
+      // giving it this one: one conversation, one tab.
+      for (const [other, p] of lastExact) {
+        if (other !== sessionId && uuidFromPath(p)?.toLowerCase() === uuid.toLowerCase()) lastExact.delete(other)
+      }
     }
     supervisor.bindTranscript(sessionId, canonical, 'exact')
     // #480: durable record, keyed by sessionId, of the exact conversation. The
@@ -415,6 +431,15 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
       for (const id of [...lastExact.keys()]) {
         if (!open.has(id)) lastExact.delete(id)
       }
+    },
+
+    liveOwnerOf(uuid: string): string | null {
+      if (typeof uuid !== 'string' || !uuid) return null
+      const wanted = uuid.toLowerCase()
+      for (const [owned, owner] of uuidOwners) {
+        if (owned.toLowerCase() === wanted && sessions.has(owner)) return owner
+      }
+      return null
     },
   }
 }
