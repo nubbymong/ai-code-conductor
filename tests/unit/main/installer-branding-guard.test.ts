@@ -1307,11 +1307,12 @@ describe('installer: the uninstaller removes the session helper folder, and noth
       const ext = name.slice(name.lastIndexOf('.') + 1)
       expect(dots >= 2 || (ext.length > 3 && !/[*?]/.test(ext)), `${name} can match a short 8.3 name`).toBe(true)
     }
-    // The conpty folder: checked, then its two files, then the folder.
+    // The conpty folder: checked, then its two files, then the folder. Each
+    // folder is checked in the spelling it is read with (aicc_planning #476).
     const conpty = own.indexOf('${If} ${FileExists} "$R8\\conpty\\*.*"')
     expect(own.slice(conpty, conpty + 6)).toEqual([
       '${If} ${FileExists} "$R8\\conpty\\*.*"',
-      '${GetFileAttributes} "$R8\\conpty" "REPARSE_POINT" $6',
+      '${GetFileAttributes} "$R8\\conpty\\" "REPARSE_POINT" $6',
       '${If} $6 == 0',
       'Delete "$R8\\conpty\\conpty.dll"',
       'Delete "$R8\\conpty\\OpenConsole.exe"',
@@ -1325,7 +1326,7 @@ describe('installer: the uninstaller removes the session helper folder, and noth
       '!insertmacro CccIsHex12 "$R9" $5',
       '${If} $5 == 1',
       '${AndIf} ${FileExists} "$R8\\$R3\\*.*"',
-      '${GetFileAttributes} "$R8\\$R3" "REPARSE_POINT" $6',
+      '${GetFileAttributes} "$R8\\$R3\\" "REPARSE_POINT" $6',
       '${If} $6 == 0',
       'Delete "$R8\\$R3\\conpty.dll"',
       'Delete "$R8\\$R3\\OpenConsole.exe"',
@@ -1334,11 +1335,11 @@ describe('installer: the uninstaller removes the session helper folder, and noth
 
     const body = bodyCode(lines, 'RemoveUserHelperFolderHere')
     // Neither the parent nor the helper folder may be a link.
-    const linkCheck = body.indexOf('${GetFileAttributes} "$R1" "REPARSE_POINT" $5')
+    const linkCheck = body.indexOf('${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5')
     expect(linkCheck).toBeGreaterThan(-1)
     expect(body.slice(linkCheck, linkCheck + 5).map(quietNote)).toEqual([
-      '${GetFileAttributes} "$R1" "REPARSE_POINT" $5',
-      '${GetFileAttributes} "$R0" "REPARSE_POINT" $6',
+      '${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+      '${GetFileAttributes} "$R0\\" "REPARSE_POINT" $6',
       '${If} $5 != 0',
       '${OrIf} $6 != 0',
       '!insertmacro CccHelperNote "..."',
@@ -1356,7 +1357,7 @@ describe('installer: the uninstaller removes the session helper folder, and noth
       '${AndIf} ${FileExists} "$R0\\$R3\\*.*"',
       '!insertmacro IsHelperOwnFolder "$R3" $5',
       '${If} $5 == 1',
-      '${GetFileAttributes} "$R0\\$R3" "REPARSE_POINT" $6',
+      '${GetFileAttributes} "$R0\\$R3\\" "REPARSE_POINT" $6',
       '${If} $6 != 0',
       '${If} $R4 == 0',
       '!insertmacro CccHelperNote "..."',
@@ -1573,21 +1574,25 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
 
   it('it never enters a link: each folder is checked before it is read, and again right before anything in it goes', () => {
     const body = bodyCode(analyse(readNsh()), HERE)
-    const first = body.indexOf('${GetFileAttributes} "$R3" "REPARSE_POINT" $5')
+    // In the spelling the folder is read with, "$R3\" as in "$R3\*.*", so a
+    // link whose name Windows reads otherwise (one ending in a space beside
+    // a real folder of the name without it) is checked as itself
+    // (aicc_planning #476).
+    const first = body.indexOf('${GetFileAttributes} "$R3\\" "REPARSE_POINT" $5')
     expect(first).toBeGreaterThan(body.indexOf('StrCpy $R3 "$R0\\$R2"'))
     // Fail closed: only a hard "0" goes on.
     expect(body.slice(first, first + 4).map(quietNote)).toEqual([
-      '${GetFileAttributes} "$R3" "REPARSE_POINT" $5',
+      '${GetFileAttributes} "$R3\\" "REPARSE_POINT" $5',
       '${If} $5 != 0',
       '!insertmacro CccHelperNote "..."',
       '${Else}',
     ])
     // Read only after that check.
     expect(body.indexOf('FindFirst $R4 $R8 "$R3\\*.*"')).toBeGreaterThan(first)
-    const again = body.indexOf('${GetFileAttributes} "$R3" "REPARSE_POINT" $5', first + 1)
+    const again = body.indexOf('${GetFileAttributes} "$R3\\" "REPARSE_POINT" $5', first + 1)
     expect(again, 'the folder is checked again').toBeGreaterThan(body.indexOf('FindClose $R4'))
     expect(body.slice(again, again + 6).map(quietNote)).toEqual([
-      '${GetFileAttributes} "$R3" "REPARSE_POINT" $5',
+      '${GetFileAttributes} "$R3\\" "REPARSE_POINT" $5',
       '${If} $5 != 0',
       '!insertmacro CccHelperNote "..."',
       '${Else}',
@@ -1605,7 +1610,7 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
     // One entry that is not the list's ends the look and keeps the folder;
     // so does a folder that cannot be listed.
     const look = body.indexOf('StrCpy $6 1')
-    expect(body.slice(look, look + 20).map(quietNote)).toEqual([
+    expect(body.slice(look, look + 21).map(quietNote)).toEqual([
       'StrCpy $6 1',
       'ClearErrors',
       'FindFirst $R4 $R8 "$R3\\*.*"',
@@ -1613,7 +1618,11 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
       'StrCpy $6 0',
       '${EndIf}',
       '${Do}',
-      '${If} $R8 == ""',
+      // The look ends on a name of no length, so a name made only of
+      // characters lstrcmpi counts as nothing is looked at too, and keeps the
+      // folder (aicc_planning #476).
+      'StrLen $5 "$R8"',
+      '${If} $5 < 1',
       '${ExitDo}',
       '${EndIf}',
       '${If} $R8 != "."',
@@ -1628,7 +1637,7 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
       '${Loop}',
     ])
     const kept = body.indexOf('${If} $6 != 1', look)
-    expect(kept).toBe(look + 22)
+    expect(kept).toBe(look + 23)
     expect(body.slice(kept, kept + 3).map(quietNote)).toEqual(['${If} $6 != 1', '!insertmacro CccHelperNote "..."', '${Else}'])
 
     // The names are the app's: spawn.ts's pick file and staging pattern, and
@@ -2426,7 +2435,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(inputs.filter((l) => handed(l.code).some((a) => a.includes('$cccCanon'))).map((l) => l.code)).toEqual([])
   })
 
-  it('no loop over a path, a name, a folder\'s entries or the notes in the removal code ends on a compare with "": each runs for the length it read, so a path holding any character is read whole and a search reads every entry', () => {
+  it('no loop over a path, a name, a folder\'s entries or the notes in the removal code, and no search anywhere in the file, ends on a compare with "": each runs for the length it read, so a path holding any character is read whole and a search reads every entry', () => {
     const lines = analyse(readNsh())
     // A test against "" of a value read at a moving position (one character,
     // or a few, at an index the loop moves), or of the name a search found
@@ -2478,16 +2487,38 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const roots = ['RemoveUserCaches', 'CccRemoveUserDataIfAsked', 'customUnInit', 'CccRemoveInstallerCopy', 'CccReportLeftFiles']
     const names = [...new Set(roots.flatMap((r) => [...reachableMacros(r, lines)]))]
     expect(names).toEqual(expect.arrayContaining(['CanonPathPair', 'IsSameOrInside', 'CccUserFolderUsable', 'CccPrintHelperNotes', 'CccRemoveTree', 'CccRemoveAppNamesIn', 'CccAddStillThere', 'CccIsOwnFolder', 'RemoveUserCachesHere', 'CccReportLeftFiles']))
-    // The searches it reaches: the walk, the app's names, the staged updates
-    // twice and the leftovers report.
-    expect(names.flatMap((m) => bodyCode(lines, m).filter((c) => /^FindFirst\b/.test(c)).map((c) => `${m}: ${c}`)).sort()).toEqual([
+    // The searches it reaches: the climb's listing of the folder above, the
+    // walk, the app's names, the staged updates twice, and once more through
+    // the \\?\ spelling for an updates folder whose path is too long to read
+    // otherwise, and the leftovers report.
+    const removalSearches = [
+      'CccUserFolderUsable: FindFirst $0 $R5 "$2\\*.*"',
       'CccRemoveTree: FindFirst $3 $4 "$2\\*.*"',
       'CccRemoveAppNamesIn: FindFirst $4 $5 "${DIR}\\*.*"',
       'RemoveUserCachesHere: FindFirst $R2 $R3 "$R0\\ccc-upd-*"',
       'RemoveUserCachesHere: FindFirst $R2 $R3 "$R0\\ccc-upd-*"',
+      'RemoveUserCachesHere: FindFirst $R2 $R3 "$R1\\ccc-upd-*"',
       'CccReportLeftFiles: FindFirst $4 $5 "$3\\*.*"',
-    ].sort())
+    ]
+    expect(names.flatMap((m) => bodyCode(lines, m).filter((c) => /^FindFirst\b/.test(c)).map((c) => `${m}: ${c}`)).sort()).toEqual([...removalSearches].sort())
     expect(names.flatMap((m) => endsOnEmpty(bodyCode(lines, m)).map((c) => `${m}: ${c}`))).toEqual([])
+    // And every other search in the file, in either pass: the helper
+    // clean-up and its half-made ConPTY copies, the Codex pick folders, and
+    // Setup's proof that a folder holds an old install (aicc_planning #476).
+    // Each ends on a name of no length too. Every search is in a macro.
+    expect(lines.filter((l) => /^FindFirst\b/.test(l.code) && l.macro === null).map((l) => l.code)).toEqual([])
+    const searching = [...localMacros(lines).keys()].filter((m) => bodyCode(lines, m).some((c) => /^FindFirst\b/.test(c)))
+    expect(searching.flatMap((m) => bodyCode(lines, m).filter((c) => /^FindFirst\b/.test(c)).map((c) => `${m}: ${c}`)).sort()).toEqual([
+      ...removalSearches,
+      'customHeader: FindFirst $cccProveHandle $cccProveName "$cccProveCur\\Uninstall *.exe"',
+      'customHeader: FindFirst $cccProveHandle $cccProveName "$cccProveCur\\*.*"',
+      'CccRemoveHelperOwnFolder: FindFirst $R2 $R3 "$R8\\.new-*"',
+      'RemoveUserHelperFolderHere: FindFirst $R2 $R3 "$R0\\*.*"',
+      'RemoveUserCodexPickFoldersHere: FindFirst $R1 $R2 "$R0\\ccc-codex-pick-*"',
+      'RemoveUserCodexPickFoldersHere: FindFirst $R4 $R8 "$R3\\*.*"',
+      'RemoveUserCodexPickFoldersHere: FindFirst $R4 $R8 "$R3\\*.*"',
+    ].sort())
+    expect(searching.flatMap((m) => endsOnEmpty(bodyCode(lines, m)).map((c) => `${m}: ${c}`))).toEqual([])
     // FileFunc's GetParent and GetFileName read a path back from its end and
     // stop at a compare with "". Of all that code only CccIsOwnFolder uses
     // them, and it answers "the app's own" (2) only for an exact name of the
@@ -2715,8 +2746,13 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${If} $0 >= $3',
       '${OrIf} $2 == "$\\r"',
       '${If} $1 != ""',
-      '${AndIf} ${FileExists} "$1\\*.*"',
+      // Still there, or too long to check: nothing could have removed a
+      // folder whose path is 260 characters or more (aicc_planning #476).
+      'StrLen $2 "$1\\*.*"',
+      '${If} ${FileExists} "$1\\*.*"',
+      '${OrIf} $2 >= 260',
       '!insertmacro CccKeptFolder ${LIST} "$1"',
+      '${EndIf}',
       '${EndIf}',
       'StrCpy $1 ""',
       '${If} $0 >= $3',
@@ -2739,7 +2775,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       for (let i = 0; ; i++) {
         const c = from.slice(i, i + 1)
         if (i >= from.length || c === '\r') {
-          if (line !== '' && there(line)) out.push(line)
+          if (line !== '' && (there(line) || `${line}\\*.*`.length >= 260)) out.push(line)
           line = ''
           if (i >= from.length) break
         } else if (c !== '\n') {
@@ -2753,6 +2789,9 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(stillThere(`${temp}\\chrome-debug-9222\r\n${temp}\\edge-debug-9222\r\n${upd}`, (d) => d !== upd)).toEqual([`${temp}\\chrome-debug-9222`, `${temp}\\edge-debug-9222`])
     expect(stillThere(upd, () => true)).toEqual([upd])
     expect(stillThere('', () => true)).toEqual([])
+    // An updates folder too long to check stays on, though FileExists cannot see it.
+    const longUpd = `C:\\Users\\me\\${'d'.repeat(230)}\\AI Code Conductor\\updates`
+    expect(stillThere(`${temp}\\chrome-debug-9222\r\n${longUpd}`, () => false)).toEqual([longUpd])
     // A refused hand-over names each folder its page named, the empty ones
     // left out, and a plain line when it named none.
     const refused = asked.indexOf('${ElseIf} $cccUnAsked == 3')
@@ -2984,7 +3023,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(body.filter((c) => /\$8\b/.test(c) && !/^(Push|Pop) \$8$/.test(c))).toEqual(['StrCpy $8 0', 'IntOp $8 $8 | 2', 'IntOp $8 $8 | 1', '${If} $8 != 3'])
   })
 
-  it('checks a folder for a link in the same spelling it reads it with: every link test the caches, the data removal and Setup\'s copy reach names its folder with a trailing backslash, as "<folder>\\*.*" reads it', () => {
+  it('checks a folder for a link in the same spelling it reads it with: every link test the caches, the data removal, Setup\'s copy, the helper clean-up and the Codex pick folders reach names its folder with a trailing backslash, as "<folder>\\*.*" reads it', () => {
     const lines = analyse(readNsh())
     // The leftovers report too: it names a link as left and never looks into
     // one, so it checks in the spelling it reads with as well (aicc_planning #476).
@@ -3010,6 +3049,27 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // a test of the reparse attribute or a look for the entry at all, ends
     // its folder in a backslash.
     expect(all.filter((l) => /\bGetFileAttributes\b/.test(l.code) && !/^\$\{GetFileAttributes\} "[^"]*\\" "(?:REPARSE_POINT|ALL)" \S+$/.test(l.code))).toEqual([])
+    // The uninstall's other two removals, the helper clean-up and the Codex
+    // pick folders, check each folder they read the same way (aicc_planning
+    // #476): a link named "x " beside a real "x" is checked as itself, never
+    // as the real folder. The one plain spelling is CccIsPickFile's, of a
+    // file it then deletes by that name: a file, never read as a folder.
+    const others = reach(lines, 'RemoveUserHelperFolder', 'RemoveUserCodexPickFolders')
+    expect(others.filter((l) => /\bGetFileAttributes\b/.test(l.code)).map((l) => `${l.macro}: ${l.code}`)).toEqual([
+      'CccRemoveHelperOwnFolder: ${GetFileAttributes} "$R8\\conpty\\" "REPARSE_POINT" $6',
+      'CccRemoveHelperOwnFolder: ${GetFileAttributes} "$R8\\$R3\\" "REPARSE_POINT" $6',
+      'RemoveUserHelperFolderHere: ${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+      'RemoveUserHelperFolderHere: ${GetFileAttributes} "$R0\\" "REPARSE_POINT" $6',
+      'RemoveUserHelperFolderHere: ${GetFileAttributes} "$R0\\$R3\\" "REPARSE_POINT" $6',
+      'CccIsPickFile: ${GetFileAttributes} "${DIR}\\${NAME}" "DIRECTORY" $R5',
+      'CccIsPickFile: ${GetFileAttributes} "${DIR}\\${NAME}" "REPARSE_POINT" $R6',
+      'RemoveUserCodexPickFoldersHere: ${GetFileAttributes} "$R3\\" "REPARSE_POINT" $5',
+      'RemoveUserCodexPickFoldersHere: ${GetFileAttributes} "$R3\\" "REPARSE_POINT" $5',
+    ])
+    expect(others.filter((l) => /\bGetFileAttributes\b/.test(l.code) && l.macro !== 'CccIsPickFile' && !/^\$\{GetFileAttributes\} "[^"]*\\" "REPARSE_POINT" \S+$/.test(l.code))).toEqual([])
+    // And Setup's proof that a folder holds an old install steps only into a
+    // folder that is not a link, checked the same way.
+    expect(bodyCode(lines, 'customHeader').filter((c) => /\bGetFileAttributes\b/.test(c))).toEqual(['${GetFileAttributes} "$cccProveCur\\$cccProveName\\" "REPARSE_POINT" $cccProveHit'])
     // The leftovers report's check is of the folder it pushes and then reads.
     const report = bodyCode(lines, 'CccReportLeftFiles')
     const at = report.indexOf('${GetFileAttributes} "$3\\$5\\" "REPARSE_POINT" $R0')
@@ -3108,19 +3168,13 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       // There and readable. When it cannot be read it is refused (0), and it
       // is not there (2: nothing to remove) only when the nearest folder
       // above it that can be read has no entry of its name, so a drive or
-      // share that is not connected, a link to nothing or a folder this
-      // account may not list is kept. Then not a link, checked in the
-      // spelling it is read with (fail closed: only a hard "0" goes on).
+      // share that is not connected, a link to nothing, a folder this
+      // account may not list or one whose path is too long to read is kept.
+      // Then not a link, checked in the spelling it is read with (fail
+      // closed: only a hard "0" goes on).
       '${If} ${OUT} == 1',
       '${IfNot} ${FileExists} "${DIR}\\*.*"',
       'StrCpy ${OUT} 0',
-      // A path Windows does not read for this uninstaller (260 characters
-      // or more) is kept: its climb would find no entry of its name and take
-      // it for not there (aicc_planning #476).
-      'StrLen $1 "${DIR}\\*.*"',
-      '${If} $1 >= 260',
-      '!insertmacro ${SAY} "..."',
-      '${Else}',
       'StrCpy $1 "${DIR}"',
       '${Do}',
       // The folder above: all before the last backslash, found by position
@@ -3141,13 +3195,44 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${EndIf}',
       'StrCpy $2 "$1" $2',
       '${If} ${FileExists} "$2\\*.*"',
-      // Not there only when neither spelling finds the entry: "$1" as a
-      // name, nor "$1\" as a folder is read (aicc_planning #476).
+      // Not there only when none of three looks finds the entry: "$1" as a
+      // name, "$1\" as a folder is read (aicc_planning #476), or a listing
+      // of the folder above, name by name as Windows compares them, read to
+      // its end. Only the listing finds an entry whose path is 260
+      // characters or more, which Windows does not read for this
+      // uninstaller, so a recorded folder that long is kept when it is
+      // there and nothing to remove when it is not (aicc_planning #476).
       '${IfNot} ${FileExists} "$1"',
       'ClearErrors',
       '${GetFileAttributes} "$1\\" "ALL" $R7',
       '${If} ${Errors}',
+      'StrLen $R6 "$2\\"',
+      'StrCpy $R6 "$1" "" $R6',
+      'StrLen $R7 "$R6"',
+      '${If} $R7 > 0',
+      'ClearErrors',
+      'FindFirst $0 $R5 "$2\\*.*"',
+      '${IfNot} ${Errors}',
+      '${Do}',
+      'StrLen $R7 "$R5"',
+      '${If} $R7 < 1',
+      '${ExitDo}',
+      '${EndIf}',
+      '${If} $R5 CccNameIs $R6',
+      '${ExitDo}',
+      '${EndIf}',
+      'FindNext $0 $R5',
+      '${Loop}',
+      '${EndIf}',
+      'FindClose $0',
+      // A name of no length is never listed: kept.
+      '${Else}',
+      'StrCpy $R7 1',
+      '${EndIf}',
+      // $R7 is 0 only after the listing's last name, which has no length.
+      '${If} $R7 < 1',
       'StrCpy ${OUT} 2',
+      '${EndIf}',
       '${EndIf}',
       'ClearErrors',
       '${EndIf}',
@@ -3156,6 +3241,11 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'StrCpy $1 "$2"',
       '${Loop}',
       '${If} ${OUT} == 2',
+      '!insertmacro ${SAY} "..."',
+      '${Else}',
+      // Kept: said as too long to read when it is, as unreadable otherwise.
+      'StrLen $1 "${DIR}\\*.*"',
+      '${If} $1 >= 260',
       '!insertmacro ${SAY} "..."',
       '${Else}',
       '!insertmacro ${SAY} "..."',
@@ -3226,15 +3316,20 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(usableSrc).toContain('!insertmacro ${SAY} "Nothing to remove in ${DIR}: it is not there."')
     expect(usableSrc).toContain('!insertmacro ${SAY} "Left ${DIR} as it is, because it could not be read."')
     expect(usableSrc).toContain('!insertmacro ${SAY} "Left ${DIR} as it is, because its path is too long for the uninstaller to read."')
+    // A kept folder is said to be too long to read exactly when its path is.
+    expect(usableSrc).toMatch(/StrLen \$1 "\$\{DIR\}\\\*\.\*"\n\s*\$\{If\} \$1 >= 260\n\s*!insertmacro \$\{SAY\} "Left \$\{DIR\} as it is, because its path is too long for the uninstaller to read\."\n\s*\$\{Else\}\n\s*!insertmacro \$\{SAY\} "Left \$\{DIR\} as it is, because it could not be read\."/)
     // The pinned walk up, step for step, over a made-up disk: the folder
     // above as the pinned lines find it (all before the last backslash, by
     // position from the length, with == as StrCmp does, or "" when there is
     // none or it is the first character), FileExists "<folder>\*.*" as "it
     // can be listed", FileExists "<path>" as "the folder above lists an
-    // entry of its name", and GetFileAttributes "<path>\" reading without an
-    // error as "an entry of that name is there as a folder". The two differ
-    // for a name Windows reads otherwise as a last name: "x " loses its
-    // space and "nul" is a device, so only the second finds them.
+    // entry of its name", GetFileAttributes "<path>\" reading without an
+    // error as "an entry of that name is there as a folder", and the
+    // listing as "one of the folder's names is that name, case aside". The
+    // first two differ for a name Windows reads otherwise as a last name:
+    // "x " loses its space and "nul" is a device, so only the second finds
+    // them. Neither reads a path of 260 characters or more: only the
+    // listing finds such an entry.
     const getParent = (p: string) => {
       let at = p.length
       for (;;) {
@@ -3249,15 +3344,28 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const entries = new Set([...listable, 'C:\\Users\\me\\AppData\\Local\\Dangling', 'C:\\Users\\me\\AppData\\Local\\Locked', `C:\\Users\\ab${zwnj}cd`])
     // Folders this account may not list, whose names the last-name spelling misses.
     const asFolders = new Set(['C:\\Users\\me\\AppData\\Local\\x ', 'C:\\Users\\me\\AppData\\Local\\nul'])
-    const answer = (dir: string) => {
+    // A folder of 220 characters' name that can be listed, holding a folder
+    // whose path is 260 characters or more.
+    const long = `C:\\Users\\me\\AppData\\Local\\${'d'.repeat(220)}`
+    const deep = `${long}\\AI Code Conductor`
+    listable.add(long)
+    entries.add(long)
+    entries.add(deep)
+    /** A folder's names, from what the made-up disk holds. */
+    const namesIn = (up: string) => [...entries, ...asFolders].filter((e) => getParent(e) === up).map((e) => e.slice(up.length + 1))
+    const answer = (dir: string, listing = true) => {
       let out = 0
-      if (`${dir}\\*.*`.length >= 260) return out
       let p = dir
       for (;;) {
         const up = getParent(p)
         if (up === '') break
         if (listable.has(up)) {
-          if (!entries.has(p) && !asFolders.has(p)) out = 2
+          // Windows reads neither spelling at 260 characters or more.
+          const byName = p.length < 260 && entries.has(p)
+          const asFolder = `${p}\\`.length < 260 && (entries.has(p) || asFolders.has(p))
+          const name = p.slice(up.length + 1)
+          const listed = listing && (name.length < 1 || namesIn(up).some((n) => n.toUpperCase() === name.toUpperCase()))
+          if (!byName && !asFolder && !listed) out = 2
           break
         }
         p = up
@@ -3268,14 +3376,19 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // spelling misses: kept, not "not there" (aicc_planning #476).
     expect(answer('C:\\Users\\me\\AppData\\Local\\x \\AI Code Conductor')).toBe(0)
     expect(answer('C:\\Users\\me\\AppData\\Local\\nul\\AI Code Conductor\\resources')).toBe(0)
-    // A path of 260 characters or more, whatever is above it: kept, never
-    // "not there", though its climb would find no entry of its name.
-    const deep = `C:\\Users\\me\\AppData\\Local\\${'d'.repeat(220)}\\AI Code Conductor`
-    expect(`${deep}\\*.*`.length).toBeGreaterThanOrEqual(260)
+    expect(answer('C:\\Users\\me\\AppData\\Local\\x \\AI Code Conductor', false)).toBe(0)
+    // A path of 260 characters or more: only the listing finds its entry,
+    // so it is kept when it is there, as deep is, and nothing to remove when
+    // it is not (aicc_planning #476). Without the listing it would be taken
+    // for not there.
+    expect(deep.length).toBeGreaterThanOrEqual(260)
+    expect(`${long}\\*.*`.length).toBeLessThan(260)
     expect(answer(deep)).toBe(0)
-    const shallow = deep.slice(0, deep.length - (`${deep}\\*.*`.length - 259))
-    expect(`${shallow}\\*.*`.length).toBe(259)
-    expect(answer(shallow)).toBe(2)
+    expect(answer(deep, false)).toBe(2)
+    expect(answer(`${long}\\resources`)).toBe(2)
+    expect(answer(`${deep}\\resources`)).toBe(0)
+    // Case aside, as Windows finds a name.
+    expect(answer(`${long}\\ai code conductor`)).toBe(0)
     // Not there: the folder above can be read and has no such entry, also
     // two levels down (the default resources folder of a data folder that
     // is not there either).
@@ -3326,7 +3439,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // The data folder's own resources folder: its own check, right before,
     // only from a data folder that is the app's own and passed its check.
     expect(data.slice(steps[2] - 3, steps[2])).toEqual(['!insertmacro CccIsOwnFolder "$R0" 1 $R3', '${If} $R3 != 0', '!insertmacro CccUserFolderUsable "$R2" $R3 CccDetail'])
-    expect(blocks(steps[2])).toEqual(['${If} $R3 != 0', '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"', '${If} $R4 == 1', '${Else} ${If} $R3 == 1'])
+    expect(blocks(steps[2])).toEqual(['${If} $R3 != 0', '${If} $R3 != 1', '${If} $R4 == 1', '${Else} ${If} $R3 == 1'])
     // The data folder: the answer from the top, not written again on its branch.
     expect(blocks(steps[3])).toEqual(['${Else} ${If} $R3 == 1'])
     const elseAt = data.indexOf('${Else}', steps[0])
@@ -3337,11 +3450,21 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // folder itself, when that is not the data folder: each its own check,
     // the resources folder also inside the default folder's.
     expect(data[steps[4] - 1]).toBe('!insertmacro CccUserFolderUsable "$R2\\resources" $R3 CccDetail')
-    expect(blocks(steps[4])).toEqual(['${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\resources\\*.*"', '${If} $R4 == 1', '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"'])
-    expect(blocks(steps[5])).toEqual(['${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"'])
+    expect(blocks(steps[4])).toEqual(['${If} $R3 != 1', '${If} $R4 == 1', '${If} $R3 != 1'])
+    expect(blocks(steps[5])).toEqual(['${If} $R3 != 1'])
     expect(data.slice(steps[3] + 1, steps[5]).filter(writes('$R4'))).toEqual(['!insertmacro CccUserFolderUsable "$R2" $R4 CccDetail'])
     // Every check in the data removal shows its lines in the details list.
     expect(data.filter((c) => /^!insertmacro CccUserFolderUsable\b/.test(c)).map((c) => c.split(/\s+/).pop())).toEqual(Array(6).fill('CccDetail'))
+    // And no check waits on a test that its folder can be listed: one that
+    // is there but cannot be read (no access, a link to nothing, a path too
+    // long to read) is refused, kept, named and keeps the registry key, and
+    // one that is not there is nothing to remove (aicc_planning #476). The
+    // only such test the data removal makes is whether Electron's folder is
+    // still there after the walk.
+    const checks = data.map((c, i) => [c, i] as const).filter(([c]) => /^!insertmacro CccUserFolderUsable\b/.test(c)).map(([, i]) => i)
+    expect(checks).toHaveLength(6)
+    for (const i of checks) expect(enclosingBlocks(data, i).flatMap((b) => [...b.via, ...b.open]).filter((c) => /\$\{FileExists\}/.test(c)), data[i]).toEqual([])
+    expect(data.filter((c) => /\$\{FileExists\}/.test(c))).toEqual(['${If} ${FileExists} "$R2\\*.*"'])
     // Electron's folder: checked too, and kept, and named, when it is
     // refused, or is, holds or is inside a user folder.
     const electron = data.indexOf('!insertmacro CccRemoveTree "$R2"')
@@ -3414,8 +3537,8 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const isOwn = bodyCode(lines, 'CccIsOwnFolder')
     expect(isOwn.filter((c) => /^StrCpy \$\{OUT\}/.test(c))).toEqual(['StrCpy ${OUT} 0', 'StrCpy ${OUT} 2', 'StrCpy ${OUT} 2'])
     expect(isOwn.filter((c) => /^Find(First|Next|Close)\b|CccAppName|CccDataName|CccResourcesName/.test(c))).toEqual([])
-    expect(isOwn).toContain('${OrIf} $0 == "AI Code Conductor"')
-    expect(isOwn).toContain('${OrIf} $2 == "AI Code Conductor"')
+    expect(isOwn).toContain('${OrIf} $0 CccNameIs "AI Code Conductor"')
+    expect(isOwn).toContain('${OrIf} $2 CccNameIs "AI Code Conductor"')
     // The app's default data folder always has one of those names, so its
     // resources folder is the app's own by that same rule.
     const def = bodyCode(lines, 'CccDefaultDataFolder')
@@ -3425,7 +3548,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'StrCpy ${DATA} "${SCRATCH}\\Claude Conductor"',
     ])
     const legacy = bodyCode(lines, 'IsLegacyBrandFolder')
-    for (const n of ['Claude Command Center', 'Claude Conductor']) expect(legacy.some((c) => c.endsWith(`"\${NAME}" == "${n}"`)), n).toBe(true)
+    for (const n of ['Claude Command Center', 'Claude Conductor']) expect(legacy.some((c) => c.endsWith(`"\${NAME}" CccNameIs "${n}"`)), n).toBe(true)
   })
 
   it('the macros that decide what goes are pinned line for line: whose folder it is, which name list applies to which folder, which names go from it, and the in-app browser\'s profile', () => {
@@ -3443,16 +3566,17 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${GetFileName} "${DIR}" $0',
       '!insertmacro IsLegacyBrandFolder "$0" $1',
       '${If} $1 == 1',
-      '${OrIf} $0 == "AI Code Conductor"',
+      // Each name as Windows compares file names, never lstrcmpi (aicc_planning #476).
+      '${OrIf} $0 CccNameIs "AI Code Conductor"',
       'StrCpy ${OUT} 2',
       // ...or, for a resources folder, resources inside such a folder.
-      '${ElseIf} $0 == "resources"',
+      '${ElseIf} $0 CccNameIs "resources"',
       '${AndIf} ${KIND} != 1',
       '${GetParent} "${DIR}" $2',
       '${GetFileName} "$2" $2',
       '!insertmacro IsLegacyBrandFolder "$2" $1',
       '${If} $1 == 1',
-      '${OrIf} $2 == "AI Code Conductor"',
+      '${OrIf} $2 CccNameIs "AI Code Conductor"',
       'StrCpy ${OUT} 2',
       '${EndIf}',
       '${EndIf}',
@@ -3706,9 +3830,23 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const zwnj = String.fromCharCode(0x200c)
     expect(strCmp(`ses${zwnj}sions`, 'sessions')).toBe(true)
     expect(strCmp(`account-profiles${zwnj}`, 'account-profiles')).toBe(true)
-    // The uninstall probe lifts it with the lists, so the makensis cases run it.
+    // The folder names that say whose folder it is go through it too: the
+    // names the app had before (IsLegacyBrandFolder, which Setup's search for
+    // an old install shares), the app's own install folder name
+    // (IsChainFolder, FindLegacyRoot), and CccIsOwnFolder's own names
+    // (aicc_planning #476). No name is compared with ==, != or S== there.
+    expect(bodyCode(lines, 'IsLegacyBrandFolder').filter((c) => / CccNameIs "Claude [^"]+"$/.test(c))).toHaveLength(4)
+    expect(bodyCode(lines, 'IsChainFolder')).toContain('${AndIf} "${NAME}" CccNameIs "${APP_FILENAME}"')
+    expect(bodyCode(lines, 'FindLegacyRoot')).toContain('${ElseIfNot} $R7 CccNameIs "${APP_FILENAME}"')
+    expect(bodyCode(lines, 'CccIsOwnFolder').filter((c) => / CccNameIs "/.test(c))).toHaveLength(3)
+    for (const m of ['IsLegacyBrandFolder', 'IsChainFolder', 'FindLegacyRoot', 'CccIsOwnFolder']) {
+      expect(bodyCode(lines, m).filter((c) => /[!=]= "[^"]+"/.test(c)), m).toEqual([])
+    }
+    // The uninstall probe lifts it with the lists, so the makensis cases run
+    // it; Setup's probe lifts it with the names the app had before.
     const probe = read('tests', 'unit', 'main', 'installer-nsis-behaviour.test.ts')
     expect(probe).toMatch(/UNINSTALL_PROBE_MACROS = \[[^\]]*'_CccNameIs',[^\]]*'CccDataName',/)
+    expect(probe).toMatch(/\nconst PROBE_MACROS = \[[^\]]*'_CccNameIs',[^\]]*'IsLegacyBrandFolder',/)
   })
 
   it('the caches are the app\'s own: the browser profiles by the app\'s port, the staged updates by the app\'s prefix, and Setup\'s copy by electron-builder\'s name', () => {
@@ -3741,11 +3879,14 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${EndIf}',
       '!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS',
     ])
-    // Nothing else writes ${LEFT}: cleared first, then only the list adds to it.
+    // Nothing else writes ${LEFT}: cleared first, then only the list adds to it
+    // (the updates folder twice: once read as usual, once through \\?\ when
+    // its path is too long to read so, aicc_planning #476).
     expect(here.filter((c) => c.includes('${LEFT}'))).toEqual([
       'StrCpy ${LEFT} ""',
       `!insertmacro CccKeptFolder \${LEFT} "$R0\\chrome-debug-${port}"`,
       `!insertmacro CccKeptFolder \${LEFT} "$R0\\edge-debug-${port}"`,
+      '!insertmacro CccKeptFolder ${LEFT} "$R0"',
       '!insertmacro CccKeptFolder ${LEFT} "$R0"',
     ])
     const prefix = /const INSTALLER_DIR_PREFIX = '([^']+)'/.exec(read('src', 'main', 'github-update.ts'))?.[1]
@@ -3824,7 +3965,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // prefix, compared with case, a folder, and not a name ending in a space
     // or a dot. Inside the updates folder's own test, after both checks.
     const left = here.indexOf('!insertmacro CccKeptFolder ${LEFT} "$R0"')
-    expect(here.slice(left - 14, left + 11)).toEqual([
+    expect(here.slice(left - 14, left + 8)).toEqual([
       '${EndIf}',
       'ClearErrors',
       'FindFirst $R2 $R3 "$R0\\ccc-upd-*"',
@@ -3847,15 +3988,73 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${Loop}',
       'FindClose $R2',
       'ClearErrors',
-      '${EndIf}',
-      '${If} $9 == ""',
-      '!insertmacro CccHelperNote "..."',
-      '${EndIf}',
+      '${Else}',
     ])
     expect(enclosingBlocks(here, left).map((b) => [...b.via, ...b.open].join(' '))).toEqual([
       '${If} $5 S== "ccc-upd-" ${AndIf} $6 != " " ${AndIf} $6 != "." ${AndIf} ${FileExists} "$R0\\$R3\\*.*"',
       '${If} ${FileExists} "$R0\\*.*"',
     ])
+    // An updates folder that cannot be listed because its path ("$R0\*.*")
+    // is 260 characters or more (a data folder of about 248 or more, which
+    // the app can make) is not skipped without a word (aicc_planning #476):
+    // it is looked into, through the \\?\ spelling Windows reads at any
+    // length, and a staged update there, by the same test as the list
+    // above, names the folder in a note and on ${LEFT}. Nothing is removed
+    // through that spelling: no delete, walk or check that leads to one
+    // follows. A network path takes \\?\UNC\ in place of its two backslashes.
+    const long = here.indexOf('StrLen $5 "$R0\\*.*"')
+    expect(raw.slice(long - 1, long + 34)).toEqual([
+      '${Else}',
+      'StrLen $5 "$R0\\*.*"',
+      '${If} $5 >= 260',
+      'StrCpy $5 "$R0" 2',
+      '${If} $5 == "\\\\"',
+      'StrCpy $R1 "$R0" "" 2',
+      'StrCpy $R1 "\\\\?\\UNC\\$R1"',
+      '${Else}',
+      'StrCpy $R1 "\\\\?\\$R0"',
+      '${EndIf}',
+      'ClearErrors',
+      'FindFirst $R2 $R3 "$R1\\ccc-upd-*"',
+      '${Do}',
+      'StrLen $5 "$R3"',
+      '${If} $5 < 1',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $5 "$R3" 8',
+      'StrCpy $6 "$R3" 1 -1',
+      '${If} $5 S== "ccc-upd-"',
+      '${AndIf} $6 != " "',
+      '${AndIf} $6 != "."',
+      '${AndIf} ${FileExists} "$R1\\$R3\\*.*"',
+      '!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because its path is too long for the uninstaller to read."',
+      '!insertmacro CccKeptFolder ${LEFT} "$R0"',
+      '${ExitDo}',
+      '${EndIf}',
+      'FindNext $R2 $R3',
+      '${Loop}',
+      'FindClose $R2',
+      'ClearErrors',
+      '${EndIf}',
+      '${EndIf}',
+      '${If} $9 == ""',
+      '!insertmacro CccHelperNote "Found no downloaded updates, in-app browser files or installer copy to remove."',
+    ])
+    expect(enclosingBlocks(here, long).map((b) => [...b.via, ...b.open].join(' '))).toEqual(['${Else} ${If} ${FileExists} "$R0\\*.*"'])
+    // The \\?\ spelling is only ever read: $R1 holds it from its copy to
+    // the end of that search, and no line that writes, removes or walks
+    // names it.
+    const through = here.map((c, i) => [c, i] as const).filter(([c]) => /\\\\\?\\/.test(c)).map(([, i]) => i)
+    expect(through.map((i) => here[i])).toEqual(['StrCpy $R1 "\\\\?\\UNC\\$R1"', 'StrCpy $R1 "\\\\?\\$R0"'])
+    const spelled = here.slice(through[0], here.indexOf('FindClose $R2', through[0]) + 1)
+    expect(spelled.filter((c) => /^(Delete|RMDir|Rename|CopyFiles|SetOutPath|File)\b|CccRemoveTree|CccRemoveBrowserProfile/.test(c))).toEqual([])
+    expect(spelled.filter((c) => c.includes('$R1'))).toEqual([
+      'StrCpy $R1 "\\\\?\\UNC\\$R1"',
+      'StrCpy $R1 "\\\\?\\$R0"',
+      'FindFirst $R2 $R3 "$R1\\ccc-upd-*"',
+      '${AndIf} ${FileExists} "$R1\\$R3\\*.*"',
+    ])
+    expect(here.slice(here.indexOf('FindClose $R2', through[0]) + 1).filter((c) => c.includes('$R1'))).toEqual(['Pop $R1'])
   })
 
   it('it runs in the copy the user started when there is one, like the helper clean-up, and gives back every register but $9 and the folders it left', () => {
@@ -4007,16 +4206,17 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // keys, and only when it is not the data folder.
     const at = data.indexOf('StrCpy $R2 "$6"')
     expect(at).toBeGreaterThan(data.indexOf('!insertmacro CccRemoveUserFolder "$R0" 1 $R4 ${KEPT} $5'))
-    expect(data.slice(at, at + 16)).toEqual([
+    // Each through its check whether or not it can be listed, so one that is
+    // not there is nothing to remove and one that cannot be read is kept,
+    // named and keeps the key (aicc_planning #476).
+    expect(data.slice(at, at + 14)).toEqual([
       'StrCpy $R2 "$6"',
       '!insertmacro CccSameFolder "$R2" "$R0" $R3',
       '${If} $R3 != 1',
-      '${AndIf} ${FileExists} "$R2\\*.*"',
       '!insertmacro CccUserFolderUsable "$R2" $R4 CccDetail',
       '${If} $R4 == 1',
       '!insertmacro CccSameFolder "$R2\\resources" "$R1" $R3',
       '${If} $R3 != 1',
-      '${AndIf} ${FileExists} "$R2\\resources\\*.*"',
       '!insertmacro CccUserFolderUsable "$R2\\resources" $R3 CccDetail',
       '!insertmacro CccRemoveUserFolder "$R2\\resources" 2 $R3 ${KEPT} $5',
       '${EndIf}',

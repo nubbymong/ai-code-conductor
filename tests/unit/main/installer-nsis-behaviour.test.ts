@@ -42,6 +42,10 @@ const NSH = join(__dirname, '../../../build/installer.nsh')
 
 /** Macros lifted verbatim out of build/installer.nsh into the probe script. */
 const PROBE_MACROS = [
+  // LogicLib's CccNameIs test, which the folder names below compare with
+  // (aicc_planning #476); a LogicLib test is not an !insertmacro, so
+  // liftMacros does not find it on its own.
+  '_CccNameIs',
   'IsLegacyBrandFolder',
   'IsChainFolder',
   'IsSameOrInside',
@@ -599,6 +603,25 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
     // and the install we just made
     expect(existsSync(join(programs, 'AI Code Conductor'))).toBe(true)
     expect(existsSync(join(links, 'Claude Conductor.lnk'))).toBe(true)
+  }, 60_000)
+
+  it('never steps into a folder whose name only looks like a chain folder\'s under lstrcmpi: an uninstaller inside it proves nothing, so the folder above it stays (aicc_planning #476)', () => {
+    const { root, programs, links } = scenario('look-alike-chain')
+    dir(join(programs, 'AI Code Conductor'))
+    // "Claude Conductor" holds a checkout of the user's, and a folder named
+    // as a chain folder with a zero-width non-joiner inside, which lstrcmpi
+    // counts as nothing, with an uninstaller in it. Compared as Windows
+    // compares file names (CccNameIs), that folder is not a chain folder, so
+    // the walk never reads it and nothing proves the top folder is an install.
+    const top = join(programs, 'Claude Conductor')
+    const lookAlike = join(top, `Claude Command${String.fromCharCode(0x200c)} Center Beta`)
+    file(join(lookAlike, 'Uninstall AI Code Conductor.exe'))
+    file(join(top, 'src', 'index.ts'), 'mine')
+    dir(join(root, 'data'))
+    dir(join(root, 'res'))
+    run('sweep', { instdir: join(programs, 'AI Code Conductor'), parent: programs, data: join(root, 'data'), res: join(root, 'res'), linkRoot: links })
+    expect(readFileSync(join(top, 'src', 'index.ts'), 'utf-8')).toBe('mine')
+    expect(existsSync(join(lookAlike, 'Uninstall AI Code Conductor.exe'))).toBe(true)
   }, 60_000)
 
   it('refuses a data directory recorded with forward slashes', () => {
@@ -3263,8 +3286,13 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       `Left ${res} as it is, because its path is too long for the uninstaller to read.`,
       KEYS_KEPT,
     ]))
-    expect(r.dataDetails.filter((d) => d.startsWith('Nothing to remove in'))).toEqual([])
-    // The resources folder's step comes before the data folder's.
+    // Found by the climb's listing of the folder above, never taken for not
+    // there. The one folder not there is the app's default data folder,
+    // which this profile never had (aicc_planning #476).
+    expect(r.dataDetails.filter((d) => d.startsWith('Nothing to remove in'))).toEqual([`Nothing to remove in ${join(lad, 'AI Code Conductor')}: it is not there.`])
+    // The resources folder's step comes before the data folder's. The data
+    // folder has no updates folder, which the caches' look through \\?\
+    // finds, so none is named.
     expect(r.box).toBe([KEPT_BOX, res, data].join('\n'))
     expect(r.key.data, 'the data folder stays recorded').toBe(data)
 
@@ -3309,7 +3337,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
         `Left ${data} as it is, because it could not be read.`,
         KEYS_KEPT,
       ]))
-      expect(r.dataDetails.filter((d) => d.startsWith('Nothing to remove in'))).toEqual([])
+      // Only the app's default data folder, which this profile never had.
+      expect(r.dataDetails.filter((d) => d.startsWith('Nothing to remove in'))).toEqual([`Nothing to remove in ${join(profile, 'AppData', 'Local', 'AI Code Conductor')}: it is not there.`])
       expect(r.box).toBe([KEPT_BOX, res, data].join('\n'))
       expect(r.key.data).toBe(data)
       expect(r.key.res).toBe(res)
@@ -3337,9 +3366,11 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
   it('the staged updates step checks the data folder and its updates folder for a link in the spelling it reads them with: a data folder recorded as a link named nul, or ending in a space beside a real folder of that name, and an updates folder that is a directory symbolic link, each keep what they lead to', () => {
     const update = (d: string) => join(d, 'updates', 'ccc-upd-a1B2c3', 'AI-Code-Conductor-2.1.3.exe')
-    // Silent, without --delete-app-data: the caches go, the data stays.
+    // Silent, without --delete-app-data: the caches go, the data stays. Each
+    // name gets a tree of its own, named by a label.
+    const labels: Record<string, string> = { nul: 'nul', 'Data ': 'data-space' }
     for (const name of ['nul', 'Data ']) {
-      const a = appTree(`un476-updates-data-${name.trim() || 'space'}`)
+      const a = appTree(`un476-updates-data-${labels[name]}`)
       const target = join(a.root, 'data-target')
       file(update(target), 'keep')
       // Beside the one ending in a space, a real folder of the name without
@@ -3436,6 +3467,178 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, silent: true, args: ['--delete-app-data'] })
     for (const p of lookAlike) expect(readFileSync(p, 'utf-8'), `${p} stays: not one of the app's names`).toBe('mine')
     for (const p of own) expect(existsSync(p), `${p} is removed`).toBe(false)
+  }, 60_000)
+
+  // --------------- what the review of the #476 fix found (aicc_planning #476)
+
+  it('on a run someone sees, a staged update in an updates folder whose path is too long to read is named in the message, whatever the choice; an updates folder with none in it is not, and the details then say there was none', () => {
+    const root = join(uwork, 'un476-long-updates')
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+    const profile = join(root, 'me')
+    dir(profile)
+    const lad = join(profile, 'AppData', 'Local')
+    // 250 characters: the data folder can be listed, its updates folder
+    // ("<data>\updates\*.*") cannot. Without the look through \\?\, the
+    // whole step was skipped without a word and the details said there was
+    // nothing to remove.
+    const data = pathOfLength(root, 250, 'AI Code Conductor')
+    const updates = join(data, 'updates')
+    expect(`${data}\\*.*`.length).toBeLessThan(260)
+    expect(`${updates}\\*.*`.length).toBeGreaterThanOrEqual(260)
+    const staged = join(updates, 'ccc-upd-a1B2c3', 'AI-Code-Conductor-2.1.3.exe')
+    file(staged, 'installer')
+    file(join(data, 'sessions', 'tabs.json'), 'keep')
+    const NONE = 'Found no downloaded updates, in-app browser files or installer copy to remove.'
+    const LONG = `Left the downloaded updates in ${updates} as they are, because its path is too long for the uninstaller to read.`
+
+    // Keep them: the staged update stays, said in the details and named in
+    // the message, and the data stays as chosen.
+    const k = runUninstall({ localAppData: lad, profile, data, remove: false })
+    expect(readFileSync(staged, 'utf-8')).toBe('installer')
+    expect(k.cacheDetails).toContain(LONG)
+    expect(k.cacheDetails).not.toContain(NONE)
+    expect(k.box).toBe([KEPT_BOX, updates].join('\n'))
+    expect(k.key.data).toBe(data)
+
+    // Remove them: the data removal cannot take the updates folder either,
+    // so it names the data folder, and the updates folder follows it.
+    const m = runUninstall({ localAppData: lad, profile, data, remove: true })
+    expect(readFileSync(staged, 'utf-8')).toBe('installer')
+    expect(existsSync(join(data, 'sessions')), 'what can be read goes').toBe(false)
+    expect(m.cacheDetails).toContain(LONG)
+    expect(m.box).toBe([KEPT_BOX, data, updates].join('\n'))
+
+    // No staged update in it, only a folder of the user's: nothing named,
+    // and the details say there was none.
+    rmSync(join(updates, 'ccc-upd-a1B2c3'), { recursive: true, force: true })
+    file(join(updates, 'mine', 'notes.txt'), 'mine')
+    const n = runUninstall({ localAppData: lad, profile, data, remove: false })
+    expect(n.cacheDetails).toEqual([NONE])
+    expect(n.box).toBeNull()
+    expect(readFileSync(join(updates, 'mine', 'notes.txt'), 'utf-8')).toBe('mine')
+  }, 120_000)
+
+  it('after Remove them, the data folder\'s own resources folder, the default data folder and the resources folder in it are each checked whether or not they can be listed: one that is there but cannot be read is kept, named and keeps the registry key; one that is not there is nothing to remove, its path too long to read included', () => {
+    // A link to a folder that is no longer there: it cannot be listed.
+    const deadLink = (link: string, root: string) => {
+      const gone = join(root, `gone-${basename(link)}`)
+      dir(gone)
+      junction(link, gone)
+      rmSync(gone, { recursive: true, force: true })
+    }
+    // The data folder at its default, the app's own, with the resources
+    // folder recorded elsewhere, in a folder of the app's name; the data
+    // folder's own resources folder a link to nothing.
+    const root = join(uwork, 'un476-own-res-unreadable')
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+    const profile = join(root, 'me')
+    const lad = join(profile, 'AppData', 'Local')
+    const data = join(lad, 'AI Code Conductor')
+    const res = join(root, 'Elsewhere', 'AI Code Conductor')
+    file(join(data, 'sessions', 'tabs.json'))
+    file(join(res, 'CONFIG', 'settings.json'))
+    const own = join(data, 'resources')
+    deadLink(own, root)
+    const r = runUninstall({ localAppData: lad, profile, data, res, remove: true })
+    expect(r.dataDetails).toEqual(expect.arrayContaining([`Left ${own} as it is, because it could not be read.`, KEYS_KEPT]))
+    expect(r.box).toBe([KEPT_BOX, own].join('\n'))
+    expect(r.key.data, 'the data folder stays recorded').toBe(data)
+    expect(readdirSync(data), 'the link itself stays').toContain('resources')
+    expect(existsSync(join(data, 'sessions')), 'the rest of the data goes').toBe(false)
+    expect(existsSync(res), 'the resources folder, named after the app and emptied, goes').toBe(false)
+
+    // The default data folder, when the data folder is another one: a link
+    // to nothing is kept and named; then, with a default data folder that can
+    // be read, a resources folder in it that is a link to nothing.
+    const root2 = join(uwork, 'un476-default-unreadable')
+    rmSync(root2, { recursive: true, force: true, maxRetries: 5 })
+    const profile2 = join(root2, 'me')
+    const lad2 = join(profile2, 'AppData', 'Local')
+    const def = join(lad2, 'AI Code Conductor')
+    const data2 = join(root2, 'Chosen', 'AI Code Conductor')
+    const res2 = join(data2, 'resources')
+    file(join(data2, 'sessions', 'tabs.json'))
+    file(join(res2, 'CONFIG', 'settings.json'))
+    dir(lad2)
+    deadLink(def, root2)
+    const d = runUninstall({ localAppData: lad2, profile: profile2, data: data2, res: res2, remove: true })
+    expect(d.dataDetails).toEqual(expect.arrayContaining([`Left ${def} as it is, because it could not be read.`, KEYS_KEPT]))
+    expect(d.box).toBe([KEPT_BOX, def].join('\n'))
+    expect(d.key.data).toBe(data2)
+    expect(existsSync(data2), 'the chosen data folder, named after the app and emptied, goes').toBe(false)
+    rmdirSync(def)
+    file(join(def, 'debug', 'debug.log'))
+    const defRes = join(def, 'resources')
+    deadLink(defRes, root2)
+    file(join(data2, 'sessions', 'tabs.json'))
+    const e = runUninstall({ localAppData: lad2, profile: profile2, data: data2, res: res2, remove: true })
+    expect(e.dataDetails).toEqual(expect.arrayContaining([`Left ${defRes} as it is, because it could not be read.`, KEYS_KEPT]))
+    expect(e.box).toBe([KEPT_BOX, defRes].join('\n'))
+    expect(existsSync(join(def, 'debug')), 'the rest of the default data folder goes').toBe(false)
+    expect(readdirSync(def), 'the link itself stays').toContain('resources')
+
+    // Not there, with a path too long to read: a data folder of 250
+    // characters of the app's name, its resources folder recorded elsewhere,
+    // and no resources folder of its own. Only the listing of the data
+    // folder finds that, so it is nothing to remove, and the key goes.
+    const root3 = join(uwork, 'un476-own-res-long')
+    rmSync(root3, { recursive: true, force: true, maxRetries: 5 })
+    const profile3 = join(root3, 'me')
+    dir(profile3)
+    const data3 = pathOfLength(root3, 250, 'AI Code Conductor')
+    const own3 = join(data3, 'resources')
+    expect(`${own3}\\*.*`.length).toBeGreaterThanOrEqual(260)
+    const res3 = join(root3, 'Elsewhere', 'AI Code Conductor')
+    file(join(data3, 'sessions', 'tabs.json'))
+    file(join(res3, 'CONFIG', 'settings.json'))
+    const n = runUninstall({ localAppData: join(profile3, 'AppData', 'Local'), profile: profile3, data: data3, res: res3, remove: true })
+    expect(n.dataDetails).toContain(`Nothing to remove in ${own3}: it is not there.`)
+    expect(n.dataDetails).toContain(KEYS_GONE)
+    expect(n.box).toBeNull()
+    expect(existsSync(data3), 'the data folder, named after the app and emptied, goes').toBe(false)
+    expect(n.key.data).toBeNull()
+  }, 180_000)
+
+  it('a Codex pick folder that is a link is checked in the spelling it is read with: one named with a trailing space, beside a pick folder of the name without it that stays, is left as it is, and the pick file it leads to stays', () => {
+    const h = bareTree('un476-pick-link-space')
+    const temp = join(h.root, 'Local', 'Temp')
+    dir(temp)
+    // The real one holds a file the list never writes, so it stays, and the
+    // plain spelling of the link's name ("$R3", which Windows reads without
+    // its trailing space) would find it there and take it for the link.
+    const real = join(temp, 'ccc-codex-pick-Ab12Cd')
+    file(join(real, 'pick.json'), '{}')
+    file(join(real, 'notes.txt'), 'mine')
+    const target = join(h.root, 'pick-target')
+    file(join(target, 'pick.json'), 'keep')
+    const spaced = join(temp, 'ccc-codex-pick-Ab12Cd ')
+    const links = [linkNamed(temp, 'ccc-codex-pick-Ab12Cd ', target)]
+    try {
+      const { pickDetails } = runUninstall({ localAppData: h.lad, profile: h.root, temp, data: join(h.root, 'My Data'), res: join(h.root, 'My Resources') })
+      expect(readFileSync(join(target, 'pick.json'), 'utf-8'), 'the pick file behind the link stays').toBe('keep')
+      expect(readFileSync(join(real, 'pick.json'), 'utf-8')).toBe('{}')
+      expect(pickDetails).toEqual([
+        `Kept the Codex pick folder ${real}, because it holds something the app did not put there.`,
+        `Left the Codex pick folder ${spaced} as it is, because it is a link.`,
+      ])
+    } finally {
+      unlinkAll(links)
+    }
+  }, 60_000)
+
+  it('a Codex pick folder holding a file whose name is made only of a character lstrcmpi counts as nothing is kept whole: the look at what is in it reads every name, so the pick file beside it stays too', () => {
+    const h = bareTree('un476-pick-nothing-name')
+    const temp = join(h.root, 'Local', 'Temp')
+    dir(temp)
+    const pick = join(temp, 'ccc-codex-pick-Zz99Yy')
+    file(join(pick, 'pick.json'), '{}')
+    // Sorted after pick.json, so a look that ended on a compare with "" read
+    // pick.json, stopped at this name and took the folder for the list's own.
+    file(join(pick, String.fromCharCode(0x200c)), 'mine')
+    const { pickDetails } = runUninstall({ localAppData: h.lad, profile: h.root, temp, data: join(h.root, 'My Data'), res: join(h.root, 'My Resources') })
+    expect(readFileSync(join(pick, 'pick.json'), 'utf-8')).toBe('{}')
+    expect(readFileSync(join(pick, String.fromCharCode(0x200c)), 'utf-8')).toBe('mine')
+    expect(pickDetails).toEqual([`Kept the Codex pick folder ${pick}, because it holds something the app did not put there.`])
   }, 60_000)
 })
 

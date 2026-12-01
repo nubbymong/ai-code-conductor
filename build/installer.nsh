@@ -36,12 +36,16 @@
 ; this app has used passes that test — so no install has ever lived in a folder
 ; of that name, while a source checkout very plausibly does. Listing it could
 ; only ever cost someone a working copy.
+;
+; Each name is compared as Windows compares file names (CccNameIs, below):
+; LogicLib's == is lstrcmpi, which counts some characters as nothing, so a
+; folder whose name only looks like a brand name would pass for one.
 !macro IsLegacyBrandFolder NAME OUT
   StrCpy ${OUT} 0
-  ${If} "${NAME}" == "Claude Command Center"
-  ${OrIf} "${NAME}" == "Claude Conductor"
-  ${OrIf} "${NAME}" == "Claude Command Center Beta"
-  ${OrIf} "${NAME}" == "Claude Conductor Beta"
+  ${If} "${NAME}" CccNameIs "Claude Command Center"
+  ${OrIf} "${NAME}" CccNameIs "Claude Conductor"
+  ${OrIf} "${NAME}" CccNameIs "Claude Command Center Beta"
+  ${OrIf} "${NAME}" CccNameIs "Claude Conductor Beta"
     StrCpy ${OUT} 1
   ${EndIf}
 !macroend
@@ -53,7 +57,7 @@
 !macro IsChainFolder NAME OUT
   !insertmacro IsLegacyBrandFolder "${NAME}" ${OUT}
   ${If} ${OUT} != 1
-  ${AndIf} "${NAME}" == "${APP_FILENAME}"
+  ${AndIf} "${NAME}" CccNameIs "${APP_FILENAME}"
     StrCpy ${OUT} 1
   ${EndIf}
 !macroend
@@ -213,7 +217,7 @@
     !insertmacro IsLegacyBrandFolder "$R7" $R5
     ${If} $R5 == 1
       StrCpy ${OUT} "$R8"
-    ${ElseIf} $R7 != "${APP_FILENAME}"
+    ${ElseIfNot} $R7 CccNameIs "${APP_FILENAME}"
       ; A real parent directory — the nesting chain ends here.
       ${ExitDo}
     ${EndIf}
@@ -660,7 +664,11 @@
         ClearErrors
         FindFirst $cccProveHandle $cccProveName "$cccProveCur\Uninstall *.exe"
         ${Do}
-          ${If} $cccProveName == ""
+          ; Each search ends on a name of no length: a compare with "" is
+          ; lstrcmpi, which counts some characters as nothing, so a name made
+          ; only of them would end it with the rest of the folder unread.
+          StrLen $cccProveFlag "$cccProveName"
+          ${If} $cccProveFlag < 1
             ${ExitDo}
           ${EndIf}
           ${IfNot} ${FileExists} "$cccProveCur\$cccProveName\*.*"
@@ -680,7 +688,8 @@
         ClearErrors
         FindFirst $cccProveHandle $cccProveName "$cccProveCur\*.*"
         ${Do}
-          ${If} $cccProveName == ""
+          StrLen $cccProveFlag "$cccProveName"
+          ${If} $cccProveFlag < 1
             ${ExitDo}
           ${EndIf}
           ${If} $cccProveName != "."
@@ -688,7 +697,8 @@
           ${AndIf} ${FileExists} "$cccProveCur\$cccProveName\*.*"
             !insertmacro IsChainFolder "$cccProveName" $cccProveFlag
             ${If} $cccProveFlag == 1
-              ${GetFileAttributes} "$cccProveCur\$cccProveName" "REPARSE_POINT" $cccProveHit
+              ; In the spelling the folder is read with (<folder>\).
+              ${GetFileAttributes} "$cccProveCur\$cccProveName\" "REPARSE_POINT" $cccProveHit
               ${If} $cccProveHit == 0
                 Push "$cccProveCur\$cccProveName"
                 IntOp $cccProvePending $cccProvePending + 1
@@ -2943,9 +2953,10 @@ FunctionEnd
     Delete "$R8\aicc-helper.exe"
   ${Else}
     ; A version folder: its conpty folder, then any ConPTY copy that stopped
-    ; half way, then the helper itself.
+    ; half way, then the helper itself. Each folder is checked for a link in
+    ; the spelling it is read with (<folder>\, as in "<folder>\*.*").
     ${If} ${FileExists} "$R8\conpty\*.*"
-      ${GetFileAttributes} "$R8\conpty" "REPARSE_POINT" $6
+      ${GetFileAttributes} "$R8\conpty\" "REPARSE_POINT" $6
       ${If} $6 == 0
         Delete "$R8\conpty\conpty.dll"
         Delete "$R8\conpty\OpenConsole.exe"
@@ -2957,14 +2968,16 @@ FunctionEnd
     ClearErrors
     FindFirst $R2 $R3 "$R8\.new-*"
     ${Do}
-      ${If} $R3 == ""
+      ; The search ends on a name of no length (CccRemoveTree says why).
+      StrLen $5 "$R3"
+      ${If} $5 < 1
         ${ExitDo}
       ${EndIf}
       StrCpy $R9 "$R3" "" 5
       !insertmacro CccIsHex12 "$R9" $5
       ${If} $5 == 1
       ${AndIf} ${FileExists} "$R8\$R3\*.*"
-        ${GetFileAttributes} "$R8\$R3" "REPARSE_POINT" $6
+        ${GetFileAttributes} "$R8\$R3\" "REPARSE_POINT" $6
         ${If} $6 == 0
           Delete "$R8\$R3\conpty.dll"
           Delete "$R8\$R3\OpenConsole.exe"
@@ -3074,9 +3087,10 @@ FunctionEnd
     ${IfNot} ${FileExists} "$R0\*.*"
       !insertmacro CccHelperNote "No session helper folder to remove: $R0"
     ${Else}
-      ; Fail closed: only a hard "0" (no reparse attribute) goes on.
-      ${GetFileAttributes} "$R1" "REPARSE_POINT" $5
-      ${GetFileAttributes} "$R0" "REPARSE_POINT" $6
+      ; Fail closed: only a hard "0" (no reparse attribute) goes on, each
+      ; folder checked in the spelling it is read with (<folder>\).
+      ${GetFileAttributes} "$R1\" "REPARSE_POINT" $5
+      ${GetFileAttributes} "$R0\" "REPARSE_POINT" $6
       ${If} $5 != 0
       ${OrIf} $6 != 0
         !insertmacro CccHelperNote "Left the session helper folder as it is, because it or its parent is a link: $R0"
@@ -3103,7 +3117,9 @@ FunctionEnd
           ClearErrors
           FindFirst $R2 $R3 "$R0\*.*"
           ${Do}
-            ${If} $R3 == ""
+            ; The search ends on a name of no length (CccRemoveTree says why).
+            StrLen $5 "$R3"
+            ${If} $5 < 1
               ${ExitDo}
             ${EndIf}
             ; Never "." or "..": "helper\.." is the parent, the Data folder's
@@ -3113,7 +3129,7 @@ FunctionEnd
             ${AndIf} ${FileExists} "$R0\$R3\*.*"
               !insertmacro IsHelperOwnFolder "$R3" $5
               ${If} $5 == 1
-                ${GetFileAttributes} "$R0\$R3" "REPARSE_POINT" $6
+                ${GetFileAttributes} "$R0\$R3\" "REPARSE_POINT" $6
                 ${If} $6 != 0
                   ${If} $R4 == 0
                     !insertmacro CccHelperNote "Left $R3 as it is, because it is a link."
@@ -3373,7 +3389,9 @@ FunctionEnd
     ClearErrors
     FindFirst $R1 $R2 "$R0\ccc-codex-pick-*"
     ${Do}
-      ${If} $R2 == ""
+      ; Each search here ends on a name of no length (CccRemoveTree says why).
+      StrLen $5 "$R2"
+      ${If} $5 < 1
         ${ExitDo}
       ${EndIf}
       ; The wildcard ignores case; the app's prefix does not.
@@ -3381,8 +3399,9 @@ FunctionEnd
       ${If} $5 S== "ccc-codex-pick-"
       ${AndIf} ${FileExists} "$R0\$R2\*.*"
         StrCpy $R3 "$R0\$R2"
-        ; Fail closed: only a hard "0" (no reparse attribute) goes on.
-        ${GetFileAttributes} "$R3" "REPARSE_POINT" $5
+        ; Fail closed: only a hard "0" (no reparse attribute) goes on, checked
+        ; in the spelling the folder is read with ($R3\).
+        ${GetFileAttributes} "$R3\" "REPARSE_POINT" $5
         ${If} $5 != 0
           !insertmacro CccHelperNote "Left the Codex pick folder $R3 as it is, because it is a link."
         ${Else}
@@ -3395,7 +3414,8 @@ FunctionEnd
             StrCpy $6 0
           ${EndIf}
           ${Do}
-            ${If} $R8 == ""
+            StrLen $5 "$R8"
+            ${If} $5 < 1
               ${ExitDo}
             ${EndIf}
             ${If} $R8 != "."
@@ -3414,14 +3434,15 @@ FunctionEnd
             !insertmacro CccHelperNote "Kept the Codex pick folder $R3, because it holds something the app did not put there."
           ${Else}
             ; Still not a link, right before anything in it goes.
-            ${GetFileAttributes} "$R3" "REPARSE_POINT" $5
+            ${GetFileAttributes} "$R3\" "REPARSE_POINT" $5
             ${If} $5 != 0
               !insertmacro CccHelperNote "Left the Codex pick folder $R3 as it is, because it is a link."
             ${Else}
               ClearErrors
               FindFirst $R4 $R8 "$R3\*.*"
               ${Do}
-                ${If} $R8 == ""
+                StrLen $5 "$R8"
+                ${If} $5 < 1
                   ${ExitDo}
                 ${EndIf}
                 ${If} $R8 != "."
@@ -3811,11 +3832,11 @@ FunctionEnd
 ;   - a whole drive, or a network share's top folder;
 ;   - a folder whose name ends in a space or a dot, which the app never makes;
 ;   - a folder that is there but cannot be read: on a drive or share that is
-;     not connected, a link that leads nowhere, or one this account may not
-;     list. It counts as not there (2) only when the nearest folder above it
-;     that can be read has no entry of its name, in either spelling;
-;   - a folder whose path ("${DIR}\*.*") is 260 characters or more, which
-;     the uninstaller cannot read, never counted as not there;
+;     not connected, a link that leads nowhere, one this account may not
+;     list, or one whose path ("${DIR}\*.*") is 260 characters or more, which
+;     the uninstaller cannot read. It counts as not there (2) only when the
+;     nearest folder above it that can be read has no entry of its name, by
+;     either spelling or in a listing of that folder;
 ;   - a folder that is a link, checked in the same spelling it is read with
 ;     (${DIR}\, as in "${DIR}\*.*");
 ;   - the user's own folder, or a folder that holds it;
@@ -3823,8 +3844,8 @@ FunctionEnd
 ;   - a folder that is, holds or is inside the user's Claude Code, Codex or
 ;     SSH folder: .claude, .codex and .ssh in the user's own folder, and the
 ;     folders CLAUDE_CONFIG_DIR and CODEX_HOME name when they are set.
-; Saves $0 $1 $2; scratch $R5 $R6 $R7 and $cccCanon* (the canonical
-; comparisons). ${DIR} and ${OUT} must not be any of those.
+; Saves $0 $1 $2; scratch $R5 $R6 $R7 (the listing, too) and $cccCanon*
+; (the canonical comparisons). ${DIR} and ${OUT} must not be any of those.
 !macro CccUserFolderUsable DIR OUT SAY
   Push $0
   Push $1
@@ -3901,57 +3922,85 @@ FunctionEnd
   ${If} ${OUT} == 1
     ${IfNot} ${FileExists} "${DIR}\*.*"
       StrCpy ${OUT} 0
-      ; The uninstaller is not long-path aware (NSIS sets no long-path
-      ; manifest), so Windows reads no path of 260 characters or more, and
-      ; the app can make such a folder (Node reaches it through \\?\). Neither
-      ; it nor its entry in the folder above can be read: it is kept, never
-      ; counted as not there.
-      StrLen $1 "${DIR}\*.*"
-      ${If} $1 >= 260
-        !insertmacro ${SAY} "Left ${DIR} as it is, because its path is too long for the uninstaller to read."
-      ${Else}
-        ; Not there only when the nearest folder above it that can be read
-        ; has no entry of its name; anything else is a folder that cannot be
-        ; read. The folder above $1 is all of $1 before its last backslash,
-        ; found by position from its length; when $1 has no backslash, or one
-        ; only as its first character, the climb ends. Each step up is a
-        ; shorter path, so the loop ends. The entry is there when either
-        ; spelling finds it: "$1" as a name, or "$1\" as a folder, the
-        ; spelling an entry is read with, so one whose name Windows reads
-        ; otherwise as a last name (ending in a space or a dot, or a device
-        ; name such as nul) still counts.
-        StrCpy $1 "${DIR}"
+      ; Not there only when the nearest folder above it that can be read has
+      ; no entry of its name; anything else is a folder that cannot be read.
+      ; The folder above $1 is all of $1 before its last backslash, found by
+      ; position from its length; when $1 has no backslash, or one only as
+      ; its first character, the climb ends. Each step up is a shorter path,
+      ; so the loop ends. The entry is there when any of three looks finds
+      ; it: "$1" as a name; "$1\" as a folder, the spelling an entry is read
+      ; with, so one whose name Windows reads otherwise as a last name
+      ; (ending in a space or a dot, or a device name such as nul) still
+      ; counts; and the folder above listed name by name. Only the listing
+      ; finds an entry whose path is 260 characters or more: the uninstaller
+      ; is not long-path aware (NSIS sets no long-path manifest), so Windows
+      ; reads no such path for it, and the app can make one (Node reaches it
+      ; through \\?\). The listing's search ends on a name of no length
+      ; (CccRemoveTree says why).
+      StrCpy $1 "${DIR}"
+      ${Do}
+        StrLen $2 "$1"
         ${Do}
-          StrLen $2 "$1"
-          ${Do}
-            IntOp $2 $2 - 1
-            ${If} $2 < 0
-              ${ExitDo}
-            ${EndIf}
-            StrCpy $R7 "$1" 1 $2
-            ${If} $R7 == "\"
-              ${ExitDo}
-            ${EndIf}
-          ${Loop}
-          ${If} $2 < 1
+          IntOp $2 $2 - 1
+          ${If} $2 < 0
             ${ExitDo}
           ${EndIf}
-          StrCpy $2 "$1" $2
-          ${If} ${FileExists} "$2\*.*"
-            ${IfNot} ${FileExists} "$1"
-              ClearErrors
-              ${GetFileAttributes} "$1\" "ALL" $R7
-              ${If} ${Errors}
+          StrCpy $R7 "$1" 1 $2
+          ${If} $R7 == "\"
+            ${ExitDo}
+          ${EndIf}
+        ${Loop}
+        ${If} $2 < 1
+          ${ExitDo}
+        ${EndIf}
+        StrCpy $2 "$1" $2
+        ${If} ${FileExists} "$2\*.*"
+          ${IfNot} ${FileExists} "$1"
+            ClearErrors
+            ${GetFileAttributes} "$1\" "ALL" $R7
+            ${If} ${Errors}
+              ; The entry's own name, all of $1 after the folder above and
+              ; its backslash. $R7 ends at 0 only when the listing was read
+              ; to its end with no entry of that name: a name of no length,
+              ; or a listing that could not be started, leaves it above 0.
+              StrLen $R6 "$2\"
+              StrCpy $R6 "$1" "" $R6
+              StrLen $R7 "$R6"
+              ${If} $R7 > 0
+                ClearErrors
+                FindFirst $0 $R5 "$2\*.*"
+                ${IfNot} ${Errors}
+                  ${Do}
+                    StrLen $R7 "$R5"
+                    ${If} $R7 < 1
+                      ${ExitDo}
+                    ${EndIf}
+                    ${If} $R5 CccNameIs $R6
+                      ${ExitDo}
+                    ${EndIf}
+                    FindNext $0 $R5
+                  ${Loop}
+                ${EndIf}
+                FindClose $0
+              ${Else}
+                StrCpy $R7 1
+              ${EndIf}
+              ${If} $R7 < 1
                 StrCpy ${OUT} 2
               ${EndIf}
-              ClearErrors
             ${EndIf}
-            ${ExitDo}
+            ClearErrors
           ${EndIf}
-          StrCpy $1 "$2"
-        ${Loop}
-        ${If} ${OUT} == 2
-          !insertmacro ${SAY} "Nothing to remove in ${DIR}: it is not there."
+          ${ExitDo}
+        ${EndIf}
+        StrCpy $1 "$2"
+      ${Loop}
+      ${If} ${OUT} == 2
+        !insertmacro ${SAY} "Nothing to remove in ${DIR}: it is not there."
+      ${Else}
+        StrLen $1 "${DIR}\*.*"
+        ${If} $1 >= 260
+          !insertmacro ${SAY} "Left ${DIR} as it is, because its path is too long for the uninstaller to read."
         ${Else}
           !insertmacro ${SAY} "Left ${DIR} as it is, because it could not be read."
         ${EndIf}
@@ -4018,7 +4067,9 @@ FunctionEnd
 ; is the app's own too. 0 for any other folder, whatever is in it: a folder
 ; the user chose, such as a tools folder of their own that holds their own
 ; scripts and skills, is never taken for the app's because of the names in
-; it. Saves $0 $1 $2; ${DIR}, ${KIND} and ${OUT} must not be any of them.
+; it. Each name is compared as Windows compares file names (CccNameIs), so a
+; folder whose name only looks like the app's under lstrcmpi is not its own.
+; Saves $0 $1 $2; ${DIR}, ${KIND} and ${OUT} must not be any of them.
 !macro CccIsOwnFolder DIR KIND OUT
   Push $0
   Push $1
@@ -4027,15 +4078,15 @@ FunctionEnd
   ${GetFileName} "${DIR}" $0
   !insertmacro IsLegacyBrandFolder "$0" $1
   ${If} $1 == 1
-  ${OrIf} $0 == "AI Code Conductor"
+  ${OrIf} $0 CccNameIs "AI Code Conductor"
     StrCpy ${OUT} 2
-  ${ElseIf} $0 == "resources"
+  ${ElseIf} $0 CccNameIs "resources"
   ${AndIf} ${KIND} != 1
     ${GetParent} "${DIR}" $2
     ${GetFileName} "$2" $2
     !insertmacro IsLegacyBrandFolder "$2" $1
     ${If} $1 == 1
-    ${OrIf} $2 == "AI Code Conductor"
+    ${OrIf} $2 CccNameIs "AI Code Conductor"
       StrCpy ${OUT} 2
     ${EndIf}
   ${EndIf}
@@ -4312,8 +4363,10 @@ FunctionEnd
 
 ; Adds to ${LIST} (CccKeptFolder) each folder of ${FROM}, a list of folders
 ; one a line as CccKeptFolder makes it, that is still there now: what one
-; step left, a later step may have removed. Saves $0 $1 $2 $3; ${LIST} and
-; ${FROM} must not be any of them.
+; step left, a later step may have removed. A folder whose path ("<folder>\*.*")
+; is 260 characters or more cannot be checked, and nothing here could have
+; removed it (CccUserFolderUsable says why), so it stays on. Saves $0 $1 $2
+; $3; ${LIST} and ${FROM} must not be any of them.
 !macro CccAddStillThere LIST FROM
   Push $0
   Push $1
@@ -4327,8 +4380,11 @@ FunctionEnd
     ${If} $0 >= $3
     ${OrIf} $2 == "$\r"
       ${If} $1 != ""
-      ${AndIf} ${FileExists} "$1\*.*"
-        !insertmacro CccKeptFolder ${LIST} "$1"
+        StrLen $2 "$1\*.*"
+        ${If} ${FileExists} "$1\*.*"
+        ${OrIf} $2 >= 260
+          !insertmacro CccKeptFolder ${LIST} "$1"
+        ${EndIf}
       ${EndIf}
       StrCpy $1 ""
       ${If} $0 >= $3
@@ -4420,11 +4476,14 @@ FunctionEnd
       ; getResourcesDirectory), so it can hold what the app wrote before one
       ; was: only from a data folder that is the app's own, since in another
       ; one that name may be anyone's. Where a first start writes before its
-      ; setup chooses folders is the default data folder's, below.
+      ; setup chooses folders is the default data folder's, below. Checked
+      ; whether or not it can be listed, like every folder here, so one that
+      ; is there but cannot be read is kept, named and keeps the registry
+      ; key, and one that is not there is nothing to remove
+      ; (CccUserFolderUsable answers 2).
       StrCpy $R2 "$R0\resources"
       !insertmacro CccSameFolder "$R2" "$R1" $R3
       ${If} $R3 != 1
-      ${AndIf} ${FileExists} "$R2\*.*"
         !insertmacro CccIsOwnFolder "$R0" 1 $R3
         ${If} $R3 != 0
           !insertmacro CccUserFolderUsable "$R2" $R3 CccDetail
@@ -4441,18 +4500,18 @@ FunctionEnd
   ; config-dir-follow.ts copies to the chosen folder and never deletes. Left
   ; there, a reinstall that keeps the default folders would find that CONFIG
   ; again. Its resources folder first, unless that is the resources folder
-  ; already done above, then the folder itself; each only when it is there
-  ; and passes the same check. Both are named after the app, so each goes
-  ; once nothing else is in it. The folder is the one read at the top ($6).
+  ; already done above, then the folder itself; each through the same check,
+  ; whether or not it can be listed, so one that is not there is nothing to
+  ; remove and one that cannot be read is kept, named and keeps the key.
+  ; Both are named after the app, so each goes once nothing else is in it.
+  ; The folder is the one read at the top ($6).
   StrCpy $R2 "$6"
   !insertmacro CccSameFolder "$R2" "$R0" $R3
   ${If} $R3 != 1
-  ${AndIf} ${FileExists} "$R2\*.*"
     !insertmacro CccUserFolderUsable "$R2" $R4 CccDetail
     ${If} $R4 == 1
       !insertmacro CccSameFolder "$R2\resources" "$R1" $R3
       ${If} $R3 != 1
-      ${AndIf} ${FileExists} "$R2\resources\*.*"
         !insertmacro CccUserFolderUsable "$R2\resources" $R3 CccDetail
         !insertmacro CccRemoveUserFolder "$R2\resources" 2 $R3 ${KEPT} $5
       ${EndIf}
@@ -4743,7 +4802,8 @@ FunctionEnd
 ; note for everything it removes or leaves ($9), or one saying there was
 ; nothing, and shows none itself. ${LEFT} = each in-app browser profile, and
 ; the updates folder when a staged update is in it, still there at the end,
-; whatever kept it (CccKeptFolder), or "". Registers are saved and restored,
+; whatever kept it, a path too long to read included (CccKeptFolder), or "".
+; Registers are saved and restored,
 ; all but $9 and ${LEFT}: $R0 a folder read from the environment, $R1 a
 ; folder, $R2 the search, $R3 the name found, $5 and $6 answers, $7 and $8
 ; the user's data and resources folders; $R5 to $R7 and $cccCanon* are the
@@ -4908,6 +4968,47 @@ FunctionEnd
     ${Loop}
     FindClose $R2
     ClearErrors
+  ${Else}
+    ; An updates folder whose path ("$R0\*.*") is 260 characters or more
+    ; cannot be read in the spelling everything here is checked and removed
+    ; with (CccUserFolderUsable says why), so nothing in it goes. It is only
+    ; looked into, through the \\?\ spelling, which Windows reads at any
+    ; length and which nothing in this file removes through: a staged update
+    ; in it, by the test the list above makes (the app's prefix, compared
+    ; with case, not a name ending in a space or a dot, and a folder), names
+    ; the updates folder, in a note and on ${LEFT}. $R1 is that spelling; a
+    ; network path's is \\?\UNC\ and the path less its first two backslashes.
+    StrLen $5 "$R0\*.*"
+    ${If} $5 >= 260
+      StrCpy $5 "$R0" 2
+      ${If} $5 == "\\"
+        StrCpy $R1 "$R0" "" 2
+        StrCpy $R1 "\\?\UNC\$R1"
+      ${Else}
+        StrCpy $R1 "\\?\$R0"
+      ${EndIf}
+      ClearErrors
+      FindFirst $R2 $R3 "$R1\ccc-upd-*"
+      ${Do}
+        StrLen $5 "$R3"
+        ${If} $5 < 1
+          ${ExitDo}
+        ${EndIf}
+        StrCpy $5 "$R3" 8
+        StrCpy $6 "$R3" 1 -1
+        ${If} $5 S== "ccc-upd-"
+        ${AndIf} $6 != " "
+        ${AndIf} $6 != "."
+        ${AndIf} ${FileExists} "$R1\$R3\*.*"
+          !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because its path is too long for the uninstaller to read."
+          !insertmacro CccKeptFolder ${LEFT} "$R0"
+          ${ExitDo}
+        ${EndIf}
+        FindNext $R2 $R3
+      ${Loop}
+      FindClose $R2
+      ClearErrors
+    ${EndIf}
   ${EndIf}
 
   ${If} $9 == ""

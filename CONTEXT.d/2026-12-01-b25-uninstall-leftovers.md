@@ -12,32 +12,63 @@ named the folder, and the registry key went while the data stayed.
 **Changes** (`build/installer.nsh`):
 
 1. `CccUserFolderUsable`: a folder that cannot be listed and whose
-   `"<folder>\*.*"` is 260 characters or more answers 0 ("Left ... because
-   its path is too long for the uninstaller to read."), before the climb, so
-   it is kept, named in the message, and keeps the registry key. The same
-   class one level down: `CccRemoveAppNamesIn` keeps, says and names (KEPT)
-   an entry of the app's whose own path is 260 or more, which every test
-   after it would have found not there.
+   `"<folder>\*.*"` is 260 characters or more is kept ("Left ... because its
+   path is too long for the uninstaller to read."), named in the message,
+   and keeps the registry key, unless the nearest folder above it that can
+   be read has no entry of its name. The climb finds that entry by listing
+   that folder (item 3), since neither `"$1"` nor `"$1\"` reads a path that
+   long. The same class one level down: `CccRemoveAppNamesIn` keeps, says
+   and names (KEPT) an entry of the app's whose own path is 260 or more,
+   which every test after it would have found not there.
 2. The two name lists (`CccDataName`, `CccResourcesName`, prefixes included)
    compare through a LogicLib test of this file's own, `CccNameIs`
    (`_CccNameIs`: CompareStringOrdinal with case ignored, equal on 2; the
    names go on the stack, never into the call's text). LogicLib's `==` is
    lstrcmpi, which took a name with a zero-width non-joiner in it, or the
    sharp s for ss, for one of the app's.
-3. The climb's test for an entry in the folder above is now two looks:
+3. The climb's test for an entry in the folder above is now three looks:
    `"$1"` as a name, then `${GetFileAttributes} "$1\"` (no error means it is
-   there), so an entry whose name Windows reads otherwise as a last name
-   (`x ` or `nul`) is not taken for one that is not there.
-4. The five searches the removal reaches (`CccRemoveTree`,
-   `CccRemoveAppNamesIn`, both staged-updates loops, `CccReportLeftFiles`)
-   end on a name of no length (`StrLen`), not on a compare with "", which a
-   name made only of characters lstrcmpi counts as nothing would pass.
-5. Electron's folder (`%APPDATA%\claude-conductor`) goes through
-   `CccUserFolderUsable` whether or not it can be listed, so one that is
-   there but cannot be read is kept and named; one that is not there is
-   nothing to remove.
-6. `CccReportLeftFiles` checks an entry for a link in the spelling it reads it
-   with (`"$3\$5\"`).
+   there), then a listing of that folder, name by name with `CccNameIs`,
+   read to its end. An entry whose name Windows reads otherwise as a last
+   name (`x ` or `nul`) is not taken for one that is not there, and nor is
+   one whose path is too long for the first two.
+4. Every search in the file ends on a name of no length (`StrLen`), not on a
+   compare with "", which a name made only of characters lstrcmpi counts as
+   nothing would pass: the five the removal reaches (`CccRemoveTree`,
+   `CccRemoveAppNamesIn`, both staged-updates loops, `CccReportLeftFiles`),
+   the climb's listing, the helper clean-up and its half-made ConPTY copies,
+   the three Codex pick folder searches, and Setup's two searches proving an
+   old install (`CccProveInstallRoot`).
+5. Every folder the data removal checks goes through `CccUserFolderUsable`
+   whether or not it can be listed: Electron's folder
+   (`%APPDATA%\claude-conductor`), the data folder's own resources folder,
+   the app's default data folder and the resources folder in it. One that is
+   there but cannot be read (no access, a link to nothing, a path too long to
+   read) is kept and named, and the registry key stays; one that is not there
+   is nothing to remove.
+6. Every link test of a folder in the uninstall checks it in the spelling it
+   is read with (`"<folder>\"`): the leftovers report (`"$3\$5\"`), the helper
+   clean-up (the helper folder, its parent, each folder of its own, conpty and
+   each half-made copy), the Codex pick folders (twice each), and Setup's
+   descent into a chain folder. A link named `x ` beside a real `x` is checked
+   as itself, never as the real folder.
+7. The staged-updates step no longer skips an updates folder whose
+   `"<data>\updates\*.*"` is 260 characters or more (a data folder of about
+   248 or more) without a word. It looks into it, read-only, through the
+   `\\?\` spelling Windows reads at any length (`\\?\UNC\` for a network
+   path), and a staged update there, by the same test as the usual list,
+   gives a note and puts the updates folder on LEFT. Nothing is removed
+   through that spelling. `CccAddStillThere` keeps a LEFT line whose path is
+   too long to check, since nothing could have removed it.
+8. Folder names that decide whose folder it is compare with `CccNameIs` too:
+   `CccIsOwnFolder`, the names the app had before (`IsLegacyBrandFolder`,
+   shared with Setup's search for an old install), and the app's install
+   folder name in `IsChainFolder` and `FindLegacyRoot`. In `CccIsOwnFolder`
+   this is defence in depth: FileFunc's `GetFileName` stops at the first
+   character lstrcmpi counts as nothing, so the old `==` never matched there.
+   In Setup's descent it is a fix: a folder named like a chain folder with a
+   zero-width non-joiner inside was stepped into, and an uninstaller in it
+   proved the folder above an install.
 
 Item 11 (the Keep message's lead line over a list that holds only a cache
 path) is the owner's call and is not changed: the approved wording stays as
@@ -65,6 +96,21 @@ updates folder that is a directory symbolic link, a Claude Code folder at
 someone sees, the updates folder named in the message when it was refused or
 is a link.
 
+After review (changes 4 to 8 widened): the loop scanner checks every search
+in the file, the link-spelling class covers the helper clean-up and the Codex
+pick folders, `CccRemoveUserData` has no "can be listed" gate around any
+check, and the staged-updates step's look through `\\?\` is pinned line for
+line, with nothing that removes naming `$R1`. New makensis cases: a staged
+update under a 250-character data folder, named on Keep and on Remove them,
+and an updates folder with none in it giving "Found no downloaded updates";
+the data folder's own resources folder, the default data folder and its
+resources folder each a link to nothing, kept and named with the key kept; a
+250-character data folder with no resources folder of its own, nothing to
+remove and the key gone; a Codex pick folder link named with a trailing
+space beside a real one; a pick folder holding a file named only a
+zero-width non-joiner, kept whole; and Setup's descent never stepping into a
+chain folder's look-alike.
+
 **Open.**
 
 - The makensis cases run in CI and on the VM only.
@@ -73,8 +119,7 @@ is a link.
   present too, "for everyone" picked), with a staged update held open: the
   message before Finish names the `updates` folder, proving LEFT ($R9)
   reaches the elevated copy through `UAC_SYNCREGISTERS`.
-- Not changed here, same class, outside this ticket: `CccIsOwnFolder` and
-  `IsLegacyBrandFolder` still compare with lstrcmpi (whether a folder is
-  named after the app); the helper, Codex pick folder and legacy-install
-  searches still end on `== ""`; the staged-updates step skips a data
-  folder whose `updates` path is too long to read without a note.
+- Not changed here: Setup's `CccGetInQuotes` still ends its scan of an
+  `UninstallString` on a compare with "", so a recorded install path holding
+  a character lstrcmpi counts as nothing reads as having no uninstaller. It
+  is in the installer pass, outside the uninstall this ticket covers.
