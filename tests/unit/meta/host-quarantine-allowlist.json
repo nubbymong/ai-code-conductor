@@ -38,6 +38,10 @@
       "reason": "Reads and parses source files only: the node-pty require and import the rules see are text inside its self-test strings, which it parses and never runs, and it reads the folder itself with no git process. No process starts."
     },
     {
+      "path": "tests/unit/main/main-thread-ops.test.ts",
+      "reason": "Names icacls only as the text of a program path handed to timedStart, whose start is a test function that moves a fake clock; the one Codex CLI start goes through an injected fake spawn. The clocks and the log are faked. No process starts, no ACL is read or changed and no link is made."
+    },
+    {
       "path": "tests/unit/main/sentinel-start-steps-wait.test.ts",
       "reason": "Names icacls only in its fake child_process, which answers or refuses every program start the code it drives makes; the headless runner is a recording fake, the owner-only rule is a test rule and the account resolver links nothing. No process starts, no ACL is changed and no link is made."
     },
