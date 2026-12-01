@@ -99,9 +99,9 @@ import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handle
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
 import { registerRegistryHandlers } from './ipc/registry-handlers'
-import { initSentinel, reconcileOnUpdate, sentinelStartupCheck, sentinelModelDataChanged } from './sentinel/index'
+import { sentinelModelDataChanged } from './sentinel/index'
 import { refreshModelRegistry } from './model-registry-service'
-import { registerSentinelHandlers } from './ipc/sentinel-handlers'
+import { startSentinel } from './ipc/sentinel-handlers'
 import { registerChannelHandlers } from './ipc/channel-handlers'
 import { registerWatchdogHandlers } from './ipc/watchdog-handlers'
 import { initWatchdogManager, getWatchdogManager } from './watchdog/watchdog-manager'
@@ -801,16 +801,9 @@ if (!gotTheLock) {
     // else the bundled file, and a good read is pushed as a registry reload.
     void refreshModelRegistry().then((changed) => { if (changed) sentinelModelDataChanged() })
     // Sentinel (spec 2026-06-11): optional service; OFF = no init, dot hidden, zero impact.
+    // Its state channel is registered either way and answers null while off (aicc_planning#480).
     // readConfig('settings') is available here (getUpdateChannel reads the same file for the beta-channel check below).
-    {
-      const sentinelSettings = readConfig<{ sentinelEnabled?: boolean }>('settings')
-      if (isSentinelEnabled(sentinelSettings?.sentinelEnabled)) {
-        initSentinel(getResourcesDirectory())
-        registerSentinelHandlers()
-        reconcileOnUpdate()
-        void sentinelStartupCheck()
-      }
-    }
+    startSentinel(isSentinelEnabled(readConfig<{ sentinelEnabled?: boolean }>('settings')?.sentinelEnabled), getResourcesDirectory())
     registerConfigHandlers({
       // #266 MAJOR-2: unticking the watchdog must tear down RUNNING watchers.
       // Each in its own try: a failure in one never skips the other.

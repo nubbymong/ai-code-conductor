@@ -83,7 +83,7 @@ describe('sentinel IPC handlers (spec §5)', () => {
     const { ipcMain } = await import('electron')
     const { initSentinel, registerSentinelHandlers } = await freshModules()
     initSentinel(dir)
-    registerSentinelHandlers()
+    registerSentinelHandlers(true)
     const handleMock = ipcMain.handle as ReturnType<typeof vi.fn>
     const registeredChannels = handleMock.mock.calls.map((c) => c[0])
     expect(registeredChannels).toContain('sentinel:getState')
