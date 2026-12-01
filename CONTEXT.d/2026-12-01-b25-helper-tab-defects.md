@@ -25,9 +25,13 @@ beta.24 and was not touched.
   run by session-input's `owedWrite`): a kept tab killed in that gap lets go
   of its holder only once the Enter went (at most `OWED_WRITE_WAIT_MS`, 3 s),
   its exit and the tab's next start wait for it, and the marker chain does
-  not tell the canvas "not sent" while that Enter still goes. The app update
-  path does not wait for it (it exits once the installer starts); a note in
-  that sub-second window can still be left at the prompt.
+  not tell the canvas "not sent" while that Enter still goes. The let-go
+  waits only while the tab's link is up and its program runs
+  (`HelperPty.isAttached`); an Enter that comes due with the link down or
+  the program gone answers false, so the canvas is told "not sent" once
+  instead of being left believing it went. The app update path does not
+  wait for it (it exits once the installer starts); a note in that
+  sub-second window can still be left at the prompt.
 
 Each fix removed or narrowed its known-issues entry in
 `src/shared/app-knowledge.ts`. Real-sh coverage of `standin` is in the CI-only

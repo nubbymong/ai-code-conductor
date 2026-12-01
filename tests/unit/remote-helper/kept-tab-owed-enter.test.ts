@@ -17,11 +17,17 @@
  *   Restart reuses its id) attaches only after it;
  * - the wait has a bound: an Enter that never comes does not hold the let-go;
  * - a tab with the away clock, and End, end the session at once, and the
- *   owed Enter is not written.
+ *   owed Enter is not written;
+ * - nothing owed can reach a holder whose link is down or whose program has
+ *   exited: the let-go does not wait for it, and an owed Enter that comes due
+ *   then answers false (so the canvas is told the note was not sent), never
+ *   true for bytes that went nowhere.
  *
  * Mutants this must catch: a let-go that does not wait (the Enter never
  * reaches the holder); an owed write that skips the port while the tab is
- * open; a Restart that attaches before the Enter went.
+ * open; a Restart that attaches before the Enter went; a let-go that waits
+ * while the link is down or the program has exited; an owed write that
+ * answers true with the link down.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -48,6 +54,8 @@ let logs: string[] = []
 let ssh: FakeSsh
 /** What reached the holder, in order: each attach (`bridge`) and each frame typed into the program. */
 let order: string[] = []
+/** The link to the host is down: every new bridge's ssh ends before the launcher's line, as a cut link does. */
+let linkDown = false
 
 /** The fake host for one holder: a hold starts it until it is launched; from
  *  then on a hold exits 3 and list mode lists it, while it runs. */
@@ -69,14 +77,19 @@ function host(holder: FakeHolder, kind: HolderKind): void {
       order.push('bridge')
       return holder.connect()
     },
+    bridgeCut: () => (linkDown ? { code: 255 } : undefined),
   }
   holder.onTyped = (b) => { order.push(`typed:${b.toString('utf8')}`) }
 }
 
-function tab(id: string, kind: HolderKind): RemoteHelperPty {
+/** How a test's tab waits: its tries at a dropped link, and the bound of every sleep (the let-go's included). */
+interface Waits { reconnectDelaysMs?: number[]; boundMs?: number }
+
+function tab(id: string, kind: HolderKind, waits: Waits = {}): RemoteHelperPty {
   const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-  // The let-go's bound goes through the sleep seam: a test bound of 50 ms.
-  return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
+  // The let-go's bound goes through the sleep seam: a test bound of 50 ms, unless set.
+  const bound = waits.boundMs ?? 50
+  return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind, log: (m) => logs.push(m), reconnectDelaysMs: waits.reconnectDelaysMs ?? [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, bound))) })
 }
 
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
@@ -97,10 +110,10 @@ function gate(): { after: Promise<void>; open: () => void } {
 const typed = (h: FakeHolder): string[] => h.input.map((b) => b.toString('utf8'))
 
 /** Starts tab `id` against a new holder, waits for its attach, and types the note's line. */
-async function startedWithLine(id: string, kind: HolderKind): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; exited: () => boolean }> {
+async function startedWithLine(id: string, kind: HolderKind, waits?: Waits): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; exited: () => boolean }> {
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   host(holder, kind)
-  const pty = tab(id, kind)
+  const pty = tab(id, kind, waits)
   let exited = false
   pty.onExit(() => { exited = true })
   await until('the launch', () => holder.launch !== null && holder.attached !== null)
@@ -113,6 +126,7 @@ beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-owed-enter-'))
   logs = []
   order = []
+  linkDown = false
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
 })
 afterEach(() => {
@@ -211,6 +225,66 @@ describe('a write owed to a helper tab\'s session', () => {
     const owed = pty.owedWrite('\r', after, () => true)
     expect(await pty.end()).toEqual({ ok: true })
     expect(holder.ended).toBe(true)
+    open()
+    expect(await owed).toBe(false)
+    expect(typed(holder)).toEqual([LINE])
+  })
+
+  it('a close while the link is down: nothing owed can reach the holder, so the tab lets go at once, and the Enter answers false', async () => {
+    const id = 'owed-link-down'
+    const sid = remoteSessionId(id)
+    // Its tries at the dropped link wait 40 ms each: the close comes between them.
+    const { holder, pty, exited } = await startedWithLine(id, 'until-ended', { reconnectDelaysMs: [40, 40] })
+    const { after, open } = gate()
+    const port: string[] = []
+    const owed = pty.owedWrite('\r', after, () => { port.push('\r'); return true })
+    linkDown = true
+    holder.dropAll()
+    await until('the first try at the link', () => logs.some((l) => l.includes(`${sid}: the link to rocky.lan is not back yet`)))
+    pty.kill()
+    expect(pty.lettingGo).toBe(false)
+    expect(logs.some((l) => l.includes('before it is let go of'))).toBe(false)
+    await until('exited', exited)
+    open()
+    expect(await owed).toBe(false)
+    expect(typed(holder)).toEqual([LINE])
+    expect(port).toEqual([])
+    expect(holder.ended).toBe(false)
+    expect(holder.endsAsked).toBe(0)
+  })
+
+  it('the link drops while the let-go waits: the Enter that comes due then answers false and is not written, never true for bytes that went nowhere', async () => {
+    const id = 'owed-drop-in-wait'
+    const sid = remoteSessionId(id)
+    // A let-go bound of 2 s, so the Enter comes due while it still waits.
+    const { holder, pty, exited } = await startedWithLine(id, 'until-ended', { boundMs: 2_000 })
+    const { after, open } = gate()
+    const port: string[] = []
+    const owed = pty.owedWrite('\r', after, () => { port.push('\r'); return true })
+    pty.kill()
+    expect(pty.lettingGo).toBe(true)
+    linkDown = true
+    holder.dropAll()
+    await until('the drop seen', () => logs.some((l) => l.includes(`${sid}: the connection closed; attaching again`)))
+    expect(pty.lettingGo).toBe(true)
+    open()
+    expect(await owed).toBe(false)
+    await until('exited', exited)
+    expect(typed(holder)).toEqual([LINE])
+    expect(port).toEqual([])
+    expect(holder.ended).toBe(false)
+    expect(holder.endsAsked).toBe(0)
+  })
+
+  it('a close after its program exited: the tab does not wait, and the Enter answers false', async () => {
+    const { holder, pty, exited } = await startedWithLine('owed-exited', 'until-ended')
+    const { after, open } = gate()
+    const owed = pty.owedWrite('\r', after, () => true)
+    holder.exitChild(0)
+    await until('exited', exited)
+    pty.kill()
+    expect(pty.lettingGo).toBe(false)
+    expect(logs.some((l) => l.includes('before it is let go of'))).toBe(false)
     open()
     expect(await owed).toBe(false)
     expect(typed(holder)).toEqual([LINE])

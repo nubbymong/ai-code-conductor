@@ -1297,8 +1297,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // 2.1.3-beta.25 (aicc_planning#484): a tab kept until it is ended lets go
     // of its holder only once what is owed to its session went (a canvas
     // note's Enter after its line), at most OWED_WRITE_WAIT_MS; its exit,
-    // and the tab's next start, wait for it.
-    if (this.letGo === 'open' && this.owed.size > 0 && this.untilEnded && !this.driver.endAsked) {
+    // and the tab's next start, wait for it. Only while its link is up and
+    // its program runs (isAttached): else nothing owed can reach the holder,
+    // so it lets go at once and each owed write answers false.
+    if (this.letGo === 'open' && this.owed.size > 0 && this.untilEnded && !this.driver.endAsked && inner.isAttached) {
       this.letGo = 'waiting'
       this.o.log(`[remote-helper] ${this.sid}: ${this.owed.size === 1 ? 'a write owed to its session (a canvas note\'s Enter) goes' : `${this.owed.size} writes owed to its session (canvas notes' Enters) go`} before it is let go of`)
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -1339,14 +1341,20 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    * tab kept until it is ended lets go of its holder only once it went, so
    * the line it follows is not left typed and unsent at the session's
    * prompt there; it goes into the holder itself then. Resolves true when it
-   * was written; false when the tab was killed before it was owed, or the
-   * session ended with the tab (a tab with the away clock, or End).
+   * was written; false when the tab was killed before it was owed, the
+   * session ended with the tab (a tab with the away clock, or End), or the
+   * tab's link was down or its program had exited when it came due after
+   * the close (nothing reaches the holder then).
    */
   owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean> {
     if (this.letGo !== 'open') return Promise.resolve(false)
     const write = after.then(() => {
       if (this.letGo === 'open') return port()
-      if (this.letGo !== 'waiting' || !this.inner) return false
+      // A link that dropped, or a program that exited, meanwhile: HelperPty
+      // would queue the bytes, and its release drops that queue, or drop them
+      // at once. So it answers false, and the canvas is told the note was not
+      // sent.
+      if (this.letGo !== 'waiting' || !this.inner || !this.inner.isAttached) return false
       // The tab's own write, into its HelperPty: the let-go waits, so the
       // holder is not let go of yet.
       this.write(data)

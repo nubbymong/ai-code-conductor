@@ -523,7 +523,7 @@ export function forgetClaudeMarkers(sessionId: string): void {
   const still = [...(entering && !goes ? [entering] : []), ...entry.held.values()]
   if (still.length === 0) return
   // The first may be the one whose line was typed and whose Enter was not:
-  // the log says so, as the known issue for a line left typed does.
+  // the log says so.
   const typedFirst = still[0] !== undefined && still[0] === entry.entering
   logWarn(`[canvas-marker] ${sessionId}: ${still.length} marker(s) for Claude Code dropped, not sent${typedFirst ? ' (the first typed, its Enter not)' : ', untyped'}: ${DROP_WORDS.gone}`)
   for (const marker of still) {
