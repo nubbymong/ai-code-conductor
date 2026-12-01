@@ -782,6 +782,14 @@ until the system clears it.
   `claude` is on your PATH (Onboarding → *Find Claude*), or choose
   **Use Codex only** if you do not use Claude Code. For Codex, see
   [Installing or updating Codex](#installing-or-updating-codex).
+- **The Claude CLI Setup screen comes back after an update:** it is offered
+  again when you have no saved configs or command buttons yet and Claude Code
+  was never set up under your own user account (for example when you sign in
+  to Claude only through CCC's accounts), or when `CLAUDE_CONFIG_DIR` is set.
+  On macOS and Linux it stops once Claude Code's own first steps, its sign-in
+  included, are finished in the screen's terminal; on Windows Claude Code must
+  also trust the install folder (answer Yes when it asks). **Skip for now**
+  dismisses it, and it stops once you have saved a config or a command button.
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
