@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T01:54:32.470Z",
-  "head": "54fbed1cea2a5e24ea1fb65fcc73e1c02b11a0fe",
-  "tree": "c83aea790afb4017b42e5c757595a0b17449255f",
+  "generatedAt": "2026-12-01T02:31:48.988Z",
+  "head": "1f2398f357c4f3a563229855c660425e1527f270",
+  "tree": "8f2e66353763cccf58c354c0caee418f7d9caf7d",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1167,
-  "pathDigest": "121e9ce087d824136712a7dfbdf15c050f63ac612f1190e60ca8423955208a78",
+  "matchedPathCount": 1166,
+  "pathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2569,13 +2569,6 @@
         "P14"
       ],
       "lineCount": 49
-    },
-    {
-      "path": "src/main/session-restore-newest.ts",
-      "predicates": [
-        "P05"
-      ],
-      "lineCount": 1
     },
     {
       "path": "src/main/session-resume-enrich.ts",
@@ -5237,9 +5230,10 @@
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 8
     },
     {
       "path": "tests/unit/main/ask-conductor-handoff-ipc.test.ts",
@@ -6452,9 +6446,11 @@
     {
       "path": "tests/unit/main/session-crash-resume-newest.test.ts",
       "predicates": [
+        "P05",
+        "P07",
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 11
     },
     {
       "path": "tests/unit/main/session-helper-agent-screen.test.ts",

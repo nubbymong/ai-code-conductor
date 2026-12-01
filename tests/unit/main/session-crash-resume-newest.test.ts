@@ -22,12 +22,23 @@
 //      targets (resumeTargetsAt), and a record counts as newer only when it
 //      is later than that: a record from before a later move whose own
 //      record was lost never brings back the conversation the tab left.
+//   6. Which tabs are read is the provider registry's answer for each tab's
+//      own provider (SessionProvider.recordedByTranscriptBinder, Claude
+//      Code's package alone declares it); a tab saved with no provider is
+//      the default provider's. Never a provider name in the rule.
 import { describe, it, expect, vi } from 'vitest'
 import { createSessionDurability } from '../../../src/main/session-durability'
 import { makeTranscriptBinder } from '../../../src/main/logging/transcript-binder'
 import { preferNewerConversationRecords, type ConversationRecord } from '../../../src/main/session-restore-newest'
 import { enrichSessionStateWithResumeTargets } from '../../../src/main/session-resume-enrich'
 import type { SessionState } from '../../../src/main/session-state'
+import type { ProviderId } from '../../../src/shared/providers/ids'
+
+/** Whose tabs are read against the records, as main answers it with the
+ *  app's own provider packages (app-session-durability.ts asks the registry
+ *  for SessionProvider.recordedByTranscriptBinder; the last describe below
+ *  pins this answer to the packages' declarations). */
+const binderRecords = (provider: ProviderId) => provider === 'claude'
 
 const A = { uuid: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cwd: 'P:/repo' }
 const B = { uuid: '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb', cwd: 'P:/repo' }
@@ -125,6 +136,7 @@ function rig() {
   const nextStart = async () => {
     const loaded = JSON.parse(JSON.stringify(file())) as SessionState
     return preferNewerConversationRecords(loaded, {
+      recordsConversationsOf: binderRecords,
       readRecord: async (id) => rows.get(id) ?? null,
       resolveResumeTargetFromTranscript: resolve,
     })
@@ -510,6 +522,7 @@ describe('the next start takes the newer record (aicc_planning#466, parts 2 and 
     expect(r.rows.get('T')?.uuid).toBe(B.uuid)
     // This start: the stale file is loaded and read through the restore step.
     const loaded = await preferNewerConversationRecords(stale, {
+      recordsConversationsOf: binderRecords,
       readRecord: async (id) => r.rows.get(id) ?? null,
       resolveResumeTargetFromTranscript: (p) => (ALL.find((x) => pathOf(x) === p) ? { ...ALL.find((x) => pathOf(x) === p)! } : null),
     })
@@ -536,7 +549,7 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
     return {
       log,
       readRecord,
-      result: preferNewerConversationRecords(state, { readRecord, resolveResumeTargetFromTranscript: readable, log, ...extra }),
+      result: preferNewerConversationRecords(state, { recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable, log, ...extra }),
     }
   }
 
@@ -675,6 +688,35 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
     expect(readRecord).not.toHaveBeenCalled()
   })
 
+  it("a tab saved with no provider is the default provider's (Claude Code): it takes its newer record", async () => {
+    // A file an older version saved, before tabs named their provider.
+    const state = { sessions: [onA()], activeSessionId: null, savedAt: SAVED_AT } as unknown as SessionState
+    const asked = vi.fn(binderRecords)
+    const { result } = run(state, { T: rec(B, SAVED_AT + 1) }, { recordsConversationsOf: asked })
+    expect((await result)!.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
+    expect(asked.mock.calls).toEqual([['claude']])
+  })
+
+  it("which tabs are read is the provider registry's answer for each tab's own provider, never a name in the rule", async () => {
+    // A registry in which the binder records the other provider's
+    // conversations and not Claude Code's; and a provider this version does
+    // not know, which is never asked about.
+    const state = file([onA('T1'), { id: 'T2', provider: 'codex', resumeUuid: C.uuid, resumeCwd: C.cwd }, { id: 'T3', provider: 'later', resumeUuid: D.uuid, resumeCwd: D.cwd }])
+    const asked = vi.fn((p: ProviderId) => p !== 'claude')
+    const { result, readRecord } = run(state, { T1: rec(B, SAVED_AT + 1), T2: rec(B, SAVED_AT + 1), T3: rec(B, SAVED_AT + 1) }, { recordsConversationsOf: asked })
+    expect((await result)!.sessions.map((x) => x.resumeUuid)).toEqual([A.uuid, B.uuid, D.uuid])
+    expect(readRecord.mock.calls).toEqual([['T2']])
+    expect(asked.mock.calls).toEqual([['claude'], ['codex']])
+  })
+
+  it('a registry answer that throws reads as no: the tab is not read and restores exactly as saved', async () => {
+    const before = file([onA()])
+    const copy = JSON.parse(JSON.stringify(before))
+    const { result, readRecord } = run(before, { T: rec(B, SAVED_AT + 1) }, { recordsConversationsOf: () => { throw new Error('no registry yet') } })
+    expect(await result).toEqual(copy)
+    expect(readRecord).not.toHaveBeenCalled()
+  })
+
   it('a file with no save time: every tab as saved', async () => {
     const state = { sessions: [{ provider: 'claude', ...onA() }], activeSessionId: null } as unknown as SessionState
     const { result } = run(state, { T: rec(B, SAVED_AT + 1) })
@@ -683,7 +725,7 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
 
   it('nothing saved: null, nothing read', async () => {
     const readRecord = vi.fn(async () => null)
-    expect(await preferNewerConversationRecords(null, { readRecord, resolveResumeTargetFromTranscript: readable })).toBeNull()
+    expect(await preferNewerConversationRecords(null, { recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable })).toBeNull()
     expect(readRecord).not.toHaveBeenCalled()
   })
 
@@ -695,7 +737,7 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
     })
     let t = 0
     const state = await preferNewerConversationRecords(file([onA()]), {
-      readRecord, resolveResumeTargetFromTranscript: readable,
+      recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable,
       now: () => t, sleep: async (ms) => { t += ms }, waitMs: 1_000, retryMs: 100,
     })
     expect(state!.sessions[0].resumeUuid).toBe(B.uuid)
@@ -707,7 +749,7 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
     const readRecord = vi.fn(async () => { throw new Error('logging worker not available (state=restarting)') })
     const log = vi.fn()
     const state = await preferNewerConversationRecords(file([onA('T1'), onA('T2')]), {
-      readRecord, resolveResumeTargetFromTranscript: readable, log,
+      recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable, log,
       now: () => t, sleep: async (ms) => { t += ms }, waitMs: 500, retryMs: 100,
     })
     expect(state!.sessions.map((s) => s.resumeUuid)).toEqual([A.uuid, A.uuid])
@@ -716,7 +758,7 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
 
   it('a store that hangs: the wait is bounded', async () => {
     const readRecord = vi.fn(() => new Promise<ConversationRecord | null>(() => { /* never answers */ }))
-    const state = await preferNewerConversationRecords(file([onA()]), { readRecord, resolveResumeTargetFromTranscript: readable, waitMs: 30 })
+    const state = await preferNewerConversationRecords(file([onA()]), { recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable, waitMs: 30 })
     expect(state!.sessions[0].resumeUuid).toBe(A.uuid)
   })
 })
@@ -779,5 +821,19 @@ describe('the bound mark at a save (session-resume-enrich.ts, aicc_planning#466)
     enrichSessionStateWithResumeTargets(state, deps({ T: pathOf(B) }, () => null))
     expect(state.sessions[0]).toMatchObject({ resumeUuid: B.uuid, resumeCwd: B.cwd })
     expect(state.sessions[0]).not.toHaveProperty('pendingResumeUuid')
+  })
+})
+
+describe('whose tabs the start reads: the provider packages declare it (aicc_planning#466)', () => {
+  // The answer the tests above use is the one main gets from the registry
+  // with the app's own packages: the binder binds Claude Code's transcripts,
+  // so its package says so (SessionProvider.recordedByTranscriptBinder), and
+  // the other package does not.
+  it('the Claude Code package says the transcript binder records its conversations, the other package does not', async () => {
+    const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+    const { CodexProvider } = await import('../../../src/main/providers/codex')
+    const packages: Array<[ProviderId, { recordedByTranscriptBinder?: true }]> = [['claude', new ClaudeProvider()], ['codex', new CodexProvider()]]
+    expect(packages.map(([id, p]) => [id, p.recordedByTranscriptBinder === true])).toEqual([['claude', true], ['codex', false]])
+    for (const [id, p] of packages) expect(binderRecords(id)).toBe(p.recordedByTranscriptBinder === true)
   })
 })

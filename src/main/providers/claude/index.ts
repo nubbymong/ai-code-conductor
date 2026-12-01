@@ -104,6 +104,11 @@ export class ClaudeProvider implements SshCapableProvider {
    *  tab the app starts Claude Code in, so the user only signs in, when it
    *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
+  /** aicc_planning#466: the app's transcript binder binds Claude Code's
+   *  transcripts and keeps each session's conversation record, which a
+   *  restored tab resumes when the saved tab state is behind it
+   *  (SessionProvider.recordedByTranscriptBinder). */
+  readonly recordedByTranscriptBinder = true as const
 
   resolveBinary(legacyVersion?: LegacyVersion): { cmd: string; args: string[] } | null {
     return resolveClaudeBinary(legacyVersion)

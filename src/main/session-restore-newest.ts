@@ -25,6 +25,14 @@
  * Anything else keeps the saved target, so a file written by an older version
  * with no newer record restores exactly as before.
  *
+ * Which tabs: a tab that runs a provider (never a terminal-only tab) whose
+ * conversations the transcript binder records, which the provider registry
+ * answers by the tab's own provider id (SessionProvider.recordedByTranscriptBinder,
+ * Claude Code's today: the `recordsConversationsOf` the caller hands in). A
+ * tab saved with no provider is the default provider's (DEFAULT_PROVIDER_ID),
+ * as at its spawn. A record is only ever such a provider's conversation, so
+ * every other tab is never read and restores exactly as saved.
+ *
  * The file's last write is its resumeTargetsAt: main's time just before it
  * last read the binder for every target in the file, stamped at every write
  * main makes (a save of the tab list, a save on a move, an exit flush), so
@@ -50,11 +58,13 @@
  * read keeps its saved target. Every Claude tab's outcome is logged: the
  * conversation it resumes and which record gave it.
  *
- * Pure and dependency-injected (no Electron, no database import), so it is
- * unit-testable; app-session-durability.ts wires it to the logging worker.
+ * Pure and dependency-injected (no Electron, no database import, no registry
+ * import), so it is unit-testable; app-session-durability.ts wires it to the
+ * logging worker and the provider registry.
  * Never rejects: any failure leaves the state as loaded.
  */
 import type { SavedSession, SessionState } from './session-state'
+import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
 
 /** A tab's durable conversation record, as the session_conversation row holds it. */
 export interface ConversationRecord {
@@ -66,6 +76,11 @@ export interface ConversationRecord {
 }
 
 export interface PreferNewerDeps {
+  /** Whether the transcript binder records the conversations of this
+   *  provider's sessions: the provider registry's answer for the tab's own
+   *  provider id (SessionProvider.recordedByTranscriptBinder). Only a tab of
+   *  such a provider is read; a throw reads as no. */
+  recordsConversationsOf: (provider: ProviderId) => boolean
   /** The tab's record, or null when it has none. Rejects while the store
    *  cannot answer (the logging worker not ready yet). */
   readRecord: (sessionId: string) => Promise<ConversationRecord | null>
@@ -92,8 +107,18 @@ type Target = { uuid: string; cwd: string }
 /** What reading one tab's record gave. */
 type Read = { record: ConversationRecord | null } | { unavailable: true }
 
-function isClaudeTab(s: SavedSession | null | undefined): s is SavedSession {
-  return !!s && typeof s.id === 'string' && !s.shellOnly && (s.provider ?? 'claude') === 'claude'
+/** A tab whose conversation a record can be (the rules above): one with an
+ *  id, not terminal-only, of a provider whose conversations the transcript
+ *  binder records. A tab saved with no provider is the default provider's. */
+function takesRecords(s: SavedSession | null | undefined, recordsConversationsOf: (provider: ProviderId) => boolean): s is SavedSession {
+  if (!s || typeof s.id !== 'string' || s.shellOnly) return false
+  const provider: unknown = s.provider ?? DEFAULT_PROVIDER_ID
+  if (!isProviderId(provider)) return false
+  try {
+    return recordsConversationsOf(provider) === true
+  } catch {
+    return false
+  }
 }
 
 function sameConversation(a: string | undefined, b: string | undefined): boolean {
@@ -112,9 +137,10 @@ function describeTime(ms: number): string {
 }
 
 /**
- * Each Claude tab of `state` resumes its newer conversation record when there
- * is one (the rules above). Mutates and returns the same state; a null state
- * is returned as it is.
+ * Each tab of `state` whose conversation a record can be (today each Claude
+ * tab) resumes its newer conversation record when there is one (the rules
+ * above). Mutates and returns the same state; a null state is returned as it
+ * is.
  */
 export async function preferNewerConversationRecords(
   state: SessionState | null,
@@ -122,7 +148,7 @@ export async function preferNewerConversationRecords(
 ): Promise<SessionState | null> {
   if (!state || !Array.isArray(state.sessions)) return state
   const log = deps.log ?? (() => {})
-  const tabs = state.sessions.filter(isClaudeTab)
+  const tabs = state.sessions.filter((s): s is SavedSession => takesRecords(s, deps.recordsConversationsOf))
   if (tabs.length === 0) return state
   const timeOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
   const savedAt = timeOf(state.savedAt)

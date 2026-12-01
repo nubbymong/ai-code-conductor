@@ -4,7 +4,7 @@
 // pty-manager's read-back, and a save stamps the conversations main keeps.
 // The core itself is session-durability.test.ts's; the read-back itself is
 // launch-handoff-pty.test.ts's (kept across a relaunch).
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { SessionState } from '../../../src/main/session-state'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -52,6 +52,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (
 
 const { createAppSessionDurability, readConversationRecord } = await import('../../../src/main/app-session-durability')
 const { claimConfigLaunch, _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
+const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core/registry')
 
 const CONV = '019dd000-0001-7000-8000-0000000000e1'
 
@@ -240,6 +241,17 @@ describe('the app core restores each tab on its newer conversation record (aicc_
   const pathB = `P:/home/.claude/projects/P--repo/${B.uuid}.jsonl`
   const saved = () => ({ sessions: [{ id: 'T', provider: 'claude', resumeUuid: A.uuid, resumeCwd: A.cwd }], activeSessionId: 'T', savedAt: 5_000 }) as unknown as SessionState
 
+  // Main's provider registry with the app's two providers, each as it
+  // declares itself: the transcript binder records the Claude Code package's
+  // conversations (SessionProvider.recordedByTranscriptBinder), not the
+  // other's (session-crash-resume-newest.test.ts pins the real packages).
+  beforeEach(() => {
+    _resetProviderRegistryForTest()
+    registerProvider({ id: 'claude', recordedByTranscriptBinder: true } as never)
+    registerProvider({ id: 'codex' } as never)
+  })
+  afterEach(() => { _resetProviderRegistryForTest() })
+
   it('the record is read by the tab\'s own id through the worker query', async () => {
     const query = vi.fn(async () => [{ uuid: B.uuid, path: pathB, updatedAt: 6_000 }])
     h.supervisor = { query }
@@ -272,5 +284,42 @@ describe('the app core restores each tab on its newer conversation record (aicc_
     h.supervisor = { query: async () => [{ uuid: B.uuid, path: pathB, updatedAt: 4_000 }] }
     const state = await createAppSessionDurability().loadNewest()
     expect(state).toEqual(saved())
+  })
+
+  it("loadNewest: which tabs take their record is the provider registry's answer, by each tab's own provider", async () => {
+    const conv = (n: number) => ({ uuid: `${String(n).repeat(8)}-cccc-4ccc-8ccc-cccccccccccc`, cwd: 'P:/repo' })
+    const at = (t: { uuid: string }) => `P:/home/.claude/projects/P--repo/${t.uuid}.jsonl`
+    const [C, D, E, F, G] = [3, 4, 5, 6, 7].map(conv)
+    // A Claude tab, a tab saved with no provider (the default provider's),
+    // the other provider's tab and a terminal-only tab: each has a newer
+    // record naming a conversation whose transcript is there.
+    const loaded = () => ({
+      sessions: [
+        { id: 'T', provider: 'claude', resumeUuid: A.uuid, resumeCwd: A.cwd },
+        { id: 'U', resumeUuid: C.uuid, resumeCwd: C.cwd },
+        { id: 'X', provider: 'codex', resumeUuid: E.uuid, resumeCwd: E.cwd },
+        { id: 'S', provider: 'claude', shellOnly: true },
+      ],
+      activeSessionId: 'T',
+      savedAt: 5_000,
+    }) as unknown as SessionState
+    const records: Record<string, { uuid: string; cwd: string }> = { T: B, U: D, X: F, S: G }
+    for (const t of [B, D, F, G]) h.heads.set(at(t), { ...t })
+    const query = vi.fn(async (_kind: string, args: Record<string, unknown>) => {
+      const t = records[String(args.sessionId)]
+      return t ? [{ uuid: t.uuid, path: at(t), updatedAt: 6_000 }] : []
+    })
+    h.supervisor = { query }
+    h.loaded = loaded()
+    const state = await createAppSessionDurability().loadNewest()
+    expect(state!.sessions.map((s) => s.resumeUuid)).toEqual([B.uuid, D.uuid, E.uuid, undefined])
+    expect(query.mock.calls.map((c) => c[1].sessionId)).toEqual(['T', 'U'])
+    // A registry in which no provider says so: no tab is read, every tab as saved.
+    _resetProviderRegistryForTest()
+    registerProvider({ id: 'claude' } as never)
+    query.mockClear()
+    h.loaded = loaded()
+    expect(await createAppSessionDurability().loadNewest()).toEqual(loaded())
+    expect(query).not.toHaveBeenCalled()
   })
 })

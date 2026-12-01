@@ -29,6 +29,7 @@ import { conversationRunningTimesForSave, rememberConversationRunningTimesFrom }
 import { seedRestoredSessions } from './launch-one-at-a-time'
 import { logInfo } from './debug-logger'
 import { preferNewerConversationRecords, type ConversationRecord } from './session-restore-newest'
+import { tryGetProvider } from './providers'
 
 /**
  * aicc_planning#466: a tab's durable conversation record (the transcripts
@@ -96,8 +97,11 @@ export function createAppSessionDurability(): SessionDurability {
     },
     // aicc_planning#466: at the session:load, a Claude tab whose conversation
     // record the saved tab state is behind resumes the record's conversation
-    // (session-restore-newest.ts has the rules).
+    // (session-restore-newest.ts has the rules). Which tabs is the provider
+    // registry's answer, asked by each tab's own provider id: a provider
+    // whose conversations the transcript binder records.
     preferNewer: (state) => preferNewerConversationRecords(state, {
+      recordsConversationsOf: (provider) => tryGetProvider(provider)?.recordedByTranscriptBinder === true,
       readRecord: readConversationRecord,
       resolveResumeTargetFromTranscript,
       log: logInfo,

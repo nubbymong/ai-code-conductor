@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "121e9ce087d824136712a7dfbdf15c050f63ac612f1190e60ca8423955208a78",
-  "manifestHead": "54fbed1cea2a5e24ea1fb65fcc73e1c02b11a0fe",
+  "manifestPathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
+  "manifestHead": "1f2398f357c4f3a563229855c660425e1527f270",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3755,16 +3755,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.9 section A1 module (src/main/session-input/index.ts): the one door through which main types into a session for the app, its bodies moved unchanged from pty-manager.ts: the Watchdog retry, an Agent Canvas marker (a Codex session's through the Codex run screen's submit, reached through getProvider) and Ask Conductor's question on Codex (WP1.68); tests/unit/main/session-input.test.ts, tests/unit/main/session-input-ownership.test.ts, tests/unit/main/codex-ask-carrier.test.ts; 2.1.3-beta.17 section C6 (aicc_planning#415): the image door takes a Codex session on this computer too, through the Codex run screen's image rule (submitImage, reached through getProvider), and answers not-taken for what that rule could not paste (WP1.68); session-input-codex-image.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.22 (ADR-032, aicc_planning#459): review round 1: the image door's own waits (IMAGE_ENTER_DELAY_MS, IMAGE_CODEX_READY_WAIT_MS) folded into the clipboard paste's, which keep their values (WP1.68); tests/unit/main/session-input-clipboard.test.ts, tests/unit/main/path-route-deleted.test.ts",
       "note": "created by 2.1.3-beta.9 section A1; the P14 hits are the Codex run screen and Ask Conductor on Codex, moved from pty-manager.ts"
-    },
-    {
-      "path": "src/main/session-restore-newest.ts",
-      "predicates": [
-        "P05"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.23 module (aicc_planning#466): at the start, before any restored tab spawns, a Claude Code tab whose durable conversation record is newer than session-state.json resumes that record's conversation; its provider check reads Claude Code tabs only and never reads or changes a Codex or Terminal only tab; no Codex code path (WP1.33); tests/unit/main/session-crash-resume-newest.test.ts",
-      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P05 hit is the Claude-only provider check"
     },
     {
       "path": "src/main/session-resume-enrich.ts",
@@ -7578,12 +7568,13 @@
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.6 (row 22) test (tests/unit/main/app-session-durability.test.ts): the session:load step hands the loaded state to main's read-back, and a save stamps the kept conversation and the list of uncertain claims, through the composed core with main's sources replaced (WP1.33, WP1.38); WP2 PR 3 P3.13 round 1: the load seeds the restored sessions and remotes of the first load only (WP1.60)",
-      "note": "session-state, pty-manager, hooks, logging and the debug logger are replaced by vi.mock; no Codex process"
+      "evidence": "new WP2 PR 3 P3.6 (row 22) test (tests/unit/main/app-session-durability.test.ts): the session:load step hands the loaded state to main's read-back, and a save stamps the kept conversation and the list of uncertain claims, through the composed core with main's sources replaced (WP1.33, WP1.38); WP2 PR 3 P3.13 round 1: the load seeds the restored sessions and remotes of the first load only (WP1.60); 2.1.3-beta.23 (aicc_planning#466): the session:load step takes a tab's newer conversation record only when the provider registry, asked by the tab's own provider id, says the transcript binder records that provider's conversations (SessionProvider.recordedByTranscriptBinder): a Claude Code tab and a tab saved with no provider take theirs, a Codex tab and a Terminal only tab are never read (WP1.68); tests/unit/main/app-session-durability.test.ts",
+      "note": "session-state, pty-manager, hooks, logging and the debug logger are replaced by vi.mock; no Codex process; the P10 hit is a stand-in Codex session provider registered by its id for that registry answer, not an onboarding step"
     },
     {
       "path": "tests/unit/main/ask-conductor-handoff-ipc.test.ts",
@@ -9252,12 +9243,14 @@
     {
       "path": "tests/unit/main/session-crash-resume-newest.test.ts",
       "predicates": [
+        "P05",
+        "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.23 test (aicc_planning#466): a move to another conversation is saved at once, and the start takes a Claude Code tab's newer conversation record; a Codex tab is never read or changed (WP1.68); tests/unit/main/session-crash-resume-newest.test.ts",
-      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P13 hits are a Codex tab the restore step leaves alone; pure rows, nothing started"
+      "evidence": "new 2.1.3-beta.23 test (aicc_planning#466): a move to another conversation is saved at once, and the start takes a Claude Code tab's newer conversation record; a Codex tab is never read or changed (WP1.68); tests/unit/main/session-crash-resume-newest.test.ts; which tabs the start reads is the provider registry's answer for each tab's own provider (SessionProvider.recordedByTranscriptBinder), never a provider name in the rule, pinned to the real packages: the Claude Code package declares it, the Codex package does not (WP1.68); tests/unit/main/session-crash-resume-newest.test.ts",
+      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P13 hits are a Codex tab the restore step leaves alone; pure rows, nothing started; the P05 hit is the tests' stand-in for that registry answer, the P07 hit the check that the Codex package does not declare it"
     },
     {
       "path": "tests/unit/main/session-helper-agent-screen.test.ts",

@@ -871,6 +871,17 @@ export interface SessionProvider {
    *  starts nothing. Claude Code's alone: the line the tab types is its
    *  shell launch's (buildClaudeSignInLine). */
   readonly localSignInTab?: true
+  /** Optional (aicc_planning#466): the app's transcript binder
+   *  (src/main/logging/transcript-binder.ts) binds this provider's
+   *  transcripts and keeps, for each of its sessions, the durable record of
+   *  the conversation it is on (the transcripts database's
+   *  session_conversation row, written on every exact bind). The start asks
+   *  here, by a restored tab's own provider id, whether that record can be
+   *  the tab's conversation (session-restore-newest.ts, wired in
+   *  app-session-durability.ts). Absent: the provider's tabs are never read
+   *  against those records and restore as saved. Claude Code's alone: the
+   *  binder reads Claude Code's transcripts. */
+  readonly recordedByTranscriptBinder?: true
   /** Subscribe to live telemetry for a spawned session (see TelemetryOptions). */
   ingestSessionTelemetry(
     sessionId: string,
