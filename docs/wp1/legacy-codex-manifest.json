@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-11-30T11:31:14.579Z",
-  "head": "c50be755860e976477b35eb410de8285e4605b22",
-  "tree": "ab24533e3853143aa2101ceee326e7c8ace1979f",
+  "generatedAt": "2026-12-01T01:54:32.470Z",
+  "head": "54fbed1cea2a5e24ea1fb65fcc73e1c02b11a0fe",
+  "tree": "c83aea790afb4017b42e5c757595a0b17449255f",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4129,
-  "excludedFileCount": 672,
-  "scannedFileCount": 3457,
+  "trackedFileCount": 4133,
+  "excludedFileCount": 674,
+  "scannedFileCount": 3459,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -3733,7 +3733,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 126
+      "lineCount": 127
     },
     {
       "path": "src/renderer/types/electron.d.ts",
