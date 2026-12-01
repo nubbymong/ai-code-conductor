@@ -55,6 +55,20 @@ LEFT AS FOUND
   output; the last line is the verdict: "PR2 PASS <reason>",
   "PR2 FAIL <reason>" or "PR2 NOT RUN <why>".
 
+LEFT AS FOUND, USER SERVICES (added after the Rocky run, 2026-12-01; the
+decision line above is unchanged)
+  Codex keeps the login's own XDG_RUNTIME_DIR, as a helper tab's CLI has it
+  from the login's ssh session, so the run matches what the app starts. On a
+  host with desktop packages Codex's start then reaches the login's session
+  bus, and D-Bus starts user services (on the Rocky run: dbus-broker,
+  xdg-desktop-portal, xdg-document-portal, xdg-permission-store, pipewire,
+  wireplumber and at-spi), which the first run left running. The probe now
+  lists the user manager's active services before its runs and, at the end,
+  stops (systemctl --user stop) only the services that became active after it
+  started, records them, and checks they are gone; the sockets that started
+  them stay as they were. With no user manager to ask, it records that and
+  stops nothing.
+
   python3 -I b25-PR2-codex-data-control.py --codex <path to codex> --base <folder>
 """
 import argparse
@@ -953,6 +967,45 @@ def user_procs(uid, skip):
     return procs
 
 
+def user_services():
+    """The login's user manager's active services, or None when there is no user manager to ask."""
+    try:
+        r = subprocess.run(['systemctl', '--user', 'list-units', '--type=service', '--state=active,activating,reloading,deactivating',
+                            '--no-legend', '--plain', '--no-pager', '--full'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    return {ln.split()[0] for ln in r.stdout.splitlines() if ln.split()}
+
+
+def entered_since(unit, mono_us):
+    """True when the user service became active at or after mono_us (CLOCK_MONOTONIC, microseconds)."""
+    try:
+        r = subprocess.run(['systemctl', '--user', 'show', '-p', 'ActiveEnterTimestampMonotonic', '--value', '--', unit],
+                           capture_output=True, text=True, timeout=30)
+        return int(r.stdout.strip() or '0') >= mono_us
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return False
+
+
+def stop_started_services(before, mono_us):
+    """Stop the user services that became active during the run (fix after the Rocky run); record what was done."""
+    rec = {'userManager': before is not None}
+    if before is None:
+        return rec
+    now_active = user_services() or set()
+    started = sorted(u for u in now_active - before if entered_since(u, mono_us))
+    rec['startedDuringRun'] = started
+    if started:
+        r = subprocess.run(['systemctl', '--user', 'stop', '--'] + started, capture_output=True, text=True, timeout=90)
+        rec['stopExit'] = r.returncode
+        rec['stopSays'] = ' '.join((r.stderr or '').split())[:400]
+        time.sleep(1.0)
+    rec['stillActive'] = sorted((user_services() or set()) & set(started))
+    return rec
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--codex', required=True)
@@ -987,6 +1040,9 @@ def main():
     marker = os.path.join(base, '.start')
     open(marker, 'w').close()
     skip = {os.getpid()}
+    mono_start_us = int(time.monotonic() * 1e6)
+    services_before = user_services()
+    out('user services active before: %s' % ('no user manager' if services_before is None else len(services_before)))
     before = user_procs(os.getuid(), skip)
     out('processes before: %d' % len(before))
     both = ['ext_data_control_manager_v1', 'zwlr_data_control_manager_v1']
@@ -1016,14 +1072,15 @@ def main():
 
     # left as found
     time.sleep(1.0)
+    services = stop_started_services(services_before, mono_start_us)
     after = user_procs(os.getuid(), skip)
     new = {p: c for p, c in after.items() if p not in before and 'ps -u' not in c}
     changed = subprocess.run(['find', os.path.join(real_home, '.codex'), '-newer', marker], capture_output=True, text=True).stdout.split()
     if base.startswith(base_parent + os.sep) and os.path.basename(base).startswith('pr2-'):
         shutil.rmtree(base)
-    left = {'newProcesses': new, 'codexHomeChanged': changed, 'runFolderRemoved': not os.path.exists(base)}
+    left = {'newProcesses': new, 'codexHomeChanged': changed, 'runFolderRemoved': not os.path.exists(base), 'userServices': services}
     out('left-as-found ' + json.dumps(left))
-    as_found = not new and not changed and left['runFolderRemoved']
+    as_found = not new and not changed and left['runFolderRemoved'] and not services.get('stillActive')
 
     a_runs = [r for r in results if r['run'] in ('A1', 'A2', 'A3')]
     d = next(r for r in results if r['run'] == 'D')
