@@ -47,7 +47,11 @@ not crashed."
   for the Restart's own kill. A partner terminal lost alone starts by its own
   view (`partnerGeneration` in its key; the session's view and scrollback
   stay); a session and partner lost together start with one Restart; a
-  partner that runs is left running. At most once a minute per terminal; the
+  partner that runs is left running, and so is its view: the session's own
+  view is mounted again alone (`sessionGeneration` in its key,
+  `utils/tabViewKeys.ts`; the record changed in place, `remountSession`
+  `ownViewOnly`), so the tab keeps its `createdAt` and the tab in front stays
+  in front. At most once a minute per terminal; the
   new start shows one note above the terminal (never in it: a new PTY's
   first frame on Windows clears it), and only `resumed` claims a resume.
 - **Stall line.** The `[jank]` line of a stall over 5 s also names the last
@@ -56,22 +60,35 @@ not crashed."
   once, and each web contents' `ipc-message`/`ipc-message-sync` heard),
   installed at the top of `index.ts`. Names only.
 - **Users.** The Feature Guide's Machines section says the survival (taken
-  over sessions included, not terminals a version before 2.1.3-beta.24
-  started), the restart, and the partner's own restart. No tip described the
-  two minutes; none changed.
+  over sessions included, not terminals or sessions a version before
+  2.1.3-beta.24 started, which get only the restart), the restart, and the
+  partner's own restart. No tip described the two minutes; none changed.
 - **Tests.** Rust: `helper/tests/app_process.rs` (outlives its away time
   while its app process runs, ends on time once it is gone, a process that
   cannot be read keeps nothing, the next version's hand-over with and
   without naming its own process), unit tests in `pids.rs`, `serve.rs`
   (`pinned_after_attach` included), `request.rs` (`appPid` on an attach);
-  run in CI only (no toolchain on the build PC). TypeScript: the stall
+  run in CI only (no toolchain on the build PC), and none has a mutant
+  proof. The first helper CI run (46650113120) built on all four runners
+  and passed every new Rust test there, and went red in an existing test:
+  `helper/tests/hooks.rs` compared the hello's capabilities with the nine
+  written out by hand. It and `probe_transport.rs`, which held the same
+  list, now compare with `HOLDER_CAPS`. A second helper run checks that fix
+  and the test files the first one never reached. TypeScript: the stall
   re-attach, the lost notice, the drop-four-times case and a kill during a
   failing attach again (`session-helper-flow.test.ts`), `appPid` on every
-  attach (flow and `session-helper-manager.test.ts`), the restart and both
-  orders of a double loss (`held-terminal-lost.test.ts`), the wiring
+  attach (flow and `session-helper-manager.test.ts`), which terminals tell
+  their tab, through each path main builds one by (a new plain tab, one
+  taken over after a crash, an agent tab, an update's take-over), and that
+  a run of the app's own never does (`session-helper-manager.test.ts`,
+  `session-helper-take-over.test.ts`), the restart and both orders of a
+  double loss (`held-terminal-lost.test.ts`), the session's own view
+  mounted again alone (`held-terminal-lost-tab-views.test.tsx`), the
+  preload's id check (`preload-on-channel.test.ts`), the wiring
   (`pty-handlers-held-terminal-lost.test.ts`,
   `terminalview-held-terminal-lost.test.tsx`,
   `ipc-call-tracking-wiring.test.ts`, `partner-terminal-pane.test.tsx`), the
-  stall line (`main-thread-ops.test.ts`); each new case red under its mutant.
+  stall line (`main-thread-ops.test.ts`); each new TypeScript case red under
+  its mutant.
 - **WP1.** Two new files name Codex, so the ledger has two `added` rows and
   the manifest was rewritten.

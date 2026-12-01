@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T12:25:09.609Z",
-  "head": "c5f8d5dd39fcb8802e3456b0f04e347b43f05774",
-  "tree": "4f70a66b1c62859df321220261020f714661009f",
+  "generatedAt": "2026-12-01T13:23:54.341Z",
+  "head": "eb3fd67f0e55d299f8dbdf746162bcfdf9faa217",
+  "tree": "435595f034deaeccd683f3d34d0ea68b70c298da",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4142,
+  "trackedFileCount": 4144,
   "excludedFileCount": 676,
-  "scannedFileCount": 3466,
+  "scannedFileCount": 3468,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -7920,7 +7920,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 69
     },
     {
       "path": "tests/unit/renderer/commandbar-focus-handoff.test.tsx",
