@@ -243,7 +243,8 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
  * start for a file an older version wrote (session-restore-newest.ts).
  *
  * FAIL-SAFE throughout:
- *   - A null binder (logging disabled) leaves each record with what it carries.
+ *   - A null binder (logging disabled) leaves each record with what it
+ *     carries (one tab per conversation still applies).
  *   - Shell-only sessions are skipped; non-Claude (Codex) sessions never read
  *     the binder, which only tracks local Claude transcripts: P3.5 stamps them
  *     from their provider's kept conversation (getProviderResumeTarget), a

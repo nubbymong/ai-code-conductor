@@ -163,8 +163,8 @@ export interface TranscriptBinder {
    * aicc_planning#235: the session whose live run owns the conversation (its
    * exact bind, the one-owner rule below), or null when no live session does.
    * The conversation id is matched whatever its case. A launch asks it before
-   * it resumes a conversation, so a second tab never starts on one another
-   * tab is live on (restart-resume-target.ts resumableTarget).
+   * it resumes a conversation, so a second tab never starts on a conversation
+   * another tab is live on (restart-resume-target.ts resumableTarget).
    */
   liveOwnerOf(uuid: string): string | null
 }

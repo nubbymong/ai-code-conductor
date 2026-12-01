@@ -23,7 +23,8 @@
  *   - names a transcript that is there and whose head gives the folder it ran
  *     in (the same read every save makes, resolveResumeTargetFromTranscript).
  * Anything else keeps the saved target, so a file written by an older version
- * with no newer record restores exactly as before.
+ * with no newer record restores exactly as before, apart from the one-tab
+ * rule below (aicc_planning#235).
  *
  * Which tabs: a tab that runs a provider (never a terminal-only tab) whose
  * conversations the transcript binder records, which the provider registry

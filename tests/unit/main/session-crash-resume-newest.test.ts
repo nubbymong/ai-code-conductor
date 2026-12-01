@@ -893,6 +893,17 @@ describe('the start keeps one conversation on one tab (aicc_planning#235)', () =
     expect(text).toMatch(/tab T2 resumes no conversation \(the saved tab state named 11111111-aaaa.*which tab T1 is also saved on and keeps/)
   })
 
+  it('one conversation saved in two cases is still one: one tab keeps it, with or without a save time', async () => {
+    const upper = { ...A, uuid: A.uuid.toUpperCase() }
+    for (const savedAt of [SAVED_AT, null]) {
+      const { out } = await run(file([on('T1', A), on('T2', upper)], savedAt))
+      expect(targets(out)).toEqual([A.uuid, undefined])
+    }
+    // The tab whose record names it keeps it, whatever the case of either.
+    const { out } = await run(file([on('T1', upper), on('T2', A)]), { T2: rec(A, SAVED_AT - 1) })
+    expect(targets(out)).toEqual([undefined, A.uuid])
+  })
+
   it('a tab that moves to its newer record leaves the shared conversation to the other, which keeps it', async () => {
     const { out } = await run(file([on('T1', A), on('T2', A)]), { T1: rec(B, SAVED_AT + 1) })
     expect(targets(out)).toEqual([B.uuid, A.uuid])

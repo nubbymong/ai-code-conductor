@@ -57,20 +57,23 @@ it; with logging off the app never sees the /resume, so the other tab can
 resume it at the same time. No tip mentioned it.
 
 **Tests.** Binder: the other tab's kept bind goes on a bind, comes back on its
-own later bind, case-insensitive, and `liveOwnerOf`. Save: way 2 both orders,
-the exited tab, last bind over carried target, a live bind over another tab's
-last bind or hooks-off guess with that tab first in the list, a bound mark
-never beats a target, ties, no cross, other providers untouched. Main's
-composed core (`app-session-durability`): the save hands the rule main's app
-log, so the "saved with no conversation" line reaches app.log. Durability core with the
-real binder: way 1 through the save on the move, a save of the tab list and
-the exit flush. Start: a pair, the record keeper, three tabs, no save time, the
-mark beside a lost target, no cross, way 1 end to end. Launch: through the real
-`spawnPty`. One existing fixture (a store that never answers) had saved two
-tabs on one conversation by accident of its helper's default; it now gives the
-second tab its own. The #480 cross-attack control (hooks off, two cards in one
-folder) pinned both cards crossing onto one sibling conversation; the
-heuristic is still used, but now only the first card keeps it and the second
-is saved with none. Each new test was seen red with the source changes
-stashed, and each of the four parts was removed alone and its tests failed.
-The legacy ledger gained an `added` row for the new launch test.
+own later bind, and `liveOwnerOf`; both match a conversation id whatever its
+case, tested with an id that has hex letters so upper-casing changes it.
+Save: way 2 both orders, the exited tab, last bind over carried target, a
+live bind over another tab's last bind or hooks-off guess with that tab first
+in the list, a bound mark never beats a target, ties, no cross, other
+providers untouched. Main's composed core (`app-session-durability`): the
+save hands the rule main's app log, so the "saved with no conversation" line
+reaches app.log. Durability core with the real binder: way 1 through the
+save on the move, a save of the tab list and the exit flush. Start: a pair,
+the record keeper, three tabs, no save time, a pair saved in two cases, the
+mark beside a lost target, no cross, way 1 end to end. Launch: through the
+real `spawnPty`. One existing fixture (a store that never answers) had saved
+two tabs on one conversation by accident of its helper's default; it now
+gives the second tab its own. The #480 cross-attack control (hooks off, two
+cards in one folder) pinned both cards crossing onto one sibling
+conversation; the heuristic is still used, but now only the first card keeps
+it and the second is saved with none. Each new test was seen red with the
+source changes stashed, and each of the four parts was removed alone and its
+tests failed. The legacy ledger gained an `added` row for the new launch
+test.

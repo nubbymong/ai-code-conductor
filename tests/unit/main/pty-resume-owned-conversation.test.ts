@@ -6,9 +6,9 @@
 // refused tab A's bind after its CLI had started.
 //
 // A launch now asks the transcript binder which tab's live run owns the
-// conversation it would resume (restart-resume-target.ts resumableTarget). One
-// another tab is live on is not resumed: the tab starts without it, in its
-// own folder, and the log says why.
+// conversation it would resume (restart-resume-target.ts resumableTarget). A
+// conversation another tab is live on is not resumed: the tab starts without
+// it, in its own folder, and the log says why.
 //
 // Real spawnPty, a fake node-pty, and a fake transcript binder whose owners
 // the test sets.

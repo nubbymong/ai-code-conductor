@@ -21,6 +21,8 @@ import type { DiscoveryBinding } from '../../../src/main/logging/transcript-disc
 
 const UUID_X = '11111111-1111-4111-8111-111111111111'
 const UUID_Y = '22222222-2222-4222-8222-222222222222'
+/** An id with hex letters, so upper-casing it changes it (UUID_X has none). */
+const UUID_HEX = 'abcdef12-aaaa-4bbb-8ccc-ddddeeeeffff'
 const pathFor = (uuid: string) => `/home/.claude/projects/proj/${uuid}.jsonl`
 
 interface BindCall { sessionId: string; path: string; confidence: 'exact' | 'heuristic' }
@@ -405,12 +407,19 @@ describe('aicc_planning#235 a bind takes the conversation from every other tab',
 
   it('the conversation is matched whatever its case', () => {
     const { binder, timers } = makeHarness()
-    binder.notifyTranscriptPath('a', pathFor(UUID_X))
+    binder.notifyTranscriptPath('a', pathFor(UUID_HEX))
     timers.advance(100)
     binder.endRun('a')
-    binder.notifyTranscriptPath('b', pathFor(UUID_X.toUpperCase()))
+    binder.notifyTranscriptPath('b', pathFor(UUID_HEX.toUpperCase()))
     timers.advance(100)
     expect(binder.getLastExactResumeTarget('a')).toBeNull()
+    expect(binder.getLastExactResumeTarget('b')).toBe(pathFor(UUID_HEX.toUpperCase()))
+    // The other way round: b's kept bind is in upper case, a takes it back in lower case.
+    binder.endRun('b')
+    binder.notifyTranscriptPath('a', pathFor(UUID_HEX))
+    timers.advance(100)
+    expect(binder.getLastExactResumeTarget('b')).toBeNull()
+    expect(binder.getLastExactResumeTarget('a')).toBe(pathFor(UUID_HEX))
   })
 
   it("a bind of another conversation leaves the other tabs' kept binds alone", () => {
@@ -436,15 +445,20 @@ describe('aicc_planning#235 a bind takes the conversation from every other tab',
 
   it('liveOwnerOf names the tab whose live run owns the conversation, whatever its case, and none once that run ends', () => {
     const { binder, timers } = makeHarness()
-    expect(binder.liveOwnerOf(UUID_X)).toBeNull()
+    expect(binder.liveOwnerOf(UUID_HEX)).toBeNull()
     binder.registerRun('a', '/repo', 0)
-    binder.notifyTranscriptPath('a', pathFor(UUID_X))
+    binder.notifyTranscriptPath('a', pathFor(UUID_HEX))
     timers.advance(100)
-    expect(binder.liveOwnerOf(UUID_X)).toBe('a')
-    expect(binder.liveOwnerOf(UUID_X.toUpperCase())).toBe('a')
+    expect(binder.liveOwnerOf(UUID_HEX)).toBe('a')
+    expect(binder.liveOwnerOf(UUID_HEX.toUpperCase())).toBe('a')
     expect(binder.liveOwnerOf(UUID_Y)).toBeNull()
     binder.endRun('a')
-    expect(binder.liveOwnerOf(UUID_X)).toBeNull()
+    expect(binder.liveOwnerOf(UUID_HEX)).toBeNull()
+    // Bound in upper case, asked in lower case.
+    binder.registerRun('b', '/repo', 0)
+    binder.notifyTranscriptPath('b', pathFor(UUID_HEX.toUpperCase()))
+    timers.advance(100)
+    expect(binder.liveOwnerOf(UUID_HEX)).toBe('b')
   })
 
   it('liveOwnerOf never names a heuristic bind', () => {
