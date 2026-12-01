@@ -2943,3 +2943,78 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     }
   })
 })
+
+// aicc_planning #468: the uninstaller's Your data page, what every real
+// uninstall removes, and what stays on each system. The page wording itself
+// is held word for word by installer-branding-guard.test.ts.
+describe('the Feature Guide says what an uninstall removes and what stays on each system (aicc_planning #468)', () => {
+  const installer = () => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
+  const stays = () => APP_KNOWLEDGE_SECTIONS.flatMap((s) => s.body.split(/\n\n/)).find((p) => p.startsWith('What stays after removing the app.'))
+  const read = (...f: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...f), 'utf8')
+
+  it('the installer paragraph names what every uninstall removes, the Your data page and its two answers, and the silent and update rules', () => {
+    const p = installer()
+    expect(p).toContain("Uninstalling always removes the program, the updates the app downloaded, the in-app browser's temporary files, and the copy of the installer that Setup leaves in the claude-conductor-updater folder")
+    expect(p).toContain('Its second page, Your data, names your data and resources folders and asks whether to keep them, which is the default, or remove them.')
+    expect(p).toContain('so the next install opens on first-run setup and accounts you added in the app need signing in again')
+    expect(p).toContain('and so do your own Claude Code, Codex and SSH folders')
+    expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, and an update never removes any of it.')
+    // The CONFIG question it replaced is gone, here and in the uninstaller.
+    expect(p).not.toContain('the uninstaller asks whether to remove that too')
+    const nsh = read('build', 'installer.nsh')
+    expect(nsh).not.toMatch(/Also remove user configuration data/)
+    // The names the page and the paragraph share.
+    expect(nsh).toContain('!insertmacro MUI_HEADER_TEXT "Your data" ""')
+    expect(nsh).toContain('"Keep them."')
+    expect(nsh).toContain('"Remove them."')
+  })
+
+  it('says what stays on Windows, and which folders to delete by hand on a Mac and on Linux', () => {
+    const p = stays()
+    expect(p, 'a paragraph that starts What stays after removing the app.').toBeDefined()
+    expect(p).toContain('after an uninstall that keeps your data, the data and resources folders')
+    expect(p).toContain('stays until Windows next restarts, because a running program cannot delete itself')
+    expect(p).toContain('A Mac and Linux have no uninstaller')
+    expect(p).toContain('On a Mac they are AI Code Conductor and claude-conductor, both in Library, Application Support in your home folder, and the hidden .ai-code-conductor folder in your home folder')
+    expect(p).toContain('(platform-config.json)')
+    expect(p).toContain('On Linux they are the hidden .ai-code-conductor folder in your home folder, which holds your data and that settings file, and claude-conductor in the hidden .config folder there.')
+    expect(p).toContain('stays in the system temp folder until the system clears it')
+    // The folders it names are the ones the app uses.
+    const paths = read('src', 'main', 'data-paths.ts')
+    expect(paths).toContain("brand: path.join(appSupport, 'AI Code Conductor')")
+    expect(paths).toContain("brand: path.join(homedir(), '.ai-code-conductor', 'data')")
+    const store = read('src', 'main', 'platform-config-store.ts')
+    expect(store).toContain("const BRAND_DIR = join(homedir(), '.ai-code-conductor')")
+    expect(store).toContain("const FILENAME = 'platform-config.json'")
+    expect(JSON.parse(read('package.json')).name).toBe('claude-conductor')
+  })
+
+  it('the user guide lists the same folders and the same two answers', () => {
+    const guide = read('docs', 'USER_GUIDE.md').replace(/\r\n/g, '\n')
+    const at = guide.indexOf('## Removing the app')
+    expect(at, 'a Removing the app section').toBeGreaterThan(-1)
+    const section = guide.slice(at, guide.indexOf('\n## ', at + 1))
+    for (const t of [
+      '**Keep them** (the default)',
+      '**Remove them**',
+      '--delete-app-data',
+      '`~/Library/Application Support/AI Code Conductor`',
+      '`~/Library/Application Support/claude-conductor`',
+      '`~/.ai-code-conductor/data`',
+      '`~/.config/claude-conductor`',
+      '`platform-config.json`',
+      '`%APPDATA%\\claude-conductor`',
+      '`%LOCALAPPDATA%\\claude-conductor-updater`',
+    ]) {
+      expect(section, t).toContain(t)
+    }
+  })
+
+  it('none of the new text uses an em dash or says Codex tab', () => {
+    for (const text of [installer(), stays() ?? '']) {
+      expect(text).not.toMatch(new RegExp(String.fromCharCode(0x2014)))
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
+  })
+})
+

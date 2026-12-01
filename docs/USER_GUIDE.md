@@ -687,6 +687,54 @@ covered above.
 | Toggle sidebar | `Ctrl+B` |
 | Paste clipboard image | `Alt+V` |
 
+## Removing the app
+
+**Windows.** Uninstall from Settings → Apps. The uninstaller always removes
+the program, the updates CCC downloaded (`ccc-upd-*` in the data folder's
+`updates` folder), the in-app browser's temporary profile
+(`%TEMP%\chrome-debug-9222` or `edge-debug-9222`) and the copy of the
+installer that Setup leaves in `%LOCALAPPDATA%\claude-conductor-updater`
+(Setup now also removes that copy right after each install). It ends the
+terminals the session helper still holds and removes the helper's folder.
+
+Its second page, **Your data**, names your data and resources folders and
+asks once:
+
+- **Keep them** (the default): both folders, CCC's own folder of browser
+  sign-ins and caches (`%APPDATA%\claude-conductor`) and its registry key
+  (`HKCU\Software\AI Code Conductor`) stay, and a reinstall picks up where you
+  left off.
+- **Remove them**: deletes what CCC made in those two folders,
+  `%APPDATA%\claude-conductor` and the registry key, so the next install opens
+  on first-run setup, and accounts you added in CCC need signing in again.
+  Anything else in those folders stays, and so do your own `~\.claude`,
+  `~\.codex` and `~\.ssh` folders. From a folder you chose that also holds
+  things of yours, only what no other program makes is removed: names another
+  program could also use (`logs`, `config`, `scripts` and the like) stay
+  there, and so does the folder.
+
+A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`.
+An update never removes anything. After either choice the uninstaller's own
+temporary copy (`Un_A.exe` in `%TEMP%\~nsuA.tmp` or `~nsu.tmp`) stays until
+Windows next restarts, because a running program cannot delete itself, and the
+uninstaller's details list names anything else it could not remove.
+
+**macOS and Linux** have no uninstaller. Deleting the app leaves these
+folders; delete them by hand for a clean start, and CCC then opens on
+first-run setup:
+
+| What | macOS | Linux |
+|---|---|---|
+| Data folder (the resources folder is inside it by default) | `~/Library/Application Support/AI Code Conductor` | `~/.ai-code-conductor/data` |
+| The settings file that names the data folder (`platform-config.json`) | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
+| CCC's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
+
+A data or resources folder you chose at setup is wherever you put it. An
+install from before the rename can use `Claude Conductor` (macOS) or
+`~/.claude-conductor` instead. The in-app browser's temporary profile
+(`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder
+until the system clears it.
+
 ## Troubleshooting
 
 - **CLI not found:** click the CLI indicator at the foot of the window to install
