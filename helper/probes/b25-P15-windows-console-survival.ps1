@@ -145,6 +145,16 @@ public static class P15Launch {
 }
 '@
 
+# A file's text as a plain string, or $null (fix after run 2: Get-Content's string carries PSPath, PSDrive and
+# PSProvider, which To-Json wrote out in full, about 190 MB a check line). The holder rewrites its heartbeat every
+# 200 ms, so a read that meets the writer is tried again.
+function Read-Text([string]$path) {
+  for ($i = 0; $i -lt 5; $i++) {
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try { return [string][IO.File]::ReadAllText($path) } catch { Start-Sleep -Milliseconds 50 }
+  }
+  return $null
+}
 function Get-Proc([int]$procId) { try { return Get-Process -Id $procId -ErrorAction Stop } catch { return $null } }
 function Get-Out([string]$d) { $f = Join-Path $d 'out.log'; if (Test-Path -LiteralPath $f) { $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); try { $r = New-Object IO.StreamReader($fs); return $r.ReadToEnd() } finally { $fs.Close() } } return '' }
 function Type-Line([string]$d, [string]$text) {
@@ -168,7 +178,7 @@ function Holder-State($h, [string]$label) {
   $cpid = [int](Get-Content -LiteralPath (Join-Path $h.dir 'child.pid') -ErrorAction SilentlyContinue)
   $cp = if ($cpid) { Get-Proc $cpid } else { $null }
   $childAlive = ($null -ne $cp) -and ($cp.StartTime.ToUniversalTime().ToString('o') -eq $h.childStart)
-  $hb = Get-Content -LiteralPath (Join-Path $h.dir 'heartbeat') -ErrorAction SilentlyContinue
+  $hb = Read-Text (Join-Path $h.dir 'heartbeat')
   $r = [ordered]@{ holder = $h.name; holderAlive = $alive; childAlive = $childAlive; heartbeat = $hb; sessionId = $(if ($hp) { $hp.SessionId }) }
   if ($alive -and $childAlive) { $r.typed = Type-Line $h.dir ("echo p15-$label-" + $h.name + '-' + (Get-Random)) }
   return $r
@@ -202,7 +212,7 @@ if ($Phase -eq 'start') {
       while (-not (Test-Path -LiteralPath (Join-Path $hd 'child.pid')) -and -not (Test-Path -LiteralPath (Join-Path $hd 'error.txt')) -and $sw.ElapsedMilliseconds -lt 10000) { Start-Sleep -Milliseconds 100 }
       $hp = Get-Proc $hpid
       $rec.start = $(if ($hp) { $hp.StartTime.ToUniversalTime().ToString('o') })
-      $rec.error = Get-Content -LiteralPath (Join-Path $hd 'error.txt') -Raw -ErrorAction SilentlyContinue
+      $rec.error = Read-Text (Join-Path $hd 'error.txt')
       $cpid = [int](Get-Content -LiteralPath (Join-Path $hd 'child.pid') -ErrorAction SilentlyContinue)
       if ($cpid) { $cp = Get-Proc $cpid; $rec.childPid = $cpid; $rec.childName = $(if ($cp) { $cp.ProcessName }); $rec.childStart = $(if ($cp) { $cp.StartTime.ToUniversalTime().ToString('o') }) }
       $rec.sessionId = $(if ($hp) { $hp.SessionId })
