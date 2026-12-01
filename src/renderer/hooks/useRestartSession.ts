@@ -129,8 +129,12 @@ export function remountSession(session: Session, status: 'idle' | 'working', ove
 }
 
 /** The Restart of a session's partner terminal: only the partner's process
- *  is ended, and the session is mounted again so the partner starts anew. */
-export function restartPartnerNow(session: Session, overrides?: Partial<Session>): boolean {
+ *  is ended, and the session is mounted again so the partner starts anew.
+ *  `alone` (2.1.3-beta.24, aicc_planning#473; a partner terminal whose held
+ *  terminal was lost, utils/heldTerminalLost.ts): only the partner's own
+ *  view is mounted again (its own key, partnerGeneration), so the session's
+ *  view and its scrollback stay as they are, shown or not. */
+export function restartPartnerNow(session: Session, overrides?: Partial<Session>, options?: { alone?: boolean }): boolean {
   // The remount below re-keys the main view too. A main tab whose launch
   // started nothing keeps that flag through it, and the remounted view
   // checks the Multi Spawn rule before it starts it (TerminalView), so the
@@ -142,6 +146,13 @@ export function restartPartnerNow(session: Session, overrides?: Partial<Session>
   window.electronAPI.pty.kill(partnerPtyId, 'restart')
   // Clear partner from spawn tracker so it respawns on remount
   clearSpawned(partnerPtyId)
+  if (options?.alone) {
+    const store = useSessionStore.getState()
+    const live = store.getSession(session.id)
+    if (!live) return false
+    store.updateSession(session.id, { ...overrides, partnerGeneration: (live.partnerGeneration ?? 0) + 1 })
+    return true
+  }
   // Force re-mount by bumping createdAt. Merge the live store record +
   // overrides so a pre-restart store mutation (e.g. profileId) survives.
   // The status is the live record's too: an SSH partner pane's Retry

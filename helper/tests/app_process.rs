@@ -13,7 +13,12 @@
 //!   process just ended: Windows may give such an id out again at once.)
 //! - An attach after the app process is gone (the next version taking the
 //!   terminal over, within the away time) keeps the holder while attached,
-//!   and its away clock runs again once that connection lets go.
+//!   and its away clock runs again once that connection lets go, when that
+//!   attach names no process of its own.
+//! - An attach that names its own app process (`appPid`, the next version
+//!   after an update's hand-over) keeps the holder from then on as a launch
+//!   does: past its away time while that process runs, and its away time
+//!   after that process is gone.
 //!
 //! The "app process" here is the fake CLI, sleeping: a process the test
 //! starts and ends. That an id given to another process since (another
@@ -230,9 +235,15 @@ impl App {
         assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
     }
 
-    fn attach(&mut self) {
+    /// Attach from the first byte, naming `app_pid` as the app's own process
+    /// when given.
+    fn attach(&mut self, app_pid: Option<u32>) {
         let id = self.id();
-        let attached = self.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
+        let mut fields = vec![("from", Value::uint(0))];
+        if let Some(pid) = app_pid {
+            fields.push(("appPid", Value::uint(u64::from(pid))));
+        }
+        let attached = self.call(msg("term.attach", id, fields));
         assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
     }
 }
@@ -308,7 +319,7 @@ fn a_clock_holder_whose_app_process_cannot_be_read_ends_on_its_away_time() {
 /// and within the away time the next version attaches. It keeps the
 /// terminal while attached, past the away time; once it lets go, the away
 /// clock runs out as before (nothing keeps the holder for the next
-/// version's process, which launched nothing).
+/// version's process, which names none of its own here).
 #[test]
 fn the_next_version_takes_the_terminal_over_within_the_away_time_and_its_away_clock_runs_once_it_lets_go() {
     let _serial = one_at_a_time();
@@ -319,7 +330,7 @@ fn the_next_version_takes_the_terminal_over_within_the_away_time_and_its_away_cl
     {
         let mut conn = App::connect(&held.0);
         conn.launch(&work, Some(app.pid()));
-        conn.attach();
+        conn.attach(None);
     }
     app.end();
     // The next version, within the away time.
@@ -327,7 +338,7 @@ fn the_next_version_takes_the_terminal_over_within_the_away_time_and_its_away_cl
     assert!(pids::alive(held.0.pid()), "the holder ended before the next version could take it over");
     let let_go = {
         let mut next = App::connect(&held.0);
-        next.attach();
+        next.attach(None);
         std::thread::sleep(Duration::from_secs(AWAY + 2));
         assert!(pids::alive(held.0.pid()), "the holder ran out while the next version was attached");
         Instant::now()
@@ -335,4 +346,43 @@ fn the_next_version_takes_the_terminal_over_within_the_away_time_and_its_away_cl
     assert!(gone(held.0.pid(), WAIT), "the holder outlived its away time once the next version let go");
     let took = let_go.elapsed();
     assert!(took >= Duration::from_secs(AWAY - 1), "the holder ended {took:?} after the next version let go, before its away time");
+}
+
+/// The reviewer of aicc_planning#473: an update's hand-over where the next
+/// version's attach names its own process. The app process that launched
+/// the holder ends; within the away time the next version attaches naming
+/// itself, and then its connection goes (it stalls, as the app that launched
+/// the holder could). The holder outlives its away time while that next
+/// process runs, and ends its away time after that one is gone.
+#[test]
+fn the_next_versions_attach_names_its_own_process_and_the_holder_outlives_its_away_time_while_that_one_runs() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-next");
+    let work = Folder::new("work-next");
+    let mut launcher = FakeApp::start();
+    let held = Held(hold(&store, "app-0005"));
+    {
+        let mut conn = App::connect(&held.0);
+        conn.launch(&work, Some(launcher.pid()));
+        conn.attach(None);
+    }
+    launcher.end();
+    // The next version, within the away time.
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(pids::alive(held.0.pid()), "the holder ended before the next version could take it over");
+    let mut next_app = FakeApp::start();
+    {
+        let mut next = App::connect(&held.0);
+        next.attach(Some(next_app.pid()));
+        // Its connection goes: nobody is attached from here.
+    }
+    std::thread::sleep(Duration::from_secs(AWAY * 2 + 2));
+    assert!(pids::alive(held.0.pid()), "the holder ran out while the next version's process, named in its attach, ran");
+    next_app.end();
+    let ended_app = Instant::now();
+    assert!(pids::alive(held.0.pid()), "the holder ended at once when the next version's process went");
+    assert!(gone(held.0.pid(), WAIT), "the holder outlived the next version's process by more than {WAIT:?}");
+    let took = ended_app.elapsed();
+    assert!(took >= Duration::from_secs(AWAY - 2), "the holder ended {took:?} after the next version's process, before its away time");
+    assert!(took <= Duration::from_secs(AWAY + 6), "the holder ended {took:?} after the next version's process, well past its away time");
 }

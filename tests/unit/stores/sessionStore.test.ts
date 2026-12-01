@@ -218,6 +218,13 @@ describe('sessionStore', () => {
       const a = [makeSession({ id: 'a', sshTmuxPersistent: true })]
       expect(structuralSessionsEqual(a, [{ ...a[0], sshTmuxPersistent: false }])).toBe(false)
     })
+
+    it('treats the partner terminal\'s own remount count as STRUCTURAL (aicc_planning#473: only a shell re-render mounts a lost partner again)', () => {
+      const a = [makeSession({ id: 'a' })]
+      expect(structuralSessionsEqual(a, [{ ...a[0], partnerGeneration: 1 }])).toBe(false)
+      const b = [makeSession({ id: 'b', partnerGeneration: 1 })]
+      expect(structuralSessionsEqual(b, [{ ...b[0], partnerGeneration: 2 }])).toBe(false)
+    })
   })
 
   describe('getSession', () => {

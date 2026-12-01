@@ -1,8 +1,10 @@
 /**
  * aicc_planning#473 (the owner, 1 Dec 2026: "Yes they should have resumed not
- * crashed."): a tab whose held terminal found its holder gone when it went to
- * attach again starts again on its own, through its own Restart, instead of
- * staying ended (utils/heldTerminalLost.ts):
+ * crashed."): a tab whose held terminal could not be attached again starts
+ * again on its own, through its own Restart, instead of staying ended
+ * (utils/heldTerminalLost.ts). Main says so on one channel with the
+ * terminal's id just before its exit; one listener decides at once, and the
+ * terminal's view reads what was decided at its exit (takeLostExit):
  *
  * - a Claude Code tab resumes its own conversation, read by its own id, and
  *   passed as the start's `resume` exactly as a restored tab carries it
@@ -10,12 +12,17 @@
  *   another tab's;
  * - with none known, it opens the resume picker, as a restore with none does;
  * - a Codex tab restarts as its own Restart does (main resumes the
- *   conversation it keeps), with no picker and nothing read;
- * - a plain terminal starts again in its folder, and a partner terminal
- *   restarts its partner only;
- * - exactly one start, and at most one a minute per tab: a second loss
- *   within a minute leaves the tab ended, saying so;
- * - the new view shows one line, once.
+ *   conversation it keeps, if it keeps one), with no picker, and its note
+ *   claims no resume;
+ * - a plain terminal starts again in its folder;
+ * - a tab is one thing (the review): a partner terminal lost alone starts
+ *   again by its own view (the session's view is not mounted again); a
+ *   session lost with its partner starts both with one Restart, in either
+ *   order of the two losses, and never starts the session without its
+ *   conversation;
+ * - exactly one start, and at most one a minute per terminal: a second loss
+ *   within a minute leaves it ended, saying so;
+ * - the new start shows one note, once.
  *
  * The real stores, spawn tracker and Restart; main's IPC is a stub.
  */
@@ -29,7 +36,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { markSpawned, hasSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const lost = await import('../../../src/renderer/utils/heldTerminalLost')
-const { startAgainAfterLostTerminal, takeLostTerminalStartLine, LOST_TERMINAL_LINES, RESTART_GAP_MS, _resetLostTerminalsForTest } = lost
+const { heldTerminalLost, listenForLostTerminals, takeLostExit, forgetLostExit, takeLostTerminalNote, LOST_TERMINAL_NOTES, LOST_AGAIN_TOO_SOON, RESTART_GAP_MS, _resetLostTerminalsForTest } = lost
 
 const A_UUID = '11111111-2222-4333-8444-555555555555'
 const B_UUID = '66666666-7777-4888-9999-aaaaaaaaaaaa'
@@ -42,10 +49,18 @@ const tab = (id: string, over: Record<string, unknown> = {}) => ({
   id, configId: `cfg-${id}`, label: id, workingDirectory: '/work', color: '#fff', status: 'working', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
 }) as never
 
-/** Lets the start that follows the exit run. */
+/** Lets a start that waits for the tab's conversation run. */
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
 const session = (id: string) => useSessionStore.getState().getSession(id)
+const createdAt = (id: string) => (session(id) as { createdAt: number } | undefined)?.createdAt
+
+/** The conversation read held until the test answers it. */
+function heldTargets(): { answer: () => void } {
+  const waiting: Array<() => void> = []
+  getResumeTarget.mockImplementation((id: string) => new Promise((r) => { waiting.push(() => r(targets[id] ?? null)) }))
+  return { answer: () => { for (const w of waiting.splice(0)) w() } }
+}
 
 beforeEach(() => {
   _resetLostTerminalsForTest()
@@ -56,127 +71,248 @@ beforeEach(() => {
   useSessionStore.setState({ sessions: [tab('tab-a'), tab('tab-b')], activeSessionId: 'tab-a' })
 })
 
+describe('one listener hears every lost terminal', () => {
+  it('is set up once, whatever number of views ask, and a notice it hears decides at once', () => {
+    let heard: ((id: string) => void) | undefined
+    const pty = { onHeldTerminalLost: vi.fn((cb: (id: string) => void) => { heard = cb; return () => {} }) }
+    listenForLostTerminals(pty)
+    listenForLostTerminals(pty)
+    expect(pty.onHeldTerminalLost).toHaveBeenCalledTimes(1)
+    heard!('tab-a')
+    expect(takeLostExit('tab-a')).toEqual({ restarting: true })
+  })
+
+  it('a preload without the channel (an older one) sets nothing up, and a later one still can', () => {
+    listenForLostTerminals({} as never)
+    const pty = { onHeldTerminalLost: vi.fn(() => () => {}) }
+    listenForLostTerminals(pty)
+    expect(pty.onHeldTerminalLost).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a Claude Code tab whose held terminal was lost', () => {
-  it('starts again once, through its Restart, on its own conversation and never the other tab\'s, and its new view says so once', async () => {
+  it('starts again once, through its Restart, on its own conversation and never the other tab\'s; its exit reads as restarting, once; its new start\'s note says the conversation was resumed, once', async () => {
     markSpawned('tab-a')
-    const before = session('tab-a')
-    expect(startAgainAfterLostTerminal('tab-a')).toEqual({ restarting: true })
+    const before = createdAt('tab-a')
+    heldTerminalLost('tab-a')
+    expect(takeLostExit('tab-a')).toEqual({ restarting: true })
+    expect(takeLostExit('tab-a')).toBeUndefined()
     await settle()
     expect(getResumeTarget.mock.calls).toEqual([['tab-a']])
     // The restore's own fields, which the next spawn passes as `resume`.
     expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a', status: 'idle' })
-    expect((session('tab-a') as { createdAt: number }).createdAt).not.toBe((before as { createdAt: number }).createdAt)
+    expect(createdAt('tab-a')).not.toBe(before)
     expect(session('tab-b')).not.toHaveProperty('resumeUuid')
     // Its own Restart: its process ended as a Restart's, the tracker cleared
-    // so the remounted view starts it, and no picker over the resume.
+    // by that kill so the remounted view starts it, and no picker over the resume.
     expect(kill.mock.calls).toEqual([['tab-a', 'restart']])
     expect(hasSpawned('tab-a')).toBe(false)
     expect(shouldUseResumePicker('tab-a')).toBe(false)
-    expect(takeLostTerminalStartLine('tab-a')).toBe(LOST_TERMINAL_LINES.resumed)
-    expect(takeLostTerminalStartLine('tab-a')).toBeUndefined()
-    expect(takeLostTerminalStartLine('tab-b')).toBeUndefined()
+    expect(takeLostTerminalNote('tab-a')).toBe(LOST_TERMINAL_NOTES.resumed)
+    expect(takeLostTerminalNote('tab-a')).toBeUndefined()
+    expect(takeLostTerminalNote('tab-b')).toBeUndefined()
+  })
+
+  it('nothing clears its spawn tracker before its Restart\'s own kill, so a view mounted meanwhile adopts instead of starting a second time', async () => {
+    const read = heldTargets()
+    markSpawned('tab-a')
+    heldTerminalLost('tab-a')
+    await settle()
+    expect(hasSpawned('tab-a')).toBe(true)
+    expect(kill).not.toHaveBeenCalled()
+    read.answer()
+    await settle()
+    expect(kill.mock.calls).toEqual([['tab-a', 'restart']])
+    expect(hasSpawned('tab-a')).toBe(false)
   })
 
   it('with no conversation known, opens the resume picker, as a restore with none does', async () => {
     getResumeTarget.mockImplementation(async () => null)
-    startAgainAfterLostTerminal('tab-a')
+    heldTerminalLost('tab-a')
     await settle()
     expect(session('tab-a')).not.toHaveProperty('resumeUuid')
     expect(shouldUseResumePicker('tab-a')).toBe(true)
-    expect(takeLostTerminalStartLine('tab-a')).toBe(LOST_TERMINAL_LINES.pick)
+    expect(takeLostTerminalNote('tab-a')).toBe(LOST_TERMINAL_NOTES.pick)
   })
 
   it('a partner terminal that still runs is left running', async () => {
     markSpawned('tab-a-partner')
-    startAgainAfterLostTerminal('tab-a')
+    heldTerminalLost('tab-a')
     await settle()
     expect(kill.mock.calls).toEqual([['tab-a', 'restart']])
     expect(hasSpawned('tab-a-partner')).toBe(true)
   })
 
-  it('a tab closed while its conversation is read is not started', async () => {
-    let answer: (v: { uuid: string; cwd: string }) => void = () => {}
-    getResumeTarget.mockImplementation(() => new Promise((r) => { answer = r }))
-    startAgainAfterLostTerminal('tab-a')
+  it('a tab closed while its conversation is read is not started, and nothing is left for a later exit or start', async () => {
+    const read = heldTargets()
+    heldTerminalLost('tab-a')
     await settle()
     useSessionStore.setState({ sessions: [tab('tab-b')], activeSessionId: 'tab-b' })
-    answer(targets['tab-a'])
+    read.answer()
     await settle()
     expect(kill).not.toHaveBeenCalled()
     expect(session('tab-a')).toBeUndefined()
-    expect(takeLostTerminalStartLine('tab-a')).toBeUndefined()
+    expect(takeLostTerminalNote('tab-a')).toBeUndefined()
+    expect(takeLostExit('tab-a')).toBeUndefined()
+  })
+
+  it('a decision its exit never read (a pane not shown then) is forgotten once a start of that terminal has started a process', () => {
+    heldTerminalLost('tab-a')
+    forgetLostExit('tab-a')
+    expect(takeLostExit('tab-a')).toBeUndefined()
   })
 })
 
-describe('never a loop: at most one start on its own a minute per tab', () => {
-  it('a second loss within a minute leaves the tab ended, saying so; after a minute it starts again', async () => {
-    let now = 1_000_000
-    const restartSession = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)
-    const deps = { getSession: session, resumeTarget: async (id: string) => targets[id] ?? null, restartSession, restartPartner: vi.fn(() => true), now: () => now }
-    expect(startAgainAfterLostTerminal('tab-a', deps)).toEqual({ restarting: true })
+describe('never a loop: at most one start on its own a minute per terminal', () => {
+  const depsAt = (clock: { now: number }, restartSession = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)) => ({
+    getSession: session, resumeTarget: async (id: string) => targets[id] ?? null, restartSession, restartPartner: vi.fn(() => true), clearSpawned: vi.fn(), now: () => clock.now,
+  })
+
+  it('a second loss within a minute leaves the terminal ended, saying so; after a minute it starts again', async () => {
+    const clock = { now: 1_000_000 }
+    const deps = depsAt(clock)
+    heldTerminalLost('tab-a', deps)
+    expect(takeLostExit('tab-a')).toEqual({ restarting: true })
     await settle()
-    now += RESTART_GAP_MS - 1
-    expect(startAgainAfterLostTerminal('tab-a', deps)).toEqual({ restarting: false, line: LOST_TERMINAL_LINES.tooSoon })
+    clock.now += RESTART_GAP_MS - 1
+    heldTerminalLost('tab-a', deps)
+    expect(takeLostExit('tab-a')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON })
     // Another tab has its own minute.
-    expect(startAgainAfterLostTerminal('tab-b', deps)).toEqual({ restarting: true })
+    heldTerminalLost('tab-b', deps)
+    expect(takeLostExit('tab-b')).toEqual({ restarting: true })
     await settle()
-    now += 1
-    expect(startAgainAfterLostTerminal('tab-a', deps)).toEqual({ restarting: true })
+    clock.now += 1
+    heldTerminalLost('tab-a', deps)
+    expect(takeLostExit('tab-a')).toEqual({ restarting: true })
     await settle()
-    expect(restartSession.mock.calls.map((c) => [(c[0] as { id: string }).id, c[1]])).toEqual([
+    expect(deps.restartSession.mock.calls.map((c) => [(c[0] as { id: string }).id, c[1]])).toEqual([
       ['tab-a', { resumeUuid: A_UUID, resumeCwd: '/work/a' }],
       ['tab-b', { resumeUuid: B_UUID, resumeCwd: '/work/b' }],
       ['tab-a', { resumeUuid: A_UUID, resumeCwd: '/work/a' }],
     ])
   })
 
-  it('a terminal with no tab left stays ended with its usual line, and starts nothing', async () => {
-    const restartSession = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)
-    const deps = { getSession: session, resumeTarget: async () => null, restartSession, restartPartner: vi.fn(() => true), now: () => 1 }
-    expect(startAgainAfterLostTerminal('tab-gone', deps)).toEqual({ restarting: false, line: null })
-    expect(startAgainAfterLostTerminal('tab-gone-partner', deps)).toEqual({ restarting: false, line: null })
+  it('a terminal with no tab left: nothing is decided and nothing starts, so its view ends as it would', async () => {
+    const deps = depsAt({ now: 1 })
+    heldTerminalLost('tab-gone', deps)
+    heldTerminalLost('tab-gone-partner', deps)
     await settle()
-    expect(restartSession).not.toHaveBeenCalled()
+    expect(takeLostExit('tab-gone')).toBeUndefined()
+    expect(takeLostExit('tab-gone-partner')).toBeUndefined()
+    expect(deps.restartSession).not.toHaveBeenCalled()
+    expect(deps.restartPartner).not.toHaveBeenCalled()
   })
 
-  it('a Restart that is refused leaves no line for a later view', async () => {
-    const deps = { getSession: session, resumeTarget: async (id: string) => targets[id] ?? null, restartSession: vi.fn(() => false), restartPartner: vi.fn(() => true), now: () => 1 }
-    startAgainAfterLostTerminal('tab-a', deps)
+  it('a Restart that is refused leaves no note and no decision, and clears the spawn tracker kept for it', async () => {
+    const deps = depsAt({ now: 1 }, vi.fn(() => false))
+    heldTerminalLost('tab-a', deps)
     await settle()
-    expect(takeLostTerminalStartLine('tab-a')).toBeUndefined()
+    expect(takeLostTerminalNote('tab-a')).toBeUndefined()
+    expect(takeLostExit('tab-a')).toBeUndefined()
+    expect(deps.clearSpawned.mock.calls).toEqual([['tab-a']])
   })
 })
 
-describe('a Codex tab, a plain terminal and a partner terminal', () => {
-  it('a Codex tab, which main knows no target for, restarts as its own Restart does: no picker, its conversation resumed by main', async () => {
+describe('a Codex tab and a plain terminal', () => {
+  it('a Codex tab, which main knows no target for, restarts as its own Restart does: no picker, and a note that claims no resume', async () => {
     useSessionStore.setState({ sessions: [tab('tab-c', { provider: 'codex' })], activeSessionId: 'tab-c' })
-    startAgainAfterLostTerminal('tab-c')
+    heldTerminalLost('tab-c')
     await settle()
     expect(getResumeTarget.mock.calls).toEqual([['tab-c']])
     expect(session('tab-c')).not.toHaveProperty('resumeUuid')
     expect(kill.mock.calls).toEqual([['tab-c', 'restart']])
     expect(shouldUseResumePicker('tab-c')).toBe(false)
-    expect(takeLostTerminalStartLine('tab-c')).toBe(LOST_TERMINAL_LINES.resumed)
+    expect(takeLostTerminalNote('tab-c')).toBe(LOST_TERMINAL_NOTES.restarted)
+    expect(LOST_TERMINAL_NOTES.restarted).not.toMatch(/resum/)
   })
 
   it('a Terminal only tab starts again in its folder: nothing read, no picker', async () => {
     useSessionStore.setState({ sessions: [tab('tab-t', { shellOnly: true })], activeSessionId: 'tab-t' })
-    startAgainAfterLostTerminal('tab-t')
+    heldTerminalLost('tab-t')
     await settle()
     expect(getResumeTarget).not.toHaveBeenCalled()
     expect(session('tab-t')).toMatchObject({ workingDirectory: '/work', shellOnly: true })
     expect(shouldUseResumePicker('tab-t')).toBe(false)
-    expect(takeLostTerminalStartLine('tab-t')).toBe(LOST_TERMINAL_LINES.terminal)
+    expect(takeLostTerminalNote('tab-t')).toBe(LOST_TERMINAL_NOTES.terminal)
+  })
+})
+
+describe('a tab is one thing: its session terminal and its partner terminal (the review)', () => {
+  it('a partner terminal lost on its own starts again by its own view alone: the session\'s view is not mounted again, its tracker stays, and the partner\'s own key moves', () => {
+    markSpawned('tab-a')
+    markSpawned('tab-a-partner')
+    const before = createdAt('tab-a')
+    heldTerminalLost('tab-a-partner')
+    expect(takeLostExit('tab-a-partner')).toEqual({ restarting: true })
+    expect(kill.mock.calls).toEqual([['tab-a-partner', 'restart']])
+    expect(hasSpawned('tab-a-partner')).toBe(false)
+    expect(hasSpawned('tab-a')).toBe(true)
+    expect(createdAt('tab-a')).toBe(before)
+    expect(session('tab-a')).toMatchObject({ partnerGeneration: 1 })
+    expect(getResumeTarget).not.toHaveBeenCalled()
+    expect(takeLostTerminalNote('tab-a-partner')).toBe(LOST_TERMINAL_NOTES.terminal)
+    expect(takeLostTerminalNote('tab-a')).toBeUndefined()
   })
 
-  it('a partner terminal restarts its partner only, and its own new view says so', async () => {
+  it('the session lost first, then its partner before the session starts: one Restart of the tab starts both, on the session\'s own conversation, and the session never starts without it', async () => {
+    const read = heldTargets()
     markSpawned('tab-a')
-    startAgainAfterLostTerminal('tab-a-partner')
+    markSpawned('tab-a-partner')
+    const before = createdAt('tab-a')
+    heldTerminalLost('tab-a')
+    heldTerminalLost('tab-a-partner')
     await settle()
-    expect(kill.mock.calls).toEqual([['tab-a-partner', 'restart']])
+    // Nothing started meanwhile: no partner restart of its own, no remount.
+    expect(kill).not.toHaveBeenCalled()
+    expect(createdAt('tab-a')).toBe(before)
+    expect(session('tab-a')).not.toHaveProperty('partnerGeneration')
     expect(hasSpawned('tab-a')).toBe(true)
-    expect(getResumeTarget).not.toHaveBeenCalled()
-    expect(takeLostTerminalStartLine('tab-a-partner')).toBe(LOST_TERMINAL_LINES.terminal)
-    expect(takeLostTerminalStartLine('tab-a')).toBeUndefined()
+    read.answer()
+    await settle()
+    // The one Restart: the session's process and its partner's ended as a
+    // Restart's, both views mounted again by one remount.
+    expect(kill.mock.calls).toEqual([['tab-a', 'restart'], ['tab-a-partner', 'restart']])
+    expect(createdAt('tab-a')).not.toBe(before)
+    expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a' })
+    expect(session('tab-a')).not.toHaveProperty('partnerGeneration')
+    expect(hasSpawned('tab-a')).toBe(false)
+    expect(hasSpawned('tab-a-partner')).toBe(false)
+    expect(takeLostExit('tab-a')).toEqual({ restarting: true })
+    expect(takeLostExit('tab-a-partner')).toEqual({ restarting: true })
+    expect(takeLostTerminalNote('tab-a')).toBe(LOST_TERMINAL_NOTES.resumed)
+    expect(takeLostTerminalNote('tab-a-partner')).toBe(LOST_TERMINAL_NOTES.terminal)
+  })
+
+  it('the partner lost first, then the session: the partner starts by its own view at once, the session\'s view was not mounted again so it hears its own loss, and the session starts on its own conversation leaving the new partner running', async () => {
+    markSpawned('tab-a')
+    markSpawned('tab-a-partner')
+    const before = createdAt('tab-a')
+    heldTerminalLost('tab-a-partner')
+    expect(createdAt('tab-a')).toBe(before)
+    expect(session('tab-a')).toMatchObject({ partnerGeneration: 1 })
+    // The partner's new view starts it.
+    markSpawned('tab-a-partner')
+    heldTerminalLost('tab-a')
+    expect(takeLostExit('tab-a')).toEqual({ restarting: true })
+    await settle()
+    expect(kill.mock.calls).toEqual([['tab-a-partner', 'restart'], ['tab-a', 'restart']])
+    expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a', partnerGeneration: 1 })
+    expect(createdAt('tab-a')).not.toBe(before)
+    expect(hasSpawned('tab-a-partner')).toBe(true)
+  })
+
+  it('a session Restart that is refused while its partner was lost with it: the partner starts by its own view instead', async () => {
+    markSpawned('tab-a')
+    markSpawned('tab-a-partner')
+    const read = heldTargets()
+    const restartPartner = vi.fn((_s: { id: string }) => true)
+    const deps = { getSession: session, resumeTarget: (id: string) => getResumeTarget(id), restartSession: vi.fn(() => false), restartPartner, clearSpawned: vi.fn(), now: () => 1 }
+    heldTerminalLost('tab-a', deps)
+    heldTerminalLost('tab-a-partner', deps)
+    expect(restartPartner).not.toHaveBeenCalled()
+    read.answer()
+    await settle()
+    expect(restartPartner.mock.calls.map((c) => c[0].id)).toEqual(['tab-a'])
+    expect(takeLostExit('tab-a-partner')).toEqual({ restarting: true })
   })
 })

@@ -27,7 +27,7 @@ import { readConfig } from '../config-manager'
 import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
-import { IPC, ptyHeldTerminalLostChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
+import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldTerminalLostNotice, setReplayAtHolderSizeNotice } from '../session-helper/helper-pty'
 import { keptTabClosed, keptTabShown, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
@@ -814,14 +814,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return true
   })
 
-  // 2.1.3-beta.24 (aicc_planning#473): a tab whose held terminal found its
-  // holder gone when it went to attach again is told so just before its exit,
-  // on the same window, so it starts again on its own and resumes its
-  // conversation (renderer/utils/heldTerminalLost.ts) instead of staying ended.
+  // 2.1.3-beta.24 (aicc_planning#473): a tab whose held terminal could not be
+  // attached again is told so just before its exit, on the same window, so it
+  // starts again on its own and resumes its conversation
+  // (renderer/utils/heldTerminalLost.ts) instead of staying ended. One channel
+  // with the terminal's id, which the renderer hears whether or not a view of
+  // that terminal is listening (a pane not shown yet).
   setHeldTerminalLostNotice((sessionId) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    win.webContents.send(ptyHeldTerminalLostChannel(sessionId))
+    win.webContents.send(IPC.PTY_HELD_TERMINAL_LOST, sessionId)
   })
 
   // WP2 PR 4, P4.1 (row 51): whether a Codex session's launch carried the

@@ -138,13 +138,16 @@ export interface HelperPtyDriver {
    *  (`hookKinds`). Undefined: the spec's environment, and no `hookKinds`.
    *  Only for this launch: the usual way keeps the spawn's own environment. */
   launchHooks?(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined
-  /** The app's own process id for the launch on `conn` (`appPid`,
+  /** The app's own process id for a launch or an attach on `conn` (`appPid`,
    *  2.1.3-beta.24, aicc_planning#473): a clock holder on this computer then
    *  does not end by its away clock while this process runs, so a stalled
-   *  main process finds its terminals still held. Undefined: no `appPid` (a
-   *  holder on another machine, which cannot see this process, or one whose
-   *  hello does not offer `app`). */
-  launchAppPid?(conn: HolderConnection): number | undefined
+   *  main process finds its terminals still held. Named at every attach too
+   *  (a take-over after an update or a crash, the Machines page's Re-attach,
+   *  an attach again), so a terminal this process did not launch is kept by
+   *  it from then on. Undefined: no `appPid` (a holder on another machine,
+   *  which cannot see this process, or one whose hello does not offer
+   *  `app`). */
+  appPid?(conn: HolderConnection): number | undefined
   /** 2.1.3-beta.24 (aicc_planning#473): a tab's terminal on this computer
    *  whose holder was gone when it went to attach again (its connection had
    *  dropped, and the holder ended meanwhile). Set: the tab is told, just
@@ -298,11 +301,12 @@ export function setReplayAtHolderSizeNotice(notice: ReplayAtHolderSizeNotice | u
 
 /**
  * 2.1.3-beta.24 (aicc_planning#473): how a tab is told that its terminal's
- * holder was gone when the terminal went to attach again, just before the
- * terminal's exit (LOST_EXIT_CODE) reaches it: the tab then starts again on
- * its own, resuming its conversation, instead of staying ended
- * (renderer/utils/heldTerminalLost.ts). The PTY handlers send it on its own
- * channel to the app's window (ipc/pty-handlers.ts), by the tab's id.
+ * holder could not be attached again, just before the terminal's exit
+ * (LOST_EXIT_CODE) reaches it: the tab then starts again on its own,
+ * resuming its conversation, instead of staying ended
+ * (renderer/utils/heldTerminalLost.ts). The PTY handlers send it to the
+ * app's window on one channel with the terminal's id (ipc/pty-handlers.ts),
+ * so the renderer hears it whether or not a view of that terminal listens.
  */
 export type HeldTerminalLostNotice = (sessionId: string) => void
 let heldTerminalLostNotice: HeldTerminalLostNotice | undefined
@@ -685,12 +689,7 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
-    let appPid: number | undefined
-    try {
-      appPid = this.driver.launchAppPid?.(conn)
-    } catch (err) {
-      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
-    }
+    const appPid = this.appPidFor(conn, 'the launch')
     try {
       const launched = await conn.request({
         t: 'term.launch',
@@ -841,11 +840,26 @@ export class HelperPty implements IPty {
     this.sizeWait = undefined
   }
 
+  /** The driver's `appPid` for `conn`, read before `what` is sent; a driver
+   *  that throws names none (logged). */
+  private appPidFor(conn: HolderConnection, what: string): number | undefined {
+    try {
+      return this.driver.appPid?.(conn)
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before ${what}: ${(err as Error).message}`)
+      return undefined
+    }
+  }
+
   private async attach(conn: HolderConnection, from: number, mode: AttachMode): Promise<void> {
     this.attaching = true
+    // 2.1.3-beta.24 (the reviewer of aicc_planning#473): every attach names
+    // this process to a holder on this computer that takes it, so a terminal
+    // this process took over is kept through its stall as one it launched is.
+    const appPid = this.appPidFor(conn, 'the attach')
     let reply: Record<string, unknown>
     try {
-      reply = await conn.request({ t: 'term.attach', from }, (m) => {
+      reply = await conn.request({ t: 'term.attach', from, ...(appPid !== undefined ? { appPid } : {}) }, (m) => {
         // Before the replay that follows the reply: the offset starts where
         // the holder starts, and a cut (the ring no longer holds `from`) ends
         // a character split there. With no new gap, a cut character still
@@ -1323,7 +1337,11 @@ export class HelperPty implements IPty {
     const now = this.now()
     this.reattachTimes = this.reattachTimes.filter((t) => now - t < REATTACH_WINDOW_MS)
     if (!record || this.reattachTimes.length >= REATTACH_TRIES) {
-      this.giveUp(`${why}, and it was attached again ${REATTACH_TRIES} times within a minute`)
+      // Given up on, its holder ended: lost like a holder that is gone, so a
+      // tab's terminal starts again on its own (aicc_planning#473; an app that
+      // stalls in short bursts under a busy session ends up here, and the
+      // tab's once-a-minute limit keeps that from becoming a loop).
+      this.lost(`${why}, and it was attached again ${REATTACH_TRIES} times within a minute`)
       return
     }
     this.reattachTimes.push(now)
@@ -1439,7 +1457,10 @@ export class HelperPty implements IPty {
   /**
    * Send the holder its end over `conn`, or over a connection of its own when
    * that one is gone. Answers the code the holder reported; null when it did
-   * not answer within END_WAIT_MS (it is gone, or it ends by its away clock).
+   * not answer within END_WAIT_MS. Then it is gone, or it ends by its away
+   * clock, but one kept by this app's process (`appPid`, aicc_planning#473)
+   * that runs on and does not answer ends only once this process is gone
+   * (docs/remote/helper-protocol.md section 15, the away clock).
    */
   private async sendEnd(conn: HolderConnection | undefined): Promise<number | null> {
     const record = this.record
@@ -1472,20 +1493,6 @@ export class HelperPty implements IPty {
    * its holder is ended too (unless another connection took it), so no shell
    * outlives its tab, and `ended` settles once that is done.
    */
-  /**
-   * 2.1.3-beta.24 (aicc_planning#473): its holder was gone when it went to
-   * attach again. A tab's terminal on this computer (restartsWhenLost) tells
-   * its tab first, so the tab starts again on its own; then it gives up as
-   * before, and the tab gets its exit (LOST_EXIT_CODE) right after the notice.
-   */
-  private lost(why: string): void {
-    if (this.exited || this.released) return
-    if (this.driver.restartsWhenLost) {
-      try { heldTerminalLostNotice?.(this.label) } catch { /* the tab only reads it as ended */ }
-    }
-    this.giveUp(why)
-  }
-
   private giveUp(why: string, endIt = true): void {
     if (this.exited || this.released) return
     this.driver.log(`[session-helper] ${this.sid}: ${why}`)
@@ -1498,6 +1505,24 @@ export class HelperPty implements IPty {
       conn?.close()
       this.resolveEnded()
     })
+  }
+
+  /**
+   * 2.1.3-beta.24 (aicc_planning#473): its holder could not be attached
+   * again (it was gone, it was ending, or the connection kept dropping). A
+   * tab's terminal on this computer (restartsWhenLost) tells its tab first,
+   * so the tab starts again on its own; then it gives up as before, and the
+   * tab gets its exit (LOST_EXIT_CODE) right after the notice. Not when the
+   * tab itself is ending it (a close or a Restart pressed while it attached
+   * again: `ending`): only its exit follows then, which a replaced run's
+   * view never hears.
+   */
+  private lost(why: string): void {
+    if (this.exited || this.released) return
+    if (this.driver.restartsWhenLost && !this.ending) {
+      try { heldTerminalLostNotice?.(this.label) } catch { /* the tab only reads it as ended */ }
+    }
+    this.giveUp(why)
   }
 
   /**

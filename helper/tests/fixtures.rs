@@ -208,11 +208,18 @@ fn described(req: &Request) -> Value {
             if let Some(kinds) = &l.hook_kinds {
                 m.push(("hookKinds", Value::Arr(kinds.iter().map(|k| Value::Str(k.clone())).collect())));
             }
+            // The app's own process (2.1.3-beta.24), only when it was named.
+            if let Some(pid) = l.app_pid {
+                m.push(("appPid", Value::uint(u64::from(pid))));
+            }
             Value::obj(m)
         }
-        Request::Attach { id, from } => {
+        Request::Attach { id, from, app_pid } => {
             let mut m = head("term.attach", *id);
             m.push(("from", Value::uint(*from)));
+            if let Some(pid) = app_pid {
+                m.push(("appPid", Value::uint(u64::from(*pid))));
+            }
             Value::obj(m)
         }
         Request::Resize { id, size } => {

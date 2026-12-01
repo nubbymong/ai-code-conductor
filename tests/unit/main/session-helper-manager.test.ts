@@ -590,6 +590,37 @@ describe('a crash: held terminals come back', () => {
     expect(Object.keys(helper.holders.get(osid)!.launch ?? {})).not.toContain('appPid')
   })
 
+  it('aicc_planning#473 (the review): after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
+    const first = await started(makeManager())
+    setSessionHelper(first)
+    const id = 'abcdef0123456789abcdefed'
+    spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    const sid = heldSessionId(id)
+    await until(() => !!helper.holders.get(sid)?.attached, 'the terminal to attach')
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+    const older = 'abcdef0123456789abcdefee'
+    spawnPlainPty({ plain: true, sessionId: older }, SHELL, [], opts())
+    const osid = heldSessionId(older)
+    await until(() => !!helper.holders.get(osid)?.attached, 'the older holder\'s terminal to attach')
+    expect(helper.holders.get(sid)!.caps).toContain('app')
+    expect(helper.holders.get(osid)!.caps).not.toContain('app')
+    crash(first)
+
+    const second = makeManager()
+    setSessionHelper(second)
+    void second.start({ atStartup: true })
+    await until(() => helper.holders.get(sid)!.attaches === 2 && helper.holders.get(osid)!.attaches === 2, 'the keepers')
+    const attachesOf = (s: string) => helper.holders.get(s)!.requests.filter((r) => r.t === 'term.attach')
+    expect(attachesOf(sid)[1]).toEqual({ t: 'term.attach', id: expect.any(Number), from: 0, appPid: process.pid })
+    expect(attachesOf(osid)[1]).toEqual({ t: 'term.attach', id: expect.any(Number), from: 0 })
+    // The restored tab takes it over, naming this process too.
+    const p = spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    expect(await (p as HelperPty).adoption).toBe(true)
+    await until(() => helper.holders.get(sid)!.attaches === 3, 'the tab to replace the keeper')
+    expect(attachesOf(sid)[2]).toMatchObject({ t: 'term.attach', appPid: process.pid })
+  })
+
   it("the redraw after a replay from the middle: one resize at the tab's size on the console built into Windows (a plain terminal, launched or taken over, and a Claude Code session), one row shorter and back on node-pty's bundled ConPTY and off Windows (2.1.3-beta.13, plan section A4)", async () => {
     const first = await startedWith(makeManager(), ON_BOTH)
     setSessionHelper(first)

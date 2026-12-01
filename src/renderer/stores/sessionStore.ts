@@ -187,6 +187,13 @@ export interface Session {
    *  (settleOwnStart), and cleared when a PTY starts (markLive). Ephemeral,
    *  like ptyExited: not persisted. */
   neverStarted?: boolean
+  /** 2.1.3-beta.24 (aicc_planning#473): how many times the partner
+   *  terminal's own view was mounted again on its own, without the tab's
+   *  (part of its key, PartnerTerminalPane): a partner terminal whose held
+   *  terminal was lost starts again so, and the session's view, with its
+   *  scrollback, stays as it is (utils/heldTerminalLost.ts). Ephemeral, like
+   *  ptyExited: not persisted. */
+  partnerGeneration?: number
   /** True only for an in-progress add-account or re-auth login shell; drives
    *  the /login guidance banner, and asks main to start Claude Code in the
    *  tab (signInTabStartsClaude, aicc_planning#458). Cleared once the account
@@ -481,6 +488,10 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // 2.1.3-beta.19: the persistence chip names the helper for a kept tab, and the
   // mark lands on one late tick (the start's flow state), as the fields above.
   'remoteVia',
+  // 2.1.3-beta.24 (aicc_planning#473): the partner terminal's own key
+  // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
+  // again by it alone, and only a re-render of the shell does that.
+  'partnerGeneration',
 ] as const
 
 /**

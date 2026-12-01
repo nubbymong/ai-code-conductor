@@ -464,6 +464,14 @@ function runName(label: string): string | null {
   return first !== undefined && Object.prototype.hasOwnProperty.call(RUN_NAMES, first) ? RUN_NAMES[first] : null
 }
 
+/** This process's id for a launch's or an attach's `appPid` on `conn`
+ *  (2.1.3-beta.24, aicc_planning#473): only to a holder whose hello offers
+ *  `app` (an older one refuses the field). Every holder this manager reaches
+ *  is on this computer, so it can see this process. */
+function appPidFor(conn: HolderConnection): number | undefined {
+  return conn.hello.caps.includes(APP_CAP) ? process.pid : undefined
+}
+
 /** The Machines page's line while the switch is off and terminals are still
  *  held. `runs` of the `n` are reports of the app's own (2.1.3-beta.9), which
  *  have no tab: they go when the report finishes. */
@@ -1729,10 +1737,10 @@ export class SessionHelperManager implements MachinesSource {
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
       // 2.1.3-beta.24 (aicc_planning#473): every holder here is on this
-      // computer, so a launch names this process to a holder that takes it:
-      // it does not end by its away clock while the app runs, a stalled app
-      // included.
-      launchAppPid: (conn) => (conn.hello.caps.includes(APP_CAP) ? process.pid : undefined),
+      // computer, so a launch and every attach name this process to a holder
+      // that takes it: it does not end by its away clock while the app runs,
+      // a stalled app included.
+      appPid: (conn) => appPidFor(conn),
       direct,
       ending: (sid, done) => {
         this.endings.set(sid, done)
@@ -1864,7 +1872,11 @@ export class SessionHelperManager implements MachinesSource {
         })
         conn.on('notice', (code: string) => { if (code === 'replaced') conn.close() })
         conn.on('exit', () => this.keptCliEnded(sid, record))
-        const reply = await conn.request({ t: 'term.attach', from: 0 })
+        // This process keeps the holder from here (aicc_planning#473): a
+        // terminal kept through a crash or an update outlives a stall of
+        // this app as one it launched does.
+        const appPid = appPidFor(conn)
+        const reply = await conn.request({ t: 'term.attach', from: 0, ...(appPid !== undefined ? { appPid } : {}) })
         if (reply.running === false) this.keptCliEnded(sid, record)
       } catch (err) {
         this.deps.log(`[session-helper] ${sid}: the held terminal could not be kept: ${message(err)}`)
@@ -1931,6 +1943,11 @@ export class SessionHelperManager implements MachinesSource {
    * holder that runs until it is ended (`away` null) has no away clock and
    * never ends itself by time: for one this waits AGENT_CLEAR_AWAY_CAP_MS and
    * AGENT_CLEAR_GRACE_MS, then gives up. True once it ended or is gone.
+   * From 2.1.3-beta.24 (aicc_planning#473) a clock holder kept by this app's
+   * process (`appPid`) does not end by its away clock while this process
+   * runs: one that cannot be reached but runs on is not gone within that
+   * wait either, so this gives up the same way and its tab's start is
+   * refused (it ends once this app is gone; protocol section 15).
    */
   private async endUntilGone(record: HolderRecord): Promise<boolean> {
     const sid = record.session

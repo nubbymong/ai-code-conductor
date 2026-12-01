@@ -30,7 +30,12 @@
 //! away clock runs out exactly as before, so a quit, a crash and an update's
 //! hand-over to the next version are unchanged. A launch with no `appPid` (a
 //! holder on another machine, whose app process it cannot see) has today's
-//! clock.
+//! clock. An attach may name its app's process too (the next version after
+//! an update's hand-over, the app after a crash, or the Machines page's
+//! Re-attach): the holder reads it the same way and keeps that process from
+//! then on in place of the one before (`pinned_after_attach`), so a session
+//! the running app took over is kept through its stall as one it launched
+//! is. An attach that names none leaves the one before as it is.
 //!
 //! The endpoint (macOS and Linux): the holder marks its socket and folder as
 //! used every `TOUCH_EVERY`, so a cleaner of old files in /tmp passes them
@@ -172,7 +177,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -195,11 +200,12 @@ pub const STATUS_CAP: &str = "status";
 /// The capability that allows the session's pictures (from 2.1.3-beta.21):
 /// `file.put` from the connection attached to the terminal (`paste.rs`).
 pub const PASTE_CAP: &str = paste::CAP;
-/// The capability that says the holder takes `appPid` in a launch (from
-/// 2.1.3-beta.24, aicc_planning#473): the app's own process, which keeps a
-/// clock holder past its away time while it runs (`AppProcess`). An app
-/// reads it from the hello and sends the field only to a holder that offers
-/// it; it need not ack it, and an ack of it changes nothing.
+/// The capability that says the holder takes `appPid` in a launch and in an
+/// attach (from 2.1.3-beta.24, aicc_planning#473): the app's own process,
+/// which keeps a clock holder past its away time while it runs
+/// (`AppProcess`). An app reads it from the hello and sends the field only
+/// to a holder that offers it; it need not ack it, and an ack of it changes
+/// nothing.
 pub const APP_CAP: &str = "app";
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
@@ -215,7 +221,8 @@ pub const APP_CAP: &str = "app";
 /// the relay `relay::ACK_CAPS`. From 2.1.3-beta.21 it offers `paste` last,
 /// for the session's pictures, on every system; the app acks it only on the
 /// connection of a helper tab on a remote machine. From 2.1.3-beta.24 it
-/// offers `app` after it: it takes `appPid` in a launch (`APP_CAP`).
+/// offers `app` after it: it takes `appPid` in a launch and an attach
+/// (`APP_CAP`).
 pub const HOLDER_CAPS: [&str; 10] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
@@ -264,11 +271,12 @@ const LAUNCH_WAIT: Duration = Duration::from_secs(30);
 /// that.
 pub const APP_LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// The app process that launched the session (`appPid`, from 2.1.3-beta.24,
-/// aicc_planning#473): its id, and its start stamp (`pids::running_stamp`)
-/// read when the launch came, while that process was sending it. A clock
-/// holder does not run out while that same process runs (`counted_away`).
-/// The id with another stamp is another process, which keeps nothing.
+/// The app process that launched the session, or that attached to it last
+/// naming itself (`appPid`, from 2.1.3-beta.24, aicc_planning#473): its id,
+/// and its start stamp (`pids::running_stamp`) read when the launch or the
+/// attach came, while that process was sending it. A clock holder does not
+/// run out while that same process runs (`counted_away`). The id with
+/// another stamp is another process, which keeps nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppProcess {
     pub pid: u32,
@@ -300,6 +308,20 @@ pub fn counted_away(away_for: Option<Duration>, app_seen_ago: Option<Duration>) 
     match (away_for, app_seen_ago) {
         (Some(away), Some(seen)) => Some(away.min(seen)),
         (away, _) => away,
+    }
+}
+
+/// The app process a holder keeps after an attach that was taken (from
+/// 2.1.3-beta.24, the reviewer of aicc_planning#473): `named` is None when
+/// the attach named no process (the one `before` stays: an older app, or a
+/// client that is not the app), else the look the holder took at the process
+/// it named, which takes the place of the one before, a look that found
+/// nothing included (`Some(None)`: then none keeps the holder, as a launch
+/// whose process could not be read keeps none).
+pub fn pinned_after_attach(before: Option<AppProcess>, named: Option<Option<AppProcess>>) -> Option<AppProcess> {
+    match named {
+        None => before,
+        Some(looked) => looked,
     }
 }
 
@@ -720,10 +742,13 @@ struct Serve {
     paste_dir: Option<PathBuf>,
     /// One picture at a time for the session.
     paste_slot: paste::Slot,
-    /// The app process that launched the session (`AppProcess`), set once,
-    /// by the launch that started its program with an `appPid`. Read by the
-    /// clock; it is no lock.
-    app: OnceLock<AppProcess>,
+    /// The app process that keeps a clock holder past its away time
+    /// (`AppProcess`): set by the launch that started its program with an
+    /// `appPid`, and set again by each attach taken that names one
+    /// (`pinned_after_attach`). Its lock is held only to copy or set it, never
+    /// while another lock is taken, and the look at a process is taken
+    /// outside it.
+    app: Mutex<Option<AppProcess>>,
 }
 
 /// A forwarder is counted from the moment its attach is taken, under the
@@ -1615,7 +1640,8 @@ impl Serve {
     fn clock(self: Arc<Self>) {
         let mut last_touch = Instant::now();
         let mut recorded_exit = false;
-        // The last look at the app process that launched the session, and the
+        // The last look at the app process that keeps the session (the one
+        // that launched it, or attached to it last naming itself), and the
         // last look that found it running (`AppProcess`).
         let mut app_looked: Option<Instant> = None;
         let mut app_seen: Option<Instant> = None;
@@ -1624,11 +1650,12 @@ impl Serve {
             if self.ending.load(Ordering::SeqCst) {
                 return;
             }
-            // A clock holder nobody is attached to: once a second, does the
-            // app process that launched it still run? Looked at outside the
-            // state lock, which is taken only to read whether anyone is
-            // attached.
-            if let (Lifetime::Away(_), Some(app)) = (self.opts.lifetime, self.app.get()) {
+            // A clock holder nobody is attached to: once a second, does that
+            // app process still run? Looked at outside both locks: the app
+            // lock is held only to copy the process, the state lock only to
+            // read whether anyone is attached.
+            let pinned = *lock(&self.app);
+            if let (Lifetime::Away(_), Some(app)) = (self.opts.lifetime, pinned) {
                 let nobody = lock(&self.state).attached.is_none();
                 if nobody && app_looked.map_or(true, |t| t.elapsed() >= APP_LOOK_EVERY) {
                     let now = Instant::now();
@@ -2099,7 +2126,7 @@ impl Serve {
                 self.launch(conn, l);
                 Flow::Continue
             }
-            Request::Attach { id, from } => self.attach(conn, id, from, allowed),
+            Request::Attach { id, from, app_pid } => self.attach(conn, id, from, app_pid, allowed),
             Request::McpOpen { stream } => {
                 if let Err((code, text)) = self.open_stream(conn, stream) {
                     let _ = conn.send_error(None, code, text);
@@ -2285,7 +2312,7 @@ impl Serve {
                 // it: from now a clock holder does not run out while that
                 // process runs. One that cannot be read keeps nothing.
                 if let Some(app) = l.app_pid.and_then(AppProcess::of) {
-                    let _ = self.app.set(app);
+                    *lock(&self.app) = Some(app);
                 }
                 self.update_record(mark_running);
                 let _ = conn.send_json(reply("term.launched", l.id, vec![("pid", Value::uint(u64::from(pid)))]));
@@ -2305,7 +2332,12 @@ impl Serve {
 
     /// `allowed`: what the connection acked. With `hooks`, the hook events go
     /// to it once it is attached; with `mcp`, it takes tool streams.
-    fn attach(self: &Arc<Self>, conn: &Arc<Conn>, id: u64, from: u64, allowed: Allowed) -> Flow {
+    /// `app_pid` (from 2.1.3-beta.24): the attaching app's own process, which
+    /// keeps a clock holder from now on in place of the one before
+    /// (`pinned_after_attach`), once the attach is taken.
+    fn attach(self: &Arc<Self>, conn: &Arc<Conn>, id: u64, from: u64, app_pid: Option<u32>, allowed: Allowed) -> Flow {
+        // Looked at before any lock is taken, while that process sends this.
+        let named = app_pid.map(AppProcess::of);
         let taken = {
             let mut st = lock(&self.state);
             if st.ending {
@@ -2341,6 +2373,12 @@ impl Serve {
                 return Flow::Continue;
             }
         };
+        // Taken: the app process this attach named keeps the holder from now
+        // on (aicc_planning#473); one that names none leaves it as it was.
+        {
+            let mut pin = lock(&self.app);
+            *pin = pinned_after_attach(*pin, named);
+        }
         if let Some(old) = old {
             let mut live = lock(&old.live);
             *live = 0;
@@ -2557,7 +2595,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         forwarders: AtomicUsize::new(0),
         paste_dir,
         paste_slot: paste::Slot::new(),
-        app: OnceLock::new(),
+        app: Mutex::new(None),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -3051,6 +3089,21 @@ mod tests {
         assert!(!AppProcess { pid: me.pid, stamp: me.stamp.wrapping_sub(1) }.runs());
         assert!(AppProcess::of(0).is_none());
         assert!(!AppProcess { pid: 0, stamp: me.stamp }.runs());
+    }
+
+    /// An attach taken (the reviewer of aicc_planning#473): one that names
+    /// its app's process puts that process in place of the one before, a
+    /// process that could not be read included (then none keeps the holder);
+    /// one that names none leaves the one before as it is.
+    #[test]
+    fn an_attach_that_names_its_app_process_keeps_that_one_from_then_on() {
+        let launcher = AppProcess { pid: 4242, stamp: 7 };
+        let next = AppProcess { pid: 5151, stamp: 9 };
+        assert_eq!(pinned_after_attach(Some(launcher), Some(Some(next))), Some(next), "the next version's attach");
+        assert_eq!(pinned_after_attach(None, Some(Some(next))), Some(next), "a holder launched with no appPid");
+        assert_eq!(pinned_after_attach(Some(launcher), Some(None)), None, "a process that could not be read");
+        assert_eq!(pinned_after_attach(Some(launcher), None), Some(launcher), "an attach that names none");
+        assert_eq!(pinned_after_attach(None, None), None);
     }
 
     /// The clock's decision (`due_to_end`): a clock holder ends at its away

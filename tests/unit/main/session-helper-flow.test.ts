@@ -120,8 +120,8 @@ function rig(o: {
   provider?: ProviderId
   /** A tab's terminal: its tab is told when its holder is gone at an attach again (aicc_planning#473). */
   restartsWhenLost?: boolean
-  /** The app's process id for the launch's `appPid` (aicc_planning#473). */
-  launchAppPid?: HelperPtyDriver['launchAppPid']
+  /** The app's process id for a launch's or an attach's `appPid` (aicc_planning#473). */
+  appPid?: HelperPtyDriver['appPid']
   before?: (h: FakeHolder) => void
   connect?: (record: HolderRecord, open: (record: HolderRecord) => Promise<HolderConnection>) => Promise<HolderConnection>
 } = {}): Rig {
@@ -161,7 +161,7 @@ function rig(o: {
     log: (m) => logs.push(m),
     now: () => clock.now,
     ...(o.restartsWhenLost ? { restartsWhenLost: true as const } : {}),
-    ...(o.launchAppPid ? { launchAppPid: o.launchAppPid } : {}),
+    ...(o.appPid ? { appPid: o.appPid } : {}),
   }
   const p = new HelperPty({
     sid: h.sid,
@@ -349,8 +349,10 @@ describe('a connection that drops while the terminal runs is attached again', ()
  * clock did not end it), the terminal attaches again once the main process
  * recovers, from the last byte it showed, and the tab never reads it as
  * ended. With the holder gone by then, a tab's terminal tells its tab just
- * before its exit, so the tab starts again on its own; a run's terminal, and
- * a holder that is still there but whose connection kept dropping, do not.
+ * before its exit, so the tab starts again on its own; so does one whose
+ * connection kept dropping (given up on, its holder ended). A run's terminal
+ * does not, and neither does one its tab is ending (a close or a Restart
+ * pressed while it attached again).
  */
 describe('a stalled app process: the holder dropped the connection after 60 s with no frame (aicc_planning#473)', () => {
   afterEach(() => setHeldTerminalLostNotice(undefined))
@@ -409,26 +411,62 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
     expect(r.logs.some((l) => /could not be attached again: .*the session is ending/.test(l))).toBe(true)
   })
 
-  it('a terminal that is not a tab\'s is not told, and neither is one whose holder is still there but whose connection dropped four times in a minute', async () => {
+  it('a terminal that is not a tab\'s is not told', async () => {
     const told: string[] = []
     setHeldTerminalLostNotice((id) => { told.push(id) })
     const run = rig()
     await attached(run)
     run.h.vanish()
     await until(() => run.exits.length === 1, 'the run\'s exit')
-    const flapping = rig({ restartsWhenLost: true })
-    await attached(flapping)
-    for (let i = 0; i < 3; i++) {
-      flapping.clock.now += 1_000
-      flapping.h.idleTimeout()
-      await until(() => flapping.h.attaches === i + 2 && flapping.p.isAttached, `attach number ${i + 2}`)
-    }
-    flapping.clock.now += 1_000
-    flapping.h.idleTimeout()
-    await until(() => flapping.exits.length === 1, 'the exit after the fourth drop')
     expect(run.exits).toEqual([LOST_EXIT_CODE])
-    expect(flapping.exits).toEqual([LOST_EXIT_CODE])
     expect(told).toEqual([])
+  })
+
+  it('a tab\'s terminal whose connection dropped four times in a minute (an app stalling in short bursts) is told too, once before its exit, and its holder is ended', async () => {
+    const told: Array<{ id: string; exitsSoFar: number }> = []
+    let flapping: Rig | null = null
+    setHeldTerminalLostNotice((id) => { told.push({ id, exitsSoFar: flapping?.exits.length ?? -1 }) })
+    flapping = rig({ restartsWhenLost: true })
+    const r = flapping
+    await attached(r)
+    for (let i = 0; i < 3; i++) {
+      r.clock.now += 1_000
+      r.h.idleTimeout()
+      await until(() => r.h.attaches === i + 2 && r.p.isAttached, `attach number ${i + 2}`)
+    }
+    expect(told).toEqual([])
+    r.clock.now += 1_000
+    r.h.idleTimeout()
+    await until(() => r.exits.length === 1, 'the exit after the fourth drop')
+    await r.p.ended
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
+    expect(told).toEqual([{ id: r.p.label, exitsSoFar: 0 }])
+    expect(r.h.ended).toBe(true)
+    expect(r.logs.some((l) => /attached again 3 times within a minute/.test(l))).toBe(true)
+  })
+
+  it('a Restart or a close pressed while the terminal attaches again (its connect still waiting) tells no tab when that connect then fails: only its exit follows', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    let opened = 0
+    let fail: (err: Error) => void = () => {}
+    const r = rig({
+      restartsWhenLost: true,
+      connect: (record, open) => {
+        opened++
+        // The first connection opens; the attach again waits, then fails.
+        if (opened === 1) return open(record)
+        return new Promise<HolderConnection>((_resolve, reject) => { fail = reject })
+      },
+    })
+    await attached(r)
+    r.h.idleTimeout()
+    await until(() => opened === 2, 'the attach again to be connecting')
+    r.p.kill()
+    fail(new HolderError('io', 'connect ENOENT'))
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(told).toEqual([])
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
   })
 })
 
@@ -617,13 +655,36 @@ describe('starting and ending', () => {
 
   it('aicc_planning#473: the launch names the app\'s process (`appPid`) only when the driver gives one for that connection', async () => {
     const asked: HolderConnection[] = []
-    const named = rig({ launchAppPid: (conn) => { asked.push(conn); return 4242 } })
+    const named = rig({ appPid: (conn) => { asked.push(conn); return 4242 } })
     await attached(named)
     expect(named.h.launch).toMatchObject({ t: 'term.launch', appPid: 4242 })
-    expect(asked).toEqual([named.conns[0]])
-    const none = rig({ launchAppPid: () => undefined })
+    // Asked for the launch, then for the attach that follows it.
+    expect(asked).toEqual([named.conns[0], named.conns[0]])
+    const none = rig({ appPid: () => undefined })
     await attached(none)
     expect(Object.keys(none.h.launch ?? {})).not.toContain('appPid')
+  })
+
+  it('aicc_planning#473 (the review): every attach names the app\'s process too when the driver gives one for that connection, the attach again after a drop and a take-over included, so a terminal this process did not launch is kept by it', async () => {
+    const attachesOf = (r: Rig) => r.h.requests.filter((m) => m.t === 'term.attach')
+    const asked: HolderConnection[] = []
+    const r = rig({ appPid: (conn) => { asked.push(conn); return 4242 } })
+    await attached(r)
+    r.h.idleTimeout()
+    await until(() => r.h.attaches === 2 && r.p.isAttached, 'the attach again')
+    expect(attachesOf(r)).toEqual([
+      { t: 'term.attach', id: expect.any(Number), from: 0, appPid: 4242 },
+      { t: 'term.attach', id: expect.any(Number), from: 0, appPid: 4242 },
+    ])
+    expect(asked).toEqual([r.conns[0], r.conns[0], r.conns[1]])
+    // A take-over after an update or a crash, or the Machines page's Re-attach.
+    const adopted = rig({ adopt: true, before: running('kept output'), appPid: () => 5151 })
+    await attached(adopted)
+    expect(attachesOf(adopted)).toEqual([{ t: 'term.attach', id: expect.any(Number), from: 0, appPid: 5151 }])
+    // None given (a holder whose hello does not offer `app`): the frame as before.
+    const none = rig({ appPid: () => undefined })
+    await attached(none)
+    expect(attachesOf(none)).toEqual([{ t: 'term.attach', id: expect.any(Number), from: 0 }])
   })
 
   it('a resize while the launch is on its way is sent once the terminal is attached', async () => {
