@@ -717,10 +717,15 @@ asks once:
   `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does
   the folder, whatever else is in it.
 
-If you chose **Remove them** and something of CCC's could not be removed
-safely (a file still in use, say), the uninstaller tells you which folders it
-kept before it finishes. When it left a whole data or resources folder as it
-is, the registry key stays too, so a reinstall finds that folder again.
+Before it finishes, the uninstaller names in one message any folder it kept.
+Whichever you chose, that covers a downloaded update or the in-app browser's
+profile it could not remove (a file still in use, say). If you chose **Remove
+them**, it also covers any folder where something of CCC's stayed: a file
+still in use, a name another program could also use in a folder not named
+after CCC, or a folder it could not read, such as one on a drive that is not
+connected. When it left a whole data or resources folder as it is, the
+registry key stays too, so a reinstall finds that folder again. A silent
+uninstall shows no message.
 
 An uninstall for everyone needs administrator rights, and Windows asks for
 them before the first page; the pages then show the folders of the Windows
@@ -737,8 +742,7 @@ never removes anything. After either choice the uninstaller's own
 temporary copy (`Un_A.exe` in `%TEMP%\~nsuA.tmp` or `~nsu.tmp`) stays behind,
 because a running program cannot delete itself: Windows removes it at the next
 restart only when the uninstall was started as administrator, and otherwise it
-stays until your temp folder is cleaned. The uninstaller's details list names
-anything else it could not remove.
+stays until your temp folder is cleaned.
 
 **macOS and Linux** have no uninstaller. Deleting the app leaves these
 folders; delete them by hand for a clean start, and CCC then opens on

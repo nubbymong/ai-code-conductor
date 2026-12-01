@@ -2973,14 +2973,19 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).not.toContain('If you also have an install just for you, Windows asks after Your data')
     expect(p).not.toContain('its details say so')
     // The flag removes what Remove them removes and no more: electron-builder's
-    // own step for it finds no flag (CccHideDeleteAppData).
+    // own step for it finds no flag (CccClearCommandLine).
     expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, which then removes what Remove them removes and nothing more, and an update never removes any of it.')
     // Only a folder named after the app loses the names another program could
     // use (CccIsOwnFolder), and what was kept is said before the end, with the
-    // registry key kept when a whole folder was (CccRemoveUserDataIfAsked).
+    // registry key kept when a whole folder was (CccRemoveUserDataIfAsked):
+    // whatever the choice, a downloaded update or browser profile still there
+    // (RemoveUserCaches), and after Remove them a folder where something
+    // stayed, a generic name kept and a folder that could not be read included.
     expect(p).toContain('from a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed, and names another program could also use (sessions, logs, CONFIG, scripts, skills and the like) stay, whatever else is in it.')
     expect(p).not.toContain('from a folder you chose that also holds things of yours')
-    expect(p).toContain("If you chose Remove them and something of the app's could not be removed safely (a file still in use, say), the uninstaller tells you which folders it kept before it finishes, and when it left a whole data or resources folder as it is, its settings in the registry stay too, so a reinstall finds that folder again.")
+    expect(p).toContain("Before it finishes, the uninstaller names in one message any folder it kept: whichever you chose, one with a downloaded update or the in-app browser's profile it could not remove (a file still in use, say), and after Remove them, any folder where something of the app's stayed, such as a file still in use, a name another program could also use in a folder not named after AI Code Conductor, or a folder it could not read, such as one on a drive that is not connected.")
+    expect(p).toContain('When it left a whole data or resources folder as it is, its settings in the registry stay too, so a reinstall finds that folder again. A silent uninstall shows no message.')
+    expect(p).not.toContain("If you chose Remove them and something of the app's could not be removed safely")
     const nshText = read('build', 'installer.nsh')
     expect(nshText).toContain('MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:')
     expect(nshText).toContain(`DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
@@ -3003,6 +3008,9 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     // restart needs one), so it never promises that for the default per-user one.
     expect(p).toContain('stays behind, because a running program cannot delete itself: Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
     expect(p).not.toContain('stays until Windows next restarts')
+    // What the message names, not a details list nobody is shown.
+    expect(p).toContain("Before it finishes, the uninstaller names in a message any downloaded update or in-app browser profile it could not remove, and, after Remove them, each folder where something of the app's stayed.")
+    expect(p).not.toContain("The uninstaller's details name anything else it could not remove.")
     expect(p).toContain('A Mac and Linux have no uninstaller')
     expect(p).toContain('On a Mac they are AI Code Conductor and claude-conductor, both in Library, Application Support in your home folder, and the hidden .ai-code-conductor folder in your home folder')
     expect(p).toContain('(platform-config.json)')
@@ -3051,7 +3059,8 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(flat).not.toContain('its details list says so')
     // The same folder rule, message, registry rule and flag as the Feature Guide.
     expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
-    expect(flat).toContain("If you chose **Remove them** and something of CCC's could not be removed safely (a file still in use, say), the uninstaller tells you which folders it kept before it finishes. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again.")
+    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of CCC's stayed: a file still in use, a name another program could also use in a folder not named after CCC, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
+    expect(flat).not.toContain("The uninstaller's details list names anything else it could not remove.")
     expect(flat).toContain('A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`, which then removes what **Remove them** removes and nothing more.')
   })
 

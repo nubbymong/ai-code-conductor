@@ -31,7 +31,8 @@ out of a bad state got the same state back.
   `%APPDATA%\claude-conductor`, then the three brand registry keys (kept when
   a data or resources folder was left as it is). electron-builder's own step
   for `--delete-app-data`, which runs after this file's, finds no flag
-  (`CccHideDeleteAppData`), so the data goes only as decided here.
+  (`CccClearCommandLine` clears the command line before it), so the data goes
+  only as decided here.
 - On a run someone sees, when Remove them was chosen and anything of the
   app's was kept, one message names the kept folders before Finish:
   electron-builder never shows the uninstaller's details list.
@@ -46,7 +47,8 @@ out of a bad state got the same state back.
 **Safety.** The resources folder holds junctions into `~\.claude`,
 `~\.codex`, `~\.ssh` and hard links from them. No new code uses `RMDir /r` or
 `/REBOOTOK`. `CccRemoveTree` walks a tree on the NSIS stack, checks each
-folder is not a reparse point right before reading it, removes a link as a
+folder is not a reparse point right before reading it, in the same spelling
+it reads it with, removes a link as a
 link with plain `RMDir`, deletes files by the name found, leaves alone a name
 ending in a space or a dot (the app never makes one), and is bounded. Only
 names on the app's own lists go (`CccDataName`, `CccResourcesName`, each with
@@ -57,7 +59,7 @@ goes only when empty and named after the app. `CccUserFolderUsable` refuses a
 folder that is not a whole path, has a `.`/`..` step, is a drive or share
 root, is a link, holds the user profile, is inside Windows, or overlaps
 `~\.claude`, `~\.codex`, `~\.ssh`, `CLAUDE_CONFIG_DIR` or `CODEX_HOME`; the
-staged-updates clean-up runs it on the data folder too.
+staged-updates clean-up runs it on the data folder's `updates` folder too.
 
 **Tests.** `installer-branding-guard.test.ts` (static, host-safe): the
 approved wording, the gates, the walk's link checks, every delete line, the
@@ -178,6 +180,43 @@ uninstaller reads `.codex` and `CODEX_HOME` only to refuse them).
   stands for "cannot tell"); electron-builder's step runs in the probe after
   `customUnInstall`.
 
+**Review round 4 (same day).**
+Changes:
+
+- Every check for a link in this ticket's code now checks a folder in the
+  same spelling it reads it with (`<folder>\`, as in `<folder>\*.*`): the
+  walk's check of each entry and of each folder it takes off the stack,
+  `CccUserFolderUsable`'s own check, the in-app browser's profile, Setup's
+  installer copy, and the staged updates (the data folder, its `updates`
+  folder and each `ccc-upd-*`). A folder the app's names go from passes
+  through those checks first, so its entries do too. `CccUserFolderUsable`
+  also leaves alone a recorded folder whose name ends in a space or a dot.
+- `CccHideDeleteAppData` is replaced by `CccClearCommandLine`, last in
+  `customRemoveFiles` once this file has read all it needs: it clears the
+  command line, so electron-builder's step finds no parameters at all. The
+  static test pins that, in every pinned template, nothing after
+  `customRemoveFiles` but that step reads the command line.
+- The staged-updates clean-up checks the `updates` folder, not the whole
+  data folder, so an uninstall started from one of the app's own terminals
+  (whose Claude Code folder is inside the data folder) removes them too. On a
+  run someone sees, a downloaded update or an in-app browser profile still
+  there at the end goes into the one message, whatever the data choice,
+  rechecked after the data removal (`CccAddStillThere`).
+- `CccUserFolderUsable` answers "not there" only when the nearest folder
+  above it that can be read has no entry of its name. A recorded folder that
+  is there but cannot be read (a drive or share not connected, a link to
+  nothing, no rights) is kept, named in the message, and keeps the registry
+  key.
+- A name another program could use, kept in a folder not named after the
+  app, now names that folder in the message after Remove them.
+- A refused hand-over names only the folders its page named, or a plain line.
+- New makensis cases: a link in a profile folder, in the browser profile and
+  in a staged update, each to a folder that must stay; recorded folders that
+  are a link or end in a space; folders that cannot be read; the generic names kept; the
+  caches named in the message on Keep and on Remove; a staged update whose
+  name ends in a space beside a real one; the flag in capitals and in another
+  spelling with Keep.
+
 **Open.** The makensis behaviour cases (`installer-nsis-behaviour.test.ts`)
 have not run on the owner's machine; CI and the VM run them. VM checks still
 to do:
@@ -199,6 +238,9 @@ to do:
 4. Remove them with a file of the data folder held open: the message names
    that folder before Finish. Keep them given `--delete-app-data`:
    `%APPDATA%\claude-conductor` stays.
+5. Keep them with a staged update's file held open: the message names the
+   `updates` folder before Finish. Uninstall from one of the app's own
+   terminals: the staged updates go.
 
 Mac and Linux still have no uninstaller (an in-app reset would be a separate
 ticket).
