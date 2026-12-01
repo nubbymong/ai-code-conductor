@@ -13,7 +13,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
+import { HELPER_FOLDER_ERE, SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
+import { HELPER_FOLDER_RE } from '../../../src/main/session-helper/protocol'
 import { listKept } from '../../../src/main/remote-helper/kept'
 import { forgetRemoteHelperTab, listRemoteSessions, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { registerProvider } from '../../../src/main/providers'
@@ -106,11 +107,13 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
   // settings.json (status line and hook commands) and mcp.json name
   // ~/.aicc/<did>/helper/<folder of the build that launched it>/aicc-helper
   // (remote-launch.ts, from session.ts remoteHelperCommands' helperPath), and
-  // an attach writes no file (session.ts prepare). So a Check that installs
-  // another helper must leave the earlier folder while a session may use it:
-  // the commit replaces only its own folder, and the Check's sweep removes the
-  // earlier builds' folders only when the store holds no holder's record
-  // (2.1.3-beta.19). The start-up list never removes one.
+  // so does its clipboard stand-in (scripts.ts CLIP_STAND_IN); an attach
+  // writes no file (session.ts prepare). So a Check that installs another
+  // helper must leave the earlier folder while a session may use it: the
+  // commit replaces only its own folder, and the Check's sweep removes an
+  // earlier build's folder only when no held session's files name it
+  // (2.1.3-beta.19; per folder from 2.1.3-beta.24, aicc_planning#442, this
+  // pin updated on purpose). The start-up list never removes one.
   it('the commit of another helper replaces only its own folder, and no script but the Check\'s sweep and Remove deletes a helper folder: a kept session runs the helper its launch named', () => {
     const rms = (t: string) => t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))
     expect(rms(scriptText('commit'))).toEqual(['rm -f -- "$Q/aicc-helper"', 'rmdir -- "$Q" || no cannot-replace'])
@@ -122,16 +125,19 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
     expect(rms(scriptText('sweep')).filter((p) => p.includes('/helper/'))).toHaveLength(2)
   })
 
-  // Run as the scripts read on the real sh in tests/live/remote-helper-device.live.ts
-  // (the update case); machines.test.ts drives a Check through it on DeviceTree.
-  it('with a holder\'s record in the store the earlier builds\' helper folders stay; with none they go, never this build\'s, a staging folder, a link or another name (the Check\'s sweep only)', () => {
+  // Run on a real sh in sweep-earlier-helpers-sh.test.ts (CI) and
+  // tests/live/remote-helper-device.live.ts (the update case);
+  // machines.test.ts drives a Check through it on DeviceTree.
+  it('an earlier build\'s helper folder that a held session\'s own files name stays; one none names goes, by its name and size, and each kept one is named; never this build\'s, a staging folder, a link, a folder holding more, another name, or anything under a helper folder that is not a private real folder (the Check\'s sweep only)', () => {
     const t = scriptText('sweep')
     const step = [
-      'h=0; k=0; l=',
+      'k=0; l=; q=; g=; j=',
       'if [ -e "$A/store" ] || [ -L "$A/store" ]; then { [ -d "$A/store" ] && [ ! -L "$A/store" ] && l=$(ls -A "$A/store"); } || k=1; fi',
-      'for R in $l; do case "$R" in *.json|*.json.*) k=1;; esac; done',
-      'if [ "$k" = 0 ]; then for V in $(ls -A "$A/helper"); do [ "$V" = "$F" ] && continue; case "$V" in .*|*[!0-9A-Za-z.-]*|"") continue;; esac; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; rm -f -- "${A:?}/helper/${V:?}/aicc-helper"; rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null && h=$((h+1)); done; fi',
-      'r helpers $h',
+      'for R in $l; do case "$R" in *.json.*) k=1;; *.json) s=${R%.json}; case "$s" in *[!A-Za-z0-9_-]*|"") k=1;; *) q="$q $s";; esac;; esac; done',
+      // helper/ itself must be a private real folder of the user's, as the install requires.
+      'if pv "$A/helper"; then for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "${A:?}/helper/${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null; g="$g $V:$z"; done; fi',
+      'r helpers-removed $g',
+      'r helpers-kept $j',
     ].join('; ')
     // After list mode (it drops the records of holders that are gone), before the session folders.
     const at = t.indexOf(step)
@@ -144,10 +150,16 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
     // The sweep's deletes: those two of an earlier helper folder, and the session folders'.
     expect(t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))).toEqual([
       'rm -f -- "${A:?}/helper/${V:?}/aicc-helper"',
-      'rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null && h=$((h+1))',
+      'rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null',
       'rm -rf -- "${A:?}/sessions/${X:?}" && c=$((c+1))',
     ])
-    expect(scriptText('sessions')).not.toContain('r helpers')
+    expect(scriptText('sessions')).not.toContain('helpers-removed')
+    // The name check is the protocol's own pattern (HELPER_FOLDER_RE), word for word in ERE.
+    const ere = new RegExp(`^(?:${HELPER_FOLDER_ERE})$`)
+    for (const name of ['0.1.0-075e41041038', '0.1.0-639963c5dbb5', '2.10.3-rc.1-abcdef012345', '0.1.0-0123456789ab', '1-aaaaaaaaaaaa', '0.1-aaaaaaaaaaaa', '0.1.0-ABCDEF012345', '0.1.0-0123456789a', '.0.1.0-0123456789ab', '0.1.0-x_y-0123456789ab', '0.1.0-0123456789abc', '../0.1.0-0123456789ab']) {
+      expect(ere.test(name), name).toBe(HELPER_FOLDER_RE.test(name))
+    }
+    expect(t).toContain(`grep -q -x -E "${HELPER_FOLDER_ERE}"`)
   })
 
   it('6.3: the list the app takes is that exec, and what it removed is logged once', async () => {

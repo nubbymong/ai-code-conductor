@@ -573,7 +573,9 @@ launches nothing; one still waiting for its launch, and a clock holder, are ende
 whose record is of the other kind than asked is ended at once. List mode at start-up and on the
 Machines page lists kept sessions with Re-attach and End, and removes folders whose holder is
 gone (6.3). A Check's sweep removes the earlier helper folders only while the store holds no
-holder's record. The tab's first attach to its holder, launched or kept, arms its Session
+holder's record (from 2.1.3-beta.24, aicc_planning#442: each earlier folder that no held
+session's own files name, and the Check's answer names what it removed and kept). The tab's
+first attach to its holder, launched or kept, arms its Session
 Watchdog (the fix round after the host line).
 
 Beta.18 (plan section 3.1, aicc_planning#431 and #433): the helper gains a status mode
