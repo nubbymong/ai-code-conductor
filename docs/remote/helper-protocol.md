@@ -2029,6 +2029,19 @@ quote, a backslash or a control character gets no stand-in, and neither does
 a host that is not Linux (the machine's recorded system; Claude Code on macOS
 reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
 
+A start that attaches to a session kept until it is ended runs no `files`
+exec. From 2.1.3-beta.25 (aicc_planning#484), when its own launch would ask
+for the stand-in, it runs the fixed `standin` script instead (its one value
+the session id), which writes nothing: it answers `clip ok` when
+`sessions/<sid>/` and its `bin/` are private real folders of the user's (as
+the fixed scripts check one, section 1) and `xclip` and `wl-paste` there are
+each a regular file, not a link, that the user may run and that names the
+session; else `clip <why>` (`no-session-folder`, `no-bin`, `no-script`,
+`other-session`), and `end ok` either way. The launch that wrote those
+scripts put `bin/` first on its CLI's `PATH`, so `clip ok` means the kept
+session's image paste reads the pictures the tab sends. Any other answer, or
+none, leaves the tab's image paste not available; the attach goes on.
+
 ```
 aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]
 ```

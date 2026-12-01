@@ -71,7 +71,7 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
   /** A home laid out as Add leaves it: the device folder, its marker, this
    *  build's helper (a stand-in that prints its arguments), and a real
    *  `xclip` and `wl-paste` on the exec's PATH. */
-  function home(name: string): { home: string; tools: string; helper: string; store: string; session: (sid: string) => string; run: (sid: string, word: string) => ReturnType<typeof sh> } {
+  function home(name: string): { home: string; tools: string; helper: string; store: string; session: (sid: string) => string; run: (sid: string, word: string) => ReturnType<typeof sh>; read: (sid: string) => ReturnType<typeof sh> } {
     const h = path.join(root, name)
     const device = path.join(h, '.aicc', D)
     fs.mkdirSync(path.join(device, 'helper', G), { recursive: true, mode: 0o700 })
@@ -86,8 +86,46 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
       home: h, tools, helper, store: path.join(device, 'store'),
       session: (sid) => path.join(device, 'sessions', sid),
       run: (sid, word) => sh(['-c', scriptText('files'), 'aicc', N, D, I, sid, 'settings.json:2', G, word], { HOME: h, PATH: `${tools}:/usr/bin:/bin` }, '{}'),
+      // 2.1.3-beta.25 (aicc_planning#484): the read an attach to a kept session makes.
+      read: (sid) => sh(['-c', scriptText('standin'), 'aicc', N, D, I, sid], { HOME: h, PATH: `${tools}:/usr/bin:/bin` }),
     }
   }
+
+  /** Every path under `dir`, with its mode, sorted: what a read must leave as it was. */
+  const tree = (dir: string): string[] => fs.readdirSync(dir, { recursive: true }).map(String).sort().map((p) => `${p} ${mode(path.join(dir, p)).toString(8)}`)
+
+  it('the standin read of a kept session: clip ok over the stand-in the files exec wrote, and nothing changed', () => {
+    const h = home('read-ok')
+    expect(h.run(SID, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)
+    const before = tree(h.session(SID))
+    const r = h.read(SID)
+    expect(r.out, r.err).toBe(`AICC-RESULT ${N} clip ok\nAICC-RESULT ${N} end ok\n`)
+    expect(tree(h.session(SID))).toEqual(before)
+  })
+
+  it('the standin read: no session folder, no bin/, a link in a script\'s place, or a script of another session, each said, and the script ends ok', () => {
+    const h = home('read-not')
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip no-session-folder\nAICC-RESULT ${N} end ok\n`)
+    expect(h.run(SID, 'none').out).toBe(`AICC-RESULT ${N} end ok\n`)
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip no-bin\nAICC-RESULT ${N} end ok\n`)
+    expect(fs.existsSync(path.join(h.session(SID), 'bin'))).toBe(false)
+    expect(h.run(SID, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)
+    const bin = path.join(h.session(SID), 'bin')
+    const target = path.join(h.home, 'target')
+    fs.writeFileSync(target, '#!/bin/sh\n', { mode: 0o700 })
+    fs.rmSync(path.join(bin, 'wl-paste'))
+    fs.symlinkSync(target, path.join(bin, 'wl-paste'))
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip no-script\nAICC-RESULT ${N} end ok\n`)
+    // Another session's scripts copied in: they name that session.
+    const OTHER = 'rmfedcba9876543210fedcba98765432'
+    expect(h.run(OTHER, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)
+    for (const t of ['xclip', 'wl-paste']) {
+      fs.rmSync(path.join(bin, t), { force: true })
+      fs.copyFileSync(path.join(h.session(OTHER), 'bin', t), path.join(bin, t))
+      fs.chmodSync(path.join(bin, t), 0o700)
+    }
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip other-session\nAICC-RESULT ${N} end ok\n`)
+  })
 
   it('asked: bin/ and each script 0700, in the two-line form, and a script passes its arguments to the helper exactly', () => {
     const h = home('clip')

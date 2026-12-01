@@ -11,18 +11,22 @@
  *   its launch gave from the host's own keybindings file (a rebound chord
  *   included), and its picture sent by file.put;
  * - an attach to a session kept for the tab (an SSH Persistent tab after the
- *   app restarts): this start wrote no stand-in (no files exec runs at an
- *   attach, and the host is not asked whether one is there), so its image
- *   paste is not available yet (the plan's s5 fallback until probe PR1):
- *   the paste route sends nothing and types nothing, never a path; the key
- *   is read again at this start, and the holder's size is NOT read before
- *   the attach (a helper tab on another machine shows its replay as before:
- *   the screen read is for the paste only);
+ *   app restarts): no files exec runs at an attach, so (2.1.3-beta.25 plan
+ *   phase 6, aicc_planning#484) the start reads whether the stand-in that
+ *   session's own launch wrote is still there (the `standin` exec, after
+ *   list mode, before the bridge). There: its image paste works, the picture
+ *   sent by file.put and the key typed; not there, or no answer: not
+ *   available, the paste route sends nothing and types nothing, never a
+ *   path, and the log says why once. The key is read again at this start,
+ *   and the holder's size is NOT read before the attach (a helper tab on
+ *   another machine shows its replay as before: the screen read is for the
+ *   paste only); a kept session whose launch does not ask runs no `standin`;
  * - no such tab: nothing.
  * Red on e89996bb: no screen read on a helper tab's connection, no key, no
  * route port. Mutants this must catch: the holder's size read before a kept
  * attach; the stand-in taken as there for a launch that does not ask; the
- * stand-in taken as there at an attach (this start did not write it).
+ * stand-in taken as there at an attach whose `standin` did not say `clip
+ * ok`; and (the 2.1.3-beta.25 defect) an attach that reads no stand-in.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -90,8 +94,9 @@ function plugIn(asks = true): void {
 
 /** The host for `holder`: the reads answer `reads`; the files exec writes the
  *  stand-in (`clip ok`); a hold once launched exits 3 and list mode lists it
- *  (kept until it is ended, for `kept`). */
-function host(holder: FakeHolder, reads: Record<string, string>, kept = false): void {
+ *  (kept until it is ended, for `kept`); the `standin` read answers
+ *  `clip <standin>`, or nothing for null. */
+function host(holder: FakeHolder, reads: Record<string, string>, kept = false, standin: string | null = 'ok'): void {
   const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...(kept ? { away: null, lifetime: 'until-ended' } : {}) })
   ssh.host = {
     answer: (c: ExecCall) => {
@@ -104,6 +109,7 @@ function host(holder: FakeHolder, reads: Record<string, string>, kept = false): 
       }
       if (c.script === 'list') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: holder.launch && !holder.ended ? [record()] : [], removed: 0, skipped: 0 })}\n` }
       if (c.script === 'files') return { stdout: result(n, { clip: 'ok' }) }
+      if (c.script === 'standin') return standin === null ? { code: 1 } : { stdout: result(n, { clip: standin }) }
       if (c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
@@ -202,9 +208,11 @@ describe('a helper tab whose launch does not ask for the stand-in', () => {
 })
 
 describe('an attach to a session kept for the tab', () => {
-  it('says image paste is not available yet (this start wrote no stand-in), reads the key again, and reads no holder size before the attach', async () => {
+  /** The tab's first start launches and is let go of (a quit); its next
+   *  start (the app restarted) attaches, with the host's keybindings file now
+   *  rebinding the key and the `standin` read answering `standin`. */
+  async function reattached(id: string, standin: string | null) {
     plugIn()
-    const id = 'paste-tab-kept'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
     host(holder, {}, true)
@@ -212,24 +220,18 @@ describe('an attach to a session kept for the tab', () => {
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     first.kill()
     await until('let go', () => holder.attached === null)
-    // The next start (the app restarted): the host's keybindings file now rebinds the key.
-    host(holder, rebound, true)
+    host(holder, rebound, true, standin)
     forgetRemoteHelperTab(id)
     const reads = holder.screenReads
     const before = ssh.calls.length
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
     expect(second.attachedToKept).toBe(true)
-    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
-    // A helper tab on another machine shows its replay as before: no size read first.
-    await new Promise((r) => setTimeout(r, 50))
-    expect(holder.screenReads).toBe(reads)
-    expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title']))
-    const tab = remoteTabPaste(id)!
-    expect(second.clipStandInReady).toBe(false)
-    expect(tab.standIn).toBe(false)
-    expect(tab.key).toEqual({ bytes: ESC_V, chord: 'alt+v', from: 'keybindings' })
-    // The app's paste route for the tab: not available yet, nothing sent there, nothing typed.
+    return { holder, second, reads, execs: ssh.calls.slice(before).map((c) => c.script) }
+  }
+
+  /** The app's paste route for the tab, a press from outside the terminal: its answer, and what it typed. */
+  async function press(id: string): Promise<{ answer: unknown; typed: string[] }> {
     const typed: string[] = []
     const answer = await helperPasteRoute({
       platform: 'win32',
@@ -239,6 +241,41 @@ describe('an attach to a session kept for the tab', () => {
       write: async () => 'written',
       door: async (_sid, key) => { typed.push(key); return { outcome: 'sent' } },
     }).paste(id, { press: { sessionId: id, chord: 'image', focused: false } })
+    return { answer, typed }
+  }
+
+  it('reads the stand-in its session\'s own launch wrote: still there, its image paste works (the picture sent, the key read again typed), and no holder size is read before the attach', async () => {
+    const id = 'paste-tab-kept'
+    const { holder, second, reads, execs } = await reattached(id, 'ok')
+    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
+    const read = ssh.calls.find((c) => c.script === 'standin')!
+    expect(read.values.slice(3)).toEqual([remoteSessionId(id)])
+    // A helper tab on another machine shows its replay as before: no size read first.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(holder.screenReads).toBe(reads)
+    expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title', 'paste']))
+    const tab = remoteTabPaste(id)!
+    expect(second.clipStandInReady).toBe(true)
+    expect(tab.standIn).toBe(true)
+    expect(tab.key).toEqual({ bytes: ESC_V, chord: 'alt+v', from: 'keybindings' })
+    expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([])
+    // The app's paste route for the tab: the picture to the session's folder there, then the key.
+    const { answer, typed } = await press(id)
+    expect(answer).toEqual({ outcome: 'sent' })
+    expect(holder.pictures.map((p) => p.name)).toEqual([expect.stringMatching(PASTE_NAME_RE)])
+    expect(typed).toEqual([ESC_V])
+    second.kill()
+    await until('let go again', () => holder.attached === null)
+  })
+
+  it('a kept session whose stand-in is not there (bin/ gone): image paste is not available, nothing sent or typed, and the log says why once', async () => {
+    const id = 'paste-tab-kept-gone'
+    const { holder, second, execs } = await reattached(id, 'no-bin')
+    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
+    expect(second.clipStandInReady).toBe(false)
+    expect(remoteTabPaste(id)!.standIn).toBe(false)
+    expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no-bin); image paste in this tab is not available`])
+    const { answer, typed } = await press(id)
     expect(answer).toEqual(notPasted('not-available'))
     expect(holder.pictures).toEqual([])
     expect(typed).toEqual([])
@@ -246,7 +283,18 @@ describe('an attach to a session kept for the tab', () => {
     await until('let go again', () => holder.attached === null)
   })
 
-  it('a kept session whose launch does not ask: no stand-in taken as there, and no screen read', async () => {
+  it('a host that does not answer the stand-in read: not available, said as no answer, and the attach goes on', async () => {
+    const id = 'paste-tab-kept-silent'
+    const { holder, second } = await reattached(id, null)
+    expect(holder.attached).not.toBeNull()
+    expect(second.clipStandInReady).toBe(false)
+    expect(remoteTabPaste(id)!.standIn).toBe(false)
+    expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no answer); image paste in this tab is not available`])
+    second.kill()
+    await until('let go again', () => holder.attached === null)
+  })
+
+  it('a kept session whose launch does not ask: no stand-in read or taken as there, and no screen read', async () => {
     plugIn(false)
     const id = 'paste-tab-kept-none'
     forgetRemoteHelperTab(id)
@@ -260,6 +308,7 @@ describe('an attach to a session kept for the tab', () => {
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
     expect(second.attachedToKept).toBe(true)
+    expect(ssh.calls.map((c) => c.script)).not.toContain('standin')
     expect(remoteTabPaste(id)!.standIn).toBe(false)
     expect(holder.attached!.ackedCaps).not.toContain('screen')
     second.kill()

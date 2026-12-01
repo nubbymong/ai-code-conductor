@@ -30,7 +30,10 @@
  * remoteTabPaste) sends the picture by putPicture, then the key the launch
  * read from the host's own keybindings file (imagePasteKey); such a tab's
  * own connection also reads its holder's screen (screenRead), where the
- * Claude package reads the paste's placeholder.
+ * Claude package reads the paste's placeholder. A start that attaches to a
+ * session kept for its tab writes no files: it reads whether the stand-in
+ * that session's own launch wrote is still there (2.1.3-beta.25,
+ * aicc_planning#484: the `standin` exec), and its image paste works when it is.
  *
  * Its own files (2.1.3-beta.18 section 3.2): before the hold, one exec reads
  * the host files the provider names (its hostReads: for Claude Code, the
@@ -397,13 +400,13 @@ export class RemoteDriver implements HelperPtyDriver {
    *  the picture the app sends. False when the launch did not ask, the host
    *  is not Linux, or the scripts were not written. It stays as it is while
    *  the tab re-attaches over its link (bin/ stays with the session's
-   *  folder). A start that attaches to a kept session runs no `files` exec,
-   *  so a driver that launched nothing (a kept tab after the app restarts)
-   *  has false, although that session's CLI may have the stand-in: the host
-   *  is not asked. The app's paste route reads this (RemoteHelperPty
+   *  folder). A start that attaches to a kept session runs no `files` exec:
+   *  from 2.1.3-beta.25 (aicc_planning#484) it reads that session's own
+   *  stand-in instead (readKeptStandIn, the `standin` exec), true when it
+   *  answers `clip ok` (the launch that wrote it put bin/ first on that
+   *  CLI's PATH). The app's paste route reads this (RemoteHelperPty
    *  pasteStandIn, plan block 5.1): false is "image paste is not available
-   *  yet", the plan's s5 fallback until probe PR1 passes on a host, so such
-   *  an attach sends no picture and types no key, never a path. */
+   *  yet", so such a tab sends no picture and types no key, never a path. */
   clipStandInReady = false
   /** 2.1.3-beta.21 (ADR-032 row 14): the key this start's launch gave for
    *  the CLI's image paste, from the host reads it made (the host's own
@@ -527,8 +530,11 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
       this.imagePasteKey = launch.imagePasteKey
-      if (held.attach) this.filesSent = launch.files.length > 0
-      else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
+      if (held.attach) {
+        this.filesSent = launch.files.length > 0
+        // 2.1.3-beta.25 (aicc_planning#484): the stand-in its own launch wrote.
+        await this.readKeptStandIn(sid, launch)
+      } else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
     }
     return held
   }
@@ -716,12 +722,39 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
-   *  word for why it wrote none): one log line when it wrote none. */
-  private standInWritten(sid: string, said: string | undefined): void {
+   *  word for why it wrote none), or (`kept`) what the `standin` exec read of
+   *  a kept session's: one log line when it is not there. */
+  private standInWritten(sid: string, said: string | undefined, kept = false): void {
     this.clipStandInReady = said === 'ok'
     if (this.clipStandInReady) return
     const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    this.o.log(`[remote-helper] ${sid}: the clipboard stand-in was not written on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
+    const what = kept ? 'the clipboard stand-in of the session kept for this tab is not there' : 'the clipboard stand-in was not written'
+    this.o.log(`[remote-helper] ${sid}: ${what} on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
+  }
+
+  /** 2.1.3-beta.25 (aicc_planning#484): an attach to a session kept for this
+   *  tab writes no files, so it reads the clipboard stand-in that session's
+   *  own launch wrote (the `standin` exec, which writes nothing): that launch
+   *  put the session's bin/ first on its CLI's PATH, so both scripts still
+   *  there serve its image paste. Asked only when this start's launch asks
+   *  for the stand-in on a Linux host (clipStandInFolder), as the launch that
+   *  wrote it did. A stand-in that is not there (a session kept since before
+   *  2.1.3-beta.21, or one its launch could not write), or a host that does
+   *  not answer, leaves image paste not available, and the log says why
+   *  once. Never fails the attach. */
+  private async readKeptStandIn(sid: string, launch: RemoteLaunch): Promise<void> {
+    if (clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) === null) return
+    let said: string | undefined
+    try {
+      const nonce = newNonce()
+      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid])
+      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
+      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      said = result?.ok ? result.values.get('clip') : undefined
+    } catch {
+      said = undefined
+    }
+    this.standInWritten(sid, said, true)
   }
 
   /** A holder this start made and cannot use: ended over a link of its own. */
@@ -1168,10 +1201,9 @@ export class RemoteHelperPty implements IPty {
   /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
   get clipStandInReady(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
-   *  the app's paste route takes it: written by this start's launch
-   *  (clipStandInReady). An attach to a kept session wrote none, so its
-   *  image paste is not available yet (the plan's s5 fallback until probe
-   *  PR1), whatever that session's own launch wrote. */
+   *  the app's paste route takes it (clipStandInReady): written by this
+   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25,
+   *  aicc_planning#484), still there from that session's own launch. */
   get pasteStandIn(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined
