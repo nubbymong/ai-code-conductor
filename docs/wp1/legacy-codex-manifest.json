@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T13:46:11.853Z",
-  "head": "d41e881fc63010866057bb4da9c1810b6617c9ed",
-  "tree": "203f591e630059fdd10c88acec4252b8bbeb984e",
+  "generatedAt": "2026-12-01T13:59:06.313Z",
+  "head": "3d8e28c4f6ecf765247bca91ecbc5f0a760989bd",
+  "tree": "ec0873227270129d587b647bfc67cbe106233392",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4163,
-  "excludedFileCount": 686,
+  "trackedFileCount": 4159,
+  "excludedFileCount": 682,
   "scannedFileCount": 3477,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -183,7 +183,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 32
+      "lineCount": 33
     },
     {
       "path": "SECURITY.md",
@@ -3720,14 +3720,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 250
+      "lineCount": 256
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 127
+      "lineCount": 128
     },
     {
       "path": "src/renderer/types/electron.d.ts",
