@@ -39,7 +39,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { markSpawned, hasSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const lost = await import('../../../src/renderer/utils/heldTerminalLost')
-const { heldTerminalLost, listenForLostTerminals, takeLostExit, forgetLostExit, takeLostTerminalNote, LOST_TERMINAL_NOTES, LOST_AGAIN_TOO_SOON, LOST_AGAIN_NOTES, RESTART_GAP_MS, _resetLostTerminalsForTest } = lost
+const { heldTerminalLost, listenForLostTerminals, takeLostExit, forgetLostExit, takeLostTerminalNote, LOST_TERMINAL_NOTES, LOST_AGAIN_NOTES, RESTART_GAP_MS, _resetLostTerminalsForTest } = lost
 
 const A_UUID = '11111111-2222-4333-8444-555555555555'
 const B_UUID = '66666666-7777-4888-9999-aaaaaaaaaaaa'
@@ -51,6 +51,11 @@ const targets: Record<string, { uuid: string; cwd: string }> = {
 const tab = (id: string, over: Record<string, unknown> = {}) => ({
   id, configId: `cfg-${id}`, label: id, workingDirectory: '/work', color: '#fff', status: 'working', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
 }) as never
+
+/** A loss within the minute (aicc_planning#479): nothing starts, and the
+ *  note above the terminal and the line in it say the same words, the line
+ *  in brackets. */
+const notRestarted = (note: string) => ({ restarting: false, line: `[${note}]`, note })
 
 /** Lets a start that waits for the tab's conversation run. */
 const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -191,8 +196,9 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
     clock.now += RESTART_GAP_MS - 1
     heldTerminalLost('tab-a', deps)
     // aicc_planning#479: the note above it says so too, in place of the note
-    // that said it was restarted (a Claude Code tab: a session).
-    expect(takeLostExit('tab-a')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.session })
+    // that said it was restarted, in the same words as the line in it (a
+    // Claude Code tab: a session).
+    expect(takeLostExit('tab-a')).toEqual(notRestarted(LOST_AGAIN_NOTES.session))
     // Another tab has its own minute.
     heldTerminalLost('tab-b', deps)
     expect(takeLostExit('tab-b')).toEqual({ restarting: true })
@@ -208,7 +214,7 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
     ])
   })
 
-  it('a second loss within a minute of a Terminal only tab, of a partner terminal and of a Codex tab: each note says it was not restarted and points to Restart, in the words of the note its start showed (aicc_planning#479)', async () => {
+  it('a second loss within a minute of a Terminal only tab, of a partner terminal and of a Codex tab: each note says it was not restarted and points to Restart, in the words of the note its start showed, and the line in the terminal says the same words (aicc_planning#479)', async () => {
     useSessionStore.setState({ sessions: [tab('tab-a'), tab('tab-t', { shellOnly: true }), tab('tab-c', { provider: 'codex' })], activeSessionId: 'tab-t' })
     const clock = { now: 1_000_000 }
     const deps = depsAt(clock)
@@ -217,9 +223,11 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
     for (const id of ['tab-t', 'tab-a-partner', 'tab-c']) expect(takeLostExit(id)).toEqual({ restarting: true })
     clock.now += 1_000
     for (const id of ['tab-t', 'tab-a-partner', 'tab-c']) heldTerminalLost(id, deps)
-    expect(takeLostExit('tab-t')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.terminal })
-    expect(takeLostExit('tab-a-partner')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.terminal })
-    expect(takeLostExit('tab-c')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.session })
+    expect(takeLostExit('tab-t')).toEqual(notRestarted(LOST_AGAIN_NOTES.terminal))
+    expect(takeLostExit('tab-a-partner')).toEqual(notRestarted(LOST_AGAIN_NOTES.terminal))
+    expect(takeLostExit('tab-c')).toEqual(notRestarted(LOST_AGAIN_NOTES.session))
+    expect(LOST_AGAIN_NOTES.terminal).toMatch(/^The session helper lost this terminal again/)
+    expect(LOST_AGAIN_NOTES.session).toMatch(/^The session helper lost this session again/)
     for (const note of Object.values(LOST_AGAIN_NOTES)) {
       expect(note).toMatch(/not restarted/)
       expect(note).toMatch(/Use Restart to start it again\.$/)

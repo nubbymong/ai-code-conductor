@@ -190,7 +190,7 @@ const frame = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb(0)
 const microtasks = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
-const { _resetLostTerminalsForTest, LOST_TERMINAL_NOTES, LOST_AGAIN_NOTES, LOST_AGAIN_TOO_SOON } = await import('../../../src/renderer/utils/heldTerminalLost')
+const { _resetLostTerminalsForTest, LOST_TERMINAL_NOTES, LOST_AGAIN_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
 
 let container: HTMLDivElement
 let root: Root
@@ -210,7 +210,7 @@ const mounted = async (props: Record<string, unknown> = { shellOnly: true }) => 
 }
 const lostNotice = (id: string) => act(() => { H.subs.lost!(id) })
 const exitOf = (code: number) => act(() => { H.subs.exit!(code) })
-const exitLines = () => H.calls.filter((c) => /exited|lost this terminal/.test(c))
+const exitLines = () => H.calls.filter((c) => /exited|lost this (terminal|session)/.test(c))
 /** The words of the note above the terminal (without its dismiss button). */
 const noteText = () => container.querySelector('[data-testid="switch-note"] span')?.textContent ?? null
 
@@ -295,11 +295,12 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(noteText()).toBe(LOST_AGAIN_NOTES.terminal)
     expect(noteText()).not.toContain('started it again')
-    expect(exitLines().some((c) => c.includes(LOST_AGAIN_TOO_SOON))).toBe(true)
+    // The line in the terminal says the same words, in brackets.
+    expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.terminal}]`))).toBe(true)
     expect(H.spawned.has('s-1')).toBe(false)
   })
 
-  it('a Claude Code session held by the helper lost again within a minute (aicc_planning#479): the note that said it was restarted and its conversation resumed says it was not restarted and points to Restart', async () => {
+  it('a Claude Code session held by the helper lost again within a minute (aicc_planning#479): the note that said it was restarted and its conversation resumed says it was not restarted and points to Restart, and the line in the terminal says the same words, naming the session too', async () => {
     H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude' }]
     const getResumeTarget = (globalThis as any).window.electronAPI.logsdb.getResumeTarget as ReturnType<typeof vi.fn>
     getResumeTarget.mockResolvedValueOnce({ uuid: '11111111-2222-4333-8444-555555555555', cwd: 'C:/proj' })
@@ -314,12 +315,15 @@ describe('a terminal view and a held terminal that could not be attached again (
     await mounted(agent)
     expect(spawn).toHaveBeenCalledTimes(2)
     expect(noteText()).toBe(LOST_TERMINAL_NOTES.resumed)
+    H.calls.length = 0
     lostNotice('s-1')
     exitOf(-1)
     await act(async () => { await microtasks() })
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(noteText()).toBe(LOST_AGAIN_NOTES.session)
     expect(noteText()).not.toMatch(/restarted it|resumed/)
+    expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.session}]`))).toBe(true)
+    expect(exitLines().some((c) => c.includes('lost this terminal'))).toBe(false)
     expect(H.spawned.has('s-1')).toBe(false)
   })
 

@@ -48,7 +48,8 @@
  * A second loss within the minute replaces that note (aicc_planning#479: the
  * note went on saying it was started again while the terminal said it was
  * not): the note then says it was not restarted and points to Restart
- * (LOST_AGAIN_NOTES, the exit's `note`).
+ * (LOST_AGAIN_NOTES, the exit's `note`), and the line in the terminal says
+ * the same words (lostAgainLine, the exit's `line`).
  */
 import type { Session } from '../stores/sessionStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -70,19 +71,22 @@ export const LOST_TERMINAL_NOTES = {
   terminal: 'The session helper lost this terminal, so the app started it again in its folder.',
 } as const
 
-/** The line a terminal's view ends with when it was lost again within a
- *  minute: written in the terminal, as an exit line is, since nothing starts
- *  after it. */
-export const LOST_AGAIN_TOO_SOON = '[The session helper lost this terminal again within a minute, so it was not restarted. Use Restart to start it again.]'
-
-/** The note above the terminal when it was lost again within a minute, in
- *  place of the note its start showed (aicc_planning#479), in the words of
- *  that note: a provider's session, or a plain terminal (a Terminal only
- *  tab, a partner terminal). */
+/** What a terminal's view says when it was lost again within a minute, in
+ *  the words of the note its start showed: a provider's session, or a plain
+ *  terminal (a Terminal only tab, a partner terminal). The same words go in
+ *  both places (aicc_planning#479): above the terminal as its note, in place
+ *  of the note its start showed, and in the terminal, in brackets, as its
+ *  last line (lostAgainLine), since nothing starts after it. */
 export const LOST_AGAIN_NOTES = {
   session: 'The session helper lost this session again within a minute, so it was not restarted. Use Restart to start it again.',
   terminal: 'The session helper lost this terminal again within a minute, so it was not restarted. Use Restart to start it again.',
 } as const
+
+/** The line written in the terminal for a note of LOST_AGAIN_NOTES: the same
+ *  words, in brackets, as an exit line is. */
+function lostAgainLine(note: string): string {
+  return `[${note}]`
+}
 
 export interface LostTerminalDeps {
   /** The tab's record in the session store; undefined once it is closed. */
@@ -120,7 +124,7 @@ export type LostExit =
    *  spawn tracker for the Restart's own kill. */
   | { restarting: true }
   /** It stays ended: the view ends with this line, and the note above the
-   *  terminal becomes `note` (aicc_planning#479). */
+   *  terminal becomes `note`, in the same words (aicc_planning#479). */
   | { restarting: false; line: string; note: string }
 
 /** When each terminal (by its pty id) last started again on its own. */
@@ -160,9 +164,11 @@ export function heldTerminalLost(ptyId: string, deps: LostTerminalDeps = appDeps
   const last = lastStart.get(ptyId)
   if (last !== undefined && now - last < RESTART_GAP_MS) {
     // In the words of the note its start showed: a partner terminal and a
-    // Terminal only tab are terminals, a provider's tab is a session.
+    // Terminal only tab are terminals, a provider's tab is a session. The
+    // note and the line say the same.
     const plain = parentId !== null || tab.shellOnly === true
-    exits.set(ptyId, { restarting: false, line: LOST_AGAIN_TOO_SOON, note: plain ? LOST_AGAIN_NOTES.terminal : LOST_AGAIN_NOTES.session })
+    const note = plain ? LOST_AGAIN_NOTES.terminal : LOST_AGAIN_NOTES.session
+    exits.set(ptyId, { restarting: false, line: lostAgainLine(note), note })
     return
   }
   lastStart.set(ptyId, now)
