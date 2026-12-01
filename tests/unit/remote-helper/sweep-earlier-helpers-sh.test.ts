@@ -247,7 +247,7 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     fs.mkdirSync(path.join(S, GONE, 'bin'))
     fs.chmodSync(path.join(S, GONE, 'bin'), 0o700)
     fs.writeFileSync(path.join(S, GONE, 'bin', 'xclip'), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
-    // The recheck of #475: the size comes from each file's metadata (ls -ln).
+    // The recheck of #475: the size comes from each file's metadata (ls -lnq).
     // A pasted picture's size, a name with spaces and a line end (ls prints it
     // over two lines), and a link to a file outside, which is not followed.
     fs.writeFileSync(path.join(S, GONE, 'paste.png'), Buffer.alloc(3 * 1024 * 1024, 1), { mode: 0o600 })

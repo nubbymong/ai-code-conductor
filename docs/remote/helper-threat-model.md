@@ -300,7 +300,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session id's (SID_RE's shape, checked in the script with its characters
   written out, so a host's locale cannot widen it), and the store holds no
   record for it. Its size is read first from the files' metadata (`find -type
-  f`, no link followed, then `ls -ln`; no file's bytes are read), and the
+  f`, no link followed, then `ls -lnq`; no file's bytes are read), and the
   delete path is built from the device folder and that checked name,
   `${A:?}`/`${X:?}` guarded. At most 1024 go at one Check
   (SWEEP_SESSIONS_MAX), the most the app names from one answer. The app reads

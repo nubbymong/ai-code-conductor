@@ -326,7 +326,7 @@ real folders of the user's (`pv`; a link is not one) and its name is a session
 id's (SID_RE: a letter or digit, then 7 to 31 letters, digits, `_` or `-`);
 any other is left and not named. Its files' size is read before it goes, from
 their metadata (`find -type f`, which follows no link, gives each file to
-`ls -ln`, whose fifth word is its size; no file's bytes are read), and it is
+`ls -lnq`, whose fifth word is its size; no file's bytes are read), and it is
 named only once it is gone. At most 1024 go at one Check (SWEEP_SESSIONS_MAX, the most
 the app names from one answer): the loop stops there and the rest wait for the
 next Check. It prints `AICC-RESULT sessions-removed <sid>:<bytes> ...` and

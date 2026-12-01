@@ -20,7 +20,7 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
   no other script does.
 - **Now, the Check names each one.** The sweep prints `sessions-removed <sid>:<bytes> ...` (each
   folder once it is gone, with the bytes of its files read first from their metadata: `find -type
-  f`, which follows no link, then `ls -ln`) and `sessions-kept <sid> ...` (its holder has a
+  f`, which follows no link, then `ls -lnq`) and `sessions-kept <sid> ...` (its holder has a
   record). It touches a
   folder only when `sessions/` and the folder are private real folders of the user's (`pv`, so not
   a link) and the name has the session id's shape (SID_RE, checked in the script); before, any
@@ -93,7 +93,7 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
     run under `LC_ALL=C`, checks that check, and reads the sweep's gate character by character
     against SID_RE; the real-sh test runs the sweep on bash with globasciiranges off under
     en_US.UTF-8 where the runner has it, with an accented name left and not named.
-  - Sizes are read from each file's metadata (`find -type f` then `ls -ln`, block size set back
+  - Sizes are read from each file's metadata (`find -type f` then `ls -lnq`, block size set back
     to one byte, a word that is not a plain number not counted), not by piping every byte through
     `cat`, so a folder of large pasted pictures takes no longer than a small one. Links stay
     unfollowed. The real-sh test adds a 3 MB file, a name with a line end and a link outside.

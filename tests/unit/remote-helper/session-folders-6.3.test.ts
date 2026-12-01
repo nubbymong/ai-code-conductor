@@ -110,13 +110,13 @@ describe('6.3 with #475: the list at start-up removes no folder; the Check\'s sw
 
   // The recheck of #475: the name's characters are written out (a range
   // follows the host's locale in bash before 5.0), and the size comes from
-  // each file's metadata (`ls -ln`), not by reading its bytes.
+  // each file's metadata (`ls -lnq`), not by reading its bytes.
   it('#475: the Check\'s sweep ends with the named guarded delete, word for word: a session id\'s name with its characters written out, a private real folder, its holder\'s record keeps it, its size read from its files\' metadata before it goes, it is named only once gone, and the loop stops after as many as the app names', () => {
     const tail = [
       'S=$A/sessions; e=; w=; c=0',
       '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
       'pv "$S" || no sessions-folder-not-private',
-      `for X in $(ls -A "$S"); do [ $c -lt 1024 ] || break; case "$X" in [!${DIGITS}${UPPER}${LOWER}]*|*[!${DIGITS}${UPPER}${LOWER}_-]*|"") continue;; esac; [ \${#X} -ge 8 ] && [ \${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -ln -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in *[!${DIGITS}]*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0)); rm -rf -- "\${A:?}/sessions/\${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done`,
+      `for X in $(ls -A "$S"); do [ $c -lt 1024 ] || break; case "$X" in [!${DIGITS}${UPPER}${LOWER}]*|*[!${DIGITS}${UPPER}${LOWER}_-]*|"") continue;; esac; [ \${#X} -ge 8 ] && [ \${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in *[!${DIGITS}]*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0)); rm -rf -- "\${A:?}/sessions/\${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done`,
       'r sessions-removed $e',
       'r sessions-kept $w',
       'r end ok',

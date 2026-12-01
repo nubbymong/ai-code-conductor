@@ -216,15 +216,16 @@ export const SWEEP_SESSIONS_MAX = 1024
 
 /** `z`: the bytes of the regular files in session folder "$S/$X", all the
  *  way down, from their metadata (2.1.3-beta.25, aicc_planning#475 recheck).
- *  `find -type f`, which follows no link, gives each file to `ls -ln`, which
+ *  `find -type f`, which follows no link, gives each file to `ls -lnq`, which
  *  follows none either, and the fifth word of its line (after the mode, the
  *  link count, the owner and the group) is that file's size. No file's bytes
  *  are read, so this takes as long for a large file as for a small one. A
  *  block size the user's environment gives `ls` (`LS_BLOCK_SIZE`,
- *  `BLOCK_SIZE`) is set back to one byte, and a word that is not a plain
- *  number (the next line of a file name that holds a line end) is not
- *  counted. */
-const FOLDER_BYTES = 'z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -ln -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in *' + NOT_DIGIT + '*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))'
+ *  `BLOCK_SIZE`) is set back to one byte. `-q` prints a character it
+ *  cannot show, a line end among them, as `?`, so a file name always stays
+ *  on its own line and the fifth word is always the size; a word that is
+ *  not a plain number is not counted. */
+const FOLDER_BYTES = 'z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in *' + NOT_DIGIT + '*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))'
 
 /** At a Check only (`sweep`; 2.1.3-beta.18 section 3.2, per folder and named
  *  from 2.1.3-beta.25, aicc_planning#475): every session folder whose holder
