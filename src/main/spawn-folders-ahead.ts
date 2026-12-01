@@ -112,7 +112,8 @@ export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
 
 /**
  * Make the spawn's folders owner-only off the main thread: ~/.claude first
- * (made as its writers make it, refusing a planted link, then hardened), then,
+ * (made as its writers make it, then hardened; a link there is accepted, as
+ * before, and never remembered as proven), then,
  * with the built-in tools on, the canvas plugin's tree. Each only when it
  * still wants it. Settles once that is done, or once SPAWN_FOLDERS_WAIT_MS
  * has passed, whichever comes first. Never rejects: whatever does not get
