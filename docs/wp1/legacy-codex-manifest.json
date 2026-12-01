@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T13:35:07.896Z",
-  "head": "743362ac9c13b1edd2d451200a3e558e5628551f",
-  "tree": "b0eaf520f0f362af1efc309bd26a9787714c6f79",
+  "generatedAt": "2026-12-01T13:37:06.232Z",
+  "head": "4cc164fb07425bc4a50d44ae4eb7dbc22a740966",
+  "tree": "2d8658cfead32f35557bff37bb14816a0e50c1e5",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4148,
-  "excludedFileCount": 684,
-  "scannedFileCount": 3464,
+  "trackedFileCount": 4160,
+  "excludedFileCount": 685,
+  "scannedFileCount": 3475,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1167,
-  "pathDigest": "0c0a68a2a721716d66ad815cb8efc61a0d031b9f803aec66fa4855bdf57b27e0",
+  "matchedPathCount": 1169,
+  "pathDigest": "9b7f150fa84a0327417ef01bd7dc91b9a00bf4ab966762b857f0af3873d4fb71",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3752,6 +3752,13 @@
         "P11"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "src/renderer/utils/heldTerminalLost.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/renderer/utils/launchAccount.ts",
@@ -7923,7 +7930,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 69
     },
     {
       "path": "tests/unit/renderer/commandbar-focus-handoff.test.tsx",
@@ -8034,6 +8041,13 @@
         "P13"
       ],
       "lineCount": 46
+    },
+    {
+      "path": "tests/unit/renderer/held-terminal-lost.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/held-terminal-tab.test.ts",
@@ -9152,7 +9166,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 484,
+      "lineCount": 487,
       "truncated": true
     },
     {

@@ -47,6 +47,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast } from '../lib/commandBroadcast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
+import { sessionViewKey } from '../utils/tabViewKeys'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -1188,9 +1189,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           <>
             <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />
             {/* Keyed by the run (P3.8 round 1, J4): a pill's "Restart session to
-                apply" goes with the Restart it asked for. */}
+                apply" goes with the Restart it asked for, one that starts the
+                session's own view alone again included (sessionViewKey). */}
             <PermissionsPresetDropdown
-              key={`preset-${session.createdAt}`}
+              key={'preset-' + sessionViewKey(session)}
               sessionId={session.id}
               live={!session.ptyExited && !session.neverStarted}
               launched={session.launchedCodexPreset}
@@ -1207,7 +1209,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               />
             ) : (
             <CodexModelDropdown
-              key={`model-${session.createdAt}`}
+              key={'model-' + sessionViewKey(session)}
               value={session.codexOptions.model ?? ''}
               onChange={(next) => {
                 // As the session dialog: an effort the new model cannot run

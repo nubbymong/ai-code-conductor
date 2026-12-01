@@ -339,6 +339,30 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
     expect(container.textContent).not.toContain('Restart session to apply')
   })
 
+  it('both hints go with a session that started again on its own, its view alone mounted again (the recheck of aicc_planning#473: the same createdAt, a new sessionGeneration)', () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+    const pick = (option: string, value: string) => {
+      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === option)) as HTMLSelectElement
+      act(() => { setter.call(sel, value); sel.dispatchEvent(new Event('change', { bubbles: true })) })
+    }
+    // The permissions pill of a run that has not said what it launched with.
+    mockSessions = [liveCodex()]
+    show()
+    pick('unrestricted', 'auto')
+    expect(container.textContent).toContain('Restart session to apply')
+    mockSessions = [liveCodex({ sessionGeneration: 1 })]
+    show()
+    expect(container.textContent).not.toContain('Restart session to apply')
+    // The stopped session's model select.
+    mockSessions = [{ ...mkStopped(), createdAt: 1000 }]
+    show()
+    pick('gpt-5.2', 'gpt-6-astra')
+    expect(container.textContent).toContain('Restart session to apply')
+    mockSessions = [{ ...mkStopped(), createdAt: 1000, sessionGeneration: 1 }]
+    show()
+    expect(container.textContent).not.toContain('Restart session to apply')
+  })
+
   // P3.8 round 2 (PM1): the pill says what is true. A live Plan mode session
   // runs read-only; it reads "plan" only while Codex's own footer shows its
   // Plan mode. A stopped session's choice reads "plan" (applied at its start).

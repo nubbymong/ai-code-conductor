@@ -4,7 +4,12 @@
 //! `too-large`. Nothing here runs anything; `serve.rs` acts on what passes.
 //!
 //! A `term.launch` may also carry `line` and `conpty` (the launch fields for
-//! Windows), on Windows only: on macOS and Linux either is `bad-field`.
+//! Windows), on Windows only: on macOS and Linux either is `bad-field`. From
+//! 2.1.3-beta.24 it may carry `appPid` on every system: the app's own process
+//! id, a whole number from 1 to 2^32 - 1 (`serve::AppProcess`). A
+//! `term.attach` may carry it too, by the same rule: the process of the app
+//! that attaches (the next version after an update, or the app after a crash),
+//! which the holder keeps from then on in place of the one before.
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -116,6 +121,10 @@ pub struct Launch {
     pub conpty: Conpty,
     /// The hook kinds the session takes (`hookKinds`); None: the nine.
     pub hook_kinds: Option<Vec<String>>,
+    /// The app's own process id (`appPid`, from 2.1.3-beta.24): a clock
+    /// holder does not run out while that process runs
+    /// (`serve::AppProcess`). None: not given.
+    pub app_pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,7 +133,9 @@ pub enum Request {
     /// An `error` from the app: nothing to answer.
     Error,
     Launch(Launch),
-    Attach { id: u64, from: u64 },
+    /// `app_pid`: the attaching app's own process (`appPid`, from
+    /// 2.1.3-beta.24); None: not given.
+    Attach { id: u64, from: u64, app_pid: Option<u32> },
     Resize { id: u64, size: PtySize },
     Detach { id: u64 },
     End { id: u64 },
@@ -164,8 +175,8 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds"])),
-    ("term.attach", (&["t", "id", "from"], &[])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid"])),
+    ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
     ("term.end", (&["t", "id"], &[])),
@@ -339,7 +350,20 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(value) => Some(parse_hook_kinds(value, re)?),
         None => None,
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds })
+    let app_pid = parse_app_pid(v, re)?;
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid })
+}
+
+/// A launch's or an attach's `appPid` (from 2.1.3-beta.24): a whole number
+/// from 1 to 2^32 - 1, else `bad-field`; None when it is not given.
+fn parse_app_pid(v: &Value, re: Option<u64>) -> Result<Option<u32>, Refusal> {
+    match v.get("appPid") {
+        Some(value) => match value.as_u64() {
+            Some(pid) if (1..=u64::from(u32::MAX)).contains(&pid) => Ok(Some(pid as u32)),
+            _ => refuse(CODE_BAD_FIELD, re, "appPid must be a whole number from 1 to 4294967295"),
+        },
+        None => Ok(None),
+    }
 }
 
 /// A hook kind's shape: one plain word, 1 to `MAX_HOOK_KIND_CHARS` ASCII
@@ -586,7 +610,7 @@ pub fn parse_in_session(v: &Value, allowed: Allowed, declared: Option<&[String]>
         "ping" => Ok(Request::Ping { id }),
         "term.launch" => parse_launch(v, id).map(Request::Launch),
         "term.attach" => match v.get("from").and_then(Value::as_u64) {
-            Some(from) if from <= MAX_SAFE_INTEGER => Ok(Request::Attach { id, from }),
+            Some(from) if from <= MAX_SAFE_INTEGER => Ok(Request::Attach { id, from, app_pid: parse_app_pid(v, re)? }),
             _ => refuse(CODE_BAD_FIELD, re, "from must be a whole number up to 2^53 - 1"),
         },
         "term.resize" => Ok(Request::Resize { id, size: size(v, re)? }),
@@ -698,6 +722,42 @@ mod tests {
         launch(argv, "{}").replace("\"rows\":24", &format!("\"rows\":24,{more}"))
     }
 
+    /// `appPid` (2.1.3-beta.24): the app's own process id, on every system,
+    /// a whole number from 1 to 2^32 - 1; a launch without it names none.
+    #[test]
+    fn the_apps_process_id_reads_on_every_system_and_one_out_of_range_is_refused() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let app = |text: &str| match parsed(text).unwrap() {
+            Request::Launch(l) => l.app_pid,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(app(&launch(&p, "{}")), None, "a launch without it");
+        assert_eq!(app(&launch_with(&p, "\"appPid\":4242")), Some(4242));
+        assert_eq!(app(&launch_with(&p, "\"appPid\":1")), Some(1));
+        assert_eq!(app(&launch_with(&p, "\"appPid\":4294967295")), Some(u32::MAX));
+        for bad in ["0", "4294967296", "-1", "1.5", "1e3", "\"4242\"", "null", "true", "[4242]"] {
+            assert_eq!(code(&launch_with(&p, &format!("\"appPid\":{bad}"))), CODE_BAD_FIELD, "appPid {bad}");
+        }
+        assert_eq!(code(&launch_with(&p, "\"appPid\":1,\"appPid\":2")), CODE_BAD_FIELD, "given twice");
+    }
+
+    /// `appPid` on an attach (2.1.3-beta.24, the reviewer of
+    /// aicc_planning#473): the attaching app's own process, by the launch's
+    /// rule; an attach without it names none, and it is the only field an
+    /// attach may add.
+    #[test]
+    fn an_attach_may_name_the_apps_process_by_the_launchs_rule() {
+        let attach = |more: &str| format!("{{\"t\":\"term.attach\",\"id\":6,\"from\":10{more}}}");
+        assert_eq!(parsed(&attach("")).unwrap(), Request::Attach { id: 6, from: 10, app_pid: None });
+        assert_eq!(parsed(&attach(",\"appPid\":4242")).unwrap(), Request::Attach { id: 6, from: 10, app_pid: Some(4242) });
+        assert_eq!(parsed(&attach(",\"appPid\":4294967295")).unwrap(), Request::Attach { id: 6, from: 10, app_pid: Some(u32::MAX) });
+        for bad in ["0", "4294967296", "-1", "1.5", "\"4242\"", "null"] {
+            assert_eq!(code(&attach(&format!(",\"appPid\":{bad}"))), CODE_BAD_FIELD, "appPid {bad}");
+        }
+        assert_eq!(code(&attach(",\"appPid\":1,\"appPid\":2")), CODE_BAD_FIELD, "given twice");
+        assert_eq!(code(&attach(",\"hookKinds\":[]")), CODE_BAD_FIELD, "a launch's other field");
+    }
+
     #[test]
     fn an_exact_command_line_and_the_bundled_conpty_are_for_windows_only() {
         let p = format!("[\"{PROGRAM}\"]");
@@ -794,7 +854,7 @@ mod tests {
         assert_eq!(code("{\"t\":\"session.start\",\"id\":2}"), CODE_UNKNOWN_TYPE);
         assert_eq!(code("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[]}"), CODE_UNKNOWN_TYPE, "a second ack");
         assert_eq!(code("[1]"), CODE_BAD_FIELD);
-        assert_eq!(parsed("{\"t\":\"term.attach\",\"id\":6,\"from\":10}").unwrap(), Request::Attach { id: 6, from: 10 });
+        assert_eq!(parsed("{\"t\":\"term.attach\",\"id\":6,\"from\":10}").unwrap(), Request::Attach { id: 6, from: 10, app_pid: None });
         assert_eq!(code("{\"t\":\"term.attach\",\"id\":6,\"from\":-1}"), CODE_BAD_FIELD);
         assert_eq!(parsed("{\"t\":\"term.resize\",\"id\":8,\"cols\":100,\"rows\":30}").unwrap(), Request::Resize { id: 8, size: PtySize { cols: 100, rows: 30 } });
         assert_eq!(parsed("{\"t\":\"term.end\",\"id\":10}").unwrap(), Request::End { id: 10 });

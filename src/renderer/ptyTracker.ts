@@ -39,8 +39,10 @@ export function clearSpawned(sessionId: string): void {
 
 /** `restart`: a Restart ends the session's processes (their next ones
  *  follow, the hidden one when its view is shown), so main does not take
- *  their exits as the session's end (P3.16a round 2, Q5). Absent: a close. */
-export function killSessionPty(sessionId: string, opts: { restart?: boolean } = {}): void {
+ *  their exits as the session's end (P3.16a round 2, Q5). Absent: a close.
+ *  `keepPartner` (with `restart`; aicc_planning#473): a partner terminal
+ *  that runs is left running (a tab that starts again on its own). */
+export function killSessionPty(sessionId: string, opts: { restart?: boolean; keepPartner?: boolean } = {}): void {
   spawnedPtys.delete(sessionId)
   // Closed, or restarted afresh: a start-ended report kept for a view that
   // never listened belongs to the run that is going (utils/spawnEndNotice).
@@ -51,6 +53,7 @@ export function killSessionPty(sessionId: string, opts: { restart?: boolean } = 
   // always, so main ends the partner's record too when a Restart ended its
   // process and its view was not shown again (fixer 3, F1).
   const partnerId = sessionId + '-partner'
+  if (opts.restart && opts.keepPartner) return
   if (spawnedPtys.has(partnerId) || !opts.restart) {
     spawnedPtys.delete(partnerId)
     kill(partnerId)

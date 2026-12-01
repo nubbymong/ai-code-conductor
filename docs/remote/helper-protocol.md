@@ -606,7 +606,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group when its standard output closes |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |
-| heartbeat; helper with no frame from the app | `ping` every 15 s; 60 s | no `pong` in 45 s: link dropped; the relay exits, the holder stays |
+| heartbeat; helper with no frame from the app | `ping` every 15 s; 60 s | no `pong` in 45 s: link dropped; the relay exits, the holder stays (from 2.1.3-beta.24 a clock holder on This computer stays past its away time while the app process that launched it, or last attached to it naming itself, runs, section 15's `appPid`, so a stalled app finds it and attaches again) |
 | an MCP tool call | the tool's limit, at most 10 min; a codex_review, its timeout plus 90 s (the host read's 60 s, `src/main/remote-helper/ssh-exec.ts:171`, and the run's 30 s), at most 990 s. As built in 2.1.3-beta.21, neither the relay, the holder nor the app's tool stream limits a call: a codex_review on a machine is bounded by the host read's exec (60 s), its run's exec (its timeout plus 30 s) and the CLI's own MCP timeout, as a review here is | `timeout` to the CLI |
 | `sudo.ask` waiting for the user | 120 s | askpass fails; sudo reports it |
 
@@ -1200,8 +1200,11 @@ keys for Claude Code are listed under "Field mode's keys" in section 1.
 `["core","local","hooks","mcp","away","screen","title","status"]`
 from 2.1.3-beta.18 and
 `["core","local","hooks","mcp","away","screen","title","status","paste"]`
-from 2.1.3-beta.21, `session.state` is `new` before a launch and `live`
-after. The app's first frame must be a `hello.ack` with exactly `t`,
+from 2.1.3-beta.21 and
+`["core","local","hooks","mcp","away","screen","title","status","paste","app"]`
+from 2.1.3-beta.24, `session.state` is `new` before a launch and `live`
+after. `app` is only offered: it says the holder takes `appPid` in a
+launch and in an attach (below), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -1243,8 +1246,8 @@ the last column of section 8's table):
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}` | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), and on Windows `line` and `conpty` if wanted (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
-| `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`; then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}` | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), and on Windows `line` and `conpty` if wanted (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
 | `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended` |
@@ -1331,6 +1334,29 @@ stream messages carry no id: a refusal of one has no `re`.
   `bad-field`); one launched without it, and a holder not yet launched, takes
   the nine, as before. A holder from before 2.1.3-beta.18 refuses the field
   with `bad-field`; a holder whose hello offers `status` takes it.
+- **Launch and attach: `appPid`** (from 2.1.3-beta.24, aicc_planning#473). A
+  launch may name the app's own process: a whole number from 1 to 2^32 - 1,
+  on every system; anything else is `bad-field`. An attach may name it too,
+  by the same rule: the process of the app that attaches. A holder from
+  before 2.1.3-beta.24 refuses the field in either with `bad-field`; a holder
+  whose hello offers `app` takes it, and the app sends it only then, and only
+  to a holder on This computer (a holder on another machine cannot see the
+  app's process): in every launch, and in every attach it makes, the
+  keeper's after a crash or an update, a restored tab's take-over, the
+  Machines page's Re-attach and an attach again after a drop. When the
+  launch starts its program, or the attach is taken, the holder reads that
+  process's start stamp at once, while the process is sending it: on Windows
+  its creation time, the process opened only to read its limited information
+  and to wait on it; on macOS its start time; on Linux its start in clock
+  ticks after the boot, from `/proc/<pid>/stat`. A process it cannot read,
+  or one that is not running, keeps nothing. The id and the stamp together
+  are that app process: the same id with another stamp is a process that got
+  the id later, and keeps nothing either. The process an attach names takes
+  the place of the one before, one that could not be read included (then
+  none keeps the holder); an attach that names none leaves the one before as
+  it is. So a session the running app took over (after an update or a
+  crash) is kept by it as one it launched is. A refused attach changes
+  nothing. What it changes is the away clock, below.
 - **Attach.** `from` is an offset in the output, as in section 11: past
   `ring_end` is `bad-field`; older than the ring holds is answered from
   `ring_start` with `truncated` true. The app on This computer then holds the
@@ -1388,7 +1414,28 @@ stream messages carry no id: a refusal of one has no `re`.
   attach or a launch are settled under one lock, so an attach at the moment the
   clock runs out either stops it or gets `not-found`, never `term.attached` and
   then the end. A holder that ends this way removes its record and its
-  endpoint, as `term.end` does.
+  endpoint, as `term.end` does. From 2.1.3-beta.24 (aicc_planning#473), a
+  holder whose launch or last attach that named one named the app's process
+  (`appPid`, above) looks, once a second while nobody is attached, whether
+  that same process (its id and its stamp) still runs, and counts its `away`
+  seconds from the later of the last detach or drop and the last look that
+  found it running. So while the app process runs, the holder does not end by
+  its away clock, however long nothing reaches it: an app whose main process
+  stalls for minutes (the holder drops its connection after 60 s with no
+  frame, section 10) finds it there and attaches again once it recovers.
+  Once that process is gone, or cannot be looked at, the clock runs out
+  `away` seconds after the last look that found it, as after a dropped
+  connection, so a quit, a crash and an update's hand-over to the next
+  version (which takes the terminal over within those seconds and launches
+  nothing) are as before. A holder launched without `appPid`, and never
+  attached by an app that names one, keeps today's clock. One thing this
+  changes for the app: a holder kept this way that it can no longer reach
+  (its endpoint answers nothing, or the holder does not answer `term.end`)
+  no longer ends itself `away` seconds after the app lets go of it. It ends
+  once that app process is gone. The app's wait for an agent session's
+  earlier holder to end (before a new start of that session) gives up after
+  its own cap, and that start is refused, instead of finding the holder gone
+  by its away clock.
 - **Until it is ended (from 2.1.3-beta.19, protocol change 14).** A holder
   started with `--until-ended` has no away clock. With nobody attached it ends
   once its program has exited; until an app has attached for the first time,
@@ -2040,7 +2087,8 @@ From 2.1.3-beta.18 either of its options may be left out and read from
 before works the same. The `status` command line (2.1.3-beta.18) is frozen the
 same way: its options and variables, its exit status (always 0) and its
 silence. `term.launch` gained `hookKinds` (2.1.3-beta.18) as it gained `line`
-and `conpty`. The `mcp` command line (2.1.3-beta.10) is frozen too: its
+and `conpty`, and `appPid` (2.1.3-beta.24), which a holder whose hello offers
+the capability `app` takes, in `term.attach` too. The `mcp` command line (2.1.3-beta.10) is frozen too: its
 options, its exit status (0 at the end of its input, 1 otherwise) and a
 standard output that carries only messages. The `capture` command line (2.1.3-beta.14) is frozen from
 2.1.3-beta.16, when the app's Snap began to run it (`src/main/snap/`): its

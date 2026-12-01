@@ -3071,3 +3071,20 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     }
   })
 })
+
+/**
+ * 2.1.3-beta.24 (aicc_planning#473): a held terminal or session outlives an
+ * app that froze but kept running, and a tab whose held terminal was lost
+ * all the same starts again on its own, once a minute at most, saying so.
+ * The Feature Guide (and Ask Conductor) says both, for plain terminals and
+ * for Claude Code and Codex sessions.
+ */
+describe('a held terminal and a frozen app (aicc_planning#473)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself', () => {
+    expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end, one the app took over after a crash or an update included: once the app answers again, its tab shows it again with what it printed meanwhile. A terminal that a version before 2.1.3-beta.24 started is not kept this way. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, with a note above it saying so. A partner terminal starts again by itself: the session beside it is left as it is.")
+  })
+  it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, its partner terminal left running with its output', () => {
+    expect(body('machines')).toContain("Such a session does not survive a crash yet. While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, with a note above it saying so: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. A partner terminal that still runs is left running, its output still on screen.")
+  })
+})

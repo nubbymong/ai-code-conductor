@@ -208,11 +208,18 @@ fn described(req: &Request) -> Value {
             if let Some(kinds) = &l.hook_kinds {
                 m.push(("hookKinds", Value::Arr(kinds.iter().map(|k| Value::Str(k.clone())).collect())));
             }
+            // The app's own process (2.1.3-beta.24), only when it was named.
+            if let Some(pid) = l.app_pid {
+                m.push(("appPid", Value::uint(u64::from(pid))));
+            }
             Value::obj(m)
         }
-        Request::Attach { id, from } => {
+        Request::Attach { id, from, app_pid } => {
             let mut m = head("term.attach", *id);
             m.push(("from", Value::uint(*from)));
+            if let Some(pid) = app_pid {
+                m.push(("appPid", Value::uint(u64::from(*pid))));
+            }
             Value::obj(m)
         }
         Request::Resize { id, size } => {
@@ -790,7 +797,8 @@ fn the_local_limits_match_the_constants() {
 fn paste_vectors_read_as_the_fixtures_say() {
     let doc = load("local.json");
     let part = doc.get("paste").expect("paste");
-    assert_eq!(strings(part, "offered"), serve::HOLDER_CAPS.to_vec());
+    // What a holder of 2.1.3-beta.21 offered: `app` came after (2.1.3-beta.24).
+    assert_eq!(strings(part, "offered"), serve::HOLDER_CAPS[..9].to_vec());
     assert_eq!(strings(part, "ack"), vec!["core", "local", serve::PASTE_CAP]);
     let l = part.get("limits").expect("limits");
     let n = |k: &str| l.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));

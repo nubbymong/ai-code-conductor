@@ -10,6 +10,12 @@
 // of a constant label. Only the starts wrapped here are tracked: a stall with
 // none of them in flight is reported as such, which classes it as other work
 // (another synchronous call, or the browser side's own work), not as nothing.
+//
+// 2.1.3-beta.24 (aicc_planning#473): the last IPC call the main process began
+// is kept too (noteIpcCall; ipc-call-tracking.ts notes each one), by its
+// channel's name only, never what it carried, so the detector's line for a
+// stall over 5 s names it: a stall with no tracked operation in flight still
+// says what the main process last started.
 import { logInfo } from './debug-logger'
 
 /** A start that held the main thread longer than this is logged. */
@@ -77,13 +83,35 @@ export function timedStart<T>(program: string, start: () => T): T {
   }
 }
 
+/** The last IPC call the main process began: its channel, and when. */
+let lastIpc: { channel: string; at: number } | null = null
+
+/** A channel's name as a log line may carry it: letters, digits and `:._-`
+ *  only, at most 80 characters. Channel names are the app's own constants;
+ *  this keeps anything else out of the log all the same. */
+export function ipcChannelName(channel: unknown): string {
+  return String(channel ?? '').replace(/[^A-Za-z0-9:._-]/g, '').slice(0, 80) || 'an unnamed channel'
+}
+
+/** An IPC call began on `channel` (ipc-call-tracking.ts): noted by name only. */
+export function noteIpcCall(channel: unknown): void {
+  lastIpc = { channel: ipcChannelName(channel), at: clock() }
+}
+
+/** The last IPC call the main process began, and when (the detector's
+ *  clock); null when none has. */
+export function lastIpcCall(): { channel: string; at: number } | null {
+  return lastIpc
+}
+
 /** Test-only: the clock the detector and the ops share. */
 export function _setMainThreadClockForTest(now: () => number): void {
   clock = now
 }
 
-/** Test-only: forget every op and restore the real clock. */
+/** Test-only: forget every op and the last IPC call, and restore the real clock. */
 export function _resetMainThreadOpsForTest(): void {
   ops.length = 0
+  lastIpc = null
   clock = () => performance.now()
 }

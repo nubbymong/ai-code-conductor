@@ -268,7 +268,7 @@ cut over.
 
 ## Protocol changes
 
-Sixteen changes to protocol version 1. Each is written into
+Seventeen changes to protocol version 1. Each is written into
 `docs/remote/helper-protocol.md` by the slice that first uses it, inside that
 slice's adversarial pass.
 
@@ -323,6 +323,11 @@ slice's adversarial pass.
     and the remote terminal never passes through a console on Windows, which
     is where the SSH status line breaks today. `serve` and `attach` stay
     unbuilt and unchanged.
+17. **The app's own process** (2.1.3-beta.24, aicc_planning#473). Capability
+    `app`: `appPid` in `term.launch` and `term.attach`, on This computer only.
+    A clock holder does not end by its away clock (change 14) while that
+    process, by its id and start stamp, runs, so a stalled app finds its
+    sessions still held; once it is gone the away clock runs as before.
 
 ## Declared exceptions
 

@@ -142,9 +142,16 @@ import { CSP_POLICY } from '../shared/csp-policy'
 import { migrateRegistryKeys } from './registry'
 import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline } from './debug-logger'
 import { createCloseCoordinator, onAllWindowsClosed } from './window-close-coordinator'
+import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
+
+// aicc_planning#473: each IPC call the main process begins is noted by its
+// channel's name, before any handler or window exists, so the [jank] line of
+// a stall over 5 s names the last one (jank-detector.ts).
+trackIpcCalls(ipcMain)
+app.on('web-contents-created', (_event, contents) => watchIpcMessages(contents))
 
 // #397: the cross-exit session-state durability core. `session:save` routes every
 // renderer writer (autosave, account flush, GitHub flush, Save-&-Close) through

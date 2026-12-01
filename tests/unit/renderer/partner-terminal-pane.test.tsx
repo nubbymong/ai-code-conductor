@@ -22,10 +22,18 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const views = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }))
-vi.mock('../../../src/renderer/components/TerminalView', () => ({
-  default: (p: Record<string, unknown>) => { views.props.push(p); return null },
-}))
+const views = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>>, mounts: 0 }))
+vi.mock('../../../src/renderer/components/TerminalView', async () => {
+  const { useEffect } = await import('react')
+  return {
+    default: (p: Record<string, unknown>) => {
+      views.props.push(p)
+      // Counts each mount of the partner's terminal (a new key mounts it again).
+      useEffect(() => { views.mounts++ }, [])
+      return null
+    },
+  }
+})
 
 const { default: PartnerTerminalPane } = await import('../../../src/renderer/components/PartnerTerminalPane')
 const { isPartnerSshOf } = await import('../../../src/shared/multi-spawn-rule')
@@ -137,5 +145,21 @@ describe('the strip', () => {
     const moved = render({ ...ssh, sshConfig: { ...SSH, host: 'new-box' } }).view.ssh
     expect(moved).not.toBe(first)
     expect((moved as { host: string }).host).toBe('new-box')
+  })
+})
+
+describe('its terminal mounted again on its own (aicc_planning#473)', () => {
+  it('a partner terminal whose held terminal was lost is mounted again by its own count alone; with the tab too; never by a statusline tick', () => {
+    views.mounts = 0
+    render(local)
+    expect(views.mounts).toBe(1)
+    render({ ...local, contextPercent: 41 })
+    expect(views.mounts).toBe(1)
+    render({ ...local, partnerGeneration: 1 })
+    expect(views.mounts).toBe(2)
+    render({ ...local, partnerGeneration: 1, contextPercent: 42 })
+    expect(views.mounts).toBe(2)
+    render({ ...local, partnerGeneration: 1, createdAt: 8 })
+    expect(views.mounts).toBe(3)
   })
 })

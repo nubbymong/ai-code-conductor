@@ -337,6 +337,11 @@ export interface ElectronAPI {
      *  made at its holder's size (shared/replay-at-holder-size.ts; read the
      *  notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
+    /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
+     *  id) could not be attached again; its exit follows, and the tab starts
+     *  it again on its own (utils/heldTerminalLost.ts). One channel for every
+     *  terminal. */
+    onHeldTerminalLost: (callback: (sessionId: string) => void) => () => void
   }
   ptyIntegrity: {
     report: (report: import('../../shared/service-health').PtyIntegrityReport) => void

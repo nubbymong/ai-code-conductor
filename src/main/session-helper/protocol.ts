@@ -425,6 +425,12 @@ export const HOOK_KINDS_MAX = 16
 /** The capability whose offer says a holder takes `hookKinds` in a launch: a
  *  holder that offers `status` does (2.1.3-beta.18, helper/src/serve.rs). */
 export const HOOK_KINDS_OFFERED_WITH = STATUS_CAP
+/** The capability whose offer says a holder takes `appPid` in a launch and in
+ *  an attach (2.1.3-beta.24, aicc_planning#473; helper/src/serve.rs APP_CAP):
+ *  the app's own process, while which runs a clock holder does not end by its
+ *  away clock; an attach that names it puts it in place of the one before.
+ *  Only offered; the app sends the field and acks nothing for it. */
+export const APP_CAP = 'app'
 /** The variables a held session's launch names its hook mode by when its CLI
  *  runs that mode from its own environment (2.1.3-beta.18, ADR-030 S12: its
  *  provider's hook forwarder reads the same three): the helper copy, its
