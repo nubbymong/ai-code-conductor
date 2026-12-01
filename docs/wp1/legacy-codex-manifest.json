@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T16:40:09.522Z",
-  "head": "1c0892c62c88cca9a042e35339924165d47ce5bf",
-  "tree": "7388a0f5630310811b4e6f225940cf91027fb22c",
+  "generatedAt": "2026-12-01T17:29:26.233Z",
+  "head": "e919e5a6c95bcd45b4f501865ec6c5e8c57ed6cd",
+  "tree": "44d3ab95f517c31e77d3006251b2127de0b5bbd4",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5945,7 +5945,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 43
+      "lineCount": 52
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",
@@ -5953,7 +5953,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 69
+      "lineCount": 78
     },
     {
       "path": "tests/unit/main/launch-bindings-held-screen.test.ts",
