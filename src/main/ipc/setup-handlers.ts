@@ -20,6 +20,7 @@ import { quitHold } from '../quit-hold'
 import { timedStart } from '../main-thread-ops'
 import { claudeVersionRunEnv } from '../providers/review-support'
 import { claudeProjectDirName } from '../logging/transcript-discovery'
+import { readHomeClaudeJson } from '../account-identity'
 import {
   getDataDirectory,
   getResourcesDirectory,
@@ -79,42 +80,125 @@ export function isSetupComplete(): boolean {
  * folder when one is saved and is there, else the home folder. Only the
  * Windows installer saves an install folder (build/installer.nsh), so on macOS
  * and Linux this is the home folder. setup:spawnCliSetup starts the terminal
- * here and isCliReady looks for the folder Claude Code makes for it, so the
- * two always name the same folder.
+ * here and isCliReady asks about this folder, so the two always name the same
+ * folder.
  */
 function cliSetupFolder(): string {
   const installPath = getInstallPath()
   return installPath && fs.existsSync(installPath) ? installPath : homedir()
 }
 
+/** A folder as Claude Code keys it in the projects of its state file: forward
+ *  slashes, no slash at the end (C:/Users/jane/..., /home/jane). In lower case
+ *  on Windows, where letter case does not tell folders apart and Claude Code
+ *  can record a folder in another case than the app has it. */
+function projectKey(folder: string, platform: NodeJS.Platform): string {
+  if (platform !== 'win32') return folder.replace(/\/+$/, '') || '/'
+  return (folder.replace(/\\/g, '/').replace(/\/+$/, '') || '/').toLowerCase()
+}
+
+/** Every key Claude Code can file `folder` under: the folder as given and its
+ *  real path, since Claude Code keys the real path of the folder it started in. */
+function projectKeys(folder: string, platform: NodeJS.Platform): Set<string> {
+  const keys = new Set([projectKey(folder, platform)])
+  try { keys.add(projectKey(fs.realpathSync(folder), platform)) } catch { /* only as given */ }
+  return keys
+}
+
+/** `keys` and the key of every folder above each one, up to its root (C:/,
+ *  /): every key Claude Code looks at for folder trust. It walks up from the
+ *  folder it starts in and takes trust saved for that folder or for any
+ *  folder above it; when a folder above is trusted it asks nothing, and
+ *  saves nothing for the folder itself. */
+function withFoldersAbove(keys: Set<string>, platform: NodeJS.Platform): Set<string> {
+  const dirname = platform === 'win32' ? path.win32.dirname : path.posix.dirname
+  const all = new Set<string>()
+  for (const key of keys) {
+    // A root is its own folder above, and a walk stops at a key already
+    // taken (that key's folders above are taken too).
+    for (let at = key; !all.has(at); at = projectKey(dirname(at), platform)) all.add(at)
+  }
+  return all
+}
+
+/** Does Claude Code's state file record folder trust accepted for one of
+ *  `keys`? Only the value true counts. */
+function trustAccepted(state: Record<string, unknown>, keys: Set<string>, platform: NodeJS.Platform): boolean {
+  const projects = state.projects
+  if (!projects || typeof projects !== 'object' || Array.isArray(projects)) return false
+  return Object.entries(projects).some(([key, entry]) =>
+    keys.has(projectKey(key, platform)) &&
+    !!entry && typeof entry === 'object' && (entry as Record<string, unknown>).hasTrustDialogAccepted === true)
+}
+
 /**
- * Has Claude Code made its project folder for the setup terminal's folder
+ * Has Claude CLI setup been done for the setup terminal's folder
  * (cliSetupFolder)? Asked at start-up when the version changed and nothing is
  * saved (renderer/onboarding/setup-handoff.ts): ready means the Claude CLI
- * Setup screen is not shown again. It looks under ~/.claude/projects/ for the
- * folder Claude Code makes for `folder`, named by the app's one rule
- * (claudeProjectDirName, aicc_planning#467). `folder` is the setup terminal's
- * folder unless one is handed in (the tests hand in a Windows install folder
- * that is not on the computer they run on). Whether accepting folder trust
- * alone, with no message sent, makes that folder is not yet known: the VM
- * check in aicc_planning#467.
+ * Setup screen is not shown again. `folder` is the setup terminal's folder
+ * unless one is handed in (the tests hand in a Windows install folder that is
+ * not on the computer they run on). Ready on any one of:
  *
- * A computer where Claude Code has never run in that folder, for example one
- * with no Claude Code, has no such folder. So a first run left at the Claude
- * CLI step, or at its full stop for a missing Claude Code, is not ready on the
- * next start, and the step is shown again on every platform.
+ * - The folder Claude Code makes under ~/.claude/projects/ for `folder`,
+ *   named by the app's one rule (claudeProjectDirName, aicc_planning#467).
+ *   Claude Code makes it once a message is sent there.
+ * - Folder trust accepted in Claude Code's state file (~/.claude.json,
+ *   projects, hasTrustDialogAccepted true) for `folder` or for any folder
+ *   above it. Claude Code saves that flag when Yes is chosen in a folder other
+ *   than the home folder (the remote trust pre-seed in ssh-shim.ts writes the
+ *   same flag): the Windows install folder. Its own trust check walks up from
+ *   the folder it starts in, so when a folder above the install folder is
+ *   already trusted it asks nothing there and saves nothing for the install
+ *   folder itself (withFoldersAbove). That a Yes in the install folder saves
+ *   the flag with no message sent is still to be seen on a Windows test
+ *   machine.
+ * - `folder` is the home folder, and that file says Claude Code's own
+ *   first-run setup (sign-in included) is done (hasCompletedOnboarding true).
+ *   Claude Code trusts the home folder for one session only: after Yes it
+ *   records the folder with trust false and makes no project folder (seen on
+ *   Linux with Claude Code 2.1.332, aicc_planning#471). So a setup finished
+ *   there with no message sent leaves nothing else, and the screen would
+ *   otherwise come back on every new version on macOS and Linux.
  *
- * Never throws: a projects path that is a file, or cannot be read, answers
- * not ready. One existence check, so on Windows a name that differs only in
- * letter case still finds the same folder.
+ * A computer where Claude Code has never run, for example one with no Claude
+ * Code, has none of these. So a first run left at the Claude CLI step, or at
+ * its full stop for a missing Claude Code, is not ready on the next start, and
+ * the step is shown again on every platform; so is one left at Claude Code's
+ * own sign-in in the home folder.
+ *
+ * Every signal is read where Claude Code keeps it by default: ~/.claude and
+ * ~/.claude.json in the home folder (readHomeClaudeJson, account-identity.ts,
+ * capped at its CLAUDE_JSON_MAX_BYTES). That assumes CLAUDE_CONFIG_DIR is not
+ * set for the setup terminal, which runs with the app's own environment on
+ * Windows and in the user's login shell on macOS and Linux. Where it is set,
+ * Claude Code keeps both in that folder instead, and this check does not see
+ * what it saves there. The app's other reads of ~/.claude.json do not follow
+ * that variable either, so it is to be settled for all of them at once;
+ * claudeConfigDirOf (providers/claude/clipboard-paste.ts) has the rule for
+ * the app's own environment.
+ *
+ * Never throws: a projects path that is a file, or a state file that is not
+ * there or does not read, answers as if that signal were not there. On
+ * Windows a name that differs only in letter case still counts.
  */
-export function isCliReady(folder: string = cliSetupFolder()): boolean {
+export function isCliReady(folder: string = cliSetupFolder(), platform: NodeJS.Platform = process.platform): boolean {
   const expectedFolder = claudeProjectDirName(folder)
   if (fs.existsSync(path.join(homedir(), '.claude', 'projects', expectedFolder))) {
-    logInfo(`[setup] CLI is ready — found trusted project: ${expectedFolder}`)
+    logInfo(`[setup] CLI is ready — found Claude Code's project folder for the setup folder: ${expectedFolder}`)
     return true
   }
-  logInfo(`[setup] CLI not ready — expected ${expectedFolder} in ~/.claude/projects/`)
+  const state = readHomeClaudeJson()
+  const keys = projectKeys(folder, platform)
+  if (state && trustAccepted(state, withFoldersAbove(keys, platform), platform)) {
+    logInfo('[setup] CLI is ready — Claude Code records folder trust for the setup folder or a folder above it')
+    return true
+  }
+  const atHome = [...projectKeys(homedir(), platform)].some((k) => keys.has(k))
+  if (state && atHome && state.hasCompletedOnboarding === true) {
+    logInfo('[setup] CLI is ready — Claude Code has finished its own setup, and the setup folder is the home folder')
+    return true
+  }
+  logInfo(`[setup] CLI not ready — expected ${expectedFolder} in ~/.claude/projects/, or folder trust or Claude Code's own setup in ~/.claude.json`)
   return false
 }
 
@@ -211,9 +295,9 @@ export function registerSetupHandlers(): void {
   })
 
   // Is the CLI INSTALLED at all? Distinct from isCliReady (which asks whether
-  // Claude Code has made its folder for the setup terminal's folder, and
-  // answers "no" identically for "missing binary" and "binary present, folder
-  // not made yet"). First-run setup hard-stops on this one. Fail CLOSED: a
+  // Claude CLI setup has been done for the setup terminal's folder, and
+  // answers "no" identically for "missing binary" and "binary present, setup
+  // not done yet"). First-run setup hard-stops on this one. Fail CLOSED: a
   // probe that throws reports "not installed" with the reason, and the step
   // offers Retry.
   // ASYNC and coalescing since the 2026-09-01 adversarial pass: the probe used
@@ -257,7 +341,7 @@ export function registerSetupHandlers(): void {
     if (refused) return { refused }
     const thisStart = ++cliSetupStart
     const sessionId = '__cli_setup__'
-    // The folder isCliReady looks for on a later start.
+    // The folder isCliReady asks about on a later start.
     const cwd = cliSetupFolder()
 
     // Windows, when no Claude Code is known for this PATH right now (no walk
