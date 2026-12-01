@@ -5,8 +5,13 @@
 //
 // THE KEY. Claude Code binds `chat:imagePaste` in its Chat context: Alt+V on
 // Windows (and WSL), Ctrl+V elsewhere (2.1.332). An account can rebind it in
-// `keybindings.json` in its own config folder (CLAUDE_CONFIG_DIR, else
-// ~/.claude): `{ "bindings": [{ "context": "Chat", "bindings": { "<chord>":
+// `keybindings.json` in the config folder Claude Code reads (CLAUDE_CONFIG_DIR
+// when its launch sets one, else `.claude` in its home: for an app-managed
+// account `<profile home>/.claude` on Windows and Linux, since a managed
+// launch removes CLAUDE_CONFIG_DIR and makes the profile its home, and the
+// real ~/.claude on macOS; the IPC layer works it out from the launch,
+// account-profiles.ts profileClaudeConfigDir, aicc_planning#465):
+// `{ "bindings": [{ "context": "Chat", "bindings": { "<chord>":
 // "chat:imagePaste" | null } }] }`. User bindings are added after the
 // defaults; a chord set to null, or to another action, takes the default
 // away. The app reads the file and never pins the binding, because that would
@@ -15,8 +20,10 @@
 // from that table, never raw bytes. A binding the table cannot express (a
 // chord of two keystrokes, cmd or super, a key that is not a letter) gets no
 // key, and the hint asks the user to press Claude Code's own key. Probe PK1
-// (the test VM, a test account) has not run yet: until it does, the file is
-// read as above and anything else falls back to the default key.
+// (the test VM, a test account, 2.1.3-beta.22) found the parse and the
+// chord-to-bytes table right and the folder wrong: the app read
+// `keybindings.json` in the profile home, where Claude Code reads none, so a
+// rebound key was missed (aicc_planning#465). It re-runs after the fix.
 //
 // WHAT IT READS. On Windows `powershell -NoProfile -NonInteractive -Sta` and
 // WinForms Clipboard.GetImage(), saved as PNG: a bitmap (CF_DIB) only, never
@@ -155,8 +162,9 @@ export function claudeImagePasteKey(platform: NodeJS.Platform, keybindingsText: 
 }
 
 /** The config folder a local Claude Code session reads: its account's own
- *  folder (`accountDir`, the CLAUDE_CONFIG_DIR its launch set), or, on this
- *  computer's own sign-in, the folder Claude Code reads by itself:
+ *  config folder (`accountDir`, the `.claude` folder its launch's home gives
+ *  Claude Code, as the IPC layer works it out; never the profile home), or,
+ *  on this computer's own sign-in, the folder Claude Code reads by itself:
  *  CLAUDE_CONFIG_DIR when set, else ~/.claude. */
 export function claudeConfigDirOf(accountDir: string | null): string {
   if (accountDir) return accountDir

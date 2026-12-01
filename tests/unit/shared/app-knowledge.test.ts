@@ -19,7 +19,7 @@ import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conduct
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
-import { REMOTE_ROUTE_NOTE, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
 
@@ -2901,9 +2901,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // (codex-review-remote.ts REMOTE_REVIEW_PROVEN), so the bare word no longer
   // ends the list. A Codex session cannot ask for a review, so the text never
   // reads as one asking (C-12).
-  it('the remote switch text and the machine card note say Codex sessions, and the review that runs on the machine', () => {
+  // 2.1.3-beta.23 (aicc_planning#464): the card note is the Machines page's
+  // How remote tabs work now; its last point says what the preview lacks.
+  it('the remote switch text and the How remote tabs work note say Codex sessions, and the review that runs on the machine', () => {
     const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
-    for (const text of [tail, REMOTE_ROUTE_NOTE]) {
+    for (const text of [tail, REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
       expect(text).toContain('and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
       expect(text).not.toContain('a Codex review asked for from such a tab')
       expect(text).not.toMatch(/and Codex\.(\s|$)/)

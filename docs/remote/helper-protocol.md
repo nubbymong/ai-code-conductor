@@ -286,6 +286,16 @@ no record removed (`sweep`'s rule), then `AICC-RESULT swept <n>`; the app's
 start-up and Machines list. `probe` adds `logind-kill`, `logind-exclude` and
 `linger` (`loginctl show-session -p KillUserProcesses` / `KillExcludeUsers
 --value`; `loginctl show-user <user> -p Linger --value`; empty when not read).
+From 2.1.3-beta.23 (aicc_planning#464) `probe` also adds `os-release` (the
+first 4096 bytes of `/etc/os-release`, else `/usr/lib/os-release`) and `board`
+(the first 128 bytes of `/proc/device-tree/model`), each printed as one run of
+lower-case hex so nothing in the file can end its line, and `rpi-os yes` when
+`/etc/rpi-issue` is there (nothing is read from it). Each is only read, as the
+user, and empty when the file is not there; the app treats both as untrusted
+text: it decodes them bounded, keeps four os-release keys each checked
+against its own alphabet and the model as one plain line, and shows them only
+as text on the machine's card
+(`src/main/remote-helper/os-release.ts`).
 `sweep`: after list mode, every `helper/<version>-<hash12>` folder but this
 build's goes when the store holds no record (nor a `<sid>.json.<pid>.tmp` being
 written), by name and as a real folder, its file then the emptied folder; it

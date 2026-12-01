@@ -154,12 +154,13 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // is open went unnoticed. Each check is a single cheap GitHub release call.
   //
   // It also checks once more whenever the saved update channel changes
-  // (aicc_planning#455). The footer mounts under the first-run pages, so its
-  // first check runs on the stable default; onboarding then saves beta for a
-  // beta build, and without this the pill missed a waiting beta until the next
-  // 30-min check. The new check reads the new channel: updateSettings sends the
-  // save before this effect runs, and main writes it before it answers the
-  // check. A check still out on the old channel is ignored when it answers
+  // (aicc_planning#455): the user picks a channel on the Review page or in
+  // Settings, and without this the pill missed a waiting release on the new
+  // channel until the next 30-min check. (Since aicc_planning#469 the first
+  // check already runs on the build's channel, not a stable default.) The new
+  // check reads the new channel: updateSettings sends the save before this
+  // effect runs, and main writes it before it answers the check. A check
+  // still out on the old channel is ignored when it answers
   // (`live`), so it cannot hide the new channel's offer.
   useEffect(() => {
     const UPDATE_INTERVAL_MS = 30 * 60 * 1000

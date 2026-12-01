@@ -45,7 +45,7 @@ import { providerUseWithoutLease } from './provider-in-use'
 import { registerDebugHandlers, registerAccountLogFolderHandlers } from './ipc/debug-handlers'
 import { disableDebugMode } from './debug-capture'
 import { registerUpdateHandlers } from './ipc/update-handlers'
-import { adoptRenamedRepoIfLive } from './github-update'
+import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
@@ -304,8 +304,11 @@ function registerMainWindowIpc(): void {
     return sessionDurability.saveEnriched(state)
   })
 
+  // aicc_planning#466: before any restored tab spawns, a Claude tab whose
+  // conversation record the saved file is behind resumes that record's
+  // conversation (session-restore-newest.ts has the rules).
   ipcMain.handle('session:load', async () => {
-    return sessionDurability.load()
+    return sessionDurability.loadNewest()
   })
 
   // #397 F1: a clear is the user intentionally discarding the saved set (Don't-open /
@@ -785,7 +788,7 @@ if (!gotTheLock) {
     // else the bundled file, and a good read is pushed as a registry reload.
     void refreshModelRegistry().then((changed) => { if (changed) sentinelModelDataChanged() })
     // Sentinel (spec 2026-06-11): optional service; OFF = no init, dot hidden, zero impact.
-    // readConfig('settings') is available here (same pattern as the beta-channel read below).
+    // readConfig('settings') is available here (getUpdateChannel reads the same file for the beta-channel check below).
     {
       const sentinelSettings = readConfig<{ sentinelEnabled?: boolean }>('settings')
       if (isSentinelEnabled(sentinelSettings?.sentinelEnabled)) {
@@ -832,11 +835,14 @@ if (!gotTheLock) {
     // app.log) so field issues are captured. NEVER on stable. This enables only
     // the verbose level, NOT the per-event hot-path TRACE logs and NOT the heavy
     // per-PTY debug capture (debugMode) -- so it's perf-neutral. Sticky baseline:
-    // toggling debug mode off later won't silence it on beta.
+    // toggling debug mode off later won't silence it on beta. The channel is the
+    // one the updater uses (getUpdateChannel), so a beta build with no saved
+    // choice logs verbosely from its first run (aicc_planning#469). Unreadable
+    // settings are not a skip: getUpdateChannel then answers with the build's
+    // own channel. The try only keeps start-up going if something else throws.
     try {
-      const ch = readConfig<{ updateChannel?: string }>('settings')?.updateChannel
-      if (ch === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
-    } catch { /* settings unreadable this early -- skip */ }
+      if (getUpdateChannel() === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
+    } catch { /* start-up goes on without the verbose baseline */ }
     registerAccountProfilesHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature
     // does anything, so the user's original login is always recoverable.
@@ -1041,7 +1047,9 @@ if (!gotTheLock) {
     // kept whether or not logging is on this run.
     try { initIndexingGaps(join(getDataDirectory(), 'logging-gaps.json')) } catch (err) { logError('[logs] indexing gaps failed:', err) }
     try {
-      initLogging({ emit: emitWithMerge, dbPath: join(getDataDirectory(), 'transcripts.db') })
+      // aicc_planning#466: a tab moved to another conversation is saved at once.
+      const onConversationMoved = (sessionId: string) => { sessionDurability.persistOnMove(sessionId) }
+      initLogging({ emit: emitWithMerge, dbPath: join(getDataDirectory(), 'transcripts.db'), onConversationMoved })
     } catch (err) {
       logError(`[logs] initLogging failed; session logging disabled this run: ${(err as Error)?.message ?? err}`)
     }

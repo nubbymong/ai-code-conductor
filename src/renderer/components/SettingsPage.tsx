@@ -123,9 +123,13 @@ interface SettingsPageProps {
   // 'update' close dialog when sessions are open, instead of restarting on top
   // of them (#142). Omitted => the field falls back to a direct install.
   onUpdateRequested?: () => void
+  // True while App is busy with an update: its update dialog is showing, or an
+  // install is running. When it goes back to false with the app still here, the
+  // update was cancelled or failed, so Install now can be pressed again.
+  updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const updateAppMeta = useAppMetaStore((s) => s.update)
@@ -250,8 +254,8 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                 <Field label="Update Channel">
                   <select
                     value={settings.updateChannel}
-                    // updateChannelChosen records that this is a real choice, so the
-                    // onboarding recap never pre-selects over the top of it.
+                    // updateChannelChosen records a real choice, kept either way:
+                    // the build's own channel never replaces it (effectiveUpdateChannel).
                     onChange={(e) => save({ updateChannel: e.target.value as UpdateChannel, updateChannelChosen: true })}
                     className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors"
                   >
@@ -270,7 +274,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <option value="system">System -- follow OS preference</option>
                   </select>
                 </Field>
-                <CheckForUpdatesField onUpdateRequested={onUpdateRequested} />
+                <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
                 {/* Both of these are also switchable from the sidebar dock's own
                     right-click menu, which is how most people will turn them off.
                     This is the only way back, so the hide dialog names it. */}
@@ -1243,7 +1247,7 @@ function MockRateDots({ label, pct }: { label: string; pct: number }) {
 
 type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available'
 
-export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?: () => void }) {
+export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpdateRequested?: () => void; updateBusy?: boolean }) {
   const [status, setStatus] = useState<UpdateCheckStatus>('idle')
   const [foundVersion, setFoundVersion] = useState<string | null>(null)
   const [installing, setInstalling] = useState(false)
@@ -1252,6 +1256,29 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
   // stays in sync with the channel selector and the BottomBar Beta pill; version
   // is the build-time define already shown in the footer.
   const channel = useSettingsStore((s) => s.settings.updateChannel)
+
+  // A change of update channel starts the field over, so it never keeps
+  // offering what the earlier channel found (aicc_planning#461): main installs
+  // only what a fresh check on the new channel finds, so Install now would end
+  // at Installer not found. A check still out on the earlier channel is
+  // ignored when it answers (`channelNow` no longer matches what it was asked on).
+  const channelNow = useRef(channel)
+  useEffect(() => {
+    if (channelNow.current === channel) return
+    channelNow.current = channel
+    setStatus('idle')
+    setInstalling(false)
+  }, [channel])
+
+  // App's update ended with the app still running: the update dialog was
+  // cancelled, or the install failed (Installer not found, a download or
+  // integrity error). Install now can be pressed again. Without this the
+  // button stayed on Installing... until Settings was opened again. After the
+  // first render this runs only when updateBusy changes, so a false here means
+  // it was just true; on the first render nothing is installing yet.
+  useEffect(() => {
+    if (!updateBusy) setInstalling(false)
+  }, [updateBusy])
 
   // Route through App's handler so an install with sessions open goes via the
   // 'update' close dialog (session state saved first). The direct call is only
@@ -1268,21 +1295,24 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
 
   const handleCheck = async () => {
     if (status === 'checking') return
+    const askedOn = channelNow.current
+    const stale = () => channelNow.current !== askedOn
     setStatus('checking')
     setFoundVersion(null)
     try {
       const available = await window.electronAPI.update.check()
+      if (stale()) return
       if (available) {
         setStatus('available')
         try {
           const ver = await window.electronAPI.update.getVersion()
-          if (ver) setFoundVersion(ver)
+          if (ver && !stale()) setFoundVersion(ver)
         } catch { /* version label is optional */ }
       } else {
         setStatus('up-to-date')
       }
     } catch {
-      setStatus('idle')
+      if (!stale()) setStatus('idle')
     }
   }
 

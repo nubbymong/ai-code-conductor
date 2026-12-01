@@ -1,7 +1,11 @@
 // src/main/account-profiles.ts
-// Per-session multi-account via per-process CLAUDE_CONFIG_DIR. Identity files
-// are private per profile; projects/memory/etc are junctioned back to the shared
-// ~/.claude. SAFETY: this module only ever copies into / links from the shared
+// Per-session multi-account: each account has its own profile home. A managed
+// launch removes any CLAUDE_CONFIG_DIR it inherited and makes the profile home
+// Claude Code's home (USERPROFILE on Windows, HOME on Linux; not on macOS,
+// where HOME stays the real home), so on Windows and Linux Claude Code's config
+// folder is <profile home>/.claude (profileClaudeConfigDir, aicc_planning#465). Identity
+// files are private per profile; projects/memory/etc are junctioned back to the
+// shared ~/.claude. SAFETY: this module only ever copies into / links from the shared
 // root; it never moves or recursive-deletes through a junction. All path roots
 // are injectable so tests never touch the live ~/.claude. Profile metadata is
 // persisted as an atomic profiles.json under the profiles root (NOT via
@@ -72,6 +76,10 @@ export function getProfilesRoot(): string { return path.join(resourcesDir(), PRO
 // caller either passes an id from listProfiles()/createProfile() (always
 // `profile-<base36>-<hex>`) or validates first. A future unguarded caller gets a
 // loud failure instead of a silent traversal.
+//
+// Despite its name, this returns the profile HOME, not Claude Code's config
+// folder: the files Claude Code reads (keybindings.json, settings.json) are in
+// the folder profileClaudeConfigDir(id) names (aicc_planning#465).
 export function getProfileConfigDir(id: string): string {
   if (!isValidProfileId(id)) throw new Error('invalid profile id')
   return path.join(getProfilesRoot(), id)
@@ -458,10 +466,10 @@ function entryGrantLeaves(entry: string): boolean {
  * earlier version of this tried to recognise the pair by shape instead: two
  * full-control entries, one of whose ACCOUNT name matched the current user. An
  * adversarial pass showed on a real machine that a DACL of
- * `[Everyone:(OI)(CI)(F), NICK_DESKTOP\nicho:(OI)(CI)(F)]` satisfies that and
+ * `[Everyone:(OI)(CI)(F), DEV_DESKTOP\dev:(OI)(CI)(F)]` satisfies that and
  * was reported hardened with the write skipped -- leaving Everyone in Full
  * Control of a credential directory, which is the exposure this whole branch
- * exists to remove. `[EVILPC\nicho:(OI)(CI)(F), EVILPC\bob:(OI)(CI)(F)]` passed
+ * exists to remove. `[EVILPC\dev:(OI)(CI)(F), EVILPC\bob:(OI)(CI)(F)]` passed
  * it too: the account half is compared without its domain, so a same-named
  * principal from another machine (the resources dir is allowed to be a network
  * share) read as the current user. Nothing about the second entry was checked
@@ -2232,8 +2240,9 @@ function makeProfileHome(name?: string): AccountProfile {
 
 /** Create a fresh, EMPTY profile dir + shared junctions + metadata. The account
  *  email is filled in later by readProfileAccountEmail once the user runs /login
- *  under this profile's CLAUDE_CONFIG_DIR. Never copies credentials; never
- *  touches the default ~/.claude. */
+ *  in a session on this profile (the profile is its home on Windows and Linux;
+ *  no CLAUDE_CONFIG_DIR is set). Never copies credentials; never touches the
+ *  default ~/.claude. */
 export function createProfile(name?: string): AccountProfile {
   // The list is read before anything is made, and the write uses that read:
   // with a list that cannot be read no folder is made for the account.
@@ -3877,6 +3886,37 @@ function profileRealmSet(home: string): Record<string, string> {
   return realmSet
 }
 
+/**
+ * The folder Claude Code reads its own files from (keybindings.json,
+ * settings.json) under the variables a launch sets, as Claude Code finds it:
+ * CLAUDE_CONFIG_DIR when the launch sets one, else `.claude` in the home the
+ * launch gives it (USERPROFILE on Windows, HOME elsewhere), else in this
+ * computer's own home when the launch leaves that variable as it was.
+ */
+export function claudeConfigDirOfLaunch(
+  set: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const configDir = set.CLAUDE_CONFIG_DIR
+  if (configDir && configDir.trim() !== '') return configDir
+  const home = platform === 'win32' ? set.USERPROFILE : set.HOME
+  return path.join(home && home.trim() !== '' ? home : os.homedir(), '.claude')
+}
+
+/**
+ * The folder Claude Code reads its own files from in a session on this
+ * profile (aicc_planning#465): `<profile home>/.claude` on Windows and Linux,
+ * the real `~/.claude` on macOS, where HOME is not redirected. It is worked
+ * out from the realm selector a launch under the profile applies last
+ * (profileRealmSet, through withProfileHome and profileRealmLaunch), after
+ * the launch has removed any CLAUDE_CONFIG_DIR it inherited, so it follows
+ * the launch rather than a second copy of its rule. Not the profile home
+ * itself: Claude Code reads no keybindings or settings file there.
+ */
+export function profileClaudeConfigDir(profileId: string): string {
+  return claudeConfigDirOfLaunch(profileRealmSet(getProfileConfigDir(profileId)))
+}
+
 /** A reviewer launch in a Claude account's home (WP2 commit 5b). */
 export interface ProfileRealmLaunch {
   /** The profile home; on macOS the real home (the normal sign-in). */
@@ -3984,10 +4024,27 @@ export function profileLaunchRefusal(
  *  refused here (the missing-account refusal and the launch checks cover
  *  those): only an account that is there and switched off is. */
 export function inactiveAccountRefusal(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
+  const w = inactiveAccountWords(profileId, list)
+  if (w === null) return null
+  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${w.name} in Settings, Accounts.`
+}
+
+/** How a refusal names an account that is in the list and switched off:
+ *  `opening` starts the sentence and `name` is the account later in it.
+ *  The account is called what its row in Settings, Accounts is titled: its
+ *  name, else its email (a new account has no name until one is set, by
+ *  design: makeProfileHome), in quotes. With neither, the sentence opens
+ *  "This Claude account" and calls it "this account". Null when it is not
+ *  refused: it is active (the primary always is), or it is not in the list.
+ *  The one rule behind a Claude session's refusal (inactiveAccountRefusal)
+ *  and a sign-in tab's (local-sign-in-tab.ts signInTabInactiveRefusal). */
+export function inactiveAccountWords(profileId: string, list: () => AccountProfile[] = listProfiles): { opening: string; name: string } | null {
   const p = list().find((x) => x && x.id === profileId)
   if (!p || isAccountActive(p)) return null
-  const name = typeof p.name === 'string' && p.name.trim() ? `"${p.name.trim()}"` : 'this account'
-  return `The Claude account ${name} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${name} in Settings, Accounts.`
+  const named = typeof p.name === 'string' ? p.name.trim() : ''
+  const shown = named || (typeof p.accountEmail === 'string' ? p.accountEmail.trim() : '')
+  if (!shown) return { opening: 'This Claude account', name: 'this account' }
+  return { opening: `The Claude account "${shown}"`, name: `"${shown}"` }
 }
 
 /** The one call a launch makes to refuse a switched-off account: logs the

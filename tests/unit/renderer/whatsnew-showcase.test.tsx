@@ -667,6 +667,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Across the app / A Machines page.': '2.1.3-beta.6',
     'Across the app / Snap, its own overlay.': '2.1.3-beta.16',
     'Across the app / Pictures through the clipboard.': '2.1.3-beta.21',
+    'Across the app / Machines show their kind.': '2.1.3-beta.23',
     'Sessions / Send a prompt to every session.': '2.1.3-beta.17',
     'Sessions / Remote sessions preview.': '2.1.3-beta.17',
     'Sessions / Raspberry Pi and arm64 machines.': '2.1.3-beta.19',

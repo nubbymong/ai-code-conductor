@@ -153,11 +153,11 @@ describe('rows say what main recorded, and no more', () => {
   })
 
   it('names the config, the account and the session when it has them', async () => {
-    rows = [row({ configName: 'Conductor Dev', audit: { account: 'nicholas', sessionLabel: 'Orchid', when: new Date().toISOString() } })]
+    rows = [row({ configName: 'Conductor Dev', audit: { account: 'developer', sessionLabel: 'Orchid', when: new Date().toISOString() } })]
     await render()
     const line = byTestId('canvas-library-audit')?.textContent ?? ''
     expect(line).toContain('cfg Conductor Dev')
-    expect(line).toContain('nicholas')
+    expect(line).toContain('developer')
     expect(line).toContain('Orchid')
   })
 

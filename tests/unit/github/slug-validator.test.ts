@@ -46,7 +46,7 @@ describe('validateSlug', () => {
 
 describe('parseSlug', () => {
   it('returns owner/repo on valid', () => {
-    expect(parseSlug('nubbymong/x')).toEqual({ owner: 'nubbymong', repo: 'x' })
+    expect(parseSlug('octocat/x')).toEqual({ owner: 'octocat', repo: 'x' })
   })
   it('returns null on invalid', () => {
     expect(parseSlug('invalid')).toBeNull()

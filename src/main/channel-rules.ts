@@ -58,11 +58,6 @@ function fireMatching(ctx: RuleEventContext): void {
   }
 }
 
-/** A pull request's number: a whole number above zero. */
-function isPullRequestNumber(n: unknown): n is number {
-  return typeof n === 'number' && Number.isInteger(n) && n > 0
-}
-
 function bumpFire(rule: ChannelRule, now: number): void {
   // per-fire persist of fireCount/lastFiredAt; rule cooldowns throttle fire frequency so write volume stays low
   saveRule({ ...rule, fireCount: rule.fireCount + 1, lastFiredAt: new Date(now).toISOString() })
@@ -79,17 +74,6 @@ export function startRulesEngine(): void {
   onInternal('ci:failed', (p: InternalEventMap['ci:failed']) =>
     fireMatching({ event: 'ci:failed', targetSessionId: p.sessionId, prBranch: p.prBranch, logTail: p.logTail }),
   )
-
-  // Codex Routing sends a Codex review of a pull request to the session that
-  // wrote that pull request. A codex_review asked from a session (here or on a
-  // remote machine) reviews no pull request: its tool result already gives the
-  // review to the session that asked, and the rule would paste it a second
-  // time into that session's prompt, as "... issues on #undefined"
-  // (nubbymong/aicc_planning#453). Only a review tied to a pull request fires.
-  onInternal('codex-review:complete', (p: InternalEventMap['codex-review:complete']) => {
-    if (!isPullRequestNumber(p.prNumber)) return
-    fireMatching({ event: 'codex-review:complete', targetSessionId: p.authorSessionId, prNumber: p.prNumber, findingCount: p.findingCount, findings: p.findings })
-  })
 
   onInternal('tokenomics:anomaly', (p: InternalEventMap['tokenomics:anomaly']) =>
     fireMatching({ event: 'tokenomics:anomaly', targetSessionId: p.sessionId, headroom: p.headroom }),

@@ -4,6 +4,7 @@ import {
   shortSha,
   buildDate,
   formatBuildIdentity,
+  effectiveUpdateChannel,
   DEV_BUILD_SHA,
 } from '../../../src/shared/build-identity'
 
@@ -86,5 +87,41 @@ describe('formatBuildIdentity (#384)', () => {
   it('a dev build (no git, no build time) says so and drops the date segment', () => {
     expect(formatBuildIdentity({ version: '2.1.0-beta.17' }))
       .toBe('v2.1.0-beta.17 · beta · build dev')
+  })
+})
+
+/**
+ * aicc_planning#469: the update channel in effect. A beta build used the
+ * stable channel until the first-run Review page saved beta, and kept it on an
+ * install that never shows that page. Main's updater, the verbose logging
+ * baseline and the renderer's settings all use this one rule.
+ */
+describe('effectiveUpdateChannel (aicc_planning#469)', () => {
+  const BETA = '2.1.3-beta.22'
+  const RC = '2.1.3-rc.1'
+  const STABLE = '2.1.3'
+  it.each([
+    // saved settings, running build, channel in effect
+    ['nothing saved, beta build', null, BETA, 'beta'],
+    ['nothing saved, rc build', null, RC, 'beta'],
+    ['nothing saved, stable build', null, STABLE, 'stable'],
+    ['an empty settings file, beta build', {}, BETA, 'beta'],
+    ['an empty settings file, stable build', {}, STABLE, 'stable'],
+    ['stable saved with no choice, beta build (a beta over a finished stable install)', { updateChannel: 'stable' }, BETA, 'beta'],
+    ['stable saved with no choice, stable build', { updateChannel: 'stable' }, STABLE, 'stable'],
+    ['beta saved with no choice, beta build', { updateChannel: 'beta' }, BETA, 'beta'],
+    ['beta saved with no choice, stable build (picked before the flag existed)', { updateChannel: 'beta' }, STABLE, 'beta'],
+    ['stable chosen, beta build', { updateChannel: 'stable', updateChannelChosen: true }, BETA, 'stable'],
+    ['stable chosen, rc build', { updateChannel: 'stable', updateChannelChosen: true }, RC, 'stable'],
+    ['stable chosen, stable build', { updateChannel: 'stable', updateChannelChosen: true }, STABLE, 'stable'],
+    ['beta chosen, beta build', { updateChannel: 'beta', updateChannelChosen: true }, BETA, 'beta'],
+    ['beta chosen, stable build', { updateChannel: 'beta', updateChannelChosen: true }, STABLE, 'beta'],
+    ['the flag false counts as no choice, beta build', { updateChannel: 'stable', updateChannelChosen: false }, BETA, 'beta'],
+    ['a flag that is not true counts as no choice, beta build', { updateChannel: 'stable', updateChannelChosen: 'yes' }, BETA, 'beta'],
+    ['an unknown saved value, stable build', { updateChannel: 'nightly' }, STABLE, 'stable'],
+    ['an unknown saved value, beta build', { updateChannel: 'nightly' }, BETA, 'beta'],
+    ['an unreadable running version with nothing saved', null, '', 'stable'],
+  ] as const)('%s', (_what, saved, running, expected) => {
+    expect(effectiveUpdateChannel(saved, running)).toBe(expected)
   })
 })

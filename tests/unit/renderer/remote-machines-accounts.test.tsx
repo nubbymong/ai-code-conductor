@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 //
 // 2.1.3-beta.20 section 5, frame 4 of the approved mockup "Accounts across
-// machines" (Claude Code rows only): each Linux machine's card says how
-// accounts sign in there (Sign in on this machine; Lend from this computer is
-// left out, not greyed: Q7), lists this computer's accounts with their sign-in
-// there (Sign in on <machine>, Sign out; the machine's own sign-in asks first,
-// naming it so: Q5), and Remove lists the accounts it signs out first, or,
-// when the machine does not answer, what stays signed in there, with Remove
-// anyway.
+// machines" (Claude Code rows only): each Linux machine's card lists this
+// computer's accounts with their sign-in there (Sign in, Sign out; the
+// machine's own sign-in asks first, naming it so: Q5), and Remove
+// lists the accounts it signs out first, or, when the machine does not
+// answer, what stays signed in there, with Remove anyway. From 2.1.3-beta.23
+// (aicc_planning#464) the rows fold to one line, and how accounts sign in is
+// said once, beside the section's title (Lend from this computer is still
+// left out, not greyed: Q7). Each row is the approved mockup's one line: the
+// account, a dot with a few words ("Signed in", "Not signed in", "Unknown"),
+// and Sign in or Sign out; the card is the machine's own, so neither says its
+// name, and the longer sentence is the hover text.
 //
 // PURE: the real section over a fake window.electronAPI.machines.remote, no IPC.
 import React from 'react'
@@ -15,7 +19,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { HostMachineAccounts, HostSignOutResult } from '../../../src/shared/host-accounts'
-import type { RemoteActionResult, RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, type RemoteActionResult, type RemoteMachinesState } from '../../../src/shared/remote-machines'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,13 +29,13 @@ const { useConfigStore } = await import('../../../src/renderer/stores/configStor
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { resetHostAccountsStore, useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
-const { adoptTitleOn, hostAccountNamer } = await import('../../../src/renderer/utils/hostAccounts')
+const { adoptTitleOn, hostAccountNamer, signInOnTitle } = await import('../../../src/renderer/utils/hostAccounts')
 const { hostAccountName } = await import('../../../src/renderer/utils/hostSignIn')
 
 const DID = 'd'.repeat(32)
-const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0 }
+const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'rocky' as const, os: 'Rocky Linux 9.5', arch: 'x86-64', reachable: true, inUse: 0 }
 const STATE: RemoteMachinesState = { available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [ROCKY], candidates: [] }
-const SSH = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~' }
+const SSH = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' }
 const facts = (identity: string) => ({ identity, plan: 'max', tier: null, expiresAt: 1, credentials: true })
 const READ: HostMachineAccounts = {
   did: DID, readAt: 1, ok: true, own: facts('s@x.io'), others: [],
@@ -51,8 +55,8 @@ function install(opts: { read?: HostMachineAccounts; remove?: RemoteActionResult
     state: vi.fn(async () => STATE),
     sessions: vi.fn(async () => ({ machines: [] })),
     accounts: vi.fn(async () => ({ machines: [opts.read ?? READ] })),
-    accountSignOut: vi.fn(async () => opts.signOut ?? { ok: true, message: 'Signed Work out on Rocky (nick@rocky.lan:22), and removed its folder there.', signedOutWithService: true, state: 'not-signed-in' }),
-    remove: vi.fn(async () => opts.remove ?? { ok: true, message: 'Removed the session helper from Rocky (nick@rocky.lan:22).' }),
+    accountSignOut: vi.fn(async () => opts.signOut ?? { ok: true, message: 'Signed Work out on Rocky (dev@rocky.lan:22), and removed its folder there.', signedOutWithService: true, state: 'not-signed-in' }),
+    remove: vi.fn(async () => opts.remove ?? { ok: true, message: 'Removed the session helper from Rocky (dev@rocky.lan:22).' }),
     check: vi.fn(async () => ({ ok: true, message: 'ok' })),
     endSession: vi.fn(),
   }
@@ -72,6 +76,14 @@ const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
 const rows = () => [...container.querySelectorAll('[data-testid="remote-account-row"]')] as HTMLElement[]
 const row = (who: string) => rows().find((r) => r.dataset.who === who) ?? null
 const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined
+/** A row's state as it shows (without the words only a screen reader hears), and its hover text. */
+const stateOf = (who: string) => row(who)?.querySelector('[data-testid="remote-account-state"]') as HTMLElement | null
+const shown = (el: Element | null | undefined): string => {
+  if (!el) return ''
+  const copy = el.cloneNode(true) as Element
+  copy.querySelectorAll('.sr-only').forEach((n) => n.remove())
+  return copy.textContent ?? ''
+}
 async function click(b: Element | null | undefined) {
   expect(b, 'the button is there').toBeTruthy()
   await act(async () => { (b as HTMLElement).click() })
@@ -95,16 +107,82 @@ afterEach(() => {
   delete (window as any).electronAPI
 })
 
-describe('a machine card says how accounts sign in there (frame 4)', () => {
-  it('one way, Sign in on this machine, checked; Lend from this computer is left out, not greyed', async () => {
+describe('how accounts sign in on a machine (frame 4)', () => {
+  // 2.1.3-beta.23: each card said it in a box of its own; the section says
+  // it once now, in How remote tabs work. Still one way, as plain text.
+  it('one way, signing in on that machine, said once beside the title; Lend from this computer is left out, not greyed', async () => {
     install()
     await mount()
-    const how = q('[data-testid="remote-machine-how"]')
-    expect(how?.textContent).toContain('How accounts sign in here')
-    expect(q('[data-testid="remote-machine-how-signin"]')?.textContent).toBe('Sign in on this machineEach account signs in once on Rocky and stays signed in there. Remote Control works.')
+    expect(q('[data-testid="remote-machine-how"]')).toBeNull()
+    expect(container.textContent).not.toContain('How accounts sign in here')
+    const how = q('[data-testid="remote-route-note"]')
+    const point = "Each account signs in once on a machine, by Claude Code's own sign-in, and stays signed in there. Remote Control works."
+    expect(how?.textContent).toContain(point)
+    expect(REMOTE_ROUTE_POINTS).toContain(point)
     // NIT-5 (round 1): one way is static text, not a radio group the keyboard cannot reach.
-    expect(how?.querySelectorAll('[role="radio"], [role="radiogroup"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[role="radio"], [role="radiogroup"]')).toHaveLength(0)
     expect(container.textContent).not.toMatch(/lend/i)
+  })
+})
+
+// 2.1.3-beta.23 (aicc_planning#464, the approved mockup's fold): a card's
+// accounts are one line while closed, and open to the rows and their buttons.
+describe("a card's accounts fold to one line", () => {
+  it('closed by default, its line names who is signed in there; opened, the rows', async () => {
+    install()
+    await mount()
+    const fold = q('[data-testid="remote-machine-accounts"]') as HTMLDetailsElement
+    expect(fold.tagName).toBe('DETAILS')
+    expect(fold.open).toBe(false)
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Work and Shared signed in, Personal not')
+    expect(fold.querySelector('summary')?.textContent).toBe('Work and Shared signed in, Personal notAccounts')
+    // The rows and their buttons are inside the fold.
+    expect(rows()).toHaveLength(3)
+    for (const r of rows()) expect(fold.contains(r)).toBe(true)
+  })
+
+  it('a machine whose accounts were not read: Accounts unknown, and each row Unknown with no button', async () => {
+    install({ read: { ...READ, ok: false, why: 'it did not answer', accounts: [] } })
+    await mount()
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Accounts unknown')
+    for (const who of ['Work', 'Personal', 'Shared']) {
+      expect(shown(stateOf(who))).toBe('Unknown')
+      expect(stateOf(who)?.title).toBe('Its last read did not answer: it did not answer')
+      expect(row(who)?.querySelectorAll('button')).toHaveLength(0)
+    }
+  })
+
+  it('none signed in there: No account signed in', async () => {
+    install({ read: { ...READ, own: null, accounts: READ.accounts.map((a) => ({ ...a, state: 'not-signed-in' as const, facts: null, folder: false })) } })
+    await mount()
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('No account signed in')
+  })
+
+  // Recheck of the fixes: the folded line and the rows say the same. The
+  // machine's own sign-in as an account whose folder there the app on
+  // another computer made reads Signed in on its row (with Sign out), so the
+  // line counts it signed in too; one not signed in there reads not.
+  it('agrees with the rows when a folder there is another computer\'s', async () => {
+    install({ read: { ...READ, elsewhere: ['p2', 'p3'] } })
+    await mount()
+    expect(shown(stateOf('Shared'))).toBe('Signed in')
+    expect(row('Shared')?.querySelector('[data-testid="remote-account-signout"]')).not.toBeNull()
+    expect(shown(stateOf('Personal'))).toBe('Used by the app on another computer')
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Work and Shared signed in, Personal not')
+  })
+
+  // Recheck of the fixes: the accounts in the order they were added, as
+  // This computer's card and Settings list them, not the file's order.
+  it('rows and the folded line list the accounts in the order they were added', async () => {
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'p3', name: 'Shared', accountEmail: 's@x.io', active: true, createdAt: 3 } as never,
+      { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true, createdAt: 1 } as never,
+      { id: 'p2', name: 'Personal', accountEmail: 'p@x.io', active: true, createdAt: 2 } as never,
+    ] })
+    install()
+    await mount()
+    expect(rows().map((r) => r.dataset.who)).toEqual(['Work', 'Personal', 'Shared'])
+    expect(q('[data-testid="remote-accounts-summary"]')?.textContent).toBe('Work and Shared signed in, Personal not')
   })
 })
 
@@ -113,7 +191,8 @@ describe('an account whose folder there is another computer\'s', () => {
   it('its row says so and offers no Sign in; Remove says such folders stay', async () => {
     install({ read: { ...READ, elsewhere: ['p2', 'zz9'] } })
     await mount()
-    expect(row('Personal')?.querySelector('[data-testid="remote-account-state"]')?.textContent).toBe('Used by the app on another computerIts folder on Rocky was made by the app on another computer, which signs it in and out there.')
+    expect(shown(stateOf('Personal'))).toBe('Used by the app on another computer')
+    expect(stateOf('Personal')?.title).toBe('Its folder on Rocky was made by the app on another computer, which signs it in and out there.')
     expect(row('Personal')?.querySelector('[data-testid="remote-account-signin"]')).toBeNull()
     expect(row('Personal')?.querySelector('[data-testid="remote-account-signout"]')).toBeNull()
     await click(button('Remove'))
@@ -129,7 +208,8 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
   it('its row says so and offers Adopt, which asks (naming the accounts) before anything runs', async () => {
     install({ read: { ...READ, elsewhere: ['p2'], mayBeEarlierInstall: true } })
     await mount()
-    expect(row('Personal')?.querySelector('[data-testid="remote-account-state"]')?.textContent).toBe('May be this computer\'s own from an earlier installIts folder on Rocky carries another install\'s mark. If it is this computer\'s own, Adopt makes it so again; if it is the app\'s on another computer, leave it.')
+    expect(shown(stateOf('Personal'))).toBe('May be this computer\'s own from an earlier install')
+    expect(stateOf('Personal')?.title).toBe('Its folder on Rocky carries another install\'s mark. If it is this computer\'s own, Adopt makes it so again; if it is the app\'s on another computer, leave it.')
     expect(row('Personal')?.querySelector('[data-testid="remote-account-signin"]')).toBeNull()
     // R3-3 (round 3): its hover text names what it adopts there (R4-6,
     // round 4: and what Adopt does).
@@ -213,7 +293,7 @@ describe('an account with no name, in a Machines card\'s sentences (final review
     nameless()
     install({ read: { ...READ, accounts: [READ.accounts[0], { profileId: 'p4', state: 'machine-own', facts: facts('s@x.io'), folder: false }] } })
     await mount()
-    expect(row('Account')?.querySelector('[data-testid="remote-account-sub"]')?.textContent).toBe('Rocky was already signed in as an account with no name, so that sign-in is used.')
+    expect(stateOf('Account')?.title).toBe('Rocky was already signed in as an account with no name, so that sign-in is used.')
     expect((row('Account')?.querySelector('[data-testid="remote-account-signout"]') as HTMLElement).title).toBe('Sign an account with no name out on Rocky')
     await click(button('Remove'))
     expect(q('[data-testid="remote-remove-listing"]')?.textContent).toContain('An account with no name is signed in there by Rocky\'s own sign-in, which Remove leaves as it is.')
@@ -232,26 +312,36 @@ describe('an account with no name, in a Machines card\'s sentences (final review
     await click(button('Remove'))
     expect([...(q('[data-testid="remote-remove-listing"]')?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(['Work', 'an account with no name'])
     await click(button('Sign out and remove'))
-    expect(q('[data-testid="remote-remove-not-answering"]')?.textContent).toContain('now. Work and an account with no name stay signed in on Rocky (nick@rocky.lan:22) until you sign them out there')
+    expect(q('[data-testid="remote-remove-not-answering"]')?.textContent).toContain('now. Work and an account with no name stay signed in on Rocky (dev@rocky.lan:22) until you sign them out there')
   })
 })
 
-describe('"Accounts here" lists this computer\'s accounts with their sign-in there', () => {
-  it('signed in: Sign out; not signed in: Sign in on <machine>; the machine\'s own sign-in says so', async () => {
+describe('a card\'s Accounts lists this computer\'s accounts with their sign-in there', () => {
+  it('signed in: Sign out; not signed in: Sign in; the machine\'s own sign-in says so on hover', async () => {
     install()
     await mount()
-    expect(q('[data-testid="remote-machine-accounts"]')?.textContent).toContain('Accounts here')
+    expect(q('[data-testid="remote-machine-accounts"]')?.querySelector('summary')?.textContent).toContain('Accounts')
     expect(rows().map((r) => r.dataset.who)).toEqual(['Work', 'Personal', 'Shared'])
-    expect(row('Work')?.querySelector('[data-testid="remote-account-state"]')?.textContent).toBe('Signed in on Rocky')
-    expect(row('Work')?.querySelector('[data-testid="remote-account-signout"]')).not.toBeNull()
-    expect(row('Personal')?.querySelector('[data-testid="remote-account-state"]')?.textContent).toBe('Not signed in')
-    expect(row('Personal')?.querySelector('[data-testid="remote-account-signin"]')?.textContent).toBe('Sign in on Rocky')
-    expect(row('Shared')?.querySelector('[data-testid="remote-account-sub"]')?.textContent).toBe('Rocky was already signed in as Shared, so that sign-in is used.')
+    expect(stateOf('Work')?.textContent).toBe('Signed in')
+    expect(stateOf('Work')?.dataset.tone).toBe('ok')
+    expect(row('Work')?.querySelector('[data-testid="remote-account-signout"]')?.textContent).toBe('Sign out')
+    expect(row('Work')?.querySelector('[data-testid="remote-account-signout"]')?.getAttribute('aria-label')).toBe('Sign out Work on Rocky')
+    expect(stateOf('Personal')?.textContent).toBe('Not signed in')
+    // The card is Rocky's: the button says Sign in; its hover text and its name say where.
+    const signIn = row('Personal')?.querySelector('[data-testid="remote-account-signin"]') as HTMLButtonElement
+    expect(signIn.textContent).toBe('Sign in')
+    expect(signIn.getAttribute('aria-label')).toBe('Sign in Personal on Rocky')
+    expect(signIn.title).toBe(signInOnTitle('Rocky'))
+    // The machine's own sign-in: "Signed in", and the sentence is the hover text (and read out after it).
+    expect(shown(stateOf('Shared'))).toBe('Signed in')
+    expect(stateOf('Shared')?.title).toBe('Rocky was already signed in as Shared, so that sign-in is used.')
+    expect(row('Shared')?.querySelector('[data-testid="remote-account-sub"]')?.textContent).toBe('. Rocky was already signed in as Shared, so that sign-in is used.')
+    expect(container.textContent).not.toContain('Signed in on Rocky')
     // Each row names its provider; no other provider's rows are drawn.
     for (const r of rows()) expect(r.textContent).toContain('Claude Code')
   })
 
-  it('Sign in on <machine> opens a sign-in tab on the saved config that reaches it', async () => {
+  it('Sign in opens a sign-in tab on the saved config that reaches the machine', async () => {
     install()
     await mount()
     await click(row('Personal')?.querySelector('[data-testid="remote-account-signin"]'))
@@ -330,7 +420,7 @@ describe('Remove lists the accounts signed in there (frame 4)', () => {
     await click(button('Remove'))
     const listing = q('[data-testid="remote-remove-listing"]')
     expect([...(listing?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(['Work'])
-    expect(listing?.textContent).toContain('Remove Rocky (nick@rocky.lan:22)? This account is signed in there and is signed out first:')
+    expect(listing?.textContent).toContain('Remove Rocky (dev@rocky.lan:22)? This account is signed in there and is signed out first:')
     expect(listing?.textContent).toContain('Shared is signed in there by Rocky\'s own sign-in, which Remove leaves as it is.')
     expect(listing?.textContent).toContain('Then the session helper and its folder in ~/.aicc are deleted.')
     await click(button('Sign out and remove'))
@@ -343,7 +433,7 @@ describe('Remove lists the accounts signed in there (frame 4)', () => {
     await click(button('Remove'))
     await click(button('Sign out and remove'))
     const again = q('[data-testid="remote-remove-not-answering"]')
-    expect(again?.textContent).toContain('Rocky (nick@rocky.lan:22) did not answer, so nothing can be signed out there now. Work stays signed in on Rocky (nick@rocky.lan:22) until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. The app forgets Rocky (nick@rocky.lan:22); its folder in ~/.aicc stays.')
+    expect(again?.textContent).toContain('Rocky (dev@rocky.lan:22) did not answer, so nothing can be signed out there now. Work stays signed in on Rocky (dev@rocky.lan:22) until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. The app forgets Rocky (dev@rocky.lan:22); its folder in ~/.aicc stays.')
     expect(q('[data-testid="remote-notice"]')?.textContent).toBe('')
     await click(button('Remove anyway'))
     expect(remote.remove).toHaveBeenLastCalledWith(DID, { forget: true })
@@ -362,7 +452,7 @@ describe('Remove lists the accounts signed in there (frame 4)', () => {
     install({ read: { ...READ, own: null, accounts: READ.accounts.map((a) => ({ ...a, state: 'not-signed-in' as const, facts: null, folder: false })) } })
     await mount()
     await click(button('Remove'))
-    expect(q('[aria-label="Confirm removing Rocky"]')?.querySelector('span')?.textContent).toBe('Remove the session helper from Rocky (nick@rocky.lan:22)? Its folder in ~/.aicc there is deleted.')
+    expect(q('[aria-label="Confirm removing Rocky"]')?.querySelector('span')?.textContent).toBe('Remove the session helper from Rocky (dev@rocky.lan:22)? Its folder in ~/.aicc there is deleted.')
     expect(button('Sign out and remove')).toBeUndefined()
   })
 })

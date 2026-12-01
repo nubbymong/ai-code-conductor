@@ -7,9 +7,9 @@
  * no `claude` binary that PTY printed "'claude' is not recognized", the
  * "Skip & Continue" button enabled itself the moment the spawn resolved, and
  * the user landed in an app where no session can ever start and nothing says
- * why. `isCliReady()` could not catch it: it asks whether the install folder is
- * TRUSTED, and answers "no" identically for "binary missing" and "binary there,
- * folder not trusted yet".
+ * why. `isCliReady()` could not catch it: it asks whether Claude Code has run
+ * in the setup terminal's folder, and answers "no" identically for "binary
+ * missing" and "binary there, folder not trusted yet".
  *
  * The gate is now a real probe (`setup.probeCli`, main-side `where` /
  * `command -v`), run BEFORE the terminal opens. These tests pin the three

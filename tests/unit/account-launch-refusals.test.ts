@@ -148,6 +148,24 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
     expect(inactiveAccountRefusal('p9', () => [])).toBeNull()
   })
 
+  // A new account has no name until one is set (makeProfileHome), so this is
+  // the usual case, not a rare one. Mutation to prove this can fail: drop the
+  // email step from inactiveAccountWords (an account with no name is "this
+  // account" again), or open the sentence with "The Claude account" whatever
+  // the account is called; the sentences below are then not what is said.
+  it('calls an account with no name by its email, as its row in Settings, Accounts is, and reads as plain English with neither', () => {
+    const list = (over: Partial<AccountProfile>) => () => [profile({ id: 'p2', name: '', accountEmail: 'side@example.test', active: false, ...over })]
+    const byEmail = 'The Claude account "side@example.test" is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on "side@example.test" in Settings, Accounts.'
+    expect(inactiveAccountRefusal('p2', list({}))).toBe(byEmail)
+    expect(inactiveAccountRefusal('p2', list({ name: '  ' }))).toBe(byEmail)
+    // Not signed in yet: no name and no email.
+    const neither = 'This Claude account is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on this account in Settings, Accounts.'
+    expect(inactiveAccountRefusal('p2', list({ accountEmail: '' }))).toBe(neither)
+    expect(inactiveAccountRefusal('p2', list({ name: ' ', accountEmail: ' ' }))).toBe(neither)
+    // A name, when there is one, comes before the email.
+    expect(inactiveAccountRefusal('p2', list({ name: 'Side project' }))).toMatch(/^The Claude account "Side project" is inactive/)
+  })
+
   it('has a sentence that fits a tab, an agent and an Insights run alike', () => {
     const refusal = inactiveAccountRefusal('p2', () => [profile({ id: 'p2', name: 'Side project', active: false })])!
     expect(refusal).toMatch(/^The Claude account "Side project" is inactive, so nothing was started on it\./)

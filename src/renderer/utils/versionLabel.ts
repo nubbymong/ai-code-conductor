@@ -51,12 +51,15 @@ export function isPrereleaseVersion(version: string): boolean {
 }
 
 /**
- * The update channel a build should arrive on.
+ * The update channel a build should arrive on: beta for a beta or rc build,
+ * stable otherwise.
  *
- * `updateChannel` defaults to 'stable', so someone who deliberately installed a
- * beta build received no further betas and got no signal about it (the beta
- * re-onboarding gate reads the same value, so that was dead for them too). The
- * onboarding Transparency recap pre-selects this and lets the user override it.
+ * The channel in effect is effectiveUpdateChannel (src/shared/build-identity.ts):
+ * the user's own choice when they made one, else a saved 'beta', else this. The
+ * settings store applies that rule when settings load and main's updater applies
+ * the same one (aicc_planning#469), so a beta build checks the beta channel from
+ * its first update check. The onboarding Review page shows it and lets the user
+ * choose.
  */
 export function defaultUpdateChannelForVersion(version: string): UpdateChannel {
   // One definition of "which channel is this build on" (#384): the splash and

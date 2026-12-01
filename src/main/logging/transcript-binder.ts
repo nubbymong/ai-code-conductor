@@ -93,6 +93,9 @@ export interface TranscriptBinderDeps {
    * path, so a name remembered for this session (before its transcript was
    * known) can be written to the `<uuid>.ccc-name.json` sidecar the moment the
    * path becomes available. Fire-and-forget; keeps the binder pure. No-op default.
+   * Not fired for a repeat of the path already bound (the dedupe in
+   * commitExact), so aicc_planning#466 saves the session state from here
+   * only when a session moved (logging-service.ts).
    */
   onExactBind?: (sessionId: string, canonicalPath: string) => void
 }
@@ -331,8 +334,9 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
       s.ownedUuid = uuid
     }
     supervisor.bindTranscript(sessionId, canonical, 'exact')
-    // #480: durable record, keyed by sessionId, of the exact conversation — the
-    // authenticated source of truth for restart resume.
+    // #480: durable record, keyed by sessionId, of the exact conversation. The
+    // start prefers it over session-state.json when that file is behind it
+    // (aicc_planning#466, session-restore-newest.ts has the rules).
     if (uuid) persist(sessionId, canonical, uuid)
     // #536: the transcript path is now known — write any pending CCC name sidecar.
     onExactBind(sessionId, canonical)

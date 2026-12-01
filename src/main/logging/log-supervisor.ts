@@ -341,8 +341,12 @@ export class LogSupervisor {
 
   /** #480: durably record the EXACT conversation a session is on (keyed by AICC
    *  sessionId). Fire-and-forget; buffered while the worker is down like every
-   *  other lifecycle message. This is the authoritative source restart resume
-   *  reads back via the `session-conversation` query. */
+   *  other lifecycle message. `updatedAt` is the bind's time, taken here even
+   *  when the message waits in the buffer. Read back via the
+   *  `session-conversation` query: at the start, where a Claude tab takes it
+   *  over session-state.json when that file is behind it (aicc_planning#466,
+   *  session-restore-newest.ts has the rules), and by Save and close for a
+   *  tab with no live exact bind (resume-handlers.ts). */
   persistSessionConversation(sessionId: string, path: string, uuid: string): void {
     this.enqueueOrSend({ type: 'session-conversation-upsert', sessionId, path, uuid, updatedAt: Date.now() })
   }

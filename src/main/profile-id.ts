@@ -47,7 +47,7 @@ function onDiskName(dir: string): string {
  * `getProfileConfigDir(id)` is `join(getProfilesRoot(), id)` -- the id is the
  * last path segment, and the segment above it is always `account-profiles` --
  * so the inverse needs no resources-directory lookup. Both halves are required:
- * the real user home (`C:\Users\nicho`, `/home/pi`) has a basename that passes
+ * the real user home (`C:\Users\dev`, `/home/pi`) has a basename that passes
  * the id charset, and it must map to null, not to a phantom profile. A null
  * answer means "nothing to register", never a guess.
  *

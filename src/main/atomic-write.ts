@@ -1,4 +1,4 @@
-import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync } from 'fs'
+import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync, openSync, fsyncSync, closeSync } from 'fs'
 import { join, dirname, basename } from 'path'
 import { randomUUID } from 'crypto'
 
@@ -187,6 +187,40 @@ export interface AtomicWriteOptions {
    * from waiting anyway.
    */
   retry?: boolean
+  /**
+   * aicc_planning#466: flush the staged file to the disk (fsync) before the
+   * rename, so a power loss or OS crash just after the write cannot leave the
+   * target replaced by an empty or partial file. Off by default: it costs a
+   * disk flush per write, so only a file that must survive a hard stop asks
+   * for it (session-state.json). Opened with the same exclusive create
+   * (`wx`) and `mode` as the default path.
+   */
+  fsync?: boolean
+}
+
+/** Write the staging file: exclusive create (`wx`), and with `fsync` flushed
+ *  to the disk before it is closed. Throws as writeFileSync does. */
+function writeStaged(tmp: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
+  const encoding = opts?.encoding ?? 'utf-8'
+  if (opts?.fsync !== true) {
+    writeFileSync(tmp, data, {
+      flag: 'wx',
+      encoding,
+      ...(opts?.mode != null ? { mode: opts.mode } : {})
+    })
+    return
+  }
+  const fd = opts?.mode != null ? openSync(tmp, 'wx', opts.mode) : openSync(tmp, 'wx')
+  let done = false
+  try {
+    writeFileSync(fd, data, { encoding })
+    fsyncSync(fd)
+    done = true
+  } finally {
+    // A close that fails after a failed write must not hide the write's error.
+    if (done) closeSync(fd)
+    else { try { closeSync(fd) } catch { /* the write's error is the one thrown */ } }
+  }
 }
 
 /**
@@ -203,11 +237,7 @@ export function atomicWriteFileSync(file: string, data: string | Uint8Array, opt
   for (let attempt = 0; ; attempt++) {
     const tmp = `${file}.${randomUUID()}.tmp`
     try {
-      writeFileSync(tmp, data, {
-        flag: 'wx',
-        encoding: opts?.encoding ?? 'utf-8',
-        ...(opts?.mode != null ? { mode: opts.mode } : {})
-      })
+      writeStaged(tmp, data, opts)
     } catch (err: any) {
       if (err?.code === 'EEXIST' && attempt < STAGING_NAME_ATTEMPTS) continue
       // O_CREAT means a failure AFTER the open (ENOSPC, EIO, EDQUOT) still

@@ -14,7 +14,7 @@
  * after it follows it on the same row ("[Image #1]  <sentence>"); the turn
  * then carries the picture and the placeholder, not the path.
  */
-import { readCodexScreen, codexComposerText, codexScreenLessCountAlone, type ScreenLine } from './codex-screen'
+import { readCodexScreen, codexScreenLessCountAlone, type ScreenLine } from './codex-screen'
 
 /** Codex's placeholder for an attached image. */
 const IMAGE_PLACEHOLDER_RE = /^\[Image #(\d{1,3})\]$/
@@ -56,15 +56,18 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  *   placeholder cut that composer reads empty, and the count alone under an
  *   empty composer is not recorded, so the readers would refuse it. The
  *   count at the right of a hint row is read as the readers read it.
- * - `typed` (the sentence has been written) and the composer empty: the
- *   screen as it is, which reads ready and empty. (The C6 path rule's
- *   take-back read its clear this way; the clipboard rule takes nothing
- *   back, so it reads such a screen as unconfirmed either way.)
  * - Anything else (the placeholder gone or moved, the composer holding
- *   something before it): no reading (null), so the primitive types nothing
- *   more and presses no Enter.
+ *   something before it, or emptied): no reading (null), so the primitive
+ *   types nothing more and presses no Enter. The clipboard rule takes
+ *   nothing back, so an emptied composer is no clear to read. (The case that
+ *   read it as ready once the sentence was written served the deleted C6
+ *   path rule's take-back; it went in 2.1.3-beta.23, aicc_planning#462. For
+ *   the clipboard rule it changed nothing on an emptied composer or on any
+ *   recorded screen, but on one screen not recorded, the placeholder gone
+ *   and the whole sentence on a row under an empty composer row, it let
+ *   Enter through without the placeholder.)
  */
-export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefined, placeholder: string, typed: boolean, models?: readonly string[] | null): ScreenLine[] | null {
+export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefined, placeholder: string, models?: readonly string[] | null): ScreenLine[] | null {
   if (!lines) return null
   if (readCodexScreen(lines, models).screen === 'blocked') return lines
   const i = composerRowIndex(lines)
@@ -77,6 +80,5 @@ export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefine
     out[i] = { ...row, text: cut(row.text), typed: cut(row.typed), ...(typeof row.inverse === 'string' ? { inverse: cut(row.inverse) } : {}) }
     return out
   }
-  if (typed && codexComposerText(lines) === '') return lines
   return null
 }

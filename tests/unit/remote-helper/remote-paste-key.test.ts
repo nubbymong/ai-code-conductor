@@ -35,13 +35,13 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const HELPER: RemoteHelperCommands = remoteHelperCommands(MACHINE, remoteSessionId('kb-tab'))
-const ACCOUNT_DIR = '/home/nick/.aicc/accounts/p-0123456789abcdef'
-const opts = (over: Partial<RemoteLaunchOptions> = {}): RemoteLaunchOptions => ({ reconnect: false, cwd: '/home/nick/work', settings: null, tools: false, ...over })
+const ACCOUNT_DIR = '/home/dev/.aicc/accounts/p-0123456789abcdef'
+const opts = (over: Partial<RemoteLaunchOptions> = {}): RemoteLaunchOptions => ({ reconnect: false, cwd: '/home/dev/work', settings: null, tools: false, ...over })
 const CTRL_V = '\u0016'
 const ESC_V = '\u001bv'
 
@@ -66,7 +66,7 @@ describe('the Claude package reads the keybindings file of the folder the tab\'s
   })
 
   it('a configDir outside the home folder, or the home folder itself: no keybindings read (the key is Ctrl+V)', () => {
-    for (const configDir of ['/srv/claude-config', '/home/nicky/.claude', '/home/nick', '/home/nick/', '/home/nick//', 'relative/dir', '/home/nick/../etc', '/home/nick/my config', `/home/nick/${'a/'.repeat(15)}b`]) {
+    for (const configDir of ['/srv/claude-config', '/home/devx/.claude', '/home/dev', '/home/dev/', '/home/dev//', 'relative/dir', '/home/dev/../etc', '/home/dev/my config', `/home/dev/${'a/'.repeat(15)}b`]) {
       expect(claudeKeybindingsRead(opts({ configDir }), MACHINE), configDir).toBeNull()
       expect(claudeRemoteLaunch.hostReads(opts({ configDir }), MACHINE)).toEqual(CLAUDE_HOST_READS)
       const launch = claudeRemoteLaunch.launch(opts({ configDir }), MACHINE, HELPER, readsFor(opts({ configDir }), {}))
@@ -124,7 +124,7 @@ describe('the launch gives the tab its paste key from what the read found', () =
   })
 
   it('core plans the launch with the read and the key: remoteLaunchOf\'s reads name it, and its first launch (nothing read yet) has the default key', () => {
-    const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~/work' } }, null, () => true, remoteSessionId('kb-plan'), 100, 30)
+    const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work' } }, null, () => true, remoteSessionId('kb-plan'), 100, 30)
     expect(plan.reads).toContainEqual({ from: 'home', path: '.claude/keybindings.json' })
     expect(plan.first.imagePasteKey).toEqual({ bytes: CTRL_V, chord: 'ctrl+v', from: 'default' })
   })

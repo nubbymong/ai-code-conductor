@@ -36,9 +36,10 @@
  *     (dot → hyphen, each non-alnum replaced individually — NO run-collapsing)
  *   C:\Users\jane                                   → C--Users-jane
  *
- * NOTE: src/main/utils/claude-project-path.ts uses a DIFFERENT (older/looser) rule —
- * it preserves underscores and collapses separator runs. That helper serves a separate
- * feature and is intentionally NOT modified here, but the divergence is flagged.
+ * This is the app's one rule for the folder name: the Claude CLI setup check
+ * (ipc/setup-handlers.ts isCliReady) and the GitHub Session Context
+ * (github/session/transcript-loader.ts) use claudeProjectDirName below too.
+ * aicc_planning#467 removed an older helper that kept spaces, underscores and dots.
  *
  * ─── Canonicalization ────────────────────────────────────────────────────────
  * In CCC, Claude sessions run under per-profile fake HOMEs:

@@ -246,6 +246,20 @@ export interface SavedSession {
    */
   resumeUuid?: string
   resumeCwd?: string
+  /**
+   * aicc_planning#466, set by main only: the conversation the tab's exact
+   * bind named at this save while its transcript could not be read yet
+   * (Claude Code writes it at the first message after a /clear, and in a new
+   * tab), so the tab is saved with no resume target. Written by main's save
+   * (session-resume-enrich.ts). At the next start the tab takes its
+   * conversation record for this same conversation whatever the save time
+   * says, once the transcript is there (session-restore-newest.ts). The
+   * renderer never sets or reads it, but it does send it back: while the
+   * resume prompt is unanswered, every save of the tab list hands back,
+   * untouched, the saved set the prompt offers (session-persistence.ts
+   * buildSessionState). So session:save must keep it, never strip it.
+   */
+  pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
   /** WP2: the provider account a Codex session runs under -- an opaque
@@ -318,6 +332,17 @@ export interface SessionState {
   sessions: SavedSession[]
   activeSessionId: string | null
   savedAt: number
+  /** aicc_planning#466, set by main only: main's clock just before it last
+   *  read the transcript binder for every tab's resume target in this file.
+   *  Stamped at every write main makes (a save of the tab list, a save on a
+   *  move, an exit flush), not only at a save of the tab list as savedAt is,
+   *  so it says what the file's targets already reflect. A tab's conversation
+   *  record counts as newer than the file only when it is later than this
+   *  (and than savedAt, should that be later; session-restore-newest.ts). A
+   *  refused or failed write leaves the time on disk as it was. Absent on
+   *  files written before #466; those compare with savedAt. The renderer
+   *  never sends it (buildSessionState makes a new object). */
+  resumeTargetsAt?: number
   /** SSH Persistent (Phase 1): remotes left running for a later reattach. Absent
    *  on files written before this feature; round-trips untouched through the
    *  main-side save/load (only `sessions` is migrated). */

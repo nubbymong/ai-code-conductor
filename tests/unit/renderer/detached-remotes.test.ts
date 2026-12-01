@@ -25,8 +25,8 @@ const sshSession = (over: Partial<DetachableSession> = {}): DetachableSession =>
   id: 'sess-1',
   configId: 'cfg-1',
   sessionType: 'ssh',
-  sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' },
-  sshRemoteAccount: 'mong@example.com',
+  sshConfig: { host: 'pi.local', port: 22, username: 'ops', remotePath: '~/work' },
+  sshRemoteAccount: 'ops@example.com',
   label: 'Pi',
   ...over,
 })
@@ -35,7 +35,7 @@ const entry = (over: Partial<DetachedRemote> = {}): DetachedRemote => ({
   sessionId: 'sess-1',
   configId: 'cfg-1',
   host: 'pi.local',
-  username: 'mong',
+  username: 'ops',
   remotePath: '~/work',
   mux: 'tmux',
   label: 'Pi',
@@ -46,7 +46,7 @@ const entry = (over: Partial<DetachedRemote> = {}): DetachedRemote => ({
 const sshConfig = (over: Partial<LaunchableConfig> = {}): LaunchableConfig => ({
   id: 'cfg-1',
   sessionType: 'ssh',
-  sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' },
+  sshConfig: { host: 'pi.local', port: 22, username: 'ops', remotePath: '~/work' },
   ...over,
 })
 
@@ -57,7 +57,7 @@ describe('buildDetachedRemote', () => {
       sessionId: 'sess-1',
       configId: 'cfg-1',
       host: 'pi.local',
-      username: 'mong',
+      username: 'ops',
       remotePath: '~/work',
       // #54: the destination is recorded in full — port, and the runtime the
       // session actually ran under (a plain host session records host, not
@@ -65,7 +65,7 @@ describe('buildDetachedRemote', () => {
       port: 22,
       runtime: { type: 'host' },
       mux: 'tmux',
-      accountEmail: 'mong@example.com',
+      accountEmail: 'ops@example.com',
       label: 'Pi',
       detachedAt: 4242,
     })
@@ -73,9 +73,9 @@ describe('buildDetachedRemote', () => {
 
   it('records the container runtime a session ran under, structured or from a legacy docker post-command (#54)', () => {
     const structured = { type: 'container' as const, engine: 'podman' as const, container: 'dev' }
-    expect(buildDetachedRemote(sshSession({ sshConfig: { host: 'pi.local', port: 2222, username: 'mong', remotePath: '~/work', runtime: structured } }), 0))
+    expect(buildDetachedRemote(sshSession({ sshConfig: { host: 'pi.local', port: 2222, username: 'ops', remotePath: '~/work', runtime: structured } }), 0))
       .toMatchObject({ port: 2222, runtime: structured })
-    const legacy = buildDetachedRemote(sshSession({ sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work', postCommand: 'sudo docker exec -it web bash' } }), 0)
+    const legacy = buildDetachedRemote(sshSession({ sshConfig: { host: 'pi.local', port: 22, username: 'ops', remotePath: '~/work', postCommand: 'sudo docker exec -it web bash' } }), 0)
     expect(legacy?.runtime).toMatchObject({ type: 'container', container: 'web' })
   })
 
@@ -103,7 +103,7 @@ describe('matchDetachedRemotes', () => {
 
   it('falls back to host+username+remotePath when no configId matches', () => {
     // Entry was recorded under a since-deleted config id, but points at the same remote.
-    const entries = [entry({ sessionId: 'a', configId: 'gone', host: 'pi.local', username: 'mong', remotePath: '~/work' })]
+    const entries = [entry({ sessionId: 'a', configId: 'gone', host: 'pi.local', username: 'ops', remotePath: '~/work' })]
     const m = matchDetachedRemotes(entries, sshConfig({ id: 'cfg-new' }))
     expect(m.map((e) => e.sessionId)).toEqual(['a'])
   })
@@ -116,7 +116,7 @@ describe('matchDetachedRemotes', () => {
   it('the fallback key includes the PORT — two boxes behind one hostname are not one box (#54)', () => {
     const entries = [entry({ sessionId: 'a', configId: 'gone', port: 2222 })]
     expect(matchDetachedRemotes(entries, sshConfig({ id: 'cfg-new' }))).toEqual([]) // config is on 22
-    expect(matchDetachedRemotes(entries, sshConfig({ id: 'cfg-new', sshConfig: { host: 'pi.local', port: 2222, username: 'mong', remotePath: '~/work' } })).map((e) => e.sessionId)).toEqual(['a'])
+    expect(matchDetachedRemotes(entries, sshConfig({ id: 'cfg-new', sshConfig: { host: 'pi.local', port: 2222, username: 'ops', remotePath: '~/work' } })).map((e) => e.sessionId)).toEqual(['a'])
   })
 
   it('returns [] for a non-SSH config even if an entry shares its id (SSH-only)', () => {
@@ -138,7 +138,7 @@ describe('matchDetachedRemotes', () => {
 describe('matchDetachedRemotes — destination keying (#54)', () => {
   const recorded = () => entry({ sessionId: 'a', configId: 'cfg-1', port: 22, runtime: { type: 'host' } })
   const edited = (ssh: Partial<NonNullable<LaunchableConfig['sshConfig']>>) =>
-    sshConfig({ sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work', ...ssh } })
+    sshConfig({ sshConfig: { host: 'pi.local', port: 22, username: 'ops', remotePath: '~/work', ...ssh } })
 
   it('an id match whose HOST was edited is no match (never retargeted at the new host)', () => {
     expect(matchDetachedRemotes([recorded()], edited({ host: 'other.box' }))).toEqual([])
@@ -192,7 +192,7 @@ describe('matchDetachedRemotes — destination keying (#54)', () => {
 
 describe('configForDetachedEntry / pairDetachedEntry — the orphan row (#54)', () => {
   const recorded = () => entry({ sessionId: 'a', configId: 'cfg-1', port: 22, runtime: { type: 'host' } })
-  const movedAway = () => sshConfig({ sshConfig: { host: 'other.box', port: 22, username: 'mong', remotePath: '~/work' } })
+  const movedAway = () => sshConfig({ sshConfig: { host: 'other.box', port: 22, username: 'ops', remotePath: '~/work' } })
 
   it('an exact id whose destination moved is NOT the entry\'s config any more', () => {
     expect(configForDetachedEntry(recorded(), [movedAway()])).toBeUndefined()

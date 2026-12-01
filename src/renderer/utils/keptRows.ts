@@ -2,6 +2,7 @@ import type { DetachedRemote } from '../../shared/types'
 import type { RemoteKeptSession } from '../../shared/remote-machines'
 import type { TerminalConfig } from '../stores/configStore'
 import { pairDetachedEntry } from './detachedRemotes'
+import type { RowTone } from './machineList'
 
 /** One kept session's row on its machine's card (2.1.3-beta.19 section 1.2):
  *  its name, whether a tab is open on it, and the saved config Re-attach opens
@@ -26,4 +27,23 @@ export function keptRows(sessions: readonly RemoteKeptSession[], entries: readon
     const label = (id && openLabels.get(id)) || entry?.label || (id ? `Session ${id.slice(0, 8)}` : 'A session')
     return { session: s, label, open, config: pairing?.kind === 'paired' ? pairing.config : undefined }
   })
+}
+
+/** What a kept session's row says (2.1.3-beta.23, aicc_planning#464, the
+ *  approved mockup's one-line rows): a dot, a few words, and the sentence the
+ *  row said before as its hover text. */
+export interface KeptState {
+  tone: RowTone
+  text: string
+  more?: string
+}
+
+export function keptState(r: Pick<KeptRow, 'open' | 'session'>): KeptState {
+  const s = r.session
+  const said = r.open
+    ? (s.attached ? 'Open in a tab' : 'Open in a tab that is not attached to it')
+    : s.untilEnded ? 'Kept until you end it' : 'Ends two minutes after its tab went'
+  if (!s.running) return { tone: 'none', text: 'Program ended', more: `${said}. Its program has ended.` }
+  if (r.open) return s.attached ? { tone: 'ok', text: 'Open in a tab' } : { tone: 'warn', text: 'Open in a tab, not attached', more: `${said}. End it here.` }
+  return s.untilEnded ? { tone: 'info', text: 'Kept running', more: `${said}.` } : { tone: 'warn', text: 'Ends soon', more: `${said}.` }
 }

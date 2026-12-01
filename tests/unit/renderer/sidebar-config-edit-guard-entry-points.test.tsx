@@ -68,7 +68,7 @@ vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () =
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 
-const SSH = { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' }
+const SSH = { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' }
 const cfg = (id: string, over: Record<string, unknown> = {}) => ({
   id, label: id, workingDirectory: `/x/${id}`, color: '', sessionType: 'local', provider: 'claude', ...over,
 })

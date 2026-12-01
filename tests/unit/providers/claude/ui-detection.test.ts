@@ -22,7 +22,7 @@ describe('Claude UI detection', () => {
   // claude actually exited to a bare shell.
   describe('looksLikeShellPromptTail', () => {
     it('detects a bare shell prompt (claude exited)', () => {
-      expect(looksLikeShellPromptTail('[adm-severson@p-aai-se01 ~]$ ')).toBe(true)
+      expect(looksLikeShellPromptTail('[adm-ops@srv-app01 ~]$ ')).toBe(true)
       expect(looksLikeShellPromptTail('some output\nuser@host:/tmp# ')).toBe(true)
     })
     it('detects a shell prompt through ANSI/OSC noise and trailing blank lines', () => {
@@ -66,16 +66,16 @@ describe('Claude UI detection', () => {
     // END-anchored on "password:" / "$" and the saved password was never typed
     // (the idle fallback then advanced the flow past the waiting prompt).
     it('strips the ConPTY title OSC glued to a real Windows-OpenSSH password prompt', () => {
-      const chunk = "\x1b[?25lpi@192.168.50.201's password: \x1b]0;C:\\Windows\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h"
-      expect(lastPromptLineForClaude(chunk)).toBe("pi@192.168.50.201's password:")
+      const chunk = "\x1b[?25lpi@192.0.2.201's password: \x1b]0;C:\\Windows\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h"
+      expect(lastPromptLineForClaude(chunk)).toBe("pi@192.0.2.201's password:")
       expect(/password[:?]\s*$/i.test(lastPromptLineForClaude(chunk))).toBe(true)
     })
     it('strips private-mode CSI (\\x1b[?25l — the old [0-9;] class missed the ?)', () => {
       expect(lastPromptLineForClaude('\x1b[?25luser@host:~$ \x1b[?25h')).toBe('user@host:~$')
     })
     it('strips a title OSC after a real post-login shell prompt (BEL-terminated)', () => {
-      const chunk = '\x1b[32m\x1b[1mpi@mongminer\x1b[m:\x1b[34m\x1b[1m~ $\x1b[m \x1b]0;pi@mongminer: ~\x07'
-      expect(lastPromptLineForClaude(chunk)).toBe('pi@mongminer:~ $')
+      const chunk = '\x1b[32m\x1b[1mpi@pi-box\x1b[m:\x1b[34m\x1b[1m~ $\x1b[m \x1b]0;pi@pi-box: ~\x07'
+      expect(lastPromptLineForClaude(chunk)).toBe('pi@pi-box:~ $')
       expect(/[$#>~]\s*$/.test(lastPromptLineForClaude(chunk))).toBe(true)
     })
     it('strips an ST-terminated OSC too', () => {

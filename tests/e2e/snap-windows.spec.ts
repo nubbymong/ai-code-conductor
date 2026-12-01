@@ -1337,7 +1337,7 @@ async function expectSentToCodex(before: string[], turnsBefore: number, answered
   expect(snapLines(from)[0]).toMatch(linePattern)
   try {
     await expect.poll(() => linesSince(from, '[codex-paste]').length, { timeout: CODEX_TURN_MS, intervals: [100] }).toBe(1)
-    expect(linesSince(from, '[codex-paste]')[0]).toMatch(new RegExp(`^\\[codex-paste\\] ${codexSid}: the clipboard picture pasted and sent; `))
+    expect(linesSince(from, '[codex-paste]')[0]).toMatch(new RegExp(`^\\[codex-paste\\] ${codexSid}: the clipboard's image pasted and sent; `))
     expect(linesSince(from, '[codex-image]'), 'no path pasted').toEqual([])
     // The picture the app left on the clipboard (plan Q1), kept beside the
     // JPEG as the reference: the pixels Codex was given.

@@ -29,9 +29,11 @@ const BELL = String.fromCodePoint(0x1f514)
 // the legacy boot prompt). Advancing marks the logging consent as seen.
 //
 // Two recap rows are load-bearing rather than informational: the update channel
-// (a beta install that stays on 'stable' silently stops receiving betas, so the
-// row both discloses and sets it) and the session-events listener (on by
-// default and never mentioned anywhere else in the flow).
+// (the row says which build this is and which channel it checks, and its two
+// buttons record a real choice; the channel itself already follows the build
+// before this page, see effectiveUpdateChannel, aicc_planning#469) and the
+// session-events listener (on by default and never mentioned anywhere else in
+// the flow).
 export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   const settings = useSettingsStore((s) => s.settings)
   const ghProfiles = useGitHubStore((s) => s.profiles)
@@ -39,8 +41,7 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const [globalEmail, setGlobalEmail] = useState<string | null>(null)
 
-  // The channel this build belongs to. A prerelease install that silently sits
-  // on 'stable' receives no further prereleases and says nothing about it.
+  // The channel this build belongs to: a beta or rc build is a beta build.
   const buildChannel = defaultUpdateChannelForVersion(
     typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '',
   )
@@ -59,10 +60,12 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     void window.electronAPI.accountProfiles.globalEmail().then(setGlobalEmail).catch(() => {})
   }, [claudeOn])
 
-  // Pre-select the channel that matches the running build -- once, and never
-  // over an explicit choice (updateChannelChosen). Written rather than merely
-  // displayed: the updater and the beta re-onboarding gate both read the
-  // PERSISTED value, so a pre-selection that isn't saved fixes nothing.
+  // Write this build's channel when nothing was chosen. Since aicc_planning#469
+  // this does nothing in the app: the settings store applies the build's
+  // channel when settings load (effectiveUpdateChannel, the same rule main's
+  // updater uses), so the store already holds it and the check below returns.
+  // It is kept only for a store that was not loaded through hydrate. It never
+  // writes over a choice (updateChannelChosen) and never sets that flag.
   useEffect(() => {
     const s = useSettingsStore.getState()
     if (buildChannel === 'stable') return

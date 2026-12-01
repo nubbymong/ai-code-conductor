@@ -163,9 +163,9 @@ describe('mangleCwdToProjectDir', () => {
    * Rule: cwd.replace(/[^A-Za-z0-9]/g, '-')
    *   Every non-alphanumeric char → ONE hyphen. No run-collapsing. Case preserved.
    *
-   * NOTE: src/main/utils/claude-project-path.ts uses an OLDER/LOOSER rule
-   * (preserves underscores, collapses separator runs). It is intentionally NOT
-   * changed here — the divergence is flagged in mangleCwdToProjectDir's doc comment.
+   * This is the app's one rule for the folder name; the Claude CLI setup check
+   * and the GitHub Session Context use it too (aicc_planning#467 removed an
+   * older helper that kept spaces, underscores and dots).
    */
 
   // ── Pair 1: verified against real store 2026-06-06 ──

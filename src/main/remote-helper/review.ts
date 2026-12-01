@@ -36,6 +36,7 @@ import { REVIEW_DIFF_MAX_BYTES, REVIEW_FILE_LINE_BYTES, parseReviewRange, type R
 import { REVIEW_READ_MAX, RUN_TIMEOUT_RE } from './scripts'
 import { PREAMBLE_MAX, afterHashLine, markedLines, newNonce, notStartedLogLine, readHashLine, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { hexText } from './os-release'
 
 /** The run mode's exec past the review's own timeout. */
 export const REMOTE_RUN_EXTRA_MS = 30_000
@@ -98,8 +99,6 @@ export function hostReviewPaths(cwd: string, paths: readonly string[]): { ok: tr
   }
   return { ok: true, paths: out }
 }
-
-const hexText = (hex: string | undefined): string | null => (hex !== undefined && hex.length % 2 === 0 && /^[0-9a-f]*$/.test(hex) ? Buffer.from(hex, 'hex').toString('utf8') : null)
 
 /** The host read's refusal, as review-diff.ts says the same on this computer. */
 function readRefusal(word: string | null, m: RemoteMachineRecord, fileHex: string | undefined, why: string | null): string {

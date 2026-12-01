@@ -478,11 +478,9 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   // 4. The sentence, through the primitive, past the placeholder.
   if (sentence === null || placeholder === null) return { outcome: 'placeholder' }
   const shown = placeholder
-  let typed = false
   const past: ComposerSubmitDeps = {
     ...deps,
-    readScreen: () => codexScreenPastPlaceholder(deps.readScreen(), shown, typed, models),
-    write: (data) => { typed = true; deps.write(data) },
+    readScreen: () => codexScreenPastPlaceholder(deps.readScreen(), shown, models),
     log: (msg) => { try { deps.log?.(`the sentence: ${msg}`) } catch { /* a log line never breaks the rule */ } },
   }
   const result = await submitToCodexComposer(` ${sentence}`, past, { readyWaitMs: IMAGE_SENTENCE_READY_WAIT_MS, takeBack: false })
@@ -497,8 +495,10 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
  * (pasteClipboardIntoCodexComposer), after anything already in flight for
  * this run, as one submission. `session-gone` when the session has no
  * reading or its run ends meanwhile. Never rejects. One log line says what
- * came of it and where the rule read the screen; it names no picture and no
- * path.
+ * came of "the clipboard's image" and where the rule read the screen; it
+ * names no path. It never says a picture: everything that reaches this rule
+ * is a picture or a copied image file (which Codex reads itself), and only
+ * the paste module's own line knows which (aicc_planning#465).
  */
 export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
   return onRun<RunScreenClipboardResult>(sessionId, 'codex-paste', { outcome: 'session-gone' }, async (deps, screen) => {
@@ -507,7 +507,7 @@ export function submitCodexClipboard(sessionId: string, key: string, sentence: s
       const what = result.outcome === 'sent' ? 'pasted and sent'
         : result.outcome === 'placeholder' ? 'pasted (a press in the terminal: nothing more typed)'
           : `not pasted (${result.outcome})`
-      logInfo(`[codex-paste] ${sessionId}: the clipboard picture ${what}; ${readFrom(screen)}`)
+      logInfo(`[codex-paste] ${sessionId}: the clipboard's image ${what}; ${readFrom(screen)}`)
       return result
     } catch (err) {
       logWarn(`[codex-paste] ${sessionId}: the paste failed (the rule read ${screen.from()}): ${(err as Error)?.message ?? err}`)

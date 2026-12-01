@@ -81,7 +81,7 @@ import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
-import { localSignInProvider, localSignInLine, signInTabAccountRefusal } from './local-sign-in-tab'
+import { localSignInProvider, localSignInLine, signInTabAccountRefusal, assertSignInTabAccountActive } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
 import { readConfig, getConfigDir } from './config-manager'
@@ -1351,7 +1351,7 @@ const sshTmuxWrappedBySession = new Set<string>()
  * #572: on a key/agent host this is the original BatchMode execFile. On a host
  * whose session authed by SAVED PASSWORD, BatchMode made End a SILENT NO-OP --
  * the exec failed fast, the remote tmux+claude survived, and every "ended"
- * session kept ~350MB of the host's RAM forever (the mongminer exhaustion,
+ * session kept ~350MB of the host's RAM forever (the pi-box exhaustion,
  * 2026-08-30: a box with zero visible sessions held two orphaned claudes).
  * Password targets now run the SAME argv (minus BatchMode, plus
  * NumberOfPasswordPrompts=1) under a small dedicated PTY, answer exactly one
@@ -6017,7 +6017,7 @@ function spawnPtyResolved(
     // account that is not set up here, below, and getProfileConfigDir's throw
     // stays genuinely unreachable.
     if (wantProfileId && isValidProfileId(wantProfileId) && fs.existsSync(getProfileConfigDir(wantProfileId))) {
-      if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
+      if (signInTab) assertSignInTabAccountActive(wantProfileId, sessionId); else if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
       resolvedProfileId = wantProfileId
     } else if (signInTab) {
       // A sign-in tab whose account is not set up here, or that names none,

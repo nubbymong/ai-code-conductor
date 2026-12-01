@@ -65,8 +65,6 @@ export interface RemoteReviewDeps extends RemoteReviewHost {
   reviewer: () => ProviderRemoteReview | undefined
   /** After the run, whatever the outcome (a failed turn still used quota). */
   onUsage?: (sessionId: string, usage: ReviewUsage) => void
-  /** A finished review, for channel routing. Best-effort. */
-  onReview?: (sessionId: string, review: string) => void
   /** The probes' record by architecture; unset: this build's own
    *  (REMOTE_REVIEW_PROVEN), as the running app always has it. Tests give one. */
   proven?: RemoteReviewProof
@@ -263,9 +261,7 @@ export async function runRemoteCodexReview(
       const why = out.error !== undefined ? clip(redactHead(out.error, redactFailure)) : out.dropped ? 'Codex printed an event larger than this app reads, and no review after it.' : 'Codex returned no review.'
       return { isError: true, text: `Codex review failed on ${name}: ${why}${formatRemoteFooter(out.usage, name, ranOn)}` }
     }
-    const review = finishReview(out.text)
-    try { deps.onReview?.(sid, review) } catch { /* channels emit is best-effort */ }
-    return { isError: false, text: review + formatRemoteFooter(out.usage, name, ranOn) }
+    return { isError: false, text: finishReview(out.text) + formatRemoteFooter(out.usage, name, ranOn) }
   } finally {
     signal?.removeEventListener('abort', onCancel)
     running.delete(stop)

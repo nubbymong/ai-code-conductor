@@ -37,11 +37,11 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
   path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
-const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~', detachable: false }
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
 const PROFILES: HostProfile[] = [
   { id: 'profile-work', accountEmail: 'work@example.com', name: 'Work' },
   { id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' },
@@ -232,7 +232,7 @@ describe('a launch on an account (3.1.7): the config\'s account decides', () => 
     const pty = start(id, { profileId: 'profile-personal' })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['accounts', 'reads', 'field', 'account', 'hold', 'files', 'bridge'])
-    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/nick/.aicc/accounts/profile-personal')
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
     // The refresh: no folder made, its links and its settings copy, sanitised (no apiKeyHelper).
     const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
     expect(refresh.values.slice(3, 5)).toEqual(['profile-personal', 'refresh'])
@@ -326,7 +326,7 @@ describe('a sign-in tab (3.1.4)', () => {
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
     expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
-    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/nick/.aicc/accounts/profile-personal')
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
     // As a plain SSH tab: the away clock, not kept.
     expect(ssh.calls.find((c) => c.script === 'hold')?.values[7]).toBe('away')
     // The sign-in signs in as someone else: the read after it marks it.
@@ -488,7 +488,7 @@ describe('Remove, with its account steps (3.1.8; fix round MAJOR-1 and MAJOR-2)'
 // account this computer does not hold is named "an account no longer on this
 // computer" (the describe after this one), never by its profile id.
 describe('final review round 2 (F2-1): main\'s answers name accounts as the Machines card does', () => {
-  const ROCKY = 'Rocky (nick@rocky.lan:22)'
+  const ROCKY = 'Rocky (dev@rocky.lan:22)'
   const END = 'in your Claude account settings on claude.ai'
   beforeEach(() => {
     extraProfiles = [{ id: 'profile-blank' }, { id: 'profile-lab', accountEmail: 'Lab@Example.com' }]
@@ -569,7 +569,7 @@ describe('final review round 2 (F2-1): main\'s answers name accounts as the Mach
 // this computer"), never by its profile id; and every list main writes is
 // joined as the card joins it ("A, B and C").
 describe('final review round 3 (F3-1): folders of accounts this computer no longer holds, and how lists join', () => {
-  const ROCKY = 'Rocky (nick@rocky.lan:22)'
+  const ROCKY = 'Rocky (dev@rocky.lan:22)'
   const END = 'in your Claude account settings on claude.ai'
   beforeEach(() => {
     extraProfiles = [{ id: 'profile-blank' }]
@@ -634,7 +634,7 @@ describe('final review round 3 (F3-1): folders of accounts this computer no long
     stopListAfter = 3
     const r = await list.remove(MACHINE.did)
     expect(r.ok).toBe(false)
-    expect(r.message).toMatch(/^Nothing more was removed: the accounts signed in on Rocky \(nick@rocky\.lan:22\) could not all be signed out \(.+\)\. Signed out first: Personal, an account with no name and an account no longer on this computer\.$/)
+    expect(r.message).toMatch(/^Nothing more was removed: the accounts signed in on Rocky \(dev@rocky\.lan:22\) could not all be signed out \(.+\)\. Signed out first: Personal, an account with no name and an account no longer on this computer\.$/)
     expect([...folders.keys()]).toEqual(['profile-gone2'])
   })
 
@@ -812,7 +812,7 @@ describe('round 2 (R1): Remove and a launch name folders of an earlier build or 
     const id2 = 'acct-adopted'
     const pty = start(id2, { profileId: 'profile-personal' })
     await until(() => launchOf() !== null)
-    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/nick/.aicc/accounts/profile-personal')
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
     pty.kill()
     forgetRemoteHelperTab(id2)
   })

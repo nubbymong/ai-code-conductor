@@ -94,13 +94,13 @@ describe('runAnalysis', () => {
   it('a 429 envelope -> a rate-limit message that names the account and stops after ONE attempt (#430)', async () => {
     let calls = 0
     const runner = async () => { calls++; return { code: 1, stdout: rateLimitEnvelope, stderr: '' } }
-    const r = await runAnalysis({ runner, changelog: 'x', from: '1', to: '2', accountLabel: 'nick@example.com' })
+    const r = await runAnalysis({ runner, changelog: 'x', from: '1', to: '2', accountLabel: 'dev@example.com' })
     expect(calls).toBe(1)                                   // a weekly limit will not clear on retry
     expect(r.ok).toBe(false)
     if (!r.ok) {
       expect(r.error).toMatch(/usage limit/i)
       expect(r.error).toMatch(/resets 4am/)
-      expect(r.error).toContain('nick@example.com')
+      expect(r.error).toContain('dev@example.com')
       expect(r.error).toMatch(/Settings . Sentinel/)
       expect(r.error).toMatch(/deterministic checks still ran/i)
     }
@@ -140,9 +140,9 @@ describe('analysisFailureMessage', () => {
     expect(m).not.toContain('not logged in')
   })
   it('a rate-limit envelope -> names the limit, the account, and points at Settings not Re-run', () => {
-    const m = analysisFailureMessage('', { rateLimited: true, reason: "You've hit your weekly limit · resets 4am" }, 'nick@example.com')
+    const m = analysisFailureMessage('', { rateLimited: true, reason: "You've hit your weekly limit · resets 4am" }, 'dev@example.com')
     expect(m).toMatch(/usage limit/i)
-    expect(m).toContain('nick@example.com')
+    expect(m).toContain('dev@example.com')
     expect(m).toMatch(/resets 4am/)
     expect(m).toMatch(/Settings . Sentinel/)
   })

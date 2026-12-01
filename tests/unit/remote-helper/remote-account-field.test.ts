@@ -33,11 +33,11 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 const SHA = 'a'.repeat(64)
 const FOLDER = `0.1.0-${SHA.slice(0, 12)}`
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/nick/.local/bin/claude',
-  path: '/home/nick/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: FOLDER }, check: { at: 1, ok: true },
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: FOLDER }, check: { at: 1, ok: true },
 }
-const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~/work', detachable: false }
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const INSTALL = 'f'.repeat(32)
 const N = '0'.repeat(32)
 const D = MACHINE.did
@@ -77,7 +77,7 @@ function ctx(ssh: FakeSsh) {
 }
 
 beforeEach(() => {
-  hostFiles = { '.claude.json': { oauthAccount: { emailAddress: 'nick@example.com' }, projects: { '/home/nick': {} } } }
+  hostFiles = { '.claude.json': { oauthAccount: { emailAddress: 'dev@example.com' }, projects: { '/home/dev': {} } } }
   logs = []
   told = []
   fieldAnswer = null
@@ -115,11 +115,11 @@ describe('the field script (the helper\'s field mode, through the launcher)', ()
   })
 
   it('Claude Code\'s field is the one the usual SSH status line reads: ~/.claude.json, oauthAccount.emailAddress', () => {
-    expect(claudeRemoteLaunch.accountField?.({ reconnect: false, cwd: '/home/nick', settings: null, tools: false }, MACHINE)).toEqual({ file: '.claude.json', key: 'oauthAccount.emailAddress' })
+    expect(claudeRemoteLaunch.accountField?.({ reconnect: false, cwd: '/home/dev', settings: null, tools: false }, MACHINE)).toEqual({ file: '.claude.json', key: 'oauthAccount.emailAddress' })
   })
 
   it('reads what the helper printed after the hash line: one string, nothing, or an answer that does not read', () => {
-    expect(fieldAnswerOf(`rc text\nAICC-HASH ${N} ok ${SHA}\nnick@example.com\n`, N)).toEqual({ value: 'nick@example.com' })
+    expect(fieldAnswerOf(`rc text\nAICC-HASH ${N} ok ${SHA}\ndev@example.com\n`, N)).toEqual({ value: 'dev@example.com' })
     expect(fieldAnswerOf(`AICC-HASH ${N} ok ${SHA}\n`, N)).toEqual({ none: true })
     expect(fieldAnswerOf(`AICC-HASH ${N} ok ${SHA}\na\nb\n`, N)).toEqual({ bad: true })
     expect(fieldAnswerOf(`AICC-HASH ${N} ok ${SHA}\na\u001b[31mb\n`, N)).toEqual({ bad: true })
@@ -137,8 +137,8 @@ describe('readHostForStart: every start reads the host files and the account sid
     expect(field.values.slice(1)).toEqual([D, I, FOLDER, SHA, '.claude.json', 'oauthAccount.emailAddress'])
     // Nothing of the file but the one field comes back; nothing goes on standard input.
     expect(field.stdin.length).toBe(0)
-    expect(got.account).toEqual({ account: 'nick@example.com' })
-    expect(told).toEqual([{ account: 'nick@example.com' }])
+    expect(got.account).toEqual({ account: 'dev@example.com' })
+    expect(told).toEqual([{ account: 'dev@example.com' }])
     // 2.1.3-beta.21: then the keybindings file of the folder the CLI uses (its paste key).
     expect(got.files.map((f) => f.path)).toEqual(['.claude/settings.json', '.claude/settings.json', '.claude/settings.local.json', '.claude/settings.local.json', '.claude/keybindings.json'])
   })
@@ -157,10 +157,10 @@ describe('readHostForStart: every start reads the host files and the account sid
     const cases: Array<[string, (c: ExecCall) => FakeAnswer]> = [
       ['a helper with no field mode (usage error, exit 2)', (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n`, stderr: 'unknown mode', code: 2 })],
       ['a hash mismatch', (c) => ({ stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n`, code: 97 })],
-      ['no hash line', () => ({ stdout: 'nick@example.com\n', code: 0 })],
+      ['no hash line', () => ({ stdout: 'dev@example.com\n', code: 0 })],
       ['the host not reachable', () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' })],
-      ['two lines', (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nnick@example.com\nmore\n`, code: 0 })],
-      ['a control character', (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nnick\u0007@example.com\n`, code: 0 })],
+      ['two lines', (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\ndev@example.com\nmore\n`, code: 0 })],
+      ['a control character', (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\ndev\u0007@example.com\n`, code: 0 })],
       ['over 1 KiB', (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${'n'.repeat(1025)}\n`, code: 0 })],
     ]
     for (const [name, answer] of cases) {
@@ -192,7 +192,7 @@ describe('readHostForStart: every start reads the host files and the account sid
     // Then it signed out.
     hostFiles = {}
     await readHostForStart(ctx(host()), planFor(), sid)
-    expect(told).toEqual([{ account: 'nick@example.com' }, { account: 'other@example.com' }, { notShown: 'no-account' }])
+    expect(told).toEqual([{ account: 'dev@example.com' }, { account: 'other@example.com' }, { notShown: 'no-account' }])
   })
 
   it('a provider that names no account field reads none: the host reads alone, and the tab is told nothing', async () => {

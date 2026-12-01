@@ -9,10 +9,11 @@ import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRe
  * Is the `claude` CLI actually INSTALLED on this machine?
  *
  * Not to be confused with `isCliReady()` in setup-handlers, which asks a
- * different question -- "has Claude been told to trust the install folder?" --
- * and answers it by looking for a folder under `~/.claude/projects/`. That
- * check passes vacuously when the CLI is absent, because a machine with no
- * `claude` binary also has no trusted project for it. First-run setup used to
+ * different question -- "has Claude Code been run in the setup terminal's
+ * folder (the install folder, else the home folder)?" -- and answers it by
+ * looking for a folder under `~/.claude/projects/`. That check passes
+ * vacuously when the CLI is absent, because a machine with no `claude` binary
+ * also has no trusted project for it. First-run setup used to
  * push straight past step 2 on such a machine, spawn a PTY that printed
  * "'claude' is not recognized", and drop the user into an app in which nothing
  * can ever launch (#, phase 7 item B).

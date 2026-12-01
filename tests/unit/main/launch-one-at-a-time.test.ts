@@ -501,7 +501,7 @@ describe('the partner terminal', () => {
  * (partnerSshOf) of the ssh block main recorded when it accepted the session.
  */
 describe('the partner terminal of an SSH session (#86)', () => {
-  const sshBlock = { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj', postCommand: 'docker exec -it app bash', detachable: true, hasPassword: true, remoteOs: 'unix' }
+  const sshBlock = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', postCommand: 'docker exec -it app bash', detachable: true, hasPassword: true, remoteOs: 'unix' }
   /** The session's own spawn, as TerminalView sends it (the reconnect flag added). */
   const sessionReq = (over: Record<string, unknown> = {}, ssh: Record<string, unknown> = sshBlock) => ({ configId: 'c1', ssh: { ...ssh, reconnect: false }, ...over })
   /** The partner's block, as the partner's TerminalView sends it. */

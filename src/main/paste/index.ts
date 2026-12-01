@@ -248,15 +248,19 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
     if (!provider || !rule) return logged(sessionId, what, notPasted('not-available'))
     const holds = await clipboardHolds()
     if (holds.kind === 'none') return logged(sessionId, what, notPasted(holds.reason))
+    // The line says what the clipboard held (aicc_planning#465): a copied
+    // file is not a picture, and a CLI that reads copied files gets it as it
+    // is. This module alone knows; the CLI's own line does not say.
+    const held = `${what}, with ${holds.kind === 'picture' ? 'a picture' : 'a copied image file'} on the clipboard`
     // Q2: the text chord pastes a picture only when the clipboard holds one.
-    if (chord === 'text' && holds.kind !== 'picture') return logged(sessionId, what, notPasted('no-picture'))
+    if (chord === 'text' && holds.kind !== 'picture') return logged(sessionId, held, notPasted('no-picture'))
     if (holds.kind === 'file' && !rule.readsCopiedFile(deps.platform)) {
       const picture = deps.decodeFile(holds.path)
-      if (!picture) return logged(sessionId, what, notPasted('no-picture'))
+      if (!picture) return logged(sessionId, held, notPasted('no-picture'))
       const written = await deps.write(picture)
-      if (written !== 'written') return logged(sessionId, what, notPasted('not-written'))
+      if (written !== 'written') return logged(sessionId, held, notPasted('not-written'))
     }
-    return logged(sessionId, what, await sendKey(sessionId, rule, focused ? null : PASTE_SENTENCE))
+    return logged(sessionId, held, await sendKey(sessionId, rule, focused ? null : PASTE_SENTENCE))
   } catch {
     return logged(sessionId, what, notPasted('session-gone'))
   }

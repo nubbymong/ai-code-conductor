@@ -24,9 +24,9 @@ import { FakeSsh, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
-  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'nick', label: 'Rocky', addedAt: 1,
-  os: 'Linux', arch: 'x86_64', home: '/home/nick', shell: '/bin/bash', shellIsSh: true,
-  claudePath: '/home/nick/.npm-global/bin/claude', path: '/home/nick/.npm-global/bin:/usr/bin:/bin', lang: 'C.UTF-8',
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
+  claudePath: '/home/dev/.npm-global/bin/claude', path: '/home/dev/.npm-global/bin:/usr/bin:/bin', lang: 'C.UTF-8',
   helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const INSTALL = 'f'.repeat(32)
@@ -77,9 +77,9 @@ describe('remote session: the launch', () => {
     const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }), bridge: () => holder.connect() })
     const t = tab(ssh, 'tab-launch')
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    expect(holder.launch?.argv).toEqual(['/bin/bash', '-il', '-c', 'exec "$0" "$@"', '/home/nick/.npm-global/bin/claude', '--model', 'opus[1m]'])
-    expect(holder.launch?.cwd).toBe('/home/nick/work')
-    expect(holder.launch?.env).toMatchObject({ HOME: '/home/nick', USER: 'nick', SHELL: '/bin/bash', PATH: '/home/nick/.npm-global/bin:/usr/bin:/bin', TERM: 'xterm-256color', CLAUDE_CODE_DISABLE_MOUSE: '1' })
+    expect(holder.launch?.argv).toEqual(['/bin/bash', '-il', '-c', 'exec "$0" "$@"', '/home/dev/.npm-global/bin/claude', '--model', 'opus[1m]'])
+    expect(holder.launch?.cwd).toBe('/home/dev/work')
+    expect(holder.launch?.env).toMatchObject({ HOME: '/home/dev', USER: 'dev', SHELL: '/bin/bash', PATH: '/home/dev/.npm-global/bin:/usr/bin:/bin', TERM: 'xterm-256color', CLAUDE_CODE_DISABLE_MOUSE: '1' })
     // Its pid is never one on this computer.
     expect(t.pty.pid).toBe(0)
     // The hold exec names the helper folder, hash and session; the bridge too.
@@ -273,7 +273,7 @@ describe('remote session: the end', () => {
     })
     const t = tab(ssh, 'tab-refused')
     await until('the end', () => t.exit() !== null)
-    expect(t.out()).toContain('Claude Code could not be started in /home/nick/work on rocky.lan: this holder has launched its session already')
+    expect(t.out()).toContain('Claude Code could not be started in /home/dev/work on rocky.lan: this holder has launched its session already')
     expect(t.out()).not.toContain('it did not answer')
     await until('the holder ended', () => holder.ended)
     expect(holder.endsAsked).toBe(1)

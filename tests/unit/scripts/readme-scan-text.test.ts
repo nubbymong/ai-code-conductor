@@ -85,7 +85,7 @@ describe('IPv4 addresses and version numbers', () => {
 
 describe('e-mail addresses', () => {
   it('an address outside the example domains is caught', () => {
-    for (const s of ['sam@corp.com', 'a@example.com', 'a@corp.example.dev', 'mail first.last+tag@mail.example.org now']) {
+    for (const s of ['ops@corp.com', 'a@example.com', 'a@corp.example.dev', 'mail first.last+tag@mail.example.org now']) {
       expect(hits(s), s).not.toEqual([])
     }
   })
@@ -121,8 +121,8 @@ describe('a long run with no spaces', () => {
   }, 60_000)
 
   it('a real address after the run is still caught, and fast', () => {
-    const r = timed(RUN + '|sam@corp.com')
-    expect(r.keys).toEqual(['e-mail outside the example domains: sam@corp.com'])
+    const r = timed(RUN + '|ops@corp.com')
+    expect(r.keys).toEqual(['e-mail outside the example domains: ops@corp.com'])
     expect(r.ms).toBeLessThan(5000)
   }, 60_000)
 })

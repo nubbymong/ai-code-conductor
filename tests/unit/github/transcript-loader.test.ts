@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { pathToClaudeProjectFolder } from '../../../src/main/utils/claude-project-path'
 
 // loadTranscriptEvents reads from ~/.claude/projects/. os.homedir() reads
 // HOME (POSIX) and USERPROFILE (Windows), so we stub both via vi.stubEnv
@@ -21,10 +20,12 @@ afterEach(async () => {
   await fs.rm(fakeHome, { recursive: true, force: true })
 })
 
-async function writeProjectJsonl(cwd: string, filename: string, lines: string[], mtime?: number) {
-  // Reuse the shared helper so the test can't drift from the production
-  // mapping if Claude CLI's folder convention ever changes.
-  const folder = pathToClaudeProjectFolder(cwd)
+// The folder Claude Code makes for '/home/x/app', written out by hand.
+const APP_FOLDER = '-home-x-app'
+
+// `folder` is the projects folder name, written as a literal string in each
+// test (never worked out by the code under test), so a wrong rule shows.
+async function writeProjectJsonl(folder: string, filename: string, lines: string[], mtime?: number) {
   const dir = path.join(fakeHome, '.claude', 'projects', folder)
   await fs.mkdir(dir, { recursive: true })
   const full = path.join(dir, filename)
@@ -55,7 +56,7 @@ describe('loadTranscriptEvents', () => {
   it('picks the most recently modified jsonl when multiple exist', async () => {
     const cwd = '/home/x/app'
     await writeProjectJsonl(
-      cwd,
+      APP_FOLDER,
       'old.jsonl',
       [
         JSON.stringify({
@@ -67,7 +68,7 @@ describe('loadTranscriptEvents', () => {
       Date.now() - 60_000,
     )
     await writeProjectJsonl(
-      cwd,
+      APP_FOLDER,
       'new.jsonl',
       [
         JSON.stringify({
@@ -89,7 +90,7 @@ describe('loadTranscriptEvents', () => {
 
   it('tolerates invalid JSON lines', async () => {
     const cwd = '/home/x/app'
-    await writeProjectJsonl(cwd, 'a.jsonl', [
+    await writeProjectJsonl(APP_FOLDER, 'a.jsonl', [
       'not json at all',
       JSON.stringify({
         message: { role: 'user', content: 'good line' },
@@ -108,7 +109,7 @@ describe('loadTranscriptEvents', () => {
 
   it('extracts tool calls from content parts', async () => {
     const cwd = '/home/x/app'
-    await writeProjectJsonl(cwd, 'a.jsonl', [
+    await writeProjectJsonl(APP_FOLDER, 'a.jsonl', [
       JSON.stringify({
         message: {
           role: 'assistant',
@@ -142,7 +143,7 @@ describe('loadTranscriptEvents', () => {
         }),
       )
     }
-    await writeProjectJsonl(cwd, 'a.jsonl', many)
+    await writeProjectJsonl(APP_FOLDER, 'a.jsonl', many)
 
     const { loadTranscriptEvents } = await import(
       '../../../src/main/github/session/transcript-loader'
@@ -152,5 +153,35 @@ describe('loadTranscriptEvents', () => {
     // The tail should include the newest 500 — i.e. msg-599 down to msg-100.
     expect(r.messages[r.messages.length - 1].text).toBe('msg-599')
     expect(r.messages[0].text).toBe('msg-100')
+  })
+
+  // aicc_planning#467: Claude Code turns every character that is not a letter
+  // or a digit into `-`, one each, so a folder with an underscore, a space and
+  // a dot is never the name an older rule gave it (which kept them).
+  it('reads the folder Claude Code makes for a path with an underscore, a space and a dot', async () => {
+    const cwd = '/home/jane/my_app v2/.wt'
+    await writeProjectJsonl('-home-jane-my-app-v2--wt', 'a.jsonl', [
+      JSON.stringify({
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/index.ts' } }],
+        },
+        timestamp: '2026-01-01T00:00:00Z',
+      }),
+    ])
+    // A transcript under the name the older rule gave: never read.
+    await writeProjectJsonl('-home-jane-my_app v2-.wt', 'b.jsonl', [
+      JSON.stringify({
+        message: { role: 'user', content: 'from the wrong folder' },
+        timestamp: '2026-01-02T00:00:00Z',
+      }),
+    ])
+
+    const { loadTranscriptEvents } = await import(
+      '../../../src/main/github/session/transcript-loader'
+    )
+    const r = await loadTranscriptEvents(cwd)
+    expect(r.messages).toEqual([])
+    expect(r.toolCalls.map((c) => c.args)).toEqual([{ file_path: 'src/index.ts' }])
   })
 })

@@ -31,10 +31,10 @@ function render(ui: React.ReactElement) {
 const row = (over: Partial<AccountUsage> = {}): AccountUsage => ({
   profileId: 'p2', email: 'p@x.io', name: 'Personal', isPrimary: false, status: 'ok', buckets: [], fetchedAt: Date.now(), ...over,
 })
-const ROCKY = { did: 'a'.repeat(32), name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', label: 'Rocky' }
+const ROCKY = { did: 'a'.repeat(32), name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', label: 'Rocky' }
 const PI = { did: 'b'.repeat(32), name: 'Pi (tester@pi.lan:22)', target: 'tester@pi.lan:22', label: 'Pi' }
-const UBU = { did: 'c'.repeat(32), name: 'Ubuntu (nick@ubu.lan:22)', target: 'nick@ubu.lan:22', label: 'Ubuntu' }
-const OTHER = { did: 'e'.repeat(32), name: 'Other (nick@o.lan:22)', target: 'nick@o.lan:22', label: 'Other' }
+const UBU = { did: 'c'.repeat(32), name: 'Ubuntu (dev@ubu.lan:22)', target: 'dev@ubu.lan:22', label: 'Ubuntu' }
+const OTHER = { did: 'e'.repeat(32), name: 'Other (dev@o.lan:22)', target: 'dev@o.lan:22', label: 'Other' }
 const at = (state: HostAccountSignIn['state'], identity: string | null = null): Pick<HostAccountSignIn, 'state' | 'facts'> => ({
   state, facts: identity ? { identity, plan: null, tier: null, expiresAt: 1, credentials: true } : null,
 })

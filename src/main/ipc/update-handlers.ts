@@ -11,8 +11,45 @@ import { hardExitTeardown } from '../hard-exit'
 import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
 
-// Cache the latest release info from GitHub so installAndRestart can use it without a re-check
-let cachedRelease: { version: string; displayVersion: string; tagName: string; installerName: string | null; installerUrl: string | null } | null = null
+type Release = NonNullable<Awaited<ReturnType<typeof checkGitHubRelease>>>
+
+/** The release the newest GitHub check offered, for update:getVersion. Display
+ *  only: the install path downloads what its own re-check answers, never this,
+ *  so an offer from an earlier channel or an earlier check cannot be installed
+ *  (aicc_planning#461). */
+let cachedRelease: Release | null = null
+
+/** The newest GitHub check started. Two can be out at once (the check on a
+ *  channel change, #455, and a scheduled or Check now one), and the one asked
+ *  on the earlier channel can answer last. */
+let newestCheck: Promise<Release | null> = Promise.resolve(null)
+
+function startCheck(): Promise<Release | null> {
+  const mine: Promise<Release | null> = checkGitHubRelease().then((release) => {
+    // Only the newest check started writes the cache, and a check that finds
+    // nothing clears it. A check that throws leaves it: nothing installs from it.
+    if (mine === newestCheck) cachedRelease = release
+    return release
+  })
+  newestCheck = mine
+  return mine
+}
+
+/** Asks GitHub for the newest release on the saved channel. A check that a
+ *  newer one overtook answers with the newer one's answer, so its caller is not
+ *  told of an offer the cache no longer holds (aicc_planning#461). */
+async function checkInOrder(): Promise<Release | null> {
+  let run = startCheck()
+  for (;;) {
+    try {
+      const release = await run
+      if (run === newestCheck) return release
+    } catch (err) {
+      if (run === newestCheck) throw err
+    }
+    run = newestCheck
+  }
+}
 
 /** Reentrancy latch for update:installAndRestart — see the handler. */
 let updateInProgress = false
@@ -35,11 +72,7 @@ export function registerUpdateHandlers(): void {
     }
 
     try {
-      const release = await checkGitHubRelease()
-      if (release) {
-        cachedRelease = release
-        return true
-      }
+      if (await checkInOrder()) return true
     } catch (err) {
       logError('[update] GitHub check failed:', err)
     }
@@ -123,25 +156,30 @@ export function registerUpdateHandlers(): void {
     // build path, which has no manifest to check against.
     let verifiedSha256: string | null = null
 
-    // 1. Re-check GitHub for the latest release (cached info may be stale)
+    // 1. Ask GitHub again, on the channel saved now. Only this answer is
+    // installed: the offer the user clicked may be from an earlier channel or
+    // an earlier check, so a re-check that finds nothing, or fails, installs
+    // nothing from GitHub (aicc_planning#461).
+    let latestRelease: Release | null = null
     try {
-      const latestRelease = await checkGitHubRelease()
+      latestRelease = await checkInOrder()
       if (latestRelease) {
-        cachedRelease = latestRelease
         logInfo(`[update] Latest GitHub release: v${latestRelease.displayVersion || latestRelease.version} (channel: ${latestRelease.channel})`)
+      } else {
+        logInfo('[update] GitHub re-check found no release to install')
       }
     } catch (err) {
-      logInfo(`[update] GitHub re-check failed, using cached info: ${err}`)
+      logInfo(`[update] GitHub re-check failed, so nothing is installed from GitHub: ${err}`)
     }
 
-    // 2. Download from GitHub if we have release info
-    if (cachedRelease?.installerName && cachedRelease?.tagName) {
-      logInfo(`[update] Downloading from GitHub: ${cachedRelease.installerName}`)
+    // 2. Download from GitHub if the re-check found a release
+    if (latestRelease?.installerName && latestRelease?.tagName) {
+      logInfo(`[update] Downloading from GitHub: ${latestRelease.installerName}`)
       try {
         const verified = await downloadGitHubRelease(
-          cachedRelease.tagName,
-          cachedRelease.installerName,
-          cachedRelease.installerUrl
+          latestRelease.tagName,
+          latestRelease.installerName,
+          latestRelease.installerUrl
         )
         if (verified) {
           installerPath = verified.path

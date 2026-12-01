@@ -69,7 +69,7 @@ const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 // Claude Code is the first provider id in the app's own list; the second is
 // the other assistant the app knows.
 const [CLAUDE, OTHER] = PROVIDER_IDS
-const SSH = { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj' }
 const HERE_ONLY = (name: string) => ({ ok: false as const, code: 'unsupported', message: `${name} runs on this computer only in this release; it is not available in SSH sessions.` })
 
 beforeEach(() => {

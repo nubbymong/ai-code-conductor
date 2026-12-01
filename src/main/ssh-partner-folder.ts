@@ -42,7 +42,7 @@ const PARTNER_SAFE_REMOTE_PATH_RE = /^[~A-Za-z0-9_./-]+$/
 
 /** A shell prompt, for the partner's folder line only: the session's own
  *  pattern (`$`, `#`, `>`, `~` at the end) plus zsh's `%` as macOS's default
- *  prompt draws it ("nick@mac ~ % "): alone, or after a space or tab. A `%`
+ *  prompt draws it ("ops@mac ~ % "): alone, or after a space or tab. A `%`
  *  right after other text is a percentage ("45%", a banner's "logged 100%"),
  *  not a prompt. Kept apart from the session's pattern, which drives every
  *  other stage of the SSH flow and is unchanged. A prompt whose last character

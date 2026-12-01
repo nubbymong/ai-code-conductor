@@ -130,7 +130,7 @@ describe('what the start\'s profile steps do not hold', () => {
     holdTheSteps()
     const shapes: Array<Record<string, unknown>> = [
       { cwd: 'C:/w', profileId: PROFILE },
-      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' } },
+      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } },
       { cwd: 'C:/w', shellOnly: true },
     ]
     for (const [i, options] of shapes.entries()) {

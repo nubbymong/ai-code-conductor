@@ -48,9 +48,9 @@ const { useAccountProfilesStore } = await import('../../../src/renderer/stores/a
 const { useHostAccountsStore, resetHostAccountsStore, pruneHostWaits, noteStartCarried, startCarried, SIGN_IN_WAIT_MS, SIGN_IN_END_GRACE_MS } = await import('../../../src/renderer/stores/hostAccountsStore')
 
 const DID = 'a'.repeat(32)
-const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (nick@rocky.lan:22)', target: 'nick@rocky.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', system: 'Linux x86-64', inUse: 0 }
+const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', kind: 'rocky' as const, os: 'Rocky Linux 9.5', arch: 'x86-64', reachable: true, inUse: 0 }
 const STATE: RemoteMachinesState = { available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [ROCKY], candidates: [] }
-const SSH = { host: 'rocky.lan', port: 22, username: 'nick', remotePath: '~/src/web-app' }
+const SSH = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/src/web-app' }
 /** Main's reason for a folder Adopt did not adopt (prepareAccountFolder). */
 const GONE = "the account's folder on rocky.lan is not there any more"
 const read = (p1: string, p2: string): HostMachineAccounts => ({
@@ -94,7 +94,7 @@ async function push(n: HostAccountNotice) {
 }
 const refused = (sessionId: string, state: 'not-signed-in' | 'someone-else' | 'not-read', signedInThere = ['p1']): HostAccountNotice => ({
   kind: 'launch-refused', sessionId,
-  refusal: { did: DID, machineName: 'Rocky (nick@rocky.lan:22)', profileId: 'p2', state, signedInThere, text: 'Personal is not signed in on Rocky, so this tab started nothing.' },
+  refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state, signedInThere, text: 'Personal is not signed in on Rocky, so this tab started nothing.' },
 })
 
 beforeEach(() => {
@@ -151,7 +151,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
 
   it('signed in there as another account: says so; with no other account signed in there, no list', async () => {
     await mount(<HostSignInNotice />)
-    await push({ kind: 'launch-refused', sessionId: 'tab-1', refusal: { did: DID, machineName: 'Rocky (nick@rocky.lan:22)', profileId: 'p2', state: 'someone-else', identity: 'other@x.io', signedInThere: [], text: '' } })
+    await push({ kind: 'launch-refused', sessionId: 'tab-1', refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'someone-else', identity: 'other@x.io', signedInThere: [], text: '' } })
     expect(byTest('host-signin-question')?.textContent).toBe('Personal on Rocky is signed in as other@x.io, so that sign-in is not used.')
     expect(byTest('host-signin-other')).toBeNull()
     expect(byTest('host-signin-here')).not.toBeNull()
@@ -173,7 +173,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(dialog()).toBeNull()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(signIn).toMatchObject({ label: 'Sign in on Rocky: Personal', sessionType: 'ssh', shellOnly: true, transient: true, provider: 'claude', profileId: 'p2' })
-    expect(signIn?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'nick', detachable: false })
+    expect(signIn?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', detachable: false })
     expect(useSessionStore.getState().activeSessionId).toBe(signIn?.id)
     expect(restartSpy).not.toHaveBeenCalled()
     // A sign-in of another account there lets nothing go on.
@@ -438,7 +438,7 @@ describe('the wait for a sign-in is the sign-in tab\'s own, and is dropped on ev
 describe('a folder that may be this computer\'s own from an earlier install', () => {
   const adoptable = (): HostAccountNotice => ({
     kind: 'launch-refused', sessionId: 'tab-1',
-    refusal: { did: DID, machineName: 'Rocky (nick@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', adoptable: true, signedInThere: ['p1'], text: '' },
+    refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', adoptable: true, signedInThere: ['p1'], text: '' },
   })
   it('the notice says so and offers Adopt (no Sign in); another account and Cancel stay', async () => {
     // The machine's read, as main sends it with such a refusal: every such folder is this computer's.

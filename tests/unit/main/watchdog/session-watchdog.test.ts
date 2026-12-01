@@ -991,7 +991,7 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   it('does NOT send when the remote pane shows no Claude chrome (a bare shell / auth prompt), even though the retry is due', () => {
     const t = makeAdapter({ requireClaudeChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
-    hasClaudeInputChrome.mockReturnValue(false) // e.g. "nicholas@rocky:~$ "
+    hasClaudeInputChrome.mockReturnValue(false) // e.g. "developer@rocky:~$ "
     drivenToDue(t, wd)
     wd.tick()
     expect(t.sent).toHaveLength(0)

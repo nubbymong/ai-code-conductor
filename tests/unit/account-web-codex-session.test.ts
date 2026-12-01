@@ -97,7 +97,7 @@ const { IPC } = await import('../../src/shared/ipc-channels')
 
 const ACCT_A = 'acct-0123456789abcdef'
 const ACCT_B = 'acct-fedcba9876543210'
-const PROFILE = 'profile-mrdsqlsb-aefe03'
+const PROFILE = 'profile-qrst7890-2c3d4e'
 
 describe('webPartitionForCodexAccount: the account class has its own partition', () => {
   it('names a persistent partition with its own prefix, keyed by the registry account id', () => {

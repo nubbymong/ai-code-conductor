@@ -44,7 +44,7 @@ describe('the external home as the user is shown it (display only)', () => {
     expect(codexHomeDisplay('/home/u/codex', '/home/u/', path.posix)).toBe('~/codex')
     // Another spelling of the home stays as written; a sibling is not under it.
     expect(w('\\\\?\\C:\\Users\\u\\codex', 'C:\\Users\\u')).toBe('\\\\?\\C:\\Users\\u\\codex')
-    expect(w('C:\\Users\\NICHOL~1\\codex', 'C:\\Users\\nicholas')).toBe('C:\\Users\\NICHOL~1\\codex')
+    expect(w('C:\\Users\\DEVELO~1\\codex', 'C:\\Users\\developer')).toBe('C:\\Users\\DEVELO~1\\codex')
     expect(w('C:\\Users\\u2\\codex', 'C:\\Users\\u')).toBe('C:\\Users\\u2\\codex')
     // A root home shortens nothing.
     expect(w('C:\\codex', 'C:\\')).toBe('C:\\codex')

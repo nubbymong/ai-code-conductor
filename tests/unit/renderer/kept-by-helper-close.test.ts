@@ -55,7 +55,7 @@ const keptSession = (over: Record<string, unknown> = {}) => ({
   createdAt: 1,
   sessionType: 'ssh',
   provider: 'claude',
-  sshConfig: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' },
+  sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' },
   remoteVia: 'helper',
   remoteDid: DID,
   ...over,
@@ -126,7 +126,7 @@ describe('closing a kept tab', () => {
 
   it('End ends it through the helper (never tmux), drops its entry and closes the tab', async () => {
     useSessionStore.setState({ sessions: [keptSession()], activeSessionId: 'kept-1' })
-    useDetachedRemotesStore.setState({ entries: [{ sessionId: 'kept-1', host: 'pi.lan', username: 'nick', remotePath: '~/work', mux: 'helper', did: DID, label: 'Pi', detachedAt: 1 }] })
+    useDetachedRemotesStore.setState({ entries: [{ sessionId: 'kept-1', host: 'pi.lan', username: 'dev', remotePath: '~/work', mux: 'helper', did: DID, label: 'Pi', detachedAt: 1 }] })
     await endRemoteAndClose('kept-1')
     expect(endTab).toHaveBeenCalledWith('kept-1', DID)
     expect(endRemote).not.toHaveBeenCalled()
@@ -153,8 +153,8 @@ describe('closing a kept tab', () => {
 
 describe('a Machines card\'s rows, from a list answer', () => {
   const row = (appSessionId: string | null, over: Partial<RemoteKeptSession> = {}): RemoteKeptSession => ({ sid: `rm${'0'.repeat(29)}${appSessionId?.length ?? 0}`, appSessionId, untilEnded: true, attached: false, running: true, ...over })
-  const config = { id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'nick', remotePath: '~/work' } } as never
-  const entry: DetachedRemote = { sessionId: 'left-1', configId: 'cfg-pi', host: 'pi.lan', username: 'nick', remotePath: '~/work', port: 22, mux: 'helper', did: DID, label: 'Pi work', detachedAt: 1 }
+  const config = { id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' } } as never
+  const entry: DetachedRemote = { sessionId: 'left-1', configId: 'cfg-pi', host: 'pi.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'helper', did: DID, label: 'Pi work', detachedAt: 1 }
   it('a session left running with its config: named by its entry, with the config Re-attach opens it through', () => {
     const [r] = keptRows([row('left-1')], [entry], [config], new Set(), new Map())
     expect(r).toMatchObject({ label: 'Pi work', open: false })

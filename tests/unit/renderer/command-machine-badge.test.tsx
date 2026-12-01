@@ -26,7 +26,7 @@ const ssh = (over: Record<string, unknown> = {}) => ({
   provider: 'claude',
   sessionType: 'ssh',
   configId: 'cfg',
-  sshConfig: { host: '192.168.50.201', port: 22, username: 'pi', remotePath: '/' },
+  sshConfig: { host: '192.0.2.201', port: 22, username: 'pi', remotePath: '/' },
   ...over,
 }) as never
 
@@ -54,7 +54,7 @@ describe('TargetMark machine badge (harmonise-remote Phase 3)', () => {
     expect(host!.querySelector('[data-testid="command-machine-badge"]')).toBeNull()
     // The host stays reachable: the cluster tooltip still names it.
     const mark = host!.querySelector('[data-testid="command-cluster-agent"]')
-    expect(mark!.getAttribute('title')).toContain('192.168.50.201')
+    expect(mark!.getAttribute('title')).toContain('192.0.2.201')
   })
 
   it('shows NO badge on the main-shell cluster, nor (#86) "this PC" on the partner cluster on SSH: its tooltip names the host', () => {
@@ -67,7 +67,7 @@ describe('TargetMark machine badge (harmonise-remote Phase 3)', () => {
     )
     expect(host!.querySelector('[data-testid="command-machine-badge"]')).toBeNull()
     const mark = host!.querySelector('[data-testid="command-cluster-partner"]')
-    expect(mark!.getAttribute('title')).toBe('These run in the partner shell on 192.168.50.201')
+    expect(mark!.getAttribute('title')).toBe('These run in the partner shell on 192.0.2.201')
   })
 
   it('shows no badge at all when both panes are on this PC', () => {

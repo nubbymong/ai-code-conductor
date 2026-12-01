@@ -165,7 +165,7 @@ beforeEach(() => {
   helper = new FakeHelper()
   logs = []
   facts = {
-    [CLAUDE_TAB]: { conversation: CONV, account: 'profile-mt4okz66-147e4a', hookFolder: null },
+    [CLAUDE_TAB]: { conversation: CONV, account: 'profile-abcd1234-0a1b2c', hookFolder: null },
     [OTHER_TAB]: { conversation: OTHER_CONV, account: 'acct-7', hookFolder: HOOK_FOLDER },
   }
   removed = []
@@ -245,7 +245,7 @@ describe('the next start after an update: a restored tab takes its kept session 
     void m2.start(ON_AGENTS)
     setSessionHelper(m2)
     // Synchronous: decided before any tab can start.
-    expect(logs).toContain(`[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-mt4okz66-147e4a, hook folder none); it is kept for its tab to take over`)
+    expect(logs).toContain(`[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none); it is kept for its tab to take over`)
     expect(logs).toContain(`[session-helper] ${otherSid}: the last run's update kept this codex session of tab ${OTHER_TAB} running (conversation ${OTHER_CONV}, account acct-7, hook folder ccc-codex-hook-XyZ789); it is ended, and its tab resumes the conversation as before, because a take-over of this provider's sessions is not built`)
     expect(logs).toContain('[session-helper] the app was updated; 0 held terminal(s) may be shown again, 1 agent session(s) are kept for their tabs to take over, and 1 agent session(s) it held are ended')
     // The kept one's record and files stay for its tab (and the start-up sweeps pass them by); the other's go.
@@ -266,7 +266,7 @@ describe('the next start after an update: a restored tab takes its kept session 
     // 2.1.3-beta.19 section 6.2: the take-over names its provider too.
     expect(taken!.pty).toHaveProperty('provider', 'claude')
     // `at`: when the update let go of it, read back from its record (the take-over's not-indexed windows open from it).
-    expect(taken!.kept).toMatchObject({ conversation: CONV, account: 'profile-mt4okz66-147e4a', hookFolder: null, folder: CWD, at: expect.any(Number) })
+    expect(taken!.kept).toMatchObject({ conversation: CONV, account: 'profile-abcd1234-0a1b2c', hookFolder: null, folder: CWD, at: expect.any(Number) })
     expect(taken!.kept.at).toBeGreaterThanOrEqual(beforeRelease)
     expect(taken!.kept.at).toBeLessThanOrEqual(afterRelease)
     const shown: string[] = []
@@ -294,7 +294,7 @@ describe('the next start after an update: a restored tab takes its kept session 
     // The record goes; the files are the session's again (removed at its end).
     expect(keptOnDisk()).toEqual([])
     expect(removed.map((k) => k.sessionId)).toEqual([OTHER_TAB])
-    expect(logs).toContain(`[session-helper] ${claudeSid}: tab ${CLAUDE_TAB} takes over the claude session the last run's update kept running, with no launch (conversation ${CONV}, account profile-mt4okz66-147e4a, hook folder none)`)
+    expect(logs).toContain(`[session-helper] ${claudeSid}: tab ${CLAUDE_TAB} takes over the claude session the last run's update kept running, with no launch (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none)`)
     // Asked again: nothing more is kept for it.
     expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).toBeNull()
     // Typed input reaches the same CLI.

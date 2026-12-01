@@ -88,7 +88,7 @@ const kill = handlers.get('pty:kill')!
 const A = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const B = 'b1b2c3d4e5f6a1b2c3d4e5f6'
 const C = 'c1b2c3d4e5f6a1b2c3d4e5f6'
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' }
 const lease = { release: vi.fn() }
 const codex = { cwd: 'C:/w', provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }
 

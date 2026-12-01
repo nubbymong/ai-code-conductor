@@ -960,7 +960,7 @@ describe('main refuses a launch because its provider is off', () => {
   const codexOff = { started: false, refused: { code: 'provider-off', providerId: 'codex', message: 'Codex is off. Turn it on in Settings, Accounts.' } }
   const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
   const claudeSession = (over: Record<string, unknown> = {}) => codexSession({ provider: 'claude', codexOptions: undefined, ...over })
-  const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~' }
+  const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~' }
   const mountSsh = (key = 'ssh') => {
     H.sessionState.sessions = [claudeSession({ sessionType: 'ssh' })]
     act(() => {

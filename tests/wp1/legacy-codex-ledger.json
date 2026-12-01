@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "56c9349c278656c1b15e9ff9eb7e370c6497e5bfcdd3d1115ca07cef19dc4406",
-  "manifestHead": "1163e04154cfe163ad9a9f7c4a76735887f88fbc",
+  "manifestPathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
+  "manifestHead": "cbe9d9d8d5559447064bbd6fda10592a97218650",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2278,16 +2278,6 @@
       "note": "created by WP2 PR 4 owner answers (lane B); the link and race cases are HOST QUARANTINE files run on CI and the VM"
     },
     {
-      "path": "src/main/channel-emitters.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "REVIEW-MCP",
-      "disposition": "retain",
-      "evidence": "comment-level mention only, no Codex code path; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33)",
-      "note": ""
-    },
-    {
       "path": "src/main/channel-rules-store.ts",
       "predicates": [
         "P14"
@@ -3413,7 +3403,7 @@
       ],
       "category": "LAUNCH",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.1 (row 51) module: main's bounded headless pane of each Codex run, one submission at a time (WP1.68); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 lane A round 2 (9e200c0a, the provider port; no behaviour change): the pane takes the Watchdog's CSI clamp from its caller and refuses to open without one, so it no longer reaches the Claude package (WP1.55); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.55); tests/unit/main/codex-session-screen.test.ts; 2.1.3-beta.17 section C6 (aicc_planning#415): the image rule (pasteImageIntoCodexComposer: wait for the ready, empty composer, the path as a bracketed paste, Codex's placeholder read, the sentence through the submit primitive read past the placeholder, Enter; Ctrl+U take-back only of its own paste) and its driver submitCodexImage, on the same per-run chain as submitCodexText (onRun) (WP1.68); codex-image-paste.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459), codex-session-screen-image.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447): the clipboard paste rule (pasteClipboardIntoCodexComposer: the ready, empty composer for a press from outside the terminal, the key as one write, Codex's placeholder, the sentence through the submit primitive past it; no path and no take-back) and its driver submitCodexClipboard on the same per-run chain (onRun); the path rule unchanged (WP1.68); tests/unit/main/codex-clipboard-paste.test.ts, path-route-doors-frozen.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459)",
+      "evidence": "new WP2 PR 4 P4.1 (row 51) module: main's bounded headless pane of each Codex run, one submission at a time (WP1.68); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 lane A round 2 (9e200c0a, the provider port; no behaviour change): the pane takes the Watchdog's CSI clamp from its caller and refuses to open without one, so it no longer reaches the Claude package (WP1.55); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.55); tests/unit/main/codex-session-screen.test.ts; 2.1.3-beta.17 section C6 (aicc_planning#415): the image rule (pasteImageIntoCodexComposer: wait for the ready, empty composer, the path as a bracketed paste, Codex's placeholder read, the sentence through the submit primitive read past the placeholder, Enter; Ctrl+U take-back only of its own paste) and its driver submitCodexImage, on the same per-run chain as submitCodexText (onRun) (WP1.68); codex-image-paste.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459), codex-session-screen-image.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447): the clipboard paste rule (pasteClipboardIntoCodexComposer: the ready, empty composer for a press from outside the terminal, the key as one write, Codex's placeholder, the sentence through the submit primitive past it; no path and no take-back) and its driver submitCodexClipboard on the same per-run chain (onRun); the path rule unchanged (WP1.68); tests/unit/main/codex-clipboard-paste.test.ts, path-route-doors-frozen.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459); 2.1.3-beta.23 (aicc_planning#462): the clipboard paste rule's `typed` variable and wrapped write, kept only to feed codexScreenPastPlaceholder's removed take-back case, removed; the screen past the placeholder takes the session's models third; on one screen not recorded (the placeholder gone, the whole sentence on a row under an empty composer row) the rule no longer presses Enter and answers sentence-not-sent (WP1.68); tests/unit/main/codex-clipboard-paste.test.ts, tests/unit/shared/codex-image-screen.test.ts",
       "note": ""
     },
     {
@@ -5646,7 +5636,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.17 section C6 module (aicc_planning#415): Codex's image placeholder read from its screen (codexImagePlaceholderShown), the draft as the placeholder alone, Codex's warning count under the composer, and the screen read past the placeholder so the submit primitive's readers confirm the sentence typed after it (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): codexDraftIsImagePlaceholder, read only by the C6 path rule's take-back, deleted with the path route; the placeholder, warning-count and past-placeholder readers stay for the clipboard paste (WP1.68); tests/unit/shared/codex-image-screen.test.ts, tests/unit/main/path-route-deleted.test.ts",
+      "evidence": "new 2.1.3-beta.17 section C6 module (aicc_planning#415): Codex's image placeholder read from its screen (codexImagePlaceholderShown), the draft as the placeholder alone, Codex's warning count under the composer, and the screen read past the placeholder so the submit primitive's readers confirm the sentence typed after it (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): codexDraftIsImagePlaceholder, read only by the C6 path rule's take-back, deleted with the path route; the placeholder, warning-count and past-placeholder readers stay for the clipboard paste (WP1.68); tests/unit/shared/codex-image-screen.test.ts, tests/unit/main/path-route-deleted.test.ts; 2.1.3-beta.23 (aicc_planning#462): the `typed` case of codexScreenPastPlaceholder (an empty composer read as it is once the sentence was written), left by the deleted path rule's take-back, removed; its third argument is now the session's models, and a composer without the placeholder at its start is no reading, an emptied one included; on one screen not recorded (the placeholder gone, the whole sentence on a row under an empty composer row) the clipboard rule no longer presses Enter (WP1.68); tests/unit/shared/codex-image-screen.test.ts, tests/unit/main/codex-clipboard-paste.test.ts",
       "note": "created by 2.1.3-beta.17 section C6; pure, no Node import, used by main's Codex image rule"
     },
     {
@@ -7460,6 +7450,16 @@
       "note": "created by WP2 PR 3 P3.12 (fixes)"
     },
     {
+      "path": "tests/unit/logging/logging-service-conversation-move.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.23 test (aicc_planning#466): the app's transcript binder tells main of each conversation move, so the session state is saved at once; the Codex log binder is an empty stand-in (WP1.68); tests/unit/logging/logging-service-conversation-move.test.ts",
+      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P13 hit is the codex-log-binder stand-in; nothing started"
+    },
+    {
       "path": "tests/unit/logging/search-dedupe.test.ts",
       "predicates": [
         "P13"
@@ -7568,12 +7568,13 @@
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.6 (row 22) test (tests/unit/main/app-session-durability.test.ts): the session:load step hands the loaded state to main's read-back, and a save stamps the kept conversation and the list of uncertain claims, through the composed core with main's sources replaced (WP1.33, WP1.38); WP2 PR 3 P3.13 round 1: the load seeds the restored sessions and remotes of the first load only (WP1.60)",
-      "note": "session-state, pty-manager, hooks, logging and the debug logger are replaced by vi.mock; no Codex process"
+      "evidence": "new WP2 PR 3 P3.6 (row 22) test (tests/unit/main/app-session-durability.test.ts): the session:load step hands the loaded state to main's read-back, and a save stamps the kept conversation and the list of uncertain claims, through the composed core with main's sources replaced (WP1.33, WP1.38); WP2 PR 3 P3.13 round 1: the load seeds the restored sessions and remotes of the first load only (WP1.60); 2.1.3-beta.23 (aicc_planning#466): the session:load step takes a tab's newer conversation record only when the provider registry, asked by the tab's own provider id, says the transcript binder records that provider's conversations (SessionProvider.recordedByTranscriptBinder): a Claude Code tab and a tab saved with no provider take theirs, a Codex tab and a Terminal only tab are never read (WP1.68); tests/unit/main/app-session-durability.test.ts",
+      "note": "session-state, pty-manager, hooks, logging and the debug logger are replaced by vi.mock; no Codex process; the P10 hit is a stand-in Codex session provider registered by its id for that registry answer, not an onboarding step"
     },
     {
       "path": "tests/unit/main/ask-conductor-handoff-ipc.test.ts",
@@ -7858,7 +7859,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447) test (tests/unit/main/codex-clipboard-paste.test.ts): Codex's clipboard paste rule against a simulated composer: the key as one write, the placeholder, the sentence and Enter only from outside the terminal, no take-back, no Ctrl+C and no path (WP1.2)",
+      "evidence": "new 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447) test (tests/unit/main/codex-clipboard-paste.test.ts): Codex's clipboard paste rule against a simulated composer: the key as one write, the placeholder, the sentence and Enter only from outside the terminal, no take-back, no Ctrl+C and no path (WP1.2); 2.1.3-beta.23 (aicc_planning#462): a simulator option and a case for a screen not recorded, the picture gone once the sentence draws and the whole sentence on a row under an empty composer row: sentence-not-sent, the key and the sentence only, no Enter and no turn (WP1.2); tests/unit/main/codex-clipboard-paste.test.ts",
       "note": "created by the clipboard paste; a simulated composer and a fake clock, no process"
     },
     {
@@ -9238,6 +9239,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 owner answers review test (C-S1, C-Q1, C-Q2; row 36's clear): a Close sessions clear that cannot remove the saved file is kept across a restart in a marker beside the file, so the next start offers nothing and retries; a later save, or every copy removed, ends it; a marker that cannot be read counts as owed; a clear the read-failure latch refused is not retried and the next load still reads the file; the GitHub sidebar's reads answer nothing while a clear is owed and leave the latch alone (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts; WP2 PR 4 follow-up (0683b134): the GitHub sidebar's session reads are pure reads for the save guard (never set or reset the read-failure latch; a failed read gives nothing and a sidebar save whose read fails writes nothing) (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts; WP2 PR 4 re-review (5dc19c55, R-1, R-2): the marker keeps the time of the user's clear, and nothing that may hold a later save is removed (marker mtime fallback; when the marker or the file cannot be read, nothing removed and saves held) (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts; WP2 PR 4 ADR-009 L4 (9a3a38ff): a marker dated in the future is dropped with nothing removed; a damaged file is moved aside while a clear is owed (WP1.68); tests/unit/main/session-clear-owed-restart.test.ts",
       "note": "created by the PR 4 owner answers review fix pass (FC, 9d606305); the P13 hits are the pty-manager stand-ins for main's Codex conversation records"
+    },
+    {
+      "path": "tests/unit/main/session-crash-resume-newest.test.ts",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.23 test (aicc_planning#466): a move to another conversation is saved at once, and the start takes a Claude Code tab's newer conversation record; a Codex tab is never read or changed (WP1.68); tests/unit/main/session-crash-resume-newest.test.ts; which tabs the start reads is the provider registry's answer for each tab's own provider (SessionProvider.recordedByTranscriptBinder), never a provider name in the rule, pinned to the real packages: the Claude Code package declares it, the Codex package does not (WP1.68); tests/unit/main/session-crash-resume-newest.test.ts",
+      "note": "created by 2.1.3-beta.23 (aicc_planning#466); the P13 hits are a Codex tab the restore step leaves alone; pure rows, nothing started; the P05 hit is the tests' stand-in for that registry answer, the P07 hit the check that the Codex package does not declare it"
     },
     {
       "path": "tests/unit/main/session-helper-agent-screen.test.ts",
@@ -12999,7 +13012,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.17 section C6 test (aicc_planning#415): the placeholder, draft, warning-count and past-placeholder readers on P19's recorded screens and on the screens C6's reading recorded from Codex 0.157.1 (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): the draft reader's cases deleted with codexDraftIsImagePlaceholder; the placeholder, warning-count and past-placeholder cases unchanged (WP1.68); tests/unit/shared/codex-image-screen.test.ts",
+      "evidence": "new 2.1.3-beta.17 section C6 test (aicc_planning#415): the placeholder, draft, warning-count and past-placeholder readers on P19's recorded screens and on the screens C6's reading recorded from Codex 0.157.1 (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): the draft reader's cases deleted with codexDraftIsImagePlaceholder; the placeholder, warning-count and past-placeholder cases unchanged (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.23 (aicc_planning#462): the cases that passed codexScreenPastPlaceholder's removed `typed` flag pass nothing in its place; the two that pinned the take-back reading now pin no reading with the session's models given third, and a new case pins no reading on the screen not recorded with the placeholder gone and the whole sentence on a row under an empty composer row (WP1.68); tests/unit/shared/codex-image-screen.test.ts",
       "note": "created by 2.1.3-beta.17 section C6; reads helper/fixtures/screens read only"
     },
     {

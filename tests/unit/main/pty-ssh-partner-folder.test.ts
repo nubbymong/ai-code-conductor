@@ -142,7 +142,7 @@ describe('the partner shell of an SSH session', () => {
   // shell-prompt pattern, which has no `%` (the code before this change:
   // on a zsh host, macOS's default, the partner opened at home).
   it('a zsh host, whose default prompt ends in %: the cd line is typed', () => {
-    toPrompt(`${BASE}-partner`, { ...PLAIN, remotePath: '/srv/app' }, 'nick@mac ~ % ')
+    toPrompt(`${BASE}-partner`, { ...PLAIN, remotePath: '/srv/app' }, 'ops@mac ~ % ')
     // The session's prompt pattern does not know `%`; the partner's own
     // prompt match, which does, carries it to its shell.
     vi.advanceTimersByTime(2000)
@@ -160,7 +160,7 @@ describe('the partner shell of an SSH session', () => {
       h.dataCbs = []; h.writes = []
       SID = `${BASE}-partner`
       spawnPty(fakeWin, SID, { ssh: { ...PLAIN, remotePath: '/srv/app' }, shellOnly: true } as never)
-      feed('Last login: Sat Oct 11 08:00:00 2026 from 10.0.0.2\r\n' + zshFiller(cols) + '\x1b]2;nick@mac:~\x07nick@mac ~ % ')
+      feed('Last login: Sat Oct 11 08:00:00 2026 from 10.0.0.2\r\n' + zshFiller(cols) + '\x1b]2;ops@mac:~\x07ops@mac ~ % ')
       vi.advanceTimersByTime(2000)
       expect(getSshFlow(SID)!.getState().state, `${cols} columns`).toBe('shell-only')
       expect(cdWrites(), `${cols} columns`).toEqual(['cd -- /srv/app\r'])
@@ -177,7 +177,7 @@ describe('the partner shell of an SSH session', () => {
     feed("dev@box.example.com's password: ")
     vi.advanceTimersByTime(200)
     expect(h.writes).toContain('pw-for-test\r')
-    feed('\r\nLast login: Sat Oct 11 08:00:00 2026\r\n' + zshFiller(220) + 'nick@mac ~ % ')
+    feed('\r\nLast login: Sat Oct 11 08:00:00 2026\r\n' + zshFiller(220) + 'ops@mac ~ % ')
     vi.advanceTimersByTime(20_000) // the session's own auth hold may wait up to ~13.5 s
     expect(getSshFlow(SID)!.getState().state).toBe('shell-only')
     expect(cdWrites()).toEqual(['cd -- /srv/app\r'])
@@ -188,7 +188,7 @@ describe('the partner shell of an SSH session', () => {
   it('a macOS password prompt: nothing is typed', () => {
     SID = `${BASE}-partner`
     spawnPty(fakeWin, SID, { ssh: { ...PLAIN, remotePath: '/srv/app' }, shellOnly: true } as never)
-    feed('(nick@mac) Password:')
+    feed('(ops@mac) Password:')
     vi.advanceTimersByTime(20_000) // past the bounded auth hold (~13.5 s)
     expect(getSshFlow(SID)!.getState().state).toBe('shell-only')
     expect(cdWrites()).toEqual([])
@@ -340,7 +340,7 @@ describe('the partner shell of an SSH session', () => {
   // first-prompt step (only the session's pattern, which has no %, moves the
   // flow there).
   it('a zsh prompt: the cd line is typed as the prompt shows, without waiting for the idle fallback', () => {
-    toPrompt(`${BASE}-partner`, { ...PLAIN, remotePath: '/srv/app' }, 'nick@mac ~ % ')
+    toPrompt(`${BASE}-partner`, { ...PLAIN, remotePath: '/srv/app' }, 'ops@mac ~ % ')
     expect(getSshFlow(SID)!.getState().state).toBe('shell-only')
     expect(cdWrites()).toEqual(['cd -- /srv/app\r'])
   })
@@ -376,7 +376,7 @@ describe('the partner shell of an SSH session', () => {
       feed("\r\ndev@box.example.com's password: ")
       vi.advanceTimersByTime(200)
       expect(h.writes, banner).toEqual(['pw-for-test\r'])
-      feed('\r\nLast login: Sat Oct 11 08:00:00 2026\r\nnick@mac ~ % ')
+      feed('\r\nLast login: Sat Oct 11 08:00:00 2026\r\nops@mac ~ % ')
       expect(getSshFlow(SID)!.getState().state, banner).toBe('shell-only')
       expect(h.writes, banner).toEqual(['pw-for-test\r', 'cd -- /srv/app\r'])
       killPty(SID)
@@ -673,10 +673,10 @@ describe('everything else is as it was', () => {
 
   it('the partner\'s prompt reading: the text after the line\'s last carriage return, escapes stripped', () => {
     expect(partnerPromptTail('Welcome\r\ndev@box:~$ ')).toBe('dev@box:~$')
-    expect(partnerPromptTail(zshFiller(220) + '\x1b]2;t\x07nick@mac ~ % ')).toBe('nick@mac ~ %')
+    expect(partnerPromptTail(zshFiller(220) + '\x1b]2;t\x07ops@mac ~ % ')).toBe('ops@mac ~ %')
     // A password prompt after a repaint is still read as one, so the guard's
     // password check sees it.
-    expect(partnerPromptTail(zshFiller(220) + '(nick@mac) Password:')).toBe('(nick@mac) Password:')
+    expect(partnerPromptTail(zshFiller(220) + '(ops@mac) Password:')).toBe('(ops@mac) Password:')
     expect(partnerPromptTail('dev@box:~$ \r   ')).toBe('dev@box:~$')
     // No text at the end of the chunk, or a tail too long to be a prompt: ''
     // (the caller keeps its previous reading).
@@ -687,7 +687,7 @@ describe('everything else is as it was', () => {
   })
 
   it('the partner\'s shell-prompt check: a shell prompt shape and no sign-in word', () => {
-    for (const tail of ['dev@box:~$', 'nick@mac ~ %', 'root@box:~#', '[dev@box ~]$', 'dev@box ~>', 'dev@box:~/tokens$', 'dev@pine64:~$']) {
+    for (const tail of ['dev@box:~$', 'ops@mac ~ %', 'root@box:~#', '[dev@box ~]$', 'dev@box ~>', 'dev@box:~/tokens$', 'dev@pine64:~$']) {
       expect(isPartnerShellPrompt(tail), tail).toBe(true)
     }
     for (const tail of [
@@ -711,7 +711,7 @@ describe('everything else is as it was', () => {
     // A % is a prompt only as zsh draws it: alone or after a space. A
     // percentage is not one. Mutation to prove this can fail: let any
     // trailing % count.
-    for (const tail of ['%', 'nick@mac ~ %', 'dev@box /srv/app %', 'Copying files 100 %']) {
+    for (const tail of ['%', 'ops@mac ~ %', 'dev@box /srv/app %', 'Copying files 100 %']) {
       expect(isPartnerShellPrompt(tail), tail).toBe(true)
     }
     for (const tail of ['45%', '100%', 'Authorized use only. Sessions logged 100%', 'Reading package lists... 45%', 'Progress: 7%']) {
@@ -734,7 +734,7 @@ describe('everything else is as it was', () => {
     expect(partnerRecentText('one\r\ntwo\r\nthree$ ')).toBe('two\r\nthree$ ')
     expect(partnerRecentText('\x1b]0;title\x07\x1b[1mdev\x1b[0m@box:~$ ')).toBe('dev@box:~$ ')
     // zsh's filler counts once, so the line above the prompt is still read.
-    expect(partnerRecentText('Password\r\n' + zshFiller(220) + 'nick@mac ~ % ')).toBe('Password\r\n% \r \rnick@mac ~ % ')
+    expect(partnerRecentText('Password\r\n' + zshFiller(220) + 'ops@mac ~ % ')).toBe('Password\r\n% \r \rops@mac ~ % ')
     // At most 300 characters, the newest kept.
     expect(partnerRecentText('x'.repeat(500) + '$ ')).toBe('x'.repeat(298) + '$ ')
     // The raw output kept is bounded too.

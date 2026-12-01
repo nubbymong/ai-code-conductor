@@ -18,7 +18,7 @@
  *   tests/live/fleet.local.json — FROM hosts:
  *     { "ROCKY_LINUX": { "ssh": "user@ip", "password": "...", "node": "/usr/bin/node",
  *                        "repo": "~/ccc", "os": "linux",
- *                        "hostOverrides": { "windows": "192.168.50.192" } } }
+ *                        "hostOverrides": { "windows": "192.0.2.192" } } }
  *     password present => every ssh/scp is wrapped in a local PTY and the
  *     password prompt auto-answered (same mechanism the app itself uses).
  *

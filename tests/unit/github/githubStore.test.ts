@@ -17,8 +17,8 @@ function savedConfig() {
       p1: {
         id: 'p1',
         kind: 'oauth',
-        label: 'nub',
-        username: 'nub',
+        label: 'octocat',
+        username: 'octocat',
         scopes: ['public_repo'],
         capabilities: ['pulls'],
         createdAt: 0,
@@ -122,7 +122,7 @@ describe('githubStore', () => {
   it('loadConfig populates config + profiles', async () => {
     await useGitHubStore.getState().loadConfig()
     expect(useGitHubStore.getState().profiles).toHaveLength(1)
-    expect(useGitHubStore.getState().profiles[0].username).toBe('nub')
+    expect(useGitHubStore.getState().profiles[0].username).toBe('octocat')
   })
 
   it('togglePanel flips visibility', () => {

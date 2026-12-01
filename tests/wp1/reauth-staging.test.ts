@@ -77,7 +77,7 @@ describe('beginning a staged sign in again (WP1.52)', () => {
     expect(findAccount(blocked, acct(1))!.operationalState).toBe('blocked')
     expect(beginAccountReauth(blocked, { accountId: acct(8), realmId: realm(3), replacesAccountId: acct(1), method: 'browser' }, 21)).toMatchObject({ ok: false, code: 'lifecycle' })
     const rec = reconcileLegacyAccounts(emptyRegistry(), 'claude', [{
-      legacyId: 'profile-work', friendlyName: 'Work', colourKey: 'rose', lifecycle: 'active', isDefault: true, providerLabel: 'nick@example.com',
+      legacyId: 'profile-work', friendlyName: 'Work', colourKey: 'rose', lifecycle: 'active', isDefault: true, providerLabel: 'dev@example.com',
       realm: { kind: 'claude-config-home', ownership: 'conductor-managed', pathRef: 'claude-profile:profile-work' }, authMethod: 'browser', identityAssurance: 'user-asserted',
     }], { now: 5, deterministicId: (kind, seed) => `${ID_PREFIX[kind]}-${seed === 'profile-work' ? hex(40) : hex(41)}` })
     if (!rec.ok) throw new Error(rec.problems.join('; '))

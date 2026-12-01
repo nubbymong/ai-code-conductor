@@ -166,7 +166,7 @@ describe('what the start\'s Claude Code lookup does not hold', () => {
   it('a launch over SSH, a terminal-only one and a Codex one start while it still runs', async () => {
     holdTheLookup()
     const shapes: Array<Record<string, unknown>> = [
-      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' } },
+      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } },
       { cwd: 'C:/w', shellOnly: true },
       { cwd: 'C:/w', provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
     ]

@@ -120,30 +120,30 @@ describe('readAllProfileAuthInfo identity cross-check', () => {
   })
 
   it('detects the real contamination: three homes on one account', () => {
-    // Exactly the observed dev state: two profiles labelled se01/severson whose
-    // homes both report se03.
+    // The observed dev state, with made-up names: two profiles labelled
+    // acct01/ops whose homes both report acct03.
     h.profiles = [
-      { id: 'se01', accountEmail: 'aai-se01@broadnet.com' },
-      { id: 'severson', accountEmail: 'severson@broadnet.com' },
-      { id: 'se02', accountEmail: 'aai-se02@broadnet.com' },
-      { id: 'se03', accountEmail: 'aai-se03@broadnet.com' }
+      { id: 'acct01', accountEmail: 'acct-01@example.com' },
+      { id: 'ops', accountEmail: 'ops@example.com' },
+      { id: 'acct02', accountEmail: 'acct-02@example.com' },
+      { id: 'acct03', accountEmail: 'acct-03@example.com' }
     ]
-    seed('se01', { oauthEmail: 'aai-se03@broadnet.com' })
-    seed('severson', { oauthEmail: 'aai-se03@broadnet.com' })
-    seed('se02', { oauthEmail: 'aai-se02@broadnet.com' })
-    seed('se03', { oauthEmail: 'aai-se03@broadnet.com' })
+    seed('acct01', { oauthEmail: 'acct-03@example.com' })
+    seed('ops', { oauthEmail: 'acct-03@example.com' })
+    seed('acct02', { oauthEmail: 'acct-02@example.com' })
+    seed('acct03', { oauthEmail: 'acct-03@example.com' })
 
     const infos = readAllProfileAuthInfo()
     const byId = new Map(infos.map((i) => [i.profileId, i]))
 
-    expect(byId.get('se01')!.identityMismatch).toBe(true)
-    expect(byId.get('severson')!.identityMismatch).toBe(true)
-    expect(byId.get('se02')!.identityMismatch).toBe(false)
+    expect(byId.get('acct01')!.identityMismatch).toBe(true)
+    expect(byId.get('ops')!.identityMismatch).toBe(true)
+    expect(byId.get('acct02')!.identityMismatch).toBe(false)
 
     // The duplication is the part that actually breaks tokens.
-    expect(byId.get('se01')!.duplicateOfProfileIds?.sort()).toEqual(['se03', 'severson'])
-    expect(byId.get('se03')!.duplicateOfProfileIds?.sort()).toEqual(['se01', 'severson'])
-    expect(byId.get('se02')!.duplicateOfProfileIds).toBeUndefined()
+    expect(byId.get('acct01')!.duplicateOfProfileIds?.sort()).toEqual(['acct03', 'ops'])
+    expect(byId.get('acct03')!.duplicateOfProfileIds?.sort()).toEqual(['acct01', 'ops'])
+    expect(byId.get('acct02')!.duplicateOfProfileIds).toBeUndefined()
   })
 
   it('still detects duplicates after refreshIdentity has relabelled the profiles', () => {

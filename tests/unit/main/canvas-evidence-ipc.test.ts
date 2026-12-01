@@ -167,7 +167,7 @@ describe('capture — bad args die at the seam', () => {
     // The RETIRED `history` kind, refused at the seam like any other.
     [{ sessionId: SID, canvasId: 'abc', versionId: 'v1', rect: RECT, stamp: STAMP, trail: [{ at: 'x', gapMs: 0, kind: 'history' }] }],
     // A stamp field carrying a VALUE is not a field this schema has.
-    [{ sessionId: SID, canvasId: 'abc', versionId: 'v1', rect: RECT, stamp: { ...STAMP, fields: [{ role: 'textbox', name: 'Email', fill: 'filled', value: 'nick@example.com' }] }, trail: [] }],
+    [{ sessionId: SID, canvasId: 'abc', versionId: 'v1', rect: RECT, stamp: { ...STAMP, fields: [{ role: 'textbox', name: 'Email', fill: 'filled', value: 'dev@example.com' }] }, trail: [] }],
   ])('refuses %#', async (args) => {
     await expect(invoke(IPC.CANVAS_EVIDENCE_CAPTURE, args)).rejects.toBeTruthy()
     expect(windowState.captureRects).toHaveLength(0)

@@ -30,10 +30,10 @@
 // units). The folder is the one Claude Code launched in (main works out its
 // real path first: transcript-discovery.ts claudeProjectDirName).
 //
-// NOTE: src/main/utils/claude-project-path.ts uses a DIFFERENT (older/looser) rule
-// that preserves underscores and collapses separator runs. It serves a separate
-// feature and is intentionally NOT modified here — but the divergence is flagged
-// so callers do not conflate the two functions.
+// This is the only rule the app uses for the folder name (aicc_planning#467
+// removed an older one that kept spaces, underscores and dots). The Claude CLI
+// setup check and the GitHub Session Context reach it through
+// claudeProjectDirName too; scripts/resume-picker.js keeps its own copy.
 
 /** The longest projects folder name Claude Code gives a folder before it cuts
  *  the name and adds the folder's hash. */

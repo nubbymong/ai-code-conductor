@@ -100,7 +100,7 @@ describe('samePathForm, pathInside and isGitSegment', () => {
     for (const outside of [MEM, `${MEM}\\`, `${MEM}x\\a.md`, 'D:\\Users\\me\\res\\codex-realms\\r1\\memories\\a.md', `${HOME}\\auth.json`]) {
       expect(pathInside(MEM, outside, 'win32'), outside).toBeNull()
     }
-    expect(pathInside('C:\\Users\\Nik\\m', 'C:\\Users\\Ni\u212a\\m\\x.md', 'win32')).toBeNull()
+    expect(pathInside('C:\\Users\\Erik\\m', 'C:\\Users\\Eri\u212a\\m\\x.md', 'win32')).toBeNull()
     expect(pathInside('/h/m', '/h/m/a/b.md', 'linux')).toBe('a/b.md')
     expect(pathInside('/h/m', '/h/M/a', 'linux')).toBeNull()
     expect(pathInside('/h/m', '/h/m/a', 'darwin')).toBe('a')
@@ -200,9 +200,9 @@ describe('validateAccountMemoryPath', () => {
 
   it('B-3: the Kelvin sign is another name to Windows: outside the folder, refused before any file call', async () => {
     const k = createFakeAccountFs('win32')
-    plantPb6(k, 'C:\\Users\\Nik\\codex-home\\memories', '\\')
+    plantPb6(k, 'C:\\Users\\Erik\\codex-home\\memories', '\\')
     const before = k.fileCalls()
-    await refusedWith(guard('C:\\Users\\Ni\u212a\\codex-home\\memories\\MEMORY.md', ['C:\\Users\\Nik\\codex-home\\memories'], k), 'refused')
+    await refusedWith(guard('C:\\Users\\Eri\u212a\\codex-home\\memories\\MEMORY.md', ['C:\\Users\\Erik\\codex-home\\memories'], k), 'refused')
     expect(k.fileCalls() - before).toBe(0)
   })
 
@@ -313,9 +313,9 @@ describe('the read and delete behind memory:read and memory:delete', () => {
     // own spelling, so another case (a non-ASCII pair, the Kelvin sign) is
     // not this branch.
     expect(isUnderAccountMemories(`${MEM}\\..notes.md`, [set], 'win32')).toBe(true)
-    const k = { ...set, memoriesDir: 'C:\\Users\\Nik\\\u00d6\\memories' }
-    expect(isUnderAccountMemories('C:\\Users\\Nik\\\u00d6\\memories\\MEMORY.md', [k], 'win32')).toBe(true)
-    expect(isUnderAccountMemories('c:\\users\\nik\\\u00f6\\memories\\MEMORY.md', [k], 'win32')).toBe(false)
-    expect(isUnderAccountMemories('C:\\Users\\Ni\u212a\\\u00d6\\memories\\MEMORY.md', [k], 'win32')).toBe(false)
+    const k = { ...set, memoriesDir: 'C:\\Users\\Erik\\\u00d6\\memories' }
+    expect(isUnderAccountMemories('C:\\Users\\Erik\\\u00d6\\memories\\MEMORY.md', [k], 'win32')).toBe(true)
+    expect(isUnderAccountMemories('c:\\users\\erik\\\u00f6\\memories\\MEMORY.md', [k], 'win32')).toBe(false)
+    expect(isUnderAccountMemories('C:\\Users\\Eri\u212a\\\u00d6\\memories\\MEMORY.md', [k], 'win32')).toBe(false)
   })
 })
