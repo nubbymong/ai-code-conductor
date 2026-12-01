@@ -59,6 +59,7 @@ import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-star
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
+import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
@@ -1063,7 +1064,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const elevatedWindowsShell = options?.shellOnly === true && !options.ssh && process.platform === 'win32'
       && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) === true
     const holdForGsudo = elevatedWindowsShell && launchLookupsArmed() && !gsudoAnswerKept()
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo ? beginSpawnPreparation(win, sessionId, launchProvider) : null
+    // aicc_planning#451: on Windows, a local Claude Code session start whose
+    // spawn would make a folder owner-only on the main thread (~/.claude,
+    // where it writes its token files, and the canvas plugin's tree) waits,
+    // as a prepared spawn, while that is done off the main thread
+    // (spawn-folders-ahead.ts). The spawn's own writers then find their
+    // folders done and start no icacls; each still makes its folder
+    // owner-only before it writes, as it always did.
+    const holdForSpawnFolders = localClaudeLaunch && !options?.shellOnly && spawnFoldersWantHardeningAhead()
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1276,6 +1285,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // bounded by its own deadline; past it the launch is refused by
       // buildClaudeLocalSpawn, never by a walk in place.
       if (holdForGsudo) await gsudoLookAnswered()
+      // The spawn's folders (holdForSpawnFolders above), last of the waits,
+      // so they are done just before the spawn writes into them.
+      if (holdForSpawnFolders) await hardenSpawnFoldersAhead()
 
       // Closed, swept or superseded while it was prepared: start nothing, and
       // SAY so. The renderer holds any pty:exit that arrives while its own

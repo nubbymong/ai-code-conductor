@@ -38,6 +38,7 @@ import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } 
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
+import { armSpawnFoldersAhead } from './spawn-folders-ahead'
 import { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync } from './claude-cli-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
 import { providerProbeRefusal } from './provider-launch-gate'
@@ -591,6 +592,10 @@ if (!gotTheLock) {
     // provider's CLI once, in the background (WP2 6g: the retired Codex
     // store's boot refresh kept Codex's status current; this does, for every
     // provider), after the walk, the refresh and the first lookup, bounded.
+    // From here a local Claude Code start on Windows makes its folders
+    // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
+    // aicc_planning#451), rather than in the spawn, on it.
+    armSpawnFoldersAhead()
     startClaudeAtBoot({
       claudeOn: claudeCliProbeAllowed,
       env: process.env,
