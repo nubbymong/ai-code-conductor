@@ -704,15 +704,22 @@ SQLite `-wal` and `-shm` files.
 
 Each script's header holds its question and decision line, committed before it
 ran; a fix to a probe's mechanics is a later commit of its own, and the probe ran
-again after it. Each prints its readings and, last, one line:
+again after it. The scripts for the lines still owed (PR3, P14 and P13's keychain
+unlock line) are committed the same way and have not run. Each prints its
+readings and, last, one line:
 `<id> PASS|FAIL|OWED|NOT RUN <reason>`. The results are in ADR-030 (P2, P3 on a
 clean-up host, P3 and P6 on macOS, P5, P13, P14, P15) and ADR-032 (PR2, PR3, PR5
 and the aicc_planning#449 read). Host addresses, user names and passwords are
-arguments or standard input, never in a script.
+arguments or standard input, never in a script. An inventory of a CLI on a host
+(its `--version`, before a probe) runs with HOME and CODEX_HOME in a scratch
+folder: the pack's first inventory, run with the login's own home, left a temp
+entry of Codex's start (`tmp/arg0/`) in the Rocky host's `~/.codex`.
 
 | Script | Probe | Where it runs | What it needs and changes |
 |---|---|---|---|
-| `b25-PR2-codex-data-control.py` | PR2 | On the Linux host (`python3 -I`), as the login user; Codex under a pseudo terminal | Codex at the path given. Its own Wayland data-control stand-in and loopback model stand-in; Codex's home, config and temp folder inside its run folder, which it removes |
+| `b25-PR2-codex-data-control.py` | PR2 | On the Linux host (`python3 -I`), as the login user; Codex under a pseudo terminal | Codex at the path given. Its own Wayland data-control stand-in and loopback model stand-in; Codex's home, config and temp folder inside its run folder, which it removes. Stops the user services its run started and clears the failed state of any that failed (Codex keeps the login's `XDG_RUNTIME_DIR`, so D-Bus can start them) |
+| `b25-PR3-pi-desktop-stand-in.py` | PR3 (owed, not run) | On the Pi (`python3 -I`), as its test login, from the Windows 11 test VM | The linux-arm64 helper and its SHA-256; an empty base folder. Sends the clip mode only Claude Code's four read shapes, so no display or clipboard is reached; removes its run folder |
+| `b25-P14-codex-shared-signin.py` | P14 (owed, not run) | On each of two Linux hosts (`python3 -I`), one phase per call; its verdict phase on the test PC | Codex on each host; one shared auth.json on standard input, which the owner names and allows. A throwaway Codex home per host, removed by its end phase; a FAIL may sign that sign-in out |
 | `b25-P5-sudo-askpass.py` | P5 | On the Linux host from `ssh -T`; the sudo password on standard input | sudo. Runs only `id -u` and `true` as root, and `sudo -K` at the end |
 | `b25-P2-windows-askpass.ps1` | P2 | On the Windows test machine, in the user's desktop session (a one-shot interactive task), against a password host | The host key line to pin; the password in a file it deletes at once (or on standard input) |
 | `b25-P15-windows-console-survival.ps1` | P15 | On the Windows host, one connection per phase: start, check at 10 s, check at 60 s, end | Windows PowerShell 5.1 (it compiles its holder with Add-Type) |
@@ -720,4 +727,5 @@ arguments or standard input, never in a script.
 | `b25-P3-macos-holder-survival.sh`, `b25-P6-macos-zsh-path.sh` | P3, P6 on macOS | On the test PC (ssh only) | The macOS helper's path on the host and its SHA-256 (P3); P6 only reads |
 | `b25-PR5-macos-pasteboard.sh` | PR5 | On the test PC (ssh only); passwordless sudo on the host | Logs the desktop session out for its second half, with auto-login off for that half only, restored from an exit trap |
 | `b25-P13-macos-claude-account.sh` | P13 | On the test PC (ssh only) | Claude Code in `~/.local/bin` on the host; never signs in |
+| `b25-P13-macos-keychain-unlock.sh` | P13's keychain unlock line (owed, not run) | On the Mac (`zsh`), from `ssh -tt`, then a `check` phase from `ssh -T` | The test user's password, typed at `security unlock-keychain`'s own prompt; adds, reads back and deletes one throwaway keychain item |
 | `b25-449-macos-prompt-list.sh` | The aicc_planning#449 list | On the test PC (ssh only); reads only | Its line is owed by design: the prompts show on the Mac's screen |

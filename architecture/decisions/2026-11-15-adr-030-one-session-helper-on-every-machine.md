@@ -1056,7 +1056,9 @@ a picture larger than 1024 by 768, a held session on the real CLI, macOS and Lin
 Results of the 2.1.3-beta.25 probe pack (plan phase 1, aicc_planning#483, 1 Dec 2026). Each
 probe is a script under `helper/probes/` named `b25-<probe>-...`, committed with its question and
 decision line in its header before it ran; a fix to a probe's mechanics is its own later commit,
-and the probe ran again after it. The readings stay outside the repository.
+and the probe ran again after it. The lines owed at the end of the pack (PR3, P14 and P13's
+keychain unlock line) have scripts committed the same way, before they run. The readings stay
+outside the repository.
 
 P2 result (2026-12-01; the Windows 11 test VM's ssh client, OpenSSH_for_Windows_9.5p1, signing
 in by password to the Rocky Linux 10 x86-64 test host; `b25-P2-windows-askpass.ps1`): FAIL on its
@@ -1070,13 +1072,14 @@ failed error:2", then "Permission denied" with no password sent). A space alone,
 (`\\localhost\C$\...`) and the 8.3 short path of that same non-ASCII folder all opened. Without
 SSH_ASKPASS_REQUIRE=force ssh waited on its hidden console until the probe ended it at 40 s.
 From the VM's own sshd session (session 0) every ssh.exe stayed alive after its end, with or
-without askpass and whether .NET, Node or cmd.exe started it, so the line was taken in the
-desktop session, where the app runs. Not measured: a one-time code (the host offers password,
+without askpass and whether .NET or Node started it (a start through cmd.exe hung, was ended and
+kept no readings), so the line was taken in the desktop session, where the app runs. Not measured: a one-time code (the host offers password,
 not keyboard-interactive), a jump host and the app's ProxyCommand, a non-ASCII user name itself,
-a macOS sshd. The line names the in-process SSH library as FAIL's consequence; the readings put
-the cause in how the Windows ssh client starts a non-ASCII askpass path, which an askpass path
-of ASCII letters only (its 8.3 short path, or an ASCII install folder) avoids. Which of the two
-answers beta.26 takes is decided before its askpass part is built.
+a macOS sshd. The decision line's consequence, fixed before the run, stands: password hosts need
+the in-process SSH library (ADR-029's fallback). The readings put the cause in how the Windows
+ssh client starts a non-ASCII askpass path, which an askpass path of ASCII letters only (its 8.3
+short path, or an ASCII install folder) avoids; taking that route instead is the owner's
+decision, open until beta.26's askpass part is built.
 
 P5 result (2026-12-01; the Rocky Linux 10 x86-64 test host, sudo 1.9.17p2, from an ssh exec
 with no terminal; `b25-P5-sudo-askpass.py`): PASS. `sudo -A -k id -u` took the password from an
@@ -1112,8 +1115,8 @@ shell; the helper from the 2.1.3-beta.24 macOS DMG, SHA-256
 `b25-P3-macos-holder-survival.sh`, `b25-P6-macos-zsh-path.sh`): P3 PASS (HOLDS): alive at 10 s
 and 60 s in 3 of 3 runs with ssh -T and 3 of 3 with ssh -tt, each holder in a session of its own
 under launchd. P6 FAIL (DIFFERS): the exec's PATH is `/usr/bin:/bin:/usr/sbin:/sbin`; zsh with
--l (and with -il) puts Homebrew's and the system's cryptex folders in front (from `.zprofile`),
-and node is found only there. Claude Code 2.1.332 and Codex 0.157.1, put in `~/.local/bin` by
+-l (and with -il) adds Homebrew's folders in front (from `.zprofile`) and the system's cryptex
+folders (from path_helper, which `/etc/zprofile` runs), and node is found only there. Claude Code 2.1.332 and Codex 0.157.1, put in `~/.local/bin` by
 their own installers, were on neither PATH (the Claude Code installer only advises adding it).
 So on macOS the CLI paths come from the Check's login-shell lookup, as ADR-029's P6 fallback
 says, and a CLI in `~/.local/bin` that no shell file adds is found by neither lookup. The first
@@ -1131,13 +1134,24 @@ item of its own. (c) From an SSH session the login keychain refused a write and 
 settings ("User interaction is not allowed", exit 36), with the test user signed in at the
 desktop. So Standard login by config folder separates accounts on a Mac by (a) and (b), and a
 helper tab on a macOS host reached over SSH cannot read a Standard login kept in the login
-keychain: the decision line's fallback for (c) alone. Owed: the separation shown with two real
-sign-ins at the Mac (plan n3), and whether Claude Code falls back to a file when the keychain
-refuses it, which only a sign-in over SSH shows.
+keychain without unlocking that keychain in its own session: the decision line's fallback for
+(c), as far as this run measured. Not measured: unlocking the login keychain from the SSH
+session (`security unlock-keychain` with the user's password, the usual route over SSH on
+macOS). That line is owed with the owner's time at the Mac (plan n3), as
+`b25-P13-macos-keychain-unlock.sh`, committed with its decision line before it runs; its PASS
+would leave Standard login on macOS hosts open, with an unlock step, for the owner to decide
+before beta.27 builds it. Owed as well: the separation shown with two real sign-ins at the Mac
+(plan n3), and whether Claude Code falls back to a file when the keychain refuses it, which only
+a sign-in over SSH shows.
 
 P14 result (2026-12-01): not run, owed. It needs one Codex sign-in used on the Rocky Linux 10
 x86-64 test host and the Raspberry Pi arm64 test login at once, and the Pi's test login did not
-accept the Windows 11 test VM's key.
+accept the Windows 11 test VM's key. Its script, `b25-P14-codex-shared-signin.py`, is committed
+with its decision line before it runs: a copy of one sign-in in a throwaway Codex home on each
+host, a turn on each, a forced renewal on one and then the other, and whether either copy is
+signed out. Owed first: the Pi's admin adds the VM's key to the test login on the owner's word
+and installs Codex there; the owner names the one test sign-in to share (a FAIL may sign it out
+on both hosts), approves its device sign-in, and allows that sign-in on both hosts.
 
 P15 result (2026-12-01; the Windows 11 test VM over its own Win32-OpenSSH 9.5p1 server, from the
 test PC's connections; `b25-P15-windows-console-survival.ps1`): PASS. A holder started from an
@@ -1149,7 +1163,9 @@ control, started the same way without breakaway, was gone at 10 s with its cmd.e
 job has KILL_ON_JOB_CLOSE, and BREAKAWAY_OK (LimitFlags 0x2800). An exec's shell is cmd.exe
 (`cmd.exe /c "<command>"` under sshd; OpenSSH's DefaultShell is not set); both run in session 0.
 The first run's end phase counted its own processes as left over (fixed; run again, same
-result). So on a Windows host the holder makes the session's console terminal itself, started
+result). Its check lines wrote the heartbeat as PowerShell's whole provider object, about 190 MB
+a line (fixed after the pack's check; a third run gave the same result, at 10.6 s and 61.4 s, in
+234 and 124 ms). So on a Windows host the holder makes the session's console terminal itself, started
 with job breakaway, and the app starts the helper with cmd.exe syntax unless DefaultShell is set.
 
 ## Parked questions
