@@ -339,16 +339,29 @@ export interface ScriptResult {
   refused: string | null
 }
 
-export function readScriptResult(stdout: string, nonce: string): ScriptResult | null {
+/** A fixed script's `key value` lines before its end line (the first of a
+ *  key counts), and the end line's value, or null when none came. The one
+ *  reader of that format: readScriptResult takes it whole. With
+ *  `endedOnly`, a last line that no line end follows is not read, for an
+ *  answer that may have been cut short inside it (a link that dropped): its
+ *  last word may be cut, so a size of 2600 would read as 26 (2.1.3-beta.24,
+ *  aicc_planning#442, the Check's sweep in machines.ts). */
+export function readScriptLines(stdout: string, nonce: string, opts: { endedOnly?: boolean } = {}): { values: Map<string, string>; end: string | null } {
+  const text = opts.endedOnly ? stdout.slice(0, stdout.lastIndexOf('\n') + 1) : stdout
   const values = new Map<string, string>()
   let end: string | null = null
-  for (const line of markedLines(stdout, 'AICC-RESULT', nonce)) {
+  for (const line of markedLines(text, 'AICC-RESULT', nonce)) {
     const space = line.indexOf(' ')
     const key = space < 0 ? line : line.slice(0, space)
     const value = space < 0 ? '' : line.slice(space + 1)
     if (key === 'end') { end = value; break }
     if (!values.has(key)) values.set(key, value)
   }
+  return { values, end }
+}
+
+export function readScriptResult(stdout: string, nonce: string): ScriptResult | null {
+  const { values, end } = readScriptLines(stdout, nonce)
   if (end === null) return null
   const ok = end === 'ok'
   const refused = ok ? null : (/^refused ([a-z-]{1,40})$/.exec(end)?.[1] ?? 'unknown')

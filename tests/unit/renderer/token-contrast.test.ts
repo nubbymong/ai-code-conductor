@@ -220,6 +220,55 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
     }
   })
 
+  it('the Beta / RC chip beside the app name clears 4.5:1 on every surface it is drawn on, both themes (aicc_planning#472)', () => {
+    // One component (PrereleaseChip), drawn in the title bar (--surface-panel,
+    // whose middle, where the chip sits, takes a tint of a status colour while
+    // a service is degraded) and in the walkthrough's top bar (the page,
+    // --surface-base). The chip's colour and fill are READ from the component,
+    // and the tint's colours and strengths from the title bar, so editing
+    // either is what moves this. Every file that draws the chip is listed with
+    // what is behind it, and a new one fails until it is. colourOf,
+    // backgroundColours and hexOf are declared further down this file; they
+    // are in place by the time a test runs.
+    const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer', rel), 'utf8')
+    const style = [...read('components/PrereleaseChip.tsx').matchAll(/style=\{\{ color: '([^']+)', background: '([^']+)' \}\}/g)]
+    expect(style, 'the chip sets its colour and fill inline, once').toHaveLength(1)
+    const [, colour, fill] = style[0]
+    const titleBar = read('components/TitleBar.tsx')
+    const table = titleBar.match(/const STATUS_GRADIENT_COLORS[^=]*=\s*\{([^}]*)\}/)?.[1] ?? ''
+    const tints = [...table.matchAll(/'var\(--([a-z0-9-]+)\)'/g)].map((m) => m[1])
+    expect(tints.length, 'the title bar status tints are read').toBeGreaterThan(0)
+    const peak = Math.max(0, ...[...titleBar.matchAll(/\$\{gradientColor\} (\d+)%/g)].map((m) => Number(m[1])))
+    expect(peak, 'the strongest tint is read').toBeGreaterThan(0)
+    const BEHIND: Record<string, (m: 0 | 1) => [string, string][]> = {
+      // The plain panel, and the panel under each status tint at every strength up to its peak.
+      'components/TitleBar.tsx': (m) => [
+        ['--surface-panel', token('surface-panel', m)],
+        ...tints.flatMap((t) => Array.from({ length: peak }, (_, i): [string, string] =>
+          [`--surface-panel under --${t} at ${i + 1}%`, wash(token(t, m), (i + 1) / 100, token('surface-panel', m))])),
+      ],
+      // The top bar has no fill of its own and sits clear of the page glow.
+      'onboarding/OnboardingShell.tsx': (m) => [['--surface-base (the page)', token('surface-base', m)]],
+    }
+    const drawnIn = (fs.readdirSync(path.resolve(__dirname, '../../../src/renderer'), { recursive: true }) as string[])
+      .map((f) => f.replace(/\\/g, '/'))
+      .filter((f) => /\.tsx?$/.test(f) && /<PrereleaseChip\b/.test(read(f)))
+      .sort()
+    expect(drawnIn, 'every file that draws the chip is listed with what is behind it').toEqual(Object.keys(BEHIND).sort())
+    for (const [name, mode] of [['dark', 0], ['light', 1]] as const) {
+      const fg = colourOf(colour, mode)
+      expect(fg.a, `${name}: the chip text (${colour}) is opaque`).toBe(1)
+      for (const [file, behind] of Object.entries(BEHIND)) {
+        for (const [where, surface] of behind(mode)) {
+          for (const bg of backgroundColours(fill, surface, mode)) {
+            const r = contrast(hexOf(fg), bg)
+            expect(r, `${name}: the chip in ${file}, ${colour} (${hexOf(fg)}) on ${fill} over ${where} = ${bg}, ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+          }
+        }
+      }
+    }
+  })
+
   it('the wash maths is right — anchors', () => {
     // 100% wash is the colour itself; 0% is the surface; a mid wash sits between.
     expect(wash('#ff0000', 1, '#ffffff')).toBe('#ff0000')

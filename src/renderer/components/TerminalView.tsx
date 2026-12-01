@@ -31,6 +31,7 @@ import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
+import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -554,6 +555,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   useEffect(() => {
     const container = xtermContainerRef.current
     if (!container) return
+    // aicc_planning#473: the one listener for held terminals that could not
+    // be attached again (each starts again on its own, utils/heldTerminalLost.ts),
+    // set up by the first view, before any held terminal exists.
+    listenForLostTerminals()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
@@ -673,13 +678,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // the session and writes to it -- Ask Conductor did exactly this -- has its
     // bytes buffered into a pendingWrites map that only a spawn drains, and a
     // spawn CLEARS that buffer before it fills it. So the write is not delayed,
-    // it is lost. clearSpawned too, so a remount is allowed to respawn this id.
-    const markExited = (line: string | null) => {
+    // it is lost. clearSpawned too, so a remount is allowed to respawn this id,
+    // except for a terminal that starts again on its own (`keepTracker`,
+    // aicc_planning#473): its Restart's own kill clears it, so a view mounted
+    // before that adopts instead of starting a second time.
+    const markExited = (line: string | null, keepTracker = false) => {
       // aicc_planning#303: queued output comes before the line that ends it.
       hiddenOutput?.flush()
       if (line) writeAppLine(`\r\n\x1b[90m${line}\x1b[0m`)
       useSessionStore.getState().updateSession(sessionId, { ptyExited: true })
-      clearSpawned(sessionId)
+      if (!keepTracker) clearSpawned(sessionId)
     }
     /** This start ended with nothing started (main refused it, or it ended
      *  before a process started): the tab is not a running session. */
@@ -719,6 +727,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // refused it or started nothing, or its launch confirmation was
       // declined): the tab is not a running session.
       if (outcome === 'nothing-started') markNeverStarted()
+      // aicc_planning#473: a process started, so a loss decided for the run
+      // before it (whose exit reached no view) is over.
+      if (outcome === 'started') forgetLostExit(sessionId)
       const r = exitHold.settle(outcome)
       if (r.end) markExited(line !== undefined ? line : processExitLine(r.code))
     }
@@ -1085,6 +1096,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
+          // aicc_planning#473: a terminal that started again on its own after
+          // its held terminal was lost says so once, above the terminal, when
+          // this start has started a process (below).
+          const restartedNote = takeLostTerminalNote(sessionId)
           // aicc_planning#423: shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
           // within main's time limit.
@@ -1361,6 +1376,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // (utils/launchNote). Above the terminal, never in it (VM
                 // finding V1): on Windows a new PTY's first frame (ConPTY's)
                 // clears the screen, which erased a line written there.
+                // aicc_planning#473: the same place for the note of a terminal
+                // that started again on its own after its held terminal was
+                // lost, once this start has started a process.
+                if (!nothingStarted && restartedNote) setSwitchNote(terminalNoteLine(restartedNote))
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
                 if (carried) setSwitchNote(terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))))
                 // Settled with a PTY: an exit held meanwhile was the replaced
@@ -1888,8 +1907,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         markExited(null)
       })
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
+        // aicc_planning#473: what was decided when this terminal was lost
+        // (utils/heldTerminalLost.ts), read at its exit whether this view
+        // holds or drops the exit, so it never reaches a later one.
+        const lost = takeLostExit(sessionId)
         if (!exitHold.exit(exitCode)) return
-        markExited(processExitLine(exitCode))
+        // Starting again on its own: no line (its new view shows a note), and
+        // the spawn tracker stays for that Restart's own kill.
+        if (lost?.restarting) { markExited(null, true); return }
+        markExited(lost ? lost.line : processExitLine(exitCode))
       })
 
       // Handle resize

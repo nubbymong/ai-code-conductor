@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { BrandMark } from '../components/BrandMark'
 import { WindowControls } from '../components/WindowControls'
+import { PrereleaseChip } from '../components/PrereleaseChip'
 import { useContainFocus } from './contain-focus'
 
 /** Phase-based breadcrumb (matches the mockup's crumbsHtml / PHASE map). */
@@ -55,10 +56,14 @@ export function OnboardingShell({
           with one, they follow it (the breadcrumb already takes the free
           space). The hidden title bar and panels behind the page declare no
           drag regions while they are inert (styles.css), so nothing re-marks
-          this bar or the buttons, whatever order the regions are folded in. */}
+          this bar or the buttons, whatever order the regions are folded in.
+          It carries the title bar's Beta (or RC) chip too, the same component
+          under the same rule, or a beta build would show no mark until the
+          walkthrough ends (aicc_planning#472). */}
       <div className="top titlebar-drag">
         <BrandMark className="blogo" />
         <span className="bname">AI Code Conductor</span>
+        <PrereleaseChip />
         {isNew && <span className="ob-new">New in this release</span>}
         {showPhases && (
           <div className="crumbs">

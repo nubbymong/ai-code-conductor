@@ -63,8 +63,12 @@ describe('#480 cross attack — main enrich, hooks ON, two same-repo cards', () 
       { id: 'cardB', provider: 'claude', cwd: '/repo/proj' },
     ])
     enrichSessionStateWithResumeTargets(s, deps)
-    // With no authenticated source at all, both cross to the sibling — expected.
+    // With no authenticated source at all, the heuristic is still used and can
+    // cross to the sibling, the documented trade. Since aicc_planning#235 one
+    // conversation is never saved on two tabs: the first card keeps it and the
+    // second is saved with none (the resume picker), never both on it.
+    expect(deps._getLatest).toHaveBeenCalled()
     expect(s.sessions[0].resumeUuid).toBe(CROSS_UUID)
-    expect(s.sessions[1].resumeUuid).toBe(CROSS_UUID)
+    expect(s.sessions[1].resumeUuid).toBeUndefined()
   })
 })

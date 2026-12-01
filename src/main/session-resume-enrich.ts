@@ -19,7 +19,7 @@
  * Pure + dependency-injected so it is unit-testable without the Electron ABI or a
  * live binder (the repo's spawn-claude-command / resume-picker convention).
  */
-import type { SessionState } from './session-state'
+import type { SavedSession, SessionState } from './session-state'
 
 export interface ResumeEnrichDeps {
   /**
@@ -76,6 +76,8 @@ export interface ResumeEnrichDeps {
    * clear they are written on their own (session-durability.ts, fixer 9 A1).
    */
   getConversationRunningTimes?: () => Array<{ id: string; ms: number; until: number; gaps?: Array<{ from: number; to: number }>; gapMs?: number }>
+  /** aicc_planning#235: told which tab a save gave no conversation, and why. */
+  log?: (msg: string) => void
 }
 
 /** A conversation id, as every resume target must carry (the spawn schema's form). */
@@ -100,6 +102,66 @@ function conversationIdOfTranscript(transcriptPath: string): string | null {
   if (!name.endsWith('.jsonl')) return null
   const id = name.slice(0, -'.jsonl'.length)
   return CONVERSATION_ID_RE.test(id) ? id : null
+}
+
+/**
+ * aicc_planning#235: how a tab's conversation at this save was decided, when
+ * another tab names the same one. Higher keeps it.
+ */
+const LIVE_BIND = 3
+/** A bind this run that is not live: the last exact bind, or the hooks-off heuristic one. */
+const OTHER_BIND = 2
+/** No bind decided it: what the record carries, or the target it was last saved with. */
+const CARRIED = 1
+/** No bind decided it and it carries no target, only a bound mark (pendingResumeUuid) left on its record. */
+const MARK_ONLY = 0
+/** The keeper's claim, for the log (a tie goes to the first in the list). */
+const WHY_KEPT: Record<number, string> = {
+  [LIVE_BIND]: 'its live run is on it',
+  [OTHER_BIND]: 'its last bind this run names it',
+  [CARRIED]: 'it carries it as its target',
+  [MARK_ONLY]: 'it is marked as bound to it',
+}
+
+/** The conversation a saved tab names: its target, else the one it is bound to with no transcript yet. */
+function conversationOfTab(s: SavedSession): string | null {
+  if (typeof s.resumeUuid === 'string' && s.resumeUuid) return s.resumeUuid.toLowerCase()
+  if (typeof s.pendingResumeUuid === 'string' && s.pendingResumeUuid) return s.pendingResumeUuid.toLowerCase()
+  return null
+}
+
+/**
+ * aicc_planning#235: one conversation, one tab. When two Claude tabs name one
+ * conversation (an exited tab's conversation opened with /resume in another
+ * tab, or a restored tab's before it started), the tab whose conversation is
+ * surest keeps it: a live run's bind, then any other bind this run, then a
+ * target a tab carries, then a bound mark alone; on a tie the first in the
+ * list. Every other tab is saved with no conversation, so the next start
+ * brings it back on the resume picker; it is never given another
+ * conversation by guessing (#480). Never throws: what it cannot read is left
+ * as it is.
+ */
+function keepOneTabPerConversation(held: Map<SavedSession, number>, log: (msg: string) => void): void {
+  try {
+    const keepers = new Map<string, SavedSession>()
+    for (const [s, rank] of held) {
+      const c = conversationOfTab(s)
+      if (!c) continue
+      const k = keepers.get(c)
+      if (!k || (held.get(k) ?? CARRIED) < rank) keepers.set(c, s)
+    }
+    for (const s of held.keys()) {
+      const c = conversationOfTab(s)
+      const k = c ? keepers.get(c) : undefined
+      if (!k || k === s) continue
+      delete s.resumeUuid
+      delete s.resumeCwd
+      delete s.pendingResumeUuid
+      log(`[session-state] save: tab ${s.id} is saved with no conversation: ${c} is tab ${k.id}'s (${WHY_KEPT[held.get(k) ?? CARRIED]}), and one conversation is never resumed by two tabs`)
+    }
+  } catch {
+    // best-effort: the tabs as they were stamped
+  }
 }
 
 /** Each Claude session's target in the state saved before this one, by id. */
@@ -168,8 +230,21 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
  * the hooks off, a record with no target of its own is saved with none, as
  * before #104.
  *
+ * aicc_planning#235: each tab is stamped alone, so two Claude tabs can come
+ * out naming one conversation: an exited tab (its last exact bind, or its
+ * last saved target) whose conversation another tab then opened with
+ * /resume, or a restored tab not started yet (its own target) whose
+ * conversation another tab opened. Both would resume it at the next start and
+ * write one transcript. So after stamping, one tab keeps it
+ * (keepOneTabPerConversation: a live run's bind first) and every other is
+ * saved with no conversation, the resume picker at the next start; the log
+ * names it. The launch keeps the same rule for a tab whose target is still on
+ * the renderer's record (restart-resume-target.ts resumableTarget), and the
+ * start for a file an older version wrote (session-restore-newest.ts).
+ *
  * FAIL-SAFE throughout:
- *   - A null binder (logging disabled) leaves each record with what it carries.
+ *   - A null binder (logging disabled) leaves each record with what it
+ *     carries (one tab per conversation still applies).
  *   - Shell-only sessions are skipped; non-Claude (Codex) sessions never read
  *     the binder, which only tracks local Claude transcripts: P3.5 stamps them
  *     from their provider's kept conversation (getProviderResumeTarget), a
@@ -186,6 +261,8 @@ export function enrichSessionStateWithResumeTargets(
   if (!state || !Array.isArray(state.sessions)) return state
   // Read before the loop: on an exit flush `previous` is this same state.
   const previousTargets = previousClaudeTargets(previous)
+  /** aicc_planning#235: each Claude tab stamped, in list order, with how its conversation was decided. */
+  const held = new Map<SavedSession, number>()
   for (const s of state.sessions) {
     try {
       if (!s || s.shellOnly) continue
@@ -204,6 +281,8 @@ export function enrichSessionStateWithResumeTargets(
       // guess. The hooks-off fallback re-enables the heuristic only when no
       // authenticated source can arrive.
       let latest = deps.getExactResumeTarget(s.id)
+      // aicc_planning#235: a live run's bind is the surest a tab's conversation gets.
+      const rank = latest ? LIVE_BIND : OTHER_BIND
       if (!latest && !deps.isExactBindSourceActive()) {
         latest = deps.getLatestTranscriptPath(s.id)
       }
@@ -220,6 +299,7 @@ export function enrichSessionStateWithResumeTargets(
           s.resumeUuid = target.uuid
           s.resumeCwd = target.cwd
           delete s.pendingResumeUuid
+          held.set(s, rank)
           continue
         }
         // The head could not be read, but the file name still says which
@@ -237,6 +317,7 @@ export function enrichSessionStateWithResumeTargets(
             // not written yet; the next start takes its record for this one.
             s.pendingResumeUuid = bound
           }
+          held.set(s, rank)
           continue
         }
       }
@@ -250,10 +331,12 @@ export function enrichSessionStateWithResumeTargets(
         s.resumeUuid = carried.uuid
         s.resumeCwd = carried.cwd
       }
+      held.set(s, typeof s.resumeUuid === 'string' && s.resumeUuid ? CARRIED : MARK_ONLY)
     } catch {
       // best-effort: leave this record exactly as it was
     }
   }
+  keepOneTabPerConversation(held, deps.log ?? (() => {}))
   if (deps.getUncertainProviderConversations) {
     let all: string[] | null = null
     try {

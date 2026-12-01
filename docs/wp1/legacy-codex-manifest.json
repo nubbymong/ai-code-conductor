@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T02:52:24.922Z",
-  "head": "cbe9d9d8d5559447064bbd6fda10592a97218650",
-  "tree": "acb3fa2c02aa8cc14bdb430dcb4b5f93f52fa86d",
+  "generatedAt": "2026-12-01T14:14:56.214Z",
+  "head": "59d3f1b57bfba84f43c22a73648458226ad3ec47",
+  "tree": "c6f20dcf2af2e3dbc8a10d9208c2f4aac3b0c150",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4134,
-  "excludedFileCount": 675,
-  "scannedFileCount": 3459,
+  "trackedFileCount": 4159,
+  "excludedFileCount": 682,
+  "scannedFileCount": 3477,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1166,
-  "pathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
+  "matchedPathCount": 1170,
+  "pathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -183,7 +183,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 32
+      "lineCount": 33
     },
     {
       "path": "SECURITY.md",
@@ -195,16 +195,17 @@
     {
       "path": "build/installer.nsh",
       "predicates": [
+        "P04",
         "P14"
       ],
-      "lineCount": 24
+      "lineCount": 51
     },
     {
       "path": "docs/USER_GUIDE.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 185
+      "lineCount": 186
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3719,14 +3720,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 250
+      "lineCount": 256
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 127
+      "lineCount": 128
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -3751,6 +3752,13 @@
         "P11"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "src/renderer/utils/heldTerminalLost.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/renderer/utils/launchAccount.ts",
@@ -5934,16 +5942,18 @@
     {
       "path": "tests/unit/main/installer-branding-guard.test.ts",
       "predicates": [
+        "P04",
         "P13"
       ],
-      "lineCount": 22
+      "lineCount": 40
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",
       "predicates": [
+        "P04",
         "P13"
       ],
-      "lineCount": 38
+      "lineCount": 67
     },
     {
       "path": "tests/unit/main/launch-bindings-held-screen.test.ts",
@@ -6257,6 +6267,13 @@
       "lineCount": 39
     },
     {
+      "path": "tests/unit/main/pty-resume-owned-conversation.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/main/pty-session-liveness.test.ts",
       "predicates": [
         "P13"
@@ -6334,6 +6351,14 @@
         "P13"
       ],
       "lineCount": 21
+    },
+    {
+      "path": "tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 11
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",
@@ -6450,7 +6475,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "tests/unit/main/session-helper-agent-screen.test.ts",
@@ -6575,7 +6600,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 35
+      "lineCount": 37
     },
     {
       "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",
@@ -7913,7 +7938,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 69
     },
     {
       "path": "tests/unit/renderer/commandbar-focus-handoff.test.tsx",
@@ -8024,6 +8049,13 @@
         "P13"
       ],
       "lineCount": 46
+    },
+    {
+      "path": "tests/unit/renderer/held-terminal-lost.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/held-terminal-tab.test.ts",
@@ -9142,7 +9174,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 481,
+      "lineCount": 487,
       "truncated": true
     },
     {

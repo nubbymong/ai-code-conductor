@@ -274,10 +274,22 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   The start-up list deletes only private session folders, by a checked name,
   whose holder has no record. A start uses a holder record only of the kind it
   asked for, and attaches only to a launched until-ended holder. The Check's
-  sweep deletes only `~/.aicc/<did>/helper/<name>` folders whose name is
-  version-and-hash characters, never this build's, a staging folder or a link,
-  and only while the store holds no holder's record; a store that does not read
-  counts as held.
+  sweep (from 2.1.3-beta.24, aicc_planning#442) deletes only
+  `~/.aicc/<did>/helper/<name>` folders, and only when `helper/` itself is a
+  private real folder of the user's (as the install requires); each one's name
+  must pass the helper folder pattern (`grep -E -x`, the twin of
+  HELPER_FOLDER_RE), and it must be a real folder holding only its
+  `aicc-helper`, never this build's, a staging folder or a link. It goes only
+  when no session whose holder has a record names it in that session's own
+  folder (`grep -r -F` for `/helper/<name>/`; any answer but "not there",
+  a missing or unreadable session folder included, keeps it). A store that
+  does not read, a record being written or a record of another name keeps
+  them all. Every delete path is built in the script from the device folder
+  and that checked name, quoted and `${A:?}`/`${V:?}` guarded. The app reads
+  the script's `helpers-removed` and `helpers-kept` words strictly (a name must
+  pass HELPER_FOLDER_RE, a size must be plain digits, a last line cut short is
+  not read), shows the user only a count and a total size, logs the names, and
+  uses nothing read on the machine again.
 - **Shared homes.** Each device id has its own marked folder, so clean-up and
   removal never cross devices or installs; other folders are only listed (3.9).
 - **Containers.** The facts come from the host's fixed script running the
@@ -866,6 +878,36 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   to hand an event to the session's holder, in place of posting it to the
   hooks gateway. An adversarial pass of it is owed to the security round
   before 2.1 stable (aicc_planning #320).
+- **The app's own process keeps a clock holder (capability `app`, from
+  2.1.3-beta.24, aicc_planning#473).** A `term.launch` or a `term.attach` may
+  name a process id (`appPid`, protocol 15), and while that process runs a
+  clock holder does not end by its away clock. Who can send it: only a
+  connection that read the holder's hello with the record's nonce and
+  session and acked `local`, which is any process of the same user (the
+  endpoint's boundary, above). Such a process can already keep the holder
+  alive by staying attached, or end it, so naming a process gives it nothing
+  more than a way to keep the session running with no connection open: for as
+  long as the process it named runs, and no longer. The app sends it only to
+  a holder on This computer that offers `app`; a remote holder is never sent
+  it. What the holder does with it: it reads that process's start stamp once
+  at the launch or the attach, and once a second while nobody is attached
+  (`helper/src/pids.rs` `running_stamp`). On Windows it opens the process
+  with `PROCESS_QUERY_LIMITED_INFORMATION` and `SYNCHRONIZE` only, waits on
+  it for no time and reads its creation time, and closes the handle before
+  the look returns; it never reads its memory, never signals it and never
+  keeps a handle open. On macOS it reads the `kern.proc.pid` sysctl, which
+  any user may read for any process; on Linux, `/proc/<pid>/stat`. It needs
+  no right a process of the same user lacks. A look that fails (no such
+  process, access denied, a zombie, a stamp that cannot be read) counts as
+  not running, so the away clock then runs as before: a failure never keeps
+  a holder. An id given to another process since has another start stamp and
+  keeps nothing. Nothing the holder reads about that process is sent
+  anywhere or written down. Tested by the unit tests of `pids.rs`, `serve.rs`
+  and `request.rs` and by `helper/tests/app_process.rs`. An adversarial pass
+  of it is owed to the security round before 2.1 stable (aicc_planning
+  #320): a process named so that a holder outlives the app on purpose, a look
+  that reads as running when it should not, and a look that blocks the
+  holder's clock.
 
 ## 4 Review
 

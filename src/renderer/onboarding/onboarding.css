@@ -29,10 +29,13 @@
 .ob-root .blogo line { stroke: var(--ob); stroke-width: 4; stroke-linecap: round; }
 .ob-root .bname { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
 /* Badges and pills (this one, .badge, .ma-badge, .rn-badge, .hc-badge, the
-   approval pill, .opt-tag) clear 4.5:1 in both themes, pinned in
-   tests/unit/renderer/token-contrast.test.ts. The azure ones draw with --brand
-   over an 8% wash of it (--ob over --ob-soft measured 4.3:1), or on a solid
-   --brand fill where the pill sits on a tinted card. */
+   approval pill, .opt-tag, and the Beta / RC chip beside the app name) clear
+   4.5:1 in both themes, pinned in tests/unit/renderer/token-contrast.test.ts.
+   The azure ones draw with --brand over an 8% wash of it (--ob over --ob-soft
+   measured 4.3:1), or on a solid --brand fill where the pill sits on a tinted
+   card. The Beta / RC chip is the title bar's own (components/PrereleaseChip,
+   styled there, not here): --brand over a 16% wash of it mixed over an opaque
+   --surface-panel. */
 /* "New in this release" badge — only on a page an upgrader is being shown
    BECAUSE the setting it covers is new in this build (OnboardingShell isNew).
    Tokens are existing ones (the --ob azure border, --brand text and wash);

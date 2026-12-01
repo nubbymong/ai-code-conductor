@@ -33,7 +33,7 @@ import { HELPER_SENTENCES, SessionHelperManager, agentRecordsIn, crashMarkIn, no
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
-import { HelperPty } from '../../../src/main/session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, setHeldTerminalLostNotice } from '../../../src/main/session-helper/helper-pty'
 import { heldAgentSessionId, heldIdKind, heldSessionId } from '../../../src/main/session-helper/protocol'
 import { versionFolderName } from '../../../src/main/session-helper/install'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
@@ -562,6 +562,63 @@ describe('a crash: held terminals come back', () => {
     const held = helper.holders.get(asid)!
     expect(held.caps).toContain('paste')
     expect(held.attached!.ackedCaps).not.toContain('paste')
+  })
+
+  it('aicc_planning#473: a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdefea'
+    spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    const sid = heldSessionId(id)
+    await until(() => !!helper.holders.get(sid)?.attached, 'the terminal to attach')
+    const plain = helper.holders.get(sid)!
+    expect(plain.launch).toMatchObject({ t: 'term.launch', appPid: process.pid })
+    expect(plain.attached!.ackedCaps).not.toContain('app')
+    const agent = 'abcdef0123456789abcdefeb'
+    spawnAgentPty(claudeTab(agent), SHELL, [], agentOpts())
+    const asid = heldAgentSessionId(agent, 'claude')
+    await until(() => !!helper.holders.get(asid)?.attached, 'the agent session to attach')
+    expect(helper.holders.get(asid)!.launch).toMatchObject({ t: 'term.launch', appPid: process.pid })
+    // A holder whose hello does not offer `app` (from before 2.1.3-beta.24),
+    // which would refuse the field: the launch is the frame it was.
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+    const older = 'abcdef0123456789abcdefec'
+    spawnPlainPty({ plain: true, sessionId: older }, SHELL, [], opts())
+    const osid = heldSessionId(older)
+    await until(() => !!helper.holders.get(osid)?.attached, 'the older holder\'s terminal to attach')
+    expect(Object.keys(helper.holders.get(osid)!.launch ?? {})).not.toContain('appPid')
+  })
+
+  it('aicc_planning#473 (the review): after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
+    const first = await started(makeManager())
+    setSessionHelper(first)
+    const id = 'abcdef0123456789abcdefed'
+    spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    const sid = heldSessionId(id)
+    await until(() => !!helper.holders.get(sid)?.attached, 'the terminal to attach')
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+    const older = 'abcdef0123456789abcdefee'
+    spawnPlainPty({ plain: true, sessionId: older }, SHELL, [], opts())
+    const osid = heldSessionId(older)
+    await until(() => !!helper.holders.get(osid)?.attached, 'the older holder\'s terminal to attach')
+    expect(helper.holders.get(sid)!.caps).toContain('app')
+    expect(helper.holders.get(osid)!.caps).not.toContain('app')
+    crash(first)
+
+    const second = makeManager()
+    setSessionHelper(second)
+    void second.start({ atStartup: true })
+    await until(() => helper.holders.get(sid)!.attaches === 2 && helper.holders.get(osid)!.attaches === 2, 'the keepers')
+    const attachesOf = (s: string) => helper.holders.get(s)!.requests.filter((r) => r.t === 'term.attach')
+    expect(attachesOf(sid)[1]).toEqual({ t: 'term.attach', id: expect.any(Number), from: 0, appPid: process.pid })
+    expect(attachesOf(osid)[1]).toEqual({ t: 'term.attach', id: expect.any(Number), from: 0 })
+    // The restored tab takes it over, naming this process too.
+    const p = spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    expect(await (p as HelperPty).adoption).toBe(true)
+    await until(() => helper.holders.get(sid)!.attaches === 3, 'the tab to replace the keeper')
+    expect(attachesOf(sid)[2]).toMatchObject({ t: 'term.attach', appPid: process.pid })
   })
 
   it("the redraw after a replay from the middle: one resize at the tab's size on the console built into Windows (a plain terminal, launched or taken over, and a Claude Code session), one row shorter and back on node-pty's bundled ConPTY and off Windows (2.1.3-beta.13, plan section A4)", async () => {
@@ -3539,5 +3596,95 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     expect(logs).toContain(`[session-helper] ${RUN_SID}: the agent session's earlier holder is still running and could not be ended; nothing is started for its terminal`)
     expect(logs).toContain(`[session-helper] ${RUN_SID}: nothing is started for this terminal, because the holder this report had before is still running and could not be ended`)
     expect(logs.filter((l) => l.includes(RUN_SID) && /\btab\b/.test(l))).toEqual([])
+  })
+})
+
+/**
+ * aicc_planning#473 (the recheck): which terminals tell their tab when their
+ * holder is gone by the time they attach again, so the tab starts again on
+ * its own. Each path the manager builds a tab's terminal by turns this on
+ * itself (restartsWhenLost): a new plain or partner terminal, one a restored
+ * tab took over after a crash, and a tab's agent session (an update's
+ * take-over is in session-helper-take-over.test.ts). A run of the app's own
+ * (Insights' report) is never told: its output is read, and no tab starts it.
+ * Here the holder process is killed while its terminal is attached, so the
+ * connection drops and the attach again finds nothing at its endpoint.
+ */
+describe('a tab\'s terminal whose holder is gone when it attaches again tells its tab, before its exit; a run of the app\'s own never does (aicc_planning#473)', () => {
+  /** What happened, in order: each notice with the id it named, and each exit with its code. */
+  let seen: string[] = []
+  beforeEach(() => {
+    seen = []
+  })
+  afterEach(() => setHeldTerminalLostNotice(undefined))
+
+  /** Listen from now on (not before, so a terminal of an earlier run in the
+   *  same test tells nothing here), kill the holder, and wait for the exit. */
+  async function lose(p: IPty, h: FakeHolder): Promise<void> {
+    setHeldTerminalLostNotice((id) => { seen.push(`told ${id}`) })
+    p.onExit((e) => seen.push(`exit ${e.exitCode}`))
+    h.vanish()
+    await until(() => seen.some((s) => s.startsWith('exit ')), 'the terminal to exit')
+    await (p as HelperPty).ended
+  }
+
+  it('a new plain tab\'s terminal', async () => {
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdef71'
+    const p = spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    expect(p).toBeInstanceOf(HelperPty)
+    const sid = heldSessionId(id)
+    await until(() => !!helper.holders.get(sid)?.attached, 'the terminal to attach')
+    await lose(p, helper.holders.get(sid)!)
+    expect(seen).toEqual([`told ${id}`, `exit ${LOST_EXIT_CODE}`])
+    expect(ptySpawn).not.toHaveBeenCalled()
+  })
+
+  it('a plain tab\'s terminal its restored tab took over after a crash', async () => {
+    const first = await started(makeManager())
+    setSessionHelper(first)
+    const id = 'abcdef0123456789abcdef72'
+    const before = spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    const sid = heldSessionId(id)
+    await until(() => !!helper.holders.get(sid)?.attached, 'the terminal to attach')
+    crash(first)
+    // The crashed run's own terminal is done with before this run listens.
+    await (before as HelperPty).ended
+    const second = makeManager()
+    setSessionHelper(second)
+    void second.start({ atStartup: true })
+    await until(() => helper.holders.get(sid)!.attaches === 2, 'the keeper')
+    const p = spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    expect(await (p as HelperPty).adoption).toBe(true)
+    await until(() => helper.holders.get(sid)!.attaches === 3, 'the tab to replace the keeper')
+    await lose(p, helper.holders.get(sid)!)
+    expect(seen).toEqual([`told ${id}`, `exit ${LOST_EXIT_CODE}`])
+    expect(helper.holds()).toBe(1)
+  })
+
+  it('a tab\'s agent session', async () => {
+    const m = await startedWith(makeManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdef73'
+    const p = spawnAgentPty(claudeTab(id), SHELL, [], agentOpts())
+    expect(p).toBeInstanceOf(HelperPty)
+    const sid = heldAgentSessionId(id, 'claude')
+    await until(() => !!helper.holders.get(sid)?.attached, 'the agent session to attach')
+    await lose(p, helper.holders.get(sid)!)
+    expect(seen).toEqual([`told ${id}`, `exit ${LOST_EXIT_CODE}`])
+    expect(ptySpawn).not.toHaveBeenCalled()
+  })
+
+  it('a run of the app\'s own (Insights\' report) is not told: it only ends', async () => {
+    const m = await startedWith(makeManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const runId = 'insights-lost'
+    const p = spawnRunPty({ runId, kind: 'claude' }, SHELL, [], agentOpts())
+    expect(p).toBeInstanceOf(HelperPty)
+    const sid = heldAgentSessionId(runId, 'claude')
+    await until(() => !!helper.holders.get(sid)?.attached, 'the run to attach')
+    await lose(p, helper.holders.get(sid)!)
+    expect(seen).toEqual([`exit ${LOST_EXIT_CODE}`])
   })
 })

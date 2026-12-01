@@ -1617,7 +1617,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The Machines page shows what your session helper holds',
         title: 'The Machines Page',
-        body: 'The **Machines** page shows **This computer** and its **session helper**: whether it is off, not installed, starting, ready or failed, its version, and the result of its **self-test** with a **Run self-test** button. Its card leads with the mark of this computer\'s system and lists this computer\'s accounts.\n\nThe card beside it lists the terminals the helper holds, one line each: what it is, when it started, and **Attached** or **Detached** (waiting for the app); point at those words for more. **Re-attach** connects a detached terminal again, and **End** stops one after you confirm.\n\nThe session helper is a preview and it is **off by default**. Switch it on in **Settings, General, Plain terminals through the session helper**: Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows, and come back in their tabs when you open it again within two minutes and resume your sessions. Its second switch, **Claude Code and Codex sessions through the session helper**, runs those sessions inside it too, and the page lists them as **Claude Code** and **Codex**, with **End**. The page reads when you open it, when you switch back to its tab, when you press **Refresh** and after each action; it does not update by itself while you stay on it.',
+        body: 'The **Machines** page shows **This computer** and its **session helper**: whether it is off, not installed, starting, ready or failed, its version, and the result of its **self-test** with a **Run self-test** button. Its card leads with the mark of this computer\'s system and lists this computer\'s accounts.\n\nThe card beside it lists the terminals the helper holds, one line each: what it is, when it started, and **Attached** or **Detached** (waiting for the app); point at those words for more. **Re-attach** connects a detached terminal again, and **End** stops one after you confirm.\n\nThe session helper is a preview and it is **off by default**. Switch it on in **Settings, General, Plain terminals through the session helper**: Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows, and come back in their tabs when you open it again within two minutes and resume your sessions. Its second switch, **Claude Code and Codex sessions through the session helper**, runs those sessions inside it too, and the page lists them as **Claude Code** and **Codex**, with **End**. If the app only freezes for a while, what the helper holds keeps running and each tab shows it again when the app answers; a tab whose terminal was lost all the same starts it again by itself. The page reads when you open it, when you switch back to its tab, when you press **Refresh** and after each action; it does not update by itself while you stay on it.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Left rail -- the Machines icon, beside Tokenomics',
@@ -1634,7 +1634,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Claude Code and Codex can run inside the session helper',
         title: 'Sessions Through the Session Helper',
-        body: 'A preview, **off by default**: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. The **Machines** page then lists them as **Claude Code** and **Codex** under their tab names, with **End**.\n\nSuch a session does not survive a crash yet: when you open the app again, it is ended and its tab resumes the conversation. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
+        body: 'A preview, **off by default**: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. The **Machines** page then lists them as **Claude Code** and **Codex** under their tab names, with **End**.\n\nSuch a session does not survive a crash yet: when you open the app again, it is ended and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with a note above it, and a Claude Code tab resumes its conversation. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
@@ -1652,7 +1652,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run a Claude Code SSH tab through the session helper',
         title: 'Remote Sessions Through the Session Helper',
-        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell, and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.',
+        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell, and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses, and its message says how many it removed and how many it kept.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
@@ -1711,6 +1711,46 @@ export const TIPS_LIBRARY: Tip[] = [
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
+      },
+    },
+  },
+
+  {
+    id: 'tip.removing-the-app',
+    category: 'advanced',
+    complexity: 'simple',
+    priority: 20,
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Uninstalling asks whether to keep your data',
+        title: 'Removing the App',
+        body: 'The Windows uninstaller\'s second page, **Your data**, names your data and resources folders and asks you to choose.\n\n**Keep them.** Reinstall later and pick up where you left off. This is the default.\n\n**Remove them.** Deletes what AI Code Conductor made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched.\n\nEvery uninstall also removes the updates the app downloaded and the in-app browser\'s temporary files. A silent uninstall keeps your data unless it is given `--delete-app-data`, and an update never removes anything.',
+        actionLabel: 'Got it',
+        focusHint: 'Windows Settings -- Apps, then Uninstall',
+      },
+    },
+  },
+
+  // A Mac or Linux has no uninstaller. This is its own tip, limited to those two
+  // systems, so a Linux user is never shown the Windows text: resolveBody and
+  // resolveFocusHint treat every system but a Mac as Windows once bodyWin or
+  // focusHintWin is set.
+  {
+    id: 'tip.removing-the-app-by-hand',
+    category: 'advanced',
+    complexity: 'simple',
+    priority: 20,
+    platforms: ['darwin', 'linux'],
+    variants: {
+      primary: {
+        shortText: 'What removing the app leaves behind',
+        title: 'Removing the App',
+        body: 'A Linux install has no uninstaller: removing the app leaves its folders. For a clean start, delete `~/.ai-code-conductor`, which holds your data and the settings file that names your data folder, and `~/.config/claude-conductor`, the app\'s own folder of browser sign-ins and caches. The app then opens on first-run setup.\n\nA data or resources folder you chose at setup is wherever you put it. Your own Claude Code, Codex and SSH folders are not part of this.',
+        bodyMac: 'A Mac has no uninstaller: deleting the app leaves its folders. For a clean start, delete `~/Library/Application Support/AI Code Conductor` (`.../Claude Conductor` if you upgraded from before the rename), `~/Library/Application Support/claude-conductor` and `~/.ai-code-conductor`. The app then opens on first-run setup.\n\nA data or resources folder you chose at setup is wherever you put it. Your own Claude Code, Codex and SSH folders are not part of this.',
+        actionLabel: 'Got it',
+        focusHint: 'Delete the folders by hand, in a file manager or a terminal',
+        focusHintMac: 'Delete the folders by hand, in Finder (Go, Go to Folder)',
       },
     },
   },

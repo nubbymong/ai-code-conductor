@@ -61,6 +61,7 @@ import { useSessionStore, structuralSessionsEqual } from './stores/sessionStore'
 import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { useConfigStore } from './stores/configStore'
 import { configsToEnableMultiSpawn, type RestoreCopyTally } from './utils/multiSpawn'
+import { sessionViewKey, tabViewKey } from './utils/tabViewKeys'
 import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
 import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
 import { useCommandBarStore } from './stores/commandBarStore'
@@ -1145,7 +1146,7 @@ export default function App() {
               const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               return (
                 <div
-                  key={session.id + '-' + session.createdAt}
+                  key={tabViewKey(session)}
                   className="flex-1 flex flex-col"
                   style={{
                     display: session.id === activeSessionId ? 'flex' : 'none',
@@ -1163,7 +1164,7 @@ export default function App() {
                     style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}
                   >
                     <TerminalView
-                      key={session.id + '-main-' + session.createdAt}
+                      key={sessionViewKey(session)}
                       sessionId={session.id}
                       configId={session.configId}
                       cwd={session.sessionType === 'local' ? session.workingDirectory : undefined}

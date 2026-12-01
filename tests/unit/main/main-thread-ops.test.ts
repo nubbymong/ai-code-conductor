@@ -85,6 +85,87 @@ describe('the [jank] line names what was in flight', () => {
   })
 })
 
+/**
+ * aicc_planning#473: the owner's app logged nothing for seven minutes while
+ * its main process stalled, and nothing after it said why. A stall over 5 s
+ * now names, in the same one line, the last IPC call the main process began,
+ * by its channel's name only, and when: during the stall, or how long before
+ * it. A shorter stall's line is as before. Every IPC call is noted by name
+ * (ipc-call-tracking.ts): an invoke handler's just before it runs, and a send
+ * as its web contents reports it.
+ */
+describe('a stall over 5 s names the last IPC call the main process began', () => {
+  const jank = () => logs.filter((l) => l.startsWith('[jank]'))
+
+  it('one line: how long, the operation in flight, and the last IPC call begun, during the stall or how long before it', async () => {
+    vi.useFakeTimers()
+    startJankDetector(() => now)
+    // Begun 100 ms into the window, then the loop held for over six seconds.
+    now += 100
+    ops.noteIpcCall('pty:spawn')
+    now += 6150
+    await vi.advanceTimersByTimeAsync(250)
+    expect(jank()).toEqual(['[jank] main loop stalled 6250ms (expected ~250ms) near tick (no tracked app operation in flight); the last IPC call begun: pty:spawn (during the stall)'])
+    // One tick on time, a call begun in it, then a stall of 5.6 s: the call came 100 ms before it.
+    now += 150
+    ops.noteIpcCall('session:save')
+    now += 100
+    await vi.advanceTimersByTimeAsync(250)
+    now += 5600
+    await vi.advanceTimersByTimeAsync(250)
+    expect(jank()[1]).toBe('[jank] main loop stalled 5600ms (expected ~250ms) near tick (no tracked app operation in flight); the last IPC call begun: session:save (100ms before it)')
+    expect(jank()).toHaveLength(2)
+  })
+
+  it('a stall of 5 s or less is logged as before, with no IPC call named', async () => {
+    vi.useFakeTimers()
+    startJankDetector(() => now)
+    ops.noteIpcCall('pty:spawn')
+    now += 5000
+    await vi.advanceTimersByTimeAsync(250)
+    expect(jank()).toEqual(['[jank] main loop stalled 5000ms (expected ~250ms) near tick (no tracked app operation in flight)'])
+  })
+
+  it('a long stall during a tracked start names both; one with no IPC call yet says so', async () => {
+    vi.useFakeTimers()
+    startJankDetector(() => now)
+    ops.timedStart('C:\\a\\icacls.exe', () => { now += 7000 })
+    now += 250
+    await vi.advanceTimersByTimeAsync(250)
+    expect(jank()).toEqual(['[jank] main loop stalled 7250ms (expected ~250ms) near start of icacls.exe; no IPC call had begun'])
+  })
+
+  it('a channel is noted by its name only: nothing but letters, digits and `:._-`, at most 80 characters', () => {
+    ops.noteIpcCall('pty:spawn\n[ERROR] forged line')
+    expect(ops.lastIpcCall()).toEqual({ channel: 'pty:spawnERRORforgedline', at: now })
+    ops.noteIpcCall('x'.repeat(200))
+    expect(ops.lastIpcCall()?.channel).toBe('x'.repeat(80))
+    ops.noteIpcCall('')
+    expect(ops.lastIpcCall()?.channel).toBe('an unnamed channel')
+  })
+
+  it('every invoke handler registered after the wrap notes its channel just before it runs and answers as before; a send is noted from its web contents', async () => {
+    const { trackIpcCalls, watchIpcMessages } = await import('../../../src/main/ipc-call-tracking')
+    const { EventEmitter } = await import('node:events')
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    const ipc = { handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => { handlers.set(channel, listener) } }
+    trackIpcCalls(ipc as never)
+    // A second wrap of the same object changes nothing.
+    trackIpcCalls(ipc as never)
+    let seenAtRun: string | undefined
+    ipc.handle('config:load', (_e: unknown, a: unknown, b: unknown) => { seenAtRun = ops.lastIpcCall()?.channel; return { a, b } })
+    expect(ops.lastIpcCall()).toBeNull()
+    expect(await handlers.get('config:load')!({}, 1, 'two')).toEqual({ a: 1, b: 'two' })
+    expect(seenAtRun).toBe('config:load')
+    const contents = new EventEmitter()
+    watchIpcMessages(contents as never)
+    contents.emit('ipc-message', {}, 'pty:spawn', { secret: 'never noted' })
+    expect(ops.lastIpcCall()?.channel).toBe('pty:spawn')
+    contents.emit('ipc-message-sync', {}, 'window:isMaximized')
+    expect(ops.lastIpcCall()?.channel).toBe('window:isMaximized')
+  })
+})
+
 describe('the CLI runner times its start', () => {
   it('a slow spawn is logged by the program\'s base name, never its arguments or environment', async () => {
     const { EventEmitter } = await import('node:events')

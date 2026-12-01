@@ -440,3 +440,114 @@ describe('enrichSessionStateWithResumeTargets saves the conversations\' running 
     expect(s.conversationRunningTimes).toBeUndefined()
   })
 })
+
+// aicc_planning#235: each tab is stamped alone, so two Claude tabs could be
+// saved on one conversation, and both resumed it at the next start: two CLIs
+// writing one transcript. Way 2: a restored tab not started yet carries its
+// own target X, and another tab opens X with /resume. After stamping, one tab
+// keeps a conversation (a live run's bind first) and every other is saved
+// with none, never another one.
+describe('enrichSessionStateWithResumeTargets keeps one conversation on one tab (aicc_planning#235)', () => {
+  const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'F:/repo' }
+  const Y = { uuid: '6b6b6b6b-2222-4222-8222-222222222222', cwd: 'F:/repo' }
+  const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--repo/${t.uuid}.jsonl`
+  const heads = { resolveResumeTargetFromTranscript: (p: string) => [X, Y].map((t) => ({ ...t })).find((t) => pathOf(t) === p) ?? null }
+  /** Only these tabs' live runs are bound, each to its conversation. */
+  const liveOn = (binds: Record<string, { uuid: string }>) => ({ getExactResumeTarget: (id: string) => (binds[id] ? pathOf(binds[id]) : null), isBinderAvailable: () => true })
+  const targetOf = (s: SessionState, id: string) => { const t = s.sessions.find((x) => x.id === id)!; return { uuid: t.resumeUuid, cwd: t.resumeCwd } }
+  const none = { uuid: undefined, cwd: undefined }
+
+  it('way 2: a restored tab not started yet carrying X, and another tab whose live run is on X: X stays on the live tab only, and the log names the tab that lost it', () => {
+    const log = vi.fn()
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads, log }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+    expect(log.mock.calls.map((c) => c[0]).join('\n')).toMatch(/tab A is saved with no conversation: 5a5a5a5a-1111-4111-8111-111111111111 is tab B's \(its live run is on it\)/)
+  })
+
+  it('the same with the live tab first in the list', () => {
+    const s = state([{ id: 'B', provider: 'claude' }, { id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it('an exited tab saved on X before (no bind now) gives X to the tab whose live run is on it', () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    const prev = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude', resumeUuid: Y.uuid, resumeCwd: Y.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads }), prev)
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it("a tab's last bind this run wins over a target another tab only carries", () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), getLastExactResumeTarget: (id) => (id === 'B' ? pathOf(X) : null), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  // The tab that is not live comes first in the list, so only the rank (a
+  // live bind over any other bind this run) can give X to the live tab.
+  it("a live bind wins over another tab's last bind this run, even with that tab first in the list", () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), getLastExactResumeTarget: (id) => (id === 'A' ? pathOf(X) : null), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it("a live bind wins over another tab's hooks-off guess from the folder, even with that tab first in the list", () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({
+      ...liveOn({ B: X }),
+      isExactBindSourceActive: () => false,
+      getLatestTranscriptPath: (id) => (id === 'A' ? pathOf(X) : null),
+      ...heads,
+    }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it('a bound mark alone never takes a conversation from a tab that carries it as its target', () => {
+    const s = state([{ id: 'A', provider: 'claude', pendingResumeUuid: X.uuid }, { id: 'B', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), ...heads }))
+    expect(s.sessions[0].pendingResumeUuid).toBeUndefined()
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it('a live tab bound to X whose transcript is not written yet keeps X over a tab that only carries it', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), resolveResumeTargetFromTranscript: () => null }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(s.sessions[1].pendingResumeUuid).toBe(X.uuid)
+  })
+
+  it('two tabs that only carry X (no bind this run): the first in the list keeps it, whatever the case of its id', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude', resumeUuid: X.uuid.toUpperCase(), resumeCwd: X.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(X)
+    expect(targetOf(s, 'B')).toEqual(none)
+  })
+
+  it('no cross: two tabs on different conversations in one folder keep their own', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    const log = vi.fn()
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: Y }), ...heads, log }))
+    expect(targetOf(s, 'A')).toEqual(X)
+    expect(targetOf(s, 'B')).toEqual(Y)
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('Codex and terminal-only tabs are never compared or changed', () => {
+    const s = state([
+      { id: 'C', provider: 'codex', resumeUuid: X.uuid, resumeCwd: X.cwd },
+      { id: 'S', provider: 'claude', shellOnly: true, resumeUuid: X.uuid, resumeCwd: X.cwd },
+      { id: 'B', provider: 'claude' },
+    ])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads }))
+    expect(targetOf(s, 'C')).toEqual(X)
+    expect(targetOf(s, 'S')).toEqual(X)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+})

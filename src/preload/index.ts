@@ -288,6 +288,11 @@ export interface ElectronAPI {
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
+    /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
+     *  id) could not be attached again; its exit follows, and the tab starts
+     *  it again on its own (utils/heldTerminalLost.ts). One channel for every
+     *  terminal; only an id of text reaches the callback. */
+    onHeldTerminalLost: (callback: (sessionId: string) => void) => () => void
   }
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
@@ -1125,7 +1130,10 @@ const electronAPI: ElectronAPI = {
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
-    onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback)
+    onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
+    onHeldTerminalLost: (callback) => onChannel(IPC.PTY_HELD_TERMINAL_LOST, (sessionId: unknown) => {
+      if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200) callback(sessionId)
+    })
   },
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) =>

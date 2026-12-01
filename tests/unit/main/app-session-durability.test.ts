@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   supervisor: null as null | { query: (kind: string, args: Record<string, unknown>) => Promise<unknown[]> },
   /** aicc_planning#466: the transcripts whose head can be read, by path. */
   heads: new Map<string, { uuid: string; cwd: string }>(),
+  /** aicc_planning#235: every line main's app log was given (logInfo). */
+  logs: [] as string[],
 }))
 
 vi.mock('../../../src/main/session-state', () => ({
@@ -48,7 +50,7 @@ vi.mock('../../../src/main/conversation-running-time', () => ({
 vi.mock('../../../src/main/hooks', () => ({ isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getTranscriptBinder: () => h.binder, getLogSupervisor: () => h.supervisor }))
 vi.mock('../../../src/main/logging/transcript-discovery', () => ({ resolveResumeTargetFromTranscript: (p: string) => h.heads.get(p) ?? null }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (msg: string) => { h.logs.push(msg) }, logWarn: () => {} }))
 
 const { createAppSessionDurability, readConversationRecord } = await import('../../../src/main/app-session-durability')
 const { claimConfigLaunch, _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
@@ -65,6 +67,7 @@ beforeEach(() => {
   h.kept.clear()
   h.times = []
   h.timesReadBack = []
+  h.logs = []
   h.uncertainReadBackThrows = false
   h.binder = null
   h.supervisor = null
@@ -228,6 +231,33 @@ describe("the app core carries a session's conversation only while a binder runs
     // it) and it is not T1: none, never the older T1.
     expect(lastTarget()).toEqual({ uuid: undefined, cwd: undefined })
     expect(retained).toEqual([['rune'], ['rune']])
+  })
+})
+
+// aicc_planning#235: a save keeps one conversation on one tab, and the tab
+// that is saved with none is named in main's app log (the line the ticket's
+// "Done when" looks for). The rule itself is session-resume-enrich.test.ts's;
+// this pins that main's core hands that rule the app log.
+describe('the app core keeps one conversation on one tab at a save, and says so in the app log (aicc_planning#235)', () => {
+  const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'P:/repo' }
+  const pathX = `P:/home/.claude/projects/P--repo/${X.uuid}.jsonl`
+
+  it("the tab whose live run is on X keeps it, the tab that only carries X is saved with none, and the app log names that tab", () => {
+    h.heads.set(pathX, { ...X })
+    h.binder = {
+      getExactResumeTarget: (id) => (id === 'B' ? pathX : null),
+      getLatestTranscriptPath: () => null,
+      getLastExactResumeTarget: () => null,
+      retainLastExact: () => {},
+    }
+    const d = createAppSessionDurability()
+    const tabs = { sessions: [{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }], activeSessionId: 'B', savedAt: 1 }
+    expect(d.saveEnriched(tabs as unknown as SessionState)).toBe(true)
+    const written = (h.saved[0] as SessionState).sessions.map((s) => ({ id: s.id, uuid: s.resumeUuid, cwd: s.resumeCwd }))
+    expect(written).toEqual([{ id: 'A', uuid: undefined, cwd: undefined }, { id: 'B', uuid: X.uuid, cwd: X.cwd }])
+    expect(h.logs.filter((l) => l.startsWith('[session-state] save: tab '))).toEqual([
+      `[session-state] save: tab A is saved with no conversation: ${X.uuid} is tab B's (its live run is on it), and one conversation is never resumed by two tabs`,
+    ])
   })
 })
 

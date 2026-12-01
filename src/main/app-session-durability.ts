@@ -18,6 +18,9 @@
  * through initLogging), and loadNewest, the session:load step, takes each
  * Claude tab's conversation record when the saved file is behind it
  * (session-restore-newest.ts has the rules).
+ *
+ * aicc_planning#235: every save, and the start, keeps one conversation on one
+ * tab (session-resume-enrich.ts, session-restore-newest.ts).
  */
 import { createSessionDurability, type SessionDurability } from './session-durability'
 import { saveSessionState, loadSessionState, clearSessionState } from './session-state'
@@ -71,6 +74,8 @@ export function createAppSessionDurability(): SessionDurability {
       getUncertainProviderConversations: uncertainCodexConversationIds,
       // P3.7: each conversation's running time, carried on across a relaunch.
       getConversationRunningTimes: conversationRunningTimesForSave,
+      // aicc_planning#235: a tab a save gives no conversation, since another tab has it.
+      log: logInfo,
     },
     save: saveSessionState,
     load: loadSessionState,

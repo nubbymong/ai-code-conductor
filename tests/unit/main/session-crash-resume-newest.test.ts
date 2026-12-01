@@ -11,7 +11,8 @@
 //      is newer than the saved file, names another conversation, and its
 //      transcript is there (session-restore-newest.ts); anything else, and
 //      every file an older version saved with no newer record, restores
-//      exactly as before.
+//      exactly as before, apart from the one-tab rule pinned at the bottom
+//      of this file (aicc_planning#235).
 //   3. That runs before the first spawn, so the spawn's resume bind keeps
 //      the record on the newer conversation.
 //   4. A tab whose new transcript is not written yet (Claude Code writes it
@@ -748,11 +749,13 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
     let t = 0
     const readRecord = vi.fn(async () => { throw new Error('logging worker not available (state=restarting)') })
     const log = vi.fn()
-    const state = await preferNewerConversationRecords(file([onA('T1'), onA('T2')]), {
+    // Each tab on its own conversation (aicc_planning#235: two tabs saved on
+    // one conversation never both keep it, which the describe below pins).
+    const state = await preferNewerConversationRecords(file([onA('T1'), { id: 'T2', resumeUuid: B.uuid, resumeCwd: B.cwd }]), {
       recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable, log,
       now: () => t, sleep: async (ms) => { t += ms }, waitMs: 500, retryMs: 100,
     })
-    expect(state!.sessions.map((s) => s.resumeUuid)).toEqual([A.uuid, A.uuid])
+    expect(state!.sessions.map((s) => s.resumeUuid)).toEqual([A.uuid, B.uuid])
     expect(log.mock.calls.map((c) => c[0]).join('\n')).toMatch(/could not be read in time/)
   })
 
@@ -835,5 +838,97 @@ describe('whose tabs the start reads: the provider packages declare it (aicc_pla
     const packages: Array<[ProviderId, { recordedByTranscriptBinder?: true }]> = [['claude', new ClaudeProvider()], ['codex', new CodexProvider()]]
     expect(packages.map(([id, p]) => [id, p.recordedByTranscriptBinder === true])).toEqual([['claude', true], ['codex', false]])
     for (const [id, p] of packages) expect(binderRecords(id)).toBe(p.recordedByTranscriptBinder === true)
+  })
+})
+
+// aicc_planning#235: the saved file itself could name one conversation on two
+// tabs (an exited tab's conversation, or a restored tab's before it started,
+// opened with /resume in another tab; 2.1.3-beta.23 and earlier wrote it), and
+// the restore step only ever compared moves. Both tabs resumed it and wrote
+// one transcript. Now one tab keeps it and the other restores with none (the
+// resume picker), named in the log, so a file an older version wrote is
+// recovered at its first start.
+describe('the start keeps one conversation on one tab (aicc_planning#235)', () => {
+  const SAVED_AT = 5_000
+  /** A saved file; `savedAt` null for one with no save time. */
+  const file = (tabs: Array<Record<string, unknown>>, savedAt: number | null = SAVED_AT): SessionState =>
+    ({ sessions: tabs.map((t) => ({ provider: 'claude', ...t })) as any, activeSessionId: null, ...(savedAt === null ? {} : { savedAt }) } as SessionState)
+  const on = (id: string, t: { uuid: string; cwd: string }) => ({ id, resumeUuid: t.uuid, resumeCwd: t.cwd })
+  const rec = (t: { uuid: string }, updatedAt: number): ConversationRecord => ({ uuid: t.uuid, path: pathOf(t), updatedAt })
+  const readable = (p: string) => { const t = ALL.find((x) => pathOf(x) === p); return t ? { ...t } : null }
+  const run = async (state: SessionState, records: Record<string, ConversationRecord | null> = {}) => {
+    const log = vi.fn()
+    const out = await preferNewerConversationRecords(state, { recordsConversationsOf: binderRecords, readRecord: async (id) => records[id] ?? null, resolveResumeTargetFromTranscript: readable, log })
+    return { out: out!, text: log.mock.calls.map((c) => c[0]).join('\n') }
+  }
+  const targets = (s: SessionState) => s.sessions.map((x) => x.resumeUuid)
+
+  it('a file with one conversation on two tabs and no newer record: the first keeps it, the other restores with none, and the log names both', async () => {
+    const { out, text } = await run(file([on('T1', A), on('T2', A)]))
+    expect(targets(out)).toEqual([A.uuid, undefined])
+    expect(out.sessions[1].resumeCwd).toBeUndefined()
+    expect(text).toMatch(/tab T2 resumes no conversation \(the saved tab state named 11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa, which tab T1 is also saved on and keeps \(it comes first in the tab list\); one conversation is never resumed by two tabs, so this tab starts without it\)/)
+    expect(text).toMatch(/tab T1 resumes 11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa/)
+  })
+
+  it('the tab whose conversation record names it keeps it, wherever it is in the list', async () => {
+    const { out, text } = await run(file([on('T1', A), on('T2', A)]), { T2: rec(A, SAVED_AT - 1) })
+    expect(targets(out)).toEqual([undefined, A.uuid])
+    expect(text).toMatch(/tab T1 resumes no conversation .*which tab T2 is also saved on and keeps \(its conversation record names it\)/)
+  })
+
+  it('a bound mark beside the lost target goes too, so it is never followed later', async () => {
+    const { out } = await run(file([on('T1', A), { ...on('T2', A), pendingResumeUuid: B.uuid }]))
+    expect(out.sessions[1]).not.toHaveProperty('pendingResumeUuid')
+    expect(out.sessions[1]).not.toHaveProperty('resumeUuid')
+  })
+
+  it('three tabs on one conversation: one keeps it', async () => {
+    const { out } = await run(file([on('T1', A), on('T2', A), on('T3', A)]), { T3: rec(A, SAVED_AT - 1) })
+    expect(targets(out)).toEqual([undefined, undefined, A.uuid])
+  })
+
+  it('a file with no save time: the first tab keeps it', async () => {
+    const { out, text } = await run(file([on('T1', A), on('T2', A)], null), { T2: rec(A, SAVED_AT + 1) })
+    expect(targets(out)).toEqual([A.uuid, undefined])
+    expect(text).toMatch(/tab T2 resumes no conversation \(the saved tab state named 11111111-aaaa.*which tab T1 is also saved on and keeps/)
+  })
+
+  it('one conversation saved in two cases is still one: one tab keeps it, with or without a save time', async () => {
+    const upper = { ...A, uuid: A.uuid.toUpperCase() }
+    for (const savedAt of [SAVED_AT, null]) {
+      const { out } = await run(file([on('T1', A), on('T2', upper)], savedAt))
+      expect(targets(out)).toEqual([A.uuid, undefined])
+    }
+    // The tab whose record names it keeps it, whatever the case of either.
+    const { out } = await run(file([on('T1', upper), on('T2', A)]), { T2: rec(A, SAVED_AT - 1) })
+    expect(targets(out)).toEqual([undefined, A.uuid])
+  })
+
+  it('a tab that moves to its newer record leaves the shared conversation to the other, which keeps it', async () => {
+    const { out } = await run(file([on('T1', A), on('T2', A)]), { T1: rec(B, SAVED_AT + 1) })
+    expect(targets(out)).toEqual([B.uuid, A.uuid])
+  })
+
+  it('no cross: tabs on different conversations, and Codex and terminal-only tabs, are never changed', async () => {
+    const state = file([on('T1', A), on('T2', B), { ...on('X', A), provider: 'codex' }, { ...on('S', A), shellOnly: true }])
+    const copy = JSON.parse(JSON.stringify(state))
+    const { out } = await run(state)
+    expect(out).toEqual(copy)
+  })
+
+  it('way 1 end to end: an exited tab, its conversation opened in another tab, then a hard stop: one tab resumes it, the other comes back on the resume picker', async () => {
+    const r = rig()
+    r.binder.registerRun('T1', A.cwd, 1)
+    r.bind('T1', A)
+    r.binder.registerRun('T2', B.cwd, 1)
+    r.bind('T2', B)
+    r.rendererSave([{ id: 'T1' }, { id: 'T2' }])
+    r.binder.endRun('T1') // T1's Claude Code exits; the tab stays open
+    r.rendererSave([{ id: 'T1' }, { id: 'T2' }])
+    r.advance(1_000)
+    r.bind('T2', A) // /resume A in T2: saved at once
+    const state = await r.nextStart()
+    expect(Object.fromEntries(state!.sessions.map((s) => [s.id, s.resumeUuid]))).toEqual({ T1: undefined, T2: A.uuid })
   })
 })

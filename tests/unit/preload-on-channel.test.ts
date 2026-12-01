@@ -32,6 +32,7 @@ const api = el.exposed.electronAPI as {
     onData: (sessionId: string, cb: (data: string) => void) => () => void
     onExit: (sessionId: string, cb: (exitCode: number) => void) => () => void
     kill: (sessionId: string, reason?: 'restart') => void
+    onHeldTerminalLost: (cb: (sessionId: string) => void) => () => void
   }
 }
 const CH = IPC.WINDOW_MAXIMIZED_CHANGED
@@ -148,5 +149,36 @@ describe('preload bridge -- dynamic channels and the exposed surface', () => {
       [IPC.PTY_KILL, 'sess-2'],
       [IPC.PTY_KILL, 'sess-3'],
     ])
+  })
+})
+
+// 2.1.3-beta.24 (aicc_planning#473; the recheck: this check had no test):
+// main says on one channel which held terminal was lost, by its id, and the
+// tab starts it again. Only an id of text, 1 to 200 characters (the most
+// pty-handlers' sessionIdSchema takes), reaches the renderer's callback.
+describe('pty.onHeldTerminalLost -- only a terminal id reaches the callback', () => {
+  it('a non-string, an empty string and a 201-character id do not; a 200-character id does, as the payload only; the disposer removes exactly its own listener', () => {
+    const ch = IPC.PTY_HELD_TERMINAL_LOST
+    const cb = vi.fn()
+    const other = vi.fn()
+    const off = api.pty.onHeldTerminalLost(cb)
+    api.pty.onHeldTerminalLost(other)
+    expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
+    for (const bad of [undefined, null, 42, true, { id: 'tab-a' }, ['tab-a'], '', 'a'.repeat(201)]) deliver(ch, bad)
+    expect(cb).not.toHaveBeenCalled()
+    expect(other).not.toHaveBeenCalled()
+    const longest = 'a'.repeat(200)
+    deliver(ch, longest)
+    // One argument: the id, never the IpcRendererEvent.
+    expect(cb.mock.calls).toEqual([[longest]])
+    const [, registered] = el.ipcRenderer.on.mock.calls[0]
+    off()
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledWith(ch, registered)
+    expect(el.listeners.get(ch)).toHaveLength(1)
+    deliver(ch, 'tab-a')
+    expect(cb).toHaveBeenCalledTimes(1)
+    expect(other.mock.calls).toEqual([[longest], ['tab-a']])
   })
 })

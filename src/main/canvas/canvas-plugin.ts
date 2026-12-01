@@ -15,7 +15,7 @@
 
 import * as fs from 'fs'
 import * as path from 'path'
-import { atomicWriteSecure, hardenCredentialDir, mkdirSecure } from '../account-profiles'
+import { atomicWriteSecure, hardenCredentialDir, hardenCredentialDirOffThread, mkdirOnce, mkdirSecure, realFolderId } from '../account-profiles'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { logWarn } from '../debug-logger'
 
@@ -721,8 +721,9 @@ let ensured: string | undefined
 
 /**
  * Materialize the plugin under the resources dir and return its path for
- * `--plugin-dir`, or null when it could not be written (the session then
- * launches without it — the plugin is a convenience, never a spawn blocker).
+ * `--plugin-dir`, or null when it could not be written or a folder of it was
+ * not the one its rebuild made (rebuildSteps). The session then launches
+ * without it: the plugin is a convenience, never a spawn blocker.
  *
  * The directory is WIPED and rewritten first, every app run.
  *
@@ -756,26 +757,8 @@ export function ensureCanvasPlugin(): string | null {
     // that is not exactly ours, down to the bytes, is rebuilt from nothing.
     if (ensured === pluginDir && treeIsPristine(pluginDir)) return ensured
     ensured = undefined
-    // CCC-owned tree: anything already here is not ours (or is a stale copy
-    // from an older version) and does not get to survive.
-    fs.rmSync(pluginDir, { recursive: true, force: true })
-    for (const rel of OWNED_DIRS) {
-      const dir = path.join(pluginDir, rel)
-      mkdirSecure(dir)
-      // Owner-only, explicitly, and parents first so each child is created
-      // under an already-restricted parent rather than inheriting and being
-      // fixed up afterwards: mkdirSecure/atomicWriteSecure refuse planted
-      // symlinks but do NOT restrict permissions unless asked, so this tree
-      // would otherwise land 0755/0644 on POSIX and on whatever the resources
-      // dir happens to grant on Windows. SKILL.md is instruction content fed to
-      // the agent every session — its integrity is the whole point.
-      if (!hardenCredentialDir(dir)) {
-        logWarn(`[canvas-plugin] could not restrict permissions on ${dir}; it keeps whatever access its parent grants`)
-      }
-    }
-    for (const [rel, bytes] of OWNED_FILES) {
-      atomicWriteSecure(path.join(pluginDir, rel), bytes, 0o600)
-    }
+    const steps = rebuildSteps(pluginDir)
+    for (let r = steps.next(); !r.done; r = steps.next(hardenCredentialDir(r.value)));
     ensured = pluginDir
     return ensured
   } catch (err) {
@@ -784,7 +767,121 @@ export function ensureCanvasPlugin(): string | null {
   }
 }
 
+/**
+ * The rebuild, in its order: the tree wiped, then each owned folder made and
+ * made owner-only before anything is made inside it, then the owned files.
+ * Each folder to make owner-only is handed out (yielded), and the rebuild goes
+ * on only once it is handed back whether that took, so the synchronous
+ * rebuild (ensureCanvasPlugin) and the one that hardens off the main thread
+ * (ensureCanvasPluginOffThread) are one sequence and cannot differ in order.
+ *
+ * A folder it could not make owner-only is logged and the rebuild goes on:
+ * that folder keeps whatever access its parent grants.
+ *
+ * It throws, so the session starts without the plugin (the caller answers
+ * null and memoises nothing), whenever a folder of the tree is not one it
+ * made itself:
+ *   - a folder it could not make: each is made once, not recursively (a
+ *     parent that is gone is not made again from below it) and not over
+ *     anything already there (right after the removal, nothing should be),
+ *     so each folder below the root is made under a parent that this
+ *     rebuild made, once that parent's hardening has answered;
+ *   - a folder that is not, by the time its hardening answers or once the
+ *     files are written, the folder this rebuild made (its file identity,
+ *     never a link's): an answer about another folder at that path says
+ *     nothing about this one.
+ */
+function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
+  // CCC-owned tree: anything already here is not ours (or is a stale copy
+  // from an older version) and does not get to survive.
+  fs.rmSync(pluginDir, { recursive: true, force: true })
+  // The resources folder it sits in, made when it is not there yet. That is
+  // the user's folder, above the tree; the tree's own folders are made below,
+  // one at a time.
+  mkdirSecure(path.dirname(pluginDir))
+  /** Each folder of the tree, root first, with the identity it had when this
+   *  rebuild made it. */
+  const made: Array<[dir: string, id: string]> = []
+  for (const rel of OWNED_DIRS) {
+    const dir = path.join(pluginDir, rel)
+    const id = mkdirOnce(dir)
+    // Owner-only, explicitly, and parents first so each child is created
+    // under an already-restricted parent rather than inheriting and being
+    // fixed up afterwards: mkdirSecure/atomicWriteSecure refuse planted
+    // symlinks but do NOT restrict permissions unless asked, so this tree
+    // would otherwise land 0755/0644 on POSIX and on whatever the resources
+    // dir happens to grant on Windows. SKILL.md is instruction content fed to
+    // the agent every session — its integrity is the whole point.
+    if (!(yield dir)) {
+      logWarn(`[canvas-plugin] could not restrict permissions on ${dir}; it keeps whatever access its parent grants`)
+    }
+    if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
+    made.push([dir, id])
+  }
+  for (const [rel, bytes] of OWNED_FILES) {
+    atomicWriteSecure(path.join(pluginDir, rel), bytes, 0o600)
+  }
+  // Last, before the caller hands the tree out (`ensured`): every folder, the
+  // root first, is still the one this rebuild made.
+  for (const [dir, id] of made) {
+    if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
+  }
+}
+
+/** The rebuild under way off the main thread, which a second call joins. */
+let rebuildingOffThread: Promise<string | null> | null = null
+
+/**
+ * ensureCanvasPlugin with each folder made owner-only off the main thread
+ * (hardenCredentialDirOffThread, aicc_planning#451): the same check of the
+ * tree, the same rebuild in the same order (rebuildSteps), the same answer
+ * and the same memo. For a session start to await before its spawn
+ * (spawn-folders-ahead.ts), whose own ensureCanvasPlugin then finds the tree
+ * ready and hardens nothing on the main thread; a tree that is not exactly
+ * ours by then is rebuilt there, as before. Never rejects.
+ *
+ * Each folder is hardened without the read that would prove a folder it
+ * wrote (`readBackAfterWrite: false`), so this asks icacls exactly what the
+ * synchronous rebuild asks: nothing reads that memo for these folders (the
+ * spawn checks the tree, not the memo, and a rebuild makes new folders).
+ *
+ * Two starts asking at once (tabs restored together) share one rebuild: a
+ * second rebuild would wipe the tree under the first one's hardening.
+ */
+export function ensureCanvasPluginOffThread(): Promise<string | null> {
+  if (rebuildingOffThread) return rebuildingOffThread
+  const run = (async (): Promise<string | null> => {
+    try {
+      const pluginDir = path.join(getResourcesDirectory(), 'canvas-plugin')
+      if (ensured === pluginDir && treeIsPristine(pluginDir)) return ensured
+      ensured = undefined
+      const steps = rebuildSteps(pluginDir)
+      for (let r = steps.next(); !r.done; r = steps.next(await hardenCredentialDirOffThread(r.value, { readBackAfterWrite: false })));
+      ensured = pluginDir
+      return ensured
+    } catch (err) {
+      logWarn(`[canvas-plugin] could not materialize the canvas plugin: ${String(err)}`)
+      return null
+    }
+  })()
+  rebuildingOffThread = run
+  void run.then(() => { if (rebuildingOffThread === run) rebuildingOffThread = null })
+  return run
+}
+
+/** Whether the plugin was materialized in this run for the resources folder
+ *  set now: the memo ensureCanvasPlugin answers from (it checks the tree
+ *  itself at the spawn). Starts nothing and never throws. */
+export function canvasPluginMaterialized(): boolean {
+  try {
+    return ensured !== undefined && ensured === path.join(getResourcesDirectory(), 'canvas-plugin')
+  } catch {
+    return false
+  }
+}
+
 /** Test seam. */
 export function _resetCanvasPluginForTest(): void {
   ensured = undefined
+  rebuildingOffThread = null
 }

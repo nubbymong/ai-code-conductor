@@ -4,7 +4,7 @@ import type { Session } from '../stores/sessionStore'
 import { partnerShellOf } from '../utils/partnerShell'
 
 interface Props {
-  session: Pick<Session, 'configId' | 'createdAt' | 'sessionType' | 'workingDirectory' | 'sshConfig'>
+  session: Pick<Session, 'configId' | 'createdAt' | 'sessionType' | 'workingDirectory' | 'sshConfig' | 'partnerGeneration'>
   /** The partner's own PTY id, `<session id>-partner` (App names it). */
   ptyId: string
   /** The assistant of the session the partner sits beside ("Claude"). */
@@ -68,8 +68,11 @@ export default function PartnerTerminalPane({ session, ptyId, agentName, isActiv
           Back to {agentName}
         </button>
       </div>
+      {/* Mounted again with the tab (createdAt), or on its own when its held
+          terminal was lost (partnerGeneration, aicc_planning#473), so a
+          partner that starts again leaves the session's view as it is. */}
       <TerminalView
-        key={ptyId + '-' + session.createdAt}
+        key={ptyId + '-' + session.createdAt + '-' + (session.partnerGeneration ?? 0)}
         sessionId={ptyId}
         configId={session.configId}
         cwd={partner.cwd}

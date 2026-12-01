@@ -13,7 +13,9 @@
  * quit: each ended, its record and what it left on disk removed. A tab asking
  * on another account (a Codex lease's, or the account a Claude Code launch
  * names) takes nothing over, and its launch ends the kept session first. A
- * take-over that cannot attach says so in the tab, exits 1 and starts nothing.
+ * take-over that cannot attach says so in the tab, exits 1 and starts nothing;
+ * one whose holder is gone when it attaches again later tells its tab first,
+ * so the tab starts again on its own (aicc_planning#473).
  * A Codex session kept on its resume list carries its pick through the record
  * to the take-over, or to the removal when it is ended (aicc_planning#419).
  *
@@ -46,6 +48,7 @@ import { setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunc
 import * as keptSeam from '../../../src/main/sessions/kept-launches'
 import { heldAgentSessionId } from '../../../src/main/session-helper/protocol'
 import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
+import { LOST_EXIT_CODE, setHeldTerminalLostNotice, type HelperPty } from '../../../src/main/session-helper/helper-pty'
 import { FakeHelper, type FakeHolder } from './session-helper-fake-holder'
 
 const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
@@ -341,6 +344,26 @@ describe('the next start after an update: a restored tab takes its kept session 
     await until(() => !!hc.attached && hc.attached !== first && hc.attached.ackedCaps.includes('mcp'), 'the attach again')
     await until(() => served.length === 2, 'the stream to be served again')
     expect(served[1].opts).toBeUndefined()
+  })
+
+  it('its holder gone when the take-over attaches again (aicc_planning#473): its tab is told, before its exit, so it starts again on its own', async () => {
+    const { hc } = await updated()
+    await startedWith(makeManager())
+    const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)!
+    await until(() => !!hc.attached?.ackedCaps.includes('mcp'), 'the take-over to attach')
+    // Listened to from now on only: run 1's terminals were let go of, never lost.
+    const seen: string[] = []
+    setHeldTerminalLostNotice((id) => { seen.push(`told ${id}`) })
+    try {
+      taken.pty.onExit((e) => seen.push(`exit ${e.exitCode}`))
+      hc.vanish()
+      await until(() => seen.some((s) => s.startsWith('exit ')), 'the take-over to exit')
+      await (taken.pty as HelperPty).ended
+      expect(seen).toEqual([`told ${CLAUDE_TAB}`, `exit ${LOST_EXIT_CODE}`])
+      expect(ptySpawn).not.toHaveBeenCalled()
+    } finally {
+      setHeldTerminalLostNotice(undefined)
+    }
   })
 })
 

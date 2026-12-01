@@ -38,12 +38,20 @@
       "reason": "Reads and parses source files only: the node-pty require and import the rules see are text inside its self-test strings, which it parses and never runs, and it reads the folder itself with no git process. No process starts."
     },
     {
+      "path": "tests/unit/main/main-thread-ops.test.ts",
+      "reason": "Names icacls only as the text of a program path handed to timedStart, whose start is a test function that moves a fake clock; the one CLI runner start goes through an injected fake spawn. The clocks and the log are faked. No process starts, no ACL is read or changed and no link is made."
+    },
+    {
       "path": "tests/unit/main/sentinel-start-steps-wait.test.ts",
       "reason": "Names icacls only in its fake child_process, which answers or refuses every program start the code it drives makes; the headless runner is a recording fake, the owner-only rule is a test rule and the account resolver links nothing. No process starts, no ACL is changed and no link is made."
     },
     {
       "path": "tests/unit/main/spawn-claude-no-node.test.ts",
       "reason": "Its only real process starts are in its last block, the macOS/Linux launch line in real POSIX shells: that block is skipped on Windows (its list of shells is empty there), and elsewhere it starts only /bin/sh-family shells on stub programs it writes into its own temp folder, with PATH naming only that folder and a 10 s limit, never a real node or Claude Code. Every Windows case mocks the program lookup and starts nothing."
+    },
+    {
+      "path": "tests/unit/main/spawn-folders-off-main-thread.test.ts",
+      "reason": "Names icacls only as the program its fake child_process answers from an in-memory access list: execFileSync and execFile answer from memory (execFile's callback only when the test answers it), and every other program start (spawn, spawnSync, exec, execSync, fork) throws. Its folders, its home and its resources folder are plain temp folders of its own, made so the steps can read their file identity, and the session writers and the canvas plugin write their files into them. No process starts, no ACL is read or changed and no link is made."
     },
     {
       "path": "tests/unit/main/spawn-site-inventory.test.ts",

@@ -25,12 +25,15 @@ export function registerResumeHandlers(): void {
   // every authenticated EXACT bind) when the session has none. A heuristic
   // (newest-file) guess is used only in the hooks-off fallback below, never with
   // hooks on — that folder scan is what resumed a sibling card's conversation
-  // for same-repo sessions. Its only caller is Save and close (App.tsx). Restore
-  // does not come here: it resumes what session-state.json names, or the row
-  // when that file is behind it (aicc_planning#466: the session:load step,
-  // session-restore-newest.ts has the rules). Returns {uuid,cwd} or null; fully
-  // fail-safe (any miss => null) so the renderer's save-time enrichment simply
-  // omits the field.
+  // for same-repo sessions. Its callers are Save and close (App.tsx) and, from
+  // 2.1.3-beta.24, a tab whose held terminal was lost, which starts again on
+  // the conversation this names for its own id (aicc_planning#473,
+  // renderer/utils/heldTerminalLost.ts). Restore does not come here: it
+  // resumes what session-state.json names, or the row when that file is
+  // behind it (aicc_planning#466: the session:load step,
+  // session-restore-newest.ts has the rules). Returns {uuid,cwd} or null;
+  // fully fail-safe (any miss => null) so the renderer's save-time enrichment
+  // simply omits the field, and a lost tab starts as its own Restart does.
   ipcMain.handle(IPC.LOGS_GET_RESUME_TARGET, async (_e, sessionId: string) => {
     try {
       sessionIdSchema.parse(sessionId)

@@ -265,6 +265,9 @@ export class FakeHolder {
   busies = 0
   /** Answers term.attach; false leaves it unanswered. */
   answerAttach = true
+  /** Its session is ending (its away clock ran out just as an attach came):
+   *  term.attach is answered `not-found` (aicc_planning#473). */
+  endingNow = false
   /** Set: the next attach's replay stops after `at` bytes and its connection
    *  is closed there (`busy`), as one that fell behind is; `then` runs after
    *  the close. Once. */
@@ -546,6 +549,7 @@ export class FakeHolder {
         return
       case 'term.attach': {
         if (!this.launch) return err('not-found', 'nothing launched')
+        if (this.endingNow) return err('not-found', 'the session is ending')
         if (!this.answerAttach) return
         const from = Number(m.from)
         const ringEnd = this.ringStart + this.ring.length
@@ -699,6 +703,16 @@ export class FakeHolder {
     const c = this.attached
     if (!c) return
     c.sendJson({ t: 'error', code: 'busy', text: 'this connection fell 256 chunks behind the output' })
+    c.close()
+  }
+
+  /** No frame came from the app on the attached connection in 60 s (its main
+   *  process stalled, aicc_planning#473): `timeout`, then a close, as the
+   *  holder's IDLE_TIMEOUT does. The holder stays. */
+  idleTimeout(): void {
+    const c = this.attached
+    if (!c) return
+    c.sendJson({ t: 'error', code: 'timeout', text: 'no frame from the app in 60 seconds' })
     c.close()
   }
 

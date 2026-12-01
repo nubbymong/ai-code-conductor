@@ -1,12 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { getConductorMcpPort, issueMcpSessionToken } from '../conductor-mcp-server'
 import { getProvider } from '../providers'
 import type { HeldToolRelay } from '../providers/types'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
+import { localSessionFilesDir } from './local-session-files-dir'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -15,7 +15,7 @@ import { SID_RE } from '../session-helper/protocol'
  */
 export function getLocalSessionSettingsPath(sessionId: string): string {
   const safeSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(os.homedir(), '.claude', `settings-${safeSid}.json`)
+  return path.join(localSessionFilesDir(), `settings-${safeSid}.json`)
 }
 
 /**
@@ -25,7 +25,7 @@ export function getLocalSessionSettingsPath(sessionId: string): string {
  */
 export function getLocalSessionMcpConfigPath(sessionId: string): string {
   const safeSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(os.homedir(), '.claude', `mcp-${safeSid}.json`)
+  return path.join(localSessionFilesDir(), `mcp-${safeSid}.json`)
 }
 
 /**
@@ -42,7 +42,7 @@ export function getLocalSessionMcpConfigPath(sessionId: string): string {
  */
 export function getLocalSessionStatusUrlPath(sessionId: string): string {
   const safeSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(os.homedir(), '.claude', `ccc-status-${safeSid}.url`)
+  return path.join(localSessionFilesDir(), `ccc-status-${safeSid}.url`)
 }
 
 /**
@@ -143,7 +143,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // (below), so a throw on the way leaves the session counted as reporting nothing.
   launchedWithoutAppStatusLine.add(sessionId)
   let appStatusLine = false
-  const claudeDir = path.join(os.homedir(), '.claude')
+  const claudeDir = localSessionFilesDir()
   // ~/.claude is created securely inside writeJsonSecurely (mkdirSecure + 0700) at
   // write time -- no plain mkdir here, which would silently accept a pre-planted
   // junction. The settings.json read below fails closed if the dir is absent.

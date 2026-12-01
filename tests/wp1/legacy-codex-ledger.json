@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
-  "manifestHead": "cbe9d9d8d5559447064bbd6fda10592a97218650",
+  "manifestPathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
+  "manifestHead": "59d3f1b57bfba84f43c22a73648458226ad3ec47",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -383,12 +383,13 @@
     {
       "path": "build/installer.nsh",
       "predicates": [
+        "P04",
         "P14"
       ],
       "category": "OTHER",
       "disposition": "replace",
-      "evidence": "2.1.3-beta.18 section 7.1 (aicc_planning#407): a full uninstall (never an update) removes this user's Codex resume-list pick folders (ccc-codex-pick-*) from the temp folder, in the copy of the uninstaller the user started, by the app's start-up rule less its age bound (spawn.ts sweepStaleCodexPickFolders): a real folder directly in the temp folder, not a link, holding nothing but plain files named pick.json or pick.json.<16 hex>.tmp, each removed by name, then the folder with plain RMDir; it names Codex only as that folder prefix and in comments, and starts no Codex process (WP1.68); tests/unit/main/installer-branding-guard.test.ts; tests/unit/main/installer-nsis-behaviour.test.ts",
-      "note": "matched since 2.1.3-beta.18 section 7.1 (was not matched); P14: the pick folders' prefix, macro names, notes and comments"
+      "evidence": "2.1.3-beta.18 section 7.1 (aicc_planning#407): a full uninstall (never an update) removes this user's Codex resume-list pick folders (ccc-codex-pick-*) from the temp folder, in the copy of the uninstaller the user started, by the app's start-up rule less its age bound (spawn.ts sweepStaleCodexPickFolders): a real folder directly in the temp folder, not a link, holding nothing but plain files named pick.json or pick.json.<16 hex>.tmp, each removed by name, then the folder with plain RMDir; it names Codex only as that folder prefix and in comments, and starts no Codex process (WP1.68); tests/unit/main/installer-branding-guard.test.ts; tests/unit/main/installer-nsis-behaviour.test.ts; 2.1.3-beta.24 (aicc_planning#468): the uninstaller removes the user's data only when asked and never from a folder that is, holds or is inside the user's Codex folder: it reads .codex in the user's own folder and the folder CODEX_HOME names only to refuse such a folder (CccUserFolderUsable), never to resolve, read or write a Codex home, and the codex-hooks and codex-realms names only to remove the app's own folders of those names (WP1.68); tests/unit/main/installer-branding-guard.test.ts; tests/unit/main/installer-nsis-behaviour.test.ts",
+      "note": "matched since 2.1.3-beta.18 section 7.1 (was not matched); P14: the pick folders' prefix, macro names, notes and comments; P04 since 2.1.3-beta.24 (aicc_planning#468): .codex and CODEX_HOME read only as folders the data removal refuses"
     },
     {
       "path": "docs/USER_GUIDE.md",
@@ -5500,6 +5501,16 @@
       "note": ""
     },
     {
+      "path": "src/renderer/utils/heldTerminalLost.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.24 (aicc_planning#473): a tab whose held terminal lost its holder starts again on its own through its own Restart, resuming the conversation main knows it was on by the tab's own id, else as its provider's Restart starts it (restartPicksConversation; a Codex tab resumes the conversation main keeps for it); no provider name is compared here (WP1.68); tests/unit/renderer/held-terminal-lost.test.ts",
+      "note": "comment text only; the provider rule is restartPicksConversation in utils/launchAccount.ts"
+    },
+    {
       "path": "src/renderer/utils/imageTransfer.ts",
       "predicates": [
         "P11"
@@ -8539,22 +8550,24 @@
     {
       "path": "tests/unit/main/installer-branding-guard.test.ts",
       "predicates": [
+        "P04",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "test created by 2.1.1-beta.3, after the WP1 baseline; 2.1.3-beta.18 section 7.1 (aicc_planning#407) added the static cases for the uninstaller's Codex pick folders' clean-up (tests/unit/main/installer-branding-guard.test.ts): inserted once under the non-update guard after the helper clean-up, the user's copy, the temp folder only, the app's prefix and file names read from spawn.ts and the picker library, the link check before reading and before deleting, files by name and no RMDir /r (WP1.68)",
-      "note": "matched since 2.1.3-beta.18 section 7.1 (was not matched); reads build/installer.nsh, spawn.ts and the picker library as text, nothing started"
+      "evidence": "test created by 2.1.1-beta.3, after the WP1 baseline; 2.1.3-beta.18 section 7.1 (aicc_planning#407) added the static cases for the uninstaller's Codex pick folders' clean-up (tests/unit/main/installer-branding-guard.test.ts): inserted once under the non-update guard after the helper clean-up, the user's copy, the temp folder only, the app's prefix and file names read from spawn.ts and the picker library, the link check before reading and before deleting, files by name and no RMDir /r (WP1.68); 2.1.3-beta.24 (aicc_planning#468) added the static cases for the uninstaller's data removal, which pin that it refuses the user's .codex folder and the folder CODEX_HOME names (WP1.68)",
+      "note": "matched since 2.1.3-beta.18 section 7.1 (was not matched); reads build/installer.nsh, spawn.ts and the picker library as text, nothing started; P04 since 2.1.3-beta.24: the pinned refusal lines name .codex and CODEX_HOME"
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",
       "predicates": [
+        "P04",
         "P13"
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "existing test retained; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP1.33 mapping: 2.1.3-beta.18 section 7.1 (aicc_planning#407) added the uninstall probe's Codex pick folder cases (real makensis over a fixture temp folder: the app's own folders go, every other folder, a link and a link inside one stay, nothing on an update) and points the probe's temp folder at a fixture; the other cases are unchanged; tests/unit/main/installer-nsis-behaviour.test.ts",
-      "note": "matched since 2.1.3-beta.18 section 7.1 (was not matched); fixture folders named like the pick folders only, no Codex process"
+      "evidence": "existing test retained; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP1.33 mapping: 2.1.3-beta.18 section 7.1 (aicc_planning#407) added the uninstall probe's Codex pick folder cases (real makensis over a fixture temp folder: the app's own folders go, every other folder, a link and a link inside one stay, nothing on an update) and points the probe's temp folder at a fixture; the other cases are unchanged; tests/unit/main/installer-nsis-behaviour.test.ts; 2.1.3-beta.24 (aicc_planning#468) added the uninstall probe's data removal cases, which point CODEX_HOME at a fixture folder and prove nothing in it is removed (WP1.33); tests/unit/main/installer-nsis-behaviour.test.ts",
+      "note": "matched since 2.1.3-beta.18 section 7.1 (was not matched); fixture folders named like the pick folders only, no Codex process; P04 since 2.1.3-beta.24: CODEX_HOME is a fixture value the probe sets, never the real one"
     },
     {
       "path": "tests/unit/main/launch-bindings-held-screen.test.ts",
@@ -8982,6 +8995,16 @@
       "note": "the Codex package registered as the app ships it with a stand-in session and a stand-in prepared launch; node-pty faked, nothing started"
     },
     {
+      "path": "tests/unit/main/pty-resume-owned-conversation.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.24 test (aicc_planning#235): through the real spawnPty, with a fake node-pty and a fake transcript binder, a Claude Code launch whose restored target is a conversation another tab is live on starts without it and the log says why, while its own conversation, one no live tab is on, and one the binder cannot answer for are resumed as before (WP1.68); tests/unit/main/pty-resume-owned-conversation.test.ts",
+      "note": "created by 2.1.3-beta.24 (aicc_planning#235); the P13 hits are the shared stand-ins for the Conductor tools server and the Codex canvas launch that every spawnPty test mocks; no Codex session is started"
+    },
+    {
       "path": "tests/unit/main/pty-session-liveness.test.ts",
       "predicates": [
         "P13"
@@ -9089,6 +9112,17 @@
       "disposition": "added",
       "evidence": "new 2.1.1-beta.3 test (tests/unit/main/pty-spawn-waits-for-script-folders.test.ts): while the start's check of the resources folder's scripts folders and the deploys into them still run, a local Claude Code or Codex launch is held as a prepared spawn and starts once they have run; a close while it waits starts nothing; a launch over SSH or a terminal-only one is not held (WP1.68); tests/unit/main/pty-spawn-waits-for-script-folders.test.ts",
       "note": "created by the 2.1.1-beta.3 scripts folders change; the Codex launch case added in its review fix pass"
+    },
+    {
+      "path": "tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.24 test (tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts): a local Claude Code start whose folders are still to make owner-only is held as a prepared spawn while that is done off the main thread, and starts once it is done; a close while it waits starts nothing; a launch over SSH, a terminal-only one or a Codex one is not held (WP1.68); tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
+      "note": "created by the aicc_planning#451 change (session folders made owner-only off the main thread); the Codex launch is named only as a launch this does not hold"
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",
@@ -11438,6 +11472,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.4 closure test (parity row 14): the guided tour's first card names the assistants in use, as the title bar reads them (usesClaude, usesCodex): both on word for word as before, Claude Code alone with Codex off or not answered yet, Codex alone with Claude Code off, and it follows a switch (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx; every card walked for Codex alone (no Claude), Claude Code alone (no Codex) and both on (word for word as before) (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx; WP2 PR 3 fixer 9 (gate 3, quality item 6, row 14): walk() returns each card's body and whole text, no shared state (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx; WP2 PR 4 P4.1 and P4.3 (rows 51, 53; 0014a464): the canvas card is one text for every assistant mix, and the help card names the assistant Ask runs on (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/held-terminal-lost.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.24 (aicc_planning#473) test (tests/unit/renderer/held-terminal-lost.test.ts): a lost held terminal starts again once through its own Restart, on its own conversation, at most once a minute; a Codex tab, which main knows no target for, restarts with no picker as its own Restart does (WP1.2)",
+      "note": "created by aicc_planning#473"
     },
     {
       "path": "tests/unit/renderer/held-terminal-tab.test.ts",

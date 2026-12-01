@@ -21,6 +21,8 @@ import type { DiscoveryBinding } from '../../../src/main/logging/transcript-disc
 
 const UUID_X = '11111111-1111-4111-8111-111111111111'
 const UUID_Y = '22222222-2222-4222-8222-222222222222'
+/** An id with hex letters, so upper-casing it changes it (UUID_X has none). */
+const UUID_HEX = 'abcdef12-aaaa-4bbb-8ccc-ddddeeeeffff'
 const pathFor = (uuid: string) => `/home/.claude/projects/proj/${uuid}.jsonl`
 
 interface BindCall { sessionId: string; path: string; confidence: 'exact' | 'heuristic' }
@@ -372,5 +374,99 @@ describe('aicc_planning#104 the last exact bind outlives the run', () => {
     binder.notifyTranscriptPath('s1', pathFor(UUID_X)) // the next hook or status line tick
     timers.advance(100)
     expect(binder.getLastExactResumeTarget('s1')).toBe(pathFor(UUID_X))
+  })
+})
+
+// aicc_planning#235: a tab whose Claude Code exited keeps its last exact bind
+// (aicc_planning#104), and the save stamps it from that bind. When another tab
+// then opens that conversation with /resume, the exited tab's kept bind no
+// longer says which conversation it is on: the new owner's bind drops it, so
+// the save stops naming the conversation on both tabs.
+describe('aicc_planning#235 a bind takes the conversation from every other tab', () => {
+  it("after tab b binds X, tab a's kept last exact bind of X is gone; a's own later bind puts one back", () => {
+    const { binder, timers } = makeHarness()
+    binder.registerRun('a', '/repo', 0)
+    binder.notifyTranscriptPath('a', pathFor(UUID_X))
+    timers.advance(100)
+    binder.endRun('a') // a's Claude Code exits; the tab stays open
+    expect(binder.getLastExactResumeTarget('a')).toBe(pathFor(UUID_X))
+    binder.registerRun('b', '/repo', 0)
+    binder.notifyTranscriptPath('b', pathFor(UUID_X)) // /resume X in tab b
+    timers.advance(100)
+    expect(binder.getExactResumeTarget('b')).toBe(pathFor(UUID_X))
+    expect(binder.getLastExactResumeTarget('a')).toBeNull()
+    expect(binder.getLastExactResumeTarget('b')).toBe(pathFor(UUID_X))
+    // b's run ends, a is restarted and takes X back: the kept bind follows it.
+    binder.endRun('b')
+    binder.registerRun('a', '/repo', 1)
+    binder.notifyTranscriptPath('a', pathFor(UUID_X))
+    timers.advance(100)
+    expect(binder.getLastExactResumeTarget('a')).toBe(pathFor(UUID_X))
+    expect(binder.getLastExactResumeTarget('b')).toBeNull()
+  })
+
+  it('the conversation is matched whatever its case', () => {
+    const { binder, timers } = makeHarness()
+    binder.notifyTranscriptPath('a', pathFor(UUID_HEX))
+    timers.advance(100)
+    binder.endRun('a')
+    binder.notifyTranscriptPath('b', pathFor(UUID_HEX.toUpperCase()))
+    timers.advance(100)
+    expect(binder.getLastExactResumeTarget('a')).toBeNull()
+    expect(binder.getLastExactResumeTarget('b')).toBe(pathFor(UUID_HEX.toUpperCase()))
+    // The other way round: b's kept bind is in upper case, a takes it back in lower case.
+    binder.endRun('b')
+    binder.notifyTranscriptPath('a', pathFor(UUID_HEX))
+    timers.advance(100)
+    expect(binder.getLastExactResumeTarget('b')).toBeNull()
+    expect(binder.getLastExactResumeTarget('a')).toBe(pathFor(UUID_HEX))
+  })
+
+  it("a bind of another conversation leaves the other tabs' kept binds alone", () => {
+    const { binder, timers } = makeHarness()
+    binder.notifyTranscriptPath('a', pathFor(UUID_X))
+    timers.advance(100)
+    binder.endRun('a')
+    binder.notifyTranscriptPath('b', pathFor(UUID_Y))
+    timers.advance(100)
+    expect(binder.getLastExactResumeTarget('a')).toBe(pathFor(UUID_X))
+    expect(binder.getLastExactResumeTarget('b')).toBe(pathFor(UUID_Y))
+  })
+
+  it('a refused bind takes nothing from the live owner', () => {
+    const { binder, timers } = makeHarness()
+    binder.notifyTranscriptPath('a', pathFor(UUID_X))
+    timers.advance(100)
+    binder.notifyTranscriptPath('b', pathFor(UUID_X)) // a is live on X: refused
+    timers.advance(100)
+    expect(binder.getLastExactResumeTarget('a')).toBe(pathFor(UUID_X))
+    expect(binder.getLastExactResumeTarget('b')).toBeNull()
+  })
+
+  it('liveOwnerOf names the tab whose live run owns the conversation, whatever its case, and none once that run ends', () => {
+    const { binder, timers } = makeHarness()
+    expect(binder.liveOwnerOf(UUID_HEX)).toBeNull()
+    binder.registerRun('a', '/repo', 0)
+    binder.notifyTranscriptPath('a', pathFor(UUID_HEX))
+    timers.advance(100)
+    expect(binder.liveOwnerOf(UUID_HEX)).toBe('a')
+    expect(binder.liveOwnerOf(UUID_HEX.toUpperCase())).toBe('a')
+    expect(binder.liveOwnerOf(UUID_Y)).toBeNull()
+    binder.endRun('a')
+    expect(binder.liveOwnerOf(UUID_HEX)).toBeNull()
+    // Bound in upper case, asked in lower case.
+    binder.registerRun('b', '/repo', 0)
+    binder.notifyTranscriptPath('b', pathFor(UUID_HEX.toUpperCase()))
+    timers.advance(100)
+    expect(binder.liveOwnerOf(UUID_HEX)).toBe('b')
+  })
+
+  it('liveOwnerOf never names a heuristic bind', () => {
+    const heuristic = makeScriptedHeuristic(() => ({ path: pathFor(UUID_X), confidence: 'heuristic' }))
+    const { binder, timers } = makeHarness({ heuristicBinder: heuristic.hb })
+    binder.registerRun('a', '/repo', 0)
+    timers.advance(20_000)
+    expect(binder.getLatestTranscriptPath('a')).toBe(pathFor(UUID_X))
+    expect(binder.liveOwnerOf(UUID_X)).toBeNull()
   })
 })

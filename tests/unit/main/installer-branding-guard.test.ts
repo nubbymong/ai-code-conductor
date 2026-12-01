@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ANIM_STEPS, artManifest, bmpMaxDelta, renderAll } from '../../../scripts/gen-installer-art.mjs'
 
@@ -604,16 +604,22 @@ describe('installer branding: page order and interface settings', () => {
     }
   })
 
-  it('the uninstaller has its own Welcome page, through electron-builder\'s customUnWelcomePage hook', () => {
+  it('the uninstaller has its own Welcome page, then the Your data page, through electron-builder\'s customUnWelcomePage hook', () => {
     const body = macroBody(readNsh(), 'customUnWelcomePage')
     expect(body).toMatch(/!define MUI_WELCOMEPAGE_TITLE "Uninstall AI Code Conductor"/)
     expect(body).toMatch(/!define MUI_WELCOMEPAGE_TEXT "[^"]+"/)
     expect(body).toMatch(/!insertmacro MUI_UNPAGE_WELCOME\b/)
-    // What it promises has to hold for customUnInstall: the CONFIG question is
-    // conditional on the folder existing, and the data folder is not touched.
+    // The Your data page follows the Welcome page (aicc_planning #468), and
+    // the CONFIG question it replaces is gone from customUnInstall. The
+    // Welcome page has a pre function, so the elevated copy can skip it.
+    expect(bodyCode(analyse(readNsh()), 'customUnWelcomePage').slice(-3)).toEqual([
+      '!define MUI_PAGE_CUSTOMFUNCTION_PRE un.CccUnWelcomePre',
+      '!insertmacro MUI_UNPAGE_WELCOME',
+      'UninstPage custom un.CccDataPage un.CccDataPageLeave',
+    ])
     const un = macroBody(readNsh(), 'customUnInstall')
-    expect(un).toMatch(/\$\{If\} \$\{FileExists\} "\$0\\CONFIG\\\*\.\*"/)
-    expect(un).not.toMatch(/DataDirectory/)
+    expect(un).not.toMatch(/MessageBox/)
+    expect(un).not.toMatch(/CONFIG/)
   })
 })
 
@@ -623,11 +629,18 @@ describe('installer branding: -WX in both compile passes', () => {
     // a warning, so a Function one pass compiles but never calls fails that
     // pass's build. Self-references (a timer killing itself) do not count.
     const lines = analyse(readNsh())
-    const scope = fileScope(lines)
+    // customUnWelcomePage is a hook electron-builder inserts at file scope,
+    // in the uninstaller pass only (assistedInstaller.nsh), so the page lines
+    // in it reference their Functions there (aicc_planning #468).
+    const hookPages = lines
+      .filter((l) => l.macro === 'customUnWelcomePage' && l.code !== '' && !/^!macro(end)?\b/.test(l.code))
+      .map((l) => ({ ...l, passes: ['un'] as Pass[] }))
+    const scope = [...fileScope(lines), ...hookPages]
     const defs = functionDefs(lines)
     expect(defs.map((d) => d.name)).toEqual(expect.arrayContaining([
       'CccBrandGuiInit', 'CccWelcomePre', 'CccWelcomeShow', 'CccFolderArt',
       'CccAnimStart', 'CccAnimTick', 'CccAnimShowFrame', 'CccAnimStop', 'DataDirPage', 'ResourcesDirPage',
+      'un.CccUnWelcomePre', 'un.CccDataPage', 'un.CccDataPageLeave',
     ]))
     const unreferenced: string[] = []
     for (const d of defs) {
@@ -1008,7 +1021,9 @@ describe('installer branding: copy', () => {
       ...[...src.matchAll(/!define MUI_WELCOMEPAGE_(?:TITLE|TEXT) "([^"]*)"/g)].map((m) => m[1]),
       ...[...src.matchAll(/!insertmacro MUI_HEADER_TEXT "([^"]*)" "([^"]*)"/g)].flatMap((m) => [m[1], m[2]]),
     ]
-    expect(strings.length).toBe(8)
+    // Four Welcome page strings (two pages), four folder page header strings,
+    // and the Your data page's title with no subtitle (aicc_planning #468).
+    expect(strings.length).toBe(10)
     for (const s of strings) {
       expect(s, s).not.toMatch(DASHES)
       expect(s, s).toMatch(/^[\x20-\x7e]*$/)
@@ -1038,6 +1053,9 @@ const bodyCode = (lines: NshLine[], name: string) =>
 
 /** A DetailPrint line with its text left out, so the wording can change. */
 const quiet = (c: string) => c.replace(/^DetailPrint ".*"$/, 'DetailPrint "..."')
+
+/** quiet, and a line CccUserFolderUsable hands to its ${SAY} macro, with its text left out. */
+const quietSay = (c: string) => quiet(c).replace(/^!insertmacro \$\{SAY\} ".*"$/, '!insertmacro ${SAY} "..."')
 
 /** `name` and every local macro it inserts, to any depth. */
 function reachableMacros(name: string, lines: NshLine[]): Set<string> {
@@ -1076,8 +1094,18 @@ describe('installer: the uninstaller removes the session helper folder, and noth
     const body = bodyCode(lines, 'customUnInstall')
     const at = body.indexOf('!insertmacro RemoveUserHelperFolder')
     expect(at, 'customUnInstall inserts RemoveUserHelperFolder').toBeGreaterThan(0)
-    // The Codex pick folders' clean-up (aicc_planning #407, below) shares the guard.
-    expect(body.slice(at - 1, at + 3)).toEqual(['${IfNot} ${isUpdated}', '!insertmacro RemoveUserHelperFolder', '!insertmacro RemoveUserCodexPickFolders', '${EndIf}'])
+    // The Codex pick folders' clean-up (aicc_planning #407, below), the caches
+    // and the data removal when asked (aicc_planning #468) share the guard.
+    expect(body.slice(at - 1, at + 8)).toEqual([
+      '${IfNot} ${isUpdated}',
+      '!insertmacro RemoveUserHelperFolder',
+      '!insertmacro RemoveUserCodexPickFolders',
+      'Push $R9',
+      '!insertmacro RemoveUserCaches $R9',
+      '!insertmacro CccRemoveUserDataIfAsked $R9',
+      'Pop $R9',
+      '${EndIf}',
+    ])
     const inserts = lines
       .filter((l) => /^!insertmacro\s+"?RemoveUserHelperFolder(Here)?\b/.test(l.code))
       .map((l) => `${l.macro}: ${l.code}`)
@@ -1418,7 +1446,8 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
     const body = bodyCode(lines, 'customUnInstall')
     const at = body.indexOf('!insertmacro RemoveUserCodexPickFolders')
     expect(at, 'customUnInstall inserts RemoveUserCodexPickFolders').toBeGreaterThan(0)
-    expect(body.slice(at - 2, at + 2)).toEqual(['${IfNot} ${isUpdated}', '!insertmacro RemoveUserHelperFolder', '!insertmacro RemoveUserCodexPickFolders', '${EndIf}'])
+    expect(body.slice(at - 2, at + 1)).toEqual(['${IfNot} ${isUpdated}', '!insertmacro RemoveUserHelperFolder', '!insertmacro RemoveUserCodexPickFolders'])
+    expect(body.slice(at + 1, at + 6)).toEqual(['Push $R9', '!insertmacro RemoveUserCaches $R9', '!insertmacro CccRemoveUserDataIfAsked $R9', 'Pop $R9', '${EndIf}'])
     const inserts = lines
       .filter((l) => /^!insertmacro\s+"?(RemoveUserCodexPickFolders(Here)?|CccIsPickFile)\b/.test(l.code))
       .map((l) => `${l.macro}: ${l.code}`)
@@ -1685,6 +1714,2382 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
     // The name a search writes, and the answers the inserted macros write.
     for (const r of ['$R2', '$R8', '$5', '$6', '$2']) written.add(r)
     expect([...written].filter((r) => !pushed.includes(r)), 'written but not saved').toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The uninstaller's caches and the user's data (aicc_planning #468)
+// ---------------------------------------------------------------------------
+
+describe('installer: a real uninstall removes the caches, and the user\'s data only when asked, never through a link (static, aicc_planning #468)', () => {
+  // installer-nsis-behaviour.test.ts runs these macros with makensis over
+  // real folders, junctions and a probe registry key, on CI's Windows parts
+  // and the VM. These hold, everywhere, what the file alone can prove: the
+  // approved wording, the gates, and a delete that cannot follow a link.
+  const read = (...p: string[]) => readFileSync(join(ROOT, ...p), 'utf-8').replace(/\r\n/g, '\n')
+  /** Every code line of the macros the roots insert, to any depth, each once, in file order. */
+  const reach = (lines: NshLine[], ...roots: string[]) => {
+    const names = new Set(roots.flatMap((r) => [...reachableMacros(r, lines)]))
+    return lines
+      .filter((l) => l.macro !== null && names.has(l.macro) && l.code !== '' && !/^!macro(end)?\b/.test(l.code))
+      .map((l) => ({ macro: l.macro as string, code: l.code }))
+  }
+  /**
+   * StrCmp as NSIS runs it, for the ports below that follow pinned lines step
+   * for step: lstrcmpiW, so case does not count, and some characters count as
+   * nothing. Each of these compares equal to "" (measured on Windows 11):
+   * soft hyphen, an unassigned Greek code point, the Arabic tatweel, the
+   * zero-width non-joiner and joiner, the direction marks and embeddings, the
+   * word joiner, a variation selector and the byte order mark.
+   */
+  const COUNT_AS_NOTHING = [0x00ad, 0x0378, 0x0640, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202c, 0x2060, 0xfe0f, 0xfeff].map((c) => String.fromCharCode(c))
+  const strCmp = (a: string, b: string) => {
+    const seen = (s: string) => [...s].filter((c) => !COUNT_AS_NOTHING.includes(c)).join('').toLowerCase()
+    return seen(a) === seen(b)
+  }
+
+  it('the Welcome page and the Your data page say what the owner approved on 1 Dec 2026, word for word', () => {
+    const src = readNsh()
+    const lines = analyse(src)
+    const welcome = /!define MUI_WELCOMEPAGE_TEXT "([^"]*)"/.exec(macroBody(src, 'customUnWelcomePage'))?.[1]
+    expect(welcome?.split('$\\r$\\n$\\r$\\n')).toEqual([
+      'Setup will remove AI Code Conductor from this computer.',
+      "Downloaded updates and the in-app browser's temporary files are always removed.",
+      'On the next page you choose whether to keep your settings and sessions.',
+      'Any terminals the app is still running are ended.',
+      'Click Next to continue.',
+    ])
+    const page = functionBody(lines, 'un.CccDataPage').map((l) => l.code)
+    expect(page).toContain('!insertmacro MUI_HEADER_TEXT "Your data" ""')
+    const shown = page
+      .map((c) => /^\$\{NSD_Create(?:Label|RadioButton)\}\s+\S+\s+\S+\s+\S+\s+\S+\s+"(.*)"$/.exec(c)?.[1])
+      .filter((t): t is string => t !== undefined)
+    expect(shown).toEqual([
+      'Your settings, sessions and logs are in:',
+      'Data:',
+      'Resources:',
+      'Keep them.',
+      'Reinstall later and pick up where you left off.',
+      'Remove them.',
+      'Deletes what AI Code Conductor made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched.',
+    ])
+    // The two folders, as the app finds them, in fields that cannot be edited.
+    expect(page).toContain('!insertmacro CccUserFolders $cccUnData $cccUnRes')
+    for (const v of ['$cccUnData', '$cccUnRes']) {
+      const at = page.findIndex((c) => new RegExp(`^\\$\\{NSD_CreateText\\}\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+"\\${v}"$`).test(c))
+      expect(at, `a field shows ${v}`).toBeGreaterThan(-1)
+      expect(page.slice(at + 1, at + 3)).toEqual(['Pop $0', 'SendMessage $0 ${EM_SETREADONLY} 1 0'])
+    }
+    // Keep them. and Remove them. are in bold, as approved.
+    expect(page).toContain('SendMessage $cccUnKeep ${WM_SETFONT} $cccUnBold 1')
+    expect(page).toContain('SendMessage $cccUnDrop ${WM_SETFONT} $cccUnBold 1')
+  })
+
+  it('Keep them is the default; Remove them is chosen first only when the uninstaller was given --delete-app-data, and the choice is read when the page is left', () => {
+    const lines = analyse(readNsh())
+    const page = functionBody(lines, 'un.CccDataPage').map((l) => l.code)
+    expect(page.slice(0, 15)).toEqual([
+      // Skipped where the copy the user started already asked (customUnInit),
+      // whether its answer was taken (2) or its Remove them refused (3).
+      '${If} $cccUnAsked == 2',
+      '${OrIf} $cccUnAsked == 3',
+      'Abort',
+      '${EndIf}',
+      '${If} $cccUnAsked != 1',
+      'StrCpy $cccUnAsked 1',
+      'StrCpy $cccUnRemove 0',
+      '${GetParameters} $0',
+      'ClearErrors',
+      '${GetOptions} $0 "--delete-app-data" $1',
+      '${IfNot} ${Errors}',
+      'StrCpy $cccUnRemove 1',
+      '${EndIf}',
+      'ClearErrors',
+      '${EndIf}',
+    ])
+    const check = page.indexOf('${If} $cccUnRemove == 1')
+    expect(page.slice(check, check + 6)).toEqual(['${If} $cccUnRemove == 1', '${NSD_Check} $cccUnDrop', '${Else}', '${NSD_Check} $cccUnKeep', '${EndIf}', 'nsDialogs::Show'])
+    expect(functionBody(lines, 'un.CccDataPageLeave').map((l) => l.code)).toEqual([
+      '${NSD_GetState} $cccUnDrop $0',
+      '${If} $0 == ${BST_CHECKED}',
+      'StrCpy $cccUnRemove 1',
+      '${Else}',
+      'StrCpy $cccUnRemove 0',
+      '${EndIf}',
+    ])
+    // Nothing else writes the choice: the page, and the elevated copy taking
+    // the answer the copy the user started gave (customUnInit), where only
+    // the proven Remove them writes 1. Every way of writing a variable
+    // counts (choiceWriters), not StrCpy alone.
+    const writers = (v: string) => choiceWriters(lines, v).map((l) => `${l.fn ?? l.macro}: ${l.code}`)
+    expect(writers('cccUnRemove')).toEqual([
+      'customUnInit: StrCpy $cccUnRemove 0',
+      'customUnInit: StrCpy $cccUnRemove 0',
+      'customUnInit: StrCpy $cccUnRemove 1',
+      'un.CccDataPage: StrCpy $cccUnRemove 0',
+      'un.CccDataPage: StrCpy $cccUnRemove 1',
+      'un.CccDataPageLeave: StrCpy $cccUnRemove 1',
+      'un.CccDataPageLeave: StrCpy $cccUnRemove 0',
+    ])
+    expect(writers('cccUnAsked')).toEqual([
+      'customUnInit: StrCpy $cccUnAsked 2',
+      'customUnInit: StrCpy $cccUnAsked 3',
+      'customUnInit: StrCpy $cccUnAsked 2',
+      'un.CccDataPage: StrCpy $cccUnAsked 1',
+    ])
+    // The check itself sees a write by any instruction, by a function-like
+    // call that answers in it, and by a macro handed the variable, and
+    // leaves reads alone.
+    const sample = analyse([
+      '!macro M OUT',
+      '  StrCpy ${OUT} 1',
+      '!macroend',
+      'Function F',
+      '  IntOp $cccUnRemove 0 + 1',
+      '  Pop $cccUnRemove',
+      '  Exch $cccUnRemove',
+      '  ReadRegStr $cccUnRemove HKCU "x" "y"',
+      '  ${NSD_GetState} $cccUnDrop $cccUnRemove',
+      '  !insertmacro M $cccUnRemove',
+      '  ${If} $cccUnRemove == 1',
+      '  ${EndIf}',
+      '  Push $cccUnRemove',
+      '  StrCpy $9 "$cccUnAsked:$cccUnRemove"',
+      '  DetailPrint "$cccUnRemove"',
+      'FunctionEnd',
+    ].join('\n'))
+    expect(choiceWriters(sample, 'cccUnRemove').map((l) => l.code)).toEqual([
+      'IntOp $cccUnRemove 0 + 1',
+      'Pop $cccUnRemove',
+      'Exch $cccUnRemove',
+      'ReadRegStr $cccUnRemove HKCU "x" "y"',
+      '${NSD_GetState} $cccUnDrop $cccUnRemove',
+      '!insertmacro M $cccUnRemove',
+    ])
+    // The page's variables exist in the uninstaller pass only.
+    for (const v of varDefs(lines).filter((x) => /^cccUn/.test(x.name))) expect(v.passes, v.name).toEqual(['un'])
+  })
+
+  it('asks once: started with /allusers, as Windows\' uninstall entry starts it, or with only an install for everyone, it starts again as administrator before any page; started with no switch while one for this user is recorded too, the elevated copy takes the first copy\'s answer and skips both pages', () => {
+    // Read from the pinned electron-builder: where an all-users uninstall
+    // started without administrator rights starts itself again as
+    // administrator depends first on the /allusers or /currentuser switch it
+    // was started with, then on what is installed.
+    const tpl = (f: string) => read('node_modules', 'app-builder-lib', 'templates', 'nsis', f)
+    const clean = (s: string) => s.split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')
+    // This app's settings take the templates' assisted branch that reads both
+    // installs, not the one forced to everyone, and start as this user when
+    // both are there.
+    const nsis = pkg().build.nsis
+    expect(nsis.oneClick).toBe(false)
+    expect(nsis.perMachine).not.toBe(true)
+    expect(nsis.selectPerMachineByDefault).not.toBe(true)
+    // setInstallModePerAllUsers starts the uninstaller again as administrator
+    // when it is not one ...
+    const mu = clean(tpl('multiUser.nsh'))
+    const perAll = mu.indexOf('!macro setInstallModePerAllUsers')
+    expect(perAll).toBeGreaterThan(-1)
+    expect(mu.slice(perAll, perAll + 10)).toEqual([
+      '!macro setInstallModePerAllUsers',
+      'StrCpy $installMode all',
+      'SetShellVarContext all',
+      '!ifdef BUILD_UNINSTALLER',
+      '${IfNot} ${UAC_IsAdmin}',
+      'ShowWindow $HWNDPARENT ${SW_HIDE}',
+      '!insertmacro UAC_RunElevated',
+      'Quit',
+      '${endif}',
+      '!endif',
+    ])
+    // ... and initMultiUser, in un.onInit before any page, inserts it when
+    // only the install for everyone is recorded. With one for this user too,
+    // it starts as this user, and no page is skipped.
+    const assisted = tpl('assistedInstaller.nsh')
+    const ai = clean(assisted)
+    const init = ai.indexOf('!macro initMultiUser')
+    const initBody = ai.slice(init, ai.indexOf('!macroend', init))
+    // The switch decides first: initMultiUser reads both installs from the
+    // registry, then /allusers or /currentuser on the command line sets them
+    // in their place, before the branch below reads them.
+    const regRead = initBody.indexOf('ReadRegStr $perUserInstallationFolder HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation')
+    expect(regRead).toBeGreaterThan(initBody.indexOf('ReadRegStr $perMachineInstallationFolder HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation'))
+    const switches = initBody.indexOf('${GetParameters} $R0')
+    expect(switches).toBeGreaterThan(regRead)
+    expect(initBody.slice(switches, switches + 12)).toEqual([
+      '${GetParameters} $R0',
+      '${GetOptions} $R0 "/allusers" $R1',
+      '${IfNot} ${Errors}',
+      'StrCpy $hasPerMachineInstallation "1"',
+      'StrCpy $hasPerUserInstallation "0"',
+      '${EndIf}',
+      '${GetOptions} $R0 "/currentuser" $R1',
+      '${IfNot} ${Errors}',
+      'StrCpy $hasPerMachineInstallation "0"',
+      'StrCpy $hasPerUserInstallation "1"',
+      '${EndIf}',
+      '${if} $hasPerUserInstallation == "1"',
+    ])
+    // And Windows' own uninstall entry always carries one of the two: the
+    // install writes /allusers or /currentuser into UninstallString.
+    const inst = clean(tpl(join('include', 'installer.nsh')))
+    const addInfo = inst.indexOf('!macro registryAddInstallInfo')
+    const info = inst.slice(addInfo, inst.indexOf('!macroend', addInfo))
+    const mode = info.indexOf('${if} $installMode == "all"')
+    expect(info.slice(mode, mode + 8)).toEqual(['${if} $installMode == "all"', 'StrCpy $0 "/allusers"', 'StrCpy $1 ""', '${else}', 'StrCpy $0 "/currentuser"', 'StrCpy $1 ""', '${endIf}', 'WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayName "${UNINSTALL_DISPLAY_NAME}$1"'])
+    expect(info).toContain('StrCpy $2 "$INSTDIR\\${UNINSTALL_FILENAME}"')
+    expect(info).toContain('WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString \'"$2" $0\'')
+    expect(info).toContain('WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString \'"$2" $0 /S\'')
+    expect(info.filter((c) => /^StrCpy \$0\b/.test(c))).toEqual(['StrCpy $0 "/allusers"', 'StrCpy $0 "/currentuser"'])
+    const onlyAll = initBody.indexOf('${elseif} $hasPerUserInstallation == "0"')
+    expect(onlyAll).toBeGreaterThan(-1)
+    expect(initBody.slice(onlyAll, onlyAll + 3)).toEqual(['${elseif} $hasPerUserInstallation == "0"', '${andif} $hasPerMachineInstallation == "1"', '!insertmacro setInstallModePerAllUsers'])
+    const orElse = initBody.lastIndexOf('${else}')
+    expect(initBody.slice(orElse)).toEqual([
+      '${else}',
+      '!ifdef INSTALL_MODE_PER_ALL_USERS',
+      '!insertmacro setInstallModePerAllUsers',
+      '!else',
+      '!ifdef INSTALL_MODE_PER_ALL_USERS_DEFAULT',
+      '!insertmacro setInstallModePerAllUsers',
+      '!else',
+      '!insertmacro setInstallModePerUser',
+      '!endif',
+      '!endif',
+      '${endif}',
+      '!endif',
+    ])
+    // With both installs, the install mode page comes after both pages, and
+    // its leave function starts the copy for everyone as administrator.
+    const welcome = assisted.indexOf('!insertmacro customUnWelcomePage')
+    expect(welcome).toBeGreaterThan(-1)
+    expect(assisted.indexOf('!insertmacro PAGE_INSTALL_MODE', welcome)).toBeGreaterThan(welcome)
+    expect(assisted.indexOf('!insertmacro MUI_UNPAGE_INSTFILES', welcome)).toBeGreaterThan(assisted.indexOf('!insertmacro PAGE_INSTALL_MODE', welcome))
+    const ui = clean(tpl('multiUserUi.nsh'))
+    const leave = ui.indexOf('Function "${UNINSTALLER_FUNCPREFIX}${LEAVE}"')
+    expect(leave).toBeGreaterThan(-1)
+    expect(ui.slice(leave, ui.indexOf('FunctionEnd', leave))).toContain('!insertmacro UAC_RunElevated')
+    // customUnInit is electron-builder's hook, last in un.onInit, after
+    // initMultiUser and its check that quits an elevated copy without
+    // administrator rights.
+    const onInit = tpl('uninstaller.nsh').match(/^Function un\.onInit\n([\s\S]*?)^FunctionEnd/m)?.[1]
+    const code = clean(onInit!)
+    expect(code.slice(-3)).toEqual(['!ifmacrodef customUnInit', '!insertmacro customUnInit', '!endif'])
+    expect(code.indexOf('!insertmacro initMultiUser')).toBeLessThan(code.indexOf('!insertmacro customUnInit'))
+
+    // The answer comes from the first copy, and only a whole answer of the
+    // page's ("1:" then Keep them or Remove them) is taken; anything else
+    // leaves this copy to ask itself, Keep them first. Keep them is taken as
+    // it is; Remove them only as the next case says.
+    const lines = analyse(readNsh())
+    expect(bodyCode(lines, 'customUnInit')).toEqual([
+      'Push $6',
+      'Push $7',
+      'Push $8',
+      'Push $9',
+      'StrCpy $9 ""',
+      '${If} ${UAC_IsInnerInstance}',
+      '!insertmacro UAC_AsUser_Call Label cccUnAnswerThere ${UAC_SYNCREGISTERS}',
+      '${EndIf}',
+      '${If} $9 == "1:0"',
+      'StrCpy $cccUnAsked 2',
+      'StrCpy $cccUnRemove 0',
+      '${ElseIf} $9 == "1:1"',
+      'StrCpy $cccUnAsked 3',
+      'StrCpy $cccUnRemove 0',
+      // The folders that copy's page named, for the message on a refusal.
+      'StrCpy $cccUnData "$7"',
+      'StrCpy $cccUnRes "$6"',
+      '!insertmacro CccRunsAsThisUser $8 $9',
+      '${If} $9 == 1',
+      '!insertmacro CccUserFolders $8 $9',
+      '${If} $7 != ""',
+      '${AndIf} $8 == $7',
+      '${AndIf} $9 == $6',
+      'StrCpy $cccUnAsked 2',
+      'StrCpy $cccUnRemove 1',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      'Pop $9',
+      'Pop $8',
+      'Pop $7',
+      'Pop $6',
+      'Goto cccUnAnswerDone',
+      'cccUnAnswerThere:',
+      'StrCpy $9 "$cccUnAsked:$cccUnRemove"',
+      "System::Call 'kernel32::GetCurrentProcessId() i .r8'",
+      'StrCpy $7 "$cccUnData"',
+      'StrCpy $6 "$cccUnRes"',
+      'Return',
+      'cccUnAnswerDone:',
+    ])
+    // A hook: this file never inserts it, so its UAC call compiles late.
+    expect(lines.filter((l) => /^!insertmacro\s+"?customUnInit\b/.test(l.code))).toEqual([])
+    // Both pages are skipped on either answer from there (2 taken, 3
+    // refused), and only on those.
+    expect(functionBody(lines, 'un.CccUnWelcomePre').map((l) => l.code)).toEqual(['${If} $cccUnAsked == 2', '${OrIf} $cccUnAsked == 3', 'Abort', '${EndIf}'])
+    expect(lines.filter((l) => /\$cccUnAsked == [23]\b/.test(l.code)).map((l) => `${l.fn ?? l.macro}: ${l.code}`)).toEqual([
+      // The refusal is said where the data would have gone (next case).
+      'CccRemoveUserDataIfAsked: ${ElseIf} $cccUnAsked == 3',
+      'un.CccUnWelcomePre: ${If} $cccUnAsked == 2',
+      'un.CccUnWelcomePre: ${OrIf} $cccUnAsked == 3',
+      'un.CccDataPage: ${If} $cccUnAsked == 2',
+      'un.CccDataPage: ${OrIf} $cccUnAsked == 3',
+    ])
+    expect(lines.filter((l) => /^Abort\b/.test(l.code) && /^un\.Ccc/.test(l.fn ?? '')).map((l) => l.fn)).toEqual(['un.CccUnWelcomePre', 'un.CccDataPage'])
+  })
+
+  it('fails closed: the elevated copy acts on the first copy\'s Remove them only when that copy runs as the same Windows user and named the same two folders, and otherwise keeps the data and says so', () => {
+    // An administrator's password typed for a standard user's uninstall makes
+    // the elevated copy that administrator: another registry, other folders.
+    const lines = analyse(readNsh())
+    const un = bodyCode(lines, 'customUnInit')
+    // The one write of Remove them there sits inside all three proofs: the
+    // first copy runs as this user, its page named a data folder, and this
+    // copy finds the same data and resources folders.
+    const yes = un.filter((c) => c === 'StrCpy $cccUnRemove 1')
+    expect(yes).toHaveLength(1)
+    const at = un.indexOf('StrCpy $cccUnRemove 1')
+    expect(enclosingBlocks(un, at)).toEqual([
+      { open: ['${If} $7 != ""', '${AndIf} $8 == $7', '${AndIf} $9 == $6'], via: [] },
+      { open: ['${If} $9 == 1'], via: [] },
+      { open: ['${If} $9 == "1:0"'], via: ['${ElseIf} $9 == "1:1"'] },
+    ])
+    // The user is proved first, then the folders are read in this copy, and
+    // the answer is marked taken (2) only beside the Remove them.
+    expect(un.indexOf('!insertmacro CccRunsAsThisUser $8 $9')).toBe(un.indexOf('${If} $9 == 1') - 1)
+    expect(un.indexOf('!insertmacro CccUserFolders $8 $9')).toBe(un.indexOf('${If} $9 == 1') + 1)
+    expect(un[at - 1]).toBe('StrCpy $cccUnAsked 2')
+    // Before any proof, the answer is Keep and marked refused (3), and the
+    // two folders that page named are kept for the message on a refusal.
+    const removeAnswer = un.indexOf('${ElseIf} $9 == "1:1"')
+    expect(un.slice(removeAnswer, removeAnswer + 5)).toEqual(['${ElseIf} $9 == "1:1"', 'StrCpy $cccUnAsked 3', 'StrCpy $cccUnRemove 0', 'StrCpy $cccUnData "$7"', 'StrCpy $cccUnRes "$6"'])
+    // What the first copy hands back: its answer, its own process id, and
+    // the two folders its page named.
+    const there = un.indexOf('cccUnAnswerThere:')
+    expect(un.slice(there + 1, un.indexOf('Return', there))).toEqual([
+      'StrCpy $9 "$cccUnAsked:$cccUnRemove"',
+      "System::Call 'kernel32::GetCurrentProcessId() i .r8'",
+      'StrCpy $7 "$cccUnData"',
+      'StrCpy $6 "$cccUnRes"',
+    ])
+
+    // The user check: this copy's own SID, read as the app check reads it,
+    // against the SID in the other process's token (CccProcessIsMine). Only
+    // "this user's" is 1; "another user's" and "cannot tell" are both 0.
+    const runs = bodyCode(lines, 'CccRunsAsThisUser')
+    expect(runs).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'Push $6',
+      'Push $R5',
+      'Push $R6',
+      'Push $R9',
+      'System::Alloc 256',
+      'Pop $R9',
+      'System::Alloc 256',
+      'Pop $R5',
+      'StrCpy $R6 0',
+      "System::Call 'kernel32::GetCurrentProcess() p .r0'",
+      "System::Call 'advapi32::OpenProcessToken(p r0, i 8, *p .r1) i .r2'",
+      '${If} $2 != 0',
+      "System::Call 'advapi32::GetTokenInformation(p r1, i 1, p R9, i 256, *i .r2) i .r2'",
+      '${If} $2 != 0',
+      "System::Call '*$R9(p .R6)'",
+      '${EndIf}',
+      "System::Call 'kernel32::CloseHandle(p r1)'",
+      '${EndIf}',
+      'StrCpy $2 0',
+      '${If} $R6 != 0',
+      '${AndIf} ${PID} > 0',
+      '!insertmacro CccProcessIsMine "${PID}" $6',
+      '${If} $6 == 1',
+      'StrCpy $2 1',
+      '${Else}',
+      'StrCpy $2 0',
+      '${EndIf}',
+      '${EndIf}',
+      'System::Free $R5',
+      'System::Free $R9',
+      'StrCpy ${OUT} $2',
+      'Pop $R9',
+      'Pop $R6',
+      'Pop $R5',
+      'Pop $6',
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
+    ])
+    // The own-user read is the app check's, line for line.
+    const close = bodyCode(lines, 'CccCloseAppCopies')
+    const own = close.indexOf("System::Call 'kernel32::GetCurrentProcess() p .r0'")
+    expect(own).toBeGreaterThan(-1)
+    const ownRead = runs.indexOf("System::Call 'kernel32::GetCurrentProcess() p .r0'")
+    expect(runs.slice(ownRead, ownRead + 9)).toEqual(close.slice(own, own + 9))
+
+    // The refusal is said by the copy with the window, in place of the
+    // removal, never beside it: in its details list, and in the message that
+    // names the two folders (next cases). A refused answer has Keep
+    // ($cccUnRemove 0), so the removal's own test is false on it.
+    const asked = bodyCode(lines, 'CccRemoveUserDataIfAsked')
+    const refusal = asked.indexOf('${ElseIf} $cccUnAsked == 3')
+    expect(refusal).toBeGreaterThan(1)
+    expect(asked.slice(refusal - 2, refusal + 13)).toEqual([
+      '${If} $R0 == 1',
+      '!insertmacro CccRemoveUserData $R8',
+      '${ElseIf} $cccUnAsked == 3',
+      'DetailPrint "Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them."',
+      '${If} $cccUnData != ""',
+      '!insertmacro CccKeptFolder $R8 "$cccUnData"',
+      '${EndIf}',
+      '${If} $cccUnRes != ""',
+      '!insertmacro CccKeptFolder $R8 "$cccUnRes"',
+      '${EndIf}',
+      '${If} $R8 == ""',
+      'StrCpy $R8 "Your data and resources folders."',
+      '${EndIf}',
+      '${EndIf}',
+      '${If} $R3 != 1',
+    ])
+    expect(un.filter((c) => c === 'StrCpy $cccUnAsked 3')).toHaveLength(1)
+  })
+
+  it('the page inserts no macro that uses a ccc variable: those are declared later, by customHeader, so -WX would fail the uninstaller pass', () => {
+    // customHeader is inserted after this whole file, and the page is a
+    // file-scope Function compiled where it stands. A $ccc variable there is
+    // an unknown variable, a warning, and so a failed build.
+    const lines = analyse(readNsh())
+    const wrappers = macroWrappers(lines)
+    const inserted = functionBody(lines, 'un.CccDataPage').flatMap((l) => insertedMacros(l.code, wrappers)).filter((m) => localMacros(lines).has(m))
+    expect(inserted).toEqual(['CccUserFolders'])
+    const used = reach(lines, 'CccUserFolders').filter((l) => /\$ccc/.test(l.code))
+    expect(used.map((l) => `${l.macro}: ${l.code}`)).toEqual([])
+  })
+
+  it('customUnInstall removes the caches on every real uninstall and the data only when asked, never on an update, and the CONFIG question is gone', () => {
+    const lines = analyse(readNsh())
+    const body = bodyCode(lines, 'customUnInstall')
+    const gate = body.indexOf('${IfNot} ${isUpdated}')
+    expect(body.slice(gate)).toEqual([
+      '${IfNot} ${isUpdated}',
+      '!insertmacro RemoveUserHelperFolder',
+      '!insertmacro RemoveUserCodexPickFolders',
+      // The caches' folders still there come back in $R9 and go into the
+      // data step's one message, whatever the data choice; $R9 is given back.
+      'Push $R9',
+      '!insertmacro RemoveUserCaches $R9',
+      '!insertmacro CccRemoveUserDataIfAsked $R9',
+      'Pop $R9',
+      '${EndIf}',
+    ])
+    expect(body.filter((c) => /MessageBox|RMDir|CONFIG/.test(c))).toEqual([])
+    // Each is inserted once, from where this says, and nowhere else.
+    const inserts = lines
+      .filter((l) => /^!insertmacro\s+"?(RemoveUserCaches(Here)?|CccRemoveUserData(IfAsked)?|CccRemoveInstallerCopy)\b/.test(l.code))
+      .map((l) => `${l.macro}: ${l.code}`)
+    expect(inserts).toEqual([
+      'customInstall: !insertmacro CccRemoveInstallerCopy',
+      'CccRemoveUserDataIfAsked: !insertmacro CccRemoveUserData $R8',
+      'RemoveUserCaches: !insertmacro RemoveUserCachesHere ${LEFT}',
+      'customUnInstall: !insertmacro RemoveUserCaches $R9',
+      'customUnInstall: !insertmacro CccRemoveUserDataIfAsked $R9',
+    ])
+    // Between the two, nothing writes $R9: the data step's own macros leave
+    // it alone, so what the caches left reaches the message whole.
+    for (const m of [...reachableMacros('CccRemoveUserDataIfAsked', lines)]) {
+      const b = bodyCode(lines, m)
+      expect(b.filter((c) => nsisWrites(c).includes('$R9') || /^!insertmacro\b.*\s\$R9(\s|$)/.test(c)), m).toEqual([])
+    }
+  })
+
+  it('the data goes only on Remove them, or on a silent run given --delete-app-data, and never on Setup\'s own run (/KEEP_APP_DATA)', () => {
+    // Setup always runs the replaced version's uninstaller with
+    // /KEEP_APP_DATA, and with --delete-app-data in place of --updated when
+    // Setup itself was given that flag (electron-builder installUtil.nsh).
+    const util = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'include', 'installUtil.nsh')
+    expect(util.match(/ExecWait '"\$uninstallerFileName(?:Temp)?" \/S \/KEEP_APP_DATA \$0 _\?=\$installationDir' \$R0/g)).toHaveLength(2)
+    expect(util).toContain('StrCpy $0 "$0 --delete-app-data"')
+    expect(bodyCode(analyse(readNsh()), 'CccRemoveUserDataIfAsked')).toEqual([
+      'Push $R0',
+      'Push $R1',
+      'Push $R2',
+      'Push $R3',
+      'Push $R8',
+      'StrCpy $R0 0',
+      'StrCpy $R8 ""',
+      // Whether the run is silent, asked once.
+      'StrCpy $R3 0',
+      '${If} ${Silent}',
+      'StrCpy $R3 1',
+      '${EndIf}',
+      '${GetParameters} $R1',
+      'ClearErrors',
+      '${GetOptions} $R1 "/KEEP_APP_DATA" $R2',
+      '${If} ${Errors}',
+      '${If} $R3 == 1',
+      'ClearErrors',
+      '${GetOptions} $R1 "--delete-app-data" $R2',
+      '${IfNot} ${Errors}',
+      'StrCpy $R0 1',
+      '${EndIf}',
+      '${ElseIf} $cccUnRemove == 1',
+      'StrCpy $R0 1',
+      '${EndIf}',
+      '${EndIf}',
+      'ClearErrors',
+      '${If} $R0 == 1',
+      '!insertmacro CccRemoveUserData $R8',
+      // A Remove them the elevated copy refused (customUnInit): kept, and
+      // said, naming each folder that page named, or a plain line for none.
+      '${ElseIf} $cccUnAsked == 3',
+      'DetailPrint "Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them."',
+      '${If} $cccUnData != ""',
+      '!insertmacro CccKeptFolder $R8 "$cccUnData"',
+      '${EndIf}',
+      '${If} $cccUnRes != ""',
+      '!insertmacro CccKeptFolder $R8 "$cccUnRes"',
+      '${EndIf}',
+      '${If} $R8 == ""',
+      'StrCpy $R8 "Your data and resources folders."',
+      '${EndIf}',
+      '${EndIf}',
+      // One message, on a run someone sees, when anything was kept, the
+      // caches' folders still there after the removal included, whatever
+      // the data choice.
+      '${If} $R3 != 1',
+      '!insertmacro CccAddStillThere $R8 "${CACHES}"',
+      '${If} $R8 != ""',
+      'MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:$\\r$\\n$R8" /SD IDOK',
+      '${EndIf}',
+      '${EndIf}',
+      'Pop $R8',
+      'Pop $R3',
+      'Pop $R2',
+      'Pop $R1',
+      'Pop $R0',
+    ])
+  })
+
+  it('a drive\'s top folder holds every path on that drive: IsSameOrInside("X:\\", path) is 1 for each, so a Claude Code or Codex folder set to one refuses every folder there', () => {
+    const lines = analyse(readNsh())
+    expect(bodyCode(lines, 'IsSameOrInside')).toEqual([
+      'StrCpy ${OUT} 0',
+      '${If} "${PATH}" != ""',
+      'StrLen $R7 "${DIR}"',
+      'StrCpy $R6 "${PATH}" $R7',
+      '${If} $R6 == "${DIR}"',
+      // Where ${PATH} ends is told by its length, whatever character comes
+      // after ${DIR} in it.
+      'StrLen $R6 "${PATH}"',
+      'StrCpy $R5 "${PATH}" 1 $R7',
+      '${If} $R6 == $R7',
+      '${OrIf} $R5 == "\\"',
+      'StrCpy ${OUT} 1',
+      // ${DIR} already ends at a separator, as "X:\" does.
+      '${Else}',
+      'StrCpy $R5 "${DIR}" 1 -1',
+      '${If} $R5 == "\\"',
+      'StrCpy ${OUT} 1',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+    ])
+    // The pinned lines, step for step: StrLen, StrCpy's length (0 gives "")
+    // and offset (-1 from the end), and == as StrCmp does (strCmp, above).
+    const inside = (dir: string, path: string) => {
+      if (strCmp(path, '')) return 0
+      const head = dir.length === 0 ? '' : path.slice(0, dir.length)
+      if (!strCmp(head, dir)) return 0
+      const next = path.slice(dir.length, dir.length + 1)
+      if (strCmp(String(path.length), String(dir.length)) || strCmp(next, '\\')) return 1
+      return strCmp(dir.slice(-1), '\\') ? 1 : 0
+    }
+    // A folder whose name goes on past ${DIR}'s, whatever the next character
+    // is, is beside it, not in it.
+    const zwnj = String.fromCharCode(0x200c)
+    for (const c of COUNT_AS_NOTHING) expect(inside('C:\\Users\\ab', `C:\\Users\\ab${c}cd`), `U+${c.charCodeAt(0).toString(16)}`).toBe(0)
+    expect(inside(`C:\\Users\\ab${zwnj}cd`, `C:\\Users\\ab${zwnj}cd\\Data`)).toBe(1)
+    expect(inside(`C:\\Users\\ab${zwnj}cd`, `C:\\Users\\ab${zwnj}cd`)).toBe(1)
+    // The ports' compare is NSIS's: a test of the next character against ""
+    // would take that folder for ${DIR} itself.
+    expect(strCmp(zwnj, '')).toBe(true)
+    expect(inside('C:\\', 'C:\\Users\\me\\Data')).toBe(1)
+    expect(inside('c:\\', 'C:\\x')).toBe(1)
+    expect(inside('C:\\', 'C:\\')).toBe(1)
+    expect(inside('C:\\', 'D:\\x')).toBe(0)
+    expect(inside('\\\\server\\share\\', '\\\\server\\share\\x')).toBe(1)
+    // A folder that does not end in a separator still needs one after it.
+    expect(inside('C:\\Users', 'C:\\Users\\me')).toBe(1)
+    expect(inside('C:\\Users', 'C:\\Users')).toBe(1)
+    expect(inside('C:\\Users', 'C:\\Users2')).toBe(0)
+    expect(inside('C:\\Users', '')).toBe(0)
+    // CanonPathPair keeps a drive's top folder as "X:\", so the canonical
+    // comparisons (PathsOverlapCanon, IsSameOrInsideCanon) reach this case.
+    const canon = bodyCode(lines, 'CanonPathPair')
+    const trim = canon.indexOf('StrLen $cccCanonIdx "$cccCanonWork"')
+    expect(canon.slice(trim, trim + 3)).toEqual(['StrLen $cccCanonIdx "$cccCanonWork"', '${If} $cccCanonIdx < 4', '${ExitDo}'])
+    // And CccUserFolderUsable compares the folder with CLAUDE_CONFIG_DIR and
+    // CODEX_HOME both ways, so one set to a drive's top folder refuses all.
+    const usable = bodyCode(lines, 'CccUserFolderUsable')
+    expect(usable.filter((c) => c === '!insertmacro PathsOverlapCanon "${DIR}" "$1" $0')).toHaveLength(2)
+    expect(bodyCode(lines, 'PathsOverlap')).toEqual([
+      '!insertmacro IsSameOrInside "${A}" "${B}" ${OUT}',
+      '${If} ${OUT} != 1',
+      '!insertmacro IsSameOrInside "${B}" "${A}" ${OUT}',
+      '${EndIf}',
+    ])
+  })
+
+  it('CanonPathPair copies the whole path, whatever characters it holds: the copy runs for the path\'s length, read once, and never hands back part of a path', () => {
+    const lines = analyse(readNsh())
+    expect(bodyCode(lines, 'CanonPathPair')).toEqual([
+      'StrCpy ${OUT_PLAIN} ""',
+      'StrCpy ${OUT_SHORT} ""',
+      'StrLen $cccCanonTmp "${PATH}"',
+      '${If} $cccCanonTmp > 0',
+      'StrCpy $cccCanonWork ""',
+      'StrCpy $cccCanonIdx 0',
+      '${Do}',
+      // The copy's one way out: the index reaches the length.
+      '${If} $cccCanonIdx >= $cccCanonTmp',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $cccCanonChar "${PATH}" 1 $cccCanonIdx',
+      '${If} $cccCanonChar == "/"',
+      'StrCpy $cccCanonChar "\\"',
+      '${EndIf}',
+      'StrCpy $cccCanonWork "$cccCanonWork$cccCanonChar"',
+      'IntOp $cccCanonIdx $cccCanonIdx + 1',
+      '${Loop}',
+      // Trailing separators, but never below "X:\".
+      '${Do}',
+      'StrLen $cccCanonIdx "$cccCanonWork"',
+      '${If} $cccCanonIdx < 4',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $cccCanonChar "$cccCanonWork" 1 -1',
+      '${If} $cccCanonChar != "\\"',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $cccCanonWork "$cccCanonWork" -1',
+      '${Loop}',
+      'StrCpy ${OUT_PLAIN} "$cccCanonWork"',
+      'ClearErrors',
+      'GetFullPathName /SHORT $cccCanonTmp "$cccCanonWork"',
+      '${If} ${Errors}',
+      '${OrIf} $cccCanonTmp == ""',
+      'StrCpy ${OUT_SHORT} "$cccCanonWork"',
+      '${Else}',
+      'StrCpy ${OUT_SHORT} "$cccCanonTmp"',
+      '${EndIf}',
+      'ClearErrors',
+      '${EndIf}',
+    ])
+    // The plain spelling, step for step: StrLen, StrCpy of one character at
+    // the index, and == as StrCmp does (strCmp, above).
+    const plain = (path: string) => {
+      const len = path.length
+      if (!(len > 0)) return ''
+      let work = ''
+      for (let i = 0; ; i++) {
+        if (i >= len) break
+        const c = path.slice(i, i + 1)
+        work += strCmp(c, '/') ? '\\' : c
+      }
+      while (work.length >= 4 && strCmp(work.slice(-1), '\\')) work = work.slice(0, -1)
+      return work
+    }
+    const zwnj = String.fromCharCode(0x200c)
+    const data = `C:\\Users\\ab${zwnj}cd\\AppData\\Local\\AI Code Conductor`
+    expect(plain(data)).toBe(data)
+    for (const c of COUNT_AS_NOTHING) {
+      const p = `C:\\Users\\ab${c}cd\\Data`
+      expect(plain(p), `U+${c.charCodeAt(0).toString(16)}`).toBe(p)
+      // Each compares equal to "", so only a copy that runs for the length
+      // reads past it.
+      expect(strCmp(c, '')).toBe(true)
+    }
+    expect(plain(`C:/Users/ab${zwnj}cd/Data/`)).toBe(`C:\\Users\\ab${zwnj}cd\\Data`)
+    expect(plain('C:\\')).toBe('C:\\')
+    expect(plain('')).toBe('')
+    // A long path comes back whole, never a part of it: no NSIS string is
+    // longer than NSIS_MAX_STRLEN, so the copy needs no other bound.
+    const long = `C:\\${'a'.repeat(600)}\\Data`
+    expect(plain(long)).toBe(long)
+    // The scratch it writes before it reads the path is its own: no caller
+    // hands it, or a macro that hands it on, one of the $cccCanon* variables.
+    const inputs = lines.filter((l) => /^!insertmacro (CanonPathPair|PathsOverlapCanon|IsSameOrInsideCanon|CccSameFolder)\b/.test(l.code))
+    expect(inputs.length).toBeGreaterThan(10)
+    const handed = (code: string) => nsisArgs(code.replace(/^!insertmacro \S+\s*/, '')).slice(0, /^!insertmacro CanonPathPair\b/.test(code) ? 1 : 2)
+    expect(inputs.filter((l) => handed(l.code).some((a) => a.includes('$cccCanon'))).map((l) => l.code)).toEqual([])
+  })
+
+  it('no loop over a path, a name or the notes in the removal code ends on a compare with "": each runs for the length it read, so a path holding any character is read whole', () => {
+    const lines = analyse(readNsh())
+    // A test of a value read at a moving position (one character, or a few,
+    // at an index the loop moves) against "".
+    const endsOnEmpty = (body: string[]) => {
+      const walked = new Set(body.map((c) => /^StrCpy (\$\w+) "[^"]*" \d+ \$\{?\w+\}?$/.exec(c)?.[1]).filter((v): v is string => v !== undefined))
+      return body.filter((c) => {
+        const v = /^\$\{(?:If|OrIf|ElseIf|AndIf)\} (\$\w+) == ""$/.exec(c)?.[1] ?? /^StrCmpS? (\$\w+) ""/.exec(c)?.[1]
+        return v !== undefined && walked.has(v)
+      })
+    }
+    // The check itself, on the shapes it is for.
+    expect(endsOnEmpty(['StrCpy $cccCanonChar "${PATH}" 1 $cccCanonIdx', '${If} $cccCanonChar == ""', '${ExitDo}', '${EndIf}'])).toEqual(['${If} $cccCanonChar == ""'])
+    expect(endsOnEmpty(['StrCpy $1 "${DIR}\\" 4 $0', '${If} $1 == ""'])).toEqual(['${If} $1 == ""'])
+    expect(endsOnEmpty(['StrCpy $R7 "${LIST}" 1 ${POS}', '${OrIf} $R7 == ""'])).toEqual(['${OrIf} $R7 == ""'])
+    expect(endsOnEmpty(['StrCpy $2 "$9" 1 $0', 'StrCmp $2 "" done'])).toEqual(['StrCmp $2 "" done'])
+    expect(endsOnEmpty(['StrLen $3 "$9"', 'StrCpy $2 "$9" 1 $0', '${If} $0 >= $3', '${ElseIf} $2 == "|"'])).toEqual([])
+    // Everything the caches, the data removal, the hand-over, Setup's copy
+    // and the leftovers report reach.
+    const roots = ['RemoveUserCaches', 'CccRemoveUserDataIfAsked', 'customUnInit', 'CccRemoveInstallerCopy', 'CccReportLeftFiles']
+    const names = [...new Set(roots.flatMap((r) => [...reachableMacros(r, lines)]))]
+    expect(names).toEqual(expect.arrayContaining(['CanonPathPair', 'IsSameOrInside', 'CccUserFolderUsable', 'CccPrintHelperNotes', 'CccRemoveTree', 'CccRemoveAppNamesIn', 'CccAddStillThere', 'CccIsOwnFolder']))
+    expect(names.flatMap((m) => endsOnEmpty(bodyCode(lines, m)).map((c) => `${m}: ${c}`))).toEqual([])
+    // FileFunc's GetParent and GetFileName read a path back from its end and
+    // stop at a compare with "". Of all that code only CccIsOwnFolder uses
+    // them, and it answers "the app's own" (2) only for an exact name of the
+    // app's, so a name it does not read whole keeps more, never less.
+    expect(names.flatMap((m) => bodyCode(lines, m).filter((c) => /\$\{(?:GetParent|GetFileName|GetBaseName|GetFileExt|GetRoot)\}/.test(c)).map((c) => `${m}: ${c}`))).toEqual([
+      'CccIsOwnFolder: ${GetFileName} "${DIR}" $0',
+      'CccIsOwnFolder: ${GetParent} "${DIR}" $2',
+      'CccIsOwnFolder: ${GetFileName} "$2" $2',
+    ])
+    expect(bodyCode(lines, 'CccIsOwnFolder').filter((c) => /^StrCpy \$\{OUT\}/.test(c))).toEqual(['StrCpy ${OUT} 0', 'StrCpy ${OUT} 2', 'StrCpy ${OUT} 2'])
+    // The notes printer the caches share with the helper clean-up, line for
+    // line: it reads the notes for their length.
+    expect(bodyCode(lines, 'CccPrintHelperNotes')).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'Push $3',
+      'StrLen $3 "$9"',
+      'StrCpy $0 0',
+      'StrCpy $1 ""',
+      '${Do}',
+      'StrCpy $2 "$9" 1 $0',
+      '${If} $0 >= $3',
+      '${If} $1 != ""',
+      'DetailPrint "$1"',
+      '${EndIf}',
+      '${ExitDo}',
+      '${ElseIf} $2 == "|"',
+      'DetailPrint "$1"',
+      'StrCpy $1 ""',
+      '${Else}',
+      'StrCpy $1 "$1$2"',
+      '${EndIf}',
+      'IntOp $0 $0 + 1',
+      '${Loop}',
+      'Pop $3',
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
+    ])
+  })
+
+  it('electron-builder\'s own step for --delete-app-data, which runs after this file\'s, finds no flag, so the choice made here is final: Keep them, Setup\'s own run and a refused Remove them keep the data', () => {
+    const tpl = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'uninstaller.nsh')
+    const clean = (s: string) => s.split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')
+    const sectionAt = tpl.indexOf('Section "un.${UNINSTALL_SECTION_NAME}"')
+    expect(sectionAt).toBeGreaterThan(-1)
+    const section = clean(tpl.slice(sectionAt, tpl.indexOf('SectionEnd', sectionAt)))
+    // The order in the uninstall section: this file's hooks, then that step,
+    // then the uninstall entry goes. No hook of this file runs after the step.
+    const un = section.indexOf('!insertmacro customUnInstall')
+    const rf = section.indexOf('!insertmacro customRemoveFiles')
+    const step = section.indexOf('Var /GLOBAL isDeleteAppData')
+    expect(un).toBeGreaterThan(-1)
+    expect(rf).toBeGreaterThan(un)
+    expect(step).toBeGreaterThan(rf)
+    expect(section.indexOf('DeleteRegKey SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}"')).toBeGreaterThan(step)
+    expect(section.slice(step).filter((c) => /^!insertmacro\s+custom/.test(c) || /^!ifmacrodef\s+custom/.test(c))).toEqual([])
+    // The step, as pinned: it takes the flag from $CMDLINE (GetParameters,
+    // then GetOptions), or from electron-builder's deleteAppDataOnUninstall
+    // option, which this app does not set, and then removes with RMDir /r.
+    expect(section.slice(step, step + 17)).toEqual([
+      'Var /GLOBAL isDeleteAppData',
+      'StrCpy $isDeleteAppData "0"',
+      'ClearErrors',
+      '${GetParameters} $R0',
+      '${GetOptions} $R0 "--delete-app-data" $R1',
+      '${if} ${Errors}',
+      '!ifdef DELETE_APP_DATA_ON_UNINSTALL',
+      '${ifNot} ${isUpdated}',
+      'StrCpy $isDeleteAppData "1"',
+      '${endif}',
+      '!endif',
+      '${else}',
+      'StrCpy $isDeleteAppData "1"',
+      '${endIf}',
+      '${if} $isDeleteAppData == "1"',
+      '${if} $installMode == "all"',
+      'SetShellVarContext current',
+    ])
+    expect(section.filter((c) => /^StrCpy \$isDeleteAppData/.test(c))).toEqual(['StrCpy $isDeleteAppData "0"', 'StrCpy $isDeleteAppData "1"', 'StrCpy $isDeleteAppData "1"'])
+    expect(pkg().build.nsis.deleteAppDataOnUninstall).not.toBe(true)
+    // After customRemoveFiles, the step's GetParameters is the one thing in
+    // the uninstall section that reads the command line.
+    const readsCmdline = (c: string) => /GetParameters|GetOptions|CMDLINE/.test(c)
+    expect(section.slice(rf + 1).filter(readsCmdline)).toEqual(['${GetParameters} $R0', '${GetOptions} $R0 "--delete-app-data" $R1'])
+    // And nothing runs after the section that could: every line of every
+    // pinned template that reads it is one of these, the rest run in
+    // .onInit or un.onInit (initMultiUser is inserted only there), before
+    // any section; and this file defines no hook that runs after the section.
+    const tplDir = join(ROOT, 'node_modules', 'app-builder-lib', 'templates', 'nsis')
+    const tplFiles = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? tplFiles(join(d, e.name)) : /\.ns[hi]$/.test(e.name) ? [join(d, e.name)] : [])
+    const readers: string[] = []
+    for (const f of tplFiles(tplDir)) {
+      for (const l of readFileSync(f, 'utf-8').replace(/\r\n/g, '\n').split('\n')) {
+        const c = stripComment(l).trim()
+        if (readsCmdline(c)) readers.push(`${f.slice(tplDir.length + 1).replace(/\\/g, '/')}: ${c}`)
+      }
+    }
+    expect(readers.sort()).toEqual([
+      'assistedInstaller.nsh: ${GetOptions} $R0 "/allusers" $R1',
+      'assistedInstaller.nsh: ${GetOptions} $R0 "/currentuser" $R1',
+      'assistedInstaller.nsh: ${GetParameters} $R0',
+      'uninstaller.nsh: ${GetOptions} $R0 "--delete-app-data" $R1',
+      'uninstaller.nsh: ${GetOptions} $R0 "/S" $R1',
+      'uninstaller.nsh: ${GetParameters} $R0',
+      'uninstaller.nsh: ${GetParameters} $R0',
+    ])
+    const assisted = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'assistedInstaller.nsh')
+    const initMu = assisted.slice(assisted.indexOf('!macro initMultiUser'), assisted.indexOf('!macroend', assisted.indexOf('!macro initMultiUser')))
+    expect(initMu).toContain('${GetParameters} $R0')
+    expect(assisted.split('${GetParameters}').length - 1, 'GetParameters only in initMultiUser').toBe(1)
+    const unOnInit = tpl.slice(tpl.indexOf('Function un.onInit'), tpl.indexOf('FunctionEnd', tpl.indexOf('Function un.onInit')))
+    expect(unOnInit).toContain('${GetParameters} $R0')
+    expect(unOnInit).toContain('!insertmacro initMultiUser')
+    expect(tplFiles(tplDir).flatMap((f) => readFileSync(f, 'utf-8').split(/\r?\n/).filter((l) => /^\s*!insertmacro initMultiUser\b/.test(l)))).toHaveLength(2)
+    expect(read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'installer.nsi')).toMatch(/Function \.onInit[\s\S]*?!insertmacro initMultiUser[\s\S]*?FunctionEnd/)
+    expect(tpl.slice(tpl.indexOf('SectionEnd', sectionAt)).split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')).toEqual(['SectionEnd', '!ifmacrodef customUnInstallSection', '!insertmacro customUnInstallSection', '!endif'])
+
+    // customRemoveFiles ends with CccClearCommandLine, after the report,
+    // which reads the flag first; nothing else inserts it.
+    const lines = analyse(readNsh())
+    expect(lines.filter((l) => /^!macro\s+customUnInstallSection\b/.test(l.code))).toEqual([])
+    expect(bodyCode(lines, 'customRemoveFiles').slice(-2)).toEqual(['!insertmacro CccReportLeftFiles', '!insertmacro CccClearCommandLine'])
+    expect(lines.filter((l) => /^!insertmacro\s+"?CccClearCommandLine\b/.test(l.code)).map((l) => l.macro)).toEqual(['customRemoveFiles'])
+    // It clears the command line, and nothing else in this file writes it.
+    const clearCode = bodyCode(lines, 'CccClearCommandLine')
+    expect(clearCode).toEqual(['StrCpy $CMDLINE ""'])
+    expect(lines.filter((l) => /\$CMDLINE\b/.test(l.code) && nsisWrites(l.code).includes('$CMDLINE')).map((l) => `${l.macro}: ${l.code}`)).toEqual(['CccClearCommandLine: StrCpy $CMDLINE ""'])
+    // This file reads the command line in three places, each before the
+    // clear: the Your data page, the data step in customUnInstall, and the
+    // report just before it in customRemoveFiles.
+    expect(lines.filter((l) => /GetParameters|\$CMDLINE/.test(l.code) && !/^StrCpy \$CMDLINE ""$/.test(l.code)).map((l) => l.fn ?? l.macro)).toEqual(['CccRemoveUserDataIfAsked', 'un.CccDataPage', 'CccReportLeftFiles'])
+    // The step's view, step for step: FileFunc's GetParameters (NSIS
+    // 3.0.4.1) over what is left in $CMDLINE. Before the clear it hands the
+    // step whatever followed the program's path, in any spelling; after it,
+    // nothing at all, whatever the command line held.
+    const getParameters = (cmdline: string) => {
+      if (cmdline === '') return ''
+      const len = cmdline.length
+      const sep = cmdline.slice(0, 1) === '"' ? '"' : ' '
+      let i = 2
+      while (i < len) {
+        const c = cmdline.slice(i, i + 1)
+        i += 1
+        if (c === sep) break
+      }
+      while (i < len && cmdline.slice(i, i + 1) === ' ') i += 1
+      let out = cmdline.slice(i)
+      while (out.slice(-1) === ' ') out = out.slice(0, -1)
+      return out
+    }
+    const cleared = /^StrCpy \$CMDLINE "(.*)"$/.exec(clearCode[0])![1]
+    const exe = '"C:\\Users\\me\\AppData\\Local\\Temp\\~nsuA.tmp\\Un_A.exe"'
+    for (const cmd of [
+      `${exe} /S /KEEP_APP_DATA --delete-app-data`,
+      `${exe} --DELETE-APP-DATA`,
+      `${exe} --delete-app-\u3372ta `,
+      `${exe} /allusers --updated --keep-shortcuts`,
+    ]) {
+      expect(getParameters(cmd), cmd).not.toBe('')
+      expect(getParameters(cleared), cmd).toBe('')
+    }
+    expect(getParameters(`${exe} --delete-app-\u3372ta `)).toBe('--delete-app-\u3372ta')
+    // electron-builder's own flag tests read the process's command line
+    // through StdUtils, not $CMDLINE, so the rewrite changes none of them.
+    const gen = read('node_modules', 'app-builder-lib', 'out', 'targets', 'nsis', 'nsisScriptGenerator.js')
+    expect(gen).toContain('$\\{StdUtils.TestParameter} $R9 "${flagName}"')
+    const target = read('node_modules', 'app-builder-lib', 'out', 'targets', 'nsis', 'NsisTarget.js')
+    expect(target).toContain('scriptGenerator.flags(["updated", "force-run", "keep-shortcuts", "no-desktop-shortcut", "delete-app-data", "allusers", "currentuser"]);')
+    // The app's own Electron folder is claude-conductor, which the data
+    // removal takes on Remove them, and its data folder is in the local app
+    // data folder: AI Code Conductor in the roaming one is not the app's.
+    expect(read('src', 'main', 'app-menu.ts')).toContain("app.name is the npm package name ('claude-conductor', frozen for the")
+    expect(read('src', 'main', 'data-paths.ts')).toContain("brand: path.join(localAppData, 'AI Code Conductor')")
+  })
+
+  it('when Remove them was chosen and anything was kept, a run someone sees says so once, before the uninstall finishes, naming the folders; a silent run keeps its details lines only', () => {
+    // electron-builder never shows the uninstaller's details list, so a line
+    // there is not seen: one message is.
+    const common = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'common.nsh')
+    expect(common).toMatch(/!ifdef BUILD_UNINSTALLER\n\s*ShowUninstDetails nevershow\n\s*!endif/)
+    const lines = analyse(readNsh())
+    expect(lines.filter((l) => /^(SetDetailsView|ShowUninstDetails)\b/.test(l.code) || /MUI_UNFINISHPAGE_NOAUTOCLOSE/.test(l.code))).toEqual([])
+    // The only message box the uninstall reaches is that one: it asks
+    // nothing, shows on a run someone sees, and is never stopped for.
+    const all = reach(lines, 'RemoveUserCaches', 'CccRemoveUserDataIfAsked', 'customUnInit', 'CccClearCommandLine')
+    expect(all.filter((l) => /\bMessageBox\b/.test(l.code)).map((l) => `${l.macro}: ${l.code}`)).toEqual([
+      'CccRemoveUserDataIfAsked: MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:$\\r$\\n$R8" /SD IDOK',
+    ])
+    const asked = bodyCode(lines, 'CccRemoveUserDataIfAsked')
+    const box = asked.findIndex((c) => /^MessageBox\b/.test(c))
+    expect(enclosingBlocks(asked, box)).toEqual([{ open: ['${If} $R8 != ""'], via: [] }, { open: ['${If} $R3 != 1'], via: [] }])
+    // After the removal and the refusal, which fill $R8, and after the
+    // caches' folders still there join it, on a run someone sees, whatever
+    // the data choice (outside the removal's branch). Nothing writes $R8 but
+    // them and its clearing at the top.
+    const caches = asked.indexOf('!insertmacro CccAddStillThere $R8 "${CACHES}"')
+    expect(caches).toBeGreaterThan(-1)
+    expect(box).toBeGreaterThan(asked.indexOf('!insertmacro CccRemoveUserData $R8'))
+    expect(box).toBeGreaterThan(asked.lastIndexOf('StrCpy $R8 "Your data and resources folders."'))
+    expect(box).toBeGreaterThan(caches)
+    expect(enclosingBlocks(asked, caches)).toEqual([{ open: ['${If} $R3 != 1'], via: [] }])
+    expect(asked.filter((c) => nsisWrites(c).includes('$R8') || /^!insertmacro\b.*\s\$R8(\s|$)/.test(c))).toEqual([
+      'StrCpy $R8 ""',
+      '!insertmacro CccRemoveUserData $R8',
+      '!insertmacro CccKeptFolder $R8 "$cccUnData"',
+      '!insertmacro CccKeptFolder $R8 "$cccUnRes"',
+      'StrCpy $R8 "Your data and resources folders."',
+      '!insertmacro CccAddStillThere $R8 "${CACHES}"',
+      'Pop $R8',
+    ])
+    // Each folder the caches left goes on only if it is still there now (the
+    // removal may have taken an updates folder they left), one a line.
+    expect(bodyCode(lines, 'CccAddStillThere')).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'Push $3',
+      'StrLen $3 "${FROM}"',
+      'StrCpy $0 0',
+      'StrCpy $1 ""',
+      '${Do}',
+      'StrCpy $2 "${FROM}" 1 $0',
+      '${If} $0 >= $3',
+      '${OrIf} $2 == "$\\r"',
+      '${If} $1 != ""',
+      '${AndIf} ${FileExists} "$1\\*.*"',
+      '!insertmacro CccKeptFolder ${LIST} "$1"',
+      '${EndIf}',
+      'StrCpy $1 ""',
+      '${If} $0 >= $3',
+      '${ExitDo}',
+      '${EndIf}',
+      '${ElseIf} $2 != "$\\n"',
+      'StrCpy $1 "$1$2"',
+      '${EndIf}',
+      'IntOp $0 $0 + 1',
+      '${Loop}',
+      'Pop $3',
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
+    ])
+    // The pinned lines, step for step, over a list as CccKeptFolder makes it.
+    const stillThere = (from: string, there: (d: string) => boolean) => {
+      const out: string[] = []
+      let line = ''
+      for (let i = 0; ; i++) {
+        const c = from.slice(i, i + 1)
+        if (i >= from.length || c === '\r') {
+          if (line !== '' && there(line)) out.push(line)
+          line = ''
+          if (i >= from.length) break
+        } else if (c !== '\n') {
+          line += c
+        }
+      }
+      return out
+    }
+    const temp = 'C:\\Users\\me\\AppData\\Local\\Temp'
+    const upd = 'C:\\Users\\me\\AppData\\Local\\AI Code Conductor\\updates'
+    expect(stillThere(`${temp}\\chrome-debug-9222\r\n${temp}\\edge-debug-9222\r\n${upd}`, (d) => d !== upd)).toEqual([`${temp}\\chrome-debug-9222`, `${temp}\\edge-debug-9222`])
+    expect(stillThere(upd, () => true)).toEqual([upd])
+    expect(stillThere('', () => true)).toEqual([])
+    // A refused hand-over names each folder its page named, the empty ones
+    // left out, and a plain line when it named none.
+    const refused = asked.indexOf('${ElseIf} $cccUnAsked == 3')
+    expect(asked.slice(refused + 2, refused + 11)).toEqual([
+      '${If} $cccUnData != ""',
+      '!insertmacro CccKeptFolder $R8 "$cccUnData"',
+      '${EndIf}',
+      '${If} $cccUnRes != ""',
+      '!insertmacro CccKeptFolder $R8 "$cccUnRes"',
+      '${EndIf}',
+      '${If} $R8 == ""',
+      'StrCpy $R8 "Your data and resources folders."',
+      '${EndIf}',
+    ])
+    // The caches' folders are what RemoveUserCaches handed back, and only
+    // that: customUnInstall gives the data step the same register.
+    expect(bodyCode(lines, 'customUnInstall')).toEqual(expect.arrayContaining(['!insertmacro RemoveUserCaches $R9', '!insertmacro CccRemoveUserDataIfAsked $R9']))
+    // $R3 is the one silent test, written only there.
+    expect(asked.filter((c) => /\$\{Silent\}/.test(c))).toEqual(['${If} ${Silent}'])
+    expect(asked.filter((c) => nsisWrites(c).includes('$R3'))).toEqual(['StrCpy $R3 0', 'StrCpy $R3 1', 'Pop $R3'])
+
+    // What goes on the list: CccRemoveUserData fills it, starting empty, with
+    // every folder CccUserFolderUsable refused, every folder where an entry
+    // of the app's stayed, and Electron's folder when it stayed.
+    const data = bodyCode(lines, 'CccRemoveUserData')
+    expect(data.filter((c) => c.includes('${KEPT}'))).toEqual([
+      'StrCpy ${KEPT} ""',
+      '!insertmacro CccRemoveUserFolder "$R0" 3 $R4 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R1" 2 $R3 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R2" 2 $R3 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R0" 1 $R4 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R2\\resources" 2 $R3 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R2" 1 $R4 ${KEPT} $5',
+      '!insertmacro CccKeptFolder ${KEPT} "$R2"',
+      '!insertmacro CccKeptFolder ${KEPT} "$R2"',
+      '!insertmacro CccKeptFolder ${KEPT} "$R2"',
+    ])
+    expect(bodyCode(lines, 'CccRemoveUserFolder')).toEqual([
+      // Refused: kept, said, and the registry key stays.
+      '${If} ${ANSWER} == 0',
+      'StrCpy ${REFUSED} 1',
+      '!insertmacro CccKeptFolder ${KEPT} "${DIR}"',
+      // Usable: the app's names go, and the folder is named when one stayed.
+      '${ElseIf} ${ANSWER} == 1',
+      '!insertmacro CccRemoveAppNamesIn "${DIR}" ${KIND} ${ANSWER}',
+      '${If} ${ANSWER} == 1',
+      '!insertmacro CccKeptFolder ${KEPT} "${DIR}"',
+      '${EndIf}',
+      // Not there: nothing to do.
+      '${EndIf}',
+    ])
+    // CccRemoveAppNamesIn answers 1 exactly where it says it kept an entry:
+    // one that holds a user folder, one still there after the walk, and a
+    // name another program could use, kept because the folder is not named
+    // after the app.
+    const names = bodyCode(lines, 'CccRemoveAppNamesIn').map(quiet)
+    expect(names.filter((c) => c.includes('${KEPT}'))).toEqual(['StrCpy ${KEPT} 0', 'StrCpy ${KEPT} 1', 'StrCpy ${KEPT} 1', 'StrCpy ${KEPT} 1'])
+    for (const kept of names.map((c, i) => [c, i] as const).filter(([c]) => c === 'StrCpy ${KEPT} 1')) expect(names[kept[1] + 1]).toBe('DetailPrint "..."')
+    const src = readNsh()
+    expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n        DetailPrint "Kept ${DIR}\\$5, because another program could use that name and the folder is not named after AI Code Conductor."')
+    expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n          DetailPrint "Kept $0, because it holds your data or resources folder."')
+    expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n            DetailPrint "Kept $0, because something in it is still in use or could not be removed."')
+    // The list: one folder a line, and a line that would not fit is left out.
+    expect(bodyCode(lines, 'CccKeptFolder')).toEqual([
+      'Push $0',
+      'StrLen $0 "${LIST}$\\r$\\n${DIR}"',
+      'IntOp $0 $0 + 128',
+      '${If} $0 < ${NSIS_MAX_STRLEN}',
+      '${If} ${LIST} == ""',
+      'StrCpy ${LIST} "${DIR}"',
+      '${Else}',
+      'StrCpy ${LIST} "${LIST}$\\r$\\n${DIR}"',
+      '${EndIf}',
+      '${EndIf}',
+      'Pop $0',
+    ])
+  })
+
+  it('nothing it reaches deletes with NSIS\'s own RMDir /r, waits for the next restart, or starts a program, and every delete is one of these', () => {
+    const lines = analyse(readNsh())
+    const all = reach(lines, 'RemoveUserCaches', 'CccRemoveUserDataIfAsked', 'CccRemoveInstallerCopy')
+    expect(all.filter((l) => /^RMDir\b/i.test(l.code) && /\/r\b/i.test(l.code)), 'no RMDir /r').toEqual([])
+    expect(all.some((l) => /REBOOTOK/i.test(l.code)), 'no delete is set for the next restart').toBe(false)
+    expect(all.filter((l) => /taskkill|tasklist|wmic|powershell|nsExec::|ExecWait|ExecShell|\bExec\b/i.test(l.code))).toEqual([])
+    expect(all.filter((l) => /^(RMDir|Delete)\b/i.test(l.code)).map((l) => `${l.macro}: ${l.code}`)).toEqual([
+      'CccRemoveInstallerCopy: Delete "$R0\\installer.exe"',
+      'CccRemoveInstallerCopy: RMDir "$R0"',
+      'CccRemoveTree: RMDir "$2"',
+      'CccRemoveTree: RMDir "$2"',
+      'CccRemoveTree: RMDir "$2\\$4"',
+      'CccRemoveTree: Delete "$2\\$4"',
+      'CccRemoveTree: RMDir "$2\\$4"',
+      'CccRemoveAppNamesIn: Delete "$0"',
+      'CccRemoveAppNamesIn: RMDir "$0"',
+      'CccRemoveAppNamesIn: RMDir "${DIR}"',
+      'RemoveUserCachesHere: Delete "$R1\\installer.exe"',
+      'RemoveUserCachesHere: RMDir "$R1"',
+    ])
+    // No wildcard delete: each file by the name a search found or by its own name.
+    expect(all.filter((l) => /^Delete\b/i.test(l.code) && /[*?]/.test(l.code))).toEqual([])
+  })
+
+  it('the walk checks a folder is not a link right before it reads it, never pushes a link, and removes a link only with plain RMDir', () => {
+    const body = bodyCode(analyse(readNsh()), 'CccRemoveTree')
+    // The popped folder: a "1" entry goes with plain RMDir, after its contents,
+    // and counts as progress once it is gone; a "0" entry is read only after
+    // a hard "0" for its reparse attribute.
+    const pop = body.indexOf('Pop $1')
+    expect(body.slice(pop, pop + 24)).toEqual([
+      'Pop $1',
+      'IntOp $0 $0 - 1',
+      'StrCpy $5 "$1" 1',
+      'StrCpy $2 "$1" "" 1',
+      '${If} $5 == "1"',
+      'RMDir "$2"',
+      '${IfNot} ${FileExists} "$2\\*.*"',
+      'IntOp $8 $8 | 2',
+      '${EndIf}',
+      '${Continue}',
+      '${EndIf}',
+      // In the spelling it is read with: "$2\" as in FindFirst "$2\*.*" below.
+      '${GetFileAttributes} "$2\\" "REPARSE_POINT" $5',
+      '${If} $5 != 0',
+      'RMDir "$2"',
+      '${Continue}',
+      '${EndIf}',
+      'IntOp $6 $6 + 1',
+      'Push "1$2"',
+      'IntOp $0 $0 + 1',
+      'ClearErrors',
+      'FindFirst $3 $4 "$2\\*.*"',
+      '${Do}',
+      '${If} $4 == ""',
+      '${ExitDo}',
+    ])
+    // Each name found: "." and "..", and any other name ending in a space or
+    // a dot, which the app never makes, are left alone, so nothing below
+    // touches them; the rest is looked at.
+    const name = body.indexOf('StrCpy $5 "$4" 1 -1')
+    expect(body.slice(name - 1, name + 4)).toEqual(['${EndIf}', 'StrCpy $5 "$4" 1 -1', '${If} $5 != " "', '${AndIf} $5 != "."', '${If} ${FileExists} "$2\\$4\\*.*"'])
+    expect(body.slice(body.indexOf('FindNext $3 $4') - 2, body.indexOf('FindNext $3 $4') + 1)).toEqual(['${EndIf}', '${EndIf}', 'FindNext $3 $4'])
+    expect(body.filter((c) => /^\$\{(If|AndIf)\} \$4 != "\.\.?"$/.test(c))).toEqual([])
+    // A folder in it: a link is removed itself, a real folder waits (bounded),
+    // one past the cap is noted for another round, and anything else goes by
+    // name, then plain RMDir for a link to a folder that is not there.
+    const child = body.indexOf('${If} ${FileExists} "$2\\$4\\*.*"')
+    expect(enclosingBlocks(body, child)[0]).toEqual({ open: ['${If} $5 != " "', '${AndIf} $5 != "."'], via: [] })
+    expect(body.slice(child, child + 18)).toEqual([
+      '${If} ${FileExists} "$2\\$4\\*.*"',
+      // In the spelling it is read with: "$2\$4\" as in "$2\$4\*.*" above.
+      '${GetFileAttributes} "$2\\$4\\" "REPARSE_POINT" $5',
+      '${If} $5 != 0',
+      'RMDir "$2\\$4"',
+      '${ElseIf} $6 < 200000',
+      '${If} $0 < 1024',
+      'Push "0$2\\$4"',
+      'IntOp $0 $0 + 1',
+      '${Else}',
+      'IntOp $8 $8 | 1',
+      '${EndIf}',
+      '${EndIf}',
+      '${Else}',
+      'Delete "$2\\$4"',
+      '${If} ${FileExists} "$2\\$4"',
+      'RMDir "$2\\$4"',
+      '${EndIf}',
+      '${EndIf}',
+    ])
+    // Only three pushes of work, each counted, and the root once under them;
+    // the saved registers come back in order.
+    expect(body.filter((c) => /^Push "[01]/.test(c))).toEqual(['Push "0$2"', 'Push "1$2"', 'Push "0$2\\$4"'])
+    expect(body.filter((c) => /^Push "/.test(c))).toEqual(['Push "$2"', 'Push "0$2"', 'Push "1$2"', 'Push "0$2\\$4"'])
+    const saved = ['$0', '$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8']
+    expect(body.slice(0, 9)).toEqual(saved.map((r) => `Push ${r}`))
+    expect(body.slice(-9)).toEqual([...saved].reverse().map((r) => `Pop ${r}`))
+    // Only its first line reads ${DIR}, so the folder may be in a saved register.
+    expect(body.filter((c) => c.includes('${DIR}'))).toEqual(['StrCpy $2 "${DIR}"'])
+    expect(body[9]).toBe('StrCpy $2 "${DIR}"')
+    // The rounds: the root kept on the stack under each walk, read back at the
+    // start of every round, and taken off once, after the last. A root whose
+    // name ends in a space or a dot is left alone: no walk at all.
+    expect(body.slice(9, 24)).toEqual([
+      'StrCpy $2 "${DIR}"',
+      'StrCpy $6 0',
+      'StrCpy $7 0',
+      'StrCpy $5 "$2" 1 -1',
+      '${If} $5 != " "',
+      '${AndIf} $5 != "."',
+      'Push "$2"',
+      '${Do}',
+      'IntOp $7 $7 + 1',
+      'StrCpy $8 0',
+      'Pop $2',
+      'Push $2',
+      'StrCpy $0 1',
+      'Push "0$2"',
+      '${Do}',
+    ])
+    expect(body.slice(24, 27)).toEqual(['${If} $0 < 1', '${ExitDo}', '${EndIf}'])
+    // Another round only when this one left a folder unread for the cap AND
+    // removed a folder (3), within 64 rounds and 200000 folders read, and
+    // while the root is there. Then the root comes off, and every work entry
+    // came off before it: a walk ends only once none is waiting.
+    expect(body.slice(-26, -9)).toEqual([
+      '${Loop}',
+      'FindClose $3',
+      '${Loop}',
+      'Pop $2',
+      'Push $2',
+      '${If} $8 != 3',
+      '${OrIf} $7 >= 64',
+      '${OrIf} $6 >= 200000',
+      '${ExitDo}',
+      '${EndIf}',
+      '${IfNot} ${FileExists} "$2\\*.*"',
+      '${ExitDo}',
+      '${EndIf}',
+      '${Loop}',
+      'Pop $2',
+      // The end of the root's name test: nothing at all happens past it.
+      '${EndIf}',
+      'ClearErrors',
+    ])
+    // $8 is only ever these: cleared each round, and two flags set.
+    expect(body.filter((c) => /\$8\b/.test(c) && !/^(Push|Pop) \$8$/.test(c))).toEqual(['StrCpy $8 0', 'IntOp $8 $8 | 2', 'IntOp $8 $8 | 1', '${If} $8 != 3'])
+  })
+
+  it('checks a folder for a link in the same spelling it reads it with: every link test the caches, the data removal and Setup\'s copy reach names its folder with a trailing backslash, as "<folder>\\*.*" reads it', () => {
+    const lines = analyse(readNsh())
+    const all = reach(lines, 'RemoveUserCaches', 'CccRemoveUserDataIfAsked', 'CccRemoveInstallerCopy')
+    const checks = all.filter((l) => /\bGetFileAttributes\b/.test(l.code)).map((l) => `${l.macro}: ${l.code}`)
+    expect(checks).toEqual([
+      'CccRemoveInstallerCopy: ${GetFileAttributes} "$R0\\" "REPARSE_POINT" $R1',
+      'CccUserFolderUsable: ${GetFileAttributes} "${DIR}\\" "REPARSE_POINT" $0',
+      'CccRemoveTree: ${GetFileAttributes} "$2\\" "REPARSE_POINT" $5',
+      'CccRemoveTree: ${GetFileAttributes} "$2\\$4\\" "REPARSE_POINT" $5',
+      'CccRemoveBrowserProfile: ${GetFileAttributes} "${PROFILE_DIR}\\" "REPARSE_POINT" $5',
+      'RemoveUserCachesHere: ${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+      'RemoveUserCachesHere: ${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+      'RemoveUserCachesHere: ${GetFileAttributes} "$R0\\" "REPARSE_POINT" $6',
+      'RemoveUserCachesHere: ${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+    ])
+    // The class, not the list: any test of the reparse attribute these reach
+    // ends its folder in a backslash.
+    expect(all.filter((l) => /\bGetFileAttributes\b/.test(l.code) && !/^\$\{GetFileAttributes\} "[^"]*\\" "REPARSE_POINT" \S+$/.test(l.code))).toEqual([])
+    // And the folder each one checks is the folder read right after it:
+    // CccUserFolderUsable's own, and the walk's popped folder and entry.
+    const usable = bodyCode(lines, 'CccUserFolderUsable')
+    expect(usable[usable.indexOf('${GetFileAttributes} "${DIR}\\" "REPARSE_POINT" $0') - 1]).toBe('${Else}')
+    expect(usable.indexOf('${IfNot} ${FileExists} "${DIR}\\*.*"')).toBeLessThan(usable.indexOf('${GetFileAttributes} "${DIR}\\" "REPARSE_POINT" $0'))
+    const tree = bodyCode(lines, 'CccRemoveTree')
+    expect(tree.indexOf('${GetFileAttributes} "$2\\" "REPARSE_POINT" $5')).toBeLessThan(tree.indexOf('FindFirst $3 $4 "$2\\*.*"'))
+    expect(tree[tree.indexOf('${GetFileAttributes} "$2\\$4\\" "REPARSE_POINT" $5') - 1]).toBe('${If} ${FileExists} "$2\\$4\\*.*"')
+  })
+
+  it('every folder is checked before the app\'s names go from it: a whole path, not a whole drive, not a link, not the user\'s folder, Windows, or the Claude Code, Codex or SSH folder', () => {
+    const lines = analyse(readNsh())
+    const usable = bodyCode(lines, 'CccUserFolderUsable')
+    // Line for line, so no check can be dropped, turned round or made to
+    // pass on an answer it could not read. The wording of each refusal may change.
+    expect(usable.map(quietSay)).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'StrCpy ${OUT} 1',
+      // A whole path: a drive letter and a backslash, or a network path; never a device path.
+      'StrCpy $0 "${DIR}" 2 1',
+      'StrCpy $1 "${DIR}" 2',
+      'StrCpy $2 "${DIR}" 4',
+      '${If} $2 == "\\\\?\\"',
+      '${OrIf} $2 == "\\\\.\\"',
+      'StrCpy ${OUT} 0',
+      '${ElseIf} $0 != ":\\"',
+      '${AndIf} $1 != "\\\\"',
+      'StrCpy ${OUT} 0',
+      '${EndIf}',
+      '${If} ${OUT} != 1',
+      '!insertmacro ${SAY} "..."',
+      '${Else}',
+      // No . or .. step anywhere in it, read for its whole length.
+      'StrLen $R7 "${DIR}\\"',
+      'StrCpy $0 0',
+      '${Do}',
+      '${If} $0 >= $R7',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $1 "${DIR}\\" 4 $0',
+      'StrCpy $2 "$1" 3',
+      '${If} $1 == "\\..\\"',
+      '${OrIf} $2 == "\\.\\"',
+      'StrCpy ${OUT} 0',
+      '!insertmacro ${SAY} "..."',
+      '${ExitDo}',
+      '${EndIf}',
+      'IntOp $0 $0 + 1',
+      '${Loop}',
+      '${EndIf}',
+      // Not a whole drive, nor a network share's top folder.
+      '${If} ${OUT} == 1',
+      'StrLen $0 "${DIR}"',
+      'StrCpy $1 "${DIR}" 2',
+      '${If} $1 == "\\\\"',
+      // The backslashes after \\, over the path's whole length.
+      'StrCpy $R7 $0',
+      'StrCpy $0 2',
+      'StrCpy $2 0',
+      '${Do}',
+      '${If} $0 >= $R7',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $1 "${DIR}" 1 $0',
+      '${If} $1 == "\\"',
+      'IntOp $2 $2 + 1',
+      '${EndIf}',
+      'IntOp $0 $0 + 1',
+      '${Loop}',
+      '${If} $2 < 2',
+      'StrCpy ${OUT} 0',
+      '${EndIf}',
+      '${ElseIf} $0 <= 3',
+      'StrCpy ${OUT} 0',
+      '${EndIf}',
+      '${If} ${OUT} != 1',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${EndIf}',
+      // Its name ends in neither a space nor a dot: the app never makes one.
+      '${If} ${OUT} == 1',
+      'StrCpy $0 "${DIR}" 1 -1',
+      '${If} $0 == " "',
+      '${OrIf} $0 == "."',
+      'StrCpy ${OUT} 0',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${EndIf}',
+      // There and readable. When it cannot be read it is refused (0), and it
+      // is not there (2: nothing to remove) only when the nearest folder
+      // above it that can be read has no entry of its name, so a drive or
+      // share that is not connected, a link to nothing or a folder this
+      // account may not list is kept. Then not a link, checked in the
+      // spelling it is read with (fail closed: only a hard "0" goes on).
+      '${If} ${OUT} == 1',
+      '${IfNot} ${FileExists} "${DIR}\\*.*"',
+      'StrCpy ${OUT} 0',
+      'StrCpy $1 "${DIR}"',
+      '${Do}',
+      // The folder above: all before the last backslash, found by position
+      // from the length, so every character of the path counts.
+      'StrLen $2 "$1"',
+      '${Do}',
+      'IntOp $2 $2 - 1',
+      '${If} $2 < 0',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $R7 "$1" 1 $2',
+      '${If} $R7 == "\\"',
+      '${ExitDo}',
+      '${EndIf}',
+      '${Loop}',
+      '${If} $2 < 1',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $2 "$1" $2',
+      '${If} ${FileExists} "$2\\*.*"',
+      '${IfNot} ${FileExists} "$1"',
+      'StrCpy ${OUT} 2',
+      '${EndIf}',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $1 "$2"',
+      '${Loop}',
+      '${If} ${OUT} == 2',
+      '!insertmacro ${SAY} "..."',
+      '${Else}',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${Else}',
+      '${GetFileAttributes} "${DIR}\\" "REPARSE_POINT" $0',
+      '${If} $0 != 0',
+      'StrCpy ${OUT} 0',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      // Neither the user's own folder nor one that holds it.
+      '${If} ${OUT} == 1',
+      '!insertmacro IsSameOrInsideCanon "${DIR}" "$PROFILE" $0',
+      '${If} $0 == 1',
+      'StrCpy ${OUT} 0',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${EndIf}',
+      // Not in Windows' own folder.
+      '${If} ${OUT} == 1',
+      '!insertmacro IsSameOrInsideCanon "$WINDIR" "${DIR}" $0',
+      '${If} $0 == 1',
+      'StrCpy ${OUT} 0',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${EndIf}',
+      // Not, not holding and not inside the Claude Code, Codex or SSH folder.
+      '${If} ${OUT} == 1',
+      '!insertmacro PathsOverlapCanon "${DIR}" "$PROFILE\\.claude" $0',
+      '${If} $0 != 1',
+      '!insertmacro PathsOverlapCanon "${DIR}" "$PROFILE\\.codex" $0',
+      '${EndIf}',
+      '${If} $0 != 1',
+      '!insertmacro PathsOverlapCanon "${DIR}" "$PROFILE\\.ssh" $0',
+      '${EndIf}',
+      '${If} $0 != 1',
+      'ReadEnvStr $1 CLAUDE_CONFIG_DIR',
+      '${If} $1 != ""',
+      '!insertmacro PathsOverlapCanon "${DIR}" "$1" $0',
+      '${EndIf}',
+      '${EndIf}',
+      '${If} $0 != 1',
+      'ReadEnvStr $1 CODEX_HOME',
+      '${If} $1 != ""',
+      '!insertmacro PathsOverlapCanon "${DIR}" "$1" $0',
+      '${EndIf}',
+      '${EndIf}',
+      'ClearErrors',
+      '${If} $0 == 1',
+      'StrCpy ${OUT} 0',
+      '!insertmacro ${SAY} "..."',
+      '${EndIf}',
+      '${EndIf}',
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
+    ])
+    // Fail closed: it starts at 1, every check only ever sets 0, and a folder
+    // that is not there has its own answer, 2, which removes nothing either
+    // and is given only after a 0, on proof that it is not there.
+    expect(usable.filter((c) => /^StrCpy \$\{OUT\}/.test(c))).toEqual(['StrCpy ${OUT} 1', ...Array(7).fill('StrCpy ${OUT} 0'), 'StrCpy ${OUT} 2', ...Array(4).fill('StrCpy ${OUT} 0')])
+    // What each answer says, so a folder kept for these reasons is named.
+    const usableSrc = macroBody(readNsh(), 'CccUserFolderUsable')
+    expect(usableSrc).toContain('!insertmacro ${SAY} "Left ${DIR} as it is, because its name ends in a space or a dot."')
+    expect(usableSrc).toContain('!insertmacro ${SAY} "Nothing to remove in ${DIR}: it is not there."')
+    expect(usableSrc).toContain('!insertmacro ${SAY} "Left ${DIR} as it is, because it could not be read."')
+    // The pinned walk up, step for step, over a made-up disk: the folder
+    // above as the pinned lines find it (all before the last backslash, by
+    // position from the length, with == as StrCmp does, or "" when there is
+    // none or it is the first character), FileExists "<folder>\*.*" as "it
+    // can be listed", and FileExists "<path>" as "the folder above lists an
+    // entry of its name".
+    const getParent = (p: string) => {
+      let at = p.length
+      for (;;) {
+        at -= 1
+        if (at < 0) break
+        if (strCmp(p.slice(at, at + 1), '\\')) break
+      }
+      return at < 1 ? '' : p.slice(0, at)
+    }
+    const zwnj = String.fromCharCode(0x200c)
+    const listable = new Set(['C:', 'C:\\Users', 'C:\\Users\\me', 'C:\\Users\\me\\AppData', 'C:\\Users\\me\\AppData\\Local'])
+    const entries = new Set([...listable, 'C:\\Users\\me\\AppData\\Local\\Dangling', 'C:\\Users\\me\\AppData\\Local\\Locked', `C:\\Users\\ab${zwnj}cd`])
+    const answer = (dir: string) => {
+      let out = 0
+      let p = dir
+      for (;;) {
+        const up = getParent(p)
+        if (up === '') break
+        if (listable.has(up)) {
+          if (!entries.has(p)) out = 2
+          break
+        }
+        p = up
+      }
+      return out
+    }
+    // Not there: the folder above can be read and has no such entry, also
+    // two levels down (the default resources folder of a data folder that
+    // is not there either).
+    expect(answer('C:\\Users\\me\\AppData\\Local\\AI Code Conductor')).toBe(2)
+    expect(answer('C:\\Users\\me\\AppData\\Local\\AI Code Conductor\\resources')).toBe(2)
+    // Cannot be read: a drive or a share that is not connected, a link to
+    // nothing or a folder this account may not list (its entry is there).
+    expect(answer('E:\\CCC')).toBe(0)
+    expect(answer('E:\\CCC\\resources')).toBe(0)
+    expect(answer('\\\\nas\\home\\CCC')).toBe(0)
+    expect(answer('C:\\Users\\me\\AppData\\Local\\Dangling')).toBe(0)
+    expect(answer('C:\\Users\\me\\AppData\\Local\\Locked\\resources')).toBe(0)
+    expect(getParent('E:')).toBe('')
+    expect(getParent('\\\\nas')).toBe('\\')
+    expect(getParent('\\')).toBe('')
+    // Every character of the path counts, whatever it is.
+    expect(getParent(`C:\\Users\\ab${zwnj}cd`)).toBe('C:\\Users')
+    expect(answer(`C:\\Users\\ab${zwnj}cd\\AppData\\Local\\AI Code Conductor`)).toBe(0)
+    expect(answer(`C:\\Users\\me\\AppData\\Local\\ab${zwnj}cd`)).toBe(2)
+    // It shows no line itself: each goes to the macro its caller names.
+    expect(usable.filter((c) => /^DetailPrint\b/.test(c))).toEqual([])
+    expect(bodyCode(lines, 'CccDetail')).toEqual(['DetailPrint "${TEXT}"'])
+    expect(bodyCode(lines, 'CccQuiet')).toEqual([])
+    // The data removal checks each folder before it removes anything from it:
+    // the app's names go only through CccRemoveUserFolder, which removes only
+    // on 1, and each of its steps takes its own folder's answer.
+    expect(lines.filter((l) => /^!insertmacro CccRemoveAppNamesIn\b/.test(l.code)).map((l) => l.macro)).toEqual(['CccRemoveUserFolder'])
+    const data = bodyCode(lines, 'CccRemoveUserData')
+    const steps = data.map((c, i) => [c, i] as const).filter(([c]) => /^!insertmacro CccRemoveUserFolder\b/.test(c)).map(([, i]) => i)
+    expect(steps.map((i) => data[i])).toEqual([
+      '!insertmacro CccRemoveUserFolder "$R0" 3 $R4 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R1" 2 $R3 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R2" 2 $R3 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R0" 1 $R4 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R2\\resources" 2 $R3 ${KEPT} $5',
+      '!insertmacro CccRemoveUserFolder "$R2" 1 $R4 ${KEPT} $5',
+    ])
+    const blocks = (at: number) => enclosingBlocks(data, at).map((b) => [...b.via, ...b.open].join(' '))
+    /** A write of `r`, or `r` handed to a macro unquoted (as the register for an answer). */
+    const writes = (r: string) => (c: string) => nsisWrites(c).includes(r) || (/^!insertmacro\b/.test(c) && new RegExp(`\\s\\${r}(\\s|$)`).test(c))
+    // One folder for both: the data folder's answer, read at the top, on the
+    // same-folder branch.
+    expect(data.slice(steps[0] - 3, steps[0])).toEqual(['!insertmacro CccUserFolderUsable "$R0" $R4 CccDetail', '!insertmacro CccSameFolder "$R0" "$R1" $R3', '${If} $R3 == 1'])
+    expect(blocks(steps[0])).toEqual(['${If} $R3 == 1'])
+    // The resources folder: its own check, right before.
+    expect(data[steps[1] - 1]).toBe('!insertmacro CccUserFolderUsable "$R1" $R3 CccDetail')
+    expect(blocks(steps[1])).toEqual(['${Else} ${If} $R3 == 1'])
+    // The data folder's own resources folder: its own check, right before,
+    // only from a data folder that is the app's own and passed its check.
+    expect(data.slice(steps[2] - 3, steps[2])).toEqual(['!insertmacro CccIsOwnFolder "$R0" 1 $R3', '${If} $R3 != 0', '!insertmacro CccUserFolderUsable "$R2" $R3 CccDetail'])
+    expect(blocks(steps[2])).toEqual(['${If} $R3 != 0', '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"', '${If} $R4 == 1', '${Else} ${If} $R3 == 1'])
+    // The data folder: the answer from the top, not written again on its branch.
+    expect(blocks(steps[3])).toEqual(['${Else} ${If} $R3 == 1'])
+    const elseAt = data.indexOf('${Else}', steps[0])
+    expect(elseAt).toBeLessThan(steps[1])
+    expect(data.slice(elseAt, steps[3]).filter(writes('$R4'))).toEqual([])
+    expect(data.slice(0, steps[0]).filter(writes('$R4'))).toEqual(['!insertmacro CccUserFolderUsable "$R0" $R4 CccDetail'])
+    // The default data folder's resources folder, then the default data
+    // folder itself, when that is not the data folder: each its own check,
+    // the resources folder also inside the default folder's.
+    expect(data[steps[4] - 1]).toBe('!insertmacro CccUserFolderUsable "$R2\\resources" $R3 CccDetail')
+    expect(blocks(steps[4])).toEqual(['${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\resources\\*.*"', '${If} $R4 == 1', '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"'])
+    expect(blocks(steps[5])).toEqual(['${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"'])
+    expect(data.slice(steps[3] + 1, steps[5]).filter(writes('$R4'))).toEqual(['!insertmacro CccUserFolderUsable "$R2" $R4 CccDetail'])
+    // Every check in the data removal shows its lines in the details list.
+    expect(data.filter((c) => /^!insertmacro CccUserFolderUsable\b/.test(c)).map((c) => c.split(/\s+/).pop())).toEqual(Array(6).fill('CccDetail'))
+    // Electron's folder: checked too, and kept, and named, when it is
+    // refused, or is, holds or is inside a user folder.
+    const electron = data.indexOf('!insertmacro CccRemoveTree "$R2"')
+    expect(data.slice(electron - 15, electron).map(quiet)).toEqual([
+      '!insertmacro CccUserFolderUsable "$R2" $R3 CccDetail',
+      '${If} $R3 == 0',
+      '!insertmacro CccKeptFolder ${KEPT} "$R2"',
+      '${ElseIf} $R3 == 1',
+      '!insertmacro HoldsUserFolder "$R2" $R3',
+      '${If} $R3 != 1',
+      '!insertmacro IsSameOrInsideCanon "$R0" "$R2" $R3',
+      '${EndIf}',
+      '${If} $R3 != 1',
+      '!insertmacro IsSameOrInsideCanon "$R1" "$R2" $R3',
+      '${EndIf}',
+      '${If} $R3 == 1',
+      '!insertmacro CccKeptFolder ${KEPT} "$R2"',
+      'DetailPrint "..."',
+      '${Else}',
+    ])
+  })
+
+  it('a name another program could use goes only from a folder named after the app, whatever else is in a folder the user chose; an entry holding a user folder stays, and the folder itself goes only when it is named after the app', () => {
+    const lines = analyse(readNsh())
+    const names = bodyCode(lines, 'CccRemoveAppNamesIn').map(quiet)
+    const at = names.indexOf('!insertmacro CccAppName "$5" "${KIND}" $6')
+    expect(names.slice(at, at + 15)).toEqual([
+      '!insertmacro CccAppName "$5" "${KIND}" $6',
+      '${If} $6 == 1',
+      '${AndIf} $3 == 0',
+      'StrCpy $6 0',
+      // Kept, and so named in the message after Remove them.
+      'StrCpy ${KEPT} 1',
+      'DetailPrint "..."',
+      '${EndIf}',
+      '${If} $6 == 1',
+      '${OrIf} $6 == 2',
+      'StrCpy $0 "${DIR}\\$5"',
+      '!insertmacro HoldsUserFolder "$0" $1',
+      '${If} $1 == 1',
+      'StrCpy ${KEPT} 1',
+      'DetailPrint "..."',
+      '${Else}',
+    ])
+    // A name ending in a space or a dot (and "." and "..") is left alone
+    // before any list is asked.
+    expect(names.slice(at - 3, at)).toEqual(['StrCpy $6 "$5" 1 -1', '${If} $6 != " "', '${AndIf} $6 != "."'])
+    // Whether the folder is the app's own is settled before anything in it
+    // goes, in a register CccIsOwnFolder does not save and restore, and kept
+    // in $3, which nothing else in the loop writes.
+    const own = names.indexOf('!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6')
+    expect(own).toBeGreaterThan(-1)
+    expect(names[own + 1]).toBe('StrCpy $3 $6')
+    expect(own).toBeLessThan(names.indexOf('FindFirst $4 $5 "${DIR}\\*.*"'))
+    expect(names.filter((c) => /^(StrCpy|Pop|IntOp|StrLen|FindFirst|FindNext) \$3\b/.test(c) || /\s\$3$/.test(c) && /^!insertmacro\b/.test(c))).toEqual(['StrCpy $3 $6', 'Pop $3'])
+    const rm = names.indexOf('RMDir "${DIR}"')
+    expect(names[rm - 1]).toBe('${If} $3 == 2')
+    // The app's own by name only: 2 for AI Code Conductor or a name the app
+    // had before, or the resources folder inside such a folder, and 0 for
+    // any other folder. It never reads what is in the folder, so a folder of
+    // the user's own (a tools folder with their scripts and skills) is never
+    // taken for the app's because of the names in it.
+    const isOwn = bodyCode(lines, 'CccIsOwnFolder')
+    expect(isOwn.filter((c) => /^StrCpy \$\{OUT\}/.test(c))).toEqual(['StrCpy ${OUT} 0', 'StrCpy ${OUT} 2', 'StrCpy ${OUT} 2'])
+    expect(isOwn.filter((c) => /^Find(First|Next|Close)\b|CccAppName|CccDataName|CccResourcesName/.test(c))).toEqual([])
+    expect(isOwn).toContain('${OrIf} $0 == "AI Code Conductor"')
+    expect(isOwn).toContain('${OrIf} $2 == "AI Code Conductor"')
+    // The app's default data folder always has one of those names, so its
+    // resources folder is the app's own by that same rule.
+    const def = bodyCode(lines, 'CccDefaultDataFolder')
+    expect(def.filter((c) => /^StrCpy \$\{DATA\} "\$\{SCRATCH\}\\/.test(c))).toEqual([
+      'StrCpy ${DATA} "${SCRATCH}\\AI Code Conductor"',
+      'StrCpy ${DATA} "${SCRATCH}\\Claude Command Center"',
+      'StrCpy ${DATA} "${SCRATCH}\\Claude Conductor"',
+    ])
+    const legacy = bodyCode(lines, 'IsLegacyBrandFolder')
+    for (const n of ['Claude Command Center', 'Claude Conductor']) expect(legacy.some((c) => c.endsWith(`"\${NAME}" == "${n}"`)), n).toBe(true)
+  })
+
+  it('the macros that decide what goes are pinned line for line: whose folder it is, which name list applies to which folder, which names go from it, and the in-app browser\'s profile', () => {
+    // Each line is a safety decision: a turned test, a dropped check or a
+    // swapped register would delete something of the user's. The wording of
+    // the details lines and notes may change.
+    const lines = analyse(readNsh())
+    const pinned = (name: string) => bodyCode(lines, name).map(quietNote)
+    expect(pinned('CccIsOwnFolder')).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'StrCpy ${OUT} 0',
+      // Its own by its name: AI Code Conductor or a name the app had before...
+      '${GetFileName} "${DIR}" $0',
+      '!insertmacro IsLegacyBrandFolder "$0" $1',
+      '${If} $1 == 1',
+      '${OrIf} $0 == "AI Code Conductor"',
+      'StrCpy ${OUT} 2',
+      // ...or, for a resources folder, resources inside such a folder.
+      '${ElseIf} $0 == "resources"',
+      '${AndIf} ${KIND} != 1',
+      '${GetParent} "${DIR}" $2',
+      '${GetFileName} "$2" $2',
+      '!insertmacro IsLegacyBrandFolder "$2" $1',
+      '${If} $1 == 1',
+      '${OrIf} $2 == "AI Code Conductor"',
+      'StrCpy ${OUT} 2',
+      '${EndIf}',
+      '${EndIf}',
+      // Never by what is in it.
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
+    ])
+    // Which list applies to which folder: a data folder (1) is asked only
+    // the data folder's list, a resources folder (2) only the resources
+    // folder's, and one folder that is both (3) the data folder's first.
+    expect(pinned('CccAppName')).toEqual([
+      'StrCpy ${OUT} 0',
+      '${If} ${KIND} != 2',
+      '!insertmacro CccDataName "${NAME}" ${OUT}',
+      '${EndIf}',
+      '${If} ${OUT} == 0',
+      '${AndIf} ${KIND} != 1',
+      '!insertmacro CccResourcesName "${NAME}" ${OUT}',
+      '${EndIf}',
+    ])
+    // Every folder kind the removal hands it is one of those three.
+    const kinds = lines.filter((l) => /^!insertmacro CccRemoveUserFolder\b/.test(l.code)).map((l) => nsisArgs(l.code.replace(/^!insertmacro CccRemoveUserFolder\s+/, ''))[1])
+    expect([...new Set(kinds)].sort()).toEqual(['1', '2', '3'])
+    expect(pinned('CccRemoveAppNamesIn')).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $3',
+      'Push $4',
+      'Push $5',
+      'Push $6',
+      'StrCpy ${KEPT} 0',
+      // Answered in $6, which CccIsOwnFolder does not save and restore.
+      '!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6',
+      'StrCpy $3 $6',
+      '${If} $3 == 0',
+      'DetailPrint "..."',
+      '${Else}',
+      'DetailPrint "..."',
+      '${EndIf}',
+      'ClearErrors',
+      'FindFirst $4 $5 "${DIR}\\*.*"',
+      '${Do}',
+      '${If} $5 == ""',
+      '${ExitDo}',
+      '${EndIf}',
+      // Not "." or "..", and no other name ending in a space or a dot.
+      'StrCpy $6 "$5" 1 -1',
+      '${If} $6 != " "',
+      '${AndIf} $6 != "."',
+      // 2 always goes, 1 only from the app's own folder (elsewhere it is
+      // kept, and said), 0 and 3 never.
+      '!insertmacro CccAppName "$5" "${KIND}" $6',
+      '${If} $6 == 1',
+      '${AndIf} $3 == 0',
+      'StrCpy $6 0',
+      'StrCpy ${KEPT} 1',
+      'DetailPrint "..."',
+      '${EndIf}',
+      '${If} $6 == 1',
+      '${OrIf} $6 == 2',
+      'StrCpy $0 "${DIR}\\$5"',
+      // An entry that holds the other user folder stays whole.
+      '!insertmacro HoldsUserFolder "$0" $1',
+      '${If} $1 == 1',
+      'StrCpy ${KEPT} 1',
+      'DetailPrint "..."',
+      '${Else}',
+      // A folder (or a link to one) through the walk, which never enters a
+      // link; anything else by its name, then plain RMDir for a dead link.
+      '${If} ${FileExists} "$0\\*.*"',
+      '!insertmacro CccRemoveTree "$0"',
+      '${Else}',
+      'Delete "$0"',
+      '${If} ${FileExists} "$0"',
+      'RMDir "$0"',
+      '${EndIf}',
+      '${EndIf}',
+      '${If} ${FileExists} "$0"',
+      'StrCpy ${KEPT} 1',
+      'DetailPrint "..."',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      'FindNext $4 $5',
+      '${Loop}',
+      'FindClose $4',
+      'ClearErrors',
+      // The folder itself only when it is the app's by its name, and only empty.
+      '${If} $3 == 2',
+      'RMDir "${DIR}"',
+      '${If} ${FileExists} "${DIR}\\*.*"',
+      'DetailPrint "..."',
+      '${Else}',
+      'DetailPrint "..."',
+      '${EndIf}',
+      '${ElseIf} ${FileExists} "${DIR}\\*.*"',
+      'DetailPrint "..."',
+      '${EndIf}',
+      'Pop $6',
+      'Pop $5',
+      'Pop $4',
+      'Pop $3',
+      'Pop $1',
+      'Pop $0',
+    ])
+    expect(pinned('CccRemoveBrowserProfile')).toEqual([
+      '${If} ${FileExists} "${PROFILE_DIR}\\*.*"',
+      // Fail closed: only a hard "0" goes on; a link is left as it is. In
+      // the spelling the folder is read with.
+      '${GetFileAttributes} "${PROFILE_DIR}\\" "REPARSE_POINT" $5',
+      '${If} $5 != 0',
+      '!insertmacro CccHelperNote "..."',
+      '${Else}',
+      '!insertmacro HoldsUserFolder "${PROFILE_DIR}" $5',
+      '${If} $5 == 1',
+      '!insertmacro CccHelperNote "..."',
+      '${Else}',
+      '!insertmacro CccRemoveTree "${PROFILE_DIR}"',
+      '${If} ${FileExists} "${PROFILE_DIR}\\*.*"',
+      '!insertmacro CccHelperNote "..."',
+      '${Else}',
+      '!insertmacro CccHelperNote "..."',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+    ])
+  })
+
+  it('the names it removes are the app\'s own: the two lists hold what the app and the installer make in each folder, and every name the app joins to either folder', () => {
+    const lines = analyse(readNsh())
+    /** name -> answer, from the ${If}/${OrIf}/${ElseIf} "${NAME}" == lines and the StrCpy ${OUT} that follows them. */
+    const listOf = (macro: string): Record<string, number> => {
+      const out: Record<string, number> = {}
+      let pending: string[] = []
+      for (const c of bodyCode(lines, macro)) {
+        const n = /^\$\{(?:If|OrIf|ElseIf)\} "\$\{NAME\}" == "([^"]+)"$/.exec(c)
+        if (n) { pending.push(n[1]); continue }
+        const s = /^StrCpy \$\{OUT\} ([0-3])$/.exec(c)
+        if (s && pending.length) { for (const p of pending) out[p] = Number(s[1]); pending = [] }
+      }
+      return out
+    }
+    const data = listOf('CccDataName')
+    const res = listOf('CccResourcesName')
+    expect(data).toEqual({
+      sessions: 1, logs: 1, debug: 1, config: 1, updates: 1,
+      'transcripts.db': 1, 'transcripts.db-wal': 1, 'transcripts.db-shm': 1, 'transcripts.db-journal': 1,
+      'logs.db': 1, 'logs.db-wal': 1, 'logs.db-shm': 1, 'logs.db-journal': 1,
+      'account-web': 2, 'codex-hooks': 2, 'tokenomics.db': 2, 'logging-gaps.json': 2, 'codex-user-skills.json': 2,
+      helper: 3, resources: 3,
+    })
+    expect(res).toEqual({
+      CONFIG: 1, insights: 1, screenshots: 1, skills: 1, scripts: 1, status: 1, providers: 1, canvas: 1, tokenomics: 1, sentinel: 1, help: 1,
+      'account-profiles': 2, 'account-homes': 2, 'codex-realms': 2, 'conductor-channels': 2, 'claude-config-backups': 2,
+      'claude-versions': 2, 'canvas-plugin': 2, 'glyph-diagnostics': 2, 'secret_notes': 2,
+    })
+    // The prefixes of the files the app's own names leave beside them, each
+    // compared at its own length.
+    const body = bodyCode(lines, 'CccDataName')
+    const prefixes = body.map((c, i) => [/^StrCpy \$\{OUT\} "\$\{NAME\}" (\d+)$/.exec(c)?.[1], /^\$\{If\} \$\{OUT\} == "([^"]+)"$/.exec(body[i + 1] ?? '')?.[1]] as const).filter(([n, p]) => n && p)
+    expect(prefixes).toEqual([['14', 'tokenomics.db-'], ['18', 'logging-gaps.json.'], ['23', 'codex-user-skills.json.']])
+    for (const [n, p] of prefixes) expect(Number(n), p).toBe(p!.length)
+
+    // What the app makes when a folder is chosen, and what the installer's folder pages make.
+    const paths = read('src', 'main', 'data-paths.ts')
+    const fnBody = (src: string, name: string) => src.slice(src.indexOf(`export function ${name}(`), src.indexOf('\n}\n', src.indexOf(`export function ${name}(`)))
+    const made = (src: string, v: string) => [...src.matchAll(new RegExp(`mkdirSync\\(path\\.join\\(${v}, '([^']+)'\\)`, 'g'))].map((m) => m[1])
+    expect(made(fnBody(paths, 'setDataDirectory'), 'dataDir')).toEqual(['sessions', 'logs', 'debug', 'config'])
+    expect(made(fnBody(paths, 'setResourcesDirectory'), 'resourcesDir')).toEqual(['insights', 'screenshots', 'skills', 'scripts', 'status'])
+    for (const n of ['sessions', 'logs', 'debug', 'config']) expect(data[n], n).toBeGreaterThan(0)
+    for (const n of ['insights', 'screenshots', 'skills', 'scripts', 'status']) expect(res[n], n).toBeGreaterThan(0)
+    const nsh = readNsh()
+    for (const n of [...nsh.matchAll(/^\s*CreateDirectory "\$0\\(\w+)"$/gm)].map((m) => m[1])) {
+      expect((data[n] ?? 0) + (res[n] ?? 0), `the installer makes ${n}`).toBeGreaterThan(0)
+    }
+    // The names the app keeps in constants.
+    const constant = (file: string[], name: string) => new RegExp(`(?:export )?const ${name} = '([^']+)'`).exec(read(...file))?.[1]
+    expect(res[constant(['src', 'main', 'profile-id.ts'], 'PROFILES_ROOT_DIRNAME')!]).toBe(2)
+    expect(res[constant(['src', 'main', 'providers', 'codex', 'realm-paths.ts'], 'CODEX_REALMS_DIRNAME')!]).toBe(2)
+    expect(res[constant(['src', 'main', 'provider-account-registry.ts'], 'REGISTRY_DIRNAME')!]).toBe(1)
+    expect(res[constant(['src', 'main', 'channel-storage.ts'], 'SUBDIR')!]).toBe(2)
+    expect(data[constant(['src', 'main', 'providers', 'codex', 'hooks.ts'], 'CODEX_HOOK_ROOT_NAME')!]).toBe(2)
+    expect(data[constant(['src', 'main', 'canvas', 'codex-user-skills.ts'], 'CODEX_USER_SKILLS_RECORD')!]).toBe(2)
+    expect(read('src', 'main', 'account-profiles.ts')).toContain("return path.join(resourcesDir(), 'account-homes')")
+    expect(read('src', 'main', 'claude-backup.ts')).toContain("'claude-config-backups')")
+    // Every name the app joins straight onto either folder is on its list.
+    const files: string[] = []
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name))
+        else if (e.name.endsWith('.ts')) files.push(join(d, e.name))
+      }
+    }
+    walk(join(ROOT, 'src', 'main'))
+    const joined = { data: new Set<string>(), res: new Set<string>() }
+    for (const f of files) {
+      const text = readFileSync(f, 'utf-8')
+      for (const m of text.matchAll(/join\(getDataDirectory\(\), '([^']+)'/g)) joined.data.add(m[1])
+      for (const m of text.matchAll(/join\(getResourcesDirectory\(\), '([^']+)'/g)) joined.res.add(m[1])
+    }
+    expect(joined.data.size + joined.res.size, 'the scan finds the app\'s joins').toBeGreaterThan(10)
+    expect([...joined.data].filter((n) => !data[n])).toEqual([])
+    expect([...joined.res].filter((n) => !res[n])).toEqual([])
+  })
+
+  it('the caches are the app\'s own: the browser profiles by the app\'s port, the staged updates by the app\'s prefix, and Setup\'s copy by electron-builder\'s name', () => {
+    const lines = analyse(readNsh())
+    const here = bodyCode(lines, 'RemoveUserCachesHere')
+    const port = /export const CDP_PORT_PROD = (\d+)/.exec(read('src', 'shared', 'cdp-ports.ts'))?.[1]
+    expect(port).toBe('9222')
+    const vision = read('src', 'main', 'vision-manager.ts')
+    expect(vision).toContain("const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir()")
+    expect(vision).toContain('const profileDir = path.join(tmpDir, `${browser}-debug-${debugPort}`)')
+    expect(here).toEqual(expect.arrayContaining([
+      `!insertmacro CccRemoveBrowserProfile "$R0\\chrome-debug-${port}"`,
+      `!insertmacro CccRemoveBrowserProfile "$R0\\edge-debug-${port}"`,
+    ]))
+    // A profile still there afterwards, whatever kept it, goes on the list
+    // the message names (${LEFT}), checked where the temp folder is a whole
+    // path, by the same names.
+    const profiles = here.indexOf(`!insertmacro CccRemoveBrowserProfile "$R0\\edge-debug-${port}"`)
+    expect(here.slice(profiles + 2, profiles + 14)).toEqual([
+      'StrCpy $5 "$R0" 2 1',
+      'StrCpy $6 "$R0" 2',
+      '${If} $5 == ":\\"',
+      '${OrIf} $6 == "\\\\"',
+      `\${If} \${FileExists} "$R0\\chrome-debug-${port}\\*.*"`,
+      `!insertmacro CccKeptFolder \${LEFT} "$R0\\chrome-debug-${port}"`,
+      '${EndIf}',
+      `\${If} \${FileExists} "$R0\\edge-debug-${port}\\*.*"`,
+      `!insertmacro CccKeptFolder \${LEFT} "$R0\\edge-debug-${port}"`,
+      '${EndIf}',
+      '${EndIf}',
+      '!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS',
+    ])
+    // Nothing else writes ${LEFT}: cleared first, then only the list adds to it.
+    expect(here.filter((c) => c.includes('${LEFT}'))).toEqual([
+      'StrCpy ${LEFT} ""',
+      `!insertmacro CccKeptFolder \${LEFT} "$R0\\chrome-debug-${port}"`,
+      `!insertmacro CccKeptFolder \${LEFT} "$R0\\edge-debug-${port}"`,
+      '!insertmacro CccKeptFolder ${LEFT} "$R0"',
+    ])
+    const prefix = /const INSTALLER_DIR_PREFIX = '([^']+)'/.exec(read('src', 'main', 'github-update.ts'))?.[1]
+    expect(prefix).toBe('ccc-upd-')
+    const upd = here.indexOf(`FindFirst $R2 $R3 "$R0\\${prefix}*"`)
+    expect(upd).toBeGreaterThan(-1)
+    expect(here.slice(upd + 5, upd + 8)).toEqual([`StrCpy $5 "$R3" ${prefix!.length}`, `\${If} $5 S== "${prefix}"`, '${AndIf} ${FileExists} "$R0\\$R3\\*.*"'])
+    // electron-builder names the copy <name>-updater\installer.exe, and the app does not read it.
+    const target = read('node_modules', 'app-builder-lib', 'out', 'targets', 'nsis', 'NsisTarget.js')
+    expect(target).toContain('defines.APP_INSTALLER_STORE_FILE = `${appInfo.updaterCacheDirName}\\\\${builder_util_runtime_1.CURRENT_APP_INSTALLER_FILE_NAME}`')
+    expect(pkg().name).toBe('claude-conductor')
+    expect(pkg().dependencies?.['electron-updater']).toBeUndefined()
+    expect(here).toContain('StrCpy $R1 "$R0\\claude-conductor-updater"')
+    expect(here.slice(here.indexOf('Delete "$R1\\installer.exe"') - 4, here.indexOf('Delete "$R1\\installer.exe"') + 2).map(quietNote)).toEqual([
+      '${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+      '${If} $5 != 0',
+      '!insertmacro CccHelperNote "..."',
+      '${Else}',
+      'Delete "$R1\\installer.exe"',
+      'RMDir "$R1"',
+    ])
+    // Every route adds a note, so the elevated copy never runs it again after the user's.
+    expect(here.slice(-14, -11).map(quietNote)).toEqual(['${If} $9 == ""', '!insertmacro CccHelperNote "..."', '${EndIf}'])
+  })
+
+  it('the staged updates go only when neither the updates folder nor the data folder is a link, checked first so the note names the link, and only from an updates folder that passes the data removal\'s checks, so a Claude Code folder elsewhere in the data folder keeps none of them; one still there is named in the message', () => {
+    const lines = analyse(readNsh())
+    const raw = bodyCode(lines, 'RemoveUserCachesHere')
+    const here = raw.map(quietNote)
+    const at = raw.indexOf('!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS')
+    expect(at).toBeGreaterThan(-1)
+    // Line for line, each note beside the test it answers.
+    expect(raw.slice(at, at + 16)).toEqual([
+      '!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS',
+      // Held in a register: the check below writes $cccCanonA itself.
+      'StrCpy $R1 "$cccCanonA"',
+      'StrCpy $R0 "$R1\\updates"',
+      '${If} ${FileExists} "$R0\\*.*"',
+      // First, neither the data folder nor updates is a link, each checked
+      // in the spelling it is read with (fail closed: only a hard "0" for
+      // both goes on). A link is named as one.
+      '${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
+      '${GetFileAttributes} "$R0\\" "REPARSE_POINT" $6',
+      '${If} $5 != 0',
+      '${OrIf} $6 != 0',
+      '!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."',
+      '${Else}',
+      // Then the same check every data folder passes before anything goes
+      // from it (a whole path, not a drive, not a link, not the user's
+      // folder, Windows or the Claude Code, Codex or SSH folder), on the
+      // updates folder itself, which is all this step reads: an app
+      // terminal's own Claude Code folder elsewhere in the data folder holds
+      // nothing back. This clean-up adds notes only, so its lines are dropped.
+      '!insertmacro CccUserFolderUsable "$R0" $5 CccQuiet',
+      '${If} $5 != 1',
+      '!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder did not pass the uninstaller\'s checks."',
+      '${Else}',
+      'ClearErrors',
+      'FindFirst $R2 $R3 "$R0\\ccc-upd-*"',
+    ])
+    // The loop is inside both checks, the link tests outermost.
+    const loop = here.indexOf('FindFirst $R2 $R3 "$R0\\ccc-upd-*"')
+    expect(enclosingBlocks(here, loop).map((b) => [...b.via, ...b.open].join(' '))).toEqual([
+      '${Else} ${If} $5 != 1',
+      '${Else} ${If} $5 != 0 ${OrIf} $6 != 0',
+      '${If} ${FileExists} "$R0\\*.*"',
+    ])
+    // Each staged update is checked in the spelling it is read with too.
+    const entry = here.indexOf('StrCpy $R1 "$R0\\$R3"')
+    expect(here.slice(entry, entry + 3)).toEqual(['StrCpy $R1 "$R0\\$R3"', '${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5', '${If} $5 != 0'])
+    // $R1 holds the data folder from its copy until the loop reuses it, and
+    // nothing in between writes it.
+    expect(raw.slice(at + 2, loop).filter((c) => nsisWrites(c).includes('$R1') || /^!insertmacro\b.*\s\$R1(\s|$)/.test(c))).toEqual([])
+    // Whatever held it back, a staged update still there afterwards puts the
+    // updates folder on the list the message names (${LEFT}): the app's
+    // prefix, compared with case, a folder, and not a name ending in a space
+    // or a dot. Inside the updates folder's own test, after both checks.
+    const left = here.indexOf('!insertmacro CccKeptFolder ${LEFT} "$R0"')
+    expect(here.slice(left - 13, left + 11)).toEqual([
+      '${EndIf}',
+      'ClearErrors',
+      'FindFirst $R2 $R3 "$R0\\ccc-upd-*"',
+      '${Do}',
+      '${If} $R3 == ""',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $5 "$R3" 8',
+      'StrCpy $6 "$R3" 1 -1',
+      '${If} $5 S== "ccc-upd-"',
+      '${AndIf} $6 != " "',
+      '${AndIf} $6 != "."',
+      '${AndIf} ${FileExists} "$R0\\$R3\\*.*"',
+      '!insertmacro CccKeptFolder ${LEFT} "$R0"',
+      '${ExitDo}',
+      '${EndIf}',
+      'FindNext $R2 $R3',
+      '${Loop}',
+      'FindClose $R2',
+      'ClearErrors',
+      '${EndIf}',
+      '${If} $9 == ""',
+      '!insertmacro CccHelperNote "..."',
+      '${EndIf}',
+    ])
+    expect(enclosingBlocks(here, left).map((b) => [...b.via, ...b.open].join(' '))).toEqual([
+      '${If} $5 S== "ccc-upd-" ${AndIf} $6 != " " ${AndIf} $6 != "." ${AndIf} ${FileExists} "$R0\\$R3\\*.*"',
+      '${If} ${FileExists} "$R0\\*.*"',
+    ])
+  })
+
+  it('it runs in the copy the user started when there is one, like the helper clean-up, and gives back every register but $9 and the folders it left', () => {
+    const lines = analyse(readNsh())
+    expect(bodyCode(lines, 'RemoveUserCaches')).toEqual([
+      'Push $9',
+      'StrCpy $9 ""',
+      'StrCpy ${LEFT} ""',
+      '${If} ${UAC_IsInnerInstance}',
+      '!insertmacro UAC_AsUser_Call Label cccCachesHere ${UAC_SYNCREGISTERS}',
+      '${EndIf}',
+      '${If} $9 == ""',
+      'Call :cccCachesHere',
+      '${EndIf}',
+      '!insertmacro CccPrintHelperNotes',
+      'Pop $9',
+      'Goto cccCachesDone',
+      'cccCachesHere:',
+      '!insertmacro RemoveUserCachesHere ${LEFT}',
+      'Return',
+      'cccCachesDone:',
+    ])
+    for (const name of ['RemoveUserCachesHere', 'CccRemoveUserData']) {
+      const body = bodyCode(lines, name)
+      const pushed = body.filter((c) => /^Push\s/.test(c)).map((c) => c.split(/\s+/)[1])
+      const popped = body.filter((c) => /^Pop\s/.test(c)).map((c) => c.split(/\s+/)[1])
+      expect(popped, name).toEqual([...pushed].reverse())
+      expect(pushed, name).not.toContain('$9')
+    }
+    // The folders it left come back in the register customUnInstall gives
+    // it, which the UAC plugin copies back from the copy the user started
+    // with the rest (UAC_SYNCREGISTERS): one the clean-up neither saves nor
+    // uses for anything else, nor anything it inserts.
+    const here = bodyCode(lines, 'RemoveUserCachesHere')
+    expect(here.filter((c) => /^Push\s/.test(c))).not.toContain('Push $R9')
+    for (const m of [...reachableMacros('RemoveUserCachesHere', lines)].filter((x) => x !== 'RemoveUserCachesHere')) {
+      expect(bodyCode(lines, m).filter((c) => nsisWrites(c).includes('$R9') || /\$R9\b/.test(c)), m).toEqual([])
+    }
+    expect(here.filter((c) => /\$R9\b/.test(c))).toEqual([])
+    // Only the printer shows the clean-up's notes, in the copy with a window.
+    expect(reach(lines, 'RemoveUserCaches').filter((l) => /^DetailPrint\b/.test(l.code)).map((l) => l.macro)).toEqual(['CccPrintHelperNotes', 'CccPrintHelperNotes'])
+  })
+
+  it('the app\'s registry keys go only with the data, last, after the folders were read from them', () => {
+    const lines = analyse(readNsh())
+    const keys = lines.filter((l) => /^DeleteRegKey HKCU "Software\\(AI Code Conductor|Claude Command Center)"$/.test(l.code) || /^DeleteRegKey HKCU "Software\\Claude Conductor"$/.test(l.code))
+    expect(keys.map((l) => `${l.macro}: ${l.code}`)).toEqual([
+      'CccRemoveUserData: DeleteRegKey HKCU "Software\\AI Code Conductor"',
+      'CccRemoveUserData: DeleteRegKey HKCU "Software\\Claude Command Center"',
+      'CccRemoveUserData: DeleteRegKey HKCU "Software\\Claude Conductor"',
+    ])
+    const data = bodyCode(lines, 'CccRemoveUserData')
+    const first = data.indexOf('DeleteRegKey HKCU "Software\\AI Code Conductor"')
+    expect(first).toBeGreaterThan(data.lastIndexOf('!insertmacro CccRemoveTree "$R2"'))
+    expect(first).toBeGreaterThan(data.lastIndexOf('!insertmacro CccRemoveUserFolder "$R0" 1 $R4 ${KEPT} $5'))
+    expect(first).toBeGreaterThan(data.lastIndexOf('!insertmacro CccRemoveUserFolder "$R2" 1 $R4 ${KEPT} $5'))
+    // And only when no data or resources folder was refused: $5 starts at 0,
+    // only a refusal sets it (CccRemoveUserFolder's REFUSED), and the keys
+    // stay otherwise, so a reinstall finds the data that stayed.
+    expect(data.slice(first - 1, first + 7).map(quiet)).toEqual([
+      '${If} $5 == 0',
+      'DeleteRegKey HKCU "Software\\AI Code Conductor"',
+      'DeleteRegKey HKCU "Software\\Claude Command Center"',
+      'DeleteRegKey HKCU "Software\\Claude Conductor"',
+      'DetailPrint "..."',
+      '${Else}',
+      'DetailPrint "..."',
+      '${EndIf}',
+    ])
+    expect(enclosingBlocks(data, first)).toEqual([{ open: ['${If} $5 == 0'], via: [] }])
+    const writes5 = (c: string) => nsisWrites(c).includes('$5') || /^!insertmacro\b.*\s\$5(\s|$)/.test(c)
+    expect(data.filter(writes5)).toEqual([
+      'StrCpy $5 0',
+      ...data.filter((c) => /^!insertmacro CccRemoveUserFolder\b/.test(c)),
+      'Pop $5',
+    ])
+    expect(data.filter((c) => /^!insertmacro CccRemoveUserFolder\b/.test(c)).every((c) => c.endsWith(' ${KEPT} $5'))).toBe(true)
+    expect(data.slice(0, 2)).toEqual(['Push $5', 'Push $6'])
+    expect(data.indexOf('StrCpy $5 0')).toBeLessThan(data.indexOf('!insertmacro CccUserFolderUsable "$R0" $R4 CccDetail'))
+    expect(bodyCode(lines, 'CccRemoveUserFolder').filter((c) => c.includes('${REFUSED}'))).toEqual(['StrCpy ${REFUSED} 1'])
+    expect(bodyCode(lines, 'CccRemoveUserFolder').slice(0, 2)).toEqual(['${If} ${ANSWER} == 0', 'StrCpy ${REFUSED} 1'])
+    // Every macro the removal reaches that writes $5 saves and restores it.
+    for (const m of [...reachableMacros('CccRemoveUserData', lines)].filter((x) => x !== 'CccRemoveUserData')) {
+      const b = bodyCode(lines, m)
+      if (b.some(writes5)) expect(b.includes('Push $5') && b.includes('Pop $5'), `${m} keeps $5`).toBe(true)
+    }
+  })
+
+  it('when the data folder is another one, the app\'s default data folder and the resources folder in it lose the app\'s names too, through the same checks', () => {
+    // A first start writes there before its setup chooses folders: its debug
+    // log, and CONFIG in the resources folder inside it, which a reinstall
+    // that keeps the default folders would find again.
+    const lines = analyse(readNsh())
+    // The default as the app finds it (data-paths.ts getDefaultDataDir), and
+    // the one CccUserFolders falls back to when nothing is recorded.
+    expect(bodyCode(lines, 'CccDefaultDataFolder')).toEqual([
+      'ReadEnvStr ${SCRATCH} LOCALAPPDATA',
+      'StrCpy ${DATA} "${SCRATCH}" 2 1',
+      '${If} ${DATA} != ":\\"',
+      'StrCpy ${DATA} "${SCRATCH}" 2',
+      '${If} ${DATA} != "\\\\"',
+      'StrCpy ${SCRATCH} "$PROFILE\\AppData\\Local"',
+      '${EndIf}',
+      '${EndIf}',
+      'ClearErrors',
+      'StrCpy ${DATA} "${SCRATCH}\\AI Code Conductor"',
+      '${IfNot} ${FileExists} "${DATA}\\*.*"',
+      '${If} ${FileExists} "${SCRATCH}\\Claude Command Center\\*.*"',
+      'StrCpy ${DATA} "${SCRATCH}\\Claude Command Center"',
+      '${ElseIf} ${FileExists} "${SCRATCH}\\Claude Conductor\\*.*"',
+      'StrCpy ${DATA} "${SCRATCH}\\Claude Conductor"',
+      '${EndIf}',
+      '${EndIf}',
+    ])
+    expect(bodyCode(lines, 'CccUserFolders').slice(0, 4)).toEqual([
+      '!insertmacro ReadUserPath "DataDirectory" ${DATA}',
+      '${If} ${DATA} == ""',
+      '!insertmacro CccDefaultDataFolder ${DATA} ${RES}',
+      '${EndIf}',
+    ])
+    const paths = read('src', 'main', 'data-paths.ts')
+    expect(paths).toContain("brand: path.join(localAppData, 'AI Code Conductor')")
+    expect(paths).toContain("path.join(localAppData, 'Claude Command Center'),")
+    expect(paths).toContain("path.join(localAppData, 'Claude Conductor'),")
+    expect(paths).toContain("return path.join(getDefaultDataDir(), 'resources')")
+    // In the data removal: read once, before anything is removed (removing
+    // the data folder could otherwise turn the default into a folder of a
+    // name the app had before), and kept in $6 until it is used.
+    const data = bodyCode(lines, 'CccRemoveUserData')
+    const read0 = data.indexOf('!insertmacro CccUserFolders $R0 $R1')
+    expect(data.slice(read0, read0 + 4)).toEqual([
+      '!insertmacro CccUserFolders $R0 $R1',
+      '!insertmacro CccDefaultDataFolder $6 $R2',
+      '!insertmacro CanonPathPair "$6" $cccCanonA $cccCanonAS',
+      'StrCpy $6 "$cccCanonA"',
+    ])
+    expect(read0).toBeLessThan(data.findIndex((c) => /^!insertmacro CccRemove/.test(c)))
+    // A write, or $6 handed to a macro unquoted (as the register for an answer).
+    const writes6 = (c: string) => nsisWrites(c).includes('$6') || /^!insertmacro\b.*\s\$6(\s|$)/.test(c)
+    expect(data.filter((c) => writes6(c) || /^(Push|Pop) \$6$/.test(c))).toEqual(['Push $6', '!insertmacro CccDefaultDataFolder $6 $R2', 'StrCpy $6 "$cccCanonA"', 'Pop $6'])
+    expect(data[1]).toBe('Push $6')
+    expect(data[data.length - 2]).toBe('Pop $6')
+    // Every macro the removal reaches that writes $6 saves and restores it.
+    for (const m of [...reachableMacros('CccRemoveUserData', lines)].filter((x) => x !== 'CccRemoveUserData')) {
+      const b = bodyCode(lines, m)
+      if (b.some(writes6)) expect(b.includes('Push $6') && b.includes('Pop $6'), `${m} keeps $6`).toBe(true)
+    }
+    // Used after the data folder, before Electron's folder and the registry
+    // keys, and only when it is not the data folder.
+    const at = data.indexOf('StrCpy $R2 "$6"')
+    expect(at).toBeGreaterThan(data.indexOf('!insertmacro CccRemoveUserFolder "$R0" 1 $R4 ${KEPT} $5'))
+    expect(data.slice(at, at + 16)).toEqual([
+      'StrCpy $R2 "$6"',
+      '!insertmacro CccSameFolder "$R2" "$R0" $R3',
+      '${If} $R3 != 1',
+      '${AndIf} ${FileExists} "$R2\\*.*"',
+      '!insertmacro CccUserFolderUsable "$R2" $R4 CccDetail',
+      '${If} $R4 == 1',
+      '!insertmacro CccSameFolder "$R2\\resources" "$R1" $R3',
+      '${If} $R3 != 1',
+      '${AndIf} ${FileExists} "$R2\\resources\\*.*"',
+      '!insertmacro CccUserFolderUsable "$R2\\resources" $R3 CccDetail',
+      '!insertmacro CccRemoveUserFolder "$R2\\resources" 2 $R3 ${KEPT} $5',
+      '${EndIf}',
+      '${EndIf}',
+      '!insertmacro CccRemoveUserFolder "$R2" 1 $R4 ${KEPT} $5',
+      '${EndIf}',
+      'ReadEnvStr $R2 APPDATA',
+    ])
+  })
+
+  it('Setup removes its own installer copy right after each install, by name, never through a link', () => {
+    const lines = analyse(readNsh())
+    const install = bodyCode(lines, 'customInstall')
+    expect(install[install.length - 1]).toBe('!insertmacro CccRemoveInstallerCopy')
+    expect(bodyCode(lines, 'CccRemoveInstallerCopy')).toEqual([
+      'Push $R0',
+      'Push $R1',
+      'ReadEnvStr $R0 LOCALAPPDATA',
+      'ClearErrors',
+      'StrCpy $R1 "$R0" 2 1',
+      '${If} $R1 == ":\\"',
+      'StrCpy $R0 "$R0\\claude-conductor-updater"',
+      '${If} ${FileExists} "$R0\\*.*"',
+      // In the spelling the folder is read with.
+      '${GetFileAttributes} "$R0\\" "REPARSE_POINT" $R1',
+      '${If} $R1 == 0',
+      'Delete "$R0\\installer.exe"',
+      'RMDir "$R0"',
+      '${EndIf}',
+      '${EndIf}',
+      '${EndIf}',
+      'ClearErrors',
+      'Pop $R1',
+      'Pop $R0',
+    ])
+    // After electron-builder makes the copy: installApplicationFiles comes before customInstall.
+    const section = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'installSection.nsh')
+    expect(section.indexOf('!insertmacro installApplicationFiles')).toBeGreaterThan(-1)
+    expect(section.indexOf('!insertmacro installApplicationFiles')).toBeLessThan(section.indexOf('!insertmacro customInstall'))
+    const inst = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'include', 'installer.nsh')
+    expect(inst).toContain('!insertmacro copyFile "$EXEPATH" "$LOCALAPPDATA\\${APP_INSTALLER_STORE_FILE}"')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// An answer written to a register the macro itself saves and restores
+// ---------------------------------------------------------------------------
+
+/** LogicLib statements: a `${If} ... ${OUT}` reads its last word, never writes it. */
+const LOGIC_STATEMENT = /^\$\{(If|IfNot|ElseIf|ElseIfNot|AndIf|AndIfNot|OrIf|OrIfNot|Unless|ElseUnless|AndUnless|OrUnless|Else|EndIf|EndUnless|Case\w*|Switch|EndSwitch|Select|EndSelect|Default|While|EndWhile|Do\w*|Loop\w*|For\w*|Next|ExitDo|ExitWhile|ExitFor|Continue|Break)\}/
+/** Instructions whose first operand (after any /SWITCH) is what they write. */
+const WRITES_FIRST = /^(?:StrCpy|StrLen|IntOp|IntFmt|ReadRegStr|ReadRegDWORD|ReadEnvStr|ReadINIStr|ExpandEnvStrings|Pop|Exch|FileRead|FileOpen|GetDlgItem|CreateFont|GetFullPathName)\s+(?:\/\w+\s+)?(\S+)/
+
+/** A statement's arguments after its first word, quotes dropped. */
+const nsisArgs = (rest: string) => [...rest.matchAll(/"([^"]*)"|(\S+)/g)].map((a) => a[1] ?? a[2])
+
+/**
+ * What one statement writes, as written: a register ($0, $R3) or a macro
+ * parameter (${OUT}). The instructions above, both FindFirst outputs, the
+ * name FindNext finds, and the last word of a `${Function} ... OUT` call
+ * (${GetParent}, ${GetFileAttributes} and the like). A macro inserted with
+ * !insertmacro is followed by the caller instead (lostAnswers).
+ */
+function nsisWrites(code: string): string[] {
+  const out: string[] = []
+  let m: RegExpExecArray | null
+  if ((m = WRITES_FIRST.exec(code))) out.push(m[1])
+  if ((m = /^FindFirst\s+(\S+)\s+(\S+)/.exec(code))) out.push(m[1], m[2])
+  if ((m = /^FindNext\s+\S+\s+(\S+)/.exec(code))) out.push(m[1])
+  if (/^\$\{[\w.]+\}\s/.test(code) && !LOGIC_STATEMENT.test(code)) out.push(code.split(/\s+/).pop()!)
+  return out
+}
+
+/**
+ * Every line that writes the variable `$<v>`, or may: one nsisWrites names
+ * it in, any other instruction that has it as its first operand (all but
+ * Push, which reads it), and any !insertmacro it is handed to, since a macro
+ * may write what it is handed. A test (${If} and the like) and a string
+ * that holds it only read it.
+ */
+function choiceWriters(lines: NshLine[], v: string): NshLine[] {
+  const name = `$${v}`
+  const mentions = new RegExp(`\\$${v}(?!\\w)`)
+  return lines.filter(({ code }) => {
+    if (!mentions.test(code)) return false
+    if (nsisWrites(code).includes(name)) return true
+    if (/^!insertmacro\b/.test(code)) return true
+    if (/^[!$]/.test(code)) return false
+    const m = /^(\S+)\s+(?:\/\w+\s+)?(\S+)/.exec(code)
+    return m !== null && !/^Push$/i.test(m[1]) && m[2] === name
+  })
+}
+
+/**
+ * Every !insertmacro whose argument is a register the inserted macro writes
+ * its answer to WHILE it holds that same register saved (a Push not yet
+ * matched by its Pop), so the Pop puts the old value back and the answer is
+ * lost when the macro ends. Followed through the macros it inserts, to any
+ * depth: a parameter handed on to another macro that loses it is lost too,
+ * and so is one handed on while the outer macro holds the register. Reads
+ * the file only. `line N: code` for each.
+ */
+function lostAnswers(lines: NshLine[]): string[] {
+  const macros = new Map<string, { params: string[]; body: string[] }>()
+  for (const l of lines) {
+    const m = /^!macro\s+(\S+)(.*)$/.exec(l.code)
+    if (m && !macros.has(m[1])) macros.set(m[1], { params: m[2].trim().split(/\s+/).filter(Boolean), body: [] })
+  }
+  for (const l of lines) {
+    if (l.macro && macros.has(l.macro) && l.code !== '' && !/^!macro(end)?\b/.test(l.code)) macros.get(l.macro)!.body.push(l.code)
+  }
+  const insertOf = (code: string) => {
+    const m = /^!insertmacro\s+"?([^\s"]+)"?\s*(.*)$/.exec(code)
+    return m && macros.has(m[1]) ? { name: m[1], args: nsisArgs(m[2]) } : null
+  }
+  /** For macro `name`'s parameter `k`: whether it is written, and the registers held while it is. */
+  const memo = new Map<string, { writes: boolean; lost: Set<string> }>()
+  const follow = (name: string, k: number, seen: Set<string> = new Set()): { writes: boolean; lost: Set<string> } => {
+    const key = `${name}#${k}`
+    const done = memo.get(key)
+    if (done) return done
+    const res = { writes: false, lost: new Set<string>() }
+    const mac = macros.get(name)
+    if (!mac || k >= mac.params.length || seen.has(key)) return res
+    seen.add(key)
+    const target = '${' + mac.params[k] + '}'
+    const held = new Map<string, number>()
+    const holding = () => [...held].filter(([, n]) => n > 0).map(([r]) => r)
+    for (const code of mac.body) {
+      if (nsisWrites(code).includes(target)) {
+        res.writes = true
+        for (const r of holding()) res.lost.add(r)
+      }
+      const ins = insertOf(code)
+      if (ins) {
+        ins.args.forEach((a, j) => {
+          if (a !== target) return
+          const inner = follow(ins.name, j, seen)
+          if (!inner.writes) return
+          res.writes = true
+          for (const r of [...inner.lost, ...holding()]) res.lost.add(r)
+        })
+      }
+      let r: RegExpExecArray | null
+      if ((r = /^Push\s+(\$R?\d)$/.exec(code))) held.set(r[1], (held.get(r[1]) ?? 0) + 1)
+      if ((r = /^Pop\s+(\$R?\d)$/.exec(code))) held.set(r[1], Math.max(0, (held.get(r[1]) ?? 0) - 1))
+    }
+    memo.set(key, res)
+    return res
+  }
+  const found: string[] = []
+  for (const l of lines) {
+    const ins = insertOf(l.code)
+    if (!ins) continue
+    ins.args.forEach((a, j) => {
+      if (/^\$R?\d$/.test(a) && follow(ins.name, j).lost.has(a)) found.push(`line ${l.n}: ${l.code}`)
+    })
+  }
+  return found
+}
+
+describe('installer: no macro\'s answer is lost to a register the macro saves and restores (static, aicc_planning #468)', () => {
+  // CccRemoveAppNamesIn once asked CccIsOwnFolder for its answer in $3, which
+  // CccIsOwnFolder saves on entry and restores on exit, so the answer never
+  // arrived and a shared folder lost names another program could use. A pin
+  // of the line's text cannot see that; this reads what each macro holds.
+  it('no !insertmacro in installer.nsh hands a macro, as the register for its answer, one that macro holds saved while it writes the answer', () => {
+    expect(lostAnswers(analyse(readNsh()))).toEqual([])
+  })
+
+  it('the check finds a lost answer directly and through a macro that hands it on, and leaves a safe call alone', () => {
+    const sample = [
+      '!macro Saves A OUT',
+      '  Push $0',
+      '  Push $1',
+      '  StrCpy $0 "${A}"',
+      '  StrCpy ${OUT} "$0"',
+      '  Pop $1',
+      '  Pop $0',
+      '!macroend',
+      '!macro HandsOn A OUT',
+      '  Push $5',
+      '  !insertmacro Saves "${A}" ${OUT}',
+      '  Pop $5',
+      '!macroend',
+      '!macro AfterPop OUT',
+      '  Push $2',
+      '  StrCpy $2 x',
+      '  Pop $2',
+      '  StrCpy ${OUT} y',
+      '!macroend',
+      '!macro ReadsOnly A',
+      '  Push $3',
+      '  DetailPrint "${A}"',
+      '  Pop $3',
+      '!macroend',
+      '!macro ByFunction OUT',
+      '  Push $4',
+      '  ${GetParent} "x" ${OUT}',
+      '  ${If} $4 == ${OUT}',
+      '  ${EndIf}',
+      '  Pop $4',
+      '!macroend',
+      'Function F',
+      '  !insertmacro Saves "x" $0',
+      '  !insertmacro Saves "x" $R0',
+      '  !insertmacro HandsOn "x" $1',
+      '  !insertmacro HandsOn "x" $5',
+      '  !insertmacro HandsOn "x" $6',
+      '  !insertmacro AfterPop $2',
+      '  !insertmacro ReadsOnly $3',
+      '  !insertmacro ByFunction $4',
+      '  !insertmacro ByFunction $7',
+      '  ; !insertmacro Saves "x" $1 in a comment',
+      'FunctionEnd',
+    ]
+    expect(lostAnswers(analyse(sample.join('\n')))).toEqual([
+      'line 33: !insertmacro Saves "x" $0',
+      'line 35: !insertmacro HandsOn "x" $1',
+      'line 36: !insertmacro HandsOn "x" $5',
+      'line 40: !insertmacro ByFunction $4',
+    ])
   })
 })
 
@@ -2471,12 +4876,14 @@ describe('installer: the uninstaller removes the program files as electron-build
     const lines = analyse(readNsh())
     const body = bodyCode(lines, 'customRemoveFiles')
     expect(body.slice(0, tpl.length)).toEqual(tpl)
-    expect(body.slice(tpl.length)).toEqual(['!insertmacro CccReportLeftFiles'])
+    // Then the report, and last the clear of the command line that leaves electron-builder's own
+    // --delete-app-data removal no flag (aicc_planning #468).
+    expect(body.slice(tpl.length)).toEqual(['!insertmacro CccReportLeftFiles', '!insertmacro CccClearCommandLine'])
   })
 
-  it('both macros are the uninstaller pass\'s only, declare no Var or Function, and the installer pass never inserts them', () => {
+  it('these macros are the uninstaller pass\'s only, declare no Var or Function, and the installer pass never inserts them', () => {
     const lines = analyse(readNsh())
-    for (const name of ['customRemoveFiles', 'CccReportLeftFiles']) {
+    for (const name of ['customRemoveFiles', 'CccReportLeftFiles', 'CccClearCommandLine']) {
       const own = lines.filter((l) => l.macro === name)
       expect(own.length, name).toBeGreaterThan(0)
       expect([...new Set(own.map((l) => l.passes.join(',')))], name).toEqual(['un'])
