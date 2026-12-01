@@ -38,6 +38,19 @@ DECISION LINE (written before measuring)
   test host offers password, not keyboard-interactive), a jump host and the
   app's own ProxyCommand, a non-ASCII user name, a macOS sshd.
 
+WHERE IT RUNS (added after the first run, 2026-12-01; the decision line above is unchanged)
+  The first run, from the VM's own sshd session (session 0), found every
+  ssh.exe of the run still alive 40 s after its end (after the remote
+  command's output, and after "Host key verification failed."). Three
+  diagnoses outside the probe showed the same with no askpass at all
+  (BatchMode=yes), whether .NET, Node's child_process or cmd.exe started it:
+  a trait of ssh.exe inside an sshd session, not of the askpass. The app
+  runs in the user's desktop session, so the probe now also runs there,
+  from a one-shot interactive task, taking the password from
+  -PasswordFile (read, then deleted at once) and writing to -OutFile.
+  Recorded runs added to split the folder case: a space only, a non-ASCII
+  letter only, and the space and non-ASCII folder by its 8.3 short path.
+
 WHAT IT DOES
   Reads the password from its standard input (one line). Makes a run folder
   (-Base\p2-<random>) with two subfolders (a plain one and one named with a
@@ -57,14 +70,23 @@ WHAT IT DOES
 param(
   [Parameter(Mandatory = $true)][string]$Target,
   [Parameter(Mandatory = $true)][string]$HostKeyLine,
-  [Parameter(Mandatory = $true)][string]$Base
+  [Parameter(Mandatory = $true)][string]$Base,
+  [string]$PasswordFile = '',
+  [string]$OutFile = ''
 )
 $ErrorActionPreference = 'Stop'
-function Out-Line([string]$s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
+function Out-Line([string]$s) {
+  if ($OutFile) { [IO.File]::AppendAllText($OutFile, $s + "`r`n", (New-Object Text.UTF8Encoding $false)) }
+  else { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
+}
 function To-Json($o) { ConvertTo-Json -InputObject $o -Depth 6 -Compress }
 
 Out-Line ("P2 probe start, " + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
-$password = [Console]::In.ReadLine()
+if ($PasswordFile) {
+  $password = ([IO.File]::ReadAllText($PasswordFile)).TrimEnd("`r", "`n")
+  Remove-Item -LiteralPath $PasswordFile -Force
+  Out-Line ("password read from the file and the file deleted: " + (-not (Test-Path -LiteralPath $PasswordFile)) + "; session " + [Diagnostics.Process]::GetCurrentProcess().SessionId)
+} else { $password = [Console]::In.ReadLine() }
 if (-not $password) { Out-Line 'P2 NOT RUN no password on standard input'; exit 2 }
 $ssh = (Get-Command ssh.exe -ErrorAction SilentlyContinue)
 if (-not $ssh) { Out-Line 'P2 NOT RUN the Windows ssh client is not on PATH'; exit 2 }
@@ -78,7 +100,9 @@ $userKhHash = if (Test-Path $userKh) { (Get-FileHash $userKh -Algorithm SHA256).
 $run = Join-Path $Base ('p2-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $plain = Join-Path $run 'plain'
 $special = Join-Path $run ('sp ' + [char]0x00E4 + 'x')
-New-Item -ItemType Directory -Force -Path $plain, $special | Out-Null
+$spaceOnly = Join-Path $run 'sp x'
+$nonAscii = Join-Path $run ('sp' + [char]0x00E4 + 'x')
+New-Item -ItemType Directory -Force -Path $plain, $special, $spaceOnly, $nonAscii | Out-Null
 
 $src = @'
 using System; using System.IO; using System.Text; using System.Text.RegularExpressions;
@@ -99,9 +123,9 @@ public static class P2Askpass {
 $exe = Join-Path $plain 'askpass.exe'
 try { Add-Type -TypeDefinition $src -Language CSharp -OutputAssembly $exe -OutputType ConsoleApplication }
 catch { Out-Line ('P2 NOT RUN the askpass did not compile: ' + $_.Exception.Message); Remove-Item -LiteralPath $run -Recurse -Force; exit 2 }
-Copy-Item -LiteralPath $exe -Destination (Join-Path $special 'askpass.exe')
+foreach ($d in @($special, $spaceOnly, $nonAscii)) { Copy-Item -LiteralPath $exe -Destination (Join-Path $d 'askpass.exe') }
 $utf8 = New-Object Text.UTF8Encoding $false
-foreach ($d in @($plain, $special)) {
+foreach ($d in @($plain, $special, $spaceOnly, $nonAscii)) {
   [IO.File]::WriteAllText((Join-Path $d 'answer.txt'), $password, $utf8)
   [IO.File]::WriteAllText((Join-Path $d 'known_hosts'), $HostKeyLine + "`n", $utf8)
 }
@@ -161,6 +185,16 @@ $results.c = Invoke-P2Ssh 'c-unknown-host-key' $exe (Join-Path $plain 'kh-empty'
 $results.d = Invoke-P2Ssh 'd-no-require-force' $exe (Join-Path $plain 'known_hosts') 'yes' $false
 $unc = '\\localhost\C$' + $exe.Substring(2)
 $results.e = Invoke-P2Ssh 'e-unc-askpass' $unc (Join-Path $plain 'known_hosts') 'yes' $true
+$results.f = Invoke-P2Ssh 'f-space-only' (Join-Path $spaceOnly 'askpass.exe') (Join-Path $spaceOnly 'known_hosts') 'yes' $true
+$results.g = Invoke-P2Ssh 'g-non-ascii-only' (Join-Path $nonAscii 'askpass.exe') (Join-Path $nonAscii 'known_hosts') 'yes' $true
+Add-Type -Namespace P2 -Name Short -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern uint GetShortPathName(string l, System.Text.StringBuilder s, uint n);'
+$sb = New-Object Text.StringBuilder 1024
+[void][P2.Short]::GetShortPathName($special, $sb, 1024)
+$specialShort = $sb.ToString()
+Out-Line ('short path of the space and non-ASCII folder: ' + $(if ($specialShort -and $specialShort -ne $special) { 'found' } else { 'none (8.3 names off)' }))
+if ($specialShort -and $specialShort -ne $special) {
+  $results.h = Invoke-P2Ssh 'h-space-non-ascii-by-short-path' (Join-Path $specialShort 'askpass.exe') (Join-Path $special 'known_hosts') 'yes' $true
+}
 
 # left as found
 $leftProcs = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains((Split-Path -Leaf $run)) } | ForEach-Object { "$($_.ProcessId) $($_.Name)" })
@@ -178,7 +212,8 @@ if (-not (Test-Opened $a) -and ($a.stderr -match 'timed out|Connection refused|N
   Out-Line ("P2 NOT RUN the host did not answer: " + ($a.stderr -split "`n")[0] + $tail); exit 2
 }
 $cOk = ($c.exit -ne 0 -and $c.answered -eq 0 -and $c.refused -ge 1 -and $c.stdout -notmatch 'p2-ok' -and -not $c.knownHostsChanged -and $emptyStillEmpty)
-$extra = "UNC askpass: " + $(if (Test-Opened $results.e) { 'opened' } else { "did not open (exit $($results.e.exit))" }) + "; without SSH_ASKPASS_REQUIRE: " + $(if (Test-Opened $results.d) { 'opened' } else { "did not open (exit $($results.d.exit), timed out $($results.d.timedOut), askpass calls $($results.d.answered + $results.d.refused))" })
+function Say-Run($r) { if ($null -eq $r) { return 'not run' }; if (Test-Opened $r) { return 'opened' }; return "did not open (exit $($r.exit), timed out $($r.timedOut), askpass calls $($r.answered + $r.refused)$(if ($r.stderr) { ', ' + ($r.stderr -split "`n")[0] })" }
+$extra = "UNC askpass: " + (Say-Run $results.e) + "; without SSH_ASKPASS_REQUIRE: " + (Say-Run $results.d) + "; space only: " + (Say-Run $results.f) + "; non-ASCII only: " + (Say-Run $results.g) + "; space and non-ASCII by short path: " + (Say-Run $results.h)
 if ((Test-Opened $a) -and (Test-Opened $b) -and $cOk) {
   Out-Line ("P2 PASS $sshVersion asked the askpass once and opened the connection from a plain folder ($($a.ms) ms) and from a folder named with a space and a non-ASCII letter ($($b.ms) ms); an unknown host key reached the askpass as its own prompt, was refused, and nothing was released or added; $extra$tail")
   if ($asFound) { exit 0 } else { exit 1 }
