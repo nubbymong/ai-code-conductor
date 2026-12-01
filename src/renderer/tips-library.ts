@@ -1720,17 +1720,37 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'simple',
     priority: 20,
+    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Uninstalling asks whether to keep your data',
         title: 'Removing the App',
+        body: 'The Windows uninstaller\'s second page, **Your data**, names your data and resources folders and asks you to choose.\n\n**Keep them.** Reinstall later and pick up where you left off. This is the default.\n\n**Remove them.** Deletes what AI Code Conductor made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched.\n\nEvery uninstall also removes the updates the app downloaded and the in-app browser\'s temporary files. A silent uninstall keeps your data unless it is given `--delete-app-data`, and an update never removes anything.',
+        actionLabel: 'Got it',
+        focusHint: 'Windows Settings -- Apps, then Uninstall',
+      },
+    },
+  },
+
+  // A Mac or Linux has no uninstaller. This is its own tip, limited to those two
+  // systems, so a Linux user is never shown the Windows text: resolveBody and
+  // resolveFocusHint treat every system but a Mac as Windows once bodyWin or
+  // focusHintWin is set.
+  {
+    id: 'tip.removing-the-app-by-hand',
+    category: 'advanced',
+    complexity: 'simple',
+    priority: 20,
+    platforms: ['darwin', 'linux'],
+    variants: {
+      primary: {
+        shortText: 'What removing the app leaves behind',
+        title: 'Removing the App',
         body: 'A Linux install has no uninstaller: removing the app leaves its folders. For a clean start, delete `~/.ai-code-conductor`, which holds your data and the settings file that names your data folder, and `~/.config/claude-conductor`, the app\'s own folder of browser sign-ins and caches. The app then opens on first-run setup.\n\nA data or resources folder you chose at setup is wherever you put it. Your own Claude Code, Codex and SSH folders are not part of this.',
         bodyMac: 'A Mac has no uninstaller: deleting the app leaves its folders. For a clean start, delete `~/Library/Application Support/AI Code Conductor` (`.../Claude Conductor` if you upgraded from before the rename), `~/Library/Application Support/claude-conductor` and `~/.ai-code-conductor`. The app then opens on first-run setup.\n\nA data or resources folder you chose at setup is wherever you put it. Your own Claude Code, Codex and SSH folders are not part of this.',
-        bodyWin: 'The Windows uninstaller\'s second page, **Your data**, names your data and resources folders and asks you to choose.\n\n**Keep them.** Reinstall later and pick up where you left off. This is the default.\n\n**Remove them.** Deletes what AI Code Conductor made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched.\n\nEvery uninstall also removes the updates the app downloaded and the in-app browser\'s temporary files. A silent uninstall keeps your data unless it is given `--delete-app-data`, and an update never removes anything.',
         actionLabel: 'Got it',
         focusHint: 'Delete the folders by hand, in a file manager or a terminal',
         focusHintMac: 'Delete the folders by hand, in Finder (Go, Go to Folder)',
-        focusHintWin: 'Windows Settings -- Apps, then Uninstall',
       },
     },
   },
