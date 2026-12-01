@@ -40,5 +40,7 @@ beta.24 and was not touched.
 
 Each fix removed or narrowed its known-issues entry in
 `src/shared/app-knowledge.ts`. Real-sh coverage of `standin` is in the CI-only
-`clip-stand-in-sh.test.ts`; the live checks on a Linux test host in plan
-block 6.2 are for the beta's smoke.
+`clip-stand-in-sh.test.ts`, and `tests/live/remote-helper-device.live.ts`
+(CI's remote-helper-e2e) now asserts that the until-ended tab's launch wrote
+the stand-in and its re-attach read it back over a real sshd. The live
+checks on a Linux test host in plan block 6.2 are for the beta's smoke.
