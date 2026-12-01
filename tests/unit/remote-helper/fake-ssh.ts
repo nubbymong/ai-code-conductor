@@ -14,7 +14,7 @@ import { EventEmitter } from 'events'
 import { PassThrough, type Duplex } from 'stream'
 import type { ChildProcess } from 'child_process'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { HELPER_FOLDER_RE } from '../../../src/main/session-helper/protocol'
+import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 
 export interface ExecCall {
@@ -162,7 +162,12 @@ export function result(nonce: string, lines: Record<string, string>, end = 'ok')
  * (scripts.ts SWEEP_EARLIER_HELPERS: its loop, guarded by `helper/` being a
  * private real folder, then its `helpers-removed` and `helpers-kept` lines),
  * by the rule that text states (2.1.3-beta.24, aicc_planning#442): each one
- * that no held session's own files name. The
+ * that no held session's own files name. Its session folders likewise
+ * (2.1.3-beta.25, aicc_planning#475): when its text carries SWEEP_GONE_FOLDERS'
+ * named loop, each one of a session id's name whose holder has no record goes
+ * and is printed with the bytes of its files (`sessions-removed`), and each
+ * whose holder has one is printed as kept (`sessions-kept`); with the text
+ * before it, they go as that text removed them, counted (`swept <n>`). The
  * real scripts' run on sh is sweep-earlier-helpers-sh.test.ts's (CI) and
  * tests/live/remote-helper-device.live.ts's.
  */
@@ -217,6 +222,21 @@ export class DeviceTree {
     }
     return { removed, kept }
   }
+  /** SWEEP_GONE_FOLDERS, as its named text states it: the session folders
+   *  removed (with the bytes of their files) and kept. A name that is not a
+   *  session id's is left and not named. */
+  private sweepSessions(): { removed: string[]; kept: string[] } {
+    const removed: string[] = []
+    const kept: string[] = []
+    for (const x of this.names('sessions')) {
+      if (!SID_RE.test(x)) continue
+      if (this.paths.has(`store/${x}.json`)) { kept.push(x); continue }
+      const bytes = [...this.paths].filter((p) => p.startsWith(`sessions/${x}/`)).reduce((n, p) => n + Buffer.byteLength(this.contents.get(p) ?? ''), 0)
+      this.drop(`sessions/${x}`)
+      removed.push(`${x}:${bytes}`)
+    }
+    return { removed, kept }
+  }
   answer(c: ExecCall): FakeAnswer | null {
     const n = c.values[0]
     switch (c.script) {
@@ -240,13 +260,20 @@ export class DeviceTree {
           lines['helpers-removed'] = removed.join(' ')
           lines['helpers-kept'] = kept.join(' ')
         }
-        let swept = 0
-        for (const x of this.names('sessions')) {
-          if (this.paths.has(`store/${x}.json`)) continue
-          this.drop(`sessions/${x}`)
-          swept++
+        if (t.includes('; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; ') && t.includes('; r sessions-removed $e; r sessions-kept $w; r end ok')) {
+          const { removed, kept } = this.sweepSessions()
+          lines['sessions-removed'] = removed.join(' ')
+          lines['sessions-kept'] = kept.join(' ')
+        } else {
+          // The text before 2.1.3-beta.25: every folder whose holder has no record went, counted only.
+          let swept = 0
+          for (const x of this.names('sessions')) {
+            if (this.paths.has(`store/${x}.json`)) continue
+            this.drop(`sessions/${x}`)
+            swept++
+          }
+          lines.swept = String(swept)
         }
-        lines.swept = String(swept)
         return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${result(n, lines)}` }
       }
       case 'remove': {

@@ -156,7 +156,7 @@ function answer(c: ExecCall): FakeAnswer {
     case 'list': case 'sessions': {
       if (deviceGone) return { stdout: result(n, {}, 'refused device-folder-not-private') }
       const line = `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept, removed: 0, skipped: 0 })}\n`
-      return { stdout: c.script === 'sessions' ? `${line}${result(n, { swept: '0' })}` : line }
+      return { stdout: c.script === 'sessions' ? `${line}${result(n, {})}` : line }
     }
     case 'remove': return { stdout: deviceGone ? result(n, { gone: 'yes' }) : result(n, {}) }
     case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }

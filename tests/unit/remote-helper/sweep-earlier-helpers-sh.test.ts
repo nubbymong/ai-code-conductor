@@ -1,4 +1,4 @@
-// HOST QUARANTINE: starts real processes (/bin/sh running the sweep script and a stand-in helper) and sets file modes in a temporary home. [CI] [VM] only -- never run on the owner's machine.
+// HOST QUARANTINE: starts real processes (/bin/sh running the sweep and sessions scripts and a stand-in helper) and sets file modes in a temporary home. [CI] [VM] only -- never run on the owner's machine.
 /**
  * aicc_planning#442 (2.1.3-beta.24): a Check's `sweep` script on a real
  * /bin/sh, as the host runs it, after an update left earlier helper folders
@@ -19,6 +19,11 @@
  *   keeps it: grep reads the session's folder all the way down;
  * - a helper folder that is a link, not a private real folder, has nothing
  *   under it read or removed.
+ *
+ * aicc_planning#475 (2.1.3-beta.25): the same sweep names the session folders
+ * it removes, each with the bytes of its files, and those it keeps; a link, a
+ * name no session id has and a folder that is not private are left and not
+ * named. The start-up list (`sessions`) removes no folder at all.
  *
  * Each run has only HOME and PATH. The scripts refuse a home under a folder
  * its group or others may write (scripts.ts CHECKS), so the test homes are
@@ -60,6 +65,11 @@ const GONE = 'rm1123456789abcdef0123456789abcd'
 const STAND_IN = '#!/bin/sh\nexit 0\n'
 const H = createHash('sha256').update(STAND_IN).digest('hex')
 
+/** The bytes of the regular files in `dir`, all the way down (links not followed). */
+function bytesOf(dir: string): number {
+  return fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? bytesOf(path.join(dir, e.name)) : e.isFile() ? fs.statSync(path.join(dir, e.name)).size : 0), 0)
+}
+
 /** Runs `/bin/sh <args>` with exactly `env`, given up after 20 s. */
 function sh(args: string[], env: Record<string, string>): { code: number | null; out: string; err: string } {
   const r = spawnSync('/bin/sh', args, { env, input: '', encoding: 'utf8', timeout: 20_000 })
@@ -74,7 +84,7 @@ function record(home: string, folder: string): RemoteMachineRecord {
   }
 }
 
-describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper folders no kept session uses, on a real sh', () => {
+describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper folders no kept session uses, and the ended sessions\' folders, naming each, on a real sh', () => {
   let root = ''
   beforeAll(() => { root = fs.mkdtempSync(path.join(BASE, 'aicc-sweep-sh-')) })
   afterAll(() => { if (BASE && root.startsWith(path.join(BASE, 'aicc-sweep-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
@@ -109,6 +119,7 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     return {
       home: h, device, helper, writeSession,
       run: () => sh(['-c', scriptText('sweep'), 'aicc', N, D, I, F, H], { HOME: h, PATH: '/usr/bin:/bin' }),
+      list: () => sh(['-c', scriptText('sessions'), 'aicc', N, D, I, F, H], { HOME: h, PATH: '/usr/bin:/bin' }),
       helpers: () => fs.readdirSync(helper).sort(),
     }
   }
@@ -120,6 +131,7 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
 
   it('an update\'s Check: the folder the held session\'s files name stays, named as kept; the others go, each named with its size; the rest is left as it is', () => {
     const h = home('update')
+    const gone = bytesOf(path.join(h.device, 'sessions', GONE))
     const r = h.run()
     expect(r.code, r.err).toBe(0)
     expect(r.out, r.err).toContain(`AICC-HASH ${N} ok ${H}\n`)
@@ -127,7 +139,8 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     // ls -A lists in its own order; the app reads the words, whatever their order, so both sides are sorted.
     expect(words(r.out, 'helpers-removed')).toEqual([`${UNHELD}:2600`, `${UNNAMED}:3900`].sort())
     expect(lines).toContain(`AICC-RESULT ${N} helpers-kept ${KEPT}`)
-    expect(lines.slice(-2)).toEqual([`AICC-RESULT ${N} swept 1`, `AICC-RESULT ${N} end ok`])
+    // aicc_planning#475: the gone holder's session folder, named with its size; the held one's, named as kept.
+    expect(lines.slice(-3)).toEqual([`AICC-RESULT ${N} sessions-removed ${GONE}:${gone}`, `AICC-RESULT ${N} sessions-kept ${SID}`, `AICC-RESULT ${N} end ok`])
     expect(h.helpers()).toEqual([`.new-${N}`, LINKED, MORE, F, KEPT, ODD, 'elsewhere'].sort())
     // The folder holding the user's own file keeps both files; the link's target is untouched.
     expect(fs.readdirSync(path.join(h.helper, MORE)).sort()).toEqual(['aicc-helper', 'notes'])
@@ -200,6 +213,53 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     expect(words(r.out, 'helpers-removed')).toEqual([])
     expect(words(r.out, 'helpers-kept')).toEqual([KEPT, UNHELD, UNNAMED].sort())
     expect(h.helpers()).toEqual(expect.arrayContaining([KEPT, UNHELD, UNNAMED, F]))
+  })
+
+  it('#475: each session folder whose holder is gone goes, named with the bytes of its files (its bin/ included); a held one\'s stays, named as kept; a link, a name no session id has and a folder that is not private are left and not named', () => {
+    const h = home('sessions')
+    const S = path.join(h.device, 'sessions')
+    // The clipboard stand-in's bin/ in the gone session's folder.
+    fs.mkdirSync(path.join(S, GONE, 'bin'))
+    fs.chmodSync(path.join(S, GONE, 'bin'), 0o700)
+    fs.writeFileSync(path.join(S, GONE, 'bin', 'xclip'), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    // A link of a session id's name, to a private folder of its own.
+    const LINK = 'rm2123456789abcdef0123456789abcd'
+    const target = path.join(h.home, 'elsewhere')
+    fs.mkdirSync(target)
+    fs.chmodSync(target, 0o700)
+    fs.writeFileSync(path.join(target, 'keep'), 'the user\'s own\n')
+    fs.symlinkSync(target, path.join(S, LINK))
+    // A name too short, one that starts with no letter or digit, and a folder its group may read.
+    const OPEN = 'rm3123456789abcdef0123456789abcd'
+    for (const name of ['short', '_rm0123456789abcdef', OPEN]) {
+      fs.mkdirSync(path.join(S, name))
+      fs.chmodSync(path.join(S, name), name === OPEN ? 0o750 : 0o700)
+      fs.writeFileSync(path.join(S, name, 'notes'), 'the user\'s own\n')
+    }
+    const gone = bytesOf(path.join(S, GONE))
+    expect(gone).toBeGreaterThan(0)
+    const r = h.run()
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} end ok\n`)
+    expect(words(r.out, 'sessions-removed')).toEqual([`${GONE}:${gone}`])
+    expect(words(r.out, 'sessions-kept')).toEqual([SID])
+    expect(fs.readdirSync(S).sort()).toEqual([LINK, OPEN, SID, '_rm0123456789abcdef', 'short'].sort())
+    expect(fs.readdirSync(target)).toEqual(['keep'])
+    for (const name of ['short', '_rm0123456789abcdef', OPEN]) expect(fs.readdirSync(path.join(S, name)), name).toEqual(['notes'])
+  })
+
+  it('#475: the start-up list (`sessions`) removes no folder: a gone holder\'s session folder and the earlier helper folders all stay', () => {
+    const h = home('start-up')
+    const sessions = fs.readdirSync(path.join(h.device, 'sessions')).sort()
+    expect(sessions).toEqual([SID, GONE].sort())
+    const helpers = h.helpers()
+    const r = h.list()
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-HASH ${N} ok ${H}\n`)
+    expect(r.out).toContain(`AICC-RESULT ${N} end ok\n`)
+    expect(r.out).not.toMatch(/removed|swept/)
+    expect(fs.readdirSync(path.join(h.device, 'sessions')).sort()).toEqual(sessions)
+    expect(h.helpers()).toEqual(helpers)
   })
 
   it('a helper folder that is a link, not a private real folder, has nothing under it removed or named', () => {

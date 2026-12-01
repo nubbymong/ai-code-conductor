@@ -13,10 +13,10 @@
  *
  * List mode is asked once per added machine at start-up and when the Machines
  * page opens (no daemon, no polling), and for a left-running entry's liveness;
- * End goes to one holder over a link of its own. The same exec (scripts.ts
- * `sessions`, section 6.3) removes the session folders whose holder is gone
- * and keeps a running one's: a folder a quit left goes at the next start, with
- * no exec added to the quit.
+ * End goes to one holder over a link of its own. The exec (scripts.ts
+ * `sessions`) only lists: from 2.1.3-beta.25 (aicc_planning#475) it removes
+ * no session folder, since it runs on connections the user did not start for
+ * a clean-up. A folder a quit left goes, named, at the next Check.
  *
  * This file imports nothing of Electron.
  */
@@ -24,7 +24,7 @@ import { readListing, type HolderRecord } from '../session-helper/protocol'
 import type { RemoteKeptSession, RemoteMachineSessions } from '../../shared/remote-machines'
 import type { RemoteMachineRecord } from './machines'
 import { LABEL_RE } from './scripts'
-import { afterHashLine, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import { afterHashLine, newNonce, notStartedLogLine, readHashLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
 
 /** Whether a holder runs until it is ended (its record's `lifetime`), not by an away clock. */
 export const untilEnded = (r: HolderRecord): boolean => r.lifetime === 'until-ended'
@@ -39,9 +39,8 @@ export interface KeptDeps {
 /** One machine's sessions by list mode, or why they were not read. */
 export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string }
 
-/** List mode on machine `m`, through the launcher's hash check, and the
- *  session folders whose holder is gone removed (6.3; one log line when any
- *  went). */
+/** List mode on machine `m`, through the launcher's hash check. It removes
+ *  nothing there. */
 export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<KeptListing> {
   const target = { host: m.host, port: m.port, user: m.user }
   const nonce = newNonce()
@@ -60,8 +59,6 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
   const listing = line ? readListing(line, 'unix') : null
   if (!listing) return { ok: false, why: `the session helper on ${m.host} did not list its sessions` }
-  const swept = readScriptResult(r.stdout, nonce)?.values.get('swept') ?? ''
-  if (/^[1-9][0-9]{0,5}$/.test(swept)) d.log(`[remote-helper] ${m.host}: removed ${swept} session folder(s) whose holder is gone`)
   return { ok: true, sessions: listing.sessions }
 }
 

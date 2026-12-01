@@ -66,8 +66,10 @@
  * its own tab only; each closed tab's hook state ended once, for its own id;
  * a running tab's folder kept by its end's removal while its holder has a
  * record (`held`), and a Check that removes a session folder whose holder is
- * gone and keeps the running tab's; (2.1.3-beta.19 section 6.3) the list the
- * app takes at start-up doing the same;
+ * gone and keeps the running tab's, naming both (aicc_planning#475); the list
+ * the app takes at start-up removing no folder (aicc_planning#475; it did
+ * from 2.1.3-beta.19 section 6.3 to 2.1.3-beta.24), and the next Check
+ * removing that folder, named;
  * each closed tab's holder ended (term.end);
  * (2.1.3-beta.19 section 1.2, with section 1.1's helper) a 3 s clock session
  * ended by its clock, and an until-ended one that outlives it with no
@@ -1020,7 +1022,10 @@ describe('remote helper on a real Linux host', () => {
       const r = await machines.check(machine.did)
       note('check-sweep', { r, logs: machineLogs.slice(logsBefore) })
       expect(r.ok, r.message).toBe(expectRc || r.ok)
-      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed 1 session folder(s) whose holder is gone`)
+      // aicc_planning#475: each named, the stray with the bytes of its one file.
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-stray')} (1 bytes); its session has ended`)
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: kept the session folder sessions/${plan.helper.sid}; its session is still kept there`)
+      expect(r.message).toMatch(/ Removed the files of (an ended session|[0-9]+ ended sessions) there \([0-9.]+ [KM]B\)\./)
       expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
       // The running tab is still served after the Check.
       pty.write('still\r')
@@ -1035,10 +1040,11 @@ describe('remote helper on a real Linux host', () => {
     expect(got.ended.filter((x) => x === id)).toEqual([id])
   })
 
-  // 6.3 (2.1.3-beta.19, aicc_planning#437): the folder a quit leaves goes at
-  // the next start. The list the app takes at start-up (one exec per machine)
-  // removes a session folder whose holder is gone and keeps a running tab's.
-  it('6.3: the start-up list removes a session folder whose holder is gone, and keeps a running tab\'s (2.1.3-beta.19 section 6.3)', async () => {
+  // 6.3 (2.1.3-beta.19, aicc_planning#437) had the list the app takes at
+  // start-up remove a session folder whose holder is gone, unnamed, on a
+  // connection the user did not start. From 2.1.3-beta.25 (aicc_planning#475)
+  // it removes none: the folder a quit leaves goes at the next Check, named.
+  it('#475: the start-up list removes no session folder; the next Check removes one whose holder is gone, named, and keeps a running tab\'s', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
@@ -1060,11 +1066,17 @@ describe('remote helper on a real Linux host', () => {
       const listed = await listKept({ runner, installId: machines.installId(), log: (x) => logs.push(x) }, machine)
       note('start-up-list-63', { ok: listed.ok, logs })
       expect(listed.ok, listed.ok ? '' : listed.why).toBe(true)
-      expect(logs).toContain(`[remote-helper] ${target.host}: removed 1 session folder(s) whose holder is gone`)
-      expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
+      expect(logs.filter((l) => l.includes('removed'))).toEqual([])
+      expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['there', 'there'])
       // The running tab is still served after the list.
       pty.write('still\r')
       await until('input after the list', () => out.includes('echo: still'))
+      // The next Check removes the folder the quit left, named, and keeps the running tab's.
+      const logsBefore = machineLogs.length
+      const r = await machines.check(machine.did)
+      note('check-after-start-up-list', { r, logs: machineLogs.slice(logsBefore) })
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-quit-left')} (1 bytes); its session has ended`)
+      expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
     } finally {
       pty.kill()
       await pty.ended
@@ -1210,7 +1222,7 @@ describe('remote helper on a real Linux host', () => {
     }
     // The machine's side: list mode names no such session, and its record goes.
     // Its folder went with the End above (a holder already gone counts as ended,
-    // then its folder is removed); the start-up list removing one is the 6.3 case's.
+    // then its folder is removed); the start-up list removes none (the 6.3 case's, aicc_planning#475).
     const listed = await listKept({ runner, installId: machines.installId(), log: sessionLog }, machine)
     expect(listed.ok, listed.ok ? '' : listed.why).toBe(true)
     if (!listed.ok) return

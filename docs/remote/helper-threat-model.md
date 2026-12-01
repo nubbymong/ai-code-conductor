@@ -271,8 +271,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   lets it skip the two checks made for a new session only (logind, and its
   config under tmux), because its session is held already
   (remote-helper/route.ts); every other check of the route still applies to it.
-  The start-up list deletes only private session folders, by a checked name,
-  whose holder has no record. A start uses a holder record only of the kind it
+  The start-up list deletes nothing (from 2.1.3-beta.25, aicc_planning#475;
+  until then it deleted private session folders whose holder had no record,
+  on a connection the user did not start for a clean-up). A start uses a holder record only of the kind it
   asked for, and attaches only to a launched until-ended holder. The Check's
   sweep (from 2.1.3-beta.24, aicc_planning#442) deletes only
   `~/.aicc/<did>/helper/<name>` folders, and only when `helper/` itself is a
@@ -289,7 +290,19 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the script's `helpers-removed` and `helpers-kept` words strictly (a name must
   pass HELPER_FOLDER_RE, a size must be plain digits, a last line cut short is
   not read), shows the user only a count and a total size, logs the names, and
-  uses nothing read on the machine again.
+  uses nothing read on the machine again. The same sweep then deletes only
+  `~/.aicc/<did>/sessions/<sid>` folders (from 2.1.3-beta.25,
+  aicc_planning#475, each named): only when `sessions/` and the folder are
+  private real folders of the user's (`pv`, so not a link), its name is a
+  session id's (SID_RE's shape, checked in the script), and the store holds no
+  record for it. Its size is read first by `find -type f` (no link followed)
+  through `cat`, and the delete path is built from the device folder and that
+  checked name, `${A:?}`/`${X:?}` guarded. The app reads the
+  `sessions-removed` and `sessions-kept` words strictly (SID_RE, plain digits,
+  no cut last line), shows the user a count and a total size, and logs the
+  names. A hostile host can make the sweep keep a folder (a record in the
+  store) or report one it did not remove, but cannot steer a delete outside
+  `sessions/`.
 - **Shared homes.** Each device id has its own marked folder, so clean-up and
   removal never cross devices or installs; other folders are only listed (3.9).
 - **Containers.** The facts come from the host's fixed script running the

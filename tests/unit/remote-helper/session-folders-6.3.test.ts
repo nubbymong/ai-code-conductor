@@ -1,20 +1,25 @@
 /**
  * 6.3 (plan 2.1.3-beta.19 section 6.3, built in section 1.2's lane;
- * aicc_planning#437): the host folder a quit leaves goes at the next start.
+ * aicc_planning#437), changed by aicc_planning#475 (2.1.3-beta.25): the host
+ * folder a quit leaves goes at the next Check, named, never at a start.
  *
  * A quit does not wait for a plain SSH tab's unsession exec, so its session's
- * folder could stay until the next Check (beta.18). The list of kept sessions
- * the app takes at start-up and when the Machines page opens is one exec per
- * machine (scripts.ts `sessions`), and that same exec now removes every
- * session folder whose holder is gone and keeps a running one's; the quit
- * gets no exec of its own.
+ * folder can stay. From 2.1.3-beta.19 to 2.1.3-beta.24 the list of kept
+ * sessions the app takes at start-up and when the Machines page opens (one
+ * exec per machine, scripts.ts `sessions`) also removed every session folder
+ * whose holder was gone, with a count in the log only, on a connection the
+ * user did not start. The owner's rule (#442): a removal on a machine happens
+ * only inside a Check (or Add, or Remove) the user started, and is named
+ * before stable. So that exec now only lists, and the Check's sweep removes
+ * those folders and names each one (machines.test.ts). The quit still gets
+ * no exec of its own.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { HELPER_FOLDER_ERE, SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
-import { HELPER_FOLDER_RE } from '../../../src/main/session-helper/protocol'
+import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import { listKept } from '../../../src/main/remote-helper/kept'
 import { forgetRemoteHelperTab, listRemoteSessions, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { registerProvider } from '../../../src/main/providers'
@@ -72,35 +77,41 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-describe('6.3: the list at start-up removes the folders whose holder is gone', () => {
-  it('6.3: its exec runs list mode first, then removes each private session folder whose holder has no record, and keeps one whose holder runs', () => {
+describe('6.3 with #475: the list at start-up removes nothing; the Check\'s sweep removes the folders whose holder is gone, and names each', () => {
+  it('#475: the start-up list\'s exec runs list mode, then ends: it deletes nothing', () => {
     const t = scriptText('sessions')
-    const list = t.indexOf('"$P" list --store "$A/store"')
-    const keep = t.indexOf('[ -e "$A/store/$X.json" ] && continue')
-    const remove = t.indexOf('rm -rf -- "${A:?}/sessions/${X:?}"')
-    expect(list).toBeGreaterThan(-1)
-    expect(keep).toBeGreaterThan(list)
-    expect(remove).toBeGreaterThan(keep)
-    // Only a private folder of the user's, with a session id's name, is removed.
-    expect(t.slice(keep, remove)).toContain('pv "$S/$X" || continue')
-    expect(t).toContain('case "$X" in *[!A-Za-z0-9_-]*|"") continue;; esac')
+    expect(t.endsWith('; "$P" list --store "$A/store" </dev/null || exit $?; r end ok')).toBe(true)
+    expect(t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))).toEqual([])
+    expect(t).not.toContain('S=$A/sessions')
   })
 
-  it('6.3: `sessions` and `sweep` end with the same guarded delete, word for word (one rule of which folder may go)', () => {
+  // Every delete under a device folder's sessions/ is one of two: a session's
+  // own end (`unsession`, over that tab's own connection), and the Check's
+  // sweep. Remove takes the whole device folder by its own line.
+  it('#475: no script but a session\'s own end and the Check\'s sweep deletes a session folder', () => {
+    const rms = (t: string) => t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))
+    for (const name of SCRIPT_NAMES.filter((n) => n !== 'sweep' && n !== 'unsession')) {
+      expect(rms(scriptText(name)).filter((p) => p.includes('sessions')), name).toEqual([])
+    }
+    expect(rms(scriptText('unsession'))).toEqual(['rm -rf -- "${A:?}/sessions/${X:?}" || no cannot-remove'])
+    expect(rms(scriptText('sweep')).filter((p) => p.includes('sessions'))).toHaveLength(1)
+  })
+
+  it('#475: the Check\'s sweep ends with the named guarded delete, word for word: a session id\'s name, a private real folder, its holder\'s record keeps it, its size read before it goes, and it is named only once gone', () => {
     const tail = [
-      'S=$A/sessions; c=0',
-      '[ -d "$S" ] && [ ! -L "$S" ] || { r swept 0; r end ok; exit 0; }',
+      'S=$A/sessions; e=; w=',
+      '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
       'pv "$S" || no sessions-folder-not-private',
-      'for X in $(ls -A "$S"); do case "$X" in *[!A-Za-z0-9_-]*|"") continue;; esac; [ -e "$A/store/$X.json" ] && continue; pv "$S/$X" || continue; rm -rf -- "${A:?}/sessions/${X:?}" && c=$((c+1)); done',
-      'r swept $c',
+      'for X in $(ls -A "$S"); do case "$X" in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(find "$S/$X" -type f -exec cat -- {} + 2>/dev/null | wc -c); z=$((z+0)); rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; done',
+      'r sessions-removed $e',
+      'r sessions-kept $w',
       'r end ok',
     ].join('; ')
-    expect(scriptText('sessions').endsWith(`; ${tail}`)).toBe(true)
     expect(scriptText('sweep').endsWith(`; ${tail}`)).toBe(true)
-    // What comes before it differs in list mode's line (`sessions` prints its
-    // listing) and in the earlier builds' helper folders, which `sweep` alone removes.
-    expect(scriptText('sessions').slice(0, -tail.length)).toContain('"$P" list --store "$A/store" </dev/null || exit $?; ')
+    // After list mode, which drops the records of holders that are gone.
     expect(scriptText('sweep').slice(0, -tail.length)).toContain('"$P" list --store "$A/store" </dev/null >/dev/null 2>&1; ')
+    // The name check is the protocol's session id pattern (SID_RE): a letter or digit, then 7 to 31 more.
+    expect(SID_RE.source).toBe('^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$')
   })
 
   // A kept session's CLI runs the helper by the path its launch wrote: its
@@ -142,7 +153,7 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
     // After list mode (it drops the records of holders that are gone), before the session folders.
     const at = t.indexOf(step)
     expect(at).toBeGreaterThan(t.indexOf('"$P" list --store "$A/store" </dev/null >/dev/null 2>&1'))
-    expect(at).toBeLessThan(t.indexOf('S=$A/sessions; c=0'))
+    expect(at).toBeLessThan(t.indexOf('S=$A/sessions; e=; w='))
     // The scripts run with globbing off, so the store is read by ls, not by a glob.
     expect(t.indexOf('; set -f; ')).toBeGreaterThan(0)
     expect(t.indexOf('; set -f; ')).toBeLessThan(at)
@@ -151,7 +162,7 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
     expect(t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))).toEqual([
       'rm -f -- "${A:?}/helper/${V:?}/aicc-helper"',
       'rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null',
-      'rm -rf -- "${A:?}/sessions/${X:?}" && c=$((c+1))',
+      'rm -rf -- "${A:?}/sessions/${X:?}"',
     ])
     expect(scriptText('sessions')).not.toContain('helpers-removed')
     // The name check is the protocol's own pattern (HELPER_FOLDER_RE), word for word in ERE.
@@ -162,19 +173,20 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
     expect(t).toContain(`grep -q -x -E "${HELPER_FOLDER_ERE}"`)
   })
 
-  it('6.3: the list the app takes is that exec, and what it removed is logged once', async () => {
+  it('#475: the list the app takes is that exec, and it claims no removal, even from an answer that says one', async () => {
     plugIn()
+    // As the start-up list of 2.1.3-beta.24 answered: a count of folders it removed.
     ssh.host = { answer: (c) => (c.script === 'sessions' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n{"v":1,"sessions":[],"removed":1,"skipped":0}\n${result(c.values[0], { swept: '2' })}` } : { code: 1 }) }
     const l = await listKept({ runner: ssh, installId: INSTALL, log: (m) => logs.push(m) }, MACHINE)
     expect(l).toEqual({ ok: true, sessions: [] })
     expect(ssh.calls.map((c) => c.script)).toEqual(['sessions'])
     expect(ssh.calls[0].values.slice(1)).toEqual([MACHINE.did, INSTALL, MACHINE.helper.folder, SHA])
-    expect(logs).toEqual([`[remote-helper] ${MACHINE.host}: removed 2 session folder(s) whose holder is gone`])
+    expect(logs).toEqual([])
   })
 
   it('6.3: the start-up list (listRemoteSessions) goes through it on each machine', async () => {
     plugIn()
-    ssh.host = { answer: (c) => (c.script === 'sessions' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n${result(c.values[0], { swept: '0' })}` } : { code: 1 }) }
+    ssh.host = { answer: (c) => (c.script === 'sessions' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n${result(c.values[0], {})}` } : { code: 1 }) }
     expect(await listRemoteSessions()).toEqual([{ did: MACHINE.did, ok: true, sessions: [] }])
     expect(ssh.calls.map((c) => c.script)).toEqual(['sessions'])
     expect(logs).toEqual([])

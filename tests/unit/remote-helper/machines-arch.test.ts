@@ -54,7 +54,7 @@ function host(arch: string, over: Partial<Record<ScriptName, (c: ExecCall) => Fa
         case 'version': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\naicc-helper 0.1.0\n` }
         case 'selftest': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\nAICC-RESULT ${n} {"ok":true,"helper":"0.1.0","checks":[{"name":"frames","ok":true}]}\n` }
         case 'list': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
-        case 'sweep': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${result(n, { swept: '0' })}` }
+        case 'sweep': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${result(n, {})}` }
         default: return { code: 1 }
       }
     },

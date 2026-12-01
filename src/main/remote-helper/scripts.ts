@@ -43,9 +43,12 @@
  * 3.2) `~/.aicc/<did>/sessions/<sid>/` (0700) holds one session's own files,
  * which its provider's launch gives (`files`): written before its launch,
  * removed at its end (`unsession`), and by the next Check once its holder is
- * gone (`sweep`). From 2.1.3-beta.19 (section 6.3) the list of kept sessions
- * the app takes at start-up and when the Machines page opens (`sessions`)
- * removes them too, so a folder a quit leaves goes at the next start. From
+ * gone (`sweep`, which names each one it removes from 2.1.3-beta.25,
+ * aicc_planning#475). From 2.1.3-beta.19 to 2.1.3-beta.24 (section 6.3) the
+ * list of kept sessions the app takes at start-up and when the Machines page
+ * opens (`sessions`) removed them too, on a connection the user did not
+ * start; from 2.1.3-beta.25 it removes nothing, so a folder a quit leaves
+ * goes, named, at the next Check. From
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
  * clipboard stand-in's two scripts the `files` script writes there
  * (CLIP_STAND_IN); it goes with the folder.
@@ -159,17 +162,25 @@ const DELETE_SESSION_FOLDER = [
   'rm -rf -- "${A:?}/sessions/${X:?}" || no cannot-remove',
 ]
 
-/** The sweep's guarded delete (2.1.3-beta.18 section 3.2; `sessions` and
- *  `sweep` both end with it, 2.1.3-beta.19 section 6.3): every session folder
- *  whose holder has no record goes, each a real folder of the user's, mode
- *  0700, by a name of the session id's own characters; one whose holder runs
- *  is kept. One copy, so the rule of which folder may go is set in one place. */
+/** At a Check only (`sweep`; 2.1.3-beta.18 section 3.2, per folder and named
+ *  from 2.1.3-beta.25, aicc_planning#475): every session folder whose holder
+ *  has no record goes, and one whose holder has a record is kept. A folder is
+ *  read only when `sessions/` itself is a real folder of the user's, mode 0700,
+ *  and it is one of those itself (`pv`: a link is not), with a session id's
+ *  name (the protocol's SID_RE: a letter or digit, then 7 to 31 letters,
+ *  digits, `_` or `-`); any other is left as it is and not named, so the app
+ *  can name every folder that goes. Its files' size is read before it goes
+ *  (`find -type f`, which follows no link, through `cat`, so it is the bytes
+ *  in it); it is named only once it is gone. Each that went is printed with
+ *  that size (`sessions-removed <sid>:<bytes> ...`), and each kept
+ *  (`sessions-kept <sid> ...`), so the app names them. */
 const SWEEP_GONE_FOLDERS = [
-  'S=$A/sessions; c=0',
-  '[ -d "$S" ] && [ ! -L "$S" ] || { r swept 0; r end ok; exit 0; }',
+  'S=$A/sessions; e=; w=',
+  '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
   'pv "$S" || no sessions-folder-not-private',
-  'for X in $(ls -A "$S"); do case "$X" in *[!A-Za-z0-9_-]*|"") continue;; esac; [ -e "$A/store/$X.json" ] && continue; pv "$S/$X" || continue; rm -rf -- "${A:?}/sessions/${X:?}" && c=$((c+1)); done',
-  'r swept $c',
+  'for X in $(ls -A "$S"); do case "$X" in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(find "$S/$X" -type f -exec cat -- {} + 2>/dev/null | wc -c); z=$((z+0)); rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; done',
+  'r sessions-removed $e',
+  'r sessions-kept $w',
   'r end ok',
 ]
 
@@ -821,12 +832,14 @@ const SPECS = {
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.19 section 1.2 with 6.3: the sessions the helper keeps (list
-   *  mode's one line, printed as it is: the app reads it), then, as `sweep`
-   *  does, every session folder whose holder has no record goes, and one whose
-   *  holder runs is kept. The list the app takes at start-up and when the
-   *  Machines page opens: a folder a quit left goes at the next start. Through
-   *  the launcher. */
+  /** 2.1.3-beta.19 section 1.2: the sessions the helper keeps (list mode's
+   *  one line, printed as it is: the app reads it). The list the app takes at
+   *  start-up, when the Machines page opens, before an End or a sign-out, and
+   *  for a session left running. From 2.1.3-beta.25 (aicc_planning#475) it
+   *  removes no folder: it runs on connections the user did not start for a
+   *  clean-up (section 6.3 had it remove the session folders whose holder is
+   *  gone, unnamed), so those go, each named, at the next Check (`sweep`).
+   *  Through the launcher. */
   sessions: {
     values: [FOLDER, HASH],
     text: join([
@@ -834,16 +847,18 @@ const SPECS = {
       ...CHECKS,
       ...LAUNCH,
       '"$P" list --store "$A/store" </dev/null || exit $?',
-      ...SWEEP_GONE_FOLDERS,
+      'r end ok',
     ]),
   },
   /** 2.1.3-beta.18 section 3.2, at Check: list mode first (it removes the
    *  records of holders that are gone), then, from 2.1.3-beta.19, the earlier
    *  builds' helper folders that no kept session's files name, each named in
    *  the answer (SWEEP_EARLIER_HELPERS; per folder from 2.1.3-beta.24), then
-   *  every session folder whose holder has no record goes. Through the
-   *  launcher. Only a Check runs it: the start-up list (`sessions`) never
-   *  removes a helper folder. */
+   *  every session folder whose holder has no record goes, each named in the
+   *  answer (SWEEP_GONE_FOLDERS; from 2.1.3-beta.25). Through the launcher.
+   *  Only a Check runs it: no other script removes a helper folder, and none
+   *  but a session's own end (`unsession`) and Remove removes a session
+   *  folder. */
   sweep: {
     values: [FOLDER, HASH],
     text: join([
