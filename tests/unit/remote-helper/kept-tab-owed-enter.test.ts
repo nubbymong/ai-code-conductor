@@ -148,7 +148,7 @@ describe('a write owed to a helper tab\'s session', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(holder.attached).not.toBeNull()
     expect(exited()).toBe(false)
-    expect(logs.some((l) => l.includes(`${remoteSessionId('owed-close')}: a write owed to its session (a canvas note's Enter) go`))).toBe(true)
+    expect(logs.some((l) => l.includes(`${remoteSessionId('owed-close')}: a write owed to its session (a canvas note's Enter) goes before it is let go of`))).toBe(true)
     open()
     expect(await owed).toBe(true)
     await until('let go', () => holder.attached === null && exited())

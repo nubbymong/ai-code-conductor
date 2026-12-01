@@ -1300,7 +1300,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // and the tab's next start, wait for it.
     if (this.letGo === 'open' && this.owed.size > 0 && this.untilEnded && !this.driver.endAsked) {
       this.letGo = 'waiting'
-      this.o.log(`[remote-helper] ${this.sid}: ${this.owed.size === 1 ? 'a write' : `${this.owed.size} writes`} owed to its session (a canvas note's Enter) go before it is let go of`)
+      this.o.log(`[remote-helper] ${this.sid}: ${this.owed.size === 1 ? 'a write owed to its session (a canvas note\'s Enter) goes' : `${this.owed.size} writes owed to its session (canvas notes' Enters) go`} before it is let go of`)
       let timer: ReturnType<typeof setTimeout> | undefined
       const capped = this.o.sleep ? this.o.sleep(OWED_WRITE_WAIT_MS) : new Promise<void>((r) => { timer = setTimeout(r, OWED_WRITE_WAIT_MS) })
       const waited = Promise.race([Promise.allSettled([...this.owed]).then(() => undefined), capped]).then(() => { if (timer) clearTimeout(timer) })
