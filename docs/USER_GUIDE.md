@@ -21,6 +21,11 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    introduction) all have the window's own minimize, maximize and close at the
    top right on Windows and Linux, and the bar along their top moves the
    window; on a Mac the window's usual buttons stay at the top left.
+   On a beta or rc build, the bar of the onboarding pages, the release notes
+   page and the one-time pages shows a Beta (or RC) mark beside the app's name,
+   as the title bar does; the folders page and the Claude Code setup screen
+   show none, and neither does a stable build or a beta build where you chose
+   Stable only.
 2. A fresh install asks **Which assistants will you use?**: Claude Code, Codex,
    or both. Choosing Codex adds a **Set up Codex** page (see
    [Installing or updating Codex](#installing-or-updating-codex) and
@@ -39,6 +44,15 @@ instance of it. You can run many sessions from the same config.
   `Ctrl+Tab` / `Ctrl+1`–`Ctrl+9`.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
+- **One conversation, one tab.** After a relaunch, a Claude Code conversation
+  is resumed in one tab only. If you open a conversation in a second tab with
+  `/resume` while the first tab's Claude Code has ended on it, the tab you
+  opened it in keeps it and the first tab comes back on the resume list. A tab
+  that would resume a conversation another tab's Claude Code is still running
+  on starts a new conversation instead. CCC sees a `/resume` only while
+  session logging is on, which is the default; with it off, a saved tab list
+  that already holds two tabs on one conversation is still put right at the
+  start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
 
@@ -767,6 +781,14 @@ until the system clears it.
   `claude` is on your PATH (Onboarding → *Find Claude*), or choose
   **Use Codex only** if you do not use Claude Code. For Codex, see
   [Installing or updating Codex](#installing-or-updating-codex).
+- **The Claude CLI Setup screen comes back after an update:** it is offered
+  again when you have no saved configs or command buttons yet and Claude Code
+  was never set up under your own user account (for example when you sign in
+  to Claude only through CCC's accounts), or when `CLAUDE_CONFIG_DIR` is set.
+  On macOS and Linux it stops once Claude Code's own first steps, its sign-in
+  included, are finished in the screen's terminal; on Windows Claude Code must
+  also trust the install folder (answer Yes when it asks). **Skip for now**
+  dismisses it, and it stops once you have saved a config or a command button.
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
