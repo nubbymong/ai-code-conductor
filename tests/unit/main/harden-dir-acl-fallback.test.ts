@@ -1,19 +1,25 @@
 // aicc_planning#103 (2.1.1-beta.3): the Windows folder-rights step (hardenDirAclWindows)
 // keeps the user's own full control at every write, whoever owns the folder,
 // and never writes an empty access list. A principal the call grants is not
-// removed outright where its printed name is known (a deny entry of its is,
-// alone; its allow entries only by a write that grants it, the single replace
-// or the strip-and-grant, when one of them is an entry the grant leaves in
-// place; never by the one-at-a-time calls), each removal carries the grants
-// in the same invocation, and the one-at-a-time
+// removed outright (a deny entry of its is, alone; its allow entries only by
+// a write that grants it, the single replace or the strip-and-grant, when one
+// of them is an entry the grant leaves in place; never by the one-at-a-time
+// calls), each removal carries the grants in the same invocation, and the
+// one-at-a-time
 // fallback (taken when the single replace fails, e.g. on an entry icacls
 // cannot name back) removes nothing until a read-back shows the user's own
-// explicit full-control entry, in the spelling icacls prints; without it the
+// explicit full-control entry, by the user's SID; without it the
 // step writes one fixed line to the log, once per folder, and answers false.
 //
-// Host-safe: icacls is a simulation in memory (`node:child_process` is
-// mocked; anything else that would start a process throws). No access list on
-// this machine is read or written. The simulation applies an invocation's
+// Host-safe: icacls and whoami are a simulation in memory (`node:child_process`
+// is mocked; anything else that would start a process throws). No access list
+// on this machine is read or written. A read is `icacls <folder> /save <file>
+// /Q` (aicc_planning#474): the simulation writes the list to that file as
+// SDDL, every account by SID or by SDDL's abbreviation, as icacls does, and
+// logs the read as `[]` in `calls`. whoami answers with the user's SID. An
+// entry whose account no longer exists (GONE) stands for one that cannot be
+// named back: icacls refuses its SID with 1332, as measured on a VM for a SID
+// no account answers to. The simulation applies an invocation's
 // options in order to a copy of the list and writes it once (as icacls does:
 // a name that does not resolve fails the whole invocation and changes
 // nothing), and checks the right to write the list (owner, or an allow
@@ -30,13 +36,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
 
-/** `scope: 'folder'`: the entry applies to the folder alone (printed with no
- *  (OI)(CI)); otherwise it is passed to what is inside, as a grant writes. */
+/** `scope: 'folder'`: the entry applies to the folder alone (saved with no
+ *  OICI); otherwise it is passed to what is inside, as a grant writes. `p` is
+ *  the account's SID. */
 interface Ace { p: string; deny: boolean; inherited: boolean; rights: 'F' | 'RX'; scope?: 'folder' }
 interface Sim {
   owner: 'user' | 'admins'
   aces: Ace[]
-  /** Every invocation's argv (after the folder), in order. */
+  /** Every invocation's argv (after the folder), in order; a read as []. */
   calls: string[][]
   /** The list after every write that landed. */
   writes: Ace[][]
@@ -47,45 +54,59 @@ interface Sim {
   afterWrite?: (s: Sim, ops: string[]) => void
 }
 
-const h = vi.hoisted(() => ({ sim: null as null | Sim, user: '', folder: '' }))
+const h = vi.hoisted(() => {
+  const SYSTEM = 'S-1-5-18'
+  const ADMINS = 'S-1-5-32-544'
+  const AUTH_USERS = 'S-1-5-11'
+  /** The user's SID: what whoami gives, and what a read names the user's entries by. */
+  const ME = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+  /** An account that no longer exists: a read names it by SID, and icacls cannot resolve that back (1332). */
+  const GONE = 'S-1-5-21-9999999999-8888888888-7777777777-1234'
+  const DOMAIN = 'TESTDOM'
+  const s = {
+    sim: null as null | Sim, user: 'dev', folder: '', SYSTEM, ADMINS, AUTH_USERS, ME, GONE, DOMAIN,
+    /** What a principal given to icacls stands for (a name, or `*` and a SID or SDDL abbreviation), by SID; null when it does not resolve. */
+    resolve: (given: string): string | null => {
+      const n = given.toUpperCase()
+      if (n === '*S-1-5-18' || n === '*SY' || n === 'NT AUTHORITY\\SYSTEM') return SYSTEM
+      if (n === `${DOMAIN}\\${s.user}`.toUpperCase() || n === s.user.toUpperCase() || n === `*${ME}`) return ME
+      if (n === 'BUILTIN\\ADMINISTRATORS' || n === '*S-1-5-32-544' || n === '*BA') return ADMINS
+      if (n === 'NT AUTHORITY\\AUTHENTICATED USERS' || n === '*S-1-5-11' || n === '*AU') return AUTH_USERS
+      return null
+    },
+  }
+  return s
+})
 
-const SYSTEM = 'NT AUTHORITY\\SYSTEM'
-const ADMINS = 'BUILTIN\\Administrators'
-const AUTH_USERS = 'NT AUTHORITY\\Authenticated Users'
-/** A name icacls prints but cannot resolve back (measured on real machines). */
-const LOGON = 'NT AUTHORITY\\LogonSessionId_0_411756'
-const DOMAIN = 'TESTDOM'
+const { SYSTEM, ADMINS, AUTH_USERS, ME, GONE, DOMAIN } = h
 
 vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>()
+  const nodeFs = await import('node:fs')
   const no = (file: unknown) => { throw new Error(`no process in this test: ${String(file)}`) }
   const fail = (status: number) => Object.assign(new Error(`icacls exit ${status}`), { status })
-  // The user as icacls prints it: always with the domain it resolved, also
-  // when it was named by the bare account name.
-  const userPrinted = () => `${DOMAIN}\\${h.user}`
-  /** A name as icacls resolves it, as the name it prints; null when it does not resolve. */
-  const resolve = (name: string): string | null => {
-    const n = name.toUpperCase()
-    if (n === '*S-1-5-18' || n === SYSTEM.toUpperCase()) return SYSTEM
-    if (n === userPrinted().toUpperCase() || n === h.user.toUpperCase()) return userPrinted()
-    if (n === ADMINS.toUpperCase() || n === '*S-1-5-32-544') return ADMINS
-    if (n === AUTH_USERS.toUpperCase() || n === '*S-1-5-11') return AUTH_USERS
-    return null
-  }
-  const mayWrite = (s: Sim) => s.owner === 'user' || s.aces.some((a) => a.p === userPrinted() && !a.deny && a.rights === 'F')
-  const mayRead = (s: Sim) => s.owner === 'user' || s.aces.some((a) => a.p === userPrinted() && !a.deny)
-  const print = (a: Ace) => `${a.p}:${a.deny ? '(DENY)' : ''}${a.inherited ? '(I)' : ''}${a.scope === 'folder' ? '' : '(OI)(CI)'}(${a.rights})`
+  const resolve = h.resolve
+  const mayWrite = (s: Sim) => s.owner === 'user' || s.aces.some((a) => a.p === h.ME && !a.deny && a.rights === 'F')
+  const mayRead = (s: Sim) => s.owner === 'user' || s.aces.some((a) => a.p === h.ME && !a.deny)
+  /** An entry as SDDL writes it: the fixed accounts by their abbreviation, the rest by SID. */
+  const abbreviation: Record<string, string> = { [h.SYSTEM]: 'SY', [h.ADMINS]: 'BA', [h.AUTH_USERS]: 'AU' }
+  const sddl = (a: Ace) => `(${a.deny ? 'D' : 'A'};${a.scope === 'folder' ? '' : 'OICI'}${a.inherited ? 'ID' : ''};${a.rights === 'F' ? 'FA' : '0x1200a9'};;;${abbreviation[a.p] ?? a.p})`
   const execFileSync = vi.fn((file: unknown, args: unknown) => {
+    if (typeof file === 'string' && path.win32.basename(file).toLowerCase() === 'whoami.exe' && Array.isArray(args) && args.join(' ') === '/user /fo csv /nh') {
+      return `"${h.DOMAIN.toLowerCase()}\\${h.user}","${h.ME}"\r\n`
+    }
     if (typeof file !== 'string' || path.win32.basename(file).toLowerCase() !== 'icacls.exe' || !Array.isArray(args)) return no(file)
     const s = h.sim
     if (!s || args[0] !== h.folder) throw fail(2)
     const ops = (args as string[]).slice(1)
-    s.calls.push(ops)
-    if (ops.length === 0) {
+    if (ops[0] === '/save') {
+      s.calls.push([])
       if (s.failReads.has(++s.reads)) throw Object.assign(new Error('killed'), { status: null, signal: 'SIGTERM' })
       if (!mayRead(s)) throw fail(5)
-      return [`${h.folder} ${s.aces.length ? print(s.aces[0]) : ''}`, ...s.aces.slice(1).map((a) => `${' '.repeat(h.folder.length + 1)}${print(a)}`), '', 'Successfully processed 1 files; Failed processing 0 files'].join('\r\n')
+      nodeFs.writeFileSync(ops[1], Buffer.from(`${path.win32.basename(h.folder)}\r\nD:${s.aces.map(sddl).join('')}\r\n`, 'utf16le'))
+      return ''
     }
+    s.calls.push(ops)
     // Every name resolves first, or nothing changes (exit 1332).
     type Op = { kind: 'remove' | 'remove:d' | 'remove:g' | 'inheritance:r' | 'grant:r'; who?: string }
     const plan: Op[] = []
@@ -139,8 +160,10 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
 
 import { hardenDirAclWindows, _resetAclStateForTest, ACL_FALLBACK_UNPROVEN_LOG, grantedUserEntryPrincipal, windowsAclRemovalArgs } from '../../../src/main/account-profiles'
 
-const USER = (() => { try { return os.userInfo().username } catch { return '' } })()
-const ME = `${DOMAIN}\\${USER}`
+/** The account name the process runs as, set for the test (never this machine's). */
+const USER = h.user
+/** The user as the step grants them: by name, with the domain. */
+const ME_NAME = `${DOMAIN}\\${USER}`
 const FOLDER = 'C:\\res\\fixture-folder'
 
 function folder(owner: Sim['owner'], aces: Ace[], at: string = FOLDER): Sim {
@@ -154,8 +177,10 @@ const ace = (p: string, rights: Ace['rights'] = 'F', over: Partial<Ace> = {}): A
 const inh = (p: string, rights: Ace['rights'] = 'F'): Ace => ace(p, rights, { inherited: true })
 const hasMyFull = (list: Ace[]) => list.some((a) => a.p === ME && !a.deny && a.rights === 'F')
 const hasSystemFull = (list: Ace[]) => list.some((a) => a.p === SYSTEM && !a.deny && a.rights === 'F')
-/** Whether any invocation removes `who`'s allow entries (a /remove or /remove:g of that name). */
-const removesAllowOf = (s: Sim, who: string) => s.calls.some((c) => c.some((x, i) => (x === '/remove' || x === '/remove:g') && (c[i + 1] ?? '').toUpperCase() === who.toUpperCase()))
+/** Whether argument `x` names `who` to icacls, however it is spelled (name, `*SID`, `*` abbreviation). */
+const names = (x: string | undefined, who: string) => h.resolve(x ?? '') === who
+/** Whether any invocation removes `who`'s allow entries (a /remove or /remove:g of that account). */
+const removesAllowOf = (s: Sim, who: string) => s.calls.some((c) => c.some((x, i) => (x === '/remove' || x === '/remove:g') && names(c[i + 1], who)))
 /** The user as a call grants them (the grant that is not SYSTEM's), or undefined. */
 const grantedUserIn = (c: string[]) => c.find((x) => x.endsWith(':(OI)(CI)F') && x !== '*S-1-5-18:(OI)(CI)F')?.slice(0, -':(OI)(CI)F'.length)
 /** The index of the first strip-and-grant: a call with /inheritance:r whose
@@ -173,10 +198,12 @@ const shape = (list: Ace[]) => list.map((a) => `${a.p}|${a.deny ? 'deny' : 'allo
 const savedDomain = process.env.USERDOMAIN
 beforeEach(() => {
   process.env.USERDOMAIN = DOMAIN
+  vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: USER, uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   logs.warn.length = 0
   _resetAclStateForTest()
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   if (savedDomain === undefined) delete process.env.USERDOMAIN
   else process.env.USERDOMAIN = savedDomain
   h.sim = null
@@ -184,11 +211,10 @@ afterEach(() => {
 
 describe.runIf(process.platform === 'win32')('the folder-rights step keeps the user\'s full control at every write (aicc_planning#103)', () => {
   it('whoever owns the folder, with every entry inherited and one that cannot be named back: the user and SYSTEM keep full control at every write', () => {
-    expect(USER, 'this test needs the account name').not.toBe('')
     // The folder is the Administrators group's, the process is not, and the
-    // single replace is refused because one entry's name does not resolve, so
-    // the fallback runs.
-    const s = folder('admins', [inh(SYSTEM), inh(ADMINS), inh(ME), inh(LOGON, 'RX')])
+    // single replace is refused because one entry's account does not resolve,
+    // so the fallback runs.
+    const s = folder('admins', [inh(SYSTEM), inh(ADMINS), inh(ME), inh(GONE, 'RX')])
     const ok = hardenDirAclWindows(FOLDER)
     // Never empty, and the user's own full control at every write; SYSTEM's
     // too, from the strip-and-grant on.
@@ -202,20 +228,16 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     // Ends as the step means it: the user and SYSTEM, nothing inherited.
     expect(s.aces.map((a) => a.p).sort()).toEqual([ME, SYSTEM].sort())
     expect(s.aces.every((a) => !a.inherited && !a.deny && a.rights === 'F')).toBe(true)
-    // The user's allow entry is never removed, by the replace or the fallback.
+    // The user's allow entry is never removed, by the replace or the fallback,
+    // nor SYSTEM's: a read names both by SID, so both are known as granted.
     expect(removesAllowOf(s, ME)).toBe(false)
-    // Nor, by the fallback, SYSTEM's: the read-back names it as the one entry
-    // besides the user's that the strip-and-grant just made, though its
-    // printed name was not known (the single replace may name it, as it
-    // grants it in the same write).
-    const grantAt = stripAndGrantAt(s)
-    expect(grantAt, 'the fallback ran').toBeGreaterThanOrEqual(0)
-    expect(removesAllowOf({ ...s, calls: s.calls.slice(grantAt + 1) }, SYSTEM)).toBe(false)
+    expect(removesAllowOf(s, SYSTEM)).toBe(false)
+    expect(stripAndGrantAt(s), 'the fallback ran').toBeGreaterThanOrEqual(0)
     expect(logs.warn).toEqual([])
   })
 
   it('every one-at-a-time removal carries the grants, so no write is without them', () => {
-    const s = folder('admins', [inh(SYSTEM), inh(ME), ace(AUTH_USERS), ace(LOGON, 'RX')])
+    const s = folder('admins', [inh(SYSTEM), inh(ME), ace(AUTH_USERS), ace(GONE, 'RX')])
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
     const grantAt = stripAndGrantAt(s)
     expect(grantAt, 'the fallback ran').toBeGreaterThanOrEqual(0)
@@ -225,21 +247,21 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
       // Remove, then grant: the measured order that leaves the two intended entries.
       expect(c.findIndex((x) => x.startsWith('/remove')), c.join(' ')).toBeGreaterThanOrEqual(0)
       expect(c.indexOf('/grant:r'), c.join(' ')).toBeGreaterThan(c.findIndex((x) => x.startsWith('/remove')))
-      expect(c.some((x) => x.toUpperCase() === `${ME.toUpperCase()}:(OI)(CI)F`), c.join(' ')).toBe(true)
+      expect(c.some((x) => x.toUpperCase() === `${ME_NAME.toUpperCase()}:(OI)(CI)F`), c.join(' ')).toBe(true)
       expect(c).toContain('*S-1-5-18:(OI)(CI)F')
     }
-    // The broad entry is gone; the name that cannot be said back stays.
+    // The broad entry is gone; the one that cannot be said back stays.
     expect(s.aces.map((a) => a.p)).not.toContain(AUTH_USERS)
-    expect(s.aces.every((a) => a.p !== LOGON || !a.inherited)).toBe(true)
+    expect(s.aces.every((a) => a.p !== GONE || !a.inherited)).toBe(true)
     expect(hasMyFull(s.aces)).toBe(true)
   })
 
   it('without a read-back of the user\'s own full-control entry, nothing is removed and the step says so, in fixed words', () => {
-    // The single replace is refused (a name that cannot be said back), the
+    // The single replace is refused (an entry that cannot be said back), the
     // strip-and-grant lands, and then the read-back gives no answer (a read
     // that ran past its time limit on a slow share, say): the step cannot
     // show that it keeps the right to write the list, so it removes nothing.
-    const s = folder('admins', [inh(SYSTEM), inh(ADMINS), inh(ME), inh(LOGON, 'RX')])
+    const s = folder('admins', [inh(SYSTEM), inh(ADMINS), inh(ME), inh(GONE, 'RX')])
     s.failReads.add(2)
     expect(hardenDirAclWindows(FOLDER)).toBe(false)
     // The strip-and-grant was the last write: no removal after it.
@@ -256,9 +278,9 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
   })
 
   it('that line is written once per folder, however often the step runs on it', () => {
-    // A name that cannot be said back and is not inherited, so every call
+    // An entry that cannot be said back and is not inherited, so every call
     // takes the fallback; every read-back gives no answer.
-    const a = folder('admins', [inh(SYSTEM), inh(ME), ace(LOGON, 'RX')])
+    const a = folder('admins', [inh(SYSTEM), inh(ME), ace(GONE, 'RX')])
     a.failReads.add(2).add(4).add(6)
     expect(hardenDirAclWindows(FOLDER)).toBe(false)
     expect(hardenDirAclWindows(FOLDER)).toBe(false)
@@ -267,7 +289,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     expect(a.reads).toBe(6)
     expect(logs.warn).toEqual([ACL_FALLBACK_UNPROVEN_LOG])
     // Another folder gets its own line.
-    const b = folder('admins', [inh(SYSTEM), inh(ME), ace(LOGON, 'RX')], 'C:\\res\\fixture-folder-two')
+    const b = folder('admins', [inh(SYSTEM), inh(ME), ace(GONE, 'RX')], 'C:\\res\\fixture-folder-two')
     b.failReads.add(2)
     expect(hardenDirAclWindows('C:\\res\\fixture-folder-two')).toBe(false)
     expect(logs.warn).toEqual([ACL_FALLBACK_UNPROVEN_LOG, ACL_FALLBACK_UNPROVEN_LOG])
@@ -279,9 +301,9 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
   ])('with %s, the bare spelling\'s read-back is recognised: a broad entry goes, one that cannot be named back is set aside, and the folder settles', (_label, domain) => {
     if (domain === undefined) delete process.env.USERDOMAIN
     else process.env.USERDOMAIN = domain
-    // icacls prints the user with the domain it resolved, never the bare
-    // name the grant used.
-    const s = folder('admins', [inh(SYSTEM), inh(ME), ace(AUTH_USERS), ace(LOGON, 'RX')])
+    // The read gives the SID the bare name resolved to, never the name the
+    // grant used.
+    const s = folder('admins', [inh(SYSTEM), inh(ME), ace(AUTH_USERS), ace(GONE, 'RX')])
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
     expect(stripAndGrantAt(s), 'the fallback ran').toBeGreaterThanOrEqual(0)
     for (const w of s.writes) {
@@ -300,11 +322,12 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     expect(s.calls.slice(before)).toEqual([[]])
   })
 
-  it('an entry that turns up between the grant and the read-back is not taken for SYSTEM: it is removed, and SYSTEM keeps full control at every write', () => {
+  it('an entry that turns up between the grant and the read-back is removed, and SYSTEM keeps full control at every write', () => {
     // Another writer adds a full-control entry just after the strip-and-grant,
-    // so two entries besides the user's look just made. Neither is taken as
-    // SYSTEM's; both are named, each with the grants in the same write.
-    const s = folder('admins', [inh(SYSTEM), inh(ME), ace(LOGON, 'RX')])
+    // so two entries besides the user's look just made. SYSTEM is known by
+    // its SID, so neither is guessed to be SYSTEM's: the other one is named,
+    // with the grants in the same write.
+    const s = folder('admins', [inh(SYSTEM), inh(ME), ace(GONE, 'RX')])
     let added = false
     // The first write that lands: the strip-and-grant, as the single replace is refused (checked below).
     let firstWrite: string[] | null = null
@@ -321,7 +344,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
       expect(hasMyFull(w), JSON.stringify(w)).toBe(true)
       expect(hasSystemFull(w), JSON.stringify(w)).toBe(true)
     }
-    expect(s.aces.filter((a) => a.p !== LOGON).map((a) => a.p).sort()).toEqual([ME, SYSTEM].sort())
+    expect(s.aces.filter((a) => a.p !== GONE).map((a) => a.p).sort()).toEqual([ME, SYSTEM].sort())
   })
 
   it('a deny entry of the user\'s own is still taken off, alone, never the user\'s allow entry', () => {
@@ -331,7 +354,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     expect(s.aces.map((a) => a.p)).not.toContain(AUTH_USERS)
     expect(hasMyFull(s.aces)).toBe(true)
     expect(removesAllowOf(s, ME)).toBe(false)
-    expect(s.calls.some((c) => c.includes('/remove:d'))).toBe(true)
+    expect(s.calls.some((c) => c.some((x, i) => x === '/remove:d' && names(c[i + 1], ME)))).toBe(true)
   })
 
   it('the ordinary replace still clears a broad explicit entry in one invocation', () => {
@@ -344,14 +367,15 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
 
   // A folder made under a parent that hands nothing down takes the creator's
   // default list: entries for the user (or the Administrators group, when the
-  // creator is elevated), SYSTEM and, under some logon types, a logon session
-  // that cannot be named back, each applying to the folder alone. `/grant:r`
-  // leaves those beside the entries it writes.
+  // creator is elevated), SYSTEM and, under some logon types, a logon
+  // session, each applying to the folder alone. `/grant:r` leaves those
+  // beside the entries it writes. GONE stands here for an entry that cannot
+  // be named back, which sends the step to its fallback.
   const THE_GRANT = (who: string) => ({ p: who, deny: false, inherited: false, rights: 'F' as const })
   const folderOnly = (p: string, rights: Ace['rights'] = 'F') => ace(p, rights, { scope: 'folder' })
 
   it('an entry of SYSTEM\'s that applies to the folder alone goes too, in a write that grants SYSTEM again, and the folder settles on its first call', () => {
-    const s = folder('user', [folderOnly(SYSTEM), folderOnly(ADMINS), folderOnly(LOGON, 'RX'), ace(AUTH_USERS)])
+    const s = folder('user', [folderOnly(SYSTEM), folderOnly(ADMINS), folderOnly(GONE, 'RX'), ace(AUTH_USERS)])
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
     const grantAt = stripAndGrantAt(s)
     expect(grantAt, 'the fallback ran').toBeGreaterThanOrEqual(0)
@@ -362,7 +386,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     }
     // The user and SYSTEM, each once, as the grant writes them; only the
     // entry that cannot be named back stays beside them.
-    expect(shape(s.aces.filter((a) => a.p !== LOGON))).toEqual(shape([THE_GRANT(ME), THE_GRANT(SYSTEM)]))
+    expect(shape(s.aces.filter((a) => a.p !== GONE))).toEqual(shape([THE_GRANT(ME), THE_GRANT(SYSTEM)]))
     // SYSTEM's allow entries go in the strip-and-grant, by SID, ahead of its
     // grant; the fallback after it names neither the user nor SYSTEM.
     const strip = s.calls[grantAt]
@@ -380,7 +404,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
   })
 
   it.each(['user', 'admins'] as const)('an entry of the user\'s own that applies to the folder alone goes in the strip-and-grant, the write that grants the user again, never in a one-at-a-time call (folder owned by %s)', (owner) => {
-    const s = folder(owner, [folderOnly(ME), folderOnly(SYSTEM), folderOnly(LOGON, 'RX'), ace(AUTH_USERS)])
+    const s = folder(owner, [folderOnly(ME), folderOnly(SYSTEM), folderOnly(GONE, 'RX'), ace(AUTH_USERS)])
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
     const grantAt = stripAndGrantAt(s)
     expect(grantAt, 'the fallback ran').toBeGreaterThanOrEqual(0)
@@ -392,14 +416,14 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     // Every call that names the user's allow entries grants the user after it,
     // in the same invocation, and none comes after the strip-and-grant.
     for (const c of s.calls) {
-      const at = c.findIndex((x, i) => (x === '/remove' || x === '/remove:g') && (c[i + 1] ?? '').toUpperCase() === ME.toUpperCase())
+      const at = c.findIndex((x, i) => (x === '/remove' || x === '/remove:g') && names(c[i + 1], ME))
       if (at < 0) continue
       expect(c.indexOf('/grant:r'), c.join(' ')).toBeGreaterThan(at)
-      expect(c.some((x) => x.toUpperCase() === `${ME.toUpperCase()}:(OI)(CI)F`), c.join(' ')).toBe(true)
+      expect(c.some((x) => x.toUpperCase() === `${ME_NAME.toUpperCase()}:(OI)(CI)F`), c.join(' ')).toBe(true)
     }
     expect(removesAllowOf({ ...s, calls: s.calls.slice(grantAt + 1) }, ME)).toBe(false)
     expect(oneAtATime(s).length, JSON.stringify(s.calls)).toBeGreaterThan(0)
-    expect(shape(s.aces.filter((a) => a.p !== LOGON))).toEqual(shape([THE_GRANT(ME), THE_GRANT(SYSTEM)]))
+    expect(shape(s.aces.filter((a) => a.p !== GONE))).toEqual(shape([THE_GRANT(ME), THE_GRANT(SYSTEM)]))
     expect(logs.warn).toEqual([])
     const before = s.calls.length
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
@@ -407,7 +431,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
   })
 
   it('an entry of the user\'s that turns up after the strip-and-grant is not named by a one-at-a-time call, no read-back is spent while it stays, and the next call\'s replace takes it', () => {
-    const s = folder('user', [folderOnly(SYSTEM), folderOnly(LOGON, 'RX'), ace(AUTH_USERS)])
+    const s = folder('user', [folderOnly(SYSTEM), folderOnly(GONE, 'RX'), ace(AUTH_USERS)])
     let added = false
     // The first write that lands: the strip-and-grant, as the single replace is refused (checked below).
     let firstWrite: string[] | null = null
@@ -425,7 +449,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     expect(s.calls[s.calls.length - 1].length, JSON.stringify(s.calls)).toBeGreaterThan(0)
     // The next call's single replace takes it, in the write that grants the user.
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
-    expect(shape(s.aces.filter((a) => a.p !== LOGON))).toEqual(shape([THE_GRANT(ME), THE_GRANT(SYSTEM)]))
+    expect(shape(s.aces.filter((a) => a.p !== GONE))).toEqual(shape([THE_GRANT(ME), THE_GRANT(SYSTEM)]))
     for (const w of s.writes) expect(hasGrantOf(w, ME), JSON.stringify(w)).toBe(true)
     const before = s.calls.length
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
@@ -441,7 +465,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
   // naming their allow entries (strandedPrincipals, an unconditional
   // `allowNamedBack.add(printed)`), which spends a read-back here.
   it('a deny entry of the user\'s taken off by /remove:d does not count as taking a later allow entry of theirs: no read-back is spent while that entry stays', () => {
-    const s = folder('user', [ace(ME, 'RX', { deny: true }), folderOnly(SYSTEM), folderOnly(LOGON, 'RX'), ace(AUTH_USERS)])
+    const s = folder('user', [ace(ME, 'RX', { deny: true }), folderOnly(SYSTEM), folderOnly(GONE, 'RX'), ace(AUTH_USERS)])
     let added = false
     // The first write that lands: the strip-and-grant, as the single replace is refused (checked below).
     let firstWrite: string[] | null = null
@@ -454,7 +478,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     expect(s.calls.indexOf(firstWrite!), 'the other writer ran just after the strip-and-grant').toBe(grantAt)
     // The deny entry went, by /remove:d, after the strip-and-grant; the allow entry was never named there.
     const after = s.calls.slice(grantAt + 1)
-    expect(after.some((c) => c.some((x, i) => x === '/remove:d' && (c[i + 1] ?? '').toUpperCase() === ME.toUpperCase())), JSON.stringify(s.calls)).toBe(true)
+    expect(after.some((c) => c.some((x, i) => x === '/remove:d' && names(c[i + 1], ME))), JSON.stringify(s.calls)).toBe(true)
     expect(s.aces.some((a) => a.deny)).toBe(false)
     expect(removesAllowOf({ ...s, calls: after }, ME)).toBe(false)
     for (const w of s.writes) expect(hasGrantOf(w, ME), JSON.stringify(w)).toBe(true)
@@ -470,8 +494,9 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
     expect(writes, JSON.stringify(s.calls)).toHaveLength(1)
     // The user's allow entries are named ahead of the user's grant, in that write.
     const c = writes[0]
-    expect(c.indexOf('/grant:r')).toBeGreaterThan(c.indexOf('/remove:g'))
-    expect(c[c.indexOf('/remove:g') + 1]?.toUpperCase()).toBe(ME.toUpperCase())
+    const userAt = c.findIndex((x, i) => x === '/remove:g' && names(c[i + 1], ME))
+    expect(userAt, c.join(' ')).toBeGreaterThanOrEqual(0)
+    expect(c.indexOf('/grant:r')).toBeGreaterThan(userAt)
     for (const w of s.writes) expect(hasGrantOf(w, ME), JSON.stringify(w)).toBe(true)
     const before = s.calls.length
     expect(hardenDirAclWindows(FOLDER)).toBe(true)
@@ -493,42 +518,52 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
 })
 
 describe('windowsAclRemovalArgs: a principal the step grants', () => {
+  // Printed names: the function takes whatever spelling a list gives it.
   const ME_P = 'PC\\dev'
-  const GRANTED = new Set([ME_P.toUpperCase(), SYSTEM.toUpperCase()])
+  const SYSTEM_P = 'NT AUTHORITY\\SYSTEM'
+  const AUTH_P = 'NT AUTHORITY\\Authenticated Users'
+  const GRANTED = new Set([ME_P.toUpperCase(), SYSTEM_P.toUpperCase()])
   it('the entry the grant writes is not named, nor an inherited one; anyone else is', () => {
-    expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(F)`, `${SYSTEM}:(I)(OI)(CI)(F)`, `${AUTH_USERS}:(OI)(CI)(F)`], undefined, GRANTED))
-      .toEqual(['/remove', AUTH_USERS])
+    expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(F)`, `${SYSTEM_P}:(I)(OI)(CI)(F)`, `${AUTH_P}:(OI)(CI)(F)`], undefined, GRANTED))
+      .toEqual(['/remove', AUTH_P])
   })
   it('a deny entry of theirs is named alone (/remove:d)', () => {
     expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(F)`, `${ME_P}:(DENY)(W)`], undefined, GRANTED)).toEqual(['/remove:d', ME_P])
   })
   it('asked to (as the single replace asks), an allow entry of theirs that the grant leaves in place is named with /remove:g: one for the folder alone, or with narrower rights', () => {
-    expect(windowsAclRemovalArgs([`${SYSTEM}:(F)`, `${SYSTEM}:(OI)(CI)(F)`], undefined, GRANTED, true)).toEqual(['/remove:g', SYSTEM])
+    expect(windowsAclRemovalArgs([`${SYSTEM_P}:(F)`, `${SYSTEM_P}:(OI)(CI)(F)`], undefined, GRANTED, true)).toEqual(['/remove:g', SYSTEM_P])
     expect(windowsAclRemovalArgs([`${ME_P}:(F)`], undefined, GRANTED, true)).toEqual(['/remove:g', ME_P])
     expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(RX)`], undefined, GRANTED, true)).toEqual(['/remove:g', ME_P])
     expect(windowsAclRemovalArgs([`${ME_P}:(DENY)(W)`, `${ME_P}:(F)`], undefined, GRANTED, true)).toEqual(['/remove:d', ME_P, '/remove:g', ME_P])
     // The entry the grant writes, or an inherited one, is still not named.
-    expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(F)`, `${SYSTEM}:(I)(F)`], undefined, GRANTED, true)).toEqual([])
+    expect(windowsAclRemovalArgs([`${ME_P}:(OI)(CI)(F)`, `${SYSTEM_P}:(I)(F)`], undefined, GRANTED, true)).toEqual([])
   })
   it('not asked to (as the one-at-a-time fallback is not), it never names their allow entries, only a deny entry', () => {
-    expect(windowsAclRemovalArgs([`${ME_P}:(F)`, `${ME_P}:(OI)(CI)(F)`, `${SYSTEM}:(F)`], undefined, GRANTED)).toEqual([])
+    expect(windowsAclRemovalArgs([`${ME_P}:(F)`, `${ME_P}:(OI)(CI)(F)`, `${SYSTEM_P}:(F)`], undefined, GRANTED)).toEqual([])
     expect(windowsAclRemovalArgs([`${ME_P}:(DENY)(W)`, `${ME_P}:(F)`], undefined, GRANTED)).toEqual(['/remove:d', ME_P])
+  })
+  it('by SID, as a read gives them (aicc_planning#474): each named back with a star, the granted ones as above', () => {
+    const granted = new Set([ME, SYSTEM])
+    expect(windowsAclRemovalArgs([`${ME}:(DENY)(OI)(CI)(0x116)`, `${ME}:(F)`, `${SYSTEM}:(F)`, `${AUTH_USERS}:(OI)(CI)(F)`, `${ME}:(OI)(CI)(F)`], undefined, granted, true))
+      .toEqual(['/remove:d', `*${ME}`, '/remove:g', `*${ME}`, '/remove:g', '*S-1-5-18', '/remove', '*S-1-5-11'])
   })
 })
 
 describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a read-back', () => {
   const full = (p: string) => `${p}:(OI)(CI)(F)`
+  const SYSTEM_P = 'NT AUTHORITY\\SYSTEM'
+  const AUTH_P = 'NT AUTHORITY\\Authenticated Users'
   it('a DOMAIN\\user spelling matches in full, in any letter case, and nothing else', () => {
-    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM)], [], 'pc\\DEV')).toBe('PC\\dev')
-    expect(grantedUserEntryPrincipal([full('OTHER\\dev'), full(SYSTEM)], [], 'PC\\dev')).toBeNull()
+    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM_P)], [], 'pc\\DEV')).toBe('PC\\dev')
+    expect(grantedUserEntryPrincipal([full('OTHER\\dev'), full(SYSTEM_P)], [], 'PC\\dev')).toBeNull()
   })
   it('a bare spelling matches the account half of the entry the grant just made', () => {
-    expect(grantedUserEntryPrincipal([full(AUTH_USERS), full('PC\\dev'), full(SYSTEM)], [full(AUTH_USERS)], 'dev')).toBe('PC\\dev')
+    expect(grantedUserEntryPrincipal([full(AUTH_P), full('PC\\dev'), full(SYSTEM_P)], [full(AUTH_P)], 'dev')).toBe('PC\\dev')
     // A same-named account already there and one just made: the one just made.
     expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [full('CORP\\dev')], 'DEV')).toBe('PC\\dev')
   })
   it('a bare spelling matches the only such entry when the grant made none', () => {
-    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM)], [full('PC\\dev')], 'dev')).toBe('PC\\dev')
+    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM_P)], [full('PC\\dev')], 'dev')).toBe('PC\\dev')
   })
   it('two candidates, or only an inherited, deny or narrower entry, are no answer', () => {
     expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [], 'dev')).toBeNull()
@@ -538,5 +573,10 @@ describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a rea
     expect(grantedUserEntryPrincipal(['PC\\dev:(OI)(CI)(RX)'], [], 'dev')).toBeNull()
     expect(grantedUserEntryPrincipal([full('PC\\devname')], [], 'dev')).toBeNull()
     expect(grantedUserEntryPrincipal([], [], 'dev')).toBeNull()
+  })
+  it('the user\'s SID, as the step asks (aicc_planning#474), matches that SID in full and no other', () => {
+    expect(grantedUserEntryPrincipal([full(AUTH_USERS), full(ME), full(SYSTEM)], [full(AUTH_USERS)], ME)).toBe(ME)
+    expect(grantedUserEntryPrincipal([full(`${ME}0`), full(SYSTEM)], [], ME)).toBeNull()
+    expect(grantedUserEntryPrincipal([`${ME}:(I)(OI)(CI)(F)`], [], ME)).toBeNull()
   })
 })

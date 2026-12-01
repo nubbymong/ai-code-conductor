@@ -24,8 +24,11 @@
 //     it was;
 //   - a call that starts icacls is named to the jank detector, once.
 //
-// Host-safe: icacls is a fake in memory (`node:child_process` is mocked, and
-// every other program start throws). The folders are plain temp folders of
+// Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
+// mocked, and every other program start throws). A read is `icacls <folder>
+// /save <file> /Q` (aicc_planning#474): the fake writes the folder's list to
+// that file as SDDL, as icacls does; whoami answers with the user's SID and
+// is not counted as an icacls run. The folders are plain temp folders of
 // the test's own, made so the step can read their file identity; no access
 // list on this machine is read or written and no link is made (a link is
 // simulated by what lstat is made to report). The step only runs its Windows
@@ -38,7 +41,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 interface Folder {
-  /** What a read prints, one entry per line. */
+  /** What a read saves: the list's entries as SDDL, one `(...)` each. */
   entries: string[]
   reads: number
   writes: number
@@ -63,29 +66,34 @@ const h = vi.hoisted(() => ({
 }))
 
 const DOMAIN = 'TESTDOM'
-const SYSTEM = 'NT AUTHORITY\\SYSTEM'
-const USERS = 'BUILTIN\\Users'
-const AUTH_USERS = 'NT AUTHORITY\\Authenticated Users'
+/** The user's SID: what whoami gives, and what a read names the user's entries by. */
+const ME = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
 /** As the file system compares names: resolved, in one letter case. */
 const keyOf = (p: string) => path.win32.resolve(p).toLowerCase()
 
 vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>()
+  const nodeFs = await import('node:fs')
   const no = (file: unknown) => { throw new Error(`no process in this test: ${String(file)}`) }
   const fail = (status: number) => Object.assign(new Error(`icacls exit ${status}`), { status })
   const execFileSync = vi.fn((file: unknown, args: unknown) => {
+    if (typeof file === 'string' && path.win32.basename(file).toLowerCase() === 'whoami.exe' && Array.isArray(args) && args.join(' ') === '/user /fo csv /nh') {
+      return `"testdom\\dev","${ME}"\r\n`
+    }
     if (typeof file !== 'string' || path.win32.basename(file).toLowerCase() !== 'icacls.exe' || !Array.isArray(args)) return no(file)
     const target = String(args[0])
     const ops = (args as string[]).slice(1)
-    h.calls.push([target, ...ops])
+    // A read is logged as the folder alone; a write with its options.
+    h.calls.push(ops[0] === '/save' ? [target] : [target, ...ops])
     h.onCall?.()
     const f = h.folders.get(keyOf(target))
     if (!f) throw fail(2)
-    if (ops.length === 0) {
+    if (ops[0] === '/save') {
       f.reads++
       if (f.unreadable) throw fail(5)
-      // The path as it was given, then the first entry; the rest indented.
-      return [`${target} ${f.entries[0] ?? ''}`, ...f.entries.slice(1).map((e) => `${' '.repeat(target.length + 1)}${e}`), '', 'Successfully processed 1 files; Failed processing 0 files'].join('\r\n')
+      // The folder's name, then its list as SDDL, in UTF-16, to the file given.
+      nodeFs.writeFileSync(ops[1], Buffer.from(`${path.win32.basename(target)}\r\nD:${f.entries.join('')}\r\n`, 'utf16le'))
+      return ''
     }
     if (f.refuseWrites) throw fail(5)
     if (f.unprovable) {
@@ -120,15 +128,16 @@ import { writeConfig, ensureConfigDir, getConfigDir } from '../../../src/main/co
 import { saveSessionState } from '../../../src/main/session-state'
 import { mainThreadOpSince, noteMainThreadOp, _setMainThreadClockForTest, _resetMainThreadOpsForTest } from '../../../src/main/main-thread-ops'
 
-const USER = (() => { try { return os.userInfo().username } catch { return '' } })()
-const ME = `${DOMAIN}\\${USER}`
+/** The account name the process runs as, set for the test (never this machine's). */
+const USER = 'dev'
 const TEN_MINUTES = 10 * 60 * 1000
 const OP = 'icacls.exe on one folder'
 
-/** The list the step writes: the user and SYSTEM, full control, passed down. */
-function ownerOnly(): string[] { return [`${ME}:(OI)(CI)(F)`, `${SYSTEM}:(OI)(CI)(F)`] }
-/** A folder still on its parent's list: nothing of the user's or SYSTEM's own. */
-function inherited(): string[] { return [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] }
+/** The list the step writes, as SDDL: the user and SYSTEM, full control, passed down. */
+function ownerOnly(): string[] { return [`(A;OICI;FA;;;${ME})`, '(A;OICI;FA;;;SY)'] }
+/** A folder still on its parent's list: nothing of the user's or SYSTEM's own
+ *  (Users read and run, Authenticated Users modify, both inherited). */
+function inherited(): string[] { return ['(A;OICIID;0x1200a9;;;BU)', '(A;OICIID;0x1301bf;;;AU)'] }
 
 let root = ''
 h.resources = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-acl-memo-res-'))
@@ -171,6 +180,7 @@ function remembered(name: string): { dir: string; f: Folder } {
 const savedDomain = process.env.USERDOMAIN
 beforeEach(() => {
   process.env.USERDOMAIN = DOMAIN
+  vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: USER, uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   h.folders.clear()
   h.calls.length = 0
   h.onCall = null
@@ -260,7 +270,7 @@ describe.runIf(process.platform === 'win32')('a folder proven owner-only is not 
     learnPair()
     const { dir, f } = folder('changed', ownerOnly())
     hardenDirAclWindows(dir)
-    f.entries = [...ownerOnly(), `${AUTH_USERS}:(OI)(CI)(F)`]
+    f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)']
     vi.advanceTimersByTime(TEN_MINUTES)
     expect(hardenDirAclWindows(dir)).toBe(true)
     expect(f.writes).toBe(1)

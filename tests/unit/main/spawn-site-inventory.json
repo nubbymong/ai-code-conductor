@@ -30,10 +30,20 @@
    "how": "system-folder",
    "reason": "icacls.exe by its full path under the Windows folder SystemRoot names (ICACLS), arguments as a list, no shell: the same reads and writes as the execFileSync(ICACLS sites, run off the main thread for a session start's folders (aicc_planning#451)."
   },
+  "src/main/account-profiles.ts :: execFile(WHOAMI": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "whoami.exe by its full path under the Windows folder SystemRoot names (WHOAMI), fixed arguments (/user /fo csv /nh), no shell: the user's SID for the folder-rights read-back (aicc_planning#474), off the main thread as the execFile(ICACLS sites are."
+  },
   "src/main/account-profiles.ts :: execFileSync(ICACLS": {
    "count": 2,
    "how": "system-folder",
    "reason": "icacls.exe by its full path under the Windows folder SystemRoot names (ICACLS), arguments as a list, no shell."
+  },
+  "src/main/account-profiles.ts :: execFileSync(WHOAMI": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "whoami.exe by its full path under the Windows folder SystemRoot names (WHOAMI), fixed arguments (/user /fo csv /nh), no shell: the user's SID, which tells the user's own entries apart in the folder-rights read-back (aicc_planning#474); asked once per process."
   },
   "src/main/account-web/claude-cli-auth.ts :: execFile handed to promisify(": {
    "count": 1,

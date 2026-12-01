@@ -643,8 +643,12 @@ function sddlOf(target: string): string {
  * keeps the user's full control and never writes an empty list. The folder
  * here is the Administrators group's (as a folder an elevated process made),
  * all of its entries inherited, one of them for a logon session's SID, whose
- * printed name icacls cannot resolve back -- so the single replace fails
- * (1332) and the one-at-a-time fallback runs.
+ * printed name icacls cannot resolve back. While reads gave printed names,
+ * that sent the single replace to 1332 and the one-at-a-time fallback ran;
+ * a read now names every entry by SID (aicc_planning#474), and icacls takes
+ * a logon session's SID back (measured with /findsid on a VM), so the single
+ * replace may land instead. Either way the case holds the step to the same
+ * end: the user's and SYSTEM's full control at every write.
  *
  * A process that is not elevated cannot make such a folder, so an elevated
  * helper makes it first, once per run, and names it here
