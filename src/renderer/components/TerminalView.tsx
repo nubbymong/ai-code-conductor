@@ -1915,6 +1915,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
         if (lost?.restarting) { markExited(null, true); return }
+        // aicc_planning#479: lost again within a minute, so nothing starts:
+        // the note above the terminal, which said it was started again, now
+        // says it was not and points to Restart, as the terminal's line does.
+        if (lost && !disposed) setSwitchNote(terminalNoteLine(lost.note))
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
 

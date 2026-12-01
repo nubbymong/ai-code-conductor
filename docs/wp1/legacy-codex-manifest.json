@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T16:06:56.316Z",
-  "head": "f12948f9d2084affb6cd7db6b65745b3bc731eda",
-  "tree": "cce1785e7c1bdb37600a2aaf09852e641a991a36",
+  "generatedAt": "2026-12-01T17:12:37.859Z",
+  "head": "eb15a5119d300d99e940ce9fb350cd1af130c458",
+  "tree": "c3f18dcb57ce040a13475d916796684bb011188b",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4160,
-  "excludedFileCount": 683,
+  "trackedFileCount": 4165,
+  "excludedFileCount": 688,
   "scannedFileCount": 3477,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -8055,7 +8055,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/held-terminal-tab.test.ts",
