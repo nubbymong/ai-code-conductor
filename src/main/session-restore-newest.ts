@@ -23,7 +23,8 @@
  *   - names a transcript that is there and whose head gives the folder it ran
  *     in (the same read every save makes, resolveResumeTargetFromTranscript).
  * Anything else keeps the saved target, so a file written by an older version
- * with no newer record restores exactly as before.
+ * with no newer record restores exactly as before, apart from the one-tab
+ * rule below (aicc_planning#235).
  *
  * Which tabs: a tab that runs a provider (never a terminal-only tab) whose
  * conversations the transcript binder records, which the provider registry
@@ -47,10 +48,25 @@
  * the later one counts.
  *
  * Per tab, keyed by the tab's own id: never the newest file in a folder
- * (#480). Two tabs never end up on one conversation: a tab whose record names
- * the conversation another tab is restored on keeps its saved target, and
- * that is checked again until nothing clashes (the database keeps one record
- * per conversation, so a clash only comes from a record that was lost).
+ * (#480). A record never moves a tab onto a conversation another tab is
+ * restored on: that tab keeps its saved target, and that is checked again
+ * until nothing clashes (the database keeps one record per conversation, so
+ * such a clash only comes from a record that was lost).
+ *
+ * aicc_planning#235: the saved file itself can name one conversation on two
+ * of these tabs (written by 2.1.3-beta.23 or earlier: a tab whose Claude
+ * Code had exited, or a restored tab not started yet, whose conversation
+ * another tab then opened with /resume). Both would resume it and write one
+ * transcript. So after the records are applied, a conversation two or more
+ * of these tabs are saved on stays on one: the tab whose record names it
+ * (the database keeps that row for the last tab to bind it), else the first
+ * in the list. Every other is restored with no conversation (the resume
+ * picker, in its own folder), never with another one, and the log names it
+ * and the tab that kept it. That is what this step guarantees: no two tabs
+ * of a provider whose conversations the binder records leave it on one
+ * conversation. Tabs of any other provider are not looked at. While the app
+ * runs, the save (session-resume-enrich.ts) and the launch
+ * (restart-resume-target.ts resumableTarget) keep the same rule.
  *
  * The records live in the logging worker, which may still be opening the
  * database when the renderer first asks for the saved state: a read it
@@ -137,6 +153,46 @@ function describeTime(ms: number): string {
 }
 
 /**
+ * aicc_planning#235: a conversation two or more of `tabs` are saved on (not
+ * counting `moved` tabs, already unique) stays on one tab: the first whose
+ * record names it (`recordNames`), else the first in the list. Every other
+ * loses its target and any bound mark beside it, and is returned with why.
+ * Never throws: on a failure, whatever it has not changed is left as it is.
+ */
+function keepOneTabPerSavedConversation(
+  tabs: SavedSession[],
+  moved: (s: SavedSession) => boolean,
+  recordNames: (s: SavedSession) => string | undefined,
+): Map<SavedSession, string> {
+  const lost = new Map<SavedSession, string>()
+  try {
+    const groups = new Map<string, SavedSession[]>()
+    for (const s of tabs) {
+      if (moved(s) || typeof s.resumeUuid !== 'string' || !s.resumeUuid) continue
+      const key = s.resumeUuid.toLowerCase()
+      groups.set(key, [...(groups.get(key) ?? []), s])
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      const uuid = group[0].resumeUuid as string
+      const byRecord = group.find((s) => sameConversation(recordNames(s), uuid))
+      const keeper = byRecord ?? group[0]
+      const why = byRecord ? 'its conversation record names it' : 'it comes first in the tab list'
+      for (const s of group) {
+        if (s === keeper) continue
+        delete s.resumeUuid
+        delete s.resumeCwd
+        delete s.pendingResumeUuid
+        lost.set(s, `the saved tab state named ${uuid}, which tab ${keeper.id} is also saved on and keeps (${why}); one conversation is never resumed by two tabs, so this tab starts without it`)
+      }
+    }
+  } catch {
+    // best-effort: the tabs as the records left them
+  }
+  return lost
+}
+
+/**
  * Each tab of `state` whose conversation a record can be (today each Claude
  * tab) resumes its newer conversation record when there is one (the rules
  * above). Mutates and returns the same state; a null state is returned as it
@@ -154,8 +210,10 @@ export async function preferNewerConversationRecords(
   const savedAt = timeOf(state.savedAt)
   const saved = (s: SavedSession) => (typeof s.resumeUuid === 'string' && s.resumeUuid ? s.resumeUuid : 'no conversation')
   if (savedAt === null) {
-    // Nothing to compare a record with: every tab as saved.
-    for (const s of tabs) log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (the saved tab state; it has no save time to compare its conversation record with)`)
+    // Nothing to compare a record with: every tab as saved, one tab per
+    // conversation (aicc_planning#235; no record read, so the first keeps it).
+    const lost = keepOneTabPerSavedConversation(tabs, () => false, () => undefined)
+    for (const s of tabs) log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (${lost.get(s) ?? 'the saved tab state; it has no save time to compare its conversation record with'})`)
     return state
   }
   // The file's last write (the rules above): the later of its resumeTargetsAt
@@ -193,6 +251,8 @@ export async function preferNewerConversationRecords(
   // Pass 1: which tabs a newer record moves, and why each other tab stays.
   const moves = new Map<SavedSession, { target: Target; record: ConversationRecord; newer: boolean }>()
   const reasons = new Map<SavedSession, string>()
+  /** aicc_planning#235: the conversation each tab's record names, whatever pass 1 made of it. */
+  const recordNames = new Map<SavedSession, string>()
   for (const s of tabs) {
     let got: Read
     try {
@@ -203,6 +263,7 @@ export async function preferNewerConversationRecords(
     if ('unavailable' in got) { reasons.set(s, 'the saved tab state; its conversation record could not be read in time'); continue }
     const r = got.record
     if (!r) { reasons.set(s, 'the saved tab state; it has no conversation record'); continue }
+    recordNames.set(s, r.uuid)
     const newer = r.updatedAt > writtenAt
     if (!newer && !sameConversation(r.uuid, boundUnwritten(s))) { reasons.set(s, 'the saved tab state; its conversation record is not newer'); continue }
     if (sameConversation(r.uuid, s.resumeUuid)) { reasons.set(s, 'the saved tab state, which its newer conversation record confirms'); continue }
@@ -234,6 +295,10 @@ export async function preferNewerConversationRecords(
       }
     }
   }
+
+  // Pass 3 (aicc_planning#235): never two tabs on one saved conversation
+  // either. Moves are unique by now, and this only takes targets away.
+  for (const [s, why] of keepOneTabPerSavedConversation(tabs, (t) => moves.has(t), (t) => recordNames.get(t))) reasons.set(s, why)
 
   for (const s of tabs) {
     const m = moves.get(s)

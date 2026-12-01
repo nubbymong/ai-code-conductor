@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T02:52:24.922Z",
-  "head": "cbe9d9d8d5559447064bbd6fda10592a97218650",
-  "tree": "acb3fa2c02aa8cc14bdb430dcb4b5f93f52fa86d",
+  "generatedAt": "2026-12-01T05:44:46.917Z",
+  "head": "eb948414f27fa724976363223dac3e25f51cdb76",
+  "tree": "285af1ca663843dee6b83deae0c8da8694f69666",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4134,
-  "excludedFileCount": 675,
-  "scannedFileCount": 3459,
+  "trackedFileCount": 4136,
+  "excludedFileCount": 676,
+  "scannedFileCount": 3460,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1166,
-  "pathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
+  "matchedPathCount": 1167,
+  "pathDigest": "b1d26968da879893c2c40f1745bd555b5625efad4c21df42b41d61bb1865f710",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -6257,6 +6257,13 @@
       "lineCount": 39
     },
     {
+      "path": "tests/unit/main/pty-resume-owned-conversation.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/main/pty-session-liveness.test.ts",
       "predicates": [
         "P13"
@@ -6450,7 +6457,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "tests/unit/main/session-helper-agent-screen.test.ts",
@@ -6575,7 +6582,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 35
+      "lineCount": 37
     },
     {
       "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",
