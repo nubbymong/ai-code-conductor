@@ -17,7 +17,11 @@
 // (ensureCanvasPluginOffThread). What it proves is remembered by the rules
 // already there (the ten-minute memo of folders proven owner-only, the
 // plugin's own memo), so when the spawn runs, each writer's own step finds its
-// folder done and starts nothing.
+// folder done and starts nothing. The runs are the ones the spawn made, in
+// its order, with one change: ~/.claude, once written, is read again here,
+// the read that puts it in the memo its writers ask (the spawn made that read
+// at its next writer). The plugin's folders are not read again: the spawn
+// checks that tree, not the memo.
 //
 // The order is not this module's to keep, and it does not change: every writer
 // still makes its folder owner-only and only then writes, on the main thread,
@@ -69,8 +73,10 @@ function claudeDirWanted(dir: string): boolean {
   return credentialDirHardeningStartsIcacls(dir) && !recentlyNotReady(dir)
 }
 
+/** Cheapest first: the switch reads the settings file, so it is asked only
+ *  while the plugin is not materialized and was not tried recently. */
 function pluginWanted(): boolean {
-  return conductorToolsMasterOn() && !canvasPluginMaterialized() && !recentlyNotReady(PLUGIN)
+  return !canvasPluginMaterialized() && !recentlyNotReady(PLUGIN) && conductorToolsMasterOn()
 }
 
 /**
@@ -104,7 +110,9 @@ export async function hardenSpawnFoldersAhead(): Promise<void> {
     dir = localSessionFilesDir()
     if (claudeDirWanted(dir)) {
       mkdirSecure(dir)
-      await hardenCredentialDirOffThread(dir)
+      // With the read that proves it once written: the spawn's writers ask
+      // the memo, and that read is what lets them start no icacls.
+      await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
       if (credentialDirHardeningStartsIcacls(dir)) notReadyAt.set(dir, performance.now())
     }
   } catch (err) {

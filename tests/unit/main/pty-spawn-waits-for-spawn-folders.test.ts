@@ -6,13 +6,16 @@
  * (spawn-folders-ahead.ts), and starts only once it is done, so the spawn's
  * writers find their folders done. A close of the tab while it waits starts
  * nothing. A launch over SSH, a terminal-only one, a Codex one, and any launch
- * once nothing is left to do ahead, are not held by this.
+ * once nothing is left to do ahead, are not held by this. The launch's own
+ * walk of PATH is asked after the folders are done, not before: an answer
+ * that was recent when the hold was decided can run out while they are done.
  *
  * Driven through the REAL pty:spawn and pty:kill handlers on a fake ipcMain;
  * spawn-folders-ahead is answered here (its work held on a gate the test
  * opens), pty-manager is faked (a Set of session ids with a PTY, one of
  * spawns it is still preparing, as pty-manager's preparations behave), and so
- * is a Codex launch's account, so nothing spawns and no icacls runs.
+ * are a Codex launch's account and the launch's walk of PATH, so nothing
+ * spawns and no folder's access list is read or changed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -48,6 +51,13 @@ const ahead = vi.hoisted(() => ({ want: false, done: Promise.resolve() as Promis
 vi.mock('../../../src/main/spawn-folders-ahead', () => ({
   spawnFoldersWantHardeningAhead: () => ahead.want,
   hardenSpawnFoldersAhead: () => { ahead.runs++; return ahead.done },
+}))
+// The launch's own walk of PATH: nothing to walk, and when it was asked.
+const walk = vi.hoisted(() => ({ asked: [] as string[] }))
+vi.mock('../../../src/main/claude-launch-walk', () => ({
+  armClaudeLaunchWalk: () => {},
+  claudeLaunchWalkPending: () => false,
+  awaitClaudeLaunchWalk: async () => { walk.asked.push(ahead.want ? 'while the folders were being done' : 'after the folders were done') },
 }))
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -107,6 +117,7 @@ beforeEach(() => {
   ahead.open = () => {}
   ahead.runs = 0
   ahead.spawnedBeforeDone = false
+  walk.asked.length = 0
 })
 
 describe('a local Claude Code start with its folders still to make owner-only', () => {
@@ -124,6 +135,17 @@ describe('a local Claude Code start with its folders still to make owner-only', 
     expect(ahead.spawnedBeforeDone).toBe(false)
     expect(spawnPty).toHaveBeenCalledTimes(1)
     expect(live.has(S)).toBe(true)
+  })
+
+  // Mutation to prove this can fail: await the folders after the walk of PATH, not before it.
+  it('the launch\'s own walk of PATH is asked once the folders are done, so an answer that ran out meanwhile is asked again', async () => {
+    holdTheFolders()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    expect(walk.asked, 'not asked while the folders are being done').toEqual([])
+    ahead.open()
+    expect(await started).toBe('started')
+    expect(walk.asked).toEqual(['after the folders were done'])
   })
 
   it('an Ask Conductor start on Claude Code is held the same way', async () => {

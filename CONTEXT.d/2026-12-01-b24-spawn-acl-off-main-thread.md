@@ -21,9 +21,19 @@ forced-load CI runs.
   (`rebuildSteps`), so the two builds cannot differ in order: each folder is made, then made
   owner-only, before anything is made inside it. A test runs both drivers over every folder
   shape and requires the same runs in the same order.
-- **One read is added, off the thread.** A folder the sequence wrote is not remembered by the
-  write; the off-thread step makes the next call's proving read itself. A read during which any
-  folder was forgotten (a failed write) is not remembered.
+- **The same fifteen runs, none added.** A folder the sequence wrote is not remembered by the
+  write. For `~/.claude`, whose writers ask that memo, the start makes the proving read itself,
+  off the thread: the read the spawn made at its next writer. The plugin's folders are not read
+  again (the spawn checks that tree, not the memo), so the plugin's rebuild asks icacls exactly
+  what the synchronous rebuild asks. A read during which any folder was forgotten (a failed
+  write) is not remembered.
+- **Review round.** The off-thread write runs have no output limit (`maxBuffer: Infinity`), so
+  icacls is never killed part-way through a write for what it prints; the time limit bounds
+  them. The folders are awaited before the launch's own walk of PATH, so the walk is asked after
+  that wait too. Two starts at once share one plugin rebuild, and a pair learned while an
+  off-thread learning read runs stays the pair; each rule has a case that fails without it.
+  The two `execFile(ICACLS` sites are in the spawn-site inventory, and the new suite is listed
+  host-safe (its icacls is a fake in memory).
 - **Nothing to recover.** The bug was a UI freeze; nothing bad was left on disk.
 - **Out of scope, still on the main thread:** a profile's home and its `.claude` (setupProfileLinks)
   on its first start in ten minutes, the Ask Conductor help folder, and the config folder at

@@ -572,8 +572,10 @@ async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
 }
 
 /** windowsAclEntries with icacls started by execFile and awaited: the same
- *  program, arguments and time limit, and the same answer (no entries when
- *  the read failed in any way). Never rejects. */
+ *  program, arguments and time limit, the same limit on what it may print
+ *  (Node's default for both, past which the read is killed and fails), and
+ *  the same answer (no entries when the read failed in any way). Never
+ *  rejects. */
 function windowsAclEntriesOffThread(target: string): Promise<string[]> {
   icaclsCallsMade++
   return new Promise((resolve) => {
@@ -588,12 +590,17 @@ function windowsAclEntriesOffThread(target: string): Promise<string[]> {
 /** icaclsStatus with icacls started by execFile and awaited: 0 when it
  *  succeeded, its exit code when it exited on its own with another, and null
  *  when it never got that far (killed on the time limit, failed to start).
- *  Never rejects. */
+ *  The same program, arguments and time limit. One difference it cannot
+ *  avoid: execFile always pipes what icacls prints, where icaclsStatus
+ *  discards it, and kills a run that prints past its limit. A write killed
+ *  part-way would stop icacls part-way through its list of changes, so a
+ *  run's output has no size limit here (`maxBuffer: Infinity`); the time
+ *  limit bounds it, as it bounds the synchronous run. Never rejects. */
 function icaclsStatusOffThread(args: string[]): Promise<number | null> {
   icaclsCallsMade++
   return new Promise((resolve) => {
     try {
-      execFile(ICACLS, args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => {
+      execFile(ICACLS, args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, maxBuffer: Infinity }, (err) => {
         if (!err) { resolve(0); return }
         // `code` is the exit code only for a process that exited on its own;
         // a kill on the time limit sets `killed`/`signal`, and a failed start
@@ -1182,10 +1189,11 @@ export function hardenCredentialDir(dir: string): boolean {
   return true
 }
 
-/** The folders being hardened off the main thread now, by key (`folderKey`):
- *  a second call for one of them joins the first rather than running the
+/** The folders being hardened off the main thread now, by key (`folderKey`),
+ *  and whether that run ends with the read that proves a folder it wrote: a
+ *  second call for one of them joins the first rather than running the
  *  sequence again beside it. */
-const hardeningOffThread = new Map<string, Promise<boolean>>()
+const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: boolean }>()
 
 /**
  * hardenCredentialDir without holding the main thread (aicc_planning#451): on
@@ -1201,32 +1209,42 @@ const hardeningOffThread = new Map<string, Promise<boolean>>()
  * before. Nothing here writes into the folder.
  *
  * A folder that needed writing is not remembered by the write (see
- * `provenOwnerOnlyDirs`); the next call's read is what proves it. That read
- * is made here too, off the thread, once the sequence has answered true, so
- * the writer's call that follows starts nothing.
+ * `provenOwnerOnlyDirs`); the next call's read is what proves it. With
+ * `readBackAfterWrite`, that read is made here too, off the thread, once the
+ * sequence has answered true, so the writer's call that follows starts
+ * nothing. It is the caller's choice because it is only worth its cost for a
+ * folder whose writer will ask the memo: ~/.claude, yes; the canvas plugin's
+ * folders, no (the spawn checks that tree itself and hardens nothing in a
+ * tree it finds ready, and a rebuild makes new folders). Without it, this asks
+ * icacls exactly what hardenDirAclWindows asks.
+ *
+ * A call that joins one without the read, and wants it, waits for that run
+ * and then makes the read itself; a later call joins the read too.
  *
  * Never rejects.
  */
-export function hardenCredentialDirOffThread(dir: string): Promise<boolean> {
+export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterWrite: boolean }): Promise<boolean> {
   if (IS_POSIX) return Promise.resolve(hardenCredentialDir(dir))
   const spellings = windowsAclPrincipals()
   if (spellings.length === 0) return Promise.resolve(false)
   if (isProvenOwnerOnly(dir)) return Promise.resolve(true)
   let key: string
   try { key = folderKey(dir) } catch { return Promise.resolve(false) }
+  const readBack = opts.readBackAfterWrite === true
   const running = hardeningOffThread.get(key)
-  if (running) return running
+  if (running && (running.readBack || !readBack)) return running.run
   const run = (async (): Promise<boolean> => {
     try {
-      const hardened = await runAclStepsOffThread(readThenHardenDirAcl(dir, spellings))
-      if (hardened && !isProvenOwnerOnly(dir)) await runAclStepsOffThread(readAndProve(dir))
+      const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir, spellings))
+      if (readBack && hardened && !isProvenOwnerOnly(dir)) await runAclStepsOffThread(readAndProve(dir))
       return hardened
     } catch {
       return false
     }
   })()
-  hardeningOffThread.set(key, run)
-  void run.then(() => { if (hardeningOffThread.get(key) === run) hardeningOffThread.delete(key) })
+  const entry = { run, readBack }
+  hardeningOffThread.set(key, entry)
+  void run.then(() => { if (hardeningOffThread.get(key) === entry) hardeningOffThread.delete(key) })
   return run
 }
 

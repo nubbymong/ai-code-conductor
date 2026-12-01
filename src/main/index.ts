@@ -592,10 +592,6 @@ if (!gotTheLock) {
     // provider's CLI once, in the background (WP2 6g: the retired Codex
     // store's boot refresh kept Codex's status current; this does, for every
     // provider), after the walk, the refresh and the first lookup, bounded.
-    // From here a local Claude Code start on Windows makes its folders
-    // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
-    // aicc_planning#451), rather than in the spawn, on it.
-    armSpawnFoldersAhead()
     startClaudeAtBoot({
       claudeOn: claudeCliProbeAllowed,
       env: process.env,
@@ -606,6 +602,11 @@ if (!gotTheLock) {
       accountsWork,
       discover: discoverProvidersAtStart,
     })
+    // From here a local Claude Code start on Windows makes its folders
+    // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
+    // aicc_planning#451), rather than in the spawn, on it. Armed before the
+    // window and the pty handlers (below), so no start is asked for earlier.
+    armSpawnFoldersAhead()
     // Usage track MP3, D5: the Account usage page reads nothing of Claude Code
     // (no credential, refresh or request) while it is switched off, by the
     // same rule. Set here, before the usage handlers are registered below.

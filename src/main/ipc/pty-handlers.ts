@@ -1273,6 +1273,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // PATH refresh, first lookup and version probe (holdForClaudeLookup
       // above).
       if (holdForClaudeLookup) await awaitClaudeStartLookup()
+      // The spawn's folders (holdForSpawnFolders above), made owner-only off
+      // the main thread before the spawn writes into them. Before the walk
+      // below, not after it, so the walk is asked once this wait is over too.
+      if (holdForSpawnFolders) await hardenSpawnFoldersAhead()
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.
       // Asked again here, after every wait above, for any launch held for
@@ -1285,9 +1289,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // bounded by its own deadline; past it the launch is refused by
       // buildClaudeLocalSpawn, never by a walk in place.
       if (holdForGsudo) await gsudoLookAnswered()
-      // The spawn's folders (holdForSpawnFolders above), last of the waits,
-      // so they are done just before the spawn writes into them.
-      if (holdForSpawnFolders) await hardenSpawnFoldersAhead()
 
       // Closed, swept or superseded while it was prepared: start nothing, and
       // SAY so. The renderer holds any pty:exit that arrives while its own

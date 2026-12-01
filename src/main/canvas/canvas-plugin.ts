@@ -808,6 +808,14 @@ let rebuildingOffThread: Promise<string | null> | null = null
  * (spawn-folders-ahead.ts), whose own ensureCanvasPlugin then finds the tree
  * ready and hardens nothing on the main thread; a tree that is not exactly
  * ours by then is rebuilt there, as before. Never rejects.
+ *
+ * Each folder is hardened without the read that would prove a folder it
+ * wrote (`readBackAfterWrite: false`), so this asks icacls exactly what the
+ * synchronous rebuild asks: nothing reads that memo for these folders (the
+ * spawn checks the tree, not the memo, and a rebuild makes new folders).
+ *
+ * Two starts asking at once (tabs restored together) share one rebuild: a
+ * second rebuild would wipe the tree under the first one's hardening.
  */
 export function ensureCanvasPluginOffThread(): Promise<string | null> {
   if (rebuildingOffThread) return rebuildingOffThread
@@ -817,7 +825,7 @@ export function ensureCanvasPluginOffThread(): Promise<string | null> {
       if (ensured === pluginDir && treeIsPristine(pluginDir)) return ensured
       ensured = undefined
       const steps = rebuildSteps(pluginDir)
-      for (let r = steps.next(); !r.done; r = steps.next(await hardenCredentialDirOffThread(r.value)));
+      for (let r = steps.next(); !r.done; r = steps.next(await hardenCredentialDirOffThread(r.value, { readBackAfterWrite: false })));
       ensured = pluginDir
       return ensured
     } catch (err) {
