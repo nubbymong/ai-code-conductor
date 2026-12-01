@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T14:14:56.214Z",
-  "head": "59d3f1b57bfba84f43c22a73648458226ad3ec47",
-  "tree": "c6f20dcf2af2e3dbc8a10d9208c2f4aac3b0c150",
+  "generatedAt": "2026-12-01T16:40:09.522Z",
+  "head": "1c0892c62c88cca9a042e35339924165d47ce5bf",
+  "tree": "7388a0f5630310811b4e6f225940cf91027fb22c",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4159,
-  "excludedFileCount": 682,
+  "trackedFileCount": 4160,
+  "excludedFileCount": 683,
   "scannedFileCount": 3477,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -5945,7 +5945,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 40
+      "lineCount": 43
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",
@@ -5953,7 +5953,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 69
     },
     {
       "path": "tests/unit/main/launch-bindings-held-screen.test.ts",
