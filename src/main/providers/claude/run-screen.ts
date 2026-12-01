@@ -17,7 +17,7 @@
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
 import { claudePromptImages } from '../../../shared/claude-screen'
-import { queueClaudeMarkerLine, askClaudePrompt } from '../../canvas/claude-marker-typing'
+import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter } from '../../canvas/claude-marker-typing'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
 import { randomId } from '../../../shared/id'
 
@@ -103,16 +103,29 @@ async function sendClaudePrompt(text: string, opts: { enterDelayMs: number }, ty
  * PROMPT_ENTER_DELAY_MS after the line's last slice went (the gap the door
  * gives the retry's and a prompt button's Enter), and only while the run is
  * still the one the line went to.
+ *
+ * 2.1.3-beta.25 (aicc_planning#484): that Enter is owed to the session
+ * (`typing.owedWrite`), so a tab kept until it is ended (SSH Persistent)
+ * that is closed, restarted or quit in the gap lets go of its session only
+ * once the Enter went, and the note is sent rather than left typed at the
+ * prompt there. While such a let-go waits, the chain does not tell the
+ * canvas the note was not sent (`stillGoes`): its Enter's own answer does.
  */
 function holdClaudeMarker(sessionId: string, line: string, canvasId: string | undefined, typing: RunScreenTyping): void {
-  const enter = typing.wholeWrites
-    ? async (typedLine: string): Promise<boolean> => {
-      await typing.settled(typedLine, PROMPT_ENTER_DELAY_MS)
-      if (!typing.live()) return false
-      typing.write(`${typing.leave}\r`)
-      return true
-    }
-    : undefined
+  const owed = typing.owedWrite
+  const enter: ClaudeMarkerEnter | undefined = !typing.wholeWrites
+    ? undefined
+    : owed
+      ? Object.assign(
+        (typedLine: string): Promise<boolean> => owed(`${typing.leave}\r`, typing.settled(typedLine, PROMPT_ENTER_DELAY_MS)),
+        { stillGoes: () => typing.lettingGo?.() === true },
+      )
+      : async (typedLine: string): Promise<boolean> => {
+        await typing.settled(typedLine, PROMPT_ENTER_DELAY_MS)
+        if (!typing.live()) return false
+        typing.write(`${typing.leave}\r`)
+        return true
+      }
   queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter)
 }
 

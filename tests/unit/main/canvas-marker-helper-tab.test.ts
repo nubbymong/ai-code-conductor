@@ -30,6 +30,15 @@
 // PR 763 fix round 7: when the run ends between the line and its Enter, the
 // canvas is told once that the note was not sent (session-gone). Red at
 // 643f0cf3: it was told nothing, and showed the note as sent.
+// 2.1.3-beta.25 plan phase 6 (aicc_planning#484): an SSH Persistent tab
+// through the helper (its run takes owed writes: RemoteHelperPty) that is
+// closed, restarted or quit in that gap lets go of its session only once the
+// Enter went, so the note is sent, and the clear tells the canvas nothing
+// about it; an Enter whose let-go gave up waiting is told once. A KeptRun
+// below keeps RemoteHelperPty.owedWrite's contract (the real one is driven in
+// tests/unit/remote-helper/kept-tab-owed-enter.test.ts). Mutants this must
+// catch: the marker's Enter not owed (the line left at the prompt); the clear
+// telling the canvas a note whose Enter still goes.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import type { ClaudeMarkerAsk } from '../../../src/shared/types'
 
@@ -64,6 +73,27 @@ const S = await import('../shared/claude-screens')
 class FakeRun {
   readonly writes: string[] = []
   write(data: string): void { this.writes.push(data) }
+}
+
+/** 2.1.3-beta.25: an SSH Persistent tab's terminal through the helper, with
+ *  RemoteHelperPty.owedWrite's contract: while open, an owed write goes
+ *  through the port once its line has settled; while the tab lets go
+ *  (`letGo` 'waiting', set by a test's close), straight into the holder
+ *  (`straight`); once let go of ('done'), not at all. */
+class KeptRun extends FakeRun {
+  letGo: 'open' | 'waiting' | 'done' = 'open'
+  readonly straight: string[] = []
+  get lettingGo(): boolean { return this.letGo === 'waiting' }
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean> {
+    if (this.letGo !== 'open') return Promise.resolve(false)
+    return after.then(() => {
+      if (this.letGo === 'open') return port()
+      if (this.letGo !== 'waiting') return false
+      this.write(data)
+      this.straight.push(data)
+      return true
+    }, () => false)
+  }
 }
 const runs = new Map<string, FakeRun>()
 /** What the write port was handed for a session with no run. The app's port (writePty) holds such a write and replays it into the tab's next start. */
@@ -282,6 +312,96 @@ describe('a canvas marker into a Claude Code tab through the session helper: the
     typing.forgetClaudeMarkers(id)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(undelivered).not.toHaveBeenCalled()
+  })
+})
+
+describe('an SSH Persistent tab through the session helper closed, restarted or quit in the Enter gap (aicc_planning#484)', () => {
+  const startKept = (sessionId: string): KeptRun => { const r = new KeptRun(); runs.set(sessionId, r); return r }
+  /** A close (or Leave running): the PTY manager drops the run and the kill
+   *  starts the let-go, which waits for what is owed; then the kill door
+   *  clears the session's markers (pty-handlers.ts forgetCanvasMarkers). */
+  const close = (sessionId: string, run: KeptRun): void => {
+    runs.delete(sessionId)
+    run.letGo = 'waiting'
+    typing.forgetClaudeMarkers(sessionId)
+  }
+
+  it('while open: the Enter goes through the write port, as before', async () => {
+    const id = fresh()
+    h.helperTabs.add(id)
+    const run = startKept(id)
+    input.submitMarker(id, LINE, CANVAS)
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER_MS + input.PROMPT_ENTER_DELAY_MS)
+    expect(run.writes).toEqual([LINE, '\r'])
+    expect(run.straight).toEqual([])
+    expect(undelivered).not.toHaveBeenCalled()
+  })
+
+  it('a close in the gap: the Enter still goes into its session, the note is sent, and the canvas is told nothing', async () => {
+    const id = fresh()
+    h.helperTabs.add(id)
+    const run = startKept(id)
+    input.submitMarker(id, LINE, CANVAS)
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER_MS + 100)
+    expect(run.writes).toEqual([LINE])
+    close(id, run)
+    // The clear did not tell the canvas: the note's Enter still goes.
+    expect(undelivered).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(input.PROMPT_ENTER_DELAY_MS)
+    expect(run.writes).toEqual([LINE, '\r'])
+    expect(run.straight).toEqual(['\r'])
+    run.letGo = 'done'
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(undelivered).not.toHaveBeenCalled()
+    expect(orphanWrites).toEqual([])
+    expect(h.warns.some((w) => w.includes('its Enter was not'))).toBe(false)
+  })
+
+  it('a Restart in the gap: the Enter goes into the old run\'s session, never into the new run', async () => {
+    const id = fresh()
+    h.helperTabs.add(id)
+    const before = startKept(id)
+    input.submitMarker(id, LINE, CANVAS)
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER_MS + 100)
+    close(id, before)
+    const after = startKept(id)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(before.writes).toEqual([LINE, '\r'])
+    expect(after.writes).toEqual([])
+    expect(undelivered).not.toHaveBeenCalled()
+  })
+
+  it('a let-go that gave up waiting before the Enter: the canvas is told once, after the markers filed behind it', async () => {
+    const id = fresh()
+    h.helperTabs.add(id)
+    const run = startKept(id)
+    input.submitMarker(id, LINE, CANVAS)
+    input.submitMarker(id, SHORT, CANVAS)
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER_MS + 100)
+    close(id, run)
+    // The one filed behind it was held untyped: told at the clear.
+    expect(undelivered.mock.calls.map(([u]) => u.line)).toEqual([SHORT])
+    run.letGo = 'done'
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(run.writes).toEqual([LINE])
+    expect(undelivered.mock.calls.map(([u]) => u.line)).toEqual([SHORT, LINE])
+    expect(undelivered).toHaveBeenLastCalledWith({ sessionId: id, canvasId: CANVAS, line: LINE, reason: 'session-gone' })
+  })
+
+  it('a tab whose let-go does not wait (its session ends with it): the clear tells the canvas at once, in the order filed, as before', async () => {
+    const id = fresh()
+    h.helperTabs.add(id)
+    const run = startKept(id)
+    input.submitMarker(id, LINE, CANVAS)
+    input.submitMarker(id, SHORT, CANVAS)
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER_MS + 100)
+    runs.delete(id)
+    run.letGo = 'done'
+    typing.forgetClaudeMarkers(id)
+    expect(undelivered.mock.calls.map(([u]) => u.line)).toEqual([LINE, SHORT])
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(run.writes).toEqual([LINE])
+    expect(undelivered).toHaveBeenCalledTimes(2)
   })
 })
 

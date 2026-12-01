@@ -97,7 +97,13 @@
 // next marker of the session waits for it. When that run ends first (End or
 // close, Restart, a quit, Leave running), the line was typed and not sent:
 // the canvas is told it was not sent, the session gone (once, as any other
-// dropped marker).
+// dropped marker). 2.1.3-beta.25 (aicc_planning#484): an SSH Persistent tab
+// through the helper (kept until it is ended) that is closed, restarted or
+// quit in that gap lets go of its session only once that Enter went, so the
+// note is sent; while it waits, the Enter says it still goes (its
+// `stillGoes`), clearing the session's markers does not tell the canvas
+// about it, and only an Enter that then does not go (the wait's bound
+// passed) is told, as the session gone.
 //
 // The renderer half is one main -> renderer request and one reply, id
 // correlated, with a timeout (as canvas-snapshot-broker.ts does): this module
@@ -292,6 +298,10 @@ interface HeldMarker {
   canvasId: string | undefined
   tell: Undelivered | null
   told: boolean
+  /** 2.1.3-beta.25: while its line is typed and its Enter not yet, whether
+   *  that Enter still goes although its run is ending (ClaudeMarkerEnter's
+   *  stillGoes). */
+  enterGoes?: () => boolean
 }
 
 /** Per session: the markers in flight, one at a time, in the order handed in;
@@ -359,8 +369,11 @@ function reportDropped(tell: Undelivered | null, sessionId: string, canvasId: st
  *  through the session helper on its machine (see ITS ENTER above), handed
  *  the line the renderer has just typed alone. It types Enter once that line
  *  has gone, and only while the run is still the one the line went to.
- *  Resolves true when the Enter was typed, false when the run had ended. */
-export type ClaudeMarkerEnter = (typedLine: string) => Promise<boolean>
+ *  Resolves true when the Enter was typed, false when the run had ended.
+ *  2.1.3-beta.25 (aicc_planning#484): `stillGoes`, when given, is true while
+ *  that Enter still goes although its run is ending (an SSH Persistent tab
+ *  through the helper lets go of its session only once it went). */
+export type ClaudeMarkerEnter = ((typedLine: string) => Promise<boolean>) & { readonly stillGoes?: () => boolean }
 
 /**
  * Hand one marker line to the session's chain: typed at Claude Code's ready,
@@ -442,7 +455,9 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
         // forgetClaudeMarkers finds it here, and tells it before the markers
         // filed after it.
         mine.entering = record
+        if (enter.stillGoes) record.enterGoes = enter.stillGoes
         try { entered = await enter(line) } catch { entered = false }
+        record.enterGoes = undefined
         if (mine.entering === record) mine.entering = null
         if (!entered) {
           logWarn(`[canvas-marker] ${sessionId}: a marker's line was typed alone, and its Enter was not: the run it went to ended first`)
@@ -488,7 +503,11 @@ export function noteClaudeMarkerTurnBegun(sessionId: string): void {
  *  may still be answered, even typed: see the header). Synchronous, so the
  *  caller (forgetCanvasMarkers) can tell these before the markers its queue
  *  holds, which were filed after them. Idempotent: the session's chain is
- *  removed here, so a second call finds nothing. */
+ *  removed here, so a second call finds nothing. 2.1.3-beta.25
+ *  (aicc_planning#484): the one waiting for its Enter is not told while that
+ *  Enter still goes (an SSH Persistent tab through the helper lets go of its
+ *  session only once it went): it was sent, or its Enter's own answer tells
+ *  it. */
 export function forgetClaudeMarkers(sessionId: string): void {
   const entry = chains.get(sessionId)
   if (!entry) return
@@ -497,8 +516,11 @@ export function forgetClaudeMarkers(sessionId: string): void {
   // The marker waiting for its Enter (a helper tab's) was filed before every
   // marker still held, so it is told first: the canvas hears them in the
   // order filed. The loop marks it told, so its Enter branch never tells it
-  // twice.
-  const still = [...(entry.entering && !entry.entering.told ? [entry.entering] : []), ...entry.held.values()]
+  // twice. One whose Enter still goes is left to that Enter.
+  const entering = entry.entering && !entry.entering.told ? entry.entering : null
+  const goes = entering?.enterGoes?.() === true
+  if (goes) logInfo(`[canvas-marker] ${sessionId}: a marker's line is typed and its Enter still goes: its tab lets go of the session only once it went`)
+  const still = [...(entering && !goes ? [entering] : []), ...entry.held.values()]
   if (still.length === 0) return
   // The first may be the one whose line was typed and whose Enter was not:
   // the log says so, as the known issue for a line left typed does.

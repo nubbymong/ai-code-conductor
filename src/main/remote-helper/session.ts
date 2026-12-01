@@ -317,6 +317,23 @@ async function afterEnding(sid: string): Promise<void> {
   if (timer) clearTimeout(timer)
 }
 
+/** 2.1.3-beta.25 (aicc_planning#484): a let-go that waits for the writes
+ *  owed to its tab (RemoteHelperPty.owedWrite): the tab's next start (a
+ *  Restart reuses the id) waits for it, as for an ending, so the Enter owed
+ *  to the session goes before another connection takes the holder. */
+function waitBeforeNextStart(sid: string, until: Promise<void>): void {
+  const prior = endings.get(sid)
+  const whole = prior ? Promise.all([prior.catch(() => undefined), until]).then(() => undefined) : until
+  endings.set(sid, whole)
+  void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
+}
+
+/** 2.1.3-beta.25 (aicc_planning#484): the longest a tab kept until it is
+ *  ended, closed, restarted or quit, waits for the writes owed to it (a
+ *  canvas note's Enter, PROMPT_ENTER_DELAY_MS after its line) before it lets
+ *  go of its holder. */
+export const OWED_WRITE_WAIT_MS = 3_000
+
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
 
@@ -1064,6 +1081,15 @@ export class RemoteDriver implements HelperPtyDriver {
 /** Input a tab typed while its start was still finding its holder, at most. */
 const EARLY_INPUT_MAX = 1024 * 1024
 
+/** 2.1.3-beta.25 (aicc_planning#484): a terminal that takes writes owed to
+ *  its session through a close, a Restart or a quit (RemoteHelperPty's
+ *  owedWrite and lettingGo), as the session input module reads it off the
+ *  run it was asked for (no import of this module there). */
+export interface OwedWritesRun {
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean>
+  readonly lettingGo: boolean
+}
+
 /**
  * The tab's terminal: a HelperPty over the remote driver, shaped as node-pty's
  * IPty. Its pid is 0: the holder's and the CLI's are the host's, and must
@@ -1079,7 +1105,7 @@ const EARLY_INPUT_MAX = 1024 * 1024
  * at a quit or an app update (kill: HelperPty.release), and ended only by
  * end(): End's term.end over a link of its own.
  */
-export class RemoteHelperPty implements IPty {
+export class RemoteHelperPty implements IPty, OwedWritesRun {
   readonly pid = 0
   readonly sid: string
   readonly machineDid: string
@@ -1267,10 +1293,68 @@ export class RemoteHelperPty implements IPty {
     this.driver.closed = true
     const inner = this.inner
     if (!inner) { this.early.killed = true; return }
+    if (this.letGo === 'waiting') return
+    // 2.1.3-beta.25 (aicc_planning#484): a tab kept until it is ended lets go
+    // of its holder only once what is owed to its session went (a canvas
+    // note's Enter after its line), at most OWED_WRITE_WAIT_MS; its exit,
+    // and the tab's next start, wait for it.
+    if (this.letGo === 'open' && this.owed.size > 0 && this.untilEnded && !this.driver.endAsked) {
+      this.letGo = 'waiting'
+      this.o.log(`[remote-helper] ${this.sid}: ${this.owed.size === 1 ? 'a write' : `${this.owed.size} writes`} owed to its session (a canvas note's Enter) go before it is let go of`)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const capped = this.o.sleep ? this.o.sleep(OWED_WRITE_WAIT_MS) : new Promise<void>((r) => { timer = setTimeout(r, OWED_WRITE_WAIT_MS) })
+      const waited = Promise.race([Promise.allSettled([...this.owed]).then(() => undefined), capped]).then(() => { if (timer) clearTimeout(timer) })
+      waitBeforeNextStart(this.sid, waited)
+      void waited.then(() => this.killNow(inner, signal))
+      return
+    }
+    this.killNow(inner, signal)
+  }
+
+  private killNow(inner: HelperPty, signal?: string): void {
+    this.letGo = 'done'
     if (this.untilEnded && !this.driver.endAsked && inner.release()) {
       this.o.log(`[remote-helper] ${this.sid}: let go of; its session runs on until it is ended`)
     }
     inner.kill(signal)
+  }
+
+  /** 2.1.3-beta.25 (aicc_planning#484): 'open' until the tab is closed,
+   *  restarted or quit; 'waiting' while a tab kept until it is ended waits
+   *  for the writes owed to its session before it lets go of its holder;
+   *  'done' from then on (and after End). */
+  private letGo: 'open' | 'waiting' | 'done' = 'open'
+  /** The writes owed to the session now (owedWrite), each settling with whether it went. */
+  private readonly owed = new Set<Promise<boolean>>()
+  /** True while the tab, closed, restarted or quit, waits for the writes owed to its session before it lets go of its holder. */
+  get lettingGo(): boolean { return this.letGo === 'waiting' }
+
+  /**
+   * 2.1.3-beta.25 (aicc_planning#484): `data` owed to the session once
+   * `after` settles (a canvas note's Enter, its own write once its line has
+   * gone: the Claude package's run screen, through the session input
+   * module's owedWrite). While the tab is open it goes through `port` (the
+   * app's write port, which answers whether this is still the session's
+   * run). When the tab is closed, restarted or the app quits meanwhile, a
+   * tab kept until it is ended lets go of its holder only once it went, so
+   * the line it follows is not left typed and unsent at the session's
+   * prompt there; it goes into the holder itself then. Resolves true when it
+   * was written; false when the tab was killed before it was owed, or the
+   * session ended with the tab (a tab with the away clock, or End).
+   */
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean> {
+    if (this.letGo !== 'open') return Promise.resolve(false)
+    const write = after.then(() => {
+      if (this.letGo === 'open') return port()
+      if (this.letGo !== 'waiting' || !this.inner) return false
+      // The tab's own write, into its HelperPty: the let-go waits, so the
+      // holder is not let go of yet.
+      this.write(data)
+      return true
+    }, () => false)
+    this.owed.add(write)
+    void write.finally(() => this.owed.delete(write))
+    return write
   }
 
   /**
@@ -1284,6 +1368,8 @@ export class RemoteHelperPty implements IPty {
   async end(): Promise<{ ok: true } | { ok: false; why: string }> {
     this.driver.endAsked = true
     this.driver.closed = true
+    // Nothing owed is written once End was asked: the session ends.
+    this.letGo = 'done'
     const inner = this.inner
     const record = inner?.heldRecord ?? this.held?.record
     if (inner) {
