@@ -256,8 +256,10 @@ const IS_WINDOWS = process.platform === 'win32'
 const ICACLS = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe')
 /** SYSTEM by SID: the account NAME is localized, the SID never is. */
 const SYSTEM_SID = '*S-1-5-18'
-/** Best-effort has to mean bounded -- the resources dir may be a network share. */
-const ICACLS_TIMEOUT_MS = 5000
+/** Best-effort has to mean bounded -- the resources dir may be a network share.
+ *  Every icacls run has this limit, on the main thread or off it; a session
+ *  start's wait for its folders is bounded from it (spawn-folders-ahead.ts). */
+export const ICACLS_TIMEOUT_MS = 5000
 /**
  * Every icacls invocation this module makes, reads included.
  *
@@ -1318,6 +1320,22 @@ export function mkdirSecure(dir: string): void {
     cur = parent
   }
 }
+
+/**
+ * Make `dir` itself, once: not its parents (a parent that is not there fails,
+ * it is not made from here) and not over anything already there (that fails
+ * too). For a tree made folder by folder, each under a parent already made
+ * owner-only (the canvas plugin's rebuild). Returns the new folder's file
+ * identity (`realFolderId`), for the caller to ask later whether the folder
+ * at that path is still this one; throws when it is not a real folder once
+ * made.
+ */
+export function mkdirOnce(dir: string): string {
+  fs.mkdirSync(dir)
+  const id = realFolderId(dir)
+  if (id === null) throw new Error(`${dir} is not a folder once made`)
+  return id
+}
 /** Atomic write of a credential file with a restrictive 0o600 mode (POSIX),
  *  creating parent dirs (subsumes the old plain atomicWriteFile). Into a
  *  profile's sign-in folder only once that folder is checked owner-only in
@@ -1664,7 +1682,7 @@ const CASE_FOLDING_PATHS = IS_WINDOWS || process.platform === 'darwin'
 const folderKey = (dir: string): string => { const r = path.resolve(dir); return CASE_FOLDING_PATHS ? lowerAsciiLetters(r) : r }
 
 /** The folder's file identity when it is a real folder (never a link), else null. */
-function realFolderId(dir: string): string | null {
+export function realFolderId(dir: string): string | null {
   try {
     const st = fs.lstatSync(dir, { bigint: true })
     return !st.isSymbolicLink() && st.isDirectory() ? `${st.dev}:${st.ino}` : null

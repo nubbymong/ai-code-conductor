@@ -11,8 +11,9 @@
 // ~/.claude and the plugin's six folders: 1.15-1.36 s under load on CI.
 //
 // pty:spawn now awaits hardenSpawnFoldersAhead first, holding the launch as a
-// prepared spawn (ipc/pty-handlers.ts), and a session start held for any other
-// wait asks it again once that wait is over: the same hardening, the same sequence,
+// prepared spawn (ipc/pty-handlers.ts), at most SPAWN_FOLDERS_WAIT_MS, and a
+// session start held for any other wait asks it again once that wait is
+// over: the same hardening, the same sequence,
 // with every icacls run started by execFile and awaited
 // (hardenCredentialDirOffThread), and the plugin's rebuild with it
 // (ensureCanvasPluginOffThread). What it proves is remembered by the rules
@@ -29,13 +30,14 @@
 // as it always did. This module does that work earlier, where nothing waits
 // for it but the tab being started, and writes no token itself. A folder it
 // could not prove (a failure, a link, a machine whose list never settles) is
-// left to the writer's own step, which runs exactly as before and fails as
-// before.
+// left to the writer's own step, which runs as before. The plugin's rebuild,
+// there as here, hands out no tree it could not make whole and owner-only:
+// the session then starts without the plugin (canvas-plugin.ts rebuildSteps).
 //
 // Armed by main at start (index.ts), on Windows only (elsewhere the step is a
 // chmod that starts nothing). A unit test that drives pty:spawn without
 // arming it holds nothing for this and starts no icacls.
-import { mkdirSecure, hardenCredentialDirOffThread, credentialDirHardeningStartsIcacls } from './account-profiles'
+import { mkdirSecure, hardenCredentialDirOffThread, credentialDirHardeningStartsIcacls, ICACLS_TIMEOUT_MS } from './account-profiles'
 import { ensureCanvasPluginOffThread, canvasPluginMaterialized } from './canvas/canvas-plugin'
 import { localSessionFilesDir } from './hooks/local-session-files-dir'
 import { conductorToolsMasterOn } from './conductor-tools-switch'
@@ -98,14 +100,40 @@ export function spawnFoldersWantHardeningAhead(): boolean {
 }
 
 /**
+ * The most a held start waits for its folders: the time limit of one icacls
+ * run, and as long again. The work takes a second or so even under load; a
+ * start still waiting past this is waiting on a run that does not answer.
+ * It then goes on, and the spawn's writers make their folders owner-only
+ * themselves, on the main thread, as before. The work runs on to its own
+ * end, each run bounded by its own limit.
+ */
+export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
+
+/**
  * Make the spawn's folders owner-only off the main thread: ~/.claude first
  * (made as its writers make it, refusing a planted link, then hardened), then,
  * with the built-in tools on, the canvas plugin's tree. Each only when it
- * still wants it. Never rejects: whatever does not get done here is done by
- * the spawn's own writers, as before.
+ * still wants it. Settles once that is done, or once SPAWN_FOLDERS_WAIT_MS
+ * has passed, whichever comes first. Never rejects: whatever does not get
+ * done here is done by the spawn's own writers, as before.
  */
-export async function hardenSpawnFoldersAhead(): Promise<void> {
-  if (!armed) return
+export function hardenSpawnFoldersAhead(): Promise<void> {
+  if (!armed) return Promise.resolve()
+  const work = foldersAhead()
+  return new Promise<void>((resolve) => {
+    // Cleared once the work is done, so it runs only when the bound passed.
+    const timer = setTimeout(() => {
+      try {
+        logWarn(`[spawn] the session folders were not made owner-only ahead of the start within ${SPAWN_FOLDERS_WAIT_MS / 1000} s; the start goes on and does it itself`)
+      } catch { /* the wait ends all the same */ } finally { resolve() }
+    }, SPAWN_FOLDERS_WAIT_MS)
+    ;(timer as { unref?: () => void }).unref?.()
+    const done = (): void => { clearTimeout(timer); resolve() }
+    void work.then(done, done)
+  })
+}
+
+async function foldersAhead(): Promise<void> {
   let dir: string | null = null
   try {
     dir = localSessionFilesDir()

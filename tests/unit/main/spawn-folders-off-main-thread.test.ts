@@ -32,7 +32,21 @@
 //     ran stays the pair;
 //   - a main-thread hardening of a folder while its off-thread one is between
 //     steps ends with both answering true and the folder owner-only;
-//   - a write run off the thread is never killed for what it prints;
+//   - a write run off the thread is never killed for what it prints, and
+//     every run off the thread has the main-thread run's time limit;
+//   - an off-thread read that does not end on its own with an answer (an
+//     error, a time-out, a signal, an exit code) proves nothing, whatever it
+//     printed, and the writer's own step runs; an off-thread write that does
+//     not is no success, exactly as on the main thread;
+//   - a start waits for its folders at most one run's time limit and as long
+//     again, then goes on, and the writers do their folders themselves;
+//   - the plugin's rebuild, in either driver, hands out a whole tree that it
+//     made and made owner-only, or no plugin: a folder it could not make
+//     owner-only, a folder already there or a parent gone when it makes one
+//     (each is made once, never from below), or a folder that is no longer
+//     the one it made when its hardening answers or once the files are
+//     written, all mean no plugin; this holds with a synchronous rebuild run
+//     while the off-thread one waits on any folder;
 //   - nothing is held before main has started (armSpawnFoldersAhead), and
 //     main arms it at start, before the first window and the pty handlers
 //     (index.ts, read as text).
@@ -66,12 +80,16 @@ const h = vi.hoisted(() => ({
   folders: new Map<string, Folder>(),
   /** What a folder icacls meets for the first time holds. */
   shapeFor: null as null | ((target: string) => Partial<Folder> & { entries: string[] }),
-  /** Every icacls run, in order, how it was started, and execFile's options. */
+  /** Every icacls run, in order, how it was started, and the options it was started with. */
   calls: [] as Array<{ how: 'main thread' | 'off thread'; argv: string[]; opts?: Record<string, unknown> }>,
   /** Off-thread runs not answered yet; the test answers them (drive). */
   pending: [] as Array<() => void>,
   /** Runs as each icacls run starts. */
   onStart: null as null | ((argv: string[]) => void),
+  /** A run that does not end on its own with an answer: what the error
+   *  carries on each thread, and what it printed before it ended. The folder
+   *  is left as it was. */
+  failRun: null as null | ((argv: string[]) => { offThread: Record<string, unknown>; mainThread: Record<string, unknown>; printed?: string } | null),
   resources: '',
   conductorOn: true,
   /** How many times the built-in tools switch (a read of the settings file) was asked. */
@@ -125,10 +143,12 @@ vi.mock('node:child_process', async (importOriginal) => {
     f.entries = own()
     return { status: 0, out: '' }
   }
-  const execFileSync = vi.fn((file: unknown, args: unknown) => {
+  const execFileSync = vi.fn((file: unknown, args: unknown, opts?: unknown) => {
     if (!isIcacls(file, args)) return no(file)
-    h.calls.push({ how: 'main thread', argv: [...args] })
+    h.calls.push({ how: 'main thread', argv: [...args], opts: opts as Record<string, unknown> })
     h.onStart?.([...args])
+    const failed = h.failRun?.([...args])
+    if (failed) throw Object.assign(new Error('icacls did not end with an answer'), failed.mainThread)
     const r = answer(args)
     if (r.status !== 0) throw Object.assign(new Error(`icacls exit ${r.status}`), { status: r.status })
     return r.out
@@ -137,8 +157,13 @@ vi.mock('node:child_process', async (importOriginal) => {
     if (!isIcacls(file, args) || typeof cb !== 'function') return no(file)
     h.calls.push({ how: 'off thread', argv: [...args], opts: opts as Record<string, unknown> })
     h.onStart?.([...args])
+    const failed = h.failRun?.([...args])
     // It "runs" until the test answers it; what it does to the folder happens then.
     h.pending.push(() => {
+      if (failed) {
+        ;(cb as (e: unknown, out: string, err: string) => void)(Object.assign(new Error('Command failed'), failed.offThread), failed.printed ?? '', '')
+        return
+      }
       const r = answer(args)
       ;(cb as (e: unknown, out: string, err: string) => void)(r.status === 0 ? null : Object.assign(new Error(`icacls exit ${r.status}`), { code: r.status }), r.out, '')
     })
@@ -165,11 +190,11 @@ vi.mock('../../../src/main/providers', async (importOriginal) => ({
 
 import {
   hardenDirAclWindows, hardenCredentialDirOffThread, credentialDirHardeningStartsIcacls, forgetHardenedDir,
-  _resetAclStateForTest,
+  _resetAclStateForTest, ICACLS_TIMEOUT_MS,
 } from '../../../src/main/account-profiles'
 import { ensureCanvasPlugin, ensureCanvasPluginOffThread, canvasPluginMaterialized, _resetCanvasPluginForTest } from '../../../src/main/canvas/canvas-plugin'
 import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl } from '../../../src/main/hooks/per-session-settings'
-import { armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, _resetSpawnFoldersAheadForTest } from '../../../src/main/spawn-folders-ahead'
+import { armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest } from '../../../src/main/spawn-folders-ahead'
 
 const USER = (() => { try { return os.userInfo().username } catch { return '' } })()
 const ME = `${DOMAIN}\\${USER}`
@@ -233,6 +258,14 @@ function fakeFolder(dir: string): Folder {
 /** Each run as 'read' or 'write'. */
 const kinds = (calls: Array<{ argv: string[] }>): string[] => calls.map((c) => (c.argv.length === 1 ? 'read' : 'write'))
 
+/** One path, however it is spelled, as Windows compares it. */
+const samePath = (a: string, b: string): boolean => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+
+/** Let `n` turns of the event loop go by. */
+async function turns(n: number): Promise<void> {
+  for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r))
+}
+
 /** What the spawn does on the main thread (pty-manager.ts spawnPtyResolved):
  *  the status-URL file and the settings file, the MCP config, then the canvas
  *  plugin. */
@@ -258,6 +291,7 @@ beforeEach(() => {
   h.calls.length = 0
   h.pending.length = 0
   h.onStart = null
+  h.failRun = null
   h.shapeFor = null
   h.conductorOn = true
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-spawn-ahead-'))
@@ -315,6 +349,11 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(writes, 'every folder written owner-only, as the spawn wrote them').toBe(7)
     expect(reads, 'each folder read, and ~/.claude read again once written').toBe(8)
     expect(kinds(calls.filter((c) => path.resolve(c.argv[0]) === path.resolve(claudeDir())))).toEqual(['read', 'write', 'read'])
+    // Every one of them bounded as the main-thread run is (the folder hardened
+    // at start ran there): a run that does not answer is ended at that limit.
+    const limits = new Set(h.calls.slice(0, seen).filter((c) => c.how === 'main thread').map((c) => c.opts?.timeout))
+    expect([...limits], 'the main-thread runs\' time limit').toEqual([ICACLS_TIMEOUT_MS])
+    for (const c of calls) expect(c.opts?.timeout, `the ${kinds([c])[0]} of ${c.argv[0]} has the same time limit`).toBe(ICACLS_TIMEOUT_MS)
 
     h.switchAsked = 0
     expect(spawnFoldersWantHardeningAhead(), 'nothing left to do ahead').toBe(false)
@@ -738,6 +777,332 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
       if (c.argv.length > 1) expect(c.opts?.maxBuffer, 'a write').toBe(Infinity)
       else expect(c.opts?.maxBuffer, 'a read').toBeUndefined()
     }
+  })
+})
+
+describe.runIf(process.platform === 'win32')('an off-thread icacls run that does not end on its own with an answer', () => {
+  /** A read's output showing the owner-only pair, as icacls prints it. */
+  const printedOwnerOnly = (dir: string): string =>
+    [`${dir} ${ME}:(OI)(CI)(F)`, `${' '.repeat(dir.length + 1)}${SYSTEM}:(OI)(CI)(F)`, '', 'Successfully processed 1 files; Failed processing 0 files'].join('\r\n')
+
+  // As execFile reports each one: an error with what was printed so far; a
+  // run ended on its time limit (on Windows it is ended with exit code 1 and
+  // reported as killed by SIGTERM); a run killed by a signal, with no exit
+  // code; and a run that exited with a code of its own.
+  const readFailures: Array<[string, Record<string, unknown>]> = [
+    ['ends in an error', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }],
+    ['times out', { killed: true, signal: 'SIGTERM', code: 1 }],
+    ['is killed by a signal', { killed: false, signal: 'SIGKILL', code: null }],
+    ['exits non-zero', { killed: false, signal: null, code: 5 }],
+  ]
+  // Mutation to prove these can fail: read what a failed read printed
+  // (`resolve(aclEntriesIn(String(stdout), target))`, whatever `err` is).
+  for (const which of ['its first read', 'the read that proves it once written'] as const) {
+    for (const [how, offThread] of readFailures) {
+      it(`~/.claude, ${which} ${how} having printed the owner-only list: nothing is remembered, and the writer's own step runs on the main thread`, async () => {
+        learnPairAtStart()
+        h.conductorOn = false
+        // For its first read, a list that is not owner-only and writes refused,
+        // so that read alone could prove it; for the proving read, a list the
+        // write makes owner-only.
+        h.shapeFor = (t) => (samePath(t, claudeDir()) && which === 'its first read'
+          ? { entries: [`${EVERYONE}:(OI)(CI)(F)`], refuseWrites: true }
+          : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+        const failing = which === 'its first read' ? 1 : 2
+        let reads = 0
+        h.failRun = (argv) => (argv.length === 1 && samePath(argv[0], claudeDir()) && ++reads === failing
+          ? { offThread, mainThread: { status: null }, printed: printedOwnerOnly(argv[0]) }
+          : null)
+        armSpawnFoldersAhead()
+        await drive(hardenSpawnFoldersAhead())
+        h.failRun = null
+        expect(reads, 'the read that fails was made').toBeGreaterThanOrEqual(failing)
+        expect(credentialDirHardeningStartsIcacls(claudeDir()), 'not remembered as owner-only').toBe(true)
+        expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer makes ~/.claude owner-only itself').toBeGreaterThan(0)
+        expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
+      })
+    }
+  }
+
+  // The same ways for a write, each beside what the main-thread run reports
+  // for it (execFileSync: no exit status).
+  const writeFailures: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['times out', { killed: true, signal: 'SIGTERM', code: 1 }, { status: null, signal: 'SIGTERM' }],
+    ['is killed by a signal, with no exit code', { killed: false, signal: 'SIGTERM', code: null }, { status: null, signal: 'SIGTERM' }],
+    ['cannot be started', { code: 'ENOENT', errno: -4058, syscall: 'spawn' }, { status: null, code: 'ENOENT' }],
+  ]
+  // Mutation to prove these can fail: read a run that did not end on its own
+  // as a success (`... ? 0 : e.code`).
+  for (const learnFirst of [false, true]) {
+    for (const [how, offThread, mainThread] of writeFailures) {
+      it(`a write that ${how}, ${learnFirst ? 'the pair already learned' : 'the first folder of a run'}: not a success, so the same runs follow as on the main thread, with the same answer, and true only for a folder now owner-only`, async () => {
+        const harden = async (on: 'main thread' | 'off thread'): Promise<{ answer: boolean; ownerOnlyNow: boolean; argv: string[][] }> => {
+          _resetAclStateForTest()
+          if (learnFirst) learnPairAtStart()
+          const dir = fs.mkdtempSync(path.join(root, 'write-fails-'))
+          h.shapeFor = () => ({ entries: [`${EVERYONE}:(OI)(CI)(F)`, `${USERS}:(I)(OI)(CI)(RX)`] })
+          let writes = 0
+          h.failRun = (argv) => (argv.length > 1 && samePath(argv[0], dir) && ++writes === 1 ? { offThread, mainThread } : null)
+          const seen = h.calls.length
+          const answer = on === 'main thread' ? hardenDirAclWindows(dir) : (await drive(hardenCredentialDirOffThread(dir, { readBackAfterWrite: false }))).value
+          h.failRun = null
+          h.shapeFor = null
+          expect(writes, 'the write that fails was made').toBeGreaterThanOrEqual(1)
+          const ownerOnlyNow = JSON.stringify(fakeFolder(dir).entries) === JSON.stringify(ownerOnly())
+          if (learnFirst) fs.rmSync(path.join(root, 'config'), { recursive: true, force: true })
+          return { answer, ownerOnlyNow, argv: h.calls.slice(seen).map((c) => c.argv.map((a) => (a === dir ? '<dir>' : a))) }
+        }
+        const here = await harden('main thread')
+        const there = await harden('off thread')
+        expect(there.argv).toEqual(here.argv)
+        expect(there.answer).toBe(here.answer)
+        if (there.answer) expect(there.ownerOnlyNow, 'true only for an owner-only folder').toBe(true)
+        expect(there.argv.filter((a) => a.length > 1).length, 'a write after the one that failed was tried').toBeGreaterThan(1)
+      })
+    }
+  }
+})
+
+describe.runIf(process.platform === 'win32')('a start waits a bounded time for its folders', () => {
+  // Mutation to prove this can fail: hardenSpawnFoldersAhead hands back the
+  // work itself, with no bound.
+  it('a start whose icacls run does not answer waits no longer than one run\'s time limit and as long again, then goes on; the writer makes ~/.claude owner-only itself on the main thread, as before, and the work runs on to its end', async () => {
+    expect(SPAWN_FOLDERS_WAIT_MS, 'longer than one run may take').toBeGreaterThan(ICACLS_TIMEOUT_MS)
+    expect(SPAWN_FOLDERS_WAIT_MS, 'one run\'s limit and a margin, no more').toBeLessThanOrEqual(2 * ICACLS_TIMEOUT_MS)
+    learnPairAtStart()
+    h.conductorOn = false
+    armSpawnFoldersAhead()
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
+    let goneOn = false
+    void hardenSpawnFoldersAhead().then(() => { goneOn = true })
+    await turns(5)
+    expect(h.pending.length, 'its first run started, and not answered').toBe(1)
+    vi.advanceTimersByTime(SPAWN_FOLDERS_WAIT_MS - 1)
+    await turns(5)
+    expect(goneOn, 'still waiting, just short of the bound').toBe(false)
+    vi.advanceTimersByTime(1)
+    await turns(5)
+    expect(goneOn, 'gone on at the bound').toBe(true)
+    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer\'s own step').toBeGreaterThan(0)
+    expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
+    // The run answers at last, and the work goes on to its end off the thread:
+    // that read, made before the writer's and answered after it, finds the
+    // folder owner-only and proves it.
+    for (let i = 0; i < 50 && h.pending.length > 0; i++) await answerOne()
+    expect(h.pending.length).toBe(0)
+    expect(credentialDirHardeningStartsIcacls(claudeDir()), 'proven once that read answered').toBe(false)
+  })
+})
+
+describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out a whole tree it made and made owner-only, or no plugin', () => {
+  const OWNED = ['', '.claude-plugin', 'skills', 'skills/agent-canvas', 'skills/canvas-plan', 'skills/conductor-vision']
+  const name = (rel: string): string => rel || 'the root'
+  /** Each folder of the tree as it is now: absent, never made owner-only, or
+   *  what its list is in the fake. */
+  function tree(): string[] {
+    return OWNED.map((rel) => {
+      const dir = path.join(pluginDir(), rel)
+      if (!fs.existsSync(dir)) return `${name(rel)}: absent`
+      let f: Folder
+      try { f = fakeFolder(dir) } catch { return `${name(rel)}: never made owner-only` }
+      return `${name(rel)}: ${JSON.stringify(f.entries) === JSON.stringify(ownerOnly()) ? 'owner-only' : 'not owner-only'}`
+    })
+  }
+  const whole = (): string[] => OWNED.map((rel) => `${name(rel)}: owner-only`)
+  /** fs.mkdirSync failing once for `target`: a folder that cannot be made
+   *  again at once after its removal. */
+  function mkdirFailsOnceFor(target: string): { tripped: () => boolean; restore: () => void } {
+    const real = fs.mkdirSync
+    let tripped = false
+    const spy = vi.spyOn(fs, 'mkdirSync').mockImplementation(((p: fs.PathLike, o?: fs.MakeDirectoryOptions) => {
+      if (!tripped && samePath(String(p), target)) {
+        tripped = true
+        throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${String(p)}'`), { code: 'EPERM' })
+      }
+      return real.call(fs, p, o)
+    }) as typeof fs.mkdirSync)
+    return { tripped: () => tripped, restore: () => spy.mockRestore() }
+  }
+  /** Answer the off-thread rebuild's runs until it has started the `kind` of `dir`. */
+  async function answerUntil(kind: 'read' | 'write', dir: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const last = h.calls[h.calls.length - 1]
+      if (last?.how === 'off thread' && kinds([last])[0] === kind && samePath(last.argv[0], dir)) return
+      await answerOne()
+    }
+    throw new Error(`the rebuild never came to the ${kind} of ${dir}`)
+  }
+
+  // A synchronous rebuild (a spawn's own step) run while the off-thread one
+  // waits on a folder. However the synchronous one ends, the off-thread one
+  // answers no plugin, because the folders at those paths are no longer the
+  // ones it made; and any tree handed out is whole and owner-only.
+  // Mutation to prove these can fail: the rebuild before this round (each
+  // folder made recursively, a false answer logged and gone on from, and
+  // never asked whether a folder is still the one made).
+  for (const rel of OWNED) {
+    for (const syncEnds of ['with its own tree', 'unable to make the root again after its removal'] as const) {
+      it(`a synchronous rebuild while the off-thread one waits on the first read of ${name(rel)}, ending ${syncEnds}: the off-thread one hands out no plugin, and a tree handed out is whole and owner-only`, async () => {
+        learnPairAtStart()
+        const P = pluginDir()
+        const offThread = ensureCanvasPluginOffThread()
+        await answerUntil('read', path.join(P, rel))
+        expect(h.pending.length).toBe(1)
+        let sync: string | null
+        if (syncEnds === 'with its own tree') {
+          sync = ensureCanvasPlugin()
+          expect(sync).toBe(P)
+        } else {
+          const fail = mkdirFailsOnceFor(P)
+          try { sync = ensureCanvasPlugin() } finally { fail.restore() }
+          expect(fail.tripped(), 'the root was not made again').toBe(true)
+          expect(sync).toBeNull()
+        }
+        expect((await drive(offThread)).value, 'the off-thread rebuild hands out no plugin').toBeNull()
+        if (sync === null) {
+          expect(canvasPluginMaterialized(), 'nothing handed out').toBe(false)
+          expect(fs.existsSync(P), 'the root is not made again from below').toBe(false)
+          // The spawn's own step then makes it on the main thread, as it always did.
+          expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(P))).toBe(12)
+        } else {
+          expect(canvasPluginMaterialized(), 'the synchronous rebuild\'s tree').toBe(true)
+        }
+        expect(tree()).toEqual(whole())
+      })
+    }
+  }
+
+  it('a synchronous rebuild while the off-thread one waits on the root\'s write, unable to make the root again after its removal: no plugin, and the root is not made again from below', async () => {
+    learnPairAtStart()
+    const P = pluginDir()
+    const offThread = ensureCanvasPluginOffThread()
+    await answerUntil('write', P)
+    const fail = mkdirFailsOnceFor(P)
+    let sync: string | null
+    try { sync = ensureCanvasPlugin() } finally { fail.restore() }
+    expect(fail.tripped()).toBe(true)
+    expect(sync).toBeNull()
+    expect((await drive(offThread)).value).toBeNull()
+    expect(canvasPluginMaterialized()).toBe(false)
+    expect(fs.existsSync(P), 'the root is not made again from below').toBe(false)
+  })
+
+  for (const driver of ['the synchronous rebuild', 'the off-thread rebuild'] as const) {
+    it(`${driver}: a root that is gone by the time its hardening runs means no plugin, and the root is not made again from below`, async () => {
+      learnPairAtStart()
+      const P = pluginDir()
+      let gone = false
+      h.onStart = (argv) => { if (!gone && argv.length === 1 && samePath(argv[0], P)) { gone = true; fs.rmdirSync(P) } }
+      const answer = driver === 'the synchronous rebuild' ? ensureCanvasPlugin() : (await drive(ensureCanvasPluginOffThread())).value
+      h.onStart = null
+      expect(gone).toBe(true)
+      expect(answer).toBeNull()
+      expect(canvasPluginMaterialized()).toBe(false)
+      expect(fs.existsSync(P), 'not made again from below').toBe(false)
+    })
+
+    // Mutation to prove this can fail: log a false answer and go on (as before).
+    it(`${driver}: a folder of the tree that cannot be made owner-only means no plugin, and no file is written`, async () => {
+      learnPairAtStart()
+      const skills = path.join(pluginDir(), 'skills')
+      h.shapeFor = (t) => (samePath(t, skills) ? { entries: [`${USERS}:(I)(OI)(CI)(RX)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+      const answer = driver === 'the synchronous rebuild' ? ensureCanvasPlugin() : (await drive(ensureCanvasPluginOffThread())).value
+      expect(answer).toBeNull()
+      expect(canvasPluginMaterialized()).toBe(false)
+      expect(fs.existsSync(path.join(pluginDir(), '.claude-plugin', 'plugin.json')), 'no file written').toBe(false)
+    })
+  }
+
+  it('a plugin whose folder cannot be made owner-only is not waited for again for ten minutes, and the spawn\'s own step tries it on the main thread, again without the plugin', async () => {
+    learnPairAtStart()
+    const skills = path.join(pluginDir(), 'skills')
+    h.shapeFor = (t) => (samePath(t, skills) ? { entries: [`${USERS}:(I)(OI)(CI)(RX)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(canvasPluginMaterialized()).toBe(false)
+    expect(spawnFoldersWantHardeningAhead(), 'not waited for again').toBe(false)
+    let answer: string | null = ''
+    expect(mainThreadRuns(() => { answer = ensureCanvasPlugin() })).toBeGreaterThan(0)
+    expect(answer).toBeNull()
+  })
+
+  // Mutation to prove this can fail: make each folder recursively, or over a
+  // folder already there.
+  it('a folder of the tree that is already there when the rebuild comes to make it means no plugin, and nothing is written into it', async () => {
+    learnPairAtStart()
+    const P = pluginDir()
+    const early = path.join(P, '.claude-plugin')
+    let made = false
+    // Made here while the root's first read runs, before the rebuild makes it.
+    h.onStart = (argv) => { if (!made && argv.length === 1 && samePath(argv[0], P)) { made = true; fs.mkdirSync(early) } }
+    const { value } = await drive(ensureCanvasPluginOffThread())
+    h.onStart = null
+    expect(made).toBe(true)
+    expect(value).toBeNull()
+    expect(canvasPluginMaterialized()).toBe(false)
+    expect(fs.readdirSync(early), 'nothing written into it').toEqual([])
+  })
+
+  // Mutation to prove this can fail: make each folder recursively.
+  it('a root that is gone when the rebuild makes the first folder inside it means no plugin, and the root is not made again from below', async () => {
+    learnPairAtStart()
+    const P = pluginDir()
+    const first = path.join(P, '.claude-plugin')
+    const real = fs.mkdirSync
+    let gone = false
+    const spy = vi.spyOn(fs, 'mkdirSync').mockImplementation(((p: fs.PathLike, o?: fs.MakeDirectoryOptions) => {
+      if (!gone && samePath(String(p), first)) { gone = true; fs.rmdirSync(P) }
+      return real.call(fs, p, o)
+    }) as typeof fs.mkdirSync)
+    let answer: string | null = ''
+    try { answer = (await drive(ensureCanvasPluginOffThread())).value } finally { spy.mockRestore() }
+    expect(gone).toBe(true)
+    expect(answer).toBeNull()
+    expect(fs.existsSync(P), 'not made again from below').toBe(false)
+  })
+
+  // Mutation to prove this can fail: take a folder's hardening answer without
+  // asking whether it is still the folder made.
+  it('a root that is no longer the folder this rebuild made when its hardening answers means no plugin, even with that answer owner-only, and nothing is made inside it', async () => {
+    learnPairAtStart()
+    const P = pluginDir()
+    let remade = false
+    // The root made again here while its first read runs; the folder read
+    // then shows the owner-only list.
+    h.onStart = (argv) => { if (!remade && argv.length === 1 && samePath(argv[0], P)) { remade = true; fs.rmdirSync(P); fs.mkdirSync(P) } }
+    h.shapeFor = (t) => (samePath(t, P) ? { entries: ownerOnly() } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+    const { value } = await drive(ensureCanvasPluginOffThread())
+    h.onStart = null
+    expect(remade).toBe(true)
+    expect(kinds(h.calls.filter((c) => samePath(c.argv[0], P))), 'answered by one read, owner-only').toEqual(['read'])
+    expect(value).toBeNull()
+    expect(canvasPluginMaterialized()).toBe(false)
+    expect(fs.readdirSync(P), 'nothing made inside it').toEqual([])
+  })
+
+  // Mutation to prove this can fail: hand the tree out without asking, once
+  // the files are written, whether its folders are still the ones made.
+  it('a root that is not still the folder this rebuild made once the files are written means no plugin', () => {
+    learnPairAtStart()
+    const P = pluginDir()
+    const last = path.join(P, 'skills', 'conductor-vision')
+    const aside = path.join(root, 'tree-aside')
+    let moved = false
+    // While the last folder's first read runs, the test makes the root and the
+    // folders above that one again in place, and moves that one into them, so
+    // it is still the folder made and its own answer still stands.
+    h.onStart = (argv) => {
+      if (moved || argv.length !== 1 || !samePath(argv[0], last)) return
+      moved = true
+      fs.renameSync(P, aside)
+      for (const rel of OWNED.slice(0, -1)) fs.mkdirSync(path.join(P, rel))
+      fs.renameSync(path.join(aside, 'skills', 'conductor-vision'), last)
+    }
+    const answer = ensureCanvasPlugin()
+    h.onStart = null
+    expect(moved).toBe(true)
+    expect(answer).toBeNull()
+    expect(canvasPluginMaterialized()).toBe(false)
   })
 })
 

@@ -15,7 +15,7 @@
 
 import * as fs from 'fs'
 import * as path from 'path'
-import { atomicWriteSecure, hardenCredentialDir, hardenCredentialDirOffThread, mkdirSecure } from '../account-profiles'
+import { atomicWriteSecure, hardenCredentialDir, hardenCredentialDirOffThread, mkdirOnce, mkdirSecure, realFolderId } from '../account-profiles'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { logWarn } from '../debug-logger'
 
@@ -721,8 +721,9 @@ let ensured: string | undefined
 
 /**
  * Materialize the plugin under the resources dir and return its path for
- * `--plugin-dir`, or null when it could not be written (the session then
- * launches without it — the plugin is a convenience, never a spawn blocker).
+ * `--plugin-dir`, or null when it could not be written or could not be made
+ * whole and owner-only (rebuildSteps). The session then launches without it:
+ * the plugin is a convenience, never a spawn blocker.
  *
  * The directory is WIPED and rewritten first, every app run.
  *
@@ -773,14 +774,35 @@ export function ensureCanvasPlugin(): string | null {
  * on only once it is handed back whether that took, so the synchronous
  * rebuild (ensureCanvasPlugin) and the one that hardens off the main thread
  * (ensureCanvasPluginOffThread) are one sequence and cannot differ in order.
+ *
+ * It throws, so the session starts without the plugin (the caller answers
+ * null and memoises nothing), whenever it cannot hand out a tree that is
+ * whole and owner-only:
+ *   - a folder it could not make owner-only;
+ *   - a folder it could not make itself: each is made once, not recursively
+ *     (a parent that is gone is not made again from below it) and not over
+ *     anything already there (right after the removal, nothing should be),
+ *     so each folder below the root is made under a parent that this
+ *     rebuild made and already made owner-only;
+ *   - a folder that is not, by the time its hardening answers or once the
+ *     files are written, the folder this rebuild made (its file identity,
+ *     never a link's): an answer about another folder at that path says
+ *     nothing about this one.
  */
 function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
   // CCC-owned tree: anything already here is not ours (or is a stale copy
   // from an older version) and does not get to survive.
   fs.rmSync(pluginDir, { recursive: true, force: true })
+  // The resources folder it sits in, made when it is not there yet. That is
+  // the user's folder, above the tree; the tree's own folders are made below,
+  // one at a time.
+  mkdirSecure(path.dirname(pluginDir))
+  /** Each folder of the tree, root first, with the identity it had when this
+   *  rebuild made it. */
+  const made: Array<[dir: string, id: string]> = []
   for (const rel of OWNED_DIRS) {
     const dir = path.join(pluginDir, rel)
-    mkdirSecure(dir)
+    const id = mkdirOnce(dir)
     // Owner-only, explicitly, and parents first so each child is created
     // under an already-restricted parent rather than inheriting and being
     // fixed up afterwards: mkdirSecure/atomicWriteSecure refuse planted
@@ -788,12 +810,17 @@ function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
     // would otherwise land 0755/0644 on POSIX and on whatever the resources
     // dir happens to grant on Windows. SKILL.md is instruction content fed to
     // the agent every session — its integrity is the whole point.
-    if (!(yield dir)) {
-      logWarn(`[canvas-plugin] could not restrict permissions on ${dir}; it keeps whatever access its parent grants`)
-    }
+    if (!(yield dir)) throw new Error(`could not make ${dir} owner-only; the session starts without the plugin`)
+    if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
+    made.push([dir, id])
   }
   for (const [rel, bytes] of OWNED_FILES) {
     atomicWriteSecure(path.join(pluginDir, rel), bytes, 0o600)
+  }
+  // Last, before the caller hands the tree out (`ensured`): every folder, the
+  // root first, is still the one this rebuild made and made owner-only.
+  for (const [dir, id] of made) {
+    if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
   }
 }
 

@@ -1284,9 +1284,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // folder's ten minutes as proven have run out, or another start has
       // begun the plugin's rebuild, which this one then joins rather than
       // wiping the tree under it at its spawn). hardenSpawnFoldersAhead does
-      // only what is still wanted, and nothing once all of it is done. Before
-      // the walk below, not after it, so the walk is asked once this wait is
-      // over too.
+      // only what is still wanted, and nothing once all of it is done. It
+      // waits at most SPAWN_FOLDERS_WAIT_MS (one icacls run's time limit and
+      // as long again); past that the launch goes on, and the spawn's writers
+      // do their folders themselves, as before. Before the walk below, not
+      // after it, so the walk is asked once this wait is over too.
       if (preparation && startWritesSpawnFolders) await hardenSpawnFoldersAhead()
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.

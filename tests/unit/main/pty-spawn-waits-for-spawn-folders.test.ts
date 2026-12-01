@@ -8,8 +8,9 @@
  * nothing. A launch over SSH, a terminal-only one, a Codex one, a sign-in tab
  * (a Claude Code launch that writes none of those files), and any launch once
  * nothing is left to do ahead, are not held by this. A session start held for
- * another wait asks again once that wait is over, and waits for the folders
- * if they are wanted by then. The launch's own walk of PATH is asked after the
+ * another wait (the start's profile steps, the start's look for Claude Code)
+ * asks again once that wait is over, and waits for the folders if they are
+ * wanted by then. The launch's own walk of PATH is asked after the
  * folders are done, not before: an answer that was recent when the hold was
  * decided can run out while they are done.
  *
@@ -17,9 +18,9 @@
  * spawn-folders-ahead is answered here (its work held on a gate the test
  * opens), pty-manager is faked (a Set of session ids with a PTY, one of
  * spawns it is still preparing, as pty-manager's preparations behave), and so
- * are a Codex launch's account, the start's profile steps and the launch's
- * walk of PATH, so nothing spawns and no folder's access list is read or
- * changed.
+ * are a Codex launch's account, the start's profile steps, the start's look
+ * for Claude Code and the launch's walk of PATH, so nothing spawns and no
+ * folder's access list is read or changed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -91,6 +92,14 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   startProfileStepsPending: () => steps.pending,
   startProfileStepsSettled: () => steps.settled,
 }))
+// The start's look for Claude Code (claude-start-lookup.ts): pending while
+// `pending`, answered when the test opens its gate.
+const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {} }))
+vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
+  claudeStartLookupPending: () => lookup.pending,
+  awaitClaudeStartLookup: () => lookup.settled,
+}))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
@@ -127,6 +136,13 @@ function holdTheStartSteps(): void {
     steps.open = () => { steps.pending = false; resolve() }
   })
 }
+/** The start's look for Claude Code still running, answered only when the test opens its gate. */
+function holdTheLookup(): void {
+  lookup.pending = true
+  lookup.settled = new Promise<void>((resolve) => {
+    lookup.open = () => { lookup.pending = false; resolve() }
+  })
+}
 /** A sign-in tab on this computer (useAddAccount, useReauthAccount), as
  *  sign-in-tab-held-counts-as-claude.test.ts builds it: terminal-only, yet a
  *  Claude Code launch. */
@@ -145,6 +161,9 @@ beforeEach(() => {
   steps.pending = false
   steps.settled = Promise.resolve()
   steps.open = () => {}
+  lookup.pending = false
+  lookup.settled = Promise.resolve()
+  lookup.open = () => {}
 })
 
 describe('a local Claude Code start with its folders still to make owner-only', () => {
@@ -201,6 +220,26 @@ describe('a local Claude Code start with its folders still to make owner-only', 
     steps.open()
     await settleAllButTheGate()
     expect(ahead.runs, 'asked once the profile steps were done').toBe(1)
+    expect(spawnPty, 'no spawn (no token file written) while the folders are being done').not.toHaveBeenCalled()
+    ahead.open()
+    expect(await started).toBe('started')
+    expect(ahead.spawnedBeforeDone).toBe(false)
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
+  // Mutation to prove this can fail: ask for the folders before the wait for
+  // the start's look for Claude Code (one line up).
+  it('held for the start\'s look for Claude Code with nothing to do ahead when the hold was decided, it asks for the folders only once that look has answered, and waits for the folders wanted by then', async () => {
+    holdTheLookup()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    expect(beginSpawnPreparation, 'held, for the look').toHaveBeenCalledTimes(1)
+    expect(ahead.runs, 'not asked while the look runs').toBe(0)
+    // Meanwhile the folders came to want doing again.
+    holdTheFolders()
+    lookup.open()
+    await settleAllButTheGate()
+    expect(ahead.runs, 'asked once the look had answered').toBe(1)
     expect(spawnPty, 'no spawn (no token file written) while the folders are being done').not.toHaveBeenCalled()
     ahead.open()
     expect(await started).toBe('started')
