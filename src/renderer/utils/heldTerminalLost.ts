@@ -31,8 +31,10 @@
  *    (restartPartnerNow `alone`: its own key), so the session's view and its
  *    scrollback stay, shown or not;
  *  - a session terminal that starts again leaves a partner terminal that
- *    still runs running (keepPartner), and when the partner was lost too
- *    before that start, the one Restart of the tab starts both;
+ *    still runs running, and its view with its output (keepPartner: only the
+ *    session's own view is mounted again, sessionGeneration), and when the
+ *    partner was lost too before that start, the one Restart of the tab
+ *    starts both;
  *  - the session's spawn tracker stays set from its exit to the Restart's own
  *    kill, so a view mounted in between adopts instead of starting a second
  *    time with no conversation and no account (TerminalView markExited).

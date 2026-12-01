@@ -225,6 +225,13 @@ describe('sessionStore', () => {
       const b = [makeSession({ id: 'b', partnerGeneration: 1 })]
       expect(structuralSessionsEqual(b, [{ ...b[0], partnerGeneration: 2 }])).toBe(false)
     })
+
+    it('treats the session terminal\'s own remount count as STRUCTURAL too (the recheck of aicc_planning#473: only a shell re-render mounts its view again alone)', () => {
+      const a = [makeSession({ id: 'a' })]
+      expect(structuralSessionsEqual(a, [{ ...a[0], sessionGeneration: 1 }])).toBe(false)
+      const b = [makeSession({ id: 'b', sessionGeneration: 1 })]
+      expect(structuralSessionsEqual(b, [{ ...b[0], sessionGeneration: 2 }])).toBe(false)
+    })
   })
 
   describe('getSession', () => {

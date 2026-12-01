@@ -8,6 +8,8 @@ import { spentCommand } from '../utils/commandTerminal'
 import { restartLaunchRefusal } from './useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { reportSpawnEnd } from '../utils/spawnEndNotice'
+import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
+import { forgetSwitchOrigin } from '../utils/switchOrigin'
 
 // Shared restart/recover logic for SessionHeader and the v2 bottom bar.
 // Behaviour is identical to the inline functions that previously lived in
@@ -42,8 +44,16 @@ function refuseRestart(sessionId: string): boolean {
  * its views again. A plain function (2.1.3-beta.24, aicc_planning#473) so a
  * tab that starts again on its own takes the very same path
  * (utils/heldTerminalLost.ts).
+ *
+ * `ownViewOnly` (the recheck of aicc_planning#473: a session terminal that
+ * starts again on its own while its partner terminal runs on, restartSessionNow
+ * `keepPartner`): the same clean record, but changed in place, and only the
+ * session terminal's own view is mounted again (sessionGeneration, its own key:
+ * utils/tabViewKeys.ts). The tab keeps its createdAt, so the partner's view
+ * keeps its output and nothing else in the tab is mounted again, and the tab
+ * in front stays in front. A tab already closed is not added back.
  */
-export function remountSession(session: Session, status: 'idle' | 'working', overrides?: Partial<Session>): void {
+export function remountSession(session: Session, status: 'idle' | 'working', overrides?: Partial<Session>, options?: { ownViewOnly?: boolean }): void {
   const store = useSessionStore.getState()
   // Merge from the LIVE store record (not just the captured closure) so a
   // store mutation made immediately before restart -- e.g. switchAccount
@@ -51,16 +61,28 @@ export function remountSession(session: Session, status: 'idle' | 'working', ove
   // caller force specific fields (profileId) even if the store read raced.
   const live = store.getSession(session.id)
   const merged = { ...session, ...live, ...overrides }
+  if (options?.ownViewOnly) {
+    if (!live) return
+    // What taking the record out would forget, a Restart forgets here too
+    // (sessionStore removeSession).
+    sshAuthGiveUpMemory.clear(session.id)
+    forgetSwitchOrigin(session.id)
+    store.updateSession(session.id, { ...overrides, ...newRunFields(merged, status), sessionGeneration: (live.sessionGeneration ?? 0) + 1 })
+    return
+  }
   store.removeSession(session.id)
-  store.addSession({
-    ...merged,
-    id: session.id,
+  store.addSession({ ...merged, id: session.id, ...newRunFields(merged, status), createdAt: Date.now() })
+}
+
+/** The fields a restarted session's record starts its new run with: the
+ *  status, and the last run's own metadata cleared (remountSession). */
+function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Session> {
+  return {
     // A transient tab's command ran once and is not run again by a
     // Restart. TerminalView consumes it at spawn; this is the second
     // fence, for a captured record that still carries it.
     ...(merged.transient ? { terminalOptions: spentCommand(merged.terminalOptions) } : {}),
     status,
-    createdAt: Date.now(),
     // Clear stale metadata from previous run
     contextPercent: undefined,
     costUsd: undefined,
@@ -125,7 +147,7 @@ export function remountSession(session: Session, status: 'idle' | 'working', ove
     // PREVIOUS run's watcher, which the restart tears down; main pushes a
     // fresh 'monitoring' state when the new run arms one.
     watchdog: undefined,
-  })
+  }
 }
 
 /** The Restart of a session's partner terminal: only the partner's process
@@ -168,7 +190,9 @@ export function restartPartnerNow(session: Session, overrides?: Partial<Session>
  *  when refused (refuseRestart). A plain function (2.1.3-beta.24,
  *  aicc_planning#473) for the same reason as remountSession. `keepPartner`:
  *  a partner terminal that still runs is left running (a tab that starts
- *  again on its own ends nothing the user still has). */
+ *  again on its own ends nothing the user still has), and so is its view:
+ *  only the session's own view is mounted again (remountSession
+ *  `ownViewOnly`). */
 export function restartSessionNow(session: Session, overrides?: Partial<Session>, options?: RestartOptions & { keepPartner?: boolean }): boolean {
   if (refuseRestart(session.id)) return false
   // Kill the old PTY (also clears spawn tracker so new one will spawn). A
@@ -189,8 +213,9 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // Restart (and switch, which routes through here) already determines the
   // account -- the re-spawn must NOT pop the pre-spawn account gate.
   useAccountGateStore.getState().markPredetermined(session.id)
-  // Force re-mount with clean metadata
-  remountSession(session, 'idle', overrides)
+  // Force re-mount with clean metadata: of the session's own view alone
+  // while its partner runs on.
+  remountSession(session, 'idle', overrides, options?.keepPartner ? { ownViewOnly: true } : undefined)
   return true
 }
 

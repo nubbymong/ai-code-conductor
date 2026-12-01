@@ -194,6 +194,14 @@ export interface Session {
    *  scrollback, stays as it is (utils/heldTerminalLost.ts). Ephemeral, like
    *  ptyExited: not persisted. */
   partnerGeneration?: number
+  /** 2.1.3-beta.24 (the recheck of aicc_planning#473): how many times the
+   *  session terminal's own view was mounted again on its own, without the
+   *  tab's (part of its key, utils/tabViewKeys.ts sessionViewKey): a session
+   *  terminal whose held terminal was lost starts again so while its partner
+   *  terminal runs on, and the tab (createdAt), the partner's view with its
+   *  output, and the tab in front stay as they are (hooks/useRestartSession.ts
+   *  remountSession `ownViewOnly`). Ephemeral, like ptyExited: not persisted. */
+  sessionGeneration?: number
   /** True only for an in-progress add-account or re-auth login shell; drives
    *  the /login guidance banner, and asks main to start Claude Code in the
    *  tab (signInTabStartsClaude, aicc_planning#458). Cleared once the account
@@ -492,6 +500,10 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
   // again by it alone, and only a re-render of the shell does that.
   'partnerGeneration',
+  // The same for the session terminal's own key (App.tsx, sessionViewKey): a
+  // session terminal that starts again on its own while its partner runs on
+  // is mounted again by it alone (the recheck of aicc_planning#473).
+  'sessionGeneration',
 ] as const
 
 /**

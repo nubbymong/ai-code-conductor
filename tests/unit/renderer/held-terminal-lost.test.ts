@@ -16,7 +16,9 @@
  *   claims no resume;
  * - a plain terminal starts again in its folder;
  * - a tab is one thing (the review): a partner terminal lost alone starts
- *   again by its own view (the session's view is not mounted again); a
+ *   again by its own view (the session's view is not mounted again), and a
+ *   session terminal lost alone by its own view too (the recheck: the
+ *   partner's view, and which tab is in front, stay as they are); a
  *   session lost with its partner starts both with one Restart, in either
  *   order of the two losses, and never starts the session without its
  *   conversation;
@@ -101,7 +103,9 @@ describe('a Claude Code tab whose held terminal was lost', () => {
     expect(getResumeTarget.mock.calls).toEqual([['tab-a']])
     // The restore's own fields, which the next spawn passes as `resume`.
     expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a', status: 'idle' })
-    expect(createdAt('tab-a')).not.toBe(before)
+    // Its own view mounted again (no partner was lost): the tab stays as it is.
+    expect(createdAt('tab-a')).toBe(before)
+    expect(session('tab-a')).toMatchObject({ sessionGeneration: 1 })
     expect(session('tab-b')).not.toHaveProperty('resumeUuid')
     // Its own Restart: its process ended as a Restart's, the tracker cleared
     // by that kill so the remounted view starts it, and no picker over the resume.
@@ -135,12 +139,21 @@ describe('a Claude Code tab whose held terminal was lost', () => {
     expect(takeLostTerminalNote('tab-a')).toBe(LOST_TERMINAL_NOTES.pick)
   })
 
-  it('a partner terminal that still runs is left running', async () => {
+  it('a partner terminal that still runs is left running, and its view is not mounted again (the recheck): only the session\'s own view is, and the tab in front stays in front', async () => {
     markSpawned('tab-a-partner')
+    useSessionStore.setState({ activeSessionId: 'tab-b' })
+    const before = createdAt('tab-a')
     heldTerminalLost('tab-a')
     await settle()
     expect(kill.mock.calls).toEqual([['tab-a', 'restart']])
     expect(hasSpawned('tab-a-partner')).toBe(true)
+    // The tab's key and the partner's (createdAt, partnerGeneration) stay; the
+    // session's own key moves (tests/unit/renderer/held-terminal-lost-tab-views.test.tsx
+    // renders it).
+    expect(createdAt('tab-a')).toBe(before)
+    expect(session('tab-a')).not.toHaveProperty('partnerGeneration')
+    expect(session('tab-a')).toMatchObject({ sessionGeneration: 1, resumeUuid: A_UUID, status: 'idle' })
+    expect(useSessionStore.getState().activeSessionId).toBe('tab-b')
   })
 
   it('a tab closed while its conversation is read is not started, and nothing is left for a later exit or start', async () => {
@@ -275,6 +288,7 @@ describe('a tab is one thing: its session terminal and its partner terminal (the
     expect(createdAt('tab-a')).not.toBe(before)
     expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a' })
     expect(session('tab-a')).not.toHaveProperty('partnerGeneration')
+    expect(session('tab-a')).not.toHaveProperty('sessionGeneration')
     expect(hasSpawned('tab-a')).toBe(false)
     expect(hasSpawned('tab-a-partner')).toBe(false)
     expect(takeLostExit('tab-a')).toEqual({ restarting: true })
@@ -296,8 +310,9 @@ describe('a tab is one thing: its session terminal and its partner terminal (the
     expect(takeLostExit('tab-a')).toEqual({ restarting: true })
     await settle()
     expect(kill.mock.calls).toEqual([['tab-a-partner', 'restart'], ['tab-a', 'restart']])
-    expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a', partnerGeneration: 1 })
-    expect(createdAt('tab-a')).not.toBe(before)
+    // Only the session's own view mounted again: the new partner's view stays.
+    expect(session('tab-a')).toMatchObject({ resumeUuid: A_UUID, resumeCwd: '/work/a', partnerGeneration: 1, sessionGeneration: 1 })
+    expect(createdAt('tab-a')).toBe(before)
     expect(hasSpawned('tab-a-partner')).toBe(true)
   })
 
