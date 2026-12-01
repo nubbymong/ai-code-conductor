@@ -57,9 +57,10 @@ function icacls(args: string[]): boolean {
   } catch { return false }
 }
 
-/** The DACL entries icacls reports for `target`, one `principal:(flags)` each.
- *  Deliberately a second implementation of the parse in the module under test:
- *  if the two ever disagree the assertions here stop meaning anything. */
+/** The DACL entries icacls prints for `target`, one `principal:(flags)` each.
+ *  Used only for this file's own checks of its fixtures, independent of the
+ *  module under test, which reads the list as SDDL by SID since
+ *  aicc_planning#474 (aclEntriesFromSddl). */
 function aces(target: string): string[] {
   const out = execFileSync(ICACLS, [target], { encoding: 'utf8', windowsHide: true })
   return out
@@ -524,8 +525,10 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       // nothing inheritable from the parent (`explicit`) the child gets the
       // creator token's default DACL, which on THIS box carries an un-nameable
       // `NT AUTHORITY\LogonSessionId_0_<n>` (measured: `/remove` exits 1332
-      // every time) — so a fully hardened directory reads back as THREE entries
-      // and the learning gate has to discount it to recognise anything. On a
+      // every time) — so a fully hardened directory read back as THREE entries
+      // when reads gave printed names (measured before aicc_planning#474, when
+      // the module still read icacls' printed list), and the learning gate had
+      // to discount it to recognise anything. On a
       // machine whose default DACL has no such principal (GitHub's windows
       // runner) the two shapes coincide and this still asserts the invariant.
       // The message on the count assertion names which shape actually ran.
@@ -643,8 +646,12 @@ function sddlOf(target: string): string {
  * keeps the user's full control and never writes an empty list. The folder
  * here is the Administrators group's (as a folder an elevated process made),
  * all of its entries inherited, one of them for a logon session's SID, whose
- * printed name icacls cannot resolve back -- so the single replace fails
- * (1332) and the one-at-a-time fallback runs.
+ * printed name icacls cannot resolve back. While reads gave printed names,
+ * that sent the single replace to 1332 and the one-at-a-time fallback ran;
+ * a read now names every entry by SID (aicc_planning#474), and icacls takes
+ * a logon session's SID back (measured with /findsid on a VM), so the single
+ * replace may land instead. Either way the case holds the step to the same
+ * end: the user's and SYSTEM's full control at every write.
  *
  * A process that is not elevated cannot make such a folder, so an elevated
  * helper makes it first, once per run, and names it here
