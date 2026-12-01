@@ -610,8 +610,10 @@ describe('installer branding: page order and interface settings', () => {
     expect(body).toMatch(/!define MUI_WELCOMEPAGE_TEXT "[^"]+"/)
     expect(body).toMatch(/!insertmacro MUI_UNPAGE_WELCOME\b/)
     // The Your data page follows the Welcome page (aicc_planning #468), and
-    // the CONFIG question it replaces is gone from customUnInstall.
-    expect(bodyCode(analyse(readNsh()), 'customUnWelcomePage').slice(-2)).toEqual([
+    // the CONFIG question it replaces is gone from customUnInstall. The
+    // Welcome page has a pre function, so the elevated copy can skip it.
+    expect(bodyCode(analyse(readNsh()), 'customUnWelcomePage').slice(-3)).toEqual([
+      '!define MUI_PAGE_CUSTOMFUNCTION_PRE un.CccUnWelcomePre',
       '!insertmacro MUI_UNPAGE_WELCOME',
       'UninstPage custom un.CccDataPage un.CccDataPageLeave',
     ])
@@ -638,7 +640,7 @@ describe('installer branding: -WX in both compile passes', () => {
     expect(defs.map((d) => d.name)).toEqual(expect.arrayContaining([
       'CccBrandGuiInit', 'CccWelcomePre', 'CccWelcomeShow', 'CccFolderArt',
       'CccAnimStart', 'CccAnimTick', 'CccAnimShowFrame', 'CccAnimStop', 'DataDirPage', 'ResourcesDirPage',
-      'un.CccDataPage', 'un.CccDataPageLeave',
+      'un.CccUnWelcomePre', 'un.CccDataPage', 'un.CccDataPageLeave',
     ]))
     const unreferenced: string[] = []
     for (const d of defs) {
@@ -1768,7 +1770,11 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
   it('Keep them is the default; Remove them is chosen first only when the uninstaller was given --delete-app-data, and the choice is read when the page is left', () => {
     const lines = analyse(readNsh())
     const page = functionBody(lines, 'un.CccDataPage').map((l) => l.code)
-    expect(page.slice(0, 11)).toEqual([
+    expect(page.slice(0, 14)).toEqual([
+      // Skipped where the copy the user started already asked (customUnInit).
+      '${If} $cccUnAsked == 2',
+      'Abort',
+      '${EndIf}',
       '${If} $cccUnAsked != 1',
       'StrCpy $cccUnAsked 1',
       'StrCpy $cccUnRemove 0',
@@ -1791,11 +1797,64 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'StrCpy $cccUnRemove 0',
       '${EndIf}',
     ])
-    // Nothing else writes the choice.
-    const writers = lines.filter((l) => /^StrCpy \$cccUnRemove\b/.test(l.code)).map((l) => l.fn)
-    expect(writers).toEqual(['un.CccDataPage', 'un.CccDataPage', 'un.CccDataPageLeave', 'un.CccDataPageLeave'])
+    // Nothing else writes the choice: the page, and the elevated copy taking
+    // the answer the copy the user started gave (customUnInit).
+    const writers = (v: string) => lines.filter((l) => new RegExp(`^StrCpy \\$${v}\\b`).test(l.code)).map((l) => l.fn ?? l.macro)
+    expect(writers('cccUnRemove')).toEqual(['customUnInit', 'customUnInit', 'un.CccDataPage', 'un.CccDataPage', 'un.CccDataPageLeave', 'un.CccDataPageLeave'])
+    expect(writers('cccUnAsked')).toEqual(['customUnInit', 'customUnInit', 'un.CccDataPage'])
     // The page's variables exist in the uninstaller pass only.
     for (const v of varDefs(lines).filter((x) => /^cccUn/.test(x.name))) expect(v.passes, v.name).toEqual(['un'])
+  })
+
+  it('asks once: the elevated copy of an all-users uninstall takes the answer the copy the user started gave, and skips both pages', () => {
+    // An all-users uninstall started without administrator rights shows the
+    // Welcome and Your data pages, then starts itself again as administrator
+    // from the install mode page after them, and that copy starts its wizard
+    // again from page 1. Read from the pinned electron-builder.
+    const tpl = (f: string) => read('node_modules', 'app-builder-lib', 'templates', 'nsis', f)
+    const assisted = tpl('assistedInstaller.nsh')
+    const welcome = assisted.indexOf('!insertmacro customUnWelcomePage')
+    expect(welcome).toBeGreaterThan(-1)
+    expect(assisted.indexOf('!insertmacro PAGE_INSTALL_MODE', welcome)).toBeGreaterThan(welcome)
+    expect(assisted.indexOf('!insertmacro MUI_UNPAGE_INSTFILES', welcome)).toBeGreaterThan(assisted.indexOf('!insertmacro PAGE_INSTALL_MODE', welcome))
+    expect(tpl('multiUserUi.nsh').match(/!insertmacro UAC_RunElevated/g)?.length).toBeGreaterThan(0)
+    // customUnInit is electron-builder's hook, last in un.onInit, after the
+    // check that quits an elevated copy without administrator rights.
+    const onInit = tpl('uninstaller.nsh').match(/^Function un\.onInit\n([\s\S]*?)^FunctionEnd/m)?.[1]
+    const code = onInit!.split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')
+    expect(code.slice(-3)).toEqual(['!ifmacrodef customUnInit', '!insertmacro customUnInit', '!endif'])
+    expect(code.indexOf('!insertmacro initMultiUser')).toBeLessThan(code.indexOf('!insertmacro customUnInit'))
+
+    // The answer comes from the first copy, and only a whole answer of the
+    // page's ("1:" then Remove them or Keep them) is taken; anything else
+    // leaves this copy to ask itself, Keep them first.
+    const lines = analyse(readNsh())
+    expect(bodyCode(lines, 'customUnInit')).toEqual([
+      'Push $9',
+      'StrCpy $9 ""',
+      '${If} ${UAC_IsInnerInstance}',
+      '!insertmacro UAC_AsUser_Call Label cccUnAnswerThere ${UAC_SYNCREGISTERS}',
+      '${EndIf}',
+      '${If} $9 == "1:1"',
+      'StrCpy $cccUnAsked 2',
+      'StrCpy $cccUnRemove 1',
+      '${ElseIf} $9 == "1:0"',
+      'StrCpy $cccUnAsked 2',
+      'StrCpy $cccUnRemove 0',
+      '${EndIf}',
+      'Pop $9',
+      'Goto cccUnAnswerDone',
+      'cccUnAnswerThere:',
+      'StrCpy $9 "$cccUnAsked:$cccUnRemove"',
+      'Return',
+      'cccUnAnswerDone:',
+    ])
+    // A hook: this file never inserts it, so its UAC call compiles late.
+    expect(lines.filter((l) => /^!insertmacro\s+"?customUnInit\b/.test(l.code))).toEqual([])
+    // Both pages are skipped on that answer, and only on it.
+    expect(functionBody(lines, 'un.CccUnWelcomePre').map((l) => l.code)).toEqual(['${If} $cccUnAsked == 2', 'Abort', '${EndIf}'])
+    expect(lines.filter((l) => /\$cccUnAsked == 2\b/.test(l.code)).map((l) => l.fn)).toEqual(['un.CccUnWelcomePre', 'un.CccDataPage'])
+    expect(lines.filter((l) => /^Abort\b/.test(l.code) && /^un\.Ccc/.test(l.fn ?? '')).map((l) => l.fn)).toEqual(['un.CccUnWelcomePre', 'un.CccDataPage'])
   })
 
   it('the page inserts no macro that uses a ccc variable: those are declared later, by customHeader, so -WX would fail the uninstaller pass', () => {
@@ -1898,16 +1957,20 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
 
   it('the walk checks a folder is not a link right before it reads it, never pushes a link, and removes a link only with plain RMDir', () => {
     const body = bodyCode(analyse(readNsh()), 'CccRemoveTree')
-    // The popped folder: a "1" entry goes with plain RMDir, after its contents;
-    // a "0" entry is read only after a hard "0" for its reparse attribute.
+    // The popped folder: a "1" entry goes with plain RMDir, after its contents,
+    // and counts as progress once it is gone; a "0" entry is read only after
+    // a hard "0" for its reparse attribute.
     const pop = body.indexOf('Pop $1')
-    expect(body.slice(pop, pop + 21)).toEqual([
+    expect(body.slice(pop, pop + 24)).toEqual([
       'Pop $1',
       'IntOp $0 $0 - 1',
       'StrCpy $5 "$1" 1',
       'StrCpy $2 "$1" "" 1',
       '${If} $5 == "1"',
       'RMDir "$2"',
+      '${IfNot} ${FileExists} "$2\\*.*"',
+      'IntOp $8 $8 | 2',
+      '${EndIf}',
       '${Continue}',
       '${EndIf}',
       '${GetFileAttributes} "$2" "REPARSE_POINT" $5',
@@ -1925,18 +1988,21 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${ExitDo}',
     ])
     // A folder in it: a link is removed itself, a real folder waits (bounded),
-    // and anything else goes by name, then plain RMDir for a link to a folder
-    // that is not there.
+    // one past the cap is noted for another round, and anything else goes by
+    // name, then plain RMDir for a link to a folder that is not there.
     const child = body.indexOf('${If} ${FileExists} "$2\\$4\\*.*"')
-    expect(body.slice(child, child + 15)).toEqual([
+    expect(body.slice(child, child + 18)).toEqual([
       '${If} ${FileExists} "$2\\$4\\*.*"',
       '${GetFileAttributes} "$2\\$4" "REPARSE_POINT" $5',
       '${If} $5 != 0',
       'RMDir "$2\\$4"',
-      '${ElseIf} $0 < 1024',
-      '${AndIf} $6 < 200000',
+      '${ElseIf} $6 < 200000',
+      '${If} $0 < 1024',
       'Push "0$2\\$4"',
       'IntOp $0 $0 + 1',
+      '${Else}',
+      'IntOp $8 $8 | 1',
+      '${EndIf}',
       '${EndIf}',
       '${Else}',
       'Delete "$2\\$4"',
@@ -1945,17 +2011,57 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${EndIf}',
       '${EndIf}',
     ])
-    // Only three pushes of work, each counted; the saved registers come back in order.
+    // Only three pushes of work, each counted, and the root once under them;
+    // the saved registers come back in order.
     expect(body.filter((c) => /^Push "[01]/.test(c))).toEqual(['Push "0$2"', 'Push "1$2"', 'Push "0$2\\$4"'])
-    const saved = body.filter((c) => /^Push \$\d$/.test(c)).map((c) => c.split(' ')[1])
-    expect(saved).toEqual(['$0', '$1', '$2', '$3', '$4', '$5', '$6'])
-    expect(body.slice(0, 7)).toEqual(saved.map((r) => `Push ${r}`))
-    expect(body.slice(-7)).toEqual([...saved].reverse().map((r) => `Pop ${r}`))
-    // The work entries all come off before the saved registers do: the walk
-    // ends only once none is waiting.
-    expect(body.slice(-9, -7)).toEqual(['${Loop}', 'ClearErrors'])
-    expect(body.slice(10, 15)).toEqual(['Push "0$2"', '${Do}', '${If} $0 < 1', '${ExitDo}', '${EndIf}'])
-    expect(body[saved.length]).toBe('StrCpy $2 "${DIR}"')
+    expect(body.filter((c) => /^Push "/.test(c))).toEqual(['Push "$2"', 'Push "0$2"', 'Push "1$2"', 'Push "0$2\\$4"'])
+    const saved = ['$0', '$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8']
+    expect(body.slice(0, 9)).toEqual(saved.map((r) => `Push ${r}`))
+    expect(body.slice(-9)).toEqual([...saved].reverse().map((r) => `Pop ${r}`))
+    // Only its first line reads ${DIR}, so the folder may be in a saved register.
+    expect(body.filter((c) => c.includes('${DIR}'))).toEqual(['StrCpy $2 "${DIR}"'])
+    expect(body[9]).toBe('StrCpy $2 "${DIR}"')
+    // The rounds: the root kept on the stack under each walk, read back at the
+    // start of every round, and taken off once, after the last.
+    expect(body.slice(9, 21)).toEqual([
+      'StrCpy $2 "${DIR}"',
+      'StrCpy $6 0',
+      'StrCpy $7 0',
+      'Push "$2"',
+      '${Do}',
+      'IntOp $7 $7 + 1',
+      'StrCpy $8 0',
+      'Pop $2',
+      'Push $2',
+      'StrCpy $0 1',
+      'Push "0$2"',
+      '${Do}',
+    ])
+    expect(body.slice(21, 24)).toEqual(['${If} $0 < 1', '${ExitDo}', '${EndIf}'])
+    // Another round only when this one left a folder unread for the cap AND
+    // removed a folder (3), within 64 rounds and 200000 folders read, and
+    // while the root is there. Then the root comes off, and every work entry
+    // came off before it: a walk ends only once none is waiting.
+    expect(body.slice(-25, -9)).toEqual([
+      '${Loop}',
+      'FindClose $3',
+      '${Loop}',
+      'Pop $2',
+      'Push $2',
+      '${If} $8 != 3',
+      '${OrIf} $7 >= 64',
+      '${OrIf} $6 >= 200000',
+      '${ExitDo}',
+      '${EndIf}',
+      '${IfNot} ${FileExists} "$2\\*.*"',
+      '${ExitDo}',
+      '${EndIf}',
+      '${Loop}',
+      'Pop $2',
+      'ClearErrors',
+    ])
+    // $8 is only ever these: cleared each round, and two flags set.
+    expect(body.filter((c) => /\$8\b/.test(c) && !/^(Push|Pop) \$8$/.test(c))).toEqual(['StrCpy $8 0', 'IntOp $8 $8 | 2', 'IntOp $8 $8 | 1', '${If} $8 != 3'])
   })
 
   it('every folder is checked before the app\'s names go from it: a whole path, not a whole drive, not a link, not the user\'s folder, Windows, or the Claude Code, Codex or SSH folder', () => {
@@ -2097,6 +2203,8 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '!insertmacro CccRemoveAppNamesIn "$R1" 2',
       '!insertmacro CccRemoveAppNamesIn "$R2" 2',
       '!insertmacro CccRemoveAppNamesIn "$R0" 1',
+      '!insertmacro CccRemoveAppNamesIn "$R2\\resources" 2',
+      '!insertmacro CccRemoveAppNamesIn "$R2" 1',
     ])
     const blocks = (at: number) => enclosingBlocks(data, at).map((b) => [...b.via, ...b.open].join(' '))
     // One folder for both: inside the data folder's check, on the same-folder branch.
@@ -2119,6 +2227,19 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // The data folder: inside its own check, made at the top.
     expect(blocks(removals[3][1])).toEqual(['${If} $R4 == 1', '${Else} ${If} $R3 == 1'])
     expect(data.slice(0, removals[3][1]).filter((c) => /\$R4\b/.test(c) && !/^\$\{(If|AndIf|OrIf)\}/.test(c))).toEqual(['Push $R4', '!insertmacro CccUserFolderUsable "$R0" $R4'])
+    // The default data folder's resources folder, then the default data
+    // folder itself, when that is not the data folder: each inside its own
+    // check, the resources folder also inside the default folder's.
+    expect(blocks(removals[4][1])).toEqual([
+      '${If} $R3 == 1',
+      '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\resources\\*.*"',
+      '${If} $R4 == 1',
+      '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"',
+    ])
+    expect(data[removals[4][1] - 2]).toBe('!insertmacro CccUserFolderUsable "$R2\\resources" $R3')
+    expect(blocks(removals[5][1])).toEqual(['${If} $R4 == 1', '${If} $R3 != 1 ${AndIf} ${FileExists} "$R2\\*.*"'])
+    const writesR4 = (c: string) => /\$R4$/.test(c) && !/^\$\{(If|AndIf|OrIf)\}/.test(c)
+    expect(data.slice(removals[3][1], removals[5][1]).filter(writesR4)).toEqual(['!insertmacro CccUserFolderUsable "$R2" $R4'])
     // Electron's folder: checked too, and kept when it is, holds or is inside a user folder.
     const electron = data.indexOf('!insertmacro CccRemoveTree "$R2"')
     expect(data.slice(electron - 12, electron).map(quiet)).toEqual([
@@ -2155,18 +2276,23 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'DetailPrint "..."',
       '${Else}',
     ])
-    // Whether the folder is the app's own is settled before anything in it goes.
-    expect(names.indexOf('!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $3')).toBeGreaterThan(-1)
-    expect(names.indexOf('!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $3')).toBeLessThan(names.indexOf('FindFirst $4 $5 "${DIR}\\*.*"'))
+    // Whether the folder is the app's own is settled before anything in it
+    // goes, in a register CccIsOwnFolder does not save and restore, and kept
+    // in $3, which nothing else in the loop writes.
+    const own = names.indexOf('!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6')
+    expect(own).toBeGreaterThan(-1)
+    expect(names[own + 1]).toBe('StrCpy $3 $6')
+    expect(own).toBeLessThan(names.indexOf('FindFirst $4 $5 "${DIR}\\*.*"'))
+    expect(names.filter((c) => /^(StrCpy|Pop|IntOp|StrLen|FindFirst|FindNext) \$3\b/.test(c) || /\s\$3$/.test(c) && /^!insertmacro\b/.test(c))).toEqual(['StrCpy $3 $6', 'Pop $3'])
     const rm = names.indexOf('RMDir "${DIR}"')
     expect(names[rm - 1]).toBe('${If} $3 == 2')
     // 2 is the answer by name only: AI Code Conductor or a name the app had
     // before, or the resources folder inside such a folder.
-    const own = bodyCode(lines, 'CccIsOwnFolder')
-    expect(own.filter((c) => /^StrCpy \$\{OUT\} 2$/.test(c))).toHaveLength(2)
-    expect(own.indexOf('StrCpy ${OUT} 2')).toBeLessThan(own.indexOf('FindFirst $2 $0 "${DIR}\\*.*"'))
-    expect(own).toContain('${OrIf} $0 == "AI Code Conductor"')
-    expect(own).toContain('${OrIf} $2 == "AI Code Conductor"')
+    const isOwn = bodyCode(lines, 'CccIsOwnFolder')
+    expect(isOwn.filter((c) => /^StrCpy \$\{OUT\} 2$/.test(c))).toHaveLength(2)
+    expect(isOwn.indexOf('StrCpy ${OUT} 2')).toBeLessThan(isOwn.indexOf('FindFirst $2 $0 "${DIR}\\*.*"'))
+    expect(isOwn).toContain('${OrIf} $0 == "AI Code Conductor"')
+    expect(isOwn).toContain('${OrIf} $2 == "AI Code Conductor"')
   })
 
   it('the three macros that decide what goes are pinned line for line: whose folder it is, which names go from it, and the in-app browser\'s profile', () => {
@@ -2236,7 +2362,9 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'Push $4',
       'Push $5',
       'Push $6',
-      '!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $3',
+      // Answered in $6, which CccIsOwnFolder does not save and restore.
+      '!insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6',
+      'StrCpy $3 $6',
       '${If} $3 == 0',
       'DetailPrint "..."',
       '${Else}',
@@ -2479,6 +2607,92 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const first = data.indexOf('DeleteRegKey HKCU "Software\\AI Code Conductor"')
     expect(first).toBeGreaterThan(data.lastIndexOf('!insertmacro CccRemoveTree "$R2"'))
     expect(first).toBeGreaterThan(data.lastIndexOf('!insertmacro CccRemoveAppNamesIn "$R0" 1'))
+    expect(first).toBeGreaterThan(data.lastIndexOf('!insertmacro CccRemoveAppNamesIn "$R2" 1'))
+  })
+
+  it('when the data folder is another one, the app\'s default data folder and the resources folder in it lose the app\'s names too, through the same checks', () => {
+    // A first start writes there before its setup chooses folders: its debug
+    // log, and CONFIG in the resources folder inside it, which a reinstall
+    // that keeps the default folders would find again.
+    const lines = analyse(readNsh())
+    // The default as the app finds it (data-paths.ts getDefaultDataDir), and
+    // the one CccUserFolders falls back to when nothing is recorded.
+    expect(bodyCode(lines, 'CccDefaultDataFolder')).toEqual([
+      'ReadEnvStr ${SCRATCH} LOCALAPPDATA',
+      'StrCpy ${DATA} "${SCRATCH}" 2 1',
+      '${If} ${DATA} != ":\\"',
+      'StrCpy ${DATA} "${SCRATCH}" 2',
+      '${If} ${DATA} != "\\\\"',
+      'StrCpy ${SCRATCH} "$PROFILE\\AppData\\Local"',
+      '${EndIf}',
+      '${EndIf}',
+      'ClearErrors',
+      'StrCpy ${DATA} "${SCRATCH}\\AI Code Conductor"',
+      '${IfNot} ${FileExists} "${DATA}\\*.*"',
+      '${If} ${FileExists} "${SCRATCH}\\Claude Command Center\\*.*"',
+      'StrCpy ${DATA} "${SCRATCH}\\Claude Command Center"',
+      '${ElseIf} ${FileExists} "${SCRATCH}\\Claude Conductor\\*.*"',
+      'StrCpy ${DATA} "${SCRATCH}\\Claude Conductor"',
+      '${EndIf}',
+      '${EndIf}',
+    ])
+    expect(bodyCode(lines, 'CccUserFolders').slice(0, 4)).toEqual([
+      '!insertmacro ReadUserPath "DataDirectory" ${DATA}',
+      '${If} ${DATA} == ""',
+      '!insertmacro CccDefaultDataFolder ${DATA} ${RES}',
+      '${EndIf}',
+    ])
+    const paths = read('src', 'main', 'data-paths.ts')
+    expect(paths).toContain("brand: path.join(localAppData, 'AI Code Conductor')")
+    expect(paths).toContain("path.join(localAppData, 'Claude Command Center'),")
+    expect(paths).toContain("path.join(localAppData, 'Claude Conductor'),")
+    expect(paths).toContain("return path.join(getDefaultDataDir(), 'resources')")
+    // In the data removal: read once, before anything is removed (removing
+    // the data folder could otherwise turn the default into a folder of a
+    // name the app had before), and kept in $6 until it is used.
+    const data = bodyCode(lines, 'CccRemoveUserData')
+    const read0 = data.indexOf('!insertmacro CccUserFolders $R0 $R1')
+    expect(data.slice(read0, read0 + 4)).toEqual([
+      '!insertmacro CccUserFolders $R0 $R1',
+      '!insertmacro CccDefaultDataFolder $6 $R2',
+      '!insertmacro CanonPathPair "$6" $cccCanonA $cccCanonAS',
+      'StrCpy $6 "$cccCanonA"',
+    ])
+    expect(read0).toBeLessThan(data.findIndex((c) => /^!insertmacro CccRemove/.test(c)))
+    // A write, or $6 handed to a macro unquoted (as the register for an answer).
+    const writes6 = (c: string) => nsisWrites(c).includes('$6') || /^!insertmacro\b.*\s\$6(\s|$)/.test(c)
+    expect(data.filter((c) => writes6(c) || /^(Push|Pop) \$6$/.test(c))).toEqual(['Push $6', '!insertmacro CccDefaultDataFolder $6 $R2', 'StrCpy $6 "$cccCanonA"', 'Pop $6'])
+    expect(data[0]).toBe('Push $6')
+    expect(data[data.length - 1]).toBe('Pop $6')
+    // Every macro the removal reaches that writes $6 saves and restores it.
+    for (const m of [...reachableMacros('CccRemoveUserData', lines)].filter((x) => x !== 'CccRemoveUserData')) {
+      const b = bodyCode(lines, m)
+      if (b.some(writes6)) expect(b.includes('Push $6') && b.includes('Pop $6'), `${m} keeps $6`).toBe(true)
+    }
+    // Used after the data folder, before Electron's folder and the registry
+    // keys, and only when it is not the data folder.
+    const at = data.indexOf('StrCpy $R2 "$6"')
+    expect(at).toBeGreaterThan(data.indexOf('!insertmacro CccRemoveAppNamesIn "$R0" 1'))
+    expect(data.slice(at, at + 18)).toEqual([
+      'StrCpy $R2 "$6"',
+      '!insertmacro CccSameFolder "$R2" "$R0" $R3',
+      '${If} $R3 != 1',
+      '${AndIf} ${FileExists} "$R2\\*.*"',
+      '!insertmacro CccUserFolderUsable "$R2" $R4',
+      '${If} $R4 == 1',
+      '!insertmacro CccSameFolder "$R2\\resources" "$R1" $R3',
+      '${If} $R3 != 1',
+      '${AndIf} ${FileExists} "$R2\\resources\\*.*"',
+      '!insertmacro CccUserFolderUsable "$R2\\resources" $R3',
+      '${If} $R3 == 1',
+      '!insertmacro CccRemoveAppNamesIn "$R2\\resources" 2',
+      '${EndIf}',
+      '${EndIf}',
+      '!insertmacro CccRemoveAppNamesIn "$R2" 1',
+      '${EndIf}',
+      '${EndIf}',
+      'ReadEnvStr $R2 APPDATA',
+    ])
   })
 
   it('Setup removes its own installer copy right after each install, by name, never through a link', () => {
@@ -2511,6 +2725,167 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(section.indexOf('!insertmacro installApplicationFiles')).toBeLessThan(section.indexOf('!insertmacro customInstall'))
     const inst = read('node_modules', 'app-builder-lib', 'templates', 'nsis', 'include', 'installer.nsh')
     expect(inst).toContain('!insertmacro copyFile "$EXEPATH" "$LOCALAPPDATA\\${APP_INSTALLER_STORE_FILE}"')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// An answer written to a register the macro itself saves and restores
+// ---------------------------------------------------------------------------
+
+/** LogicLib statements: a `${If} ... ${OUT}` reads its last word, never writes it. */
+const LOGIC_STATEMENT = /^\$\{(If|IfNot|ElseIf|ElseIfNot|AndIf|AndIfNot|OrIf|OrIfNot|Unless|ElseUnless|AndUnless|OrUnless|Else|EndIf|EndUnless|Case\w*|Switch|EndSwitch|Select|EndSelect|Default|While|EndWhile|Do\w*|Loop\w*|For\w*|Next|ExitDo|ExitWhile|ExitFor|Continue|Break)\}/
+/** Instructions whose first operand (after any /SWITCH) is what they write. */
+const WRITES_FIRST = /^(?:StrCpy|StrLen|IntOp|IntFmt|ReadRegStr|ReadRegDWORD|ReadEnvStr|ReadINIStr|ExpandEnvStrings|Pop|Exch|FileRead|FileOpen|GetDlgItem|CreateFont|GetFullPathName)\s+(?:\/\w+\s+)?(\S+)/
+
+/** A statement's arguments after its first word, quotes dropped. */
+const nsisArgs = (rest: string) => [...rest.matchAll(/"([^"]*)"|(\S+)/g)].map((a) => a[1] ?? a[2])
+
+/**
+ * What one statement writes, as written: a register ($0, $R3) or a macro
+ * parameter (${OUT}). The instructions above, both FindFirst outputs, the
+ * name FindNext finds, and the last word of a `${Function} ... OUT` call
+ * (${GetParent}, ${GetFileAttributes} and the like). A macro inserted with
+ * !insertmacro is followed by the caller instead (lostAnswers).
+ */
+function nsisWrites(code: string): string[] {
+  const out: string[] = []
+  let m: RegExpExecArray | null
+  if ((m = WRITES_FIRST.exec(code))) out.push(m[1])
+  if ((m = /^FindFirst\s+(\S+)\s+(\S+)/.exec(code))) out.push(m[1], m[2])
+  if ((m = /^FindNext\s+\S+\s+(\S+)/.exec(code))) out.push(m[1])
+  if (/^\$\{[\w.]+\}\s/.test(code) && !LOGIC_STATEMENT.test(code)) out.push(code.split(/\s+/).pop()!)
+  return out
+}
+
+/**
+ * Every !insertmacro whose argument is a register the inserted macro writes
+ * its answer to WHILE it holds that same register saved (a Push not yet
+ * matched by its Pop), so the Pop puts the old value back and the answer is
+ * lost when the macro ends. Followed through the macros it inserts, to any
+ * depth: a parameter handed on to another macro that loses it is lost too,
+ * and so is one handed on while the outer macro holds the register. Reads
+ * the file only. `line N: code` for each.
+ */
+function lostAnswers(lines: NshLine[]): string[] {
+  const macros = new Map<string, { params: string[]; body: string[] }>()
+  for (const l of lines) {
+    const m = /^!macro\s+(\S+)(.*)$/.exec(l.code)
+    if (m && !macros.has(m[1])) macros.set(m[1], { params: m[2].trim().split(/\s+/).filter(Boolean), body: [] })
+  }
+  for (const l of lines) {
+    if (l.macro && macros.has(l.macro) && l.code !== '' && !/^!macro(end)?\b/.test(l.code)) macros.get(l.macro)!.body.push(l.code)
+  }
+  const insertOf = (code: string) => {
+    const m = /^!insertmacro\s+"?([^\s"]+)"?\s*(.*)$/.exec(code)
+    return m && macros.has(m[1]) ? { name: m[1], args: nsisArgs(m[2]) } : null
+  }
+  /** For macro `name`'s parameter `k`: whether it is written, and the registers held while it is. */
+  const memo = new Map<string, { writes: boolean; lost: Set<string> }>()
+  const follow = (name: string, k: number, seen: Set<string> = new Set()): { writes: boolean; lost: Set<string> } => {
+    const key = `${name}#${k}`
+    const done = memo.get(key)
+    if (done) return done
+    const res = { writes: false, lost: new Set<string>() }
+    const mac = macros.get(name)
+    if (!mac || k >= mac.params.length || seen.has(key)) return res
+    seen.add(key)
+    const target = '${' + mac.params[k] + '}'
+    const held = new Map<string, number>()
+    const holding = () => [...held].filter(([, n]) => n > 0).map(([r]) => r)
+    for (const code of mac.body) {
+      if (nsisWrites(code).includes(target)) {
+        res.writes = true
+        for (const r of holding()) res.lost.add(r)
+      }
+      const ins = insertOf(code)
+      if (ins) {
+        ins.args.forEach((a, j) => {
+          if (a !== target) return
+          const inner = follow(ins.name, j, seen)
+          if (!inner.writes) return
+          res.writes = true
+          for (const r of [...inner.lost, ...holding()]) res.lost.add(r)
+        })
+      }
+      let r: RegExpExecArray | null
+      if ((r = /^Push\s+(\$R?\d)$/.exec(code))) held.set(r[1], (held.get(r[1]) ?? 0) + 1)
+      if ((r = /^Pop\s+(\$R?\d)$/.exec(code))) held.set(r[1], Math.max(0, (held.get(r[1]) ?? 0) - 1))
+    }
+    memo.set(key, res)
+    return res
+  }
+  const found: string[] = []
+  for (const l of lines) {
+    const ins = insertOf(l.code)
+    if (!ins) continue
+    ins.args.forEach((a, j) => {
+      if (/^\$R?\d$/.test(a) && follow(ins.name, j).lost.has(a)) found.push(`line ${l.n}: ${l.code}`)
+    })
+  }
+  return found
+}
+
+describe('installer: no macro\'s answer is lost to a register the macro saves and restores (static, aicc_planning #468)', () => {
+  // CccRemoveAppNamesIn once asked CccIsOwnFolder for its answer in $3, which
+  // CccIsOwnFolder saves on entry and restores on exit, so the answer never
+  // arrived and a shared folder lost names another program could use. A pin
+  // of the line's text cannot see that; this reads what each macro holds.
+  it('no !insertmacro in installer.nsh hands a macro, as the register for its answer, one that macro holds saved while it writes the answer', () => {
+    expect(lostAnswers(analyse(readNsh()))).toEqual([])
+  })
+
+  it('the check finds a lost answer directly and through a macro that hands it on, and leaves a safe call alone', () => {
+    const sample = [
+      '!macro Saves A OUT',
+      '  Push $0',
+      '  Push $1',
+      '  StrCpy $0 "${A}"',
+      '  StrCpy ${OUT} "$0"',
+      '  Pop $1',
+      '  Pop $0',
+      '!macroend',
+      '!macro HandsOn A OUT',
+      '  Push $5',
+      '  !insertmacro Saves "${A}" ${OUT}',
+      '  Pop $5',
+      '!macroend',
+      '!macro AfterPop OUT',
+      '  Push $2',
+      '  StrCpy $2 x',
+      '  Pop $2',
+      '  StrCpy ${OUT} y',
+      '!macroend',
+      '!macro ReadsOnly A',
+      '  Push $3',
+      '  DetailPrint "${A}"',
+      '  Pop $3',
+      '!macroend',
+      '!macro ByFunction OUT',
+      '  Push $4',
+      '  ${GetParent} "x" ${OUT}',
+      '  ${If} $4 == ${OUT}',
+      '  ${EndIf}',
+      '  Pop $4',
+      '!macroend',
+      'Function F',
+      '  !insertmacro Saves "x" $0',
+      '  !insertmacro Saves "x" $R0',
+      '  !insertmacro HandsOn "x" $1',
+      '  !insertmacro HandsOn "x" $5',
+      '  !insertmacro HandsOn "x" $6',
+      '  !insertmacro AfterPop $2',
+      '  !insertmacro ReadsOnly $3',
+      '  !insertmacro ByFunction $4',
+      '  !insertmacro ByFunction $7',
+      '  ; !insertmacro Saves "x" $1 in a comment',
+      'FunctionEnd',
+    ]
+    expect(lostAnswers(analyse(sample.join('\n')))).toEqual([
+      'line 33: !insertmacro Saves "x" $0',
+      'line 35: !insertmacro HandsOn "x" $1',
+      'line 36: !insertmacro HandsOn "x" $5',
+      'line 40: !insertmacro ByFunction $4',
+    ])
   })
 })
 

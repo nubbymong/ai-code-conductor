@@ -2957,6 +2957,9 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).toContain("Uninstalling always removes the program, the updates the app downloaded, the in-app browser's temporary files, and the copy of the installer that Setup leaves in the claude-conductor-updater folder")
     expect(p).toContain('Its second page, Your data, names your data and resources folders and asks whether to keep them, which is the default, or remove them.')
     expect(p).toContain('so the next install opens on first-run setup and accounts you added in the app need signing in again')
+    // What a first start wrote in the default data folder goes too, when other
+    // folders were chosen (CccRemoveUserData, CccDefaultDataFolder).
+    expect(p).toContain('If you chose other folders at first-run setup, what the app wrote in its default data folder (AI Code Conductor in your local app data folder) before you chose them goes too.')
     expect(p).toContain('and so do your own Claude Code, Codex and SSH folders')
     expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, and an update never removes any of it.')
     // The CONFIG question it replaced is gone, here and in the uninstaller.
@@ -2973,7 +2976,11 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     const p = stays()
     expect(p, 'a paragraph that starts What stays after removing the app.').toBeDefined()
     expect(p).toContain('after an uninstall that keeps your data, the data and resources folders')
-    expect(p).toContain('stays until Windows next restarts, because a running program cannot delete itself')
+    // The uninstaller's own copy: Windows removes it at the next restart only
+    // for an uninstall started as administrator (a delete set for the next
+    // restart needs one), so it never promises that for the default per-user one.
+    expect(p).toContain('stays behind, because a running program cannot delete itself: Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
+    expect(p).not.toContain('stays until Windows next restarts')
     expect(p).toContain('A Mac and Linux have no uninstaller')
     expect(p).toContain('On a Mac they are AI Code Conductor and claude-conductor, both in Library, Application Support in your home folder, and the hidden .ai-code-conductor folder in your home folder')
     expect(p).toContain('(platform-config.json)')
@@ -3005,9 +3012,14 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
       '`platform-config.json`',
       '`%APPDATA%\\claude-conductor`',
       '`%LOCALAPPDATA%\\claude-conductor-updater`',
+      '`%LOCALAPPDATA%\\AI Code Conductor`',
     ]) {
       expect(section, t).toContain(t)
     }
+    // The same promise about the uninstaller's own copy as the Feature Guide.
+    const flat = section.replace(/\s+/g, ' ')
+    expect(flat).toContain('Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
+    expect(flat).not.toContain('stays until Windows next restarts')
   })
 
   it('none of the new text uses an em dash or says Codex tab', () => {
@@ -3017,4 +3029,3 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     }
   })
 })
-

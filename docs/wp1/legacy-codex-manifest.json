@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T05:23:48.739Z",
-  "head": "0ce3c82e64d0e55815a27c0ad2129c108753e040",
-  "tree": "7ced8aa0dbcd42cd25295a93e8506c3b2d2ddfc3",
+  "generatedAt": "2026-12-01T06:27:32.717Z",
+  "head": "63436a7c8c65656af3b51f89240e76d8172decc8",
+  "tree": "b269eaabac98293c4857b6fbca12069cfe08d7d7",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4134,
-  "excludedFileCount": 675,
+  "trackedFileCount": 4135,
+  "excludedFileCount": 676,
   "scannedFileCount": 3459,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -5938,7 +5938,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 35
+      "lineCount": 36
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",

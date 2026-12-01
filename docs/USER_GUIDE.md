@@ -706,8 +706,10 @@ asks once:
   left off.
 - **Remove them**: deletes what CCC made in those two folders,
   `%APPDATA%\claude-conductor` and the registry key, so the next install opens
-  on first-run setup, and accounts you added in CCC need signing in again.
-  Anything else in those folders stays, and so do your own `~\.claude`,
+  on first-run setup, and accounts you added in CCC need signing in again. If
+  you chose other folders at first-run setup, what CCC wrote in its default
+  data folder (`%LOCALAPPDATA%\AI Code Conductor`) before you chose them goes
+  too. Anything else in those folders stays, and so do your own `~\.claude`,
   `~\.codex` and `~\.ssh` folders. From a folder you chose that also holds
   things of yours, only what no other program makes is removed: names another
   program could also use (`logs`, `config`, `scripts` and the like) stay
@@ -715,9 +717,11 @@ asks once:
 
 A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`.
 An update never removes anything. After either choice the uninstaller's own
-temporary copy (`Un_A.exe` in `%TEMP%\~nsuA.tmp` or `~nsu.tmp`) stays until
-Windows next restarts, because a running program cannot delete itself, and the
-uninstaller's details list names anything else it could not remove.
+temporary copy (`Un_A.exe` in `%TEMP%\~nsuA.tmp` or `~nsu.tmp`) stays behind,
+because a running program cannot delete itself: Windows removes it at the next
+restart only when the uninstall was started as administrator, and otherwise it
+stays until your temp folder is cleaned. The uninstaller's details list names
+anything else it could not remove.
 
 **macOS and Linux** have no uninstaller. Deleting the app leaves these
 folders; delete them by hand for a clean start, and CCC then opens on

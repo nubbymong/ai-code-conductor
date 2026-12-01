@@ -968,6 +968,7 @@ const UNINSTALL_PROBE_MACROS = [
   'CccDataName',
   'CccResourcesName',
   'CccAppName',
+  'CccDefaultDataFolder',
   'CccUserFolders',
   'CccSameFolder',
   'CccUserFolderUsable',
@@ -980,6 +981,9 @@ const UNINSTALL_PROBE_MACROS = [
   'RemoveUserCachesHere',
   'RemoveUserCaches',
   'customUnInstall',
+  // The elevated copy takes the Your data answer the copy the user started
+  // gave (un.onInit's hook).
+  'customUnInit',
 ]
 
 /**
@@ -1070,8 +1074,13 @@ Var cccProbeAppData
 Var cccProbeClaudeDir
 Var cccProbeCodexHome
 Var cccProbeSilent
-; The Your data page's answer (un.CccDataPage), which a case sets in its ini.
+; The Your data page's answer (un.CccDataPage), which a case sets in its ini,
+; and whether the page was shown. The copy the user started has its own pair:
+; the two values below stand in for them while a label runs there.
 Var cccUnRemove
+Var cccUnAsked
+Var cccProbeOuterAsked
+Var cccProbeOuterRemove
 
 ; electron-builder's update flag (StdUtils) and UAC.nsh's two tests, driven by
 ; the ini instead of a real update or a real elevation.
@@ -1083,15 +1092,26 @@ Var cccUnRemove
 ; UAC.nsh runs the label in the uninstaller's first copy, the one the user
 ; started, and copies the registers there and back (UAC_SYNCREGISTERS), but
 ; not the stack. Here: the same code, in this process, logged. While it runs,
-; a detail line is logged as hidden: that copy has no window. A stack the
-; label leaves changed is logged too. With outerGone the first copy is gone
-; and the call does nothing.
+; a detail line is logged as hidden: that copy has no window, and the Your
+; data page's two variables hold that copy's values (outerAsked,
+; outerRemove), not this one's. A stack the label leaves changed is logged
+; too. With outerGone the first copy is gone and the call does nothing. The
+; call customUnInit makes is logged apart, so the clean-ups' calls still
+; count alone.
 !macro UAC_AsUser_Call TYPE NAME FLAGS
   !if "\${TYPE}" != "Label"
     !error "the probe's UAC_AsUser_Call takes a Label"
   !endif
-  FileWrite $cccProbeLog "asuser=1$\\r$\\n"
+  !if "\${NAME}" == "cccUnAnswerThere"
+    FileWrite $cccProbeLog "asuser-answer=1$\\r$\\n"
+  !else
+    FileWrite $cccProbeLog "asuser=1$\\r$\\n"
+  !endif
   \${If} $cccProbeOuterGone != "1"
+    Push $cccUnAsked
+    Push $cccUnRemove
+    StrCpy $cccUnAsked $cccProbeOuterAsked
+    StrCpy $cccUnRemove $cccProbeOuterRemove
     Push "ccc-probe-stack"
     StrCpy $cccProbeOuter 1
     Call :\${NAME}
@@ -1101,6 +1121,8 @@ Var cccUnRemove
       FileWrite $cccProbeLog "stack=bad$\\r$\\n"
     \${EndIf}
     Pop $0
+    Pop $cccUnRemove
+    Pop $cccUnAsked
   \${EndIf}
 !macroend
 
@@ -1135,9 +1157,15 @@ ${readCfg('$cccProbeClaudeDir', 'claudeDir')}
 ${readCfg('$cccProbeCodexHome', 'codexHome')}
 ${readCfg('$cccProbeSilent', 'silent')}
 ${readCfg('$cccUnRemove', 'remove')}
+${readCfg('$cccProbeOuterAsked', 'outerAsked')}
+${readCfg('$cccProbeOuterRemove', 'outerRemove')}
   StrCpy $cccProbeOuter 0
   ClearErrors
   FileOpen $cccProbeLog "${log}" w
+  ; un.onInit's hook, before any page: nothing has been asked in this copy.
+  StrCpy $cccUnAsked ""
+  !insertmacro customUnInit
+  FileWrite $cccProbeLog "asked=$cccUnAsked$\\r$\\nchoice=$cccUnRemove$\\r$\\n"
   !insertmacro customUnInstall
   FileWrite $cccProbeLog "done=1$\\r$\\n"
   FileClose $cccProbeLog
@@ -1340,7 +1368,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
    *  folder as the uninstall left them (`key`), and how long the uninstall
    *  took. A loop that never ends fails at 30 seconds instead of hanging the
    *  suite. */
-  function runUninstall(cfg: { localAppData: string; profile: string; temp?: string; tmp?: string; updated?: boolean; admin?: boolean; inner?: boolean; outerGone?: boolean; data?: string; res?: string; appData?: string; claudeDir?: string; codexHome?: string; silent?: boolean; remove?: boolean; args?: string[]; legacyData?: string }) {
+  function runUninstall(cfg: { localAppData: string; profile: string; temp?: string; tmp?: string; updated?: boolean; admin?: boolean; inner?: boolean; outerGone?: boolean; data?: string; res?: string; appData?: string; claudeDir?: string; codexHome?: string; silent?: boolean; remove?: boolean; args?: string[]; legacyData?: string; outerAsked?: boolean; outerRemove?: boolean }) {
     regClear()
     if (cfg.data !== undefined) regSet('AI Code Conductor', 'DataDirectory', cfg.data)
     if (cfg.res !== undefined) regSet('AI Code Conductor', 'ResourcesDirectory', cfg.res)
@@ -1361,6 +1389,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       `codexHome=${cfg.codexHome ?? ''}`,
       `silent=${cfg.silent ? 1 : 0}`,
       `remove=${cfg.remove ? 1 : 0}`,
+      `outerAsked=${cfg.outerAsked ? 1 : ''}`,
+      `outerRemove=${cfg.outerRemove === undefined ? '' : cfg.outerRemove ? 1 : 0}`,
       '',
     ].join('\r\n'))
     rmSync(ulog(), { force: true })
@@ -1397,7 +1427,9 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // The helper clean-up's notes, then the pick folders', then the caches',
     // then the data removal's lines, each all together.
     expect([...details, ...pickDetails, ...cacheDetails, ...dataDetails], all.join('\n')).toEqual(all)
-    return { log, ms, details, pickDetails, cacheDetails, dataDetails, key: key! }
+    // What customUnInit left: this copy's asked mark and the answer it uses.
+    const val = (k: string) => log.split(/\r?\n/).find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1)
+    return { log, ms, details, pickDetails, cacheDetails, dataDetails, key: key!, asked: val('asked'), choice: val('choice') }
   }
 
   /**
@@ -2378,9 +2410,100 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const t = appTree('un468-elevated')
     const r = runOn(t, { admin: true, inner: true, remove: true })
     expect(r.log.match(/asuser=1/g)).toHaveLength(3)
+    // It asked the first copy for its Your data answer too; that copy had
+    // none, so this copy's own page (remove=1) decided.
+    expect(r.log).toContain('asuser-answer=1')
+    expect([r.asked, r.choice]).toEqual(['', '1'])
     expectCachesGone(t, r.cacheDetails)
     expectDataGone(t, r)
     expectLinksNeverFollowed(t)
+  }, 60_000)
+
+  it('asks once: the elevated copy of an all-users uninstall takes the Your data answer the copy the user started gave, and asks itself only when there is none', () => {
+    // Remove them in the first copy: this copy's pages are skipped (asked 2)
+    // and the data goes, whatever this copy held.
+    const removed = appTree('un468-ask-once-remove')
+    const r = runOn(removed, { admin: true, inner: true, outerAsked: true, outerRemove: true, remove: false })
+    expect(r.log).toContain('asuser-answer=1')
+    expect([r.asked, r.choice]).toEqual(['2', '1'])
+    expectDataGone(removed, r)
+    expectLinksNeverFollowed(removed)
+
+    // Keep them in the first copy: kept.
+    const kept = appTree('un468-ask-once-keep')
+    const k = runOn(kept, { admin: true, inner: true, outerAsked: true, outerRemove: false, remove: true })
+    expect([k.asked, k.choice]).toEqual(['2', '0'])
+    expectDataKept(kept, k)
+
+    // The first copy never showed the page, or is gone: no answer is taken,
+    // and this copy shows its own page (its ini answer stands for it).
+    const none = appTree('un468-ask-once-none')
+    const n = runOn(none, { admin: true, inner: true, outerRemove: true, remove: false })
+    expect([n.asked, n.choice]).toEqual(['', '0'])
+    expectDataKept(none, n)
+    const gone = appTree('un468-ask-once-gone')
+    const g = runOn(gone, { admin: true, inner: true, outerGone: true, outerAsked: true, outerRemove: true, remove: false })
+    expect([g.asked, g.choice]).toEqual(['', '0'])
+    expectDataKept(gone, g)
+
+    // Not the elevated copy: no call, nothing taken.
+    const user = appTree('un468-ask-once-user')
+    const u = runOn(user, { outerAsked: true, outerRemove: true, remove: false })
+    expect(u.log).not.toContain('asuser-answer=1')
+    expect([u.asked, u.choice]).toEqual(['', '0'])
+    expectDataKept(user, u)
+  }, 120_000)
+
+  it('removes a folder with more folders in it than the walk keeps waiting at once (1024), in further rounds', () => {
+    // One folder per canvas (canvas/canvas-store.ts), as a heavy user has them.
+    const t = appTree('un468-wide')
+    const canvas = join(t.res, 'canvas')
+    for (let i = 0; i < 1500; i++) file(join(canvas, `c${String(i).padStart(4, '0')}`, 'canvas.json'))
+    const r = runOn(t, { silent: true, args: ['--delete-app-data'] })
+    expect(existsSync(canvas), 'every canvas folder goes, the rest in a second round').toBe(false)
+    expectDataGone(t, r)
+    expectLinksNeverFollowed(t)
+  }, 180_000)
+
+  it('with both folders chosen elsewhere, also removes what a first start wrote in the default data folder, and that folder once empty', () => {
+    const root = join(uwork, 'un468-first-run')
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+    const profile = join(root, 'me')
+    const lad = join(profile, 'AppData', 'Local')
+    const def = join(lad, 'AI Code Conductor')
+    // What a first start wrote before its setup chose the folders
+    // (data-paths.ts firstRunResourcesDirectory, config-dir-follow.ts).
+    const firstRun = [join(def, 'debug', 'debug.log'), join(def, 'resources', 'CONFIG', 'settings.json')]
+    for (const p of firstRun) file(p)
+    const data = join(root, 'Chosen Data')
+    const res = join(root, 'Chosen Res')
+    file(join(data, 'sessions', 'tabs.json'))
+    file(join(res, 'CONFIG', 'settings.json'))
+    const r = runUninstall({ localAppData: lad, profile, data, res, silent: true, args: ['--delete-app-data'] })
+    for (const p of firstRun) expect(existsSync(p), `${p} is removed`).toBe(false)
+    expect(existsSync(def), 'the default data folder, named after the app and emptied, goes').toBe(false)
+    expect(r.dataDetails).toEqual(expect.arrayContaining([
+      `Removing what AI Code Conductor made in ${join(def, 'resources')}`,
+      `Removed the folder ${join(def, 'resources')}`,
+      `Removing what AI Code Conductor made in ${def}`,
+      `Removed the folder ${def}`,
+    ]))
+    // The chosen folders lose the app's names and stay, as ever.
+    expect(readdirSync(data)).toEqual([])
+    expect(readdirSync(res)).toEqual([])
+
+    // A file of the user's in the default folder stays, and so does the folder.
+    file(join(def, 'debug', 'debug.log'))
+    file(join(def, 'my-notes.txt'), 'mine')
+    const k = runUninstall({ localAppData: lad, profile, data, res, silent: true, args: ['--delete-app-data'] })
+    expect(existsSync(join(def, 'debug'))).toBe(false)
+    expect(readFileSync(join(def, 'my-notes.txt'), 'utf-8')).toBe('mine')
+    expect(k.dataDetails).toContain(`Kept the folder ${def}, because something is still in it.`)
+
+    // Recorded as the data folder itself: one pass, as before.
+    const same = appTree('un468-first-run-same')
+    const s = runOn(same, { silent: true, args: ['--delete-app-data'] })
+    expect(s.dataDetails.filter((d) => d === `Removing what AI Code Conductor made in ${same.data}`)).toHaveLength(1)
   }, 60_000)
 
   it('leaves the in-app browser\'s files where the profile folder is a link or the temp folder is not the user\'s own, and says when there is nothing', () => {

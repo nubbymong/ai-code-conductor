@@ -30,9 +30,12 @@ out of a bad state got the same state back.
   the data folder's own `resources`, and the data folder, then
   `%APPDATA%\claude-conductor`, then the three brand registry keys.
 - The uninstaller's own `%TEMP%\~nsu*.tmp\Un_A.exe` is left to NSIS: the
-  running copy cannot delete itself; NSIS sets it for the next restart and the
-  next uninstall deletes earlier copies. Nothing more is possible without
-  starting another program, which this file never does. Documented only.
+  running copy cannot delete itself; NSIS asks Windows to delete it at the
+  next restart, which Windows grants only to an administrator
+  (`MOVEFILE_DELAY_UNTIL_REBOOT`), so after the default per-user uninstall it
+  stays in the temp folder; the next uninstall deletes earlier copies. Nothing
+  more is possible without starting another program, which this file never
+  does. Documented only (user guide and Feature Guide say exactly that).
 
 **Safety.** The resources folder holds junctions into `~\.claude`,
 `~\.codex`, `~\.ssh` and hard links from them, and `RMDir /r` follows
@@ -65,5 +68,35 @@ each OS; `src/shared/app-knowledge.ts` updates the installer paragraph and adds
 `build/installer.nsh` and the two installer tests for predicate P04 (the
 uninstaller reads `.codex` and `CODEX_HOME` only to refuse them).
 
-**Open.** ADR-009 adversarial pass on the delete code before merge. Mac and
-Linux still have no uninstaller (an in-app reset would be a separate ticket).
+**Review round 1 (same day).** An independent review found:
+
+- BLOCKER: `CccRemoveAppNamesIn` asked `CccIsOwnFolder` for its answer in
+  `$3`, a register that macro saves and restores, so the answer never
+  arrived: names another program could use (logs, config, scripts...) went
+  from a shared folder too, and a folder named after the app was never
+  removed. Fixed (answer in `$6`, kept in `$3`). The line-for-line pins had
+  copied the defect, so `installer-branding-guard.test.ts` now also scans
+  every `!insertmacro` for an answer register the inserted macro holds saved
+  while it writes the answer (through nested macros), with a self-test.
+- The elevated copy of an all-users uninstall started without administrator
+  rights started its wizard again and asked a second time, dropping the first
+  answer. `customUnInit` now asks the first copy for its answer
+  (`UAC_AsUser_Call`, as the helper clean-up does) and both pages are skipped.
+- The walk's cap of 1024 waiting folders left the rest of a wider folder
+  (one folder per canvas) behind. It now runs again from the root while a
+  round both hit the cap and removed a folder (at most 64 rounds, 200000
+  folders read).
+- With both folders chosen at first-run setup, what that first start wrote in
+  the default data folder (its debug log, and the CONFIG `config-dir-follow.ts`
+  copies but never deletes) stayed and a reinstall that keeps the default
+  folders found it again. Remove now clears the app's names from the default
+  data folder and its resources folder too, through the same checks.
+- The temp-copy wording above was corrected.
+
+**Open.** ADR-009 adversarial pass on the delete code before merge. The
+makensis behaviour cases (`installer-nsis-behaviour.test.ts`) have not run on
+the owner's machine; CI and the VM run them. VM checks still to do: an
+all-users uninstall started from the uninstaller in its folder without
+administrator rights (asked once), and whether a non-elevated per-user
+uninstall leaves `Un_A.exe`. Mac and Linux still have no uninstaller (an
+in-app reset would be a separate ticket).
