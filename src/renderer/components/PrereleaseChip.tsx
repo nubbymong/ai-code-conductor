@@ -20,6 +20,13 @@ function prereleaseChipLabel(): string {
  * holds that channel: it applies effectiveUpdateChannel when settings load
  * (aicc_planning#469), so a beta or rc build with no saved choice shows the
  * chip from the first screen, and a chosen "Stable only" shows none.
+ *
+ * Its fill is the brand colour mixed over an opaque --surface-panel, not over
+ * whatever is beneath it, as the attention pill does (ui/StatusPill). While a
+ * service is degraded the title bar tints its middle, where the chip sits,
+ * with amber, peach or red, and over that tint a see-through wash measured
+ * 3.6:1. Mixed over the panel it clears 4.5:1 on every surface it is drawn on,
+ * pinned in tests/unit/renderer/token-contrast.test.ts.
  */
 export function PrereleaseChip({ className }: { className?: string }) {
   const onBeta = useSettingsStore((s) => s.settings.updateChannel) === 'beta'
@@ -27,7 +34,7 @@ export function PrereleaseChip({ className }: { className?: string }) {
   return (
     <span
       className={`px-1.5 py-px rounded-full text-[10px] font-semibold align-middle${className ? ` ${className}` : ''}`}
-      style={{ color: 'var(--brand)', background: 'color-mix(in srgb, var(--brand) 16%, transparent)' }}
+      style={{ color: 'var(--brand)', background: 'color-mix(in srgb, var(--brand) 16%, var(--surface-panel))' }}
       data-testid="prerelease-chip"
     >
       {prereleaseChipLabel()}
