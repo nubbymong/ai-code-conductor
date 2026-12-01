@@ -7,22 +7,12 @@ import ConductorHealthPill from './ConductorHealthPill'
 import ConductorServicesPanel from './ConductorServicesPanel'
 import SentinelDot from './sentinel/SentinelDot'
 import { WindowControls } from './WindowControls'
+import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 
 interface Props {
   sidebarOpen: boolean
   onToggleSidebar: () => void
-}
-
-// Baked at build time by electron-vite's `define`; absent under vitest, hence
-// the typeof guard in prereleaseChipLabel.
-declare const __APP_VERSION__: string
-
-/** Title-bar prerelease chip label, tracking the RUNNING build: an -rc.N build
- *  reads "RC"; anything else on the beta channel keeps "Beta". */
-function prereleaseChipLabel(): string {
-  if (typeof __APP_VERSION__ === 'string' && __APP_VERSION__.includes('-rc')) return 'RC'
-  return 'Beta'
 }
 
 interface ComponentStatus {
@@ -261,9 +251,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar }: Props) {
             DEV
           </span>
         )}
-        {useSettingsStore((s) => s.settings.updateChannel) === 'beta' && (
-          <span className="ml-2 px-1.5 py-px rounded-full text-[10px] font-semibold align-middle" style={{ color: 'var(--brand)', background: 'color-mix(in srgb, var(--brand) 16%, transparent)' }}>{prereleaseChipLabel()}</span>
-        )}
+        <PrereleaseChip className="ml-2" />
       </div>
 
       {/* One uniform gap between every status chip (Services, Code, Claude.ai,
