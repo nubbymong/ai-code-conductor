@@ -20,7 +20,7 @@
  *    startSpawn). With none known it starts as its own Restart does
  *    (restartPicksConversation): the resume picker for a provider whose
  *    Restart offers it, as a restore with no target does, else the
- *    conversation main keeps for the tab, when it keeps one (a Codex tab's);
+ *    conversation main keeps for the tab, when it keeps one (a Codex session's);
  *  - a plain terminal (a Terminal only tab, a partner terminal) starts again
  *    in its folder.
  * The start itself is the tab's own Restart (hooks/useRestartSession.ts:
