@@ -2943,3 +2943,131 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     }
   })
 })
+
+// aicc_planning #468: the uninstaller's Your data page, what every real
+// uninstall removes, and what stays on each system. The page wording itself
+// is held word for word by installer-branding-guard.test.ts.
+describe('the Feature Guide says what an uninstall removes and what stays on each system (aicc_planning #468)', () => {
+  const installer = () => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
+  const stays = () => APP_KNOWLEDGE_SECTIONS.flatMap((s) => s.body.split(/\n\n/)).find((p) => p.startsWith('What stays after removing the app.'))
+  const read = (...f: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...f), 'utf8')
+
+  it('the installer paragraph names what every uninstall removes, the Your data page and its two answers, the administrator prompt, and the silent and update rules', () => {
+    const p = installer()
+    expect(p).toContain("Uninstalling always removes the program, the updates the app downloaded, the in-app browser's temporary files, and the copy of the installer that Setup leaves in the claude-conductor-updater folder")
+    expect(p).toContain('Its second page, Your data, names your data and resources folders and asks whether to keep them, which is the default, or remove them.')
+    expect(p).toContain('so the next install opens on first-run setup and accounts you added in the app need signing in again')
+    // What the app made in its default data folder goes too whenever the data
+    // folder is another one, however it got there: the condition
+    // CccRemoveUserData tests (CccDefaultDataFolder against the data folder).
+    expect(p).toContain('If your data folder is not the default one, what the app made in its default data folder (AI Code Conductor in your local app data folder) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
+    expect(p).not.toContain('If you chose other folders at first-run setup')
+    expect(p).toContain('and so do your own Claude Code, Codex and SSH folders')
+    // Where Windows asks for administrator rights (the pinned electron-builder
+    // templates: the /allusers in Windows' own uninstall entry elevates before
+    // any page, and only a start with no switch while both installs exist
+    // asks later), and the elevated copy that will not act on another Windows
+    // user's Remove them (customUnInit), which now says so in a message.
+    expect(p).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
+    expect(p).toContain('Only when the uninstaller is started from its own folder while an install just for you also exists does Windows ask later, after Your data and the page that asks which install to remove, and if the uninstall then runs as a different Windows user from the one who chose Remove them, it removes none of the data and tells you so before it finishes.')
+    expect(p).not.toContain('If you also have an install just for you, Windows asks after Your data')
+    expect(p).not.toContain('its details say so')
+    // The flag removes what Remove them removes and no more: electron-builder's
+    // own step for it finds no flag (CccClearCommandLine).
+    expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, which then removes what Remove them removes and nothing more, and an update never removes any of it.')
+    // Only a folder named after the app loses the names another program could
+    // use (CccIsOwnFolder), and what was kept is said before the end, with the
+    // registry key kept when a whole folder was (CccRemoveUserDataIfAsked):
+    // whatever the choice, a downloaded update or browser profile still there
+    // (RemoveUserCaches), and after Remove them a folder where something
+    // stayed, a generic name kept and a folder that could not be read included.
+    expect(p).toContain('from a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed, and names another program could also use (sessions, logs, CONFIG, scripts, skills and the like) stay, whatever else is in it.')
+    expect(p).not.toContain('from a folder you chose that also holds things of yours')
+    expect(p).toContain("Before it finishes, the uninstaller names in one message any folder it kept: whichever you chose, one with a downloaded update or the in-app browser's profile it could not remove (a file still in use, say), and after Remove them, any folder where something of the app's stayed, such as a file still in use, a name another program could also use in a folder not named after AI Code Conductor, or a folder it could not read, such as one on a drive that is not connected.")
+    expect(p).toContain('When it left a whole data or resources folder as it is, its settings in the registry stay too, so a reinstall finds that folder again. A silent uninstall shows no message.')
+    expect(p).not.toContain("If you chose Remove them and something of the app's could not be removed safely")
+    const nshText = read('build', 'installer.nsh')
+    expect(nshText).toContain('MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:')
+    expect(nshText).toContain(`DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
+    // The CONFIG question it replaced is gone, here and in the uninstaller.
+    expect(p).not.toContain('the uninstaller asks whether to remove that too')
+    const nsh = read('build', 'installer.nsh')
+    expect(nsh).not.toMatch(/Also remove user configuration data/)
+    // The names the page and the paragraph share.
+    expect(nsh).toContain('!insertmacro MUI_HEADER_TEXT "Your data" ""')
+    expect(nsh).toContain('"Keep them."')
+    expect(nsh).toContain('"Remove them."')
+  })
+
+  it('says what stays on Windows, and which folders to delete by hand on a Mac and on Linux', () => {
+    const p = stays()
+    expect(p, 'a paragraph that starts What stays after removing the app.').toBeDefined()
+    expect(p).toContain('after an uninstall that keeps your data, the data and resources folders')
+    // The uninstaller's own copy: Windows removes it at the next restart only
+    // for an uninstall started as administrator (a delete set for the next
+    // restart needs one), so it never promises that for the default per-user one.
+    expect(p).toContain('stays behind, because a running program cannot delete itself: Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
+    expect(p).not.toContain('stays until Windows next restarts')
+    // What the message names, not a details list nobody is shown.
+    expect(p).toContain("Before it finishes, the uninstaller names in a message any downloaded update or in-app browser profile it could not remove, and, after Remove them, each folder where something of the app's stayed.")
+    expect(p).not.toContain("The uninstaller's details name anything else it could not remove.")
+    expect(p).toContain('A Mac and Linux have no uninstaller')
+    expect(p).toContain('On a Mac they are AI Code Conductor and claude-conductor, both in Library, Application Support in your home folder, and the hidden .ai-code-conductor folder in your home folder')
+    expect(p).toContain('(platform-config.json)')
+    expect(p).toContain('On Linux they are the hidden .ai-code-conductor folder in your home folder, which holds your data and that settings file, and claude-conductor in the hidden .config folder there.')
+    expect(p).toContain('stays in the system temp folder until the system clears it')
+    // The folders it names are the ones the app uses.
+    const paths = read('src', 'main', 'data-paths.ts')
+    expect(paths).toContain("brand: path.join(appSupport, 'AI Code Conductor')")
+    expect(paths).toContain("brand: path.join(homedir(), '.ai-code-conductor', 'data')")
+    const store = read('src', 'main', 'platform-config-store.ts')
+    expect(store).toContain("const BRAND_DIR = join(homedir(), '.ai-code-conductor')")
+    expect(store).toContain("const FILENAME = 'platform-config.json'")
+    expect(JSON.parse(read('package.json')).name).toBe('claude-conductor')
+  })
+
+  it('the user guide lists the same folders and the same two answers', () => {
+    const guide = read('docs', 'USER_GUIDE.md').replace(/\r\n/g, '\n')
+    const at = guide.indexOf('## Removing the app')
+    expect(at, 'a Removing the app section').toBeGreaterThan(-1)
+    const section = guide.slice(at, guide.indexOf('\n## ', at + 1))
+    for (const t of [
+      '**Keep them** (the default)',
+      '**Remove them**',
+      '--delete-app-data',
+      '`~/Library/Application Support/AI Code Conductor`',
+      '`~/Library/Application Support/claude-conductor`',
+      '`~/.ai-code-conductor/data`',
+      '`~/.config/claude-conductor`',
+      '`platform-config.json`',
+      '`%APPDATA%\\claude-conductor`',
+      '`%LOCALAPPDATA%\\claude-conductor-updater`',
+      '`%LOCALAPPDATA%\\AI Code Conductor`',
+    ]) {
+      expect(section, t).toContain(t)
+    }
+    // The same promise about the uninstaller's own copy as the Feature Guide.
+    const flat = section.replace(/\s+/g, ' ')
+    expect(flat).toContain('Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
+    expect(flat).not.toContain('stays until Windows next restarts')
+    // The same default data folder condition, and the same administrator
+    // prompt and refusal, as the Feature Guide.
+    expect(flat).toContain('If your data folder is not the default one, what CCC made in its default data folder (`%LOCALAPPDATA%\\AI Code Conductor`) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
+    expect(flat).not.toContain('If you chose other folders at first-run setup')
+    expect(flat).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
+    expect(flat).toContain('Only when the uninstaller is started from its own folder while an install just for you also exists does Windows ask later, after **Your data** and the page that asks which install to remove; if the uninstall then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data, and tells you so before it finishes.')
+    expect(flat).not.toContain('its details list says so')
+    // The same folder rule, message, registry rule and flag as the Feature Guide.
+    expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
+    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of CCC's stayed: a file still in use, a name another program could also use in a folder not named after CCC, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
+    expect(flat).not.toContain("The uninstaller's details list names anything else it could not remove.")
+    expect(flat).toContain('A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`, which then removes what **Remove them** removes and nothing more.')
+  })
+
+  it('none of the new text uses an em dash or says Codex tab', () => {
+    for (const text of [installer(), stays() ?? '']) {
+      expect(text).not.toMatch(new RegExp(String.fromCharCode(0x2014)))
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
+  })
+})

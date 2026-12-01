@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T11:02:44.491Z",
-  "head": "cc236618322f409faa97ca01897adba2274ac9dc",
-  "tree": "0a0e07d4720a890f7594b049fbc4f7d53c35ae48",
+  "generatedAt": "2026-12-01T13:35:07.896Z",
+  "head": "743362ac9c13b1edd2d451200a3e558e5628551f",
+  "tree": "b0eaf520f0f362af1efc309bd26a9787714c6f79",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4147,
-  "excludedFileCount": 683,
+  "trackedFileCount": 4148,
+  "excludedFileCount": 684,
   "scannedFileCount": 3464,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -140,7 +140,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1167,
-  "pathDigest": "b1d26968da879893c2c40f1745bd555b5625efad4c21df42b41d61bb1865f710",
+  "pathDigest": "0c0a68a2a721716d66ad815cb8efc61a0d031b9f803aec66fa4855bdf57b27e0",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -195,16 +195,17 @@
     {
       "path": "build/installer.nsh",
       "predicates": [
+        "P04",
         "P14"
       ],
-      "lineCount": 24
+      "lineCount": 51
     },
     {
       "path": "docs/USER_GUIDE.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 185
+      "lineCount": 186
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -5934,16 +5935,18 @@
     {
       "path": "tests/unit/main/installer-branding-guard.test.ts",
       "predicates": [
+        "P04",
         "P13"
       ],
-      "lineCount": 22
+      "lineCount": 40
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",
       "predicates": [
+        "P04",
         "P13"
       ],
-      "lineCount": 38
+      "lineCount": 67
     },
     {
       "path": "tests/unit/main/launch-bindings-held-screen.test.ts",
@@ -9149,7 +9152,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 481,
+      "lineCount": 484,
       "truncated": true
     },
     {
