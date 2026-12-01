@@ -246,7 +246,9 @@ foreach ($h in $state.holders) {
 $exe = Join-Path $Dir 'p15-holder.exe'
 $state2 = Get-State
 Start-Sleep -Seconds 1
-$left = @(Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -eq $exe) -or ($_.CommandLine -and $_.CommandLine.Contains($Dir)) } | ForEach-Object { "$($_.ProcessId) $($_.Name)" })
+# this end phase's own powershell and the cmd.exe that started it name -Dir too: not left over (fix after run 1)
+$own = @($PID, (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId)
+$left = @(Get-CimInstance Win32_Process | Where-Object { $own -notcontains $_.ProcessId -and (($_.ExecutablePath -eq $exe) -or ($_.CommandLine -and $_.CommandLine.Contains($Dir))) } | ForEach-Object { "$($_.ProcessId) $($_.Name)" })
 Out-Line ('state ' + (To-Json $state2))
 if ((Split-Path -Leaf $Dir) -like 'p15-*') { Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction SilentlyContinue }
 $lf = [ordered]@{ endedByProbe = $ended; processesLeft = $left; runFolderRemoved = (-not (Test-Path -LiteralPath $Dir)) }
