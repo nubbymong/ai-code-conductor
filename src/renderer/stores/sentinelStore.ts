@@ -43,13 +43,14 @@ export const useSentinelStore = create<SentinelUiState>((set, get) => ({
     // Subscribe before get (registryStore pattern); listener is process-lifetime.
     window.electronAPI.sentinel.onUpdate((snap) => get().applyUpdate(snap))
     try {
+      // Sentinel off answers null (aicc_planning#480): disabled is a
+      // first-class state (snap stays null, dot hidden), not an error.
       const snap = await window.electronAPI.sentinel.getState()
       // A push may have raced the invoke; never overwrite a fresher snapshot
       // with the stale request/reply result (could re-latch analyzing=true).
       if (snap && !get().snap) set({ snap })
     } catch {
-      // Sentinel disabled: handlers never registered, so the invoke rejects.
-      // Disabled is a first-class state (snap stays null, dot hidden), not an error.
+      // A failed read leaves snap as it is (null at start: dot hidden).
     }
   },
 
