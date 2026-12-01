@@ -968,9 +968,10 @@ function noteUnremovableAclPrincipal(named: string, status: number | null): bool
  * user is granted `DOMAIN\user` or a bare account name, and the read gives the
  * SID that name RESOLVED to, or LA for the computer's built-in Administrator
  * (aclEntriesFromSddl; aicc_planning#474). When the reads named principals
- * by their printed names, SYSTEM's came back localized too. Until a write has been read back, nothing is recognised and every call
- * writes -- the same cost the single strip-and-grant always paid, so the
- * unlearned state is never worse than what shipped.
+ * by their printed names, SYSTEM's came back localized too. Until a write
+ * has been read back, nothing is recognised and every call writes -- the
+ * same cost the single strip-and-grant always paid, so the unlearned state
+ * is never worse than what shipped.
  *
  * RESIDUAL: an attacker who can rewrite the DACL between our write and the read
  * back could teach this the wrong pair, and it is never re-learned. That takes
@@ -1368,9 +1369,9 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
     // the removals is the difference between an explicit `Authenticated
     // Users` being removed on such a machine and surviving. Each removal
     // carries the grants in the same invocation (remove, then grant), so no
-    // write leaves the folder without them. A
-    // granted principal's allow entries are never named here, only a deny
-    // entry of its; one that `/grant:r` leaves in place and that turned up
+    // write leaves the folder without them. A granted principal's allow
+    // entries are never named here, only a deny entry of its; one that
+    // `/grant:r` leaves in place and that turned up
     // after the strip-and-grant stays, counted as stranded, for the next
     // call's single replace. The list is the read-back's, so what is removed
     // and what counts as left is what the folder holds now (the inherited

@@ -1024,9 +1024,12 @@ export function folderReadFromSddl(sddl: string, userSid: string): FolderAclRead
 class NoNativeAnswer extends Error {}
 
 /** The SIDs of the accounts SDDL writes as a fixed abbreviation, which icacls
- *  is handed by SID (`*S-1-...`). One not here (LA, LG: this computer's own
- *  accounts) cannot be named to it. Also how the folder-rights read-back
- *  (account-profiles.ts, aclEntriesFromSddl) names these accounts. */
+ *  is handed by SID (`*S-1-...`). LA and LG (this computer's own built-in
+ *  Administrator and Guest) are not here because their SIDs are relative to
+ *  this computer; icacls does take them back starred (`*LA`, measured
+ *  2026-12-01), and the folder-rights step names them that way. Also how the
+ *  folder-rights read-back (account-profiles.ts, aclEntriesFromSddl) names
+ *  these accounts. */
 export const SDDL_WELL_KNOWN: Readonly<Record<string, string>> = {
   AN: 'S-1-5-7', AO: 'S-1-5-32-548', AU: 'S-1-5-11', BA: OWNER_ONLY_ADMINISTRATORS_SID, BG: 'S-1-5-32-546', BO: 'S-1-5-32-551',
   BU: 'S-1-5-32-545', CG: 'S-1-3-1', CO: 'S-1-3-0', ED: 'S-1-5-9', IU: 'S-1-5-4', LS: 'S-1-5-19', NO: 'S-1-5-32-556',

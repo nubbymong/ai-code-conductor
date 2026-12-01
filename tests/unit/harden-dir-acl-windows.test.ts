@@ -57,9 +57,10 @@ function icacls(args: string[]): boolean {
   } catch { return false }
 }
 
-/** The DACL entries icacls reports for `target`, one `principal:(flags)` each.
- *  Deliberately a second implementation of the parse in the module under test:
- *  if the two ever disagree the assertions here stop meaning anything. */
+/** The DACL entries icacls prints for `target`, one `principal:(flags)` each.
+ *  Used only for this file's own checks of its fixtures, independent of the
+ *  module under test, which reads the list as SDDL by SID since
+ *  aicc_planning#474 (aclEntriesFromSddl). */
 function aces(target: string): string[] {
   const out = execFileSync(ICACLS, [target], { encoding: 'utf8', windowsHide: true })
   return out
@@ -524,8 +525,10 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       // nothing inheritable from the parent (`explicit`) the child gets the
       // creator token's default DACL, which on THIS box carries an un-nameable
       // `NT AUTHORITY\LogonSessionId_0_<n>` (measured: `/remove` exits 1332
-      // every time) — so a fully hardened directory reads back as THREE entries
-      // and the learning gate has to discount it to recognise anything. On a
+      // every time) — so a fully hardened directory read back as THREE entries
+      // when reads gave printed names (measured before aicc_planning#474, when
+      // the module still read icacls' printed list), and the learning gate had
+      // to discount it to recognise anything. On a
       // machine whose default DACL has no such principal (GitHub's windows
       // runner) the two shapes coincide and this still asserts the invariant.
       // The message on the count assertion names which shape actually ran.
