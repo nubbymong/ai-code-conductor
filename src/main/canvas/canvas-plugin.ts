@@ -721,9 +721,9 @@ let ensured: string | undefined
 
 /**
  * Materialize the plugin under the resources dir and return its path for
- * `--plugin-dir`, or null when it could not be written or could not be made
- * whole and owner-only (rebuildSteps). The session then launches without it:
- * the plugin is a convenience, never a spawn blocker.
+ * `--plugin-dir`, or null when it could not be written or a folder of it was
+ * not the one its rebuild made (rebuildSteps). The session then launches
+ * without it: the plugin is a convenience, never a spawn blocker.
  *
  * The directory is WIPED and rewritten first, every app run.
  *
@@ -775,15 +775,17 @@ export function ensureCanvasPlugin(): string | null {
  * rebuild (ensureCanvasPlugin) and the one that hardens off the main thread
  * (ensureCanvasPluginOffThread) are one sequence and cannot differ in order.
  *
+ * A folder it could not make owner-only is logged and the rebuild goes on:
+ * that folder keeps whatever access its parent grants.
+ *
  * It throws, so the session starts without the plugin (the caller answers
- * null and memoises nothing), whenever it cannot hand out a tree that is
- * whole and owner-only:
- *   - a folder it could not make owner-only;
- *   - a folder it could not make itself: each is made once, not recursively
- *     (a parent that is gone is not made again from below it) and not over
+ * null and memoises nothing), whenever a folder of the tree is not one it
+ * made itself:
+ *   - a folder it could not make: each is made once, not recursively (a
+ *     parent that is gone is not made again from below it) and not over
  *     anything already there (right after the removal, nothing should be),
  *     so each folder below the root is made under a parent that this
- *     rebuild made and already made owner-only;
+ *     rebuild made, once that parent's hardening has answered;
  *   - a folder that is not, by the time its hardening answers or once the
  *     files are written, the folder this rebuild made (its file identity,
  *     never a link's): an answer about another folder at that path says
@@ -810,7 +812,9 @@ function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
     // would otherwise land 0755/0644 on POSIX and on whatever the resources
     // dir happens to grant on Windows. SKILL.md is instruction content fed to
     // the agent every session — its integrity is the whole point.
-    if (!(yield dir)) throw new Error(`could not make ${dir} owner-only; the session starts without the plugin`)
+    if (!(yield dir)) {
+      logWarn(`[canvas-plugin] could not restrict permissions on ${dir}; it keeps whatever access its parent grants`)
+    }
     if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
     made.push([dir, id])
   }
@@ -818,7 +822,7 @@ function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
     atomicWriteSecure(path.join(pluginDir, rel), bytes, 0o600)
   }
   // Last, before the caller hands the tree out (`ensured`): every folder, the
-  // root first, is still the one this rebuild made and made owner-only.
+  // root first, is still the one this rebuild made.
   for (const [dir, id] of made) {
     if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
   }

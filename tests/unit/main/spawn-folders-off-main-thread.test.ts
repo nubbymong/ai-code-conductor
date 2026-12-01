@@ -40,13 +40,16 @@
 //     not is no success, exactly as on the main thread;
 //   - a start waits for its folders at most one run's time limit and as long
 //     again, then goes on, and the writers do their folders themselves;
-//   - the plugin's rebuild, in either driver, hands out a whole tree that it
-//     made and made owner-only, or no plugin: a folder it could not make
-//     owner-only, a folder already there or a parent gone when it makes one
-//     (each is made once, never from below), or a folder that is no longer
-//     the one it made when its hardening answers or once the files are
-//     written, all mean no plugin; this holds with a synchronous rebuild run
-//     while the off-thread one waits on any folder;
+//   - the plugin's rebuild, in either driver, hands out only a tree whose
+//     every folder it made itself, or no plugin: a folder already there or a
+//     parent gone when it makes one (each is made once, never from below), or
+//     a folder that is no longer the one it made when its hardening answers
+//     or once the files are written (the root alone included), all mean no
+//     plugin; this holds with a synchronous rebuild run while the off-thread
+//     one waits on any folder. A folder it could not make owner-only, the
+//     root included, is logged and the tree is still handed out, each folder
+//     made once, as it always was, so the start and the spawn do not try it
+//     again;
 //   - nothing is held before main has started (armSpawnFoldersAhead), and
 //     main arms it at start, before the first window and the pty handlers
 //     (index.ts, read as text).
@@ -894,7 +897,7 @@ describe.runIf(process.platform === 'win32')('a start waits a bounded time for i
   })
 })
 
-describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out a whole tree it made and made owner-only, or no plugin', () => {
+describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out only a tree whose every folder it made itself, or no plugin', () => {
   const OWNED = ['', '.claude-plugin', 'skills', 'skills/agent-canvas', 'skills/canvas-plan', 'skills/conductor-vision']
   const name = (rel: string): string => rel || 'the root'
   /** Each folder of the tree as it is now: absent, never made owner-only, or
@@ -937,9 +940,9 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out a 
   // waits on a folder. However the synchronous one ends, the off-thread one
   // answers no plugin, because the folders at those paths are no longer the
   // ones it made; and any tree handed out is whole and owner-only.
-  // Mutation to prove these can fail: the rebuild before this round (each
-  // folder made recursively, a false answer logged and gone on from, and
-  // never asked whether a folder is still the one made).
+  // Mutation to prove these can fail: each folder made recursively and never
+  // asked whether a folder is still the one made (with a false answer logged
+  // and gone on from, as it is here too).
   for (const rel of OWNED) {
     for (const syncEnds of ['with its own tree', 'unable to make the root again after its removal'] as const) {
       it(`a synchronous rebuild while the off-thread one waits on the first read of ${name(rel)}, ending ${syncEnds}: the off-thread one hands out no plugin, and a tree handed out is whole and owner-only`, async () => {
@@ -1001,29 +1004,62 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out a 
       expect(fs.existsSync(P), 'not made again from below').toBe(false)
     })
 
-    // Mutation to prove this can fail: log a false answer and go on (as before).
-    it(`${driver}: a folder of the tree that cannot be made owner-only means no plugin, and no file is written`, async () => {
-      learnPairAtStart()
-      const skills = path.join(pluginDir(), 'skills')
-      h.shapeFor = (t) => (samePath(t, skills) ? { entries: [`${USERS}:(I)(OI)(CI)(RX)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
-      const answer = driver === 'the synchronous rebuild' ? ensureCanvasPlugin() : (await drive(ensureCanvasPluginOffThread())).value
-      expect(answer).toBeNull()
-      expect(canvasPluginMaterialized()).toBe(false)
-      expect(fs.existsSync(path.join(pluginDir(), '.claude-plugin', 'plugin.json')), 'no file written').toBe(false)
-    })
+    // Mutations to prove these can fail: a false answer means no plugin (the
+    // rebuild throws on it); a false answer makes that folder again before
+    // the rebuild goes on.
+    for (const rel of ['', 'skills']) {
+      it(`${driver}: ${rel ? 'a folder below the root' : 'the root'} that cannot be made owner-only is logged and the tree is still handed out, as it always was, and no folder is made twice`, async () => {
+        learnPairAtStart()
+        const P = pluginDir()
+        const refused = path.join(P, rel)
+        const broad = (): string[] => [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`]
+        h.shapeFor = (t) => (samePath(t, refused) ? { entries: broad(), refuseWrites: true } : { entries: broad() })
+        const ownedAt = (p: string): string | undefined => OWNED.find((r) => samePath(p, path.join(P, r)))
+        /** Each folder's file identity when its hardening first ran. */
+        const askedAbout = new Map<string, bigint>()
+        h.onStart = (argv) => {
+          const r = ownedAt(argv[0])
+          if (r !== undefined && !askedAbout.has(r)) askedAbout.set(r, fs.lstatSync(argv[0], { bigint: true }).ino)
+        }
+        /** How many times each folder was made (a call that made one). */
+        const madeTimes = new Map<string, number>()
+        const realMkdir = fs.mkdirSync
+        const spy = vi.spyOn(fs, 'mkdirSync').mockImplementation(((p: fs.PathLike, o?: fs.MakeDirectoryOptions) => {
+          const r = ownedAt(String(p))
+          const fresh = r !== undefined && !fs.existsSync(p)
+          const out = realMkdir.call(fs, p, o)
+          if (fresh && r !== undefined) madeTimes.set(r, (madeTimes.get(r) ?? 0) + 1)
+          return out
+        }) as typeof fs.mkdirSync)
+        let answer: string | null = null
+        try {
+          answer = driver === 'the synchronous rebuild' ? ensureCanvasPlugin() : (await drive(ensureCanvasPluginOffThread())).value
+        } finally {
+          spy.mockRestore()
+          h.onStart = null
+        }
+        expect(kinds(h.calls.filter((c) => samePath(c.argv[0], refused))), 'its hardening was asked, and tried to write').toContain('write')
+        expect(answer, 'handed out').toBe(P)
+        expect(canvasPluginMaterialized()).toBe(true)
+        expect(fs.existsSync(path.join(P, '.claude-plugin', 'plugin.json')), 'its files written').toBe(true)
+        expect(OWNED.map((r) => madeTimes.get(r) ?? 0), 'each folder made once').toEqual(OWNED.map(() => 1))
+        expect(OWNED.map((r) => fs.lstatSync(path.join(P, r), { bigint: true }).ino), 'each folder still the one its hardening was asked about').toEqual(OWNED.map((r) => askedAbout.get(r)))
+        expect(tree()).toEqual(OWNED.map((r) => `${name(r)}: ${r === rel ? 'not owner-only' : 'owner-only'}`))
+      })
+    }
   }
 
-  it('a plugin whose folder cannot be made owner-only is not waited for again for ten minutes, and the spawn\'s own step tries it on the main thread, again without the plugin', async () => {
+  // Mutation to prove this can fail: a false answer means no plugin (the
+  // rebuild throws on it), so the start and every spawn try it again.
+  it('a plugin whose folder cannot be made owner-only is handed out as it always was: the start does not try it again, and the spawn\'s own step starts no icacls', async () => {
     learnPairAtStart()
     const skills = path.join(pluginDir(), 'skills')
     h.shapeFor = (t) => (samePath(t, skills) ? { entries: [`${USERS}:(I)(OI)(CI)(RX)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
-    expect(canvasPluginMaterialized()).toBe(false)
-    expect(spawnFoldersWantHardeningAhead(), 'not waited for again').toBe(false)
-    let answer: string | null = ''
-    expect(mainThreadRuns(() => { answer = ensureCanvasPlugin() })).toBeGreaterThan(0)
-    expect(answer).toBeNull()
+    expect(canvasPluginMaterialized()).toBe(true)
+    expect(spawnFoldersWantHardeningAhead(), 'nothing left to do ahead').toBe(false)
+    expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir())), 'the spawn\'s own step starts none').toBe(0)
   })
 
   // Mutation to prove this can fail: make each folder recursively, or over a
@@ -1080,30 +1116,44 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out a 
     expect(fs.readdirSync(P), 'nothing made inside it').toEqual([])
   })
 
-  // Mutation to prove this can fail: hand the tree out without asking, once
-  // the files are written, whether its folders are still the ones made.
-  it('a root that is not still the folder this rebuild made once the files are written means no plugin', () => {
-    learnPairAtStart()
-    const P = pluginDir()
-    const last = path.join(P, 'skills', 'conductor-vision')
-    const aside = path.join(root, 'tree-aside')
-    let moved = false
-    // While the last folder's first read runs, the test makes the root and the
-    // folders above that one again in place, and moves that one into them, so
-    // it is still the folder made and its own answer still stands.
-    h.onStart = (argv) => {
-      if (moved || argv.length !== 1 || !samePath(argv[0], last)) return
-      moved = true
-      fs.renameSync(P, aside)
-      for (const rel of OWNED.slice(0, -1)) fs.mkdirSync(path.join(P, rel))
-      fs.renameSync(path.join(aside, 'skills', 'conductor-vision'), last)
-    }
-    const answer = ensureCanvasPlugin()
-    h.onStart = null
-    expect(moved).toBe(true)
-    expect(answer).toBeNull()
-    expect(canvasPluginMaterialized()).toBe(false)
-  })
+  // Mutations to prove these can fail: hand the tree out without asking, once
+  // the files are written, whether its folders are still the ones made; ask
+  // that of every folder but the root (`made.slice(1)`).
+  for (const driver of ['the synchronous rebuild', 'the off-thread rebuild'] as const) {
+    it(`${driver}: a root that is not still the folder this rebuild made once the files are written, every folder below it still the one made, means no plugin`, async () => {
+      learnPairAtStart()
+      const P = pluginDir()
+      const last = path.join(P, 'skills', 'conductor-vision')
+      const aside = path.join(root, 'tree-aside')
+      const below = OWNED.filter((rel) => rel !== '')
+      const idOf = (rel: string): bigint => fs.lstatSync(path.join(P, rel), { bigint: true }).ino
+      let rootBefore: bigint | null = null
+      let belowBefore: bigint[] = []
+      // While the last folder's first read runs (every other folder's own
+      // checks done by then), the test puts a new root in place and moves the
+      // two folders the root holds into it, so only the root is not the folder
+      // made: every folder below it is, and its own answer still stands.
+      h.onStart = (argv) => {
+        if (rootBefore !== null || argv.length !== 1 || !samePath(argv[0], last)) return
+        rootBefore = idOf('')
+        belowBefore = below.map(idOf)
+        fs.renameSync(P, aside)
+        fs.mkdirSync(P)
+        for (const rel of ['.claude-plugin', 'skills']) fs.renameSync(path.join(aside, rel), path.join(P, rel))
+      }
+      let answer: string | null = ''
+      try {
+        answer = driver === 'the synchronous rebuild' ? ensureCanvasPlugin() : (await drive(ensureCanvasPluginOffThread())).value
+      } finally {
+        h.onStart = null
+      }
+      expect(rootBefore, 'the root was put in place again').not.toBeNull()
+      expect(idOf(''), 'a new root').not.toBe(rootBefore)
+      expect(below.map(idOf), 'every folder below it still the one made').toEqual(belowBefore)
+      expect(answer).toBeNull()
+      expect(canvasPluginMaterialized()).toBe(false)
+    })
+  }
 })
 
 // What turns all of this on in the app is one line of index.ts. The cases

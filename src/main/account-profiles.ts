@@ -1324,11 +1324,11 @@ export function mkdirSecure(dir: string): void {
 /**
  * Make `dir` itself, once: not its parents (a parent that is not there fails,
  * it is not made from here) and not over anything already there (that fails
- * too). For a tree made folder by folder, each under a parent already made
- * owner-only (the canvas plugin's rebuild). Returns the new folder's file
- * identity (`realFolderId`), for the caller to ask later whether the folder
- * at that path is still this one; throws when it is not a real folder once
- * made.
+ * too). For a tree made folder by folder, each under a parent the caller made
+ * itself, once that parent's hardening has answered (the canvas plugin's
+ * rebuild). Returns the new folder's file identity (`realFolderId`), for the
+ * caller to ask later whether the folder at that path is still this one;
+ * throws when it is not a real folder once made.
  */
 export function mkdirOnce(dir: string): string {
   fs.mkdirSync(dir)

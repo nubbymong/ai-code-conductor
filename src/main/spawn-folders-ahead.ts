@@ -31,8 +31,9 @@
 // for it but the tab being started, and writes no token itself. A folder it
 // could not prove (a failure, a link, a machine whose list never settles) is
 // left to the writer's own step, which runs as before. The plugin's rebuild,
-// there as here, hands out no tree it could not make whole and owner-only:
-// the session then starts without the plugin (canvas-plugin.ts rebuildSteps).
+// there as here, hands out only a tree whose every folder is still the one
+// that rebuild made; otherwise the session starts without the plugin
+// (canvas-plugin.ts rebuildSteps).
 //
 // Armed by main at start (index.ts), on Windows only (elsewhere the step is a
 // chmod that starts nothing). A unit test that drives pty:spawn without

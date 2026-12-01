@@ -43,20 +43,23 @@ forced-load CI runs.
   arms the step is pinned by a source check, and the plugin's join being released, the folder
   join keeping a later caller's entry, and a folder not retried within its ten minutes each have
   a case that fails without them.
-- **Third review round.** The plugin's rebuild, in both drivers, hands out a whole tree that it
-  made and made owner-only, or no plugin. A rebuild that cannot make a folder owner-only starts
-  the session without the plugin and remembers nothing, so the start's ten-minute not-ready
-  memo applies. Each folder is made once (`mkdirOnce`: not recursively, not over anything
-  already there); each folder below the root under a parent already owner-only. Each must be the one
-  this rebuild made (its file identity, never a link's) when its hardening answers, and again,
-  the root first, before the tree is handed out. A machine where a plugin folder cannot be made
-  owner-only now starts its sessions without the plugin. A start waits for its folders at most
+- **Third review round.** The plugin's rebuild, in both drivers, hands out only a tree whose
+  every folder it made itself, or no plugin (the session then starts without it and nothing is
+  remembered, so the start's ten-minute not-ready memo applies). Each folder is made once
+  (`mkdirOnce`: not recursively, not over anything already there), each folder below the root
+  under a parent this rebuild made, once that parent's hardening has answered; a parent that is
+  gone, or an entry already there, means no plugin. Each folder must still be the one this
+  rebuild made (its file identity, never a link's) when its hardening answers, and again, the
+  root first, before the tree is handed out. A folder it cannot make owner-only is logged and the
+  rebuild goes on, as it always did. A start waits for its folders at most
   `SPAWN_FOLDERS_WAIT_MS` (one icacls run's time limit and as long again), then goes on, and the
   spawn's writers do their folders themselves, as before; the work runs on to its own end. New
   cases: off-thread reads and writes that do not end on their own with an answer (an error, a
   time-out, a signal, an exit code), the time limit on every off-thread run, a synchronous
-  rebuild while the off-thread one waits on each folder, and the folders asked only once the
-  Claude Code start lookup has answered.
+  rebuild while the off-thread one waits on each folder, the root or a folder below it that
+  cannot be made owner-only (the tree is still handed out, each folder made once), a root made
+  again with every folder below it kept (the last check refuses it), and the folders asked only
+  once the Claude Code start lookup has answered.
 - **Nothing to recover.** The bug was a UI freeze; nothing bad was left on disk.
 - **Out of scope, still on the main thread:** a profile's home and its `.claude` (setupProfileLinks)
   on its first start in ten minutes, the Ask Conductor help folder, and the config folder at
