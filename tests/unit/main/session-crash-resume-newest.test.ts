@@ -11,7 +11,8 @@
 //      is newer than the saved file, names another conversation, and its
 //      transcript is there (session-restore-newest.ts); anything else, and
 //      every file an older version saved with no newer record, restores
-//      exactly as before.
+//      exactly as before, apart from the one-tab rule pinned at the bottom
+//      of this file (aicc_planning#235).
 //   3. That runs before the first spawn, so the spawn's resume bind keeps
 //      the record on the newer conversation.
 //   4. A tab whose new transcript is not written yet (Claude Code writes it
