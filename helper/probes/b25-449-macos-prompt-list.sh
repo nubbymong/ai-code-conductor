@@ -43,11 +43,13 @@ done
 S=$(cat "$HOME/aicc-probes/setup-start" 2>/dev/null)
 S_LOCAL=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$S" '+%s' 2>/dev/null); S_LOCAL=$(date -r "${S_LOCAL:-0}" '+%Y-%m-%d %H:%M:%S')
 echo "@@since $S ($S_LOCAL local)"
-t 240 log show --start "$S_LOCAL" --style compact --predicate '(subsystem == "com.apple.TCC" OR process == "tccd" OR process == "syspolicyd" OR process == "UserNotificationCenter") AND (eventMessage CONTAINS[c] "aicc-helper" OR eventMessage CONTAINS[c] "/claude" OR eventMessage CONTAINS[c] "codex-cli" OR eventMessage CONTAINS[c] ".local/bin/codex" OR eventMessage CONTAINS[c] "osascript" OR eventMessage CONTAINS[c] "prompt")' 2>&1 \
+t 240 log show --start "$S_LOCAL" --style compact --predicate '(subsystem == "com.apple.TCC" OR process == "tccd" OR process == "syspolicyd" OR process == "UserNotificationCenter") AND (eventMessage CONTAINS[c] "aicc-helper" OR eventMessage CONTAINS[c] "/claude" OR eventMessage CONTAINS[c] "codex-cli" OR eventMessage CONTAINS[c] ".local/bin/codex" OR eventMessage CONTAINS[c] "osascript")' 2>&1 \
   | grep -v -E '^Timestamp' | sed -E 's/^([0-9-]+ [0-9:.]+) +[A-Za-z]+ +([a-zA-Z]+)\[[0-9:a-f]+\]/\1 \2/' | cut -c1-330 | tail -80 > "$HOME/aicc-probes/449-log.txt"
 echo "@@logexit $?"
 echo "@@log-lines $(wc -l < "$HOME/aicc-probes/449-log.txt" | tr -d ' ')"
-echo "@@prompt-lines $(grep -c -i -E 'prompt|alert|UserNotificationCenter' "$HOME/aicc-probes/449-log.txt")"
+# (fix after run 1: the word "prompt" alone matched every system request; now only lines naming
+# these programs are kept, and prompt decisions are counted among them)
+echo "@@prompt-lines $(grep -i -E 'prompt|alert|UserNotificationCenter' "$HOME/aicc-probes/449-log.txt" | grep -v -c "Platform binary prompting is 'Deny'")"
 echo "@@services $(grep -o 'service=kTCCService[A-Za-z]*' "$HOME/aicc-probes/449-log.txt" | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
 sed 's/^/@@log /' "$HOME/aicc-probes/449-log.txt"
 rm -f "$HOME/aicc-probes/449-log.txt"
