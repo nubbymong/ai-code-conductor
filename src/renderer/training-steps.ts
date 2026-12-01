@@ -670,11 +670,12 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '2.1.3',
     section: 'admin',
     summary:
-      'One card for **This computer** and its **session helper**, a small program that comes with the app: what it is doing, its version, its self-test, and the terminals it holds. With **Plain terminals through the session helper** on (Settings, General; a preview, off by default), a Terminal only tab on this computer and the partner terminal of a session on this computer run inside the helper, so on Windows they keep running if the app crashes. With **Claude Code and Codex sessions through the session helper** on (also a preview, off by default), your Claude Code and Codex sessions on this computer run inside it too.',
+      'A card for **This computer** and its **session helper**, a small program that comes with the app: what it is doing, its version and its self-test, and a second card for the terminals it holds. With **Plain terminals through the session helper** on (Settings, General; a preview, off by default), a Terminal only tab on this computer and the partner terminal of a session on this computer run inside the helper, so on Windows they keep running if the app crashes. With **Claude Code and Codex sessions through the session helper** on (also a preview, off by default), your Claude Code and Codex sessions on this computer run inside it too.',
     highlights: [
       'The helper reads **Off**, **Not installed**, **Starting**, **Ready** or **Failed**, and a failure comes with its reason',
       'Its version and its last **self-test**, with the time it ran; **Run self-test** runs it again',
       'The card leads with the mark of this computer\'s system and names it with its version and architecture, for example Windows 11 and x86-64 (a Mac shows a plain laptop outline and the word macOS)',
+      'The same card lists your Claude Code accounts (Codex accounts are not listed there), each **Signed in**, **Not signed in** or **Inactive**; **Manage** opens Settings, Accounts',
       'Each held terminal on one line: its name, whether it is a Terminal, a Partner terminal, or a Claude Code or Codex session, when it started, and **Attached** or **Detached** (waiting for the app); point at those words for more',
       '**Re-attach** connects a detached terminal again, and opens a Terminal only tab for one no tab shows; **End** stops one after you confirm',
       'After a crash on Windows, open the app within two minutes and resume your sessions: each held terminal shows again in its tab, with what it printed meanwhile, up to the last 2 MiB. Quitting normally ends them',

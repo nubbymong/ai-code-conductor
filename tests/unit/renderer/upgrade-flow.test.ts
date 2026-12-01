@@ -233,17 +233,20 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     // join a second: someone going from beta.18 to beta.19 read only
     // beta.18's six lines. 2.1.3-beta.21 adds three: the clipboard paste, the
     // right-click send to all, and pictures and reviews on a helper machine.
-    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.'])
+    // 2.1.3-beta.23 adds one: the Machines page's kinds, filter and sort.
+    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.'])
   })
 
   it('nothing curated since the anchor gives nothing: the page then shows its fixes line, never an older set', () => {
     // The beta.2 rule fell back to the NEWEST set on a line with none of its
     // own, which is the owner's complaint again on the next patch (O1 verdict).
-    // The anchor is the newest curated tag (2.1.3-beta.21 since its three
+    // The anchor is the newest curated tag (2.1.3-beta.23 since its one line,
+    // the Machines kinds; 2.1.3-beta.21 before it, since its three
     // lines; 2.1.3-beta.19 before it, since its text smoke's line).
-    expect(titlesFor('2.1.3-beta.21')).toEqual([])
-    expect(titlesFor('2.1.3-beta.19')).toEqual(['Pictures through the clipboard.', 'Send to all sessions.', 'Pictures, reviews on a machine.'])
-    expect(titlesFor('2.1.3-beta.17')).toEqual(['Pictures through the clipboard.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.'])
+    expect(titlesFor('2.1.3-beta.23')).toEqual([])
+    expect(titlesFor('2.1.3-beta.21')).toEqual(['Machines show their kind.'])
+    expect(titlesFor('2.1.3-beta.19')).toEqual(['Pictures through the clipboard.', 'Machines show their kind.', 'Send to all sessions.', 'Pictures, reviews on a machine.'])
+    expect(titlesFor('2.1.3-beta.17')).toEqual(['Pictures through the clipboard.', 'Machines show their kind.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.'])
     expect(titlesFor('2.2.0')).toEqual([])
   })
 

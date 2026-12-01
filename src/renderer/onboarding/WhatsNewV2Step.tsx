@@ -237,6 +237,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.6', upgradeOnly: true, title: 'A Machines page.', desc: 'A page on the left rail shows this computer\'s session helper and what it holds.' },
       { since: '2.1.3-beta.16', upgradeOnly: true, title: 'Snap, its own overlay.', desc: 'On Windows, Snap takes its picture with its own overlay: a rectangle or the whole screen.' },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures through the clipboard.', desc: 'Alt+V and Snap press the assistant\'s own paste key, so no file path is typed; Ctrl+V pastes a picture too.' },
+      { since: '2.1.3-beta.23', upgradeOnly: true, title: 'Machines show their kind.', desc: 'Each card leads with its system\'s mark; on Windows, the machines you added filter and sort.' },
     ],
   },
   {
