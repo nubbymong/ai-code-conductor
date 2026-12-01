@@ -2886,7 +2886,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     }
   }, 60_000)
 
-  it('the staged updates go only from a data folder that passes the data removal\'s checks, and never when it or its updates folder is a link', () => {
+  it('the staged updates go only from an updates folder that passes the data removal\'s checks, and never when it or the data folder is a link', () => {
     // Silent, without --delete-app-data: the caches go, the data stays.
     const update = (d: string) => join(d, 'updates', 'ccc-upd-a1B2c3', 'AI-Code-Conductor-2.1.3.exe')
 
@@ -2921,6 +2921,41 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // and its note says what was left.
     expect(rc.log).not.toContain('because it is, holds or is inside your Claude Code, Codex or SSH folder.')
   }, 120_000)
+
+  it('copies the whole path, whatever characters it holds: Remove them takes a data folder under a parent with a zero-width non-joiner in its name, with its staged updates, and nothing above or beside it', () => {
+    const root = join(uwork, 'un468-whole-path')
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+    const profile = join(root, 'me')
+    dir(profile)
+    // A parent named as a Persian name may be written. The two folders are
+    // recorded in the registry, as the installer records them.
+    const parent = join(root, `ab${String.fromCharCode(0x200c)}cd`)
+    const data = join(parent, 'AI Code Conductor')
+    const res = join(data, 'resources')
+    const made = [
+      join(data, 'sessions', 'tabs.json'),
+      join(data, 'tokenomics.db'),
+      join(data, 'updates', 'ccc-upd-a1B2c3', 'AI-Code-Conductor-2.1.3.exe'),
+      join(res, 'CONFIG', 'settings.json'),
+      join(res, 'account-profiles', 'profile-abc123-def456', 'x.json'),
+    ]
+    for (const p of made) file(p)
+    file(join(parent, 'keep.txt'), 'keep')
+    // Beside the parent, a folder that holds names the app makes and is not
+    // a folder of the app's: everything in it stays.
+    const beside = join(root, 'ab')
+    const besideFiles = [join(beside, 'tokenomics.db'), join(beside, 'account-profiles', 'p', 'x.json'), join(beside, 'updates', 'ccc-upd-b', 'setup.exe')]
+    for (const p of besideFiles) file(p, 'keep')
+    const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, remove: true })
+    for (const p of made) expect(existsSync(p), `${p} is removed`).toBe(false)
+    expect(existsSync(res), 'the resources folder, named by the app and emptied, goes').toBe(false)
+    expect(existsSync(data), 'the data folder, named by the app and emptied, goes').toBe(false)
+    expect(readFileSync(join(parent, 'keep.txt'), 'utf-8'), 'the folder above it stays, with what is in it').toBe('keep')
+    for (const p of besideFiles) expect(readFileSync(p, 'utf-8'), `${p} stays`).toBe('keep')
+    // Everything asked for went: the key goes, and no message.
+    expect(r.key.data, 'the brand key goes').toBeNull()
+    expect(r.box).toBeNull()
+  }, 60_000)
 
   /**
    * A junction named `name` in `parent`, leading to `target`: made under

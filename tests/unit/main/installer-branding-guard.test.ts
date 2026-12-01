@@ -1734,6 +1734,19 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       .filter((l) => l.macro !== null && names.has(l.macro) && l.code !== '' && !/^!macro(end)?\b/.test(l.code))
       .map((l) => ({ macro: l.macro as string, code: l.code }))
   }
+  /**
+   * StrCmp as NSIS runs it, for the ports below that follow pinned lines step
+   * for step: lstrcmpiW, so case does not count, and some characters count as
+   * nothing. Each of these compares equal to "" (measured on Windows 11):
+   * soft hyphen, an unassigned Greek code point, the Arabic tatweel, the
+   * zero-width non-joiner and joiner, the direction marks and embeddings, the
+   * word joiner, a variation selector and the byte order mark.
+   */
+  const COUNT_AS_NOTHING = [0x00ad, 0x0378, 0x0640, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202c, 0x2060, 0xfe0f, 0xfeff].map((c) => String.fromCharCode(c))
+  const strCmp = (a: string, b: string) => {
+    const seen = (s: string) => [...s].filter((c) => !COUNT_AS_NOTHING.includes(c)).join('').toLowerCase()
+    return seen(a) === seen(b)
+  }
 
   it('the Welcome page and the Your data page say what the owner approved on 1 Dec 2026, word for word', () => {
     const src = readNsh()
@@ -2266,8 +2279,11 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'StrLen $R7 "${DIR}"',
       'StrCpy $R6 "${PATH}" $R7',
       '${If} $R6 == "${DIR}"',
+      // Where ${PATH} ends is told by its length, whatever character comes
+      // after ${DIR} in it.
+      'StrLen $R6 "${PATH}"',
       'StrCpy $R5 "${PATH}" 1 $R7',
-      '${If} $R5 == ""',
+      '${If} $R6 == $R7',
       '${OrIf} $R5 == "\\"',
       'StrCpy ${OUT} 1',
       // ${DIR} already ends at a separator, as "X:\" does.
@@ -2280,16 +2296,25 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${EndIf}',
       '${EndIf}',
     ])
-    // The pinned lines, step for step: StrCpy's length (0 gives "") and
-    // offset (-1 from the end), and == ignoring case, as StrCmp does.
+    // The pinned lines, step for step: StrLen, StrCpy's length (0 gives "")
+    // and offset (-1 from the end), and == as StrCmp does (strCmp, above).
     const inside = (dir: string, path: string) => {
-      if (path === '') return 0
+      if (strCmp(path, '')) return 0
       const head = dir.length === 0 ? '' : path.slice(0, dir.length)
-      if (head.toLowerCase() !== dir.toLowerCase()) return 0
+      if (!strCmp(head, dir)) return 0
       const next = path.slice(dir.length, dir.length + 1)
-      if (next === '' || next === '\\') return 1
-      return dir.slice(-1) === '\\' ? 1 : 0
+      if (strCmp(String(path.length), String(dir.length)) || strCmp(next, '\\')) return 1
+      return strCmp(dir.slice(-1), '\\') ? 1 : 0
     }
+    // A folder whose name goes on past ${DIR}'s, whatever the next character
+    // is, is beside it, not in it.
+    const zwnj = String.fromCharCode(0x200c)
+    for (const c of COUNT_AS_NOTHING) expect(inside('C:\\Users\\ab', `C:\\Users\\ab${c}cd`), `U+${c.charCodeAt(0).toString(16)}`).toBe(0)
+    expect(inside(`C:\\Users\\ab${zwnj}cd`, `C:\\Users\\ab${zwnj}cd\\Data`)).toBe(1)
+    expect(inside(`C:\\Users\\ab${zwnj}cd`, `C:\\Users\\ab${zwnj}cd`)).toBe(1)
+    // The ports' compare is NSIS's: a test of the next character against ""
+    // would take that folder for ${DIR} itself.
+    expect(strCmp(zwnj, '')).toBe(true)
     expect(inside('C:\\', 'C:\\Users\\me\\Data')).toBe(1)
     expect(inside('c:\\', 'C:\\x')).toBe(1)
     expect(inside('C:\\', 'C:\\')).toBe(1)
@@ -2314,6 +2339,155 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${If} ${OUT} != 1',
       '!insertmacro IsSameOrInside "${B}" "${A}" ${OUT}',
       '${EndIf}',
+    ])
+  })
+
+  it('CanonPathPair copies the whole path, whatever characters it holds: the copy runs for the path\'s length, read once, and never hands back part of a path', () => {
+    const lines = analyse(readNsh())
+    expect(bodyCode(lines, 'CanonPathPair')).toEqual([
+      'StrCpy ${OUT_PLAIN} ""',
+      'StrCpy ${OUT_SHORT} ""',
+      'StrLen $cccCanonTmp "${PATH}"',
+      '${If} $cccCanonTmp > 0',
+      'StrCpy $cccCanonWork ""',
+      'StrCpy $cccCanonIdx 0',
+      '${Do}',
+      // The copy's one way out: the index reaches the length.
+      '${If} $cccCanonIdx >= $cccCanonTmp',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $cccCanonChar "${PATH}" 1 $cccCanonIdx',
+      '${If} $cccCanonChar == "/"',
+      'StrCpy $cccCanonChar "\\"',
+      '${EndIf}',
+      'StrCpy $cccCanonWork "$cccCanonWork$cccCanonChar"',
+      'IntOp $cccCanonIdx $cccCanonIdx + 1',
+      '${Loop}',
+      // Trailing separators, but never below "X:\".
+      '${Do}',
+      'StrLen $cccCanonIdx "$cccCanonWork"',
+      '${If} $cccCanonIdx < 4',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $cccCanonChar "$cccCanonWork" 1 -1',
+      '${If} $cccCanonChar != "\\"',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $cccCanonWork "$cccCanonWork" -1',
+      '${Loop}',
+      'StrCpy ${OUT_PLAIN} "$cccCanonWork"',
+      'ClearErrors',
+      'GetFullPathName /SHORT $cccCanonTmp "$cccCanonWork"',
+      '${If} ${Errors}',
+      '${OrIf} $cccCanonTmp == ""',
+      'StrCpy ${OUT_SHORT} "$cccCanonWork"',
+      '${Else}',
+      'StrCpy ${OUT_SHORT} "$cccCanonTmp"',
+      '${EndIf}',
+      'ClearErrors',
+      '${EndIf}',
+    ])
+    // The plain spelling, step for step: StrLen, StrCpy of one character at
+    // the index, and == as StrCmp does (strCmp, above).
+    const plain = (path: string) => {
+      const len = path.length
+      if (!(len > 0)) return ''
+      let work = ''
+      for (let i = 0; ; i++) {
+        if (i >= len) break
+        const c = path.slice(i, i + 1)
+        work += strCmp(c, '/') ? '\\' : c
+      }
+      while (work.length >= 4 && strCmp(work.slice(-1), '\\')) work = work.slice(0, -1)
+      return work
+    }
+    const zwnj = String.fromCharCode(0x200c)
+    const data = `C:\\Users\\ab${zwnj}cd\\AppData\\Local\\AI Code Conductor`
+    expect(plain(data)).toBe(data)
+    for (const c of COUNT_AS_NOTHING) {
+      const p = `C:\\Users\\ab${c}cd\\Data`
+      expect(plain(p), `U+${c.charCodeAt(0).toString(16)}`).toBe(p)
+      // Each compares equal to "", so only a copy that runs for the length
+      // reads past it.
+      expect(strCmp(c, '')).toBe(true)
+    }
+    expect(plain(`C:/Users/ab${zwnj}cd/Data/`)).toBe(`C:\\Users\\ab${zwnj}cd\\Data`)
+    expect(plain('C:\\')).toBe('C:\\')
+    expect(plain('')).toBe('')
+    // A long path comes back whole, never a part of it: no NSIS string is
+    // longer than NSIS_MAX_STRLEN, so the copy needs no other bound.
+    const long = `C:\\${'a'.repeat(600)}\\Data`
+    expect(plain(long)).toBe(long)
+    // The scratch it writes before it reads the path is its own: no caller
+    // hands it, or a macro that hands it on, one of the $cccCanon* variables.
+    const inputs = lines.filter((l) => /^!insertmacro (CanonPathPair|PathsOverlapCanon|IsSameOrInsideCanon|CccSameFolder)\b/.test(l.code))
+    expect(inputs.length).toBeGreaterThan(10)
+    const handed = (code: string) => nsisArgs(code.replace(/^!insertmacro \S+\s*/, '')).slice(0, /^!insertmacro CanonPathPair\b/.test(code) ? 1 : 2)
+    expect(inputs.filter((l) => handed(l.code).some((a) => a.includes('$cccCanon'))).map((l) => l.code)).toEqual([])
+  })
+
+  it('no loop over a path, a name or the notes in the removal code ends on a compare with "": each runs for the length it read, so a path holding any character is read whole', () => {
+    const lines = analyse(readNsh())
+    // A test of a value read at a moving position (one character, or a few,
+    // at an index the loop moves) against "".
+    const endsOnEmpty = (body: string[]) => {
+      const walked = new Set(body.map((c) => /^StrCpy (\$\w+) "[^"]*" \d+ \$\{?\w+\}?$/.exec(c)?.[1]).filter((v): v is string => v !== undefined))
+      return body.filter((c) => {
+        const v = /^\$\{(?:If|OrIf|ElseIf|AndIf)\} (\$\w+) == ""$/.exec(c)?.[1] ?? /^StrCmpS? (\$\w+) ""/.exec(c)?.[1]
+        return v !== undefined && walked.has(v)
+      })
+    }
+    // The check itself, on the shapes it is for.
+    expect(endsOnEmpty(['StrCpy $cccCanonChar "${PATH}" 1 $cccCanonIdx', '${If} $cccCanonChar == ""', '${ExitDo}', '${EndIf}'])).toEqual(['${If} $cccCanonChar == ""'])
+    expect(endsOnEmpty(['StrCpy $1 "${DIR}\\" 4 $0', '${If} $1 == ""'])).toEqual(['${If} $1 == ""'])
+    expect(endsOnEmpty(['StrCpy $R7 "${LIST}" 1 ${POS}', '${OrIf} $R7 == ""'])).toEqual(['${OrIf} $R7 == ""'])
+    expect(endsOnEmpty(['StrCpy $2 "$9" 1 $0', 'StrCmp $2 "" done'])).toEqual(['StrCmp $2 "" done'])
+    expect(endsOnEmpty(['StrLen $3 "$9"', 'StrCpy $2 "$9" 1 $0', '${If} $0 >= $3', '${ElseIf} $2 == "|"'])).toEqual([])
+    // Everything the caches, the data removal, the hand-over, Setup's copy
+    // and the leftovers report reach.
+    const roots = ['RemoveUserCaches', 'CccRemoveUserDataIfAsked', 'customUnInit', 'CccRemoveInstallerCopy', 'CccReportLeftFiles']
+    const names = [...new Set(roots.flatMap((r) => [...reachableMacros(r, lines)]))]
+    expect(names).toEqual(expect.arrayContaining(['CanonPathPair', 'IsSameOrInside', 'CccUserFolderUsable', 'CccPrintHelperNotes', 'CccRemoveTree', 'CccRemoveAppNamesIn', 'CccAddStillThere', 'CccIsOwnFolder']))
+    expect(names.flatMap((m) => endsOnEmpty(bodyCode(lines, m)).map((c) => `${m}: ${c}`))).toEqual([])
+    // FileFunc's GetParent and GetFileName read a path back from its end and
+    // stop at a compare with "". Of all that code only CccIsOwnFolder uses
+    // them, and it answers "the app's own" (2) only for an exact name of the
+    // app's, so a name it does not read whole keeps more, never less.
+    expect(names.flatMap((m) => bodyCode(lines, m).filter((c) => /\$\{(?:GetParent|GetFileName|GetBaseName|GetFileExt|GetRoot)\}/.test(c)).map((c) => `${m}: ${c}`))).toEqual([
+      'CccIsOwnFolder: ${GetFileName} "${DIR}" $0',
+      'CccIsOwnFolder: ${GetParent} "${DIR}" $2',
+      'CccIsOwnFolder: ${GetFileName} "$2" $2',
+    ])
+    expect(bodyCode(lines, 'CccIsOwnFolder').filter((c) => /^StrCpy \$\{OUT\}/.test(c))).toEqual(['StrCpy ${OUT} 0', 'StrCpy ${OUT} 2', 'StrCpy ${OUT} 2'])
+    // The notes printer the caches share with the helper clean-up, line for
+    // line: it reads the notes for their length.
+    expect(bodyCode(lines, 'CccPrintHelperNotes')).toEqual([
+      'Push $0',
+      'Push $1',
+      'Push $2',
+      'Push $3',
+      'StrLen $3 "$9"',
+      'StrCpy $0 0',
+      'StrCpy $1 ""',
+      '${Do}',
+      'StrCpy $2 "$9" 1 $0',
+      '${If} $0 >= $3',
+      '${If} $1 != ""',
+      'DetailPrint "$1"',
+      '${EndIf}',
+      '${ExitDo}',
+      '${ElseIf} $2 == "|"',
+      'DetailPrint "$1"',
+      'StrCpy $1 ""',
+      '${Else}',
+      'StrCpy $1 "$1$2"',
+      '${EndIf}',
+      'IntOp $0 $0 + 1',
+      '${Loop}',
+      'Pop $3',
+      'Pop $2',
+      'Pop $1',
+      'Pop $0',
     ])
   })
 
@@ -2819,13 +2993,14 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${If} ${OUT} != 1',
       '!insertmacro ${SAY} "..."',
       '${Else}',
-      // No . or .. step anywhere in it.
+      // No . or .. step anywhere in it, read for its whole length.
+      'StrLen $R7 "${DIR}\\"',
       'StrCpy $0 0',
       '${Do}',
-      'StrCpy $1 "${DIR}\\" 4 $0',
-      '${If} $1 == ""',
+      '${If} $0 >= $R7',
       '${ExitDo}',
       '${EndIf}',
+      'StrCpy $1 "${DIR}\\" 4 $0',
       'StrCpy $2 "$1" 3',
       '${If} $1 == "\\..\\"',
       '${OrIf} $2 == "\\.\\"',
@@ -2841,13 +3016,15 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'StrLen $0 "${DIR}"',
       'StrCpy $1 "${DIR}" 2',
       '${If} $1 == "\\\\"',
+      // The backslashes after \\, over the path's whole length.
+      'StrCpy $R7 $0',
       'StrCpy $0 2',
       'StrCpy $2 0',
       '${Do}',
-      'StrCpy $1 "${DIR}" 1 $0',
-      '${If} $1 == ""',
+      '${If} $0 >= $R7',
       '${ExitDo}',
       '${EndIf}',
+      'StrCpy $1 "${DIR}" 1 $0',
       '${If} $1 == "\\"',
       'IntOp $2 $2 + 1',
       '${EndIf}',
@@ -2883,10 +3060,23 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'StrCpy ${OUT} 0',
       'StrCpy $1 "${DIR}"',
       '${Do}',
-      '${GetParent} "$1" $2',
-      '${If} $2 == ""',
+      // The folder above: all before the last backslash, found by position
+      // from the length, so every character of the path counts.
+      'StrLen $2 "$1"',
+      '${Do}',
+      'IntOp $2 $2 - 1',
+      '${If} $2 < 0',
       '${ExitDo}',
       '${EndIf}',
+      'StrCpy $R7 "$1" 1 $2',
+      '${If} $R7 == "\\"',
+      '${ExitDo}',
+      '${EndIf}',
+      '${Loop}',
+      '${If} $2 < 1',
+      '${ExitDo}',
+      '${EndIf}',
+      'StrCpy $2 "$1" $2',
       '${If} ${FileExists} "$2\\*.*"',
       '${IfNot} ${FileExists} "$1"',
       'StrCpy ${OUT} 2',
@@ -2964,18 +3154,24 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(usableSrc).toContain('!insertmacro ${SAY} "Left ${DIR} as it is, because its name ends in a space or a dot."')
     expect(usableSrc).toContain('!insertmacro ${SAY} "Nothing to remove in ${DIR}: it is not there."')
     expect(usableSrc).toContain('!insertmacro ${SAY} "Left ${DIR} as it is, because it could not be read."')
-    // The pinned walk up, step for step, over a made-up disk: GetParent as
-    // FileFunc has it (trailing backslashes off, then all before the last
-    // one, or ""), FileExists "<folder>\*.*" as "it can be listed", and
-    // FileExists "<path>" as "the folder above lists an entry of its name".
+    // The pinned walk up, step for step, over a made-up disk: the folder
+    // above as the pinned lines find it (all before the last backslash, by
+    // position from the length, with == as StrCmp does, or "" when there is
+    // none or it is the first character), FileExists "<folder>\*.*" as "it
+    // can be listed", and FileExists "<path>" as "the folder above lists an
+    // entry of its name".
     const getParent = (p: string) => {
-      let s = p
-      while (s.slice(-1) === '\\') s = s.slice(0, -1)
-      const at = s.lastIndexOf('\\')
-      return at < 0 ? '' : s.slice(0, at)
+      let at = p.length
+      for (;;) {
+        at -= 1
+        if (at < 0) break
+        if (strCmp(p.slice(at, at + 1), '\\')) break
+      }
+      return at < 1 ? '' : p.slice(0, at)
     }
+    const zwnj = String.fromCharCode(0x200c)
     const listable = new Set(['C:', 'C:\\Users', 'C:\\Users\\me', 'C:\\Users\\me\\AppData', 'C:\\Users\\me\\AppData\\Local'])
-    const entries = new Set([...listable, 'C:\\Users\\me\\AppData\\Local\\Dangling', 'C:\\Users\\me\\AppData\\Local\\Locked'])
+    const entries = new Set([...listable, 'C:\\Users\\me\\AppData\\Local\\Dangling', 'C:\\Users\\me\\AppData\\Local\\Locked', `C:\\Users\\ab${zwnj}cd`])
     const answer = (dir: string) => {
       let out = 0
       let p = dir
@@ -3005,6 +3201,10 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(getParent('E:')).toBe('')
     expect(getParent('\\\\nas')).toBe('\\')
     expect(getParent('\\')).toBe('')
+    // Every character of the path counts, whatever it is.
+    expect(getParent(`C:\\Users\\ab${zwnj}cd`)).toBe('C:\\Users')
+    expect(answer(`C:\\Users\\ab${zwnj}cd\\AppData\\Local\\AI Code Conductor`)).toBe(0)
+    expect(answer(`C:\\Users\\me\\AppData\\Local\\ab${zwnj}cd`)).toBe(2)
     // It shows no line itself: each goes to the macro its caller names.
     expect(usable.filter((c) => /^DetailPrint\b/.test(c))).toEqual([])
     expect(bodyCode(lines, 'CccDetail')).toEqual(['DetailPrint "${TEXT}"'])
@@ -3424,52 +3624,51 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(here.slice(-14, -11).map(quietNote)).toEqual(['${If} $9 == ""', '!insertmacro CccHelperNote "..."', '${EndIf}'])
   })
 
-  it('the staged updates go only from an updates folder that passes the data removal\'s checks, so a Claude Code folder elsewhere in the data folder keeps none of them, and only when neither it nor the data folder is a link; one still there is named in the message', () => {
+  it('the staged updates go only when neither the updates folder nor the data folder is a link, checked first so the note names the link, and only from an updates folder that passes the data removal\'s checks, so a Claude Code folder elsewhere in the data folder keeps none of them; one still there is named in the message', () => {
     const lines = analyse(readNsh())
-    const here = bodyCode(lines, 'RemoveUserCachesHere').map(quietNote)
-    const at = here.indexOf('!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS')
+    const raw = bodyCode(lines, 'RemoveUserCachesHere')
+    const here = raw.map(quietNote)
+    const at = raw.indexOf('!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS')
     expect(at).toBeGreaterThan(-1)
-    expect(here.slice(at, at + 16)).toEqual([
+    // Line for line, each note beside the test it answers.
+    expect(raw.slice(at, at + 16)).toEqual([
       '!insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS',
       // Held in a register: the check below writes $cccCanonA itself.
       'StrCpy $R1 "$cccCanonA"',
       'StrCpy $R0 "$R1\\updates"',
       '${If} ${FileExists} "$R0\\*.*"',
-      // The same check every data folder passes before anything goes from it
-      // (a whole path, not a drive, not a link, not the user's folder,
-      // Windows or the Claude Code, Codex or SSH folder), on the updates
-      // folder itself, which is all this step reads: an app terminal's own
-      // Claude Code folder elsewhere in the data folder holds nothing back.
-      // This clean-up adds notes only, so its lines are dropped.
-      '!insertmacro CccUserFolderUsable "$R0" $5 CccQuiet',
-      '${If} $5 != 1',
-      '!insertmacro CccHelperNote "..."',
-      '${Else}',
-      // Then neither the data folder nor updates is a link, each checked in
-      // the spelling it is read with (fail closed: only a hard "0" for both
-      // goes on).
+      // First, neither the data folder nor updates is a link, each checked
+      // in the spelling it is read with (fail closed: only a hard "0" for
+      // both goes on). A link is named as one.
       '${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5',
       '${GetFileAttributes} "$R0\\" "REPARSE_POINT" $6',
       '${If} $5 != 0',
       '${OrIf} $6 != 0',
-      '!insertmacro CccHelperNote "..."',
+      '!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."',
+      '${Else}',
+      // Then the same check every data folder passes before anything goes
+      // from it (a whole path, not a drive, not a link, not the user's
+      // folder, Windows or the Claude Code, Codex or SSH folder), on the
+      // updates folder itself, which is all this step reads: an app
+      // terminal's own Claude Code folder elsewhere in the data folder holds
+      // nothing back. This clean-up adds notes only, so its lines are dropped.
+      '!insertmacro CccUserFolderUsable "$R0" $5 CccQuiet',
+      '${If} $5 != 1',
+      '!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder did not pass the uninstaller\'s checks."',
       '${Else}',
       'ClearErrors',
       'FindFirst $R2 $R3 "$R0\\ccc-upd-*"',
     ])
-    // The loop is inside both checks, and the notes say which held it back.
+    // The loop is inside both checks, the link tests outermost.
     const loop = here.indexOf('FindFirst $R2 $R3 "$R0\\ccc-upd-*"')
     expect(enclosingBlocks(here, loop).map((b) => [...b.via, ...b.open].join(' '))).toEqual([
-      '${Else} ${If} $5 != 0 ${OrIf} $6 != 0',
       '${Else} ${If} $5 != 1',
+      '${Else} ${If} $5 != 0 ${OrIf} $6 != 0',
       '${If} ${FileExists} "$R0\\*.*"',
     ])
     // Each staged update is checked in the spelling it is read with too.
     const entry = here.indexOf('StrCpy $R1 "$R0\\$R3"')
     expect(here.slice(entry, entry + 3)).toEqual(['StrCpy $R1 "$R0\\$R3"', '${GetFileAttributes} "$R1\\" "REPARSE_POINT" $5', '${If} $5 != 0'])
-    const raw = bodyCode(lines, 'RemoveUserCachesHere')
-    expect(raw).toContain('!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder did not pass the uninstaller\'s checks."')
-    expect(raw).toContain('!insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."')
     // $R1 holds the data folder from its copy until the loop reuses it, and
     // nothing in between writes it.
     expect(raw.slice(at + 2, loop).filter((c) => nsisWrites(c).includes('$R1') || /^!insertmacro\b.*\s\$R1(\s|$)/.test(c))).toEqual([])

@@ -63,15 +63,17 @@
 ; is — matching Windows path semantics. Defines no labels of its own, so it is
 ; safe to insert repeatedly. Scratch: $R5 $R6 $R7.
 ; A ${DIR} that already ends in a backslash, as a drive's top folder "X:\"
-; does, holds every path that starts with it.
+; does, holds every path that starts with it. Where ${PATH} ends is found by
+; its length, whatever character comes after ${DIR} in it.
 !macro IsSameOrInside DIR PATH OUT
   StrCpy ${OUT} 0
   ${If} "${PATH}" != ""
     StrLen $R7 "${DIR}"
     StrCpy $R6 "${PATH}" $R7
     ${If} $R6 == "${DIR}"
+      StrLen $R6 "${PATH}"
       StrCpy $R5 "${PATH}" 1 $R7
-      ${If} $R5 == ""
+      ${If} $R6 == $R7
       ${OrIf} $R5 == "\"
         StrCpy ${OUT} 1
       ${Else}
@@ -105,26 +107,29 @@
 ; Both forms are kept because a comparison usually has one side that exists (the
 ; candidate on disk) and one that may not (a directory read out of the registry);
 ; callers compare plain-to-plain AND short-to-short so either spelling matches.
-; Scratch: $cccCanonWork $cccCanonChar $cccCanonIdx $cccCanonTmp.
+; The whole path is copied, whatever characters it holds: the copy runs for
+; the path's length, read once with StrLen, and never stops early on a
+; character. No NSIS string is longer than NSIS_MAX_STRLEN, so the copy ends,
+; and it never hands back part of a path.
+; Scratch: $cccCanonWork $cccCanonChar $cccCanonIdx $cccCanonTmp (the length,
+; until GetFullPathName below).
 !macro CanonPathPair PATH OUT_PLAIN OUT_SHORT
   StrCpy ${OUT_PLAIN} ""
   StrCpy ${OUT_SHORT} ""
-  ${If} "${PATH}" != ""
+  StrLen $cccCanonTmp "${PATH}"
+  ${If} $cccCanonTmp > 0
     StrCpy $cccCanonWork ""
     StrCpy $cccCanonIdx 0
     ${Do}
-      StrCpy $cccCanonChar "${PATH}" 1 $cccCanonIdx
-      ${If} $cccCanonChar == ""
+      ${If} $cccCanonIdx >= $cccCanonTmp
         ${ExitDo}
       ${EndIf}
+      StrCpy $cccCanonChar "${PATH}" 1 $cccCanonIdx
       ${If} $cccCanonChar == "/"
         StrCpy $cccCanonChar "\"
       ${EndIf}
       StrCpy $cccCanonWork "$cccCanonWork$cccCanonChar"
       IntOp $cccCanonIdx $cccCanonIdx + 1
-      ${If} $cccCanonIdx > 512
-        ${ExitDo}
-      ${EndIf}
     ${Loop}
     ; Trailing separators, but never below "X:\".
     ${Do}
@@ -2053,16 +2058,20 @@ FunctionEnd
   Pop $0
 !macroend
 
-; Shows $9's notes in the details list, one line each. Saves $0 $1 $2.
+; Shows $9's notes in the details list, one line each. The notes are read for
+; their whole length (StrLen), whatever characters they hold. Saves $0 $1 $2
+; $3.
 !macro CccPrintHelperNotes
   Push $0
   Push $1
   Push $2
+  Push $3
+  StrLen $3 "$9"
   StrCpy $0 0
   StrCpy $1 ""
   ${Do}
     StrCpy $2 "$9" 1 $0
-    ${If} $2 == ""
+    ${If} $0 >= $3
       ${If} $1 != ""
         DetailPrint "$1"
       ${EndIf}
@@ -2075,6 +2084,7 @@ FunctionEnd
     ${EndIf}
     IntOp $0 $0 + 1
   ${Loop}
+  Pop $3
   Pop $2
   Pop $1
   Pop $0
@@ -3814,12 +3824,15 @@ FunctionEnd
   ${If} ${OUT} != 1
     !insertmacro ${SAY} "Left ${DIR} as it is, because it is not a whole path."
   ${Else}
+    ; Each loop over the path below runs for its length, whatever characters
+    ; it holds.
+    StrLen $R7 "${DIR}\"
     StrCpy $0 0
     ${Do}
-      StrCpy $1 "${DIR}\" 4 $0
-      ${If} $1 == ""
+      ${If} $0 >= $R7
         ${ExitDo}
       ${EndIf}
+      StrCpy $1 "${DIR}\" 4 $0
       StrCpy $2 "$1" 3
       ${If} $1 == "\..\"
       ${OrIf} $2 == "\.\"
@@ -3835,13 +3848,14 @@ FunctionEnd
     StrCpy $1 "${DIR}" 2
     ${If} $1 == "\\"
       ; \\server\share is a share's top folder: no backslash after the share.
+      StrCpy $R7 $0
       StrCpy $0 2
       StrCpy $2 0
       ${Do}
-        StrCpy $1 "${DIR}" 1 $0
-        ${If} $1 == ""
+        ${If} $0 >= $R7
           ${ExitDo}
         ${EndIf}
+        StrCpy $1 "${DIR}" 1 $0
         ${If} $1 == "\"
           IntOp $2 $2 + 1
         ${EndIf}
@@ -3869,14 +3883,28 @@ FunctionEnd
     ${IfNot} ${FileExists} "${DIR}\*.*"
       ; Not there only when the nearest folder above it that can be read has
       ; no entry of its name; anything else is a folder that cannot be read.
-      ; Each step up is a shorter path, so the loop ends.
+      ; The folder above $1 is all of $1 before its last backslash, found by
+      ; position from its length; when $1 has no backslash, or one only as
+      ; its first character, the climb ends. Each step up is a shorter path,
+      ; so the loop ends.
       StrCpy ${OUT} 0
       StrCpy $1 "${DIR}"
       ${Do}
-        ${GetParent} "$1" $2
-        ${If} $2 == ""
+        StrLen $2 "$1"
+        ${Do}
+          IntOp $2 $2 - 1
+          ${If} $2 < 0
+            ${ExitDo}
+          ${EndIf}
+          StrCpy $R7 "$1" 1 $2
+          ${If} $R7 == "\"
+            ${ExitDo}
+          ${EndIf}
+        ${Loop}
+        ${If} $2 < 1
           ${ExitDo}
         ${EndIf}
+        StrCpy $2 "$1" $2
         ${If} ${FileExists} "$2\*.*"
           ${IfNot} ${FileExists} "$1"
             StrCpy ${OUT} 2
@@ -4748,25 +4776,27 @@ FunctionEnd
     ${EndIf}
   ${EndIf}
 
-  ; Staged updates, in the data folder's updates folder, only when that
-  ; updates folder passes the checks the data removal makes
+  ; Staged updates, in the data folder's updates folder, only when neither
+  ; that updates folder nor the data folder is a link, each checked first, in
+  ; the spelling it is read with, so a link is named as one; and then only
+  ; when the updates folder passes the checks the data removal makes
   ; (CccUserFolderUsable, whose own lines are dropped here: this clean-up adds
-  ; notes only), and neither it nor the data folder is a link. The updates
-  ; folder is checked, not the whole data folder, so a Claude Code folder
-  ; elsewhere in the data folder (an app terminal's own) keeps none of them.
+  ; notes only). The updates folder is checked, not the whole data folder, so
+  ; a Claude Code folder elsewhere in the data folder (an app terminal's own)
+  ; keeps none of them.
   !insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS
   StrCpy $R1 "$cccCanonA"
   StrCpy $R0 "$R1\updates"
   ${If} ${FileExists} "$R0\*.*"
-    !insertmacro CccUserFolderUsable "$R0" $5 CccQuiet
-    ${If} $5 != 1
-      !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder did not pass the uninstaller's checks."
+    ${GetFileAttributes} "$R1\" "REPARSE_POINT" $5
+    ${GetFileAttributes} "$R0\" "REPARSE_POINT" $6
+    ${If} $5 != 0
+    ${OrIf} $6 != 0
+      !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."
     ${Else}
-      ${GetFileAttributes} "$R1\" "REPARSE_POINT" $5
-      ${GetFileAttributes} "$R0\" "REPARSE_POINT" $6
-      ${If} $5 != 0
-      ${OrIf} $6 != 0
-        !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."
+      !insertmacro CccUserFolderUsable "$R0" $5 CccQuiet
+      ${If} $5 != 1
+        !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder did not pass the uninstaller's checks."
       ${Else}
         ClearErrors
         FindFirst $R2 $R3 "$R0\ccc-upd-*"

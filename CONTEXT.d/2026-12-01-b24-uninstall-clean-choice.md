@@ -217,6 +217,23 @@ Changes:
   name ends in a space beside a real one; the flag in capitals and in another
   spelling with Keep.
 
+**Review round 5 (same day).**
+
+- The staged-updates clean-up checks the data folder and its `updates`
+  folder for a link first, then runs `CccUserFolderUsable` on `updates`, so
+  an `updates` folder that is a link keeps its own note.
+- `CanonPathPair` copies the whole path, whatever characters it holds: the
+  copy runs for the path's length, read once, with no other bound, so it
+  never hands back part of a path. The same holds for every loop over a path,
+  a name or the notes that the removal code reaches: `CccUserFolderUsable`'s
+  checks for a `.` or `..` step and for a share's top folder, its climb to
+  the folder above (no longer through FileFunc's `GetParent`), where
+  `IsSameOrInside` finds the end of a path, and the notes printer. A static
+  case pins the class.
+- New makensis case: a data folder under a parent with a zero-width
+  non-joiner in its name. Remove them removes it with its staged updates, and
+  nothing above or beside it.
+
 **Open.** The makensis behaviour cases (`installer-nsis-behaviour.test.ts`)
 have not run on the owner's machine; CI and the VM run them. VM checks still
 to do:
