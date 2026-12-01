@@ -49,8 +49,9 @@
 //     folder that is not a real folder once made (a link), or a folder that
 //     is no longer the one it made when its hardening answers, true or false,
 //     or once the files are written (the root alone, or a folder below it
-//     alone, included), all mean no plugin, and nothing is made inside a
-//     folder it did not make; this holds with a synchronous rebuild run while
+//     alone, included), all mean no plugin, and no folder is made inside a
+//     folder it did not make (the files may already be written when the last
+//     check refuses the tree); this holds with a synchronous rebuild run while
 //     the off-thread one waits on any folder. A folder it could not make
 //     owner-only, the root included, is logged and the tree is still handed
 //     out, each folder made once, as it always was, so the start and the
