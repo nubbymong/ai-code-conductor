@@ -121,7 +121,7 @@ export function AssistantsStep({ onNext, onBack }: { onNext: () => void; onBack:
               )
             })}
           </div>
-          <p className="as-note" data-testid="assistants-local-note">Codex sessions run on this computer only in this release.</p>
+          <p className="as-note" data-testid="assistants-local-note">Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default).</p>
           {error && <div className="gh-err" role="alert" data-testid="assistants-error">{error}</div>}
         </div>
       </div>

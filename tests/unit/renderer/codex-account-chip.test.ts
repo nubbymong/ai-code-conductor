@@ -85,6 +85,31 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     expect(chipDot()).toBe(css('indigo'))
   })
 
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab on another
+  // machine runs on that machine's own sign-in, so its strip names no account
+  // of this computer: not the default's, nor one its record names.
+  it('a Codex session on another machine names no account of this computer', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2s', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(chip()).toBeNull()
+    expect(container.textContent).not.toContain('Work')
+    await strip({ id: 'x2t', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: work.id })
+    expect(chip()).toBeNull()
+    // The same session on this computer still shows the default's.
+    await strip({ id: 'x2u', provider: 'codex', status: 'idle', sessionType: 'local' })
+    expect(chip()!.textContent).toBe('Work')
+  })
+
+  it('a Codex session on another machine is not billed as this computer\'s default API-key account', async () => {
+    const keyed = { ...work, authMethod: 'apiKey' as const }
+    useProviderAccountsStore.setState({ snapshot: only(keyed), loaded: true })
+    const costTitle = () => Array.from(container.querySelectorAll('span')).find((s) => s.textContent?.startsWith('API eq'))!.title
+    await strip({ id: 'x2v', provider: 'codex', status: 'idle', sessionType: 'local', costUsd: 0.5 })
+    expect(costTitle()).toBe('Estimate at API list prices')
+    await strip({ id: 'x2w', provider: 'codex', status: 'idle', sessionType: 'ssh', costUsd: 0.5 })
+    expect(costTitle()).toBe('API-equivalent estimate')
+  })
+
   it('this computer\'s own sign-in is named for what it is', async () => {
     useProviderAccountsStore.setState({ snapshot: only(local), loaded: true })
     await strip({ id: 'x3', provider: 'codex', status: 'idle', providerAccountId: local.id })
@@ -156,6 +181,13 @@ describe('the sidebar card shows it too (P3.6, row 20)', () => {
   it('with no account list the card stays two lines, as an accountless card does', () => {
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
     card({ id: 'x8', provider: 'codex', status: 'idle', providerAccountId: personal.id })
+    expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+  })
+
+  it('a Codex tab on another machine carries no account line of this computer (2.1.3-beta.25 phase 2)', () => {
+    card({ id: 'x8s', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+    card({ id: 'x8t', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: personal.id })
     expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
   })
 

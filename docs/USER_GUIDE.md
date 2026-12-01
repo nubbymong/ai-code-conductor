@@ -184,9 +184,12 @@ are on this Providers card, your Codex accounts are in the Codex section below
 it, and *Test connection* is now **Check sign-in** in each account's menu. The
 ChatGPT plan label is no longer shown.
 
-Codex runs on this computer only in this release: Codex sessions never run
-over SSH, and the session dialog turns its SSH options off for Codex and says
-why. A Codex review asked for from a Claude Code tab through the session helper
+Codex runs on this computer, or, with the remote sessions preview turned on
+(Windows only, off by default: Settings, General), on a Linux machine you
+added on the Machines page, through the session helper only and on that
+machine's own Codex sign-in. A Codex session never takes the usual SSH path:
+where the helper cannot take it, nothing starts and the tab says what to
+change. A Codex review asked for from a Claude Code tab through the session helper
 on a Linux x86-64 machine (a preview) runs on that machine instead; see Code
 review between Claude and Codex.
 

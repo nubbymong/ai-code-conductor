@@ -125,9 +125,11 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
     { theme: 'light' }, { theme: 'dark' }, { theme: 'system' }, { theme: 42 },
     { classicTerminalCopyPaste: false, clickableQuestions: true, disableBackgroundTasks: false, theme: 'system' },
   ]
+  // 2.1.3-beta.25 phase 2, fix round 1: a machine whose Check found no Claude
+  // Code (claudePath null) is no longer started at a guessed path; its launch
+  // is refused (the test below), so it is not a row here.
   const MACHINES: RemoteMachineRecord[] = [
     MACHINE,
-    { ...MACHINE, claudePath: null },
     { ...MACHINE, shellIsSh: false, shell: '/usr/bin/fish' },
     { ...MACHINE, lang: 'en_GB.UTF-8' },
     { ...MACHINE, home: '/home/dev/' },
@@ -151,6 +153,23 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
     }
     expect(differ.slice(0, 3)).toEqual([])
     expect(rows).toBe(MACHINES.length * PATHS.length * OPTIONS.length * SETTINGS.length * 2 * 2)
+  })
+})
+
+// 2.1.3-beta.25 phase 2, fix round 1 (finding 5): a machine's Check passes
+// with Codex alone, so Claude Code's launch there refuses, saying what mends
+// it, a machine whose Check found no Claude Code: a session and a sign-in
+// alike. The tab then starts nothing, or takes the usual path, as for any
+// launch that cannot be made (remote-helper/index.ts cannotTake).
+describe('a machine whose Check found no Claude Code', () => {
+  const noClaude: RemoteMachineRecord = { ...MACHINE, claudePath: null }
+  const REFUSED = 'Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there'
+
+  it('refuses a Claude Code session and a sign-in there, and starts the CLI the Check found otherwise', () => {
+    const sid = remoteSessionId('tab-1')
+    expect(() => remoteLaunchOf(claudeRemoteLaunch, noClaude, { ssh: SSH_TAB }, null, () => true, sid, 100, 30)).toThrow(REFUSED)
+    expect(() => remoteLaunchOf(claudeRemoteLaunch, noClaude, { ssh: SSH_TAB }, null, () => true, sid, 100, 30, false, false, { configDir: `${MACHINE.home}/.aicc/accounts/p1`, signIn: {} })).toThrow(REFUSED)
+    expect(remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: SSH_TAB }, null, () => true, sid, 100, 30).first.program).toBe(MACHINE.claudePath)
   })
 })
 

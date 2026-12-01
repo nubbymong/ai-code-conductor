@@ -358,6 +358,13 @@ export interface RemoteLaunch {
   readonly files: ReadonlyArray<{ readonly name: string; readonly content: string }>
   readonly statusKeep: readonly string[]
   readonly hookKeep: readonly string[]
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): the hook kinds the CLI's
+   *  events are named by, as a held session on this computer declares them
+   *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
+   *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
+   *  connections report only events of them. Absent: the nine Claude Code's
+   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS). */
+  readonly hookKinds?: readonly string[]
   /** 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15, the
    *  clipboard stand-in): the CLI reads a picture by running `xclip` or
    *  `wl-paste`, which it finds by PATH. Core then, on a Linux host only

@@ -328,6 +328,23 @@ describe('F9: what holds a new Codex config back', () => {
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh' })
     expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
   })
+
+  // Fix round 1 (NIT 2): the per-launch confirmation of this computer's own
+  // sign-in is not handed on for a config on another machine, even when it
+  // was ticked while the config was still Local.
+  it('a confirmation ticked while Local is not handed on once the config is on another machine', () => {
+    const onConfirm = newCodexConfig()
+    choose(select()!, 'acc-local')
+    act(() => { ackBox()!.click() })
+    act(() => { card('Connection', 'SSH').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const [config, , , , launchAck] = onConfirm.mock.calls[0]
+    expect(config).toMatchObject({ provider: 'codex', sessionType: 'ssh' })
+    expect(config.providerAccountId).toBeUndefined()
+    expect(launchAck).toBeUndefined()
+  })
 })
 
 describe('WP2 commit 6g: the Codex settings tab is gone; the dialog points at Settings, Accounts', () => {

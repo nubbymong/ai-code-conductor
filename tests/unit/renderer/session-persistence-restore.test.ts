@@ -469,6 +469,29 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
     ])
   })
 
+  // The same tab is never asked the tmux question either: a host that says
+  // no such tmux session is there would flag it "remote session ended", with
+  // Start new, for a session that never ran on tmux.
+  it('a restored SSH Persistent Codex tab with no mark is left out of the tmux probe, and never flagged sshRemoteReattachGone', async () => {
+    const d = deps()
+    d.probeGoneSessions.mockImplementation(async (asked) => asked.map((x) => x.id))
+    await restoreSavedSessions(state([
+      { ...ssh('ssh-codex', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
+      ssh('ssh-claude', {}, 'cfg0claude'),
+    ]), ref(), d)
+    await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledTimes(1))
+    expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-claude', configId: 'cfg0claude' }])
+    await vi.waitFor(() => expect(useSessionStore.getState().getSession('ssh-claude')?.sshRemoteReattachGone).toBe(true))
+    expect(useSessionStore.getState().getSession('ssh-codex')?.sshRemoteReattachGone).toBeUndefined()
+  })
+
+  it('with only such Codex tabs restored, the tmux probe does not run at all', async () => {
+    const d = deps()
+    await restoreSavedSessions(state([{ ...ssh('ssh-codex-2', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }]), ref(), d)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(d.probeGoneSessions).not.toHaveBeenCalled()
+  })
+
   it('a left-running helper entry survives the boot path that restores no tabs (hydrateDetachedFromSavedState)', () => {
     expect(hydrateDetachedFromSavedState({ detachedRemotes: [leftKept] })).toBe(1)
     expect(useDetachedRemotesStore.getState().entries).toEqual([leftKept])

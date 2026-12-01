@@ -58,8 +58,9 @@ export interface ResumeEnrichDeps {
   /**
    * P3.5: the conversation a non-Claude (Codex) tab is on, as its provider
    * keeps it in main (pty-manager's kept conversation: the one its status
-   * line claimed, or the one an exact resume started), or null. Absent: such
-   * tabs are left as they are.
+   * line claimed, or the one an exact resume started; 2.1.3-beta.25 phase 2,
+   * for a tab on another machine: the one its hook events named there, with
+   * its folder there), or null. Absent: such tabs are left as they are.
    */
   getProviderResumeTarget?: (sessionId: string) => { uuid: string; cwd: string } | null | undefined
   /**

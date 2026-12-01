@@ -2865,8 +2865,15 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain('A Codex config whose Connection is SSH or SSH Persistent runs through the session helper the same way, and only that way')
     expect(body('session-watchdog')).toContain('not yet for a Codex session through the session helper on another machine')
     expect(issue('Codex does not run over SSH in this release.')).toBeUndefined()
+    // Fix round 1: a Codex-only machine passes its Check (finding 5), and a
+    // restored tab carries on with its conversation (finding 6).
+    expect(body('remote-sessions')).toContain('A machine with Codex and no Claude Code passes its Check too; a Claude Code tab on it says to install Claude Code there.')
+    expect(body('remote-sessions')).toContain('and a tab the app brings back when it starts again carry on with the conversation it was on')
     const k = issue('Codex on another machine (preview): ')!
     expect(k).toContain("runs through the session helper only, on that machine's own Codex sign-in")
+    // Fix round 1: what it has now (findings 3 and 6).
+    expect(k).toContain('its conversation across Restart and across a restart of the app')
+    expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them)')
     for (const notYet of ['its status line, account and limits', 'the Watchdog', 'prompt buttons, broadcast', 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
     expect(k).toContain('Workaround: ')
     expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')

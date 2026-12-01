@@ -651,11 +651,27 @@ describe('remote machines: a Check names the earlier helper copies it removes an
 
   it('a Check that does not pass after its sweep still names what the sweep removed', async () => {
     const { m, did, tree, ssh } = await updatedMachine()
-    // Claude Code is not found there any more: the Check fails after its sweep.
+    // Neither assistant is found there any more: the Check fails after its sweep.
     const base = ssh.host
     ssh.host = { answer: (c) => (c.script === 'probe' ? { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', claude: '' }) } : base.answer(c)) }
-    expect(await m.check(did)).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: Claude Code was not found on it (not on the PATH of its login shell). Removed 1 earlier copy of the session helper there (4 KB).' })
+    expect(await m.check(did)).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: Neither Claude Code nor Codex was found on it (not on the PATH of its login shell). Removed 1 earlier copy of the session helper there (4 KB).' })
     expect(tree.names('helper')).toEqual([UPDATED.folder])
+  })
+
+  // 2.1.3-beta.25 phase 2, fix round 1 (finding 5): a machine with Codex and
+  // no Claude Code passes its Check, so its Codex tabs run there; a Claude
+  // Code tab on it is refused by Claude Code's own launch (remote-launch.test.ts).
+  it('a machine with Codex alone passes its Check, its record naming no Claude Code and its Codex', async () => {
+    const { m, did, ssh } = await updatedMachine()
+    const base = ssh.host
+    ssh.host = { answer: (c) => (c.script === 'probe' ? { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' }) } : base.answer(c)) }
+    const r = await m.check(did)
+    expect(r.ok).toBe(true)
+    expect(r.message).toMatch(/^Rocky \(dev@rocky\.lan:22\): this build's session helper is installed there, and it passed its check\./)
+    const record = m.list()[0]
+    expect(record.check.ok).toBe(true)
+    expect(record.claudePath).toBeNull()
+    expect(record.codex?.path).toBe('/home/dev/.npm-global/bin/codex')
   })
 
   it('a sweep with no answer claims no removal; its answer is read strictly: a word that is not a helper folder\'s name and a plain size is never named, only counted in the log', async () => {

@@ -25,7 +25,11 @@
 //   helper's path alone, its store and session in the CLI's environment
 //   (helperHookCommandFromEnv), so the command is the same for every tab on
 //   that machine and Codex's one review of a hook command (hooks.ts) holds
-//   from one tab to the next.
+//   from one tab to the next. The launch names those six kinds
+//   (`hookKinds`, CODEX_HOOK_EVENTS, as a held session on this computer
+//   declares them), so the holder there takes them and the tab's
+//   connections report them: Codex's PermissionRequest among them, which
+//   raises the tab's attention mark as it does here.
 // - The session's one file on the host (CODEX_REMOTE_LAUNCH_FILE): the
 //   helper commands its CLI runs. Nothing reads it; it is there so a Check
 //   keeps the helper copy those commands name while the session is kept
@@ -42,10 +46,11 @@
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
 import { helperHookCommandFromEnv } from '../../hooks/helper-hook-commands'
+import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion } from './cli-contract'
-import { codexHookConfigArgs } from './hooks'
+import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries } from './session-flags'
 import type { ConductorToolSwitches } from './conductor-tools'
@@ -78,15 +83,10 @@ export function codexRemoteProgram(m: RemoteLaunchMachine): string {
 }
 
 /** The built-in tools' group switches as the app's settings hold them (an
- *  absent group is on), for a launch the app serves its tools to: only
- *  true or false counts, as conductor-tools-switch.ts reads them. */
+ *  absent group is on), for a launch the app serves its tools to, by the one
+ *  rule the settings read on this computer uses (conductor-tools-groups.ts). */
 function toolSwitchesOf(settings: RemoteLaunchOptions['settings']): ConductorToolSwitches {
-  const raw = settings?.conductorTools
-  const groups: Record<string, boolean> = {}
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === 'boolean' && k !== '__proto__') groups[k] = v
-  }
-  return { conductorToolsEnabled: true, conductorTools: groups }
+  return { conductorToolsEnabled: true, conductorTools: conductorToolGroupSwitches(settings?.conductorTools) }
 }
 
 /** Where the launch starts in the conversation: `resume <id>` for the one the
@@ -174,6 +174,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
       statusKeep: [],
       hookKeep: CODEX_REMOTE_HOOK_KEEP,
+      hookKinds: CODEX_HOOK_EVENTS,
     }
   },
 }

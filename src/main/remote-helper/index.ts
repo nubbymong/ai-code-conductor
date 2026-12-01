@@ -41,7 +41,9 @@
  * mends it (route.ts HELPER_ONLY_STEP; decided Q1). Its provider may read
  * the conversation its CLI is on from the tab's own hook events
  * (conversationOf): the newest is kept for the tab across a Restart, and its
- * next launch carries on with it.
+ * next launch carries on with it; each save of the app's tabs writes it to
+ * the tab's record (remoteTabResumeTarget), so a tab the next run restores
+ * carries on with it too (its spawn's `resume`).
  *
  * This file imports nothing of Electron: the window is given as the little it
  * needs.
@@ -145,14 +147,31 @@ const keptOn = new Map<string, string>()
 const keptShown = new Set<string>()
 /** 2.1.3-beta.25 phase 2: the conversation each tab's CLI is on, by app
  *  session id, as its provider read it from the tab's newest hook event that
- *  named one (ProviderRemoteLaunch.conversationOf), until the tab is closed:
- *  a Restart keeps it, so the tab's next launch carries on with it. */
-const conversations = new Map<string, string>()
+ *  named one (ProviderRemoteLaunch.conversationOf), or, until one does, the
+ *  one a restored tab was saved on (its spawn's `resume`), with the tab's
+ *  folder on its machine; until the tab is closed. A Restart keeps it, so the
+ *  tab's next launch carries on with it, and each save of the app's tabs
+ *  writes it to the tab's record (remoteTabResumeTarget), so a tab the next
+ *  run restores carries on with it too. */
+const conversations = new Map<string, { id: string; cwd: string }>()
 
-/** The conversation this app session's tab is on, as its hook events named
- *  it this run; undefined when none did. */
+/** A conversation id as the spawn's `resume` carries one (pty-handlers.ts
+ *  checks the same shape); the provider's launch checks its own again. */
+const SAVED_CONVERSATION_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+
+/** The conversation this app session's tab is on (see `conversations`);
+ *  undefined when none is known. */
 export function remoteTabConversation(sessionId: string): string | undefined {
-  return conversations.get(sessionId)
+  return conversations.get(sessionId)?.id
+}
+
+/** The same as a save's resume target (session-resume-enrich.ts
+ *  getProviderResumeTarget): the conversation and the tab's folder on its
+ *  machine. The next run hands it back with the restored tab's spawn
+ *  (RemoteSpawnOptions.resume); only its id is used there. */
+export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
+  const c = conversations.get(sessionId)
+  return c ? { uuid: c.id, cwd: c.cwd } : undefined
 }
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
@@ -260,6 +279,11 @@ export interface RemoteSpawnOptions {
   /** 2.1.3-beta.25 phase 2: a Codex tab's own options (its config's model,
    *  effort, permissions preset and extra arguments, as pty:spawn checked them). */
   codexOptions?: CodexOptions
+  /** 2.1.3-beta.25 phase 2: the conversation a restored tab was saved on
+   *  (remoteTabResumeTarget, at the last run's save), on its first start this
+   *  run; for a provider that resumes by it (conversationOf), only while no
+   *  hook event of the tab named one this run. Only its id is read. */
+  resume?: { uuid: string; cwd: string }
   /** The saved config the tab was started from (2.1.3-beta.19: its tmux state). */
   configId?: string
   /** The tab's saved mark (2.1.3-beta.19): its session is kept by the helper. */
@@ -309,16 +333,18 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * why, when a host read or a session file the launch names cannot be given to
  * the host, or the launch names a variable the session helper's launch sets
  * itself; the tab then takes the usual path, or, when it is marked as kept
- * by the helper, starts nothing and says the step.
+ * by the helper, starts nothing and says the step. `launchAs`: the
+ * account's own folder on the host and a sign-in tab's sign-in (2.1.3-beta.20
+ * section 3), and the conversation the tab is on (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, account: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation'> = {}): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation'> = {}): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
-    ...(account.configDir ? { configDir: account.configDir } : {}),
-    ...(account.signIn ? { signIn: account.signIn } : {}),
+    ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
+    ...(launchAs.signIn ? { signIn: launchAs.signIn } : {}),
     // 2.1.3-beta.25 phase 2: the conversation the tab's hook events named, for its provider's resume.
-    ...(account.conversation ? { conversation: account.conversation } : {}),
+    ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),
     model: options.model,
     effortLevel: options.effortLevel,
     permissionMode: options.permissionMode,
@@ -347,7 +373,10 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   if (first.files.length > 0) sessionFilesInput(first.files)
   // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
   const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder)
-  return { provider: options.provider ?? DEFAULT_PROVIDER_ID, via, options: launchOptions, helper, reads, first, spec }
+  const provider = options.provider ?? DEFAULT_PROVIDER_ID
+  // 2.1.3-beta.25 phase 2: its CLI's name, for the tab's notes.
+  const name = tryGetProvider(provider)?.displayName
+  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
 }
 
 /**
@@ -468,8 +497,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     let tools = false
     try { tools = d.signals?.toolsServed() === true } catch { tools = false }
     // 2.1.3-beta.25 phase 2: the conversation this tab's hook events named
-    // (kept across a Restart), for a provider that resumes by it.
-    const conversation = remote.conversationOf ? conversations.get(sessionId) : undefined
+    // (kept across a Restart), else the one a restored tab was saved on, for
+    // a provider that resumes by it.
+    const conversation = remote.conversationOf ? (conversations.get(sessionId)?.id ?? savedConversation(options.resume)) : undefined
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
       remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}) })
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
@@ -491,10 +521,13 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       spec: plan.spec,
       plan,
       kind,
-      ...(d.signals ? { signals: remote.conversationOf ? keepingConversation(d.signals, remote) : d.signals } : {}),
+      ...(d.signals ? { signals: remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals } : {}),
       ...(account ? { account } : {}),
       log: d.log,
     })
+    // A restored tab's saved conversation is its own until a hook event names
+    // another: a save before then keeps it, and so does a Restart.
+    if (conversation && !conversations.has(sessionId)) conversations.set(sessionId, { id: conversation, cwd: remoteCwd(ssh.remotePath, m.home) })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
@@ -565,18 +598,26 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
 
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
  *  hook events names (the provider's conversationOf, on the event as cut to
- *  its launch's keep-list) kept for the tab while it is open this run; a
- *  late event of a tab already closed keeps nothing. */
-function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch): RemoteSignalDeps {
+ *  its launch's keep-list) kept for the tab while it is open, with its
+ *  folder on its machine (`cwd`); a late event of a tab already closed keeps
+ *  nothing. */
+function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string): RemoteSignalDeps {
   return {
     ...signals,
     event: (appPtyId, e) => {
       let id: string | null = null
       try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
-      if (id && lastPath.has(appPtyId)) conversations.set(appPtyId, id)
+      if (id && lastPath.has(appPtyId)) conversations.set(appPtyId, { id, cwd })
       signals.event(appPtyId, e)
     },
   }
+}
+
+/** The conversation id a restored tab's spawn carries (RemoteSpawnOptions.resume),
+ *  when it is one of the shape a save writes; undefined otherwise. */
+function savedConversation(resume: RemoteSpawnOptions['resume']): string | undefined {
+  const id = resume?.uuid
+  return typeof id === 'string' && SAVED_CONVERSATION_RE.test(id) ? id : undefined
 }
 
 /** A helper-only tab (Codex) that cannot start before the helper's deps are

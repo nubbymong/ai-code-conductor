@@ -28,6 +28,7 @@ import { isExactBindSourceActive } from './hooks'
 import { getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
 import { resolveResumeTargetFromTranscript } from './logging/transcript-discovery'
 import { getKeptCodexConversation, uncertainCodexConversationIds, rememberUncertainCodexConversationsFrom } from './pty-manager'
+import { remoteTabResumeTarget } from './remote-helper'
 import { conversationRunningTimesForSave, rememberConversationRunningTimesFrom } from './conversation-running-time'
 import { seedRestoredSessions } from './launch-one-at-a-time'
 import { logInfo } from './debug-logger'
@@ -68,8 +69,11 @@ export function createAppSessionDurability(): SessionDurability {
       // its CLI exits or while a Restart's next run has not bound yet.
       getLastExactResumeTarget: (id) => getTranscriptBinder()?.getLastExactResumeTarget(id) ?? null,
       resolveResumeTargetFromTranscript,
-      // P3.5: the conversation a Codex session is on, as main keeps it (pty-manager).
-      getProviderResumeTarget: (id) => getKeptCodexConversation(id) ?? null,
+      // P3.5: the conversation a Codex session is on, as main keeps it
+      // (pty-manager); 2.1.3-beta.25 phase 2: for a tab on another machine,
+      // the one its hook events named (remote-helper), so a restored tab
+      // carries on with it there.
+      getProviderResumeTarget: (id) => getKeptCodexConversation(id) ?? remoteTabResumeTarget(id) ?? null,
       // P3.6: the conversations a Switch account never carries, kept across a relaunch.
       getUncertainProviderConversations: uncertainCodexConversationIds,
       // P3.7: each conversation's running time, carried on across a relaunch.

@@ -664,8 +664,10 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       sudoSaved && sudoPassword.length > 0 ? sudoPassword : undefined,
       secretSaved && secretArg.length > 0 ? secretArg : undefined,
       // The ticked confirmation, naming the account it confirmed. Only the
-      // launch a new config starts uses it; nothing stores it.
-      uiProvider === 'codex' && askRealmAck && realmAck ? { accountId: codexAccountId } : undefined,
+      // launch a new config starts uses it; nothing stores it. None for a
+      // config on another machine, which runs on that machine's own sign-in
+      // (2.1.3-beta.25 phase 2), even when the box was ticked before SSH was picked.
+      uiProvider === 'codex' && !codexOnMachine && askRealmAck && realmAck ? { accountId: codexAccountId } : undefined,
     )
   }
 

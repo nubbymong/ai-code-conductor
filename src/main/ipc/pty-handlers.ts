@@ -1212,7 +1212,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // leased and prepared by the accounts service, which refuses visibly
       // rather than fall back to another account or the ambient home. The
       // lease passes to pty-manager with the spawn; until pty-manager takes it,
-      // a failure here releases it.
+      // a failure here releases it. A Codex session here is one on this
+      // computer only (codexSession: an SSH spawn of Codex runs on its
+      // machine's own sign-in, 2.1.3-beta.25 phase 2), so none below is remote.
       if (codexSession) {
         const service = getAccountsService()
         if (!service) throw new Error('Codex session refused: accounts are not ready yet.')
@@ -1223,7 +1225,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           sessionId,
           ...(options?.providerAccountId !== undefined ? { providerAccountId: options.providerAccountId } : {}),
           ...(options?.acknowledgeRealmOnly === true ? { acknowledgeRealmOnly: true } : {}),
-          remote: !!options?.ssh,
+          remote: false,
         })
         if (!prepared.ok) throw new Error(`Codex session refused: ${prepared.message}`)
         codexLease = prepared.lease
@@ -1251,14 +1253,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // restored at start has its hooks; past the bound it starts without.
         // Round 5 (G4): only while the Hooks gateway listens (otherwise the
         // launch gets no hooks whatever the folders).
-        if (!options?.ssh && getGateway()?.status()?.listening === true) await awaitCodexHookFolders()
+        if (getGateway()?.status()?.listening === true) await awaitCodexHookFolders()
         // 2.1.3-beta.5: on macOS and Linux a launch that opens the resume list
         // runs it on the node the user's login shell names. That shell is asked
         // once, here, off the event loop, and the launch reads the answer kept
         // (providers/codex/spawn.ts resolveNodeExe), where it used to start
         // the shell in place and hold the main process for as long as its
         // start-up files took. Asked through the provider, nothing on Windows.
-        if (!options?.ssh && options?.useResumePicker === true && process.platform !== 'win32') {
+        if (options?.useResumePicker === true && process.platform !== 'win32') {
           await tryGetProvider('codex')?.warmResumeListNode?.()
         }
         // 2.1.3-beta.6: a launch that resumes a conversation compares the
@@ -1275,7 +1277,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // (never after the picker, or a respawn that starts a new
         // conversation). Best-effort: with no answer kept the launch
         // compares the exact spelling and asks the disk in place, as before.
-        if (!options?.ssh && options?.isAsk !== true) {
+        if (options?.isAsk !== true) {
           try {
             const resumeTarget = options?.resume ?? (options?.useResumePicker || carry?.fresh === true ? undefined : getKeptCodexConversation(sessionId))
             if (resumeTarget) await tryGetProvider('codex')?.warmResumeLookup?.(resumeTarget, prepared.sessionsDir, sessionId, options?.cwd)

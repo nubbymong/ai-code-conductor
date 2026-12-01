@@ -593,9 +593,11 @@ export async function restoreSavedSessions(
     // that looks like the one left running). Unverified hosts flag nothing.
     void (async () => {
       // 2.1.3-beta.19: a tab kept by the session helper is not tmux's: its
-      // start attaches to its holder, and list mode answers for it.
+      // start attaches to its holder, and list mode answers for it. Nor is a
+      // Codex tab, marked or not: it never runs on tmux (2.1.3-beta.25 phase
+      // 2, the session helper only), so no tmux question is asked for it.
       const persistentSsh = restoredSessions.filter(
-        (s) => s.sessionType === 'ssh' && !!s.sshConfig && s.sshConfig.detachable !== false && !!s.configId && s.remoteVia !== 'helper',
+        (s) => s.sessionType === 'ssh' && s.provider !== 'codex' && !!s.sshConfig && s.sshConfig.detachable !== false && !!s.configId && s.remoteVia !== 'helper',
       )
       if (persistentSsh.length === 0) return
       const gone = await deps.probeGoneSessions(persistentSsh.map((s) => ({ id: s.id, configId: s.configId })))
