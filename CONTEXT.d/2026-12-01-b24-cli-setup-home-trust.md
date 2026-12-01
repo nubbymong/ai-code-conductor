@@ -54,7 +54,8 @@ accounts are all the app's accounts still sees the screen (the real home's
 Claude Code is never set up); whether CLI setup should run under the primary
 account's profile is a separate decision. Every signal is read in Claude
 Code's default places, so where CLAUDE_CONFIG_DIR is set for the setup
-terminal the check does not see what Claude Code saves there; the app's other reads of `~/.claude.json`
+terminal the check does not see what Claude Code saves there; the app's
+other reads of `~/.claude.json`
 ignore that variable too, so it wants one change for all of them rather than
 a patch here. The Known issues entry in `src/shared/app-knowledge.ts`
 describes both remaining cases and the Windows trust question.

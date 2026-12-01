@@ -172,10 +172,10 @@ function trustAccepted(state: Record<string, unknown>, keys: Set<string>, platfo
  * set for the setup terminal, which runs with the app's own environment on
  * Windows and in the user's login shell on macOS and Linux. Where it is set,
  * Claude Code keeps both in that folder instead, and this check does not see
- * what it saves there. The app's other reads of ~/.claude.json do not follow that variable
- * either, so it is to be settled for all of them at once; claudeConfigDirOf
- * (providers/claude/clipboard-paste.ts) has the rule for the app's own
- * environment.
+ * what it saves there. The app's other reads of ~/.claude.json do not follow
+ * that variable either, so it is to be settled for all of them at once;
+ * claudeConfigDirOf (providers/claude/clipboard-paste.ts) has the rule for
+ * the app's own environment.
  *
  * Never throws: a projects path that is a file, or a state file that is not
  * there or does not read, answers as if that signal were not there. On

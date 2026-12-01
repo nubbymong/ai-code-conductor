@@ -6,7 +6,7 @@ import type { AccountIdentity } from '../shared/types'
 /** The largest ~/.claude.json read through readHomeClaudeJson, the one reader
  *  of that file here and in the Claude CLI readiness check (isCliReady,
  *  ipc/setup-handlers.ts). A larger file reads as not there. */
-export const CLAUDE_JSON_MAX_BYTES = 5 * 1024 * 1024  // 5MB defensive cap
+const CLAUDE_JSON_MAX_BYTES = 5 * 1024 * 1024  // 5MB defensive cap
 
 /**
  * Claude Code's own state file in the home folder (~/.claude.json), parsed:
