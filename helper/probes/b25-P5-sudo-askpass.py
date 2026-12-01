@@ -64,18 +64,36 @@ def out(*a):
 
 
 class Feeder:
-    """Writes one queued answer to the FIFO each time the askpass opens it."""
+    """Writes one queued answer to the FIFO for each new askpass call.
+
+    An answer is written only after the askpass has logged a call the feeder
+    has not answered yet. sudo makes its next call only after the last
+    askpass exited, so the FIFO's previous reader is gone by then and each
+    answer reaches its own call (fix after the first run, 2026-12-01: writing
+    the next answer at once could reach the previous reader)."""
 
     def __init__(self, fifo, answers):
         self.fifo, self.answers, self.fed = fifo, list(answers), 0
+        self.log = os.path.join(os.path.dirname(fifo), 'askpass.calls')
         self.stop = False
         self.t = threading.Thread(target=self.run, daemon=True)
         self.t.start()
 
+    def logged(self):
+        try:
+            with open(self.log) as f:
+                return sum(1 for _ in f)
+        except OSError:
+            return 0
+
     def run(self):
         while self.answers and not self.stop:
+            while not self.stop and self.logged() <= self.fed:
+                time.sleep(0.02)
+            if self.stop:
+                return
             ans = self.answers.pop(0)
-            with open(self.fifo, 'w') as f:  # blocks until a reader opens it
+            with open(self.fifo, 'w') as f:  # blocks until the new call's reader opens it
                 if self.stop:
                     return
                 f.write(ans + '\n')
@@ -194,6 +212,15 @@ def main():
     out('runs ' + json.dumps(res))
     out('answer on disk: %s; answer in any output: %s' % (on_disk or 'none', echoed or 'none'))
 
+    # an askpass sudo left behind (a timed-out run) still has the FIFO's path on its command line
+    stray = subprocess.run(['pgrep', '-u', str(os.getuid()), '-f', fifo], capture_output=True, text=True).stdout.split()
+    for pid in stray:
+        try:
+            os.kill(int(pid), 15)
+        except OSError:
+            pass
+    if stray:
+        out('ended askpass processes left behind: %s' % ' '.join(stray))
     if run.startswith(base_parent + os.sep) and os.path.basename(run).startswith('p5-'):
         shutil.rmtree(run)
     time.sleep(0.5)
