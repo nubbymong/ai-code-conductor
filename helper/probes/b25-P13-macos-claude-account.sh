@@ -33,7 +33,7 @@
 # WHAT IT DOES AND LEAVES
 #   A run folder ~/aicc-probes/p13-<random> holding the config folder. Claude
 #   Code runs once, `claude -p` with a made-up API key and ANTHROPIC_BASE_URL on a
-#   closed loopback port (no network, no account), under a 60 s alarm. The probe
+#   closed loopback port (no network, no account), under a 30 s alarm. The probe
 #   item "aicc-p13-probe" is added, read and deleted; the probe checks it is gone.
 #   ~/.claude.json and ~/.claude are compared by hash and listing before and
 #   after. The run folder is removed.
@@ -58,13 +58,17 @@ snap() { echo "$(shasum -a 256 "$HOME/.claude.json" 2>/dev/null | cut -d' ' -f1)
 echo "@@home-before $(snap)"
 cd "$D" || exit 9
 CLAUDE_CONFIG_DIR="$D/cfgA" ANTHROPIC_API_KEY=p13-probe-placeholder-not-a-key ANTHROPIC_BASE_URL=http://127.0.0.1:9 DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-  t 60 "$C" -p "p13 probe" </dev/null > "$D/run.out" 2>&1
+  t 30 "$C" -p "p13 probe" </dev/null > "$D/run.out" 2>&1
 echo "@@run-exit $?"
 echo "@@run-out $(head -c 300 "$D/run.out" | tr '\n' ' ')"
 echo "@@cfgA-files $(cd "$D/cfgA" && find . -maxdepth 2 | sort | tr '\n' ' ')"
 echo "@@cfgA-account-file $(if [ -f "$D/cfgA/.claude.json" ]; then echo present; else echo absent; fi)"
 echo "@@home-after $(snap)"
-strings -n 8 "$(readlink "$C" || echo "$C")" 2>/dev/null | grep -o '.\{0,240\}-credentials.\{0,160\}' | grep 'Claude Code' | sort -u | head -3 > "$D/service.txt"
+# fixed-string filters, then perl cuts the text around each "-credentials" by index (fix after run 1:
+# a bounded-repetition grep -o over the 200 MB binary ran for minutes)
+t 120 sh -c 'strings -n 8 "$1" | grep -F -e "-credentials" | grep -F -e "Claude Code"' x "$(readlink "$C" || echo "$C")" 2>/dev/null \
+  | perl -ne 'my $p = 0; while (($p = index($_, "-credentials", $p)) >= 0) { my $s = $p > 240 ? $p - 240 : 0; my $c = substr($_, $s, 400); $c =~ s/[\r\n]//g; print "$c\n" if $c =~ /Claude Code/; $p += 12 }' \
+  | sort -u | head -3 > "$D/service.txt"
 echo "@@service-strings $(grep -o 'Claude Code[^"`]\{0,40\}credentials[^"`]\{0,40\}' "$D/service.txt" | sort -u | head -5 | tr '\n' '|')"
 echo "@@service-code $(tr '\n' '|' < "$D/service.txt" | cut -c1-1200)"
 echo "@@keychains $(security list-keychains -d user 2>&1 | tr -d ' "' | tr '\n' ' ')"
