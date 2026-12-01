@@ -39,7 +39,7 @@
     },
     {
       "path": "tests/unit/main/main-thread-ops.test.ts",
-      "reason": "Names icacls only as the text of a program path handed to timedStart, whose start is a test function that moves a fake clock; the one Codex CLI start goes through an injected fake spawn. The clocks and the log are faked. No process starts, no ACL is read or changed and no link is made."
+      "reason": "Names icacls only as the text of a program path handed to timedStart, whose start is a test function that moves a fake clock; the one CLI runner start goes through an injected fake spawn. The clocks and the log are faked. No process starts, no ACL is read or changed and no link is made."
     },
     {
       "path": "tests/unit/main/sentinel-start-steps-wait.test.ts",
