@@ -27,6 +27,16 @@ Resources Folder tip gave a `%LOCALAPPDATA%` path.
   the Linux folders and keyring and never DPAPI or Keychain on Linux; and the rendered tip
   card shows each system its own text. Each new case was run red with the old helper rule
   put back, with TipCard passing a true or false again, and with the old `body` text.
-- **Left as found (follow-up).** The Mac and Windows variants of Credential Storage say the
-  stored values carry an `enc:` prefix; `credential-store.ts` stores plain base64 with no
-  prefix. The Notes tip names DPAPI and Keychain but not Linux. Neither is in this ticket.
+- **Review round 1.** Older false claims in the two tips this touches are fixed too, on
+  every system. Credential Storage no longer says the stored values carry an `enc:` prefix
+  (`credential-store.ts` writes plain base64). It no longer says "OAuth account tokens" sit
+  in `ssh-credentials.json`. It now names the file for each secret: SSH and sudo passwords
+  and secret arguments in `CONFIG/ssh-credentials.json`, GitHub tokens in
+  `CONFIG/github-config.json` (`auth-profile-store.ts`). The app encrypts no other account
+  tokens. The Notes tip names the Linux keyring. It no longer says the renderer never sees
+  a note's text, because the note dialog shows the decrypted text while the note is open.
+  New tests: a made-up tip with text for every system, resolved on win32, darwin, linux,
+  an unknown platform and none, so `resolveFocusHint` is tested even though no library tip
+  sets `focusHintWin`; a self-test of the Windows-only check, which now flags a backslash
+  between two parts of a path rather than any backslash; and checks of the new
+  Credential Storage and Notes text. No Codex text changed.
