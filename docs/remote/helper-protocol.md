@@ -50,7 +50,7 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   helper's path, the store and the session id only. `unsession` removes
   the folder once the holder's record is gone; at a Check, `sweep` removes
   any folder whose holder is gone, and names each (from 2.1.3-beta.25,
-  aicc_planning#475); nothing else removes one. Such a session's app connection acks
+  aicc_planning#475); nothing else but Remove removes one. Such a session's app connection acks
   `status` and `hooks`, and `mcp` while the app serves its tools, beside
   `local`. From 2.1.3-beta.19 (section 3), beside `reads` at every start of
   such a session, launch or attach, the `field` script runs the helper's
@@ -284,10 +284,13 @@ record `hold` prints with `readRecord` and uses it only when its kind is the one
 asked for. `sessions` (section 1.2): through the launcher, list mode's one
 line printed as it is, then `end ok`; the app's start-up and Machines list, and
 the list before an End or a sign-out and for a session left running. It
-removes nothing (from 2.1.3-beta.25, aicc_planning#475: it runs on connections
-the user did not start for a clean-up; from 2.1.3-beta.19, section 6.3, to
-2.1.3-beta.24 it also removed every private session folder whose holder had no
-record and printed `AICC-RESULT swept <n>`). `probe` adds `logind-kill`, `logind-exclude` and
+removes no session folder and no helper copy (from 2.1.3-beta.25,
+aicc_planning#475: it runs on connections the user did not start for a
+clean-up; from 2.1.3-beta.19, section 6.3, to 2.1.3-beta.24 it also removed
+every private session folder whose holder had no record and printed
+`AICC-RESULT swept <n>`). The list mode it runs still drops the store's
+records of holders that have ended, with their socket files, and the store's
+old temporary files. `probe` adds `logind-kill`, `logind-exclude` and
 `linger` (`loginctl show-session -p KillUserProcesses` / `KillExcludeUsers
 --value`; `loginctl show-user <user> -p Linger --value`; empty when not read).
 From 2.1.3-beta.23 (aicc_planning#464) `probe` also adds `os-release` (the
@@ -321,12 +324,18 @@ real folders of the user's (`pv`; a link is not one) and its name is a session
 id's (SID_RE: a letter or digit, then 7 to 31 letters, digits, `_` or `-`);
 any other is left and not named. Its files' bytes are read before it goes
 (`find -type f`, which follows no link, through `cat`), and it is named only
-once it is gone. It prints `AICC-RESULT sessions-removed <sid>:<bytes> ...` and
+once it is gone. At most 1024 go at one Check (SWEEP_SESSIONS_MAX, the most
+the app names from one answer): the loop stops there and the rest wait for the
+next Check. It prints `AICC-RESULT sessions-removed <sid>:<bytes> ...` and
 `AICC-RESULT sessions-kept <sid> ...`; the app reads them as strictly (SID_RE,
 plain digits), says in the Check's answer how many ended sessions' files it
 removed and their total size, and logs one line per folder, removed or kept
-(from 2.1.3-beta.25, aicc_planning#475; before it, `swept <n>`). `sessions`
-never removes a helper folder or a session folder.
+(from 2.1.3-beta.25, aicc_planning#475; before it, `swept <n>`). The script
+removes each folder inside its loop and prints a kind's lines after it, and a
+dropped link does not stop it on the machine, so an answer that ends after the
+launcher's hash line and before a kind's removed line says so in the log: any
+folder it removed is not named. `sessions` never removes a helper folder or a
+session folder.
 
 **The one-shot run mode** (ADR-030 protocol change 6, from 2.1.3-beta.21;
 aicc_planning#446; probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is

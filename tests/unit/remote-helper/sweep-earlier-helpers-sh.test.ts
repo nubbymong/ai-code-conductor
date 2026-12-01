@@ -23,7 +23,9 @@
  * aicc_planning#475 (2.1.3-beta.25): the same sweep names the session folders
  * it removes, each with the bytes of its files, and those it keeps; a link, a
  * name no session id has and a folder that is not private are left and not
- * named. The start-up list (`sessions`) removes no folder at all.
+ * named; the loop stops after as many removals as the app names from one
+ * answer (run here with that limit set to 2). The start-up list (`sessions`)
+ * removes no folder at all.
  *
  * Each run has only HOME and PATH. The scripts refuse a home under a folder
  * its group or others may write (scripts.ts CHECKS), so the test homes are
@@ -246,6 +248,33 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     expect(fs.readdirSync(S).sort()).toEqual([LINK, OPEN, SID, '_rm0123456789abcdef', 'short'].sort())
     expect(fs.readdirSync(target)).toEqual(['keep'])
     for (const name of ['short', '_rm0123456789abcdef', OPEN]) expect(fs.readdirSync(path.join(S, name)), name).toEqual(['notes'])
+  })
+
+  // The review of #475: the loop stops after as many removals as the app
+  // names from one answer (1024). The stop is run here at 2, by that one
+  // number in the script's text, so a few folders show it on a real sh.
+  it('#475: the session folders\' loop stops once its limit of removals is reached: exactly that many go, each named; the rest stay for the next Check', () => {
+    const h = home('limit')
+    const S = path.join(h.device, 'sessions')
+    const more = ['rm5123456789abcdef0123456789abcd', 'rm6123456789abcdef0123456789abcd']
+    for (const sid of more) {
+      fs.mkdirSync(path.join(S, sid))
+      fs.chmodSync(path.join(S, sid), 0o700)
+      fs.writeFileSync(path.join(S, sid, 'settings.json'), '{}\n', { mode: 0o600 })
+    }
+    const ended = [GONE, ...more]
+    const text = scriptText('sweep')
+    expect(text.split('[ $c -lt 1024 ] || break')).toHaveLength(2)
+    const r = sh(['-c', text.replace('[ $c -lt 1024 ] || break', '[ $c -lt 2 ] || break'), 'aicc', N, D, I, F, H], { HOME: h.home, PATH: '/usr/bin:/bin' })
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} end ok\n`)
+    const removed = (words(r.out, 'sessions-removed') ?? []).map((w) => w.split(':')[0])
+    expect(removed).toHaveLength(2)
+    const left = fs.readdirSync(S)
+    // Each one named is gone, and the one ended session not named is still there.
+    for (const sid of removed) expect(left, sid).not.toContain(sid)
+    expect(left.filter((x) => ended.includes(x))).toEqual(ended.filter((x) => !removed.includes(x)))
+    expect(left).toContain(SID)
   })
 
   it('#475: the start-up list (`sessions`) removes no folder: a gone holder\'s session folder and the earlier helper folders all stay', () => {

@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { HELPER_FOLDER_ERE, SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
+import { HELPER_FOLDER_ERE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, scriptText } from '../../../src/main/remote-helper/scripts'
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import { listKept } from '../../../src/main/remote-helper/kept'
 import { forgetRemoteHelperTab, listRemoteSessions, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
@@ -77,8 +77,10 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-describe('6.3 with #475: the list at start-up removes nothing; the Check\'s sweep removes the folders whose holder is gone, and names each', () => {
-  it('#475: the start-up list\'s exec runs list mode, then ends: it deletes nothing', () => {
+describe('6.3 with #475: the list at start-up removes no folder; the Check\'s sweep removes the folders whose holder is gone, and names each', () => {
+  // The helper's list mode drops its store's records of holders that have
+  // ended (helper/src/store.rs list); the script around it deletes nothing.
+  it('#475: the start-up list\'s exec runs list mode, then ends: its script deletes nothing', () => {
     const t = scriptText('sessions')
     expect(t.endsWith('; "$P" list --store "$A/store" </dev/null || exit $?; r end ok')).toBe(true)
     expect(t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))).toEqual([])
@@ -97,12 +99,12 @@ describe('6.3 with #475: the list at start-up removes nothing; the Check\'s swee
     expect(rms(scriptText('sweep')).filter((p) => p.includes('sessions'))).toHaveLength(1)
   })
 
-  it('#475: the Check\'s sweep ends with the named guarded delete, word for word: a session id\'s name, a private real folder, its holder\'s record keeps it, its size read before it goes, and it is named only once gone', () => {
+  it('#475: the Check\'s sweep ends with the named guarded delete, word for word: a session id\'s name, a private real folder, its holder\'s record keeps it, its size read before it goes, it is named only once gone, and the loop stops after as many as the app names', () => {
     const tail = [
-      'S=$A/sessions; e=; w=',
+      'S=$A/sessions; e=; w=; c=0',
       '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
       'pv "$S" || no sessions-folder-not-private',
-      'for X in $(ls -A "$S"); do case "$X" in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(find "$S/$X" -type f -exec cat -- {} + 2>/dev/null | wc -c); z=$((z+0)); rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; done',
+      'for X in $(ls -A "$S"); do [ $c -lt 1024 ] || break; case "$X" in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(find "$S/$X" -type f -exec cat -- {} + 2>/dev/null | wc -c); z=$((z+0)); rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done',
       'r sessions-removed $e',
       'r sessions-kept $w',
       'r end ok',
@@ -112,6 +114,9 @@ describe('6.3 with #475: the list at start-up removes nothing; the Check\'s swee
     expect(scriptText('sweep').slice(0, -tail.length)).toContain('"$P" list --store "$A/store" </dev/null >/dev/null 2>&1; ')
     // The name check is the protocol's session id pattern (SID_RE): a letter or digit, then 7 to 31 more.
     expect(SID_RE.source).toBe('^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$')
+    // The review of #475: the loop's stop is the one number the app names from one answer (machines.ts readSwept).
+    expect(SWEEP_SESSIONS_MAX).toBe(1024)
+    expect(scriptText('sweep')).toContain(`; do [ $c -lt ${SWEEP_SESSIONS_MAX} ] || break; `)
   })
 
   // A kept session's CLI runs the helper by the path its launch wrote: its
@@ -212,6 +217,30 @@ describe('6.3 with #475: the list at start-up removes nothing; the Check\'s swee
     await until('its folder\'s removal', () => ssh.calls.slice(before).some((c) => c.script === 'unsession'))
     expect(holder.endsAsked).toBe(1)
     expect(ssh.calls.slice(before).map((c) => c.script).filter((s) => s !== 'bridge')).toEqual(['unsession'])
+    forgetRemoteHelperTab(id)
+  })
+
+  // The review of #475: the start-up list removes no folder now, so a tab's
+  // end that could not remove its own says the next Check will.
+  it('#475: a tab\'s end whose unsession fails logs that the next Check on the Machines page removes its folder, not the next start', async () => {
+    const id = 'q63-unsession-fails'
+    forgetRemoteHelperTab(id)
+    plugIn()
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'unsession') return { code: 255, stderr: 'Connection reset' }
+        return { stdout: result(n, {}) }
+      },
+      bridge: () => holder.connect(),
+    }
+    const pty = remoteHelperPty(win, id, { ssh: { host: 'ubuntu.lan', port: 22, username: 'dev', remotePath: '~', detachable: false } }, 100, 30)!
+    await until('attached', () => holder.attached !== null)
+    pty.kill()
+    await until('the folder\'s log line', () => logs.some((l) => l.includes('was not removed')))
+    expect(logs.filter((l) => l.includes('was not removed'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the session's folder on ubuntu.lan was not removed (ssh could not connect to it); the next Check on the Machines page removes it`])
     forgetRemoteHelperTab(id)
   })
 })

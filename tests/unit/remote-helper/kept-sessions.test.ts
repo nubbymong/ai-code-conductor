@@ -150,7 +150,7 @@ function host(holder: FakeHolder, o: { untilEnded?: boolean; holds?: (c: ExecCal
       if (c.script === 'list' || c.script === 'sessions') {
         const sessions = holder.launch && !holder.ended ? [linuxRecord(holder, o.untilEnded ?? true)] : []
         const line = `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n`
-        // The start-up and Machines list prints its end line after it (it removes nothing, aicc_planning#475).
+        // The start-up and Machines list prints its end line after it (it removes no folder, aicc_planning#475).
         return { stdout: c.script === 'sessions' ? `${line}${result(n, {})}` : line }
       }
       if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }

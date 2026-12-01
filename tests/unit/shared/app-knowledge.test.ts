@@ -2912,6 +2912,16 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     }
   })
 
+  // aicc_planning#475 (2.1.3-beta.25, with its review): only a Check removes
+  // a session's files a quit left on a machine, at most 1024 at once, and
+  // its message names them; the start-up list removes none of them.
+  it('the Remote sessions reference says only a Check removes the files a quit left, and that listing a machine\'s sessions removes none of them', () => {
+    const remote = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').find((p) => p.startsWith('Remote sessions through the session helper is a preview on Windows'))!
+    expect(remote).toContain('so the next Check on the Machines page removes any that a quit or a dropped connection left, up to 1024 at one Check with any more at the next, and its message says how many sessions\' files it removed and their size)')
+    expect(remote).toContain('listing a machine\'s sessions (at the app\'s start, or when the Machines page opens) removes none of them,')
+    expect(remote).not.toMatch(/next start, or a Check|removes nothing/)
+  })
+
   it('the summary lines limit a review on a machine to Linux x86-64', () => {
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')

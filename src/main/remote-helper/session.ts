@@ -44,10 +44,12 @@
  * 0700), contents on standard input. They name the helper's path, its store
  * and the session id on the host: never an address, a port or a credential of
  * this computer. The folder goes at the session's end (`unsession`), and the
- * next Check removes any whose holder is gone (`sweep`); a quit does not wait
- * for the unsession exec, so a folder a quit leaves goes at the next start's
- * list of kept sessions (2.1.3-beta.19 section 6.3: ./kept.ts listKept), or
- * at that Check. A session kept until it is ended keeps its folder.
+ * next Check removes, and names, any whose holder is gone (`sweep`); a quit
+ * does not wait for the unsession exec, so a folder a quit leaves stays until
+ * that Check. The list of kept sessions taken at start-up removes none (from
+ * 2.1.3-beta.25, aicc_planning#475; 2.1.3-beta.19 section 6.3 to
+ * 2.1.3-beta.24 it did: ./kept.ts listKept). A session kept until it is ended
+ * keeps its folder.
  *
  * A dropped link (the ssh child ended, or a pong that never came) attaches
  * again from the last byte seen, with the holder's replay: HelperPty asks for
@@ -738,18 +740,20 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** The session's own folder goes (the `unsession` exec), once its holder
-   *  ended. Never throws; one that is not removed goes at the next start's
-   *  list of kept sessions, or at the next Check. */
+   *  ended. Never throws; one that is not removed stays until the next Check
+   *  on the Machines page, which removes it and names it (from
+   *  2.1.3-beta.25, aicc_planning#475, the start-up list removes none). */
   private async removeFolder(sid: string): Promise<void> {
     const host = this.o.machine.host
+    const left = (why: string): string => `[remote-helper] ${sid}: the session's folder on ${host} was not removed (${why}); the next Check on the Machines page removes it`
     try {
       const nonce = newNonce()
       const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)
-      if (!result?.ok) this.o.log(`[remote-helper] ${sid}: the session's folder on ${host} was not removed (${failed ?? (result ? refusalText(result.refused) : 'no answer')}); the next start's list of kept sessions, or the next Check, removes it`)
+      if (!result?.ok) this.o.log(left(failed ?? (result ? refusalText(result.refused) : 'no answer')))
     } catch (err) {
-      this.o.log(`[remote-helper] ${sid}: the session's folder on ${host} was not removed (${(err as Error).message}); the next start's list of kept sessions, or the next Check, removes it`)
+      this.o.log(left((err as Error).message))
     }
   }
 

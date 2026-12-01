@@ -1023,8 +1023,8 @@ describe('remote helper on a real Linux host', () => {
       note('check-sweep', { r, logs: machineLogs.slice(logsBefore) })
       expect(r.ok, r.message).toBe(expectRc || r.ok)
       // aicc_planning#475: each named, the stray with the bytes of its one file.
-      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-stray')} (1 bytes); its session has ended`)
-      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: kept the session folder sessions/${plan.helper.sid}; its session is still kept there`)
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-stray')} (1 byte); its session has ended`)
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: kept the session folder sessions/${plan.helper.sid}; its session is still running there`)
       expect(r.message).toMatch(/ Removed the files of (an ended session|[0-9]+ ended sessions) there \([0-9.]+ [KM]B\)\./)
       expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
       // The running tab is still served after the Check.
@@ -1075,7 +1075,7 @@ describe('remote helper on a real Linux host', () => {
       const logsBefore = machineLogs.length
       const r = await machines.check(machine.did)
       note('check-after-start-up-list', { r, logs: machineLogs.slice(logsBefore) })
-      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-quit-left')} (1 bytes); its session has ended`)
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-quit-left')} (1 byte); its session has ended`)
       expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
     } finally {
       pty.kill()

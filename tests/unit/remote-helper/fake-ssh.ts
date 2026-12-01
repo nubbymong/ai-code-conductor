@@ -166,8 +166,10 @@ export function result(nonce: string, lines: Record<string, string>, end = 'ok')
  * (2.1.3-beta.25, aicc_planning#475): when its text carries SWEEP_GONE_FOLDERS'
  * named loop, each one of a session id's name whose holder has no record goes
  * and is printed with the bytes of its files (`sessions-removed`), and each
- * whose holder has one is printed as kept (`sessions-kept`); with the text
- * before it, they go as that text removed them, counted (`swept <n>`). The
+ * whose holder has one is printed as kept (`sessions-kept`), and when the
+ * text stops its loop after a number of removals (`[ $c -lt <n> ] || break`,
+ * the review of #475), it stops there too; with the text before it, they go
+ * as that text removed them, counted (`swept <n>`). The
  * real scripts' run on sh is sweep-earlier-helpers-sh.test.ts's (CI) and
  * tests/live/remote-helper-device.live.ts's.
  */
@@ -223,12 +225,14 @@ export class DeviceTree {
     return { removed, kept }
   }
   /** SWEEP_GONE_FOLDERS, as its named text states it: the session folders
-   *  removed (with the bytes of their files) and kept. A name that is not a
-   *  session id's is left and not named. */
-  private sweepSessions(): { removed: string[]; kept: string[] } {
+   *  removed (with the bytes of their files) and kept, the loop stopping once
+   *  `cap` have gone. A name that is not a session id's is left and not
+   *  named. */
+  private sweepSessions(cap: number): { removed: string[]; kept: string[] } {
     const removed: string[] = []
     const kept: string[] = []
     for (const x of this.names('sessions')) {
+      if (removed.length >= cap) break
       if (!SID_RE.test(x)) continue
       if (this.paths.has(`store/${x}.json`)) { kept.push(x); continue }
       const bytes = [...this.paths].filter((p) => p.startsWith(`sessions/${x}/`)).reduce((n, p) => n + Buffer.byteLength(this.contents.get(p) ?? ''), 0)
@@ -261,7 +265,8 @@ export class DeviceTree {
           lines['helpers-kept'] = kept.join(' ')
         }
         if (t.includes('; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; ') && t.includes('; r sessions-removed $e; r sessions-kept $w; r end ok')) {
-          const { removed, kept } = this.sweepSessions()
+          const capped = /; do \[ \$c -lt ([0-9]+) \] \|\| break; /.exec(t)
+          const { removed, kept } = this.sweepSessions(capped ? Number(capped[1]) : Infinity)
           lines['sessions-removed'] = removed.join(' ')
           lines['sessions-kept'] = kept.join(' ')
         } else {

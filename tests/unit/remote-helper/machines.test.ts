@@ -16,6 +16,7 @@ import { join } from 'path'
 import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
@@ -454,7 +455,7 @@ describe('remote machines: Check', () => {
     const swept = (lines: Record<string, string>) => (c: ExecCall): FakeAnswer => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${result(c.values[0], lines)}` })
     const passed = 'Rocky (dev@rocky.lan:22) passed its check.'
     const removedA = `[remote-helper] rocky.lan: removed the session folder sessions/${A} (3072 bytes); its session has ended`
-    const keptK = `[remote-helper] rocky.lan: kept the session folder sessions/${K}; its session is still kept there`
+    const keptK = `[remote-helper] rocky.lan: kept the session folder sessions/${K}; its session is still running there`
     const cases: Array<[(c: ExecCall) => FakeAnswer, string, string[]]> = [
       [swept({ 'sessions-removed': `${A}:3072 ${B}:2048`, 'sessions-kept': K }), `${passed} Removed the files of 2 ended sessions there (5 KB).`, [removedA, `[remote-helper] rocky.lan: removed the session folder sessions/${B} (2048 bytes); its session has ended`, keptK]],
       [swept({ 'sessions-removed': `${A}:3072`, 'sessions-kept': '' }), `${passed} Removed the files of an ended session there (3 KB).`, [removedA]],
@@ -463,13 +464,44 @@ describe('remote machines: Check', () => {
       [(c) => ({ stdout: result(c.values[0], {}, 'refused sessions-folder-not-private') }), passed, ['[remote-helper] rocky.lan: its session folders were not checked (the sessions folder there is not a private folder of yours)']],
       [() => ({ code: 255, stderr: 'Connection reset' }), passed, ['[remote-helper] rocky.lan: its session folders were not checked (ssh could not connect to it)']],
       [() => ({ code: 0, stdout: 'nothing marked' }), passed, ['[remote-helper] rocky.lan: its session folders were not checked (no answer)']],
+      // The review of #475, from here on. One byte is said as one byte.
+      [swept({ 'sessions-removed': `${A}:1`, 'sessions-kept': '' }), `${passed} Removed the files of an ended session there (1 KB).`, [`[remote-helper] rocky.lan: removed the session folder sessions/${A} (1 byte); its session has ended`]],
+      // A refusal after the helper lines comes before the session folders' loop: they were not checked.
+      [(c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${result(c.values[0], { 'helpers-removed': '', 'helpers-kept': '' }, 'refused sessions-folder-not-private')}` }), passed, ['[remote-helper] rocky.lan: its session folders were not checked (the sessions folder there is not a private folder of yours)']],
+      // The launcher's hash check failed, so the script ran nothing.
+      [(c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n` }), passed, ['[remote-helper] rocky.lan: its session folders were not checked (no answer)']],
+      // The link dropped after the helper lines: the session folders' loop may have run on the machine.
+      [(c) => ({ code: 255, stderr: 'Connection reset', stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nAICC-RESULT ${c.values[0]} helpers-removed\nAICC-RESULT ${c.values[0]} helpers-kept\n` }), passed, ['[remote-helper] rocky.lan: its answer ended before it named the session folders it went through (ssh could not connect to it); any it removed are not named']],
+      // The whole answer came, then ssh failed: every folder is named, and nothing says the answer was cut.
+      [(c) => ({ code: 255, stderr: 'Connection reset', stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${result(c.values[0], { 'sessions-removed': `${A}:3072`, 'sessions-kept': '' })}` }), `${passed} Removed the files of an ended session there (3 KB).`, [removedA]],
     ]
     for (const [sweep, message, said] of cases) {
       ssh.host = linuxHost({ sweep })
       logs = []
       expect(await m.check(did)).toEqual({ ok: true, message })
-      expect(logs.filter((l) => l.includes('session folder'))).toEqual(said)
+      expect(logs.filter((l) => l.includes('rocky.lan: '))).toEqual(said)
     }
+  })
+
+  // The review of #475: a well-formed word past the most one Check names is
+  // more than the app names, not a word it does not read.
+  it('names at most as many folders of each kind as one Check removes, and counts well-formed words past that as more, not as words it does not read', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    await m.add(q.token)
+    const sids = Array.from({ length: SWEEP_SESSIONS_MAX + 2 }, (_, i) => `rm${String(i).padStart(30, '0')}`)
+    const copies = Array.from({ length: 65 }, (_, i) => `0.0.${i}-${'e'.repeat(12)}`)
+    ssh.host = linuxHost({ sweep: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${result(c.values[0], { 'helpers-removed': '', 'helpers-kept': copies.join(' '), 'sessions-removed': '', 'sessions-kept': sids.join(' ') })}` }) })
+    logs = []
+    expect((await m.check(m.list()[0].did)).ok).toBe(true)
+    expect(logs.filter((l) => l.includes('rocky.lan: its answer'))).toEqual([
+      '[remote-helper] rocky.lan: its answer listed 1 more earlier helper folder(s) than this app names from one Check',
+      '[remote-helper] rocky.lan: its answer listed 2 more session folder(s) than this app names from one Check',
+    ])
+    expect(logs.filter((l) => l.includes(': kept the session folder sessions/'))).toHaveLength(SWEEP_SESSIONS_MAX)
+    expect(logs.filter((l) => l.includes(': kept the earlier session helper folder helper/'))).toHaveLength(64)
   })
 
   it('reads the session folders its sweep names strictly: a word that is not a session id\'s name with a plain size is never named, only counted in the log', async () => {
@@ -484,7 +516,7 @@ describe('remote machines: Check', () => {
     expect(await m.check(m.list()[0].did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed the files of an ended session there (4 KB).' })
     expect(logs.filter((l) => l.includes('session folder'))).toEqual([
       `[remote-helper] rocky.lan: removed the session folder sessions/${A} (4096 bytes); its session has ended`,
-      `[remote-helper] rocky.lan: kept the session folder sessions/${K}; its session is still kept there`,
+      `[remote-helper] rocky.lan: kept the session folder sessions/${K}; its session is still running there`,
       '[remote-helper] rocky.lan: its answer named 6 session folder(s) in a form this app does not read',
     ])
   })
@@ -704,24 +736,29 @@ describe('remote machines: a Check names the earlier helper copies it removes an
     ])
   })
 
-  it('a sweep whose link drops after it removed a copy, before its end line, still names that copy', async () => {
+  // The review of #475: a dropped link does not stop the script on the
+  // machine, so a sweep cut after its helper lines may still have gone
+  // through the session folders. The log says any it removed are not named,
+  // never that they were not checked (an earlier test of this case, updated
+  // on purpose).
+  it('a sweep whose link drops after it removed a copy, before its end line, still names that copy, and logs that any session folder it removed is not named', async () => {
     const { m, did, ssh } = await updatedMachine()
     const base = ssh.host
     ssh.host = { answer: (c) => (c.script === 'sweep' ? { code: 255, stderr: 'Connection reset', stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\n${`AICC-RESULT ${c.values[0]} helpers-removed ${HELPER.folder}:4096\n`}` } : base.answer(c)) }
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (4 KB).' })
     expect(logs.filter((l) => l.includes('folder'))).toEqual([
       `[remote-helper] rocky.lan: removed the earlier session helper folder helper/${HELPER.folder} (4096 bytes); no session kept there uses it`,
-      '[remote-helper] rocky.lan: its session folders were not checked (ssh could not connect to it)',
+      '[remote-helper] rocky.lan: its answer ended before it named the session folders it went through (ssh could not connect to it); any it removed are not named',
     ])
   })
 
-  it('a sweep whose link drops inside its removed line (no line end after it) names none of that line: a cut word could name a wrong size', async () => {
+  it('a sweep whose link drops inside its removed line (no line end after it) names none of that line: a cut word could name a wrong size; the log says any folder it removed is not named', async () => {
     const { m, did, ssh } = await updatedMachine()
     const base = ssh.host
     // The line was cut inside its last word: 2600 arrived as 26.
     ssh.host = { answer: (c) => (c.script === 'sweep' ? { code: 255, stderr: 'Connection reset', stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\nAICC-RESULT ${c.values[0]} helpers-removed ${HELPER.folder}:4096 0.0.8-${'8'.repeat(12)}:26` } : base.answer(c)) }
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check.' })
-    expect(logs.filter((l) => l.includes('folder'))).toEqual(['[remote-helper] rocky.lan: its session folders were not checked (ssh could not connect to it)'])
+    expect(logs.filter((l) => l.includes('folder'))).toEqual(['[remote-helper] rocky.lan: its answer ended before it named the earlier helper folders and session folders it went through (ssh could not connect to it); any it removed are not named'])
   })
 
   it('a size is said in KB under 0.1 MB, rounded up, and in MB with one decimal from 0.1 MB', () => {
@@ -818,7 +855,7 @@ describe('remote machines: a Check names the ended sessions\' folders it removes
     expect(logs.filter((l) => l.includes('session folder'))).toEqual([
       `[remote-helper] rocky.lan: removed the session folder sessions/${GONE} (3100 bytes); its session has ended`,
       `[remote-helper] rocky.lan: removed the session folder sessions/${GONE2} (50000 bytes); its session has ended`,
-      `[remote-helper] rocky.lan: kept the session folder sessions/${HELD}; its session is still kept there`,
+      `[remote-helper] rocky.lan: kept the session folder sessions/${HELD}; its session is still running there`,
     ])
     // Its holder ends (list mode drops its record): the next Check removes its folder, named.
     tree.paths.delete(`store/${HELD}.json`)
@@ -839,9 +876,37 @@ describe('remote machines: a Check names the ended sessions\' folders it removes
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed the files of an ended session there (4 KB).' })
     expect(logs.filter((l) => l.includes('rocky.lan: '))).toEqual([
       `[remote-helper] rocky.lan: removed the session folder sessions/${GONE} (3100 bytes); its session has ended`,
-      `[remote-helper] rocky.lan: kept the session folder sessions/${HELD}; its session is still kept there`,
+      `[remote-helper] rocky.lan: kept the session folder sessions/${HELD}; its session is still running there`,
       '[remote-helper] rocky.lan: its answer ended before its last line (ssh could not connect to it)',
     ])
+  })
+
+  // The review of #475: the sweep stops at as many removals as the app names
+  // from one answer (scripts.ts SWEEP_SESSIONS_MAX), so every folder that
+  // goes is named, and the rest wait for the next Check.
+  it('a Check removes at most 1024 ended sessions\' folders, each one named; the next Check removes the rest', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    await m.add(q.token)
+    const did = m.list()[0].did
+    expect(SWEEP_SESSIONS_MAX).toBe(1024)
+    const sids = Array.from({ length: 1025 }, (_, i) => `rm${String(i).padStart(30, '0')}`)
+    const tree = new DeviceTree(['owner', `helper/${HELPER.folder}/aicc-helper`, 'sessions/', 'store/', ...sids.map((s) => `sessions/${s}/settings.json`)], Object.fromEntries(sids.map((s) => [`sessions/${s}/settings.json`, 'x'.repeat(1024)])))
+    const host = linuxHost()
+    ssh.host = { answer: (c) => tree.answer(c) ?? host.answer(c) }
+    logs = []
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed the files of 1024 ended sessions there (1.0 MB).' })
+    // The last in the order the folder lists them stays, unread.
+    expect(tree.names('sessions')).toEqual([sids[1024]])
+    const said = logs.filter((l) => l.includes('rocky.lan: '))
+    expect(said).toHaveLength(1024)
+    expect(said.every((l, i) => l === `[remote-helper] rocky.lan: removed the session folder sessions/${sids[i]} (1024 bytes); its session has ended`)).toBe(true)
+    logs = []
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed the files of an ended session there (1 KB).' })
+    expect(tree.names('sessions')).toEqual([])
+    expect(logs.filter((l) => l.includes('rocky.lan: '))).toEqual([`[remote-helper] rocky.lan: removed the session folder sessions/${sids[1024]} (1024 bytes); its session has ended`])
   })
 
   it('a Check that does not pass after its sweep still names the ended sessions\' folders it removed', async () => {

@@ -36,10 +36,13 @@
  * self-test then removes the earlier builds' helper folders there that no
  * kept session uses, over its own connection, and its answer names how many
  * it removed (with their size) and kept (2.1.3-beta.24, aicc_planning#442);
- * then the folders of sessions whose holder is gone, and its answer names how
- * many it removed, with their size (2.1.3-beta.25, aicc_planning#475).
- * Nothing else ever connects to a machine to clean up, and no list of kept
- * sessions removes anything (kept.ts). Remove is refused while
+ * then the folders of sessions whose holder is gone (at most
+ * SWEEP_SESSIONS_MAX a Check), and its answer names how many it removed, with
+ * their size (2.1.3-beta.25, aicc_planning#475). Nothing else ever connects
+ * to a machine to clean up, and no list of kept sessions removes a session
+ * folder or a helper copy (kept.ts; the helper's list mode drops only its
+ * store's records of holders that have ended, with their socket files, and
+ * the store's old temporary files). Remove is refused while
  * a tab runs through the helper there or the helper lists a session; then one
  * fixed script deletes `~/.aicc/<did>` after reading its owner marker
  * (scripts.ts).
@@ -55,7 +58,7 @@ import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { HELPER_FOLDER_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
-import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE } from './scripts'
+import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
@@ -385,9 +388,6 @@ interface Swept {
 const NO_SWEEP: Swept = { copies: { removed: [], kept: [] }, ended: { removed: [], kept: [] } }
 /** The most helper folders one answer is read for: a sweep names a handful. */
 const EARLIER_COPIES_MAX = 64
-/** The most session folders one answer is read for: every tab a quit or a
- *  dropped connection left since the last Check. */
-const ENDED_SESSIONS_MAX = 1024
 /** A removed folder as the sweep prints it: `<name>:<bytes>`. */
 const REMOVED_COPY_RE = /^([^:]{1,80}):(0|[1-9][0-9]{0,9})$/
 
@@ -395,21 +395,48 @@ const REMOVED_COPY_RE = /^([^:]{1,80}):(0|[1-9][0-9]{0,9})$/
  *  SWEEP_EARLIER_HELPERS, `helpers`; SWEEP_GONE_FOLDERS, `sessions`), read
  *  strictly: a folder is named only when its name passes `name` (the
  *  helper's HELPER_FOLDER_RE, or the session id's SID_RE) and its size is
- *  plain digits; `unread` counts the words that are not. Nothing read here is
- *  used again on the machine. */
-function readSwept(values: ReadonlyMap<string, string>, key: 'helpers' | 'sessions', name: RegExp, max: number): SweptFolders & { unread: number } {
+ *  plain digits; `unread` counts the words that are not. At most `max` of
+ *  each line are named; `more` counts the well-formed words past that (the
+ *  session folders' sweep stops at that many, scripts.ts SWEEP_SESSIONS_MAX,
+ *  so only an answer this build's script does not give has any). Nothing
+ *  read here is used again on the machine. */
+function readSwept(values: ReadonlyMap<string, string>, key: 'helpers' | 'sessions', name: RegExp, max: number): SweptFolders & { unread: number; more: number } {
   const words = (k: string): string[] => (values.get(k) ?? '').split(' ').filter((w) => w !== '')
-  const out: SweptFolders & { unread: number } = { removed: [], kept: [], unread: 0 }
+  const out: SweptFolders & { unread: number; more: number } = { removed: [], kept: [], unread: 0, more: 0 }
   for (const w of words(`${key}-removed`)) {
     const m = REMOVED_COPY_RE.exec(w)
-    if (m && name.test(m[1]) && out.removed.length < max) out.removed.push({ name: m[1], bytes: Number(m[2]) })
-    else out.unread++
+    if (!m || !name.test(m[1])) out.unread++
+    else if (out.removed.length < max) out.removed.push({ name: m[1], bytes: Number(m[2]) })
+    else out.more++
   }
   for (const w of words(`${key}-kept`)) {
-    if (name.test(w) && out.kept.length < max) out.kept.push(w)
-    else out.unread++
+    if (!name.test(w)) out.unread++
+    else if (out.kept.length < max) out.kept.push(w)
+    else out.more++
   }
   return out
+}
+
+/** A folder's size as a log line gives it. */
+function bytesText(n: number): string {
+  return n === 1 ? '1 byte' : `${n} bytes`
+}
+
+/** What the log says of a Check's sweep that did not end `end ok`, by how far
+ *  its answer came (2.1.3-beta.25, aicc_planning#475 review). The script
+ *  removes each folder inside its loop and prints the kind's lines only after
+ *  it, and a link that drops does not stop it on the machine: so an answer
+ *  that ends after the launcher started it, before a kind's removed line, may
+ *  leave removals unnamed, and the log says so. `end` is the end line read
+ *  (null when none came), `ran` whether the launcher's hash line said ok.
+ *  Null when the whole answer came (ssh failed after it: all is named). */
+function sweepCutText(end: string | null, lines: ReadonlyMap<string, string>, ran: boolean, why: string): string | null {
+  if (end === 'ok') return null
+  // A refusal (each comes before the session folders' loop), or a launcher that ran nothing.
+  if (end !== null || !ran) return `its session folders were not checked (${why})`
+  if (lines.has('sessions-removed')) return `its answer ended before its last line (${why})`
+  if (lines.has('helpers-removed')) return `its answer ended before it named the session folders it went through (${why}); any it removed are not named`
+  return `its answer ended before it named the earlier helper folders and session folders it went through (${why}); any it removed are not named`
 }
 
 /** A size as a Check's answer says it: MB with one decimal, or KB under 0.1 MB
@@ -723,9 +750,9 @@ export class RemoteMachines {
       // from 2.1.3-beta.25 (aicc_planning#475) also the ended sessions'
       // folders it removed.
       const name = machineName(m)
-      const copies = made.ok ? sweptText(made.swept) : ''
-      if (record.check.ok) return { ok: true, message: `${made.ok && made.installed ? `${name}: this build's session helper is installed there, and it passed its check.` : `${name} passed its check.`}${copies}` }
-      return { ok: false, message: `${name} did not pass its check: ${record.check.detail}${copies ? `.${copies}` : ''}` }
+      const sweptNote = made.ok ? sweptText(made.swept) : ''
+      if (record.check.ok) return { ok: true, message: `${made.ok && made.installed ? `${name}: this build's session helper is installed there, and it passed its check.` : `${name} passed its check.`}${sweptNote}` }
+      return { ok: false, message: `${name} did not pass its check: ${record.check.detail}${sweptNote ? `.${sweptNote}` : ''}` }
     } finally {
       this.busy.delete(key)
     }
@@ -978,8 +1005,10 @@ export class RemoteMachines {
    *  never. It runs only inside a Check the user started, over that Check's
    *  own connection (BatchMode: no password is ever asked). One log line for
    *  each folder removed or kept, of either kind (the session folders' from
-   *  2.1.3-beta.25, aicc_planning#475); it answers both, for the Check's
-   *  answer to name. A failure changes nothing else of the Check's answer. */
+   *  2.1.3-beta.25, aicc_planning#475, at most SWEEP_SESSIONS_MAX a Check);
+   *  it answers both, for the Check's answer to name. An answer cut short
+   *  says in the log how far it came (sweepCutText). A failure changes
+   *  nothing else of the Check's answer. */
   private async sweep(target: SshTarget, did: string, install: string, helper: BundledLinuxHelper): Promise<Swept> {
     const nonce = newNonce()
     const r = await runScript(this.deps.runner, target, 'sweep', [nonce, did, install, helper.folder, helper.sha256]).catch((): ExecResult => ({ code: null, stdout: '', stderr: '', timedOut: false }))
@@ -989,19 +1018,21 @@ export class RemoteMachines {
     // that dropped before the end line): those folders are gone all the same.
     // A last line that no line end follows is not read: it may be cut inside
     // a word, and a cut size would be named wrong.
-    const lines = readScriptLines(r.stdout, nonce, { endedOnly: true }).values
+    const read = readScriptLines(r.stdout, nonce, { endedOnly: true })
+    const lines = read.values
     const copies = readSwept(lines, 'helpers', HELPER_FOLDER_RE, EARLIER_COPIES_MAX)
-    for (const c of copies.removed) this.deps.log(`[remote-helper] ${target.host}: removed the earlier session helper folder helper/${c.name} (${c.bytes} bytes); no session kept there uses it`)
+    for (const c of copies.removed) this.deps.log(`[remote-helper] ${target.host}: removed the earlier session helper folder helper/${c.name} (${bytesText(c.bytes)}); no session kept there uses it`)
     for (const k of copies.kept) this.deps.log(`[remote-helper] ${target.host}: kept the earlier session helper folder helper/${k}; a session kept there may still use it`)
     if (copies.unread > 0) this.deps.log(`[remote-helper] ${target.host}: its answer named ${copies.unread} earlier helper folder(s) in a form this app does not read`)
-    const ended = readSwept(lines, 'sessions', SID_RE, ENDED_SESSIONS_MAX)
-    for (const c of ended.removed) this.deps.log(`[remote-helper] ${target.host}: removed the session folder sessions/${c.name} (${c.bytes} bytes); its session has ended`)
-    for (const k of ended.kept) this.deps.log(`[remote-helper] ${target.host}: kept the session folder sessions/${k}; its session is still kept there`)
+    if (copies.more > 0) this.deps.log(`[remote-helper] ${target.host}: its answer listed ${copies.more} more earlier helper folder(s) than this app names from one Check`)
+    const ended = readSwept(lines, 'sessions', SID_RE, SWEEP_SESSIONS_MAX)
+    for (const c of ended.removed) this.deps.log(`[remote-helper] ${target.host}: removed the session folder sessions/${c.name} (${bytesText(c.bytes)}); its session has ended`)
+    for (const k of ended.kept) this.deps.log(`[remote-helper] ${target.host}: kept the session folder sessions/${k}; its session is still running there`)
     if (ended.unread > 0) this.deps.log(`[remote-helper] ${target.host}: its answer named ${ended.unread} session folder(s) in a form this app does not read`)
+    if (ended.more > 0) this.deps.log(`[remote-helper] ${target.host}: its answer listed ${ended.more} more session folder(s) than this app names from one Check`)
     if (!res?.ok) {
-      const why = failed ?? (res ? refusalText(res.refused) : 'no answer')
-      // Its session folders' lines came before the end line was lost: they were checked, and are named above.
-      this.deps.log(lines.has('sessions-removed') ? `[remote-helper] ${target.host}: its answer ended before its last line (${why})` : `[remote-helper] ${target.host}: its session folders were not checked (${why})`)
+      const cut = sweepCutText(read.end, lines, readHashLine(r.stdout, nonce)?.state === 'ok', failed ?? (res ? refusalText(res.refused) : 'no answer'))
+      if (cut) this.deps.log(`[remote-helper] ${target.host}: ${cut}`)
     }
     return { copies: { removed: copies.removed, kept: copies.kept }, ended: { removed: ended.removed, kept: ended.kept } }
   }

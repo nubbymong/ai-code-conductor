@@ -286,6 +286,15 @@ describe('the remote sessions switch in Settings', () => {
     const block = page.slice(remote, page.indexOf('</label>', remote))
     expect(block).toMatch(/<span className="[^"]*\bwhitespace-pre-line\b[^"]*" data-testid="remote-switch-text">\{REMOTE_SWITCH_TEXT\}<\/span>/)
   })
+
+  // aicc_planning#475 review (2.1.3-beta.25): the start-up list of a
+  // machine's sessions removes none of a session's files now; only a Check
+  // does, and its message names them. The switch's text said the next start.
+  it('says a session\'s settings that a quit or a dropped connection left go at the next Check, not at the next start', () => {
+    const files = REMOTE_SWITCH_TEXT.split('\n\n')[1]
+    expect(files).toContain('ones left by quitting the app or by a dropped connection are removed at the next Check on the Machines page, and its message says how many sessions\' files it removed.')
+    expect(files).not.toMatch(/next start/)
+  })
 })
 
 // 2.1.3-beta.19 text smoke (#34): with every saved SSH config added, the list

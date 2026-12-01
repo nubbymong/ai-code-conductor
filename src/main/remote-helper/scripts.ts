@@ -47,8 +47,8 @@
  * aicc_planning#475). From 2.1.3-beta.19 to 2.1.3-beta.24 (section 6.3) the
  * list of kept sessions the app takes at start-up and when the Machines page
  * opens (`sessions`) removed them too, on a connection the user did not
- * start; from 2.1.3-beta.25 it removes nothing, so a folder a quit leaves
- * goes, named, at the next Check. From
+ * start; from 2.1.3-beta.25 it removes none, so a folder a quit leaves
+ * goes, named, at the next Check (at most SWEEP_SESSIONS_MAX a Check). From
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
  * clipboard stand-in's two scripts the `files` script writes there
  * (CLIP_STAND_IN); it goes with the folder.
@@ -162,6 +162,12 @@ const DELETE_SESSION_FOLDER = [
   'rm -rf -- "${A:?}/sessions/${X:?}" || no cannot-remove',
 ]
 
+/** The most session folders one Check's sweep removes, and the most the app
+ *  names from one answer (machines.ts readSwept): every tab a quit or a
+ *  dropped connection left since the last Check, with room to spare
+ *  (2.1.3-beta.25, aicc_planning#475 review). */
+export const SWEEP_SESSIONS_MAX = 1024
+
 /** At a Check only (`sweep`; 2.1.3-beta.18 section 3.2, per folder and named
  *  from 2.1.3-beta.25, aicc_planning#475): every session folder whose holder
  *  has no record goes, and one whose holder has a record is kept. A folder is
@@ -173,12 +179,16 @@ const DELETE_SESSION_FOLDER = [
  *  (`find -type f`, which follows no link, through `cat`, so it is the bytes
  *  in it); it is named only once it is gone. Each that went is printed with
  *  that size (`sessions-removed <sid>:<bytes> ...`), and each kept
- *  (`sessions-kept <sid> ...`), so the app names them. */
+ *  (`sessions-kept <sid> ...`), so the app names them. At most
+ *  SWEEP_SESSIONS_MAX go at one Check, the most the app names from one
+ *  answer (`c` counts them; the loop stops there): the rest stay, unread, for
+ *  the next Check, so no folder goes that the app does not name, and the
+ *  sweep's time stays bounded inside the exec's time limit. */
 const SWEEP_GONE_FOLDERS = [
-  'S=$A/sessions; e=; w=',
+  'S=$A/sessions; e=; w=; c=0',
   '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
   'pv "$S" || no sessions-folder-not-private',
-  'for X in $(ls -A "$S"); do case "$X" in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(find "$S/$X" -type f -exec cat -- {} + 2>/dev/null | wc -c); z=$((z+0)); rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; done',
+  'for X in $(ls -A "$S"); do [ $c -lt ' + SWEEP_SESSIONS_MAX + ' ] || break; case "$X" in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(find "$S/$X" -type f -exec cat -- {} + 2>/dev/null | wc -c); z=$((z+0)); rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done',
   'r sessions-removed $e',
   'r sessions-kept $w',
   'r end ok',
@@ -839,7 +849,9 @@ const SPECS = {
    *  removes no folder: it runs on connections the user did not start for a
    *  clean-up (section 6.3 had it remove the session folders whose holder is
    *  gone, unnamed), so those go, each named, at the next Check (`sweep`).
-   *  Through the launcher. */
+   *  The helper's list mode it runs still drops the store's records of
+   *  holders that have ended, with their socket files, and the store's old
+   *  temporary files (helper/src/store.rs list). Through the launcher. */
   sessions: {
     values: [FOLDER, HASH],
     text: join([
