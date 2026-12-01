@@ -36,10 +36,16 @@
 #   A run folder ~/aicc-probes/pr5-<random> (removed at the end). The desktop
 #   user's pasteboard: its types are recorded first; if it was empty it is
 #   cleared again at the end of the first state. The second state LOGS OUT the
-#   desktop session (`sudo launchctl bootout gui/<uid>`); it is not logged in
-#   again over SSH (that needs the screen). The VM is shut down from inside
-#   after the Mac probes, so the next start logs in as before. No System Events,
-#   and every osascript call runs under a 20 s alarm.
+#   desktop session (`sudo launchctl bootout gui/<uid>`). Changed after run 1
+#   (the decision line is unchanged): the host's auto-login signed the user
+#   straight back in, so for the second state only the probe records
+#   autoLoginUser and the loginwindow preferences' content hash, deletes
+#   autoLoginUser, logs out, measures, then (from an EXIT trap) writes the same
+#   value back, checks the preferences' content is as found, and restarts
+#   loginwindow (`launchctl kickstart -k system/com.apple.loginwindow`) so the
+#   user is signed in again as found. If the logged-out state is still not
+#   reached, the line is "PR5 OWED" with the owner's step, not FAIL. No System
+#   Events, and every osascript call runs under a 20 s alarm.
 #
 #   bash b25-PR5-macos-pasteboard.sh <user>@<host> <ssh key>
 #
@@ -126,8 +132,31 @@ WITH=$(state_run with); printf '%s\n' "$WITH"
 if printf '%s' "$(field "$PREP" gui-before)" | grep -q '"types":\[\]'; then
   CLR=$( { echo "$COMMON"; echo "D='$D'"; echo 'echo "@@gui-clear $(gpbjs clear)"; echo "@@gui-after-clear $(gpbjs info)"'; } | rsh 2>&1); printf '%s\n' "$CLR"
 fi
+# (changed after run 1: the host's auto-login signed the user straight back in after the logout,
+# so the logged-out half was not reached. For that half only, auto-login is turned off, and an
+# EXIT trap puts the exact value back, checks the loginwindow preferences' content is as found,
+# and restarts loginwindow so the user is signed in again as found.)
+LW=/Library/Preferences/com.apple.loginwindow
+AL0=$(printf 'sudo -n defaults read %s autoLoginUser 2>/dev/null\n' "$LW" | rsh 2>/dev/null | tr -d '\r\n')
+LWDUMP0=$(printf 'sudo -n plutil -p %s.plist | shasum -a 256 | cut -d" " -f1\n' "$LW" | rsh 2>/dev/null | tr -d '\r\n')
+say "auto-login before: '${AL0:-none}'; loginwindow preferences content sha256 $LWDUMP0"
+ALOFF=0
+restore_autologin() {
+  [ "$ALOFF" = 1 ] || return 0
+  ALOFF=0
+  say "RESTORE: auto-login back to '$AL0', then loginwindow restarted"
+  REST=$(printf 'sudo -n defaults write %s autoLoginUser -string %s; echo "@@al-after $(sudo -n defaults read %s autoLoginUser 2>&1)"; echo "@@lwdump-after $(sudo -n plutil -p %s.plist | shasum -a 256 | cut -d" " -f1)"; if [ "$(stat -f%%Su /dev/console)" = root ]; then sudo -n launchctl kickstart -k system/com.apple.loginwindow; echo "@@kickstart $?"; fi; i=0; while [ $i -lt 40 ] && [ "$(stat -f%%Su /dev/console)" = root ]; do sleep 1; i=$((i+1)); done; echo "@@console-restored $(stat -f%%Su /dev/console) after ${i} s"\n' "$LW" "'$AL0'" "$LW" "$LW" | rsh 2>&1)
+  printf '%s\n' "$REST"
+  ALREST="auto-login '$(field "$REST" al-after)', preferences content $( [ "$(field "$REST" lwdump-after)" = "$LWDUMP0" ] && echo 'as found' || echo 'DIFFERS from found'), console $(field "$REST" console-restored)"
+  say "restore check: $ALREST"
+}
+trap 'restore_autologin' EXIT
 say "logging out the desktop session"
-OUTL=$( { echo "$COMMON"; echo 'sudo -n launchctl bootout gui/$(id -u) 2>&1; echo "@@bootout $?"; sleep 12; echo "@@console-after $(stat -f%Su /dev/console)"'; } | rsh 2>&1); printf '%s\n' "$OUTL"
+if [ -n "$AL0" ]; then
+  ALOFF=1
+  printf 'sudo -n defaults delete %s autoLoginUser; echo "@@al-deleted $?"\n' "$LW" | rsh 2>&1
+fi
+OUTL=$( { echo "$COMMON"; echo 'sudo -n launchctl bootout gui/$(id -u) 2>&1; echo "@@bootout $?"; i=0; while [ $i -lt 30 ] && [ "$(stat -f%Su /dev/console)" != root ]; do sleep 1; i=$((i+1)); done; sleep 3; echo "@@console-after $(stat -f%Su /dev/console)"'; } | rsh 2>&1); printf '%s\n' "$OUTL"
 WITHOUT=''
 if [ "$(field "$OUTL" console-after)" = root ]; then WITHOUT=$(state_run without); printf '%s\n' "$WITHOUT"; else say "the desktop session did not end (console $(field "$OUTL" console-after))"; fi
 say "reading the unified log for privacy and pasteboard prompts since $T0"
@@ -150,8 +179,11 @@ ok_state() { # state output -> ok / reason
 W=$(ok_state "$WITH" with); WO=$( [ -n "$WITHOUT" ] && ok_state "$WITHOUT" without || echo 'not measured (the desktop session did not end)')
 PROMPT=$(printf '%s\n' "$LOGS" | grep -i -E "prompt|alert" | grep -i -E "paste|pboard|clipboard" | head -3 | tr '\n' ' ')
 GUI="desktop context read what SSH wrote: $(field "$WITH" with-gui-read | sed 's/.* //')"
+restore_autologin; trap - EXIT
 TAIL=''; [ "$(field "$CLEAN" dir-after)" = gone ] || TAIL=" (run folder not removed)"
-NOTE="; $GUI; the screen itself is owed to the owner at the Mac (n3)"
+[ -z "${ALREST:-}" ] || printf '%s' "$ALREST" | grep -q "auto-login '$AL0', preferences content as found, console $(field "$PREP" console)" || TAIL="$TAIL (host NOT left as found: $ALREST)"
+NOTE="; $GUI; auto-login: ${ALREST:-not changed}; the screen itself is owed to the owner at the Mac (n3)"
 if [ "$W" = ok ] && [ "$WO" = ok ] && [ -z "$PROMPT" ]; then echo "PR5 PASS osascript and NSPasteboard wrote and read the PNG byte for byte from SSH with the desktop login and with it logged out, and the log shows no prompt requested$NOTE$TAIL"; exit 0; fi
+if [ "$W" = ok ] && [ -z "$WITHOUT" ] && [ -z "$PROMPT" ]; then echo "PR5 OWED with desktop login: ok, no prompt in the log; the logged-out half was not reached ($WO): the owner logs the test user out at the Mac and the probe runs again$NOTE$TAIL"; exit 3; fi
 echo "PR5 FAIL with desktop login: $W; logged out: $WO; prompt in the log: ${PROMPT:-none}$NOTE$TAIL"
 exit 1
