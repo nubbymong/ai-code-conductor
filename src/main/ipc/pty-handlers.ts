@@ -1070,8 +1070,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // as a prepared spawn, while that is done off the main thread
     // (spawn-folders-ahead.ts). The spawn's own writers then find their
     // folders done and start no icacls; each still makes its folder
-    // owner-only before it writes, as it always did.
-    const holdForSpawnFolders = localClaudeLaunch && !options?.shellOnly && spawnFoldersWantHardeningAhead()
+    // owner-only before it writes, as it always did. Only a session start
+    // writes them: a sign-in tab counts as a Claude Code launch above, but it
+    // is terminal-only and writes none of them, so it never waits for them.
+    const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
+    const holdForSpawnFolders = startWritesSpawnFolders && spawnFoldersWantHardeningAhead()
     const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
@@ -1274,9 +1277,17 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // above).
       if (holdForClaudeLookup) await awaitClaudeStartLookup()
       // The spawn's folders (holdForSpawnFolders above), made owner-only off
-      // the main thread before the spawn writes into them. Before the walk
-      // below, not after it, so the walk is asked once this wait is over too.
-      if (holdForSpawnFolders) await hardenSpawnFoldersAhead()
+      // the main thread before the spawn writes into them. Asked again here,
+      // as the walk below is, for a session start held for any wait above,
+      // not only one held for this: what was true when the hold was decided
+      // can have changed while the launch waited for something else (a
+      // folder's ten minutes as proven have run out, or another start has
+      // begun the plugin's rebuild, which this one then joins rather than
+      // wiping the tree under it at its spawn). hardenSpawnFoldersAhead does
+      // only what is still wanted, and nothing once all of it is done. Before
+      // the walk below, not after it, so the walk is asked once this wait is
+      // over too.
+      if (preparation && startWritesSpawnFolders) await hardenSpawnFoldersAhead()
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.
       // Asked again here, after every wait above, for any launch held for

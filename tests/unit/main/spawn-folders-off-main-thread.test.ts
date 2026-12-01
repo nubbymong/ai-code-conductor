@@ -22,15 +22,20 @@
 //     asks exactly what the synchronous rebuild asks;
 //   - what it could not prove (a folder, or the plugin's tree) is left to the
 //     spawn's own step on the main thread, as before, and the start does not
-//     wait for it again for ten minutes;
-//   - a second call for a folder already being hardened joins the first, and
-//     two starts at once share one rebuild of the plugin; a folder forgotten,
-//     or swapped, while its read ran is not remembered; a pair learned while
-//     an off-thread learning read ran stays the pair;
+//     wait for it again for ten minutes, nor try it again meanwhile when a
+//     start is held for the other; ten minutes on it is tried again, off the
+//     thread, and not answered with the first try's result;
+//   - a second call for a folder already being hardened joins the first, even
+//     once the run it joined has ended, and two starts at once share one
+//     rebuild of the plugin; a folder forgotten, or swapped, while its read
+//     ran is not remembered; a pair learned while an off-thread learning read
+//     ran stays the pair;
 //   - a main-thread hardening of a folder while its off-thread one is between
 //     steps ends with both answering true and the folder owner-only;
 //   - a write run off the thread is never killed for what it prints;
-//   - nothing is held before main has started (armSpawnFoldersAhead).
+//   - nothing is held before main has started (armSpawnFoldersAhead), and
+//     main arms it at start, before the first window and the pty handlers
+//     (index.ts, read as text).
 //
 // Host-safe: icacls is a fake in memory (`node:child_process` is mocked:
 // execFileSync and execFile answer from the fake, every other program start
@@ -377,7 +382,10 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(mainThreadRuns(() => spawnWriters('s3'))).toBe(0)
   })
 
-  it('a folder the start could not make owner-only is left to the writer\'s own step on the main thread, as before, and the start does not wait for it again for ten minutes', async () => {
+  // Mutation to prove this can fail (with the cases' own): hardenSpawnFoldersAhead
+  // hardening ~/.claude whenever it is not proven, without asking whether it
+  // was tried in the last ten minutes (claudeDirWanted).
+  it('a folder the start could not make owner-only is left to the writer\'s own step on the main thread, as before, and the start does not wait for it again for ten minutes, nor try it again meanwhile for a start held for the plugin', async () => {
     learnPairAtStart()
     h.shapeFor = (t) => (path.resolve(t) === path.resolve(claudeDir()) ? { entries: [`${EVERYONE}:(OI)(CI)(F)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`] })
     armSpawnFoldersAhead()
@@ -385,10 +393,23 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(credentialDirHardeningStartsIcacls(claudeDir())).toBe(true)
     // The plugin was done; ~/.claude was tried and is not waited for again.
     expect(spawnFoldersWantHardeningAhead()).toBe(false)
-    // The writer hardens it itself, on the main thread, exactly as it did before.
-    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true))).toBeGreaterThan(0)
-    vi.advanceTimersByTime(TEN_MINUTES)
-    expect(spawnFoldersWantHardeningAhead(), 'tried again ten minutes on').toBe(true)
+    const resources = h.resources
+    try {
+      // A later start held for the plugin (the resources folder moved, so its
+      // tree is made again there) does that, and leaves ~/.claude alone.
+      h.resources = fs.mkdtempSync(path.join(root, 'moved-res-'))
+      expect(spawnFoldersWantHardeningAhead(), 'held, for the plugin').toBe(true)
+      const seen = h.calls.length
+      await drive(hardenSpawnFoldersAhead())
+      expect(canvasPluginMaterialized()).toBe(true)
+      expect(h.calls.slice(seen).filter((c) => path.resolve(c.argv[0]) === path.resolve(claudeDir())).map((c) => c.argv), '~/.claude is not tried again').toEqual([])
+      // The writer hardens it itself, on the main thread, exactly as it did before.
+      expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true))).toBeGreaterThan(0)
+      vi.advanceTimersByTime(TEN_MINUTES)
+      expect(spawnFoldersWantHardeningAhead(), 'tried again ten minutes on').toBe(true)
+    } finally {
+      h.resources = resources
+    }
   })
 
   it('a first start with no ~/.claude yet: the start makes it as its writers do, then hardens it, and still writes nothing into it', async () => {
@@ -437,6 +458,34 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(spawnFoldersWantHardeningAhead(), 'tried again ten minutes on').toBe(true)
     // Until then the spawn's own step makes it, on the main thread, as it always did.
     expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir()))).toBe(12)
+  })
+
+  // Mutation to prove this can fail: never release the plugin's join once a
+  // rebuild has ended (rebuildingOffThread left set), so every later call is
+  // handed the first rebuild's answer.
+  it('ten minutes after a plugin rebuild that failed, with the resources folder put right, the start rebuilds it again off the thread, and the spawn\'s own step then starts no icacls', async () => {
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    const resources = h.resources
+    h.resources = path.join(root, 'not-a-folder')
+    fs.writeFileSync(h.resources, '')
+    try {
+      await drive(hardenSpawnFoldersAhead())
+      expect(canvasPluginMaterialized()).toBe(false)
+    } finally {
+      h.resources = resources
+    }
+    vi.advanceTimersByTime(TEN_MINUTES)
+    // ~/.claude read again on the main thread, so only the plugin is left to want.
+    expect(hardenDirAclWindows(claudeDir())).toBe(true)
+    expect(spawnFoldersWantHardeningAhead()).toBe(true)
+    const seen = h.calls.length
+    await drive(hardenSpawnFoldersAhead())
+    const calls = h.calls.slice(seen)
+    expect(calls.filter((c) => c.how === 'main thread'), 'no icacls run on the main thread').toEqual([])
+    expect(calls.length, 'a rebuild\'s runs, not the first try\'s answer handed back').toBe(12)
+    expect(canvasPluginMaterialized()).toBe(true)
+    expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir())), 'the spawn\'s own step starts none').toBe(0)
   })
 })
 
@@ -530,6 +579,30 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
     expect((await drive(Promise.all([bare, proving, again]))).value).toEqual([true, true, true])
     expect(kinds(h.calls.slice(seen)), 'one sequence, then one read').toEqual(['read', 'write', 'read'])
     expect(credentialDirHardeningStartsIcacls(dir), 'proven by that read').toBe(false)
+  })
+
+  // Mutation to prove this can fail: when a run ends, drop the folder's entry
+  // whatever it is now (not only its own), so the run that joined it and
+  // added the read is forgotten while its read still runs.
+  it('a call made once the run it would join has ended, while the read a later call added still runs, joins that read', async () => {
+    learnPairAtStart()
+    const dir = path.join(root, 'join-late')
+    fs.mkdirSync(dir)
+    const seen = h.calls.length
+    const bare = hardenCredentialDirOffThread(dir, { readBackAfterWrite: false })
+    const proving = hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+    let bareEnded = false
+    void bare.then(() => { bareEnded = true })
+    await answerOne()
+    await answerOne()
+    expect(bareEnded, 'the bare run has ended').toBe(true)
+    expect(kinds(h.calls.slice(seen)), 'its read and write answered, the proving read running').toEqual(['read', 'write', 'read'])
+    expect(h.pending.length).toBe(1)
+    const late = hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+    expect(late, 'joins the proving read').toBe(proving)
+    expect((await drive(Promise.all([bare, proving, late]))).value).toEqual([true, true, true])
+    expect(kinds(h.calls.slice(seen)), 'nothing run again').toEqual(['read', 'write', 'read'])
+    expect(credentialDirHardeningStartsIcacls(dir)).toBe(false)
   })
 
   it('a read during which a folder was forgotten (a write into it failed meanwhile) proves nothing: the folder is read again, and only that later read is remembered', async () => {
@@ -665,6 +738,35 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
       if (c.argv.length > 1) expect(c.opts?.maxBuffer, 'a write').toBe(Infinity)
       else expect(c.opts?.maxBuffer, 'a read').toBeUndefined()
     }
+  })
+})
+
+// What turns all of this on in the app is one line of index.ts. The cases
+// above arm the step themselves, and the pty:spawn suite fakes this module,
+// so without this check main could stop arming it (a bad merge, a tidy-up)
+// with every case still green and the fix off in the product.
+// Mutations to prove this can fail: delete the call; comment it out; move it
+// after registerPtyHandlers(getWindow), or after the start's createWindow().
+describe('main arms it at start', () => {
+  it('index.ts calls armSpawnFoldersAhead() once, at start, before the first window and before the pty handlers are registered', () => {
+    /** The source with its comments removed, so a commented-out line fails. */
+    const code = fs.readFileSync(path.join(__dirname, '../../../src/main/index.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/(^|[^:])\/\/.*$/, '$1'))
+      .join('\n')
+    expect(code).toMatch(/import \{ armSpawnFoldersAhead \} from '\.\/spawn-folders-ahead'/)
+    expect(code.split('armSpawnFoldersAhead()').length, 'called once').toBe(2)
+    const ready = code.indexOf('app.whenReady().then(() => {')
+    const armed = code.indexOf('armSpawnFoldersAhead()')
+    const firstWindow = code.indexOf('createWindow()', ready)
+    const ptyHandlers = code.indexOf('registerPtyHandlers(getWindow)')
+    expect(ready).toBeGreaterThan(-1)
+    expect(firstWindow).toBeGreaterThan(-1)
+    expect(ptyHandlers).toBeGreaterThan(-1)
+    expect(armed, 'at start').toBeGreaterThan(ready)
+    expect(armed, 'before the first window').toBeLessThan(firstWindow)
+    expect(armed, 'before the pty handlers are registered').toBeLessThan(ptyHandlers)
   })
 })
 

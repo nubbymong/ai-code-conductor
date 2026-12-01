@@ -34,6 +34,15 @@ forced-load CI runs.
   off-thread learning read runs stays the pair; each rule has a case that fails without it.
   The two `execFile(ICACLS` sites are in the spawn-site inventory, and the new suite is listed
   host-safe (its icacls is a fake in memory).
+- **Recheck round.** Whether to wait for the folders is asked again at the wait, for a session
+  start held for any other wait (the scripts folders, the start's steps, the Claude Code
+  lookup), as the walk of PATH is: what was true when the hold was decided can change while it
+  waits, and a spawn that skipped the wait would harden on the main thread, or rebuild the plugin
+  under another start's rebuild. A sign-in tab counts as a Claude Code launch but writes none of
+  these files, so it is neither held for them nor waits for them. The one line in `index.ts` that
+  arms the step is pinned by a source check, and the plugin's join being released, the folder
+  join keeping a later caller's entry, and a folder not retried within its ten minutes each have
+  a case that fails without them.
 - **Nothing to recover.** The bug was a UI freeze; nothing bad was left on disk.
 - **Out of scope, still on the main thread:** a profile's home and its `.claude` (setupProfileLinks)
   on its first start in ten minutes, the Ask Conductor help folder, and the config folder at

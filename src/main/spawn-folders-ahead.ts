@@ -11,7 +11,8 @@
 // ~/.claude and the plugin's six folders: 1.15-1.36 s under load on CI.
 //
 // pty:spawn now awaits hardenSpawnFoldersAhead first, holding the launch as a
-// prepared spawn (ipc/pty-handlers.ts): the same hardening, the same sequence,
+// prepared spawn (ipc/pty-handlers.ts), and a session start held for any other
+// wait asks it again once that wait is over: the same hardening, the same sequence,
 // with every icacls run started by execFile and awaited
 // (hardenCredentialDirOffThread), and the plugin's rebuild with it
 // (ensureCanvasPluginOffThread). What it proves is remembered by the rules

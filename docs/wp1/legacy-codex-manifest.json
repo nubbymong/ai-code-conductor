@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T07:14:46.539Z",
-  "head": "a150d5e57986b20a662dc847bac5fd2603c76808",
-  "tree": "0ba113ad0fa2ecc3d2df4264a8f69e6304851ead",
+  "generatedAt": "2026-12-01T07:51:31.403Z",
+  "head": "04610c9382663f5a8a5e7df64a4a2194d4f6c556",
+  "tree": "221bdf921f8c74c497413e80e9cfa0b81118eded",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -6341,7 +6341,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 11
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",

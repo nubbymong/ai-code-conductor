@@ -5,17 +5,21 @@
  * prepared spawn while that is done off the main thread
  * (spawn-folders-ahead.ts), and starts only once it is done, so the spawn's
  * writers find their folders done. A close of the tab while it waits starts
- * nothing. A launch over SSH, a terminal-only one, a Codex one, and any launch
- * once nothing is left to do ahead, are not held by this. The launch's own
- * walk of PATH is asked after the folders are done, not before: an answer
- * that was recent when the hold was decided can run out while they are done.
+ * nothing. A launch over SSH, a terminal-only one, a Codex one, a sign-in tab
+ * (a Claude Code launch that writes none of those files), and any launch once
+ * nothing is left to do ahead, are not held by this. A session start held for
+ * another wait asks again once that wait is over, and waits for the folders
+ * if they are wanted by then. The launch's own walk of PATH is asked after the
+ * folders are done, not before: an answer that was recent when the hold was
+ * decided can run out while they are done.
  *
  * Driven through the REAL pty:spawn and pty:kill handlers on a fake ipcMain;
  * spawn-folders-ahead is answered here (its work held on a gate the test
  * opens), pty-manager is faked (a Set of session ids with a PTY, one of
  * spawns it is still preparing, as pty-manager's preparations behave), and so
- * are a Codex launch's account and the launch's walk of PATH, so nothing
- * spawns and no folder's access list is read or changed.
+ * are a Codex launch's account, the start's profile steps and the launch's
+ * walk of PATH, so nothing spawns and no folder's access list is read or
+ * changed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -52,11 +56,11 @@ vi.mock('../../../src/main/spawn-folders-ahead', () => ({
   spawnFoldersWantHardeningAhead: () => ahead.want,
   hardenSpawnFoldersAhead: () => { ahead.runs++; return ahead.done },
 }))
-// The launch's own walk of PATH: nothing to walk, and when it was asked.
-const walk = vi.hoisted(() => ({ asked: [] as string[] }))
+// The launch's own walk of PATH: one to wait for while `pending`, and when it was asked.
+const walk = vi.hoisted(() => ({ asked: [] as string[], pending: false }))
 vi.mock('../../../src/main/claude-launch-walk', () => ({
   armClaudeLaunchWalk: () => {},
-  claudeLaunchWalkPending: () => false,
+  claudeLaunchWalkPending: () => walk.pending,
   awaitClaudeLaunchWalk: async () => { walk.asked.push(ahead.want ? 'while the folders were being done' : 'after the folders were done') },
 }))
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
@@ -80,16 +84,24 @@ vi.mock('../../../src/main/provider-accounts', () => ({
     snapshot: () => ({ accounts: [] }),
   }),
 }))
+// The start's profile steps: still to run while `pending`, done when the test opens their gate.
+const steps = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {} }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
-  startProfileStepsPending: () => false,
-  startProfileStepsSettled: () => Promise.resolve(),
+  startProfileStepsPending: () => steps.pending,
+  startProfileStepsSettled: () => steps.settled,
 }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!
+// Claude Code says its accounts sign in in a tab on this computer
+// (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts): the one
+// thing asked of it here, so the real rule makes the sign-in tab below a
+// Claude Code launch, as it is in the app.
+const { registerProvider } = await import('../../../src/main/providers/core')
+registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
 const outcome = async (p: unknown): Promise<string> => {
@@ -108,6 +120,17 @@ function holdTheFolders(): void {
     ahead.open = () => { ahead.want = false; ahead.spawnedBeforeDone = spawnPty.mock.calls.length > 0; resolve() }
   })
 }
+/** The start's profile steps still to run, done only when the test opens their gate. */
+function holdTheStartSteps(): void {
+  steps.pending = true
+  steps.settled = new Promise<void>((resolve) => {
+    steps.open = () => { steps.pending = false; resolve() }
+  })
+}
+/** A sign-in tab on this computer (useAddAccount, useReauthAccount), as
+ *  sign-in-tab-held-counts-as-claude.test.ts builds it: terminal-only, yet a
+ *  Claude Code launch. */
+const SIGN_IN_TAB = { cwd: 'C:/w', shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId: 'p1' }
 
 beforeEach(() => {
   live.clear(); pending.clear()
@@ -118,6 +141,10 @@ beforeEach(() => {
   ahead.runs = 0
   ahead.spawnedBeforeDone = false
   walk.asked.length = 0
+  walk.pending = false
+  steps.pending = false
+  steps.settled = Promise.resolve()
+  steps.open = () => {}
 })
 
 describe('a local Claude Code start with its folders still to make owner-only', () => {
@@ -159,6 +186,28 @@ describe('a local Claude Code start with its folders still to make owner-only', 
     expect(spawnPty).toHaveBeenCalledTimes(1)
   })
 
+  // Mutation to prove this can fail: wait only when the hold was decided for
+  // the folders (`if (holdForSpawnFolders) await hardenSpawnFoldersAhead()`).
+  it('held for another wait with nothing to do ahead when the hold was decided, it asks again once that wait is over, and waits for the folders wanted by then', async () => {
+    // Held for the start's profile steps alone: the folders were all done then.
+    holdTheStartSteps()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    expect(beginSpawnPreparation).toHaveBeenCalledTimes(1)
+    expect(ahead.runs, 'not asked while the profile steps run').toBe(0)
+    // Meanwhile the folders came to want doing again (a folder's ten minutes
+    // as proven ran out, or another start began the plugin's rebuild).
+    holdTheFolders()
+    steps.open()
+    await settleAllButTheGate()
+    expect(ahead.runs, 'asked once the profile steps were done').toBe(1)
+    expect(spawnPty, 'no spawn (no token file written) while the folders are being done').not.toHaveBeenCalled()
+    ahead.open()
+    expect(await started).toBe('started')
+    expect(ahead.spawnedBeforeDone).toBe(false)
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
   // Mutation to prove this can fail: wait without holding the launch as a prepared spawn.
   it('a close of the tab while it waits starts nothing', async () => {
     holdTheFolders()
@@ -173,21 +222,51 @@ describe('a local Claude Code start with its folders still to make owner-only', 
 })
 
 describe('what the folders ahead do not hold', () => {
-  // Mutation to prove this can fail: hold every launch (drop localClaudeLaunch or the shellOnly check).
-  it('a launch over SSH, a terminal-only one and a Codex one start without waiting for them', async () => {
+  // Mutations to prove this can fail: hold every launch (drop localClaudeLaunch);
+  // drop the shellOnly check (the sign-in tab is the one launch it decides:
+  // the plain terminal tab names no provider, so it is no Claude Code launch).
+  it('a launch over SSH, a terminal-only one, a Codex one and a sign-in tab start without waiting for them', async () => {
     holdTheFolders()
-    const shapes: Array<Record<string, unknown>> = [
-      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } },
-      { cwd: 'C:/w', shellOnly: true },
-      { cwd: 'C:/w', provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
+    // Each shape, and whether it is held at all: a Codex launch is, for its
+    // account, never for the folders.
+    const shapes: Array<[Record<string, unknown>, boolean]> = [
+      [{ cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } }, false],
+      [{ cwd: 'C:/w', shellOnly: true }, false],
+      [{ cwd: 'C:/w', provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }, true],
+      [SIGN_IN_TAB, false],
     ]
-    for (const [i, options] of shapes.entries()) {
-      const sid = `d${i}d2e3f4a5b6c1d2e3f4a5b6`
-      expect(await outcome(spawn({}, sid, options)), JSON.stringify(options)).toBe('started')
-      expect(live.has(sid)).toBe(true)
+    try {
+      for (const [i, [options, heldForItsAccount]] of shapes.entries()) {
+        const sid = `d${i}d2e3f4a5b6c1d2e3f4a5b6`
+        const started = outcome(spawn({}, sid, options))
+        await settleAllButTheGate()
+        expect(live.has(sid), `${JSON.stringify(options)}: started while the folders are being done`).toBe(true)
+        expect(ahead.runs, JSON.stringify(options)).toBe(0)
+        expect(beginSpawnPreparation.mock.calls.some(([, s]) => s === sid), `${JSON.stringify(options)}: held`).toBe(heldForItsAccount)
+        expect(await started, JSON.stringify(options)).toBe('started')
+      }
+    } finally {
+      ahead.open()
     }
-    expect(ahead.runs).toBe(0)
-    ahead.open()
+  })
+
+  // Mutation to prove this can fail: wait at the folders' wait for every held
+  // Claude Code launch (`if (preparation && localClaudeLaunch)`).
+  it('a sign-in tab held for another wait does not wait for them when that wait is over', async () => {
+    holdTheFolders()
+    // Held for the launch's walk of PATH (a sign-in tab waits for it as a
+    // Claude tab does), with the folders wanted all the while.
+    walk.pending = true
+    try {
+      const started = outcome(spawn({}, S, SIGN_IN_TAB))
+      await settleAllButTheGate()
+      expect(beginSpawnPreparation, 'held, for the walk').toHaveBeenCalledTimes(1)
+      expect(ahead.runs, 'the folders are not asked for').toBe(0)
+      expect(live.has(S), 'started while the folders are being done').toBe(true)
+      expect(await started).toBe('started')
+    } finally {
+      ahead.open()
+    }
   })
 
   it('with nothing left to do ahead, a local launch starts at once, unheld', async () => {
