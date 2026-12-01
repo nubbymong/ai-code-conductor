@@ -911,7 +911,7 @@ const SPECS = {
       'N=$1; D=$2; I=$3; X=$4',
       ...CHECKS,
       ...EXISTING,
-      'case "$X" in *[!A-Za-z0-9_-]*|"") no bad-session;; esac',
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
       'Q=$A/sessions/$X; B=$Q/bin',
       'sn() { r clip "$1"; r end ok; exit 0; }',
       'pv "$Q" || sn no-session-folder',
