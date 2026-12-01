@@ -67,6 +67,11 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/main/paste/helper-route'),
       import('../../../src/main/providers/claude/run-screen'),
       import('../../../src/shared/claude-screen'),
+      // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): the Codex package's
+      // remote launch, which core asks for a Codex tab, and the flags it
+      // shares with the launch here.
+      import('../../../src/main/providers/codex/remote-launch'),
+      import('../../../src/main/providers/codex/session-flags'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')
@@ -82,6 +87,8 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[15].helperPasteRoute).toBe('function')
     expect(typeof modules[16].CLAUDE_RUN_SCREEN.clipboard).toBe('function')
     expect(typeof modules[17].claudePromptImages).toBe('function')
+    expect(typeof modules[18].codexRemoteLaunch.launch).toBe('function')
+    expect(typeof modules[19].codexLeadingFlags).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -111,6 +118,8 @@ describe('the modules the remote helper device check imports', () => {
     const imported = [...text.matchAll(/from '(\.\.\/\.\.\/src\/[^']+)'/g)].map((m) => m[1]).sort()
     expect(imported).toEqual([
       '../../src/main/providers/claude/remote-launch',
+      // 2.1.3-beta.25 plan phase 2: a Codex tab on a stand-in Codex.
+      '../../src/main/providers/codex/remote-launch',
       '../../src/main/remote-helper',
       '../../src/main/remote-helper/host-accounts',
       '../../src/main/remote-helper/host-reads',

@@ -217,10 +217,13 @@ describe('a Codex launch that resumes a conversation waits for the look at its f
 
 describe('what is left to the spelling', () => {
   // Mutation to prove this can fail: drop the SSH condition.
-  it('a launch over SSH is not looked at (nothing Codex runs there is resumed from this computer)', async () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex launch over SSH
+  // runs through the session helper on that machine's own sign-in, so
+  // nothing of this computer's Codex is prepared for it either.
+  it('a launch over SSH is not looked at (nothing Codex runs there is resumed from this computer), nor prepared here', async () => {
     const ssh = { host: 'h.example', port: 22, username: 'u', remotePath: '~/p' }
     const result = await outcome(spawn({}, S, { ...CODEX, ssh, resume: { uuid: U1, cwd: '/proj/link' } }))
-    expect(look.prepared, `the Codex launch was prepared (${result})`).toBe(1)
+    expect(look.prepared, `no Codex launch is prepared here (${result})`).toBe(0)
     expect(look.asked).toEqual([])
   })
 

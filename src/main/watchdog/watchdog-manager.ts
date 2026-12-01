@@ -401,8 +401,9 @@ function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | nul
   if (info.ask) return null
   const provider = info.provider ?? 'claude'
   if (provider === 'claude') return 'claude'
-  // P3.10 (row 43): a local Codex session, with Codex's own patterns. Codex
-  // runs on this computer only in this release; an SSH one is never watched.
+  // P3.10 (row 43): a local Codex session, with Codex's own patterns. A Codex
+  // tab through the session helper on another machine (2.1.3-beta.25) is not
+  // watched yet: arming it there is plan phase 3.
   if (provider === 'codex' && info.ssh !== true) return 'codex'
   return null
 }

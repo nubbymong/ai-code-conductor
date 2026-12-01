@@ -304,11 +304,23 @@ describe('where a provider\'s sessions run, as the accounts service answers from
     expect(serviceOn(platform, shipped()).remoteLaunchRefusal('claude')).toBeNull()
   })
 
-  // Mutation to prove this can fail: answer "not refused" for every provider.
-  it.each(PLATFORMS)('on %s: Codex declares none, and an SSH launch of it is refused by name', (platform) => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex declares them too,
+  // through the session helper only (its remote launch is helper-only), so an
+  // SSH launch of it is no longer refused here; where the helper cannot take
+  // it, nothing starts (remote-helper/route.ts). Mutation to prove this can
+  // fail: declare `session.ssh` unsupported in the Codex package again.
+  it.each(PLATFORMS)('on %s: Codex declares sessions on another machine, through the session helper only, and an SSH launch of it is not refused here', (platform) => {
     const [, codex] = shipped()
-    expect(resolveCapability(codex.capabilities, 'session.ssh', { providerId: 'codex', platform }).enabled).toBe(false)
-    const refused = serviceOn(platform, shipped()).remoteLaunchRefusal('codex')
+    expect(resolveCapability(codex.capabilities, 'session.ssh', { providerId: 'codex', platform })).toMatchObject({ state: 'supported', enabled: true })
+    expect(serviceOn(platform, shipped()).remoteLaunchRefusal('codex')).toBeNull()
+    expect(codex.session.remoteLaunch?.helperOnly).toBe(true)
+  })
+
+  // Mutation to prove this can fail: answer "not refused" for every provider.
+  it.each(PLATFORMS)('on %s: a provider that declares none is refused by name', (platform) => {
+    const [claude, codex] = shipped()
+    const packages = [claude, declaring(codex, { 'session.ssh': { state: 'unsupported' } })]
+    const refused = serviceOn(platform, packages).remoteLaunchRefusal('codex')
     expect(refused).toMatchObject({ ok: false, code: 'unsupported' })
     expect(refused?.message).toBe('Codex runs on this computer only in this release; it is not available in SSH sessions.')
   })

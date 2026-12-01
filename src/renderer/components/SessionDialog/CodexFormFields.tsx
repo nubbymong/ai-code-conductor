@@ -41,6 +41,10 @@ interface Props {
   account?: CodexAccountFieldProps
   /** "Codex 0.150.2 is too old for this app..." when discovery says so. */
   tooOld?: string | null
+  /** 2.1.3-beta.25 phase 2: the config runs on another machine, on that
+   *  machine's own Codex sign-in: this computer's Codex and its accounts are
+   *  not asked about, and the field says whose sign-in it runs on. */
+  onMachine?: boolean
 }
 
 const PRESETS = [
@@ -58,7 +62,7 @@ const warnBox = { borderColor: 'color-mix(in srgb, var(--status-warning) 40%, tr
 const dangerBox = { borderColor: 'color-mix(in srgb, var(--status-danger) 40%, transparent)', background: 'color-mix(in srgb, var(--status-danger) 9%, transparent)', color: 'var(--status-danger)' }
 const selectCls = 'w-full bg-[var(--surface-base)] border border-[var(--border-strong)] rounded-lg px-2.5 py-1.5 text-[12.5px] text-[var(--text-primary)] outline-none focus-ring'
 
-export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooOld }: Props) {
+export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooOld, onMachine }: Props) {
   // Main's discovery, from the Accounts snapshot: says nothing until the
   // snapshot has arrived and main has looked for the CLI (at start, or on
   // Check again, and only once Codex is on: main never looks for the CLI of
@@ -67,7 +71,7 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
   // Not set up (the user has not said they use Codex): said instead of the
   // missing account, with the way to Accounts, where it is set up.
   const notSetUp = useProviderAccountsStore((s) => providerUnanswered(s.snapshot, 'codex'))
-  const noAccount = !!account?.available && account.noAccount && !notSetUp
+  const noAccount = !!account?.available && account.noAccount && !notSetUp && !onMachine
   // P3.8 (rows 39, 40): the model and effort lists are the registry's, as
   // Claude's are ('' = Default: no flag, Codex's own choice).
   const registry = useRegistryStore((s) => s.registry)
@@ -88,7 +92,7 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
 
   return (
     <div className="space-y-4 my-2">
-      {cliMissing && !tooOld && (
+      {cliMissing && !tooOld && !onMachine && (
         <div className="rounded-[9px] border p-3 text-xs leading-snug" style={warnBox} data-testid="codex-cli-missing">
           {cliMissing}.{' '}
           <button type="button" onClick={onOpenAccounts} className="underline" data-testid="codex-cli-missing-open-accounts">
@@ -97,7 +101,7 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
           {' '}to install it or check again.
         </div>
       )}
-      {tooOld && (
+      {tooOld && !onMachine && (
         <div className="rounded-[9px] border p-3 text-xs leading-snug" style={dangerBox} data-testid="codex-too-old">
           {tooOld}
         </div>
@@ -113,7 +117,12 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
         </div>
       )}
 
-      {account?.available && !account.noAccount && (
+      {onMachine && (
+        <div className="text-xs leading-snug text-[var(--text-muted)]" data-testid="codex-machine-sign-in">
+          Codex account: the machine's own Codex sign-in. Sign Codex in on that machine before you start this config.
+        </div>
+      )}
+      {account?.available && !account.noAccount && !onMachine && (
         <div>
           <label className="block text-xs text-[var(--text-secondary)] mb-1" htmlFor="codex-account">Codex account</label>
           <select

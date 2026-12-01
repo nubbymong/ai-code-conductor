@@ -35,6 +35,14 @@
  * start-up list's reads (readRemoteAccounts) and Remove's sign-outs
  * (signOutForRemove).
  *
+ * 2.1.3-beta.25 phase 2 (aicc_planning#481): a tab whose provider's remote
+ * launch is helper-only (Codex) never takes the usual path: wherever this
+ * would answer null for it, it starts nothing and the tab says the step that
+ * mends it (route.ts HELPER_ONLY_STEP; decided Q1). Its provider may read
+ * the conversation its CLI is on from the tab's own hook events
+ * (conversationOf): the newest is kept for the tab across a Restart, and its
+ * next launch carries on with it.
+ *
  * This file imports nothing of Electron: the window is given as the little it
  * needs.
  */
@@ -42,13 +50,13 @@ import type { IPty } from 'node-pty'
 import { IPC } from '../../shared/ipc-channels'
 import { SSH_THROUGH_HELPER, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { DetachedRemote, DetachedRemoteLiveness } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
@@ -135,6 +143,17 @@ const restoredTabs = new Set<string>()
 const keptOn = new Map<string, string>()
 /** The kept tabs whose terminal attached at least once this run, by app session id, until the tab is closed: only such a tab, one a restore brought back, or one opened by Re-attach launches again on its conversation when its kept session is gone; a tab whose first start failed starts fresh. */
 const keptShown = new Set<string>()
+/** 2.1.3-beta.25 phase 2: the conversation each tab's CLI is on, by app
+ *  session id, as its provider read it from the tab's newest hook event that
+ *  named one (ProviderRemoteLaunch.conversationOf), until the tab is closed:
+ *  a Restart keeps it, so the tab's next launch carries on with it. */
+const conversations = new Map<string, string>()
+
+/** The conversation this app session's tab is on, as its hook events named
+ *  it this run; undefined when none did. */
+export function remoteTabConversation(sessionId: string): string | undefined {
+  return conversations.get(sessionId)
+}
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
 export function remoteTabsOn(did: string): number {
@@ -188,6 +207,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   restoredTabs.delete(sessionId)
   keptOn.delete(sessionId)
   keptShown.delete(sessionId)
+  conversations.delete(sessionId)
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
@@ -237,6 +257,9 @@ export interface RemoteSpawnOptions {
   permissionMode?: string
   extraArgs?: string
   disableAutoMemory?: boolean
+  /** 2.1.3-beta.25 phase 2: a Codex tab's own options (its config's model,
+   *  effort, permissions preset and extra arguments, as pty:spawn checked them). */
+  codexOptions?: CodexOptions
   /** The saved config the tab was started from (2.1.3-beta.19: its tmux state). */
   configId?: string
   /** The tab's saved mark (2.1.3-beta.19): its session is kept by the helper. */
@@ -288,17 +311,21 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * itself; the tab then takes the usual path, or, when it is marked as kept
  * by the helper, starts nothing and says the step.
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, account: Pick<RemoteLaunchOptions, 'configDir' | 'signIn'> = {}): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, account: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation'> = {}): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(account.configDir ? { configDir: account.configDir } : {}),
     ...(account.signIn ? { signIn: account.signIn } : {}),
+    // 2.1.3-beta.25 phase 2: the conversation the tab's hook events named, for its provider's resume.
+    ...(account.conversation ? { conversation: account.conversation } : {}),
     model: options.model,
     effortLevel: options.effortLevel,
     permissionMode: options.permissionMode,
     extraArgs: options.extraArgs,
     disableAutoMemory: options.disableAutoMemory,
+    // 2.1.3-beta.25 phase 2: a Codex tab's own options.
+    ...(options.codexOptions ? { codexOptions: options.codexOptions } : {}),
     // `resumes`: a marked tab whose kept session is gone launches again on
     // its conversation (2.1.3-beta.19), as a reconnect does: one whose
     // terminal attached this run, one a restore brought back, or one opened
@@ -337,6 +364,18 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const ssh = options.ssh
   // 2.1.3-beta.20 section 3.1.4: a sign-in tab never takes the usual path.
   if (ssh && options.remoteAccountSignIn === true) return signInPty(win, sessionId, options, ssh, cols, rows)
+  // The launch is the tab's provider's, asked through the registry by its id.
+  const providerId = options.provider ?? DEFAULT_PROVIDER_ID
+  const provider = tryGetProvider(providerId)
+  // 2.1.3-beta.25 phase 2 (decided Q1): a tab whose provider runs on another
+  // machine through the helper only (Codex) never takes the usual path.
+  const helperOnly = provider?.remoteLaunch?.helperOnly === true
+  if (ssh && helperOnly && !d) {
+    // Its deps are plugged in on Windows only (ipc/remote-machines-handlers.ts), early in the start.
+    return process.platform === 'win32'
+      ? helperOnlyNotStarted(win, sessionId, 'the session helper is not ready on this computer yet', 'Restart in a moment', cols, rows)
+      : helperOnlyNotStarted(win, sessionId, ROUTE_WHY.platform, HELPER_ONLY_STEP.platform, cols, rows)
+  }
   if (!d || !ssh) return null
   const usual = (why: string): null => {
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
@@ -355,8 +394,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // marked tab that showed its session this run, was restored, or is a Re-attach.
   const resumes = marked && (keptShown.has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true)
   const startsNothing = (r: Extract<Route, { via: 'nothing' }>): IPty => {
-    d.log(`[remote-helper] ${sessionId}: nothing started, because its session is kept by the session helper and ${r.why}`)
-    const note = new NoticePty(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`, cols, rows)
+    // A helper-only tab not kept by the helper (its provider has no usual path) says so in its own words.
+    const kept = marked || !helperOnly
+    d.log(kept
+      ? `[remote-helper] ${sessionId}: nothing started, because its session is kept by the session helper and ${r.why}`
+      : `[remote-helper] ${sessionId}: nothing started, because its provider (${provider?.displayName ?? providerId}) runs on other machines through the session helper only and ${r.why}`)
+    const note = new NoticePty(kept
+      ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
+      : `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`, cols, rows)
     startedThroughHelper.set(sessionId, note)
     // Its note reaches the tab as a helper tab's output does (counted the same way).
     note.onData((data) => {
@@ -374,10 +419,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     }
     return usual(why)
   }
+  /** Where the helper cannot take the tab for `why`: a marked or a
+   *  helper-only tab starts nothing and says `step`; any other takes the
+   *  usual path. */
+  const cannotTake = (why: string, step: string): IPty | null => (marked || helperOnly ? startsNothing({ via: 'nothing', why, step }) : usualPath(why))
   // The switch first: while it is off, the machine records and the manifest
   // are not asked for (a dormant feature makes no file and fails no spawn).
   if (settings?.remoteSessionsThroughHelper !== true) {
-    const r = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: options.shellOnly === true, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false } })
+    const r = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: options.shellOnly === true, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false }, helperOnly })
     // Remembered all the same: a tab started on the usual path while the
     // switch was off stays there when it is turned on.
     return r.via === 'nothing' ? startsNothing(r) : usualPath(ROUTE_WHY.off)
@@ -399,19 +448,15 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       machine: d.machines.findByTarget(ssh),
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
+      helperOnly,
     })
   } catch (err) {
-    return marked
-      ? startsNothing({ via: 'nothing', why: `the session helper's records could not be read (${(err as Error).message})`, step: 'press Check on the Machines page, then Restart' })
-      : usualPath(`the session helper's records could not be read (${(err as Error).message})`)
+    return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
   }
   if (route.via === 'nothing') return startsNothing(route)
   if (route.via === 'today') return usualPath(route.why)
   const m = route.machine
   const kind: HolderKind = route.kind
-  // The launch is the tab's provider's, asked through the registry by its id.
-  const providerId = options.provider ?? DEFAULT_PROVIDER_ID
-  const provider = tryGetProvider(providerId)
   if (!provider?.remoteLaunch) {
     const why = `its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`
     return marked ? startsNothing({ via: 'nothing', why, step: 'End it on the Machines page' }) : usualPath(why)
@@ -422,8 +467,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
     try { tools = d.signals?.toolsServed() === true } catch { tools = false }
+    // 2.1.3-beta.25 phase 2: the conversation this tab's hook events named
+    // (kept across a Restart), for a provider that resumes by it.
+    const conversation = remote.conversationOf ? conversations.get(sessionId) : undefined
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, account)
+      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}) })
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
@@ -443,13 +491,12 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       spec: plan.spec,
       plan,
       kind,
-      ...(d.signals ? { signals: d.signals } : {}),
+      ...(d.signals ? { signals: remote.conversationOf ? keepingConversation(d.signals, remote) : d.signals } : {}),
       ...(account ? { account } : {}),
       log: d.log,
     })
   } catch (err) {
-    const why = (err as Error).message
-    return marked ? startsNothing({ via: 'nothing', why, step: 'press Check on the Machines page, then Restart' }) : usualPath(why)
+    return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
   d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
@@ -514,6 +561,35 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     kill(signal)
   }
   return pty
+}
+
+/** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
+ *  hook events names (the provider's conversationOf, on the event as cut to
+ *  its launch's keep-list) kept for the tab while it is open this run; a
+ *  late event of a tab already closed keeps nothing. */
+function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch): RemoteSignalDeps {
+  return {
+    ...signals,
+    event: (appPtyId, e) => {
+      let id: string | null = null
+      try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
+      if (id && lastPath.has(appPtyId)) conversations.set(appPtyId, id)
+      signals.event(appPtyId, e)
+    },
+  }
+}
+
+/** A helper-only tab (Codex) that cannot start before the helper's deps are
+ *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the
+ *  usual path. */
+function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
+  const note = new NoticePty(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${step}.`, cols, rows)
+  startedThroughHelper.set(sessionId, note)
+  note.onData((data) => {
+    if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
+  })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  return note
 }
 
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────

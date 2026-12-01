@@ -26,6 +26,14 @@
  * last start this run) never takes the usual path: where the helper cannot be
  * used for it now, nothing starts, and the tab says the step that mends it.
  *
+ * 2.1.3-beta.25 phase 2 (aicc_planning#481; the plan's question Q1, decided):
+ * a tab whose provider runs on another machine through the helper only (its
+ * remote launch's `helperOnly`: Codex) has no usual path either. Where the
+ * helper cannot take it, nothing starts and the tab says the step that mends
+ * it (HELPER_ONLY_STEP), whatever the reason; its session never runs under
+ * tmux, so its own standing there is not asked (its config's is: a config
+ * that has one under tmux is held to it until that one is ended).
+ *
  * This file imports nothing of Electron.
  */
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
@@ -36,7 +44,8 @@ import type { HolderKind } from './scripts'
 export type Route =
   | { via: 'helper'; machine: RemoteMachineRecord; kind: HolderKind }
   | { via: 'today'; why: string }
-  /** A marked tab the helper cannot take now: nothing starts, and the tab says `step`. */
+  /** A marked tab, or a helper-only one (RouteInput.helperOnly), the helper
+   *  cannot take now: nothing starts, and the tab says `step`. */
   | { via: 'nothing'; why: string; step: string }
 
 /** An SSH Persistent tab's standing (2.1.3-beta.19 section 1.2). */
@@ -65,6 +74,10 @@ export interface RouteInput {
   /** An SSH Persistent tab's standing; absent reads as a new, unmarked tab
    *  whose config has nothing under tmux. */
   standing?: PersistentStanding
+  /** 2.1.3-beta.25 phase 2: the tab's provider runs on another machine
+   *  through the helper only (ProviderRemoteLaunch.helperOnly: Codex), so it
+   *  never takes the usual path. Absent or false: it may. */
+  helperOnly?: boolean
 }
 
 /** Why each tab takes the usual path, as the log line says it. */
@@ -87,6 +100,38 @@ export const ROUTE_WHY = {
   oldHelper: 'its machine has a different session helper file from the one this build carries; press Check on the Machines page to install it',
 } as const
 
+/** 2.1.3-beta.25 phase 2: why a helper-only tab (Codex) starts nothing,
+ *  where ROUTE_WHY's words name Claude Code or the usual SSH path; every
+ *  other reason reads as ROUTE_WHY says it. */
+export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
+  shellOnly: 'it is a plain terminal (a Terminal only tab or a partner terminal), not an assistant tab',
+  container: 'it runs in a container, which the session helper does not take in this preview',
+  postCommand: 'it runs a post-connect command, which the session helper does not take in this preview',
+  cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
+}
+
+/** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
+ *  names, by why the helper cannot take it, for a tab not kept by the helper
+ *  (a kept one's is MARKED_STEP's). */
+export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
+  off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
+  platform: 'start it from the app on Windows, or use a config that runs on this computer',
+  shellOnly: 'start it from its saved config',
+  sessionUnderTmux: 'End that session, then Restart',
+  configUnderTmux: 'End that session, then Restart',
+  cleanUpOn: 'set its config\'s Connection to SSH, or have that machine keep your processes when you log out and press Check on the Machines page, then Restart',
+  cleanUpUnknown: 'press Check on the Machines page, then Restart',
+  cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
+  container: 'set its config to run on the machine itself, not in a container, then Restart',
+  postCommand: 'remove its config\'s post-connect command, then Restart',
+  password: 'set its config to sign in with a key, then Restart',
+  windowsHost: 'point its config at a Linux machine, then Restart',
+  notAdded: 'add its machine on the Machines page, then Restart',
+  notChecked: 'press Check on the Machines page, then Restart',
+  noHelper: 'use a machine whose architecture this build carries a session helper for',
+  oldHelper: 'press Check on the Machines page, then Restart',
+}
+
 /** The step a marked tab's note names, by why the helper cannot take it. */
 export const MARKED_STEP = {
   switchOff: 'turn the switch on, or End it on the Machines page',
@@ -101,32 +146,39 @@ export function routeSshTab(i: RouteInput): Route {
   const ssh = i.ssh
   const persistent = ssh.detachable !== false
   const marked = persistent && i.standing?.marked === true
+  const helperOnly = i.helperOnly === true
   // A marked tab never takes the usual path: it would start a second CLI
-  // under tmux beside the one its holder keeps.
-  const today = (why: string, step: string = MARKED_STEP.end): Route => (marked ? { via: 'nothing', why, step } : { via: 'today', why })
-  if (!i.switchOn) return today(ROUTE_WHY.off, MARKED_STEP.switchOff)
-  if (i.platform !== 'win32') return today(ROUTE_WHY.platform)
-  if (i.shellOnly) return today(ROUTE_WHY.shellOnly)
-  if (persistent && !marked) {
-    if (i.standing?.sessionUnderTmux) return today(ROUTE_WHY.sessionUnderTmux)
-    if (i.standing?.configUnderTmux) return today(ROUTE_WHY.configUnderTmux)
+  // under tmux beside the one its holder keeps. A helper-only tab has none
+  // (decided Q1): its note says the step that mends it.
+  const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end): Route => {
+    const why = helperOnly ? HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason] : ROUTE_WHY[reason]
+    if (marked) return { via: 'nothing', why, step }
+    return helperOnly ? { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] } : { via: 'today', why }
   }
-  if (isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)) return today(ROUTE_WHY.container)
-  if (ssh.postCommand && ssh.postCommand.trim()) return today(ROUTE_WHY.postCommand)
-  if (ssh.password) return today(ROUTE_WHY.password)
-  if (ssh.remoteOs === 'windows') return today(ROUTE_WHY.windowsHost)
-  if (!i.machine) return today(ROUTE_WHY.notAdded, MARKED_STEP.removed)
-  if (!i.machine.check.ok) return today(ROUTE_WHY.notChecked, MARKED_STEP.check)
+  if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
+  if (i.platform !== 'win32') return today('platform')
+  if (i.shellOnly) return today('shellOnly')
+  if (persistent && !marked) {
+    // A helper-only tab's own session never runs under tmux.
+    if (!helperOnly && i.standing?.sessionUnderTmux) return today('sessionUnderTmux')
+    if (i.standing?.configUnderTmux) return today('configUnderTmux')
+  }
+  if (isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)) return today('container')
+  if (ssh.postCommand && ssh.postCommand.trim()) return today('postCommand')
+  if (ssh.password) return today('password')
+  if (ssh.remoteOs === 'windows') return today('windowsHost')
+  if (!i.machine) return today('notAdded', MARKED_STEP.removed)
+  if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
   const bundled = i.bundledSha256(i.machine.arch)
-  if (!bundled) return today(ROUTE_WHY.noHelper, MARKED_STEP.check)
-  if (i.machine.helper.sha256 !== bundled) return today(ROUTE_WHY.oldHelper, MARKED_STEP.check)
+  if (!bundled) return today('noHelper', MARKED_STEP.check)
+  if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
   // A new SSH Persistent session needs a machine that keeps it past a logout;
   // a marked one is held there already, and its holder answers for itself.
   if (persistent && !marked) {
     const cleanUp = logoutCleanUp(i.machine)
-    if (cleanUp === 'on') return today(ROUTE_WHY.cleanUpOn)
-    if (cleanUp === 'unknown') return today(ROUTE_WHY.cleanUpUnknown)
-    if (cleanUp === 'unread') return today(ROUTE_WHY.cleanUpUnread)
+    if (cleanUp === 'on') return today('cleanUpOn')
+    if (cleanUp === 'unknown') return today('cleanUpUnknown')
+    if (cleanUp === 'unread') return today('cleanUpUnread')
   }
   return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away' }
 }

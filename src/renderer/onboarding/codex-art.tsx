@@ -82,7 +82,7 @@ export function LaunchArt() {
         </div>
         <div className="hc-field"><span>Account</span><span>work@example</span></div>
         <div className="hc-field"><span>Permissions</span><span>Standard</span></div>
-        <div className="hc-field off"><span>SSH</span><span>Not available for Codex in this release</span></div>
+        <div className="hc-field"><span>SSH</span><span>Through the session helper (preview)</span></div>
       </div>
       <div className="hc-vig">
         <div className="hc-tui">

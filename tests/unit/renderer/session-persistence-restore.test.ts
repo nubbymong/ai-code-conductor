@@ -453,6 +453,22 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
     ])
   })
 
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab runs through
+  // the session helper only, never on tmux, so a restored one with no mark
+  // (its start started nothing) names no config: it would hold a new Codex
+  // tab of that config back for a tmux session that is not there.
+  it('a restored SSH Persistent Codex tab with no mark names no config', async () => {
+    tabsToldRestored.length = 0
+    await restoreSavedSessions(state([
+      { ...ssh('ssh-codex', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
+      ssh('ssh-claude', {}, 'cfg0claude'),
+    ]), ref(), deps())
+    expect(tabsToldRestored[0].tabs).toEqual([
+      { id: 'ssh-codex' },
+      { id: 'ssh-claude', tmuxConfigId: 'cfg0claude' },
+    ])
+  })
+
   it('a left-running helper entry survives the boot path that restores no tabs (hydrateDetachedFromSavedState)', () => {
     expect(hydrateDetachedFromSavedState({ detachedRemotes: [leftKept] })).toBe(1)
     expect(useDetachedRemotesStore.getState().entries).toEqual([leftKept])

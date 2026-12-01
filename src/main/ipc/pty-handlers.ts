@@ -1003,15 +1003,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // WP2: a spawn that is to run on another machine is refused HERE, before
     // anything is installed, loaded or leased for it, when its provider's
     // sessions do not run there -- by the provider's `session.ssh` capability,
-    // not its name, so every provider is asked the same question (Codex runs
-    // on this computer only in this release). Asked about the provider an SSH
-    // launch starts and, for a terminal tab over SSH, about the one it names
-    // when it names one: pty-manager refuses every Codex SSH spawn, so nothing
-    // is prepared for one. With no accounts service to ask, the registry's own
-    // declaration answers, so a provider that declares sessions on another
-    // machine is not refused for want of the service, and one that declares
-    // none (or is not registered) still is.
-    const codexSession = options?.provider === 'codex' && !options.shellOnly
+    // not its name, so every provider is asked the same question. Asked about
+    // the provider an SSH launch starts and, for a terminal tab over SSH,
+    // about the one it names when it names one. With no accounts service to
+    // ask, the registry's own declaration answers, so a provider that declares
+    // sessions on another machine is not refused for want of the service, and
+    // one that declares none (or is not registered) still is.
+    // 2.1.3-beta.25 phase 2 (aicc_planning#481): Codex declares them, through
+    // the session helper only (pty-manager's SSH branch never starts it the
+    // usual way). Nothing of this computer's Codex is prepared for such a
+    // spawn: no account lease, realm or executable here. It runs on the
+    // machine's own Codex sign-in (Codex accounts on a machine are phase 4).
+    const codexSession = options?.provider === 'codex' && !options.shellOnly && !options.ssh
     const remoteProvider = options?.ssh ? (options.provider ?? launchProvider) : null
     if (remoteProvider) {
       const service = getAccountsService()

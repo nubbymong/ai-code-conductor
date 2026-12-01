@@ -203,8 +203,18 @@ export interface RemoteLaunchOptions {
   /** The config's extra arguments, as one string. */
   readonly extraArgs?: string
   readonly disableAutoMemory?: boolean
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a Codex config's own
+   *  options (its model, reasoning effort, permissions preset and extra
+   *  arguments), as pty:spawn checked them. Absent: not a Codex tab. */
+  readonly codexOptions?: Readonly<CodexOptions>
   /** The tab starts again on its last conversation (its SSH options' `reconnect`). */
   readonly reconnect: boolean
+  /** 2.1.3-beta.25 phase 2: the conversation the tab's CLI was last on, by
+   *  the id its own hook events named this run (its provider's
+   *  conversationOf), kept across a Restart and forgotten when the tab is
+   *  closed. Untrusted text from the host: the provider checks it before an
+   *  argument carries it. Absent: none is known. */
+  readonly conversation?: string
   /** The folder the session starts in on the host, absolute. */
   readonly cwd: string
   /** The app's saved settings as this start read them; null when they do not read. */
@@ -237,6 +247,11 @@ export interface RemoteLaunchMachine {
    *  `-il` lookup, else the exec's PATH); null: not found. A saved shape that
    *  changes when a second provider runs over SSH. */
   readonly claudePath: string | null
+  /** 2.1.3-beta.25 phase 2 (the second provider over SSH): where the check
+   *  found Codex on the host, by the same lookup, and its version as
+   *  `codex --version` printed it (null: it did not read). Absent: not
+   *  found, or no Check of 2.1.3-beta.21 or later wrote the record. */
+  readonly codex?: { readonly path: string; readonly version: string | null }
 }
 
 /** The session helper on the host, for a command a session's file names
@@ -382,6 +397,20 @@ export interface ProviderRemoteLaunch {
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481; plan question Q1, decided):
+   *  true when the provider's tabs on another machine run through the session
+   *  helper only, with no usual SSH path at all (Codex): where the helper
+   *  cannot take such a tab, nothing starts and the tab says the step that
+   *  mends it (remote-helper/route.ts). Absent or false: such a tab takes the
+   *  usual SSH path then (Claude Code). */
+  helperOnly?: boolean
+  /** 2.1.3-beta.25 phase 2: the conversation one hook event of the tab
+   *  names, already cut to the launch's `hookKeep`, as an id the provider's
+   *  own resume takes, or null. Untrusted input from the host: only an id of
+   *  the provider's own shape. Core keeps the newest for the tab and hands it
+   *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
+   *  kept session gone on the host. Absent: none is kept. */
+  conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
   /** 2.1.3-beta.19 section 3 (aicc_planning#434): the host file field that
    *  names the account the tab's CLI is signed in as, which the tab's status
    *  line and header show (an email address, or nothing). Core reads it with

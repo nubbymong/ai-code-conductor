@@ -1,0 +1,89 @@
+/**
+ * 2.1.3-beta.25 plan phase 2 (aicc_planning#481; question Q1, decided): the
+ * route for a tab whose provider runs on another machine through the session
+ * helper only (its remote launch's `helperOnly`: Codex). Against every reason
+ * the helper cannot take a tab, such a tab never takes the usual path:
+ * nothing starts, and the tab says the step that mends it. Its own session
+ * never runs under tmux; its config's tmux session still holds it. Where
+ * every check passes it goes through the helper exactly as a Claude Code tab
+ * does.
+ */
+import { describe, it, expect } from 'vitest'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+
+const SHA = 'a'.repeat(64)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'linux-box.lan', port: 22, user: 'dev', label: 'Linux box', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
+  path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+  codex: { path: '/usr/bin/codex', version: '0.157.1' },
+}
+const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
+const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
+const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+
+const codexTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, helperOnly: true, ...o })
+const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
+
+/** Every reason the helper cannot take a tab, as a plain SSH tab and an SSH Persistent one meet it. */
+const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
+  ['off', { switchOn: false }],
+  ['platform', { platform: 'darwin' }],
+  ['shellOnly', { shellOnly: true }],
+  ['container', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } }],
+  ['container', { ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } }],
+  ['postCommand', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' } }],
+  ['password', { ssh: { ...PLAIN, password: 'pw' } }],
+  ['windowsHost', { ssh: { ...PLAIN, remoteOs: 'windows' } }],
+  ['notAdded', { machine: undefined }],
+  ['notChecked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }],
+  ['noHelper', { bundledSha256: () => null }],
+  ['oldHelper', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } }],
+  ['configUnderTmux', { ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } }],
+  ['cleanUpOn', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } }],
+  ['cleanUpUnknown', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: undefined } }],
+  ['cleanUpUnread', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } }],
+]
+
+describe('route: a helper-only (Codex) tab never takes the usual path', () => {
+  for (const [reason, over] of REASONS) {
+    it(`${reason}: nothing starts, the reason is said, and the step that mends it`, () => {
+      // The same tab of a provider with a usual path takes it, for the same reason.
+      expect(claudeTab(over)).toEqual({ via: 'today', why: ROUTE_WHY[reason] })
+      expect(codexTab(over)).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason], step: HELPER_ONLY_STEP[reason] })
+    })
+  }
+
+  it('every reason the route can give has a step, and none of the words name Claude Code or the usual path', () => {
+    for (const reason of Object.keys(ROUTE_WHY) as Array<keyof typeof ROUTE_WHY>) {
+      expect(HELPER_ONLY_STEP[reason], reason).toMatch(/\S/)
+      const why = HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]
+      if (reason !== 'sessionUnderTmux' && reason !== 'configUnderTmux') expect(`${why} ${HELPER_ONLY_STEP[reason]}`, reason).not.toMatch(/Claude Code|usual SSH path/)
+    }
+  })
+
+  it('its own session never runs under tmux, so a Restart or a restore with no mark is not held to tmux', () => {
+    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.sessionUnderTmux })
+    expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+  })
+
+  it('kept by the helper (marked): the marked tab\'s step, never the usual path, in words that fit it', () => {
+    const marked: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
+    expect(codexTab({ ssh: PERSISTENT, standing: marked, switchOn: false })).toEqual({ via: 'nothing', why: ROUTE_WHY.off, step: MARKED_STEP.switchOff })
+    expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv' }, standing: marked })).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY.postCommand, step: MARKED_STEP.end })
+    expect(codexTab({ ssh: PERSISTENT, standing: marked, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: MARKED_STEP.removed })
+  })
+
+  it('where every check passes: through the helper, the away clock for SSH and kept until ended for SSH Persistent, as a Claude Code tab', () => {
+    expect(codexTab()).toEqual({ via: 'helper', machine: MACHINE, kind: 'away' })
+    expect(codexTab({ ssh: PERSISTENT, standing: NEW })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+    expect(codexTab({ ssh: PERSISTENT, standing: NEW })).toEqual(claudeTab({ ssh: PERSISTENT, standing: NEW }))
+  })
+
+  it('helperOnly absent or false reads as a provider with a usual path (Claude Code\'s route is unchanged)', () => {
+    for (const [, over] of REASONS) expect(codexTab({ ...over, helperOnly: false })).toEqual(claudeTab(over))
+  })
+})

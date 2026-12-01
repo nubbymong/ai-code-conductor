@@ -262,19 +262,24 @@ describe('SessionDialog validation gates (#188)', () => {
     ) as HTMLButtonElement
   }
 
-  it('a hand-edited Codex×SSH config cannot be saved', () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH
+  // through the session helper, so a Codex×SSH config is a valid one; it
+  // saves no account of this computer (it runs on the machine's own sign-in).
+  it('a Codex×SSH config saves, with no account of this computer', () => {
     const onConfirm = vi.fn()
     act(() => {
       root.render(React.createElement(SessionDialog, {
-        initial: { id: 'x', provider: 'codex', sessionType: 'ssh', label: 'bad', workingDirectory: '~',
+        initial: { id: 'x', provider: 'codex', sessionType: 'ssh', label: 'remote codex', workingDirectory: '~', providerAccountId: 'acc-here',
           sshConfig: { host: '10.0.0.1', port: 22, username: 'root', remotePath: '~' } },
         onConfirm, onCancel: vi.fn(),
       }))
     })
-    expect(saveBtn().disabled).toBe(true)
-    expect(container.textContent).toContain("Codex can't run over SSH")
+    expect(saveBtn().disabled).toBe(false)
+    expect(container.textContent).not.toContain("Codex can't run over SSH")
     submit(container)
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh', sshConfig: { host: '10.0.0.1' } })
+    expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
   })
 
   it("newly typing '.' as a working directory is rejected (transcript-misfiling incident)", () => {

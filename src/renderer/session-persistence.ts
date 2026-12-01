@@ -544,11 +544,13 @@ export async function restoreSavedSessions(
     // on tmux, so it names its config (`tmuxConfigId`), which main then reads
     // as under tmux before this tab spawns (it spawns only once shown): a new
     // tab of that config meanwhile keeps the usual path too. An id main's
-    // config id pattern refuses is left out (none is real).
+    // config id pattern refuses is left out (none is real). A Codex tab never
+    // runs on tmux (2.1.3-beta.25 phase 2: the session helper only), so none
+    // names its config.
     const restoredTabs = restoredSessions.map((s) => ({
       id: s.id,
       ...(s.sessionType === 'local' && !s.shellOnly && s.workingDirectory && s.workingDirectory.length <= 4096 ? { cwd: s.workingDirectory } : {}),
-      ...(s.sessionType === 'ssh' && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
+      ...(s.sessionType === 'ssh' && s.provider !== 'codex' && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
     }))
     try { window.electronAPI.pty?.tabsRestored?.(restoredTabs) } catch { /* each kept session keeps its time limit */ }
     // SSH Persistent (Phase 1): rehydrate the left-running registry from the

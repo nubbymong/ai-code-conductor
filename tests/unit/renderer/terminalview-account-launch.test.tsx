@@ -474,6 +474,32 @@ describe("a Codex session's account reaches pty:spawn", () => {
   })
 })
 
+// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab on another
+// machine runs on that machine's own Codex sign-in, so no account of this
+// computer is resolved or confirmed for it, whatever its saved one asks here.
+describe('a Codex session on another machine', () => {
+  const SSH = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
+  const mountCodexSsh = (session: Record<string, unknown>) => {
+    H.sessionState.sessions = [session]
+    act(() => {
+      root.render(React.createElement(TerminalView as any, { key: 'cx-ssh', sessionId: 's-1', cwd: '~', isActive: true, provider: 'codex', codexOptions: session.codexOptions, ssh: SSH }))
+    })
+  }
+
+  it('starts at once with its Codex options: no account named, nothing asked, even on a session bound to the sign-in already here', async () => {
+    mountCodexSsh(codexSession({ sessionType: 'ssh', providerAccountId: 'acc-local' }))
+    await settle()
+    expect(useLaunchAckStore.getState().queue).toHaveLength(0)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    const opts = spawn.mock.calls[0][1]
+    expect(opts.provider).toBe('codex')
+    expect(opts.ssh).toMatchObject({ host: 'linux-box.lan' })
+    expect(opts.codexOptions).toEqual({ permissionsPreset: 'standard' })
+    expect(opts.providerAccountId).toBeUndefined()
+    expect(opts.acknowledgeRealmOnly).toBeUndefined()
+  })
+})
+
 describe("a later launch on this computer's own sign-in asks first", () => {
   // P3.6 VM finding V3: a Claude switch never asks at launch, so it has no
   // such Cancel; a Codex switch declined there goes back to where it was.

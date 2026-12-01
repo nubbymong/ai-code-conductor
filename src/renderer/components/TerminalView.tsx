@@ -1267,7 +1267,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             startSpawn(resolvedProfileId, step.fields, failure)
           }
           const doSpawn = (resolvedProfileId: string | undefined) => {
-            if (provider === 'codex' && !shellOnly) { void launchCodex(resolvedProfileId); return }
+            // 2.1.3-beta.25 phase 2: a Codex tab on another machine runs on that
+            // machine's own Codex sign-in, so no account of this computer is
+            // resolved or confirmed for it (main prepares none for it either).
+            if (provider === 'codex' && !shellOnly && !ssh) { void launchCodex(resolvedProfileId); return }
             startSpawn(resolvedProfileId, {}, {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted

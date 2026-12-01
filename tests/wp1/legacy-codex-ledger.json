@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
-  "manifestHead": "59d3f1b57bfba84f43c22a73648458226ad3ec47",
+  "manifestPathDigest": "0288cb59b564c5ee3ba8fa5070e9eb151aa31665c4e98fcd010b6fd5cceab8f6",
+  "manifestHead": "014b62af18d9ef0f2c30654810432ca007085bdd",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2475,6 +2475,16 @@
       "note": ""
     },
     {
+      "path": "src/main/hooks/helper-hook-commands.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): helperHookCommandFromEnv, the session helper's hook mode by its path alone (its store and session from the CLI's environment), so a CLI that keeps its trust of a hook command while it is unchanged (Codex) asks once per helper copy, not at every tab; the comment names Codex as that CLI (WP1.68); tests/unit/providers/codex/remote-launch.test.ts",
+      "note": "P14: the comment naming Codex as the CLI that keeps a hook command's trust"
+    },
+    {
       "path": "src/main/hooks/hooks-gateway.ts",
       "predicates": [
         "P05",
@@ -3338,6 +3348,19 @@
       "note": "created by WP2"
     },
     {
+      "path": "src/main/providers/codex/remote-launch.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) module in the Codex package (src/main/providers/codex/remote-launch.ts), reached from its entry point (CodexProvider.remoteLaunch): core's ProviderRemoteLaunch for a Codex session on another machine through the session helper there, helper-only (never the usual SSH path), pure; its program is where the machine's Check found Codex, version-gated by cli-contract.ts; its arguments the launch here's (session-flags.ts) less its Windows shapes, the conductor server the helper's relay, the hooks the helper's hook mode; the conversation resumed by the id its hook events named; no account on the machine yet (phase 4) (WP1.38, WP1.68); tests/unit/providers/codex/remote-launch.test.ts, tests/unit/remote-helper/pty-manager-route-codex.test.ts, tests/live/remote-helper-device.live.ts",
+      "note": "P04: CODEX_HOME is named only to say no account folder is set yet (phase 4), and the test that the launch sets none"
+    },
+    {
       "path": "src/main/providers/codex/remote-review.ts",
       "predicates": [
         "P01",
@@ -3395,6 +3418,18 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.18 section 4 (aicc_planning#432) module: the Codex package's door members (retry, prompt, marker, image, ask), the Codex calls the session input module made for a session it tested as Codex, moved unchanged over the package's submit primitive and image rule (WP1.68); session-input-codex-image.test.ts (deleted in 2.1.3-beta.22 with the path route, aicc_planning#459), tests/unit/main/session-input-prompt.test.ts, tests/unit/providers/run-screen-doors-wired.test.ts; 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447): the clipboard door member, over the run screen's submitClipboard (WP1.68); tests/unit/main/codex-clipboard-paste.test.ts, tests/unit/main/session-input-ownership.test.ts",
       "note": "P01: the file path; P14: the Codex package's own door rules and their comments"
+    },
+    {
+      "path": "src/main/providers/codex/session-flags.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) module in the Codex package: the launch line's place-independent flags (the leading model, effort, sandbox and approval flags; the conductor server's tail with the per-preset tool approvals; the daemon switch; the relay entries) moved unchanged out of spawn.ts and held-tool-launch.ts, which re-export them, so the launch here and on another machine come from the same code; pure and Electron-free (WP1.55, WP1.68); tests/unit/providers/codex/spawn-canvas.test.ts, tests/unit/providers/codex/spawn-daemon-auto-start.test.ts, tests/unit/providers/codex/held-tool-launch.test.ts, tests/unit/providers/codex/remote-launch.test.ts",
+      "note": "moved from spawn.ts and held-tool-launch.ts (both re-export)"
     },
     {
       "path": "src/main/providers/codex/session-screen.ts",
@@ -3561,6 +3596,17 @@
       "note": "WP2 commit 4: the Codex branch runs only from the prepared launch (executable, realm env with CODEX_HOME, sessions folder) and holds its account lease until its process ends; the binding and lease are taken in pty:spawn through the accounts service. The Claude branch is unchanged (withProfileHome); running Claude sessions are counted for a Claude switch-off. Codex identity capture removed"
     },
     {
+      "path": "src/main/remote-helper/index.ts",
+      "predicates": [
+        "P07",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): core asks the tab's provider's remote launch whether it is helper-only and, for one that is (Codex), never answers null (the usual SSH path): every reason the helper cannot take the tab starts nothing and says the step; the conversation the tab's hook events name (the provider's conversationOf) is kept across a Restart and handed to the next launch; a Codex tab's own options reach its launch. No provider name is compared (WP1.38, WP1.68); tests/unit/remote-helper/pty-manager-route-codex.test.ts",
+      "note": "P07/P14: the codexOptions field and comments naming Codex as the helper-only provider"
+    },
+    {
       "path": "src/main/remote-helper/machines.ts",
       "predicates": [
         "P04",
@@ -3570,6 +3616,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.21 phase 6 (nubbymong/aicc_planning#446): a machine's Check records where Codex is there (the same -il lookup as Claude Code's), its version, the models its own picker lists there (the cliread script, by the package's ProviderRemoteReview passed in its deps), and the exec's git (the probes PV1 and PV2 are the app build's record by architecture, codex-review-remote.ts REMOTE_REVIEW_PROVEN, never read on the host); it imports no Codex package module and compares no provider name (WP1.68); tests/unit/remote-helper/remote-review.test.ts, tests/live/remote-review.live.ts",
       "note": "the P04 hits are the record field `codex` (`record.codex`, `m.codex`), not a Codex home resolver"
+    },
+    {
+      "path": "src/main/remote-helper/route.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): a helper-only tab (Codex, by its remote launch, never by name) never takes the usual SSH path: nothing starts and the tab says the step (HELPER_ONLY_STEP), its own session never under tmux (WP1.38, WP1.68); tests/unit/remote-helper/route-helper-only.test.ts",
+      "note": "P14: comments naming Codex as the helper-only provider"
     },
     {
       "path": "src/main/remote-helper/scripts.ts",
@@ -7122,6 +7178,17 @@
       "note": "P04: each run's CODEX_HOME is a fresh empty temp folder, never a user's"
     },
     {
+      "path": "tests/live/remote-helper-device.live.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): the device check gains a Codex tab through the helper on the fake CLI (the Codex package's launch, its session file, a hook event by the hook mode from the environment, a dropped link back with its replay, End), on the dispatch-only remote-helper-e2e job (WP1.38, WP1.68); tests/live/remote-helper-device.live.ts",
+      "note": "never part of the unit suite: the default vitest config takes no live file"
+    },
+    {
       "path": "tests/live/remote-review.live.ts",
       "predicates": [
         "P04",
@@ -9071,6 +9138,17 @@
       "note": "created by WP2 (main refuses every launch of a provider that is off)"
     },
     {
+      "path": "tests/unit/main/pty-spawn-remote-capability.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): a Codex SSH spawn is asked about Codex's session.ssh capability and prepares nothing of this computer's Codex; a local one still prepares its own (WP1.38, WP1.42); tests/unit/main/pty-spawn-remote-capability.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/pty-spawn-restart-pending.test.ts",
       "predicates": [
         "P07",
@@ -10286,6 +10364,19 @@
       "note": "created by the 2.1.1-beta.3 owner-only folders change"
     },
     {
+      "path": "tests/unit/providers/codex/remote-launch.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) test: the remote argv equals the launch here's (the real builder) except the named entries, a host read cannot change the program, its arguments or its variables, the program and its version gate, the hook command one text per helper copy, the session file, the resume by id, no account yet (WP1.38, WP1.68); tests/unit/providers/codex/remote-launch.test.ts",
+      "note": "P04: asserts the launch sets no CODEX_HOME"
+    },
+    {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
       "predicates": [
         "P01",
@@ -10753,6 +10844,32 @@
       "note": "the P13 hits are two import paths"
     },
     {
+      "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) test: a Codex SSH tab through the real spawnPty SSH branch never reaches node-pty for any reason the helper cannot take it, says the step, goes through the helper with its package's launch, and resumes the conversation its hook event named after a Restart (WP1.38, WP1.68); tests/unit/remote-helper/pty-manager-route-codex.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): the SSH branch no longer refuses Codex before it asks the helper; a Codex tab the helper did not answer stops right after, before anything of the usual path (WP1.38, WP1.68); tests/unit/remote-helper/pty-manager-route.test.ts",
+      "note": "P05: the source check names the Codex stop line"
+    },
+    {
       "path": "tests/unit/remote-helper/remote-review-stand-in.test.ts",
       "predicates": [
         "P13"
@@ -10772,6 +10889,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 (nubbymong/aicc_planning#446) test (tests/unit/remote-helper/remote-review.test.ts): the registration (never the host's home folder or above), the Check's Codex, model list and git (no probes' file read or kept), the host read and its bound and refusals, the run mode's request, input bounds and result line, the limits (a 900 s review not cut) and a stop (WP1.38, WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-helper-only.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) test: the route for a helper-only (Codex) tab against every reason the helper cannot take it, never the usual path, each with its step (WP1.38, WP1.68); tests/unit/remote-helper/route-helper-only.test.ts",
       "note": ""
     },
     {

@@ -47,9 +47,14 @@ const acct = vi.hoisted(() => ({
   present: true,
   asked: [] as string[],
   refusals: {} as Record<string, { ok: false; code: string; message: string } | undefined>,
+  /** Each launch this computer was asked to prepare (2.1.3-beta.25: none for an SSH one). */
+  prepared: [] as unknown[],
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({
-  getAccountsService: () => (acct.present ? { remoteLaunchRefusal: (id: string) => { acct.asked.push(id); return acct.refusals[id] ?? null } } : null),
+  getAccountsService: () => (acct.present ? {
+    remoteLaunchRefusal: (id: string) => { acct.asked.push(id); return acct.refusals[id] ?? null },
+    prepareLaunch: async (input: unknown) => { acct.prepared.push(input); return { ok: false, code: 'unsupported', message: 'no launch is prepared in this test' } },
+  } : null),
 }))
 // The registry's own declarations, as stand-ins: which providers declare
 // sessions on another machine, and what each is called.
@@ -78,6 +83,7 @@ beforeEach(() => {
   acct.present = true
   acct.asked.length = 0
   acct.refusals = {}
+  acct.prepared.length = 0
   registry.remote = new Set([CLAUDE])
   registry.names = { [CLAUDE]: 'Claude Code', [OTHER]: 'Second Assistant' }
   configsOnDisk = [{ id: 'cfgssh', sessionType: 'ssh', sshConfig: { ...SSH, hasPassword: true } }]
@@ -165,6 +171,31 @@ describe('with no accounts service to ask, the registry\'s own declaration answe
     registry.remote = new Set()
     registry.names = {}
     await expect(spawn({}, SID, { cwd: 'C:/w', configId: 'cfgssh', ssh: { ...SSH } })).rejects.toThrow(/session refused: Accounts are not ready yet\./)
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+})
+
+// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex session on another
+// machine runs through the session helper there, on that machine's own
+// Codex sign-in. Nothing of this computer's Codex is prepared for it: no
+// account lease, realm or executable here (Codex accounts on a machine are
+// phase 4). A local Codex launch still prepares its own.
+describe('a Codex session on another machine prepares nothing of this computer\'s Codex', () => {
+  it('an SSH Codex spawn is asked about Codex and reaches the PTY manager with no prepared launch', async () => {
+    registry.remote = new Set([CLAUDE, OTHER])
+    await spawn({}, SID, { cwd: 'C:/w', provider: OTHER, codexOptions: { permissionsPreset: 'standard' }, providerAccountId: 'acc-1', configId: 'cfgssh', ssh: { ...SSH } })
+    expect(acct.asked).toEqual([OTHER])
+    expect(acct.prepared).toEqual([])
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    const given = spawnPty.mock.calls[0][2] as Record<string, unknown>
+    expect(given.codexLaunch).toBeUndefined()
+    expect(given.codexOptions).toEqual({ permissionsPreset: 'standard' })
+  })
+
+  it('a local Codex spawn still prepares its own launch here (and is refused when it cannot be)', async () => {
+    await expect(spawn({}, SID, { cwd: 'C:/w', provider: OTHER, codexOptions: { permissionsPreset: 'standard' } })).rejects.toThrow(/Codex session refused: no launch is prepared in this test/)
+    expect(acct.prepared).toHaveLength(1)
+    expect(acct.prepared[0]).toMatchObject({ kind: 'session', providerId: OTHER, remote: false })
     expect(spawnPty).not.toHaveBeenCalled()
   })
 })
