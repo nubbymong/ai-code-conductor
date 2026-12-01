@@ -66,16 +66,19 @@ echo "@@cfgA-account-file $(if [ -f "$D/cfgA/.claude.json" ]; then echo present;
 echo "@@home-after $(snap)"
 # fixed-string filters, then perl cuts the text around each "-credentials" by index (fix after run 1:
 # a bounded-repetition grep -o over the 200 MB binary ran for minutes)
-t 120 sh -c 'strings -n 8 "$1" | grep -F -e "-credentials" | grep -F -e "Claude Code"' x "$(readlink "$C" || echo "$C")" 2>/dev/null \
-  | perl -ne 'my $p = 0; while (($p = index($_, "-credentials", $p)) >= 0) { my $s = $p > 240 ? $p - 240 : 0; my $c = substr($_, $s, 400); $c =~ s/[\r\n]//g; print "$c\n" if $c =~ /Claude Code/; $p += 12 }' \
+# (fix after run 2: the name is a template, `Claude Code${...}${e}${r}`, so the text is found by the
+# function around "OAUTH_FILE_SUFFIX" rather than by the words "Claude Code" next to "-credentials")
+t 120 sh -c 'strings -n 6 "$1" | grep -F -e "OAUTH_FILE_SUFFIX" | grep -F -e "CLAUDE_SECURESTORAGE_CONFIG_DIR"' x "$(readlink "$C" || echo "$C")" 2>/dev/null \
+  | perl -ne 'my $p = 0; while (($p = index($_, "OAUTH_FILE_SUFFIX}", $p)) >= 0) { my $s = $p > 300 ? $p - 300 : 0; my $c = substr($_, $s, 360); $c =~ s/[\r\n]//g; print "$c\n"; $p += 17 }' \
   | sort -u | head -3 > "$D/service.txt"
-echo "@@service-strings $(grep -o 'Claude Code[^"`]\{0,40\}credentials[^"`]\{0,40\}' "$D/service.txt" | sort -u | head -5 | tr '\n' '|')"
+echo "@@service-strings $(grep -c . "$D/service.txt") function(s) found"
 echo "@@service-code $(tr '\n' '|' < "$D/service.txt" | cut -c1-1200)"
 echo "@@keychains $(security list-keychains -d user 2>&1 | tr -d ' "' | tr '\n' ' ')"
 echo "@@keychain-info $(t 20 security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" 2>&1 | tr '\n' ' ')"
-echo "@@kc-add $(t 20 security add-generic-password -s aicc-p13-probe -a "$(id -un)" -w p13-probe-value -U 2>&1 | tr '\n' ' ') exit $?"
-echo "@@kc-read $(t 20 security find-generic-password -s aicc-p13-probe -w 2>&1 | tr '\n' ' ') exit $?"
-echo "@@kc-delete $(t 20 security delete-generic-password -s aicc-p13-probe 2>&1 | grep -v -E 'keychain:|class:|attributes:|0x|"' | tr '\n' ' ') exit $?"
+# (fix after run 2: each exit is security's own, not the pipe's)
+o=$(t 20 security add-generic-password -s aicc-p13-probe -a "$(id -un)" -w p13-probe-value -U 2>&1); r=$?; echo "@@kc-add $(printf '%s' "$o" | tr '\n' ' ') exit $r"
+o=$(t 20 security find-generic-password -s aicc-p13-probe -w 2>&1); r=$?; echo "@@kc-read $(printf '%s' "$o" | tr '\n' ' ') exit $r"
+o=$(t 20 security delete-generic-password -s aicc-p13-probe 2>&1); r=$?; echo "@@kc-delete $(printf '%s' "$o" | grep -v -E 'keychain:|class:|attributes:|0x|"' | tr '\n' ' ') exit $r"
 echo "@@kc-gone $(t 20 security find-generic-password -s aicc-p13-probe >/dev/null 2>&1; echo $?)"
 echo "@@kc-claude-item $(t 20 security find-generic-password -s 'Claude Code-credentials' >/dev/null 2>&1; echo $?)"
 cd "$HOME" && rm -rf -- "${D:?}"
@@ -88,10 +91,15 @@ printf '%s\n' "$OUT" | grep -q '^@@noclaude' && { echo "P13 NOT RUN Claude Code 
 A=ok; B=ok; Ck=ok
 [ "$(field cfgA-account-file)" = present ] || A="no .claude.json in the folder"
 [ "$(field home-before)" = "$(field home-after)" ] || A="$A; ~/.claude.json or ~/.claude changed"
-printf '%s' "$(field service-code)" | grep -q -i -E 'CLAUDE_CONFIG_DIR|configDir|hash|sha256|createHash|substring|slice' || B="no folder-derived suffix read beside the service name ($(field service-strings))"
-printf '%s' "$(field kc-add)" | grep -q 'exit 0$' || Ck="add over SSH: $(field kc-add | cut -c1-120)"
-printf '%s' "$(field kc-read)" | grep -q '^p13-probe-value exit 0$' || Ck="$Ck; read over SSH: $(field kc-read | cut -c1-120)"
-[ "$(field kc-gone)" != 0 ] || Ck="$Ck; the probe item is still there"
+SC=$(field service-code)
+if [ -z "$SC" ]; then B="not read (the naming function was not found in the binary)"
+elif printf '%s' "$SC" | grep -q -F 'CLAUDE_CONFIG_DIR' && printf '%s' "$SC" | grep -q -F 'sha256' && printf '%s' "$SC" | grep -q -F 'Claude Code${'; then B=ok
+else B="one fixed name: the naming function reads no config folder"; fi
+Ck=''
+printf '%s' "$(field kc-add)" | grep -q ' exit 0$' || Ck="add from SSH: $(field kc-add | cut -c1-120)"
+printf '%s' "$(field kc-read)" | grep -q '^p13-probe-value exit 0$' || Ck="${Ck:+$Ck; }read from SSH: $(field kc-read | cut -c1-120)"
+[ "$(field kc-gone)" != 0 ] || Ck="${Ck:+$Ck; }the probe item is still there"
+Ck=${Ck:-ok}
 TAIL=''; [ "$(field dir-after)" = gone ] || TAIL=" (run folder not removed)"
 [ "$(field kc-gone)" != 0 ] || TAIL="$TAIL (host NOT left as found: probe keychain item remains)"
 REC="console user $(field console); keychain info: $(field keychain-info | cut -c1-120); two real sign-ins owed (n3)"
