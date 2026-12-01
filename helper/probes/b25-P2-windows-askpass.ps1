@@ -43,8 +43,11 @@ WHERE IT RUNS (added after the first run, 2026-12-01; the decision line above is
   ssh.exe of the run still alive 40 s after its end (after the remote
   command's output, and after "Host key verification failed."). Three
   diagnoses outside the probe showed the same with no askpass at all
-  (BatchMode=yes), whether .NET, Node's child_process or cmd.exe started it:
-  a trait of ssh.exe inside an sshd session, not of the askpass. The app
+  (BatchMode=yes), whether .NET or Node's child_process started it: a
+  trait of ssh.exe inside an sshd session, not of the askpass. (A start
+  through cmd.exe was tried as well; it hung, was ended, and kept no
+  readings, so it is not counted. Corrected after the check: this header
+  first named cmd.exe among the starts shown.) The app
   runs in the user's desktop session, so the probe now also runs there,
   from a one-shot interactive task, taking the password from
   -PasswordFile (read, then deleted at once) and writing to -OutFile.
