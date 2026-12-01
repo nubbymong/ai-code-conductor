@@ -274,10 +274,22 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   The start-up list deletes only private session folders, by a checked name,
   whose holder has no record. A start uses a holder record only of the kind it
   asked for, and attaches only to a launched until-ended holder. The Check's
-  sweep deletes only `~/.aicc/<did>/helper/<name>` folders whose name is
-  version-and-hash characters, never this build's, a staging folder or a link,
-  and only while the store holds no holder's record; a store that does not read
-  counts as held.
+  sweep (from 2.1.3-beta.24, aicc_planning#442) deletes only
+  `~/.aicc/<did>/helper/<name>` folders, and only when `helper/` itself is a
+  private real folder of the user's (as the install requires); each one's name
+  must pass the helper folder pattern (`grep -E -x`, the twin of
+  HELPER_FOLDER_RE), and it must be a real folder holding only its
+  `aicc-helper`, never this build's, a staging folder or a link. It goes only
+  when no session whose holder has a record names it in that session's own
+  folder (`grep -r -F` for `/helper/<name>/`; any answer but "not there",
+  a missing or unreadable session folder included, keeps it). A store that
+  does not read, a record being written or a record of another name keeps
+  them all. Every delete path is built in the script from the device folder
+  and that checked name, quoted and `${A:?}`/`${V:?}` guarded. The app reads
+  the script's `helpers-removed` and `helpers-kept` words strictly (a name must
+  pass HELPER_FOLDER_RE, a size must be plain digits, a last line cut short is
+  not read), shows the user only a count and a total size, logs the names, and
+  uses nothing read on the machine again.
 - **Shared homes.** Each device id has its own marked folder, so clean-up and
   removal never cross devices or installs; other folders are only listed (3.9).
 - **Containers.** The facts come from the host's fixed script running the

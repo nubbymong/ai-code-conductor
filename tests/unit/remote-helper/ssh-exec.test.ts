@@ -29,7 +29,7 @@ beforeEach(() => {
   cp.spawn.mockReset().mockImplementation((file: string) => { throw new Error(`no process in this test: ${file}`) })
 })
 import {
-  EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
+  EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
   type SshRunner,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { scriptCommand, scriptText, holderLabel, type ScriptName } from '../../../src/main/remote-helper/scripts'
@@ -193,6 +193,19 @@ describe('ssh exec: what a host prints', () => {
     expect(readScriptResult(big, N)).toBeNull()
     // Another exec's nonce never counts.
     expect(readScriptResult(lines.replaceAll(N, '9'.repeat(32)), N)).toBeNull()
+  })
+
+  it('one reader of the key lines: the values before the end line (the first of a key counts); an answer cut short leaves out a last line that no line end follows, when asked', () => {
+    const cut = `AICC-RESULT ${N} a 1\nAICC-RESULT ${N} a 2\nAICC-RESULT ${N} b 2600 26`
+    expect(readScriptLines(cut, N)).toEqual({ values: new Map([['a', '1'], ['b', '2600 26']]), end: null })
+    expect(readScriptLines(cut, N, { endedOnly: true })).toEqual({ values: new Map([['a', '1']]), end: null })
+    expect(readScriptLines(`AICC-RESULT ${N} a`, N, { endedOnly: true })).toEqual({ values: new Map(), end: null })
+    // A whole answer reads the same either way, and nothing after its end line counts.
+    const whole = `AICC-RESULT ${N} a 1\r\nAICC-RESULT ${N} end ok\r\nAICC-RESULT ${N} c 3\n`
+    expect(readScriptLines(whole, N, { endedOnly: true })).toEqual({ values: new Map([['a', '1']]), end: 'ok' })
+    expect(readScriptLines(whole, N)).toEqual(readScriptLines(whole, N, { endedOnly: true }))
+    // readScriptResult still takes a last end line with no line end.
+    expect(readScriptResult(`AICC-RESULT ${N} a 1\nAICC-RESULT ${N} end ok`, N)).toEqual({ values: new Map([['a', '1']]), ok: true, refused: null })
   })
 
   it('reads a refusal and the launcher\'s first hash line', () => {

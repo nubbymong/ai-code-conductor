@@ -56,7 +56,7 @@ import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  afterHashLine, isFinalSshFailure, markedLines, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, targetProblem,
+  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper, type LinuxArch } from './manifest'
@@ -364,7 +364,7 @@ export const MACHINE_TEXT = {
  *  machine (2.1.3-beta.24, aicc_planning#442): each folder it removed, with
  *  its helper file's size, and each it kept because a session kept there may
  *  still use it. */
-export interface EarlierCopies {
+interface EarlierCopies {
   removed: Array<{ folder: string; bytes: number }>
   kept: string[]
 }
@@ -380,8 +380,8 @@ const REMOVED_COPY_RE = /^([^:]{1,80}):(0|[1-9][0-9]{0,9})$/
  *  name is the helper's own pattern (HELPER_FOLDER_RE) and its size plain
  *  digits; `unread` counts the words that are not. Nothing read here is used
  *  again on the machine. */
-export function readEarlierCopies(values: ReadonlyMap<string, string> | undefined): EarlierCopies & { unread: number } {
-  const words = (key: string): string[] => (values?.get(key) ?? '').split(' ').filter((w) => w !== '')
+function readEarlierCopies(values: ReadonlyMap<string, string>): EarlierCopies & { unread: number } {
+  const words = (key: string): string[] => (values.get(key) ?? '').split(' ').filter((w) => w !== '')
   const out: EarlierCopies & { unread: number } = { removed: [], kept: [], unread: 0 }
   for (const w of words('helpers-removed')) {
     const m = REMOVED_COPY_RE.exec(w)
@@ -395,21 +395,8 @@ export function readEarlierCopies(values: ReadonlyMap<string, string> | undefine
   return out
 }
 
-/** The values a script printed with this nonce before its end line, or all
- *  of them when no end line came (readScriptResult's reading, without
- *  needing the end). */
-function valuesBeforeEnd(stdout: string, nonce: string): Map<string, string> {
-  const values = new Map<string, string>()
-  for (const line of markedLines(stdout, 'AICC-RESULT', nonce)) {
-    const space = line.indexOf(' ')
-    const key = space < 0 ? line : line.slice(0, space)
-    if (key === 'end') break
-    if (!values.has(key)) values.set(key, space < 0 ? '' : line.slice(space + 1))
-  }
-  return values
-}
-
-/** A size as a Check's answer says it: MB with one decimal, or KB under 0.1 MB. */
+/** A size as a Check's answer says it: MB with one decimal, or KB under 0.1 MB
+ *  (exported for its own boundary test in machines.test.ts). */
 export function sizeText(bytes: number): string {
   const mb = bytes / (1024 * 1024)
   return mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`
@@ -417,7 +404,7 @@ export function sizeText(bytes: number): string {
 
 /** What a Check's answer adds about the earlier copies: '' when it removed
  *  and kept none. */
-export function earlierCopiesText(c: EarlierCopies): string {
+function earlierCopiesText(c: EarlierCopies): string {
   const removed = c.removed.length > 0 ? MACHINE_TEXT.earlierRemoved(c.removed.length, sizeText(c.removed.reduce((s, x) => s + x.bytes, 0))) : ''
   const kept = c.kept.length > 0 ? MACHINE_TEXT.earlierKept(c.kept.length) : ''
   return `${removed}${kept}`
@@ -974,7 +961,9 @@ export class RemoteMachines {
     const res = failed ? null : readScriptResult(r.stdout, nonce)
     // What it removed is named even from an answer cut short after it (a link
     // that dropped before the end line): those folders are gone all the same.
-    const copies = readEarlierCopies(valuesBeforeEnd(r.stdout, nonce))
+    // A last line that no line end follows is not read: it may be cut inside
+    // a word, and a cut size would be named wrong.
+    const copies = readEarlierCopies(readScriptLines(r.stdout, nonce, { endedOnly: true }).values)
     for (const c of copies.removed) this.deps.log(`[remote-helper] ${target.host}: removed the earlier session helper folder helper/${c.folder} (${c.bytes} bytes); no session kept there uses it`)
     for (const k of copies.kept) this.deps.log(`[remote-helper] ${target.host}: kept the earlier session helper folder helper/${k}; a session kept there may still use it`)
     if (copies.unread > 0) this.deps.log(`[remote-helper] ${target.host}: its answer named ${copies.unread} earlier helper folder(s) in a form this app does not read`)

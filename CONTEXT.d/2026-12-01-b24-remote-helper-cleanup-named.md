@@ -17,15 +17,20 @@ they will all be connected."
   read, a record being written, or a record of another name keeps them all. A folder goes only
   when its name passes the helper folder pattern (`grep -E -x`, the ERE twin of HELPER_FOLDER_RE,
   pinned equal on samples), it is a real folder, and it holds only its `aicc-helper`; never this
-  build's folder, a staging folder or a link, and nothing outside `helper/`. The script prints
-  each removed folder with its file's size, and each kept one.
+  build's folder, a staging folder or a link, and nothing outside `helper/`. Nothing is read or
+  removed at all unless `helper/` itself is a private real folder of the user's (`pv`, the check
+  the install already makes), so a `helper/` swapped for a link cannot steer the deletes
+  elsewhere. The script prints each removed folder with its file's size, and each kept one.
 - **Named.** The Check's answer adds "Removed N earlier copies of the session helper there
   (1.2 MB)." and "Kept N earlier copies that a session kept there may still use; a Check after
   that session ends removes them.", also when the Check then fails (Claude Code not found) or the
   link drops after the removal and before the script's end line. The
   app log has one line per removed or kept folder. The app reads those words strictly: a folder
   is named only when it passes HELPER_FOLDER_RE and its size is plain digits; anything else is
-  counted in one log line, and nothing read is used again on the machine.
+  counted in one log line, and nothing read is used again on the machine. A last line with no
+  line end after it is not read (it may be cut inside a word, and 2600 bytes would read as 26):
+  `ssh-exec.ts` readScriptLines is now the one reader of a script's key lines, which
+  readScriptResult and the sweep both use.
 - **Only on a connection the user started.** The clean-up stays inside the Check's own `sweep`
   exec (which already removed gone sessions' folders), with BatchMode on: no new exec, no
   password prompt, no background run. Add never sweeps (a new device folder has no earlier copy);
@@ -44,8 +49,15 @@ they will all be connected."
   macOS and Windows hosts), `session-folders-6.3.test.ts` (the script text pin, updated on
   purpose), `fake-ssh.ts` DeviceTree (models the per-folder rule from the script text), and
   `sweep-earlier-helpers-sh.test.ts`, the sweep on a real /bin/sh with files written by the
-  Claude package's own launch (CI and VM only). The live device test's update case expects the
-  new log lines and answer.
+  Claude package's own launch (CI and VM only). On a real sh it also covers what keeps every
+  folder (a held session's missing folder, a store that is a file, a record being written), a
+  folder named only by the clipboard stand-in in `bin/`, and a `helper/` that is a link. The live
+  device test's update case expects the new log lines and answer. `ssh-exec.test.ts` covers the
+  shared reader, and `machines.test.ts` the cut-short line and the size wording's boundaries.
+- **Review round.** The first real-sh case compared sorted words with an unsorted list and would
+  have failed on its first CI run; `ls -A` lists in its own order, so both sides are sorted now.
+  `docs/remote/helper-threat-model.md` still stated the old all-or-nothing rule and now states
+  this one.
 - **User-facing text.** `app-knowledge.ts` (Remote sessions paragraph) says what Check removes
   and keeps and that only a Check or Remove removes earlier copies. No tip describes what Check
   removes, so `tips-library.ts` is unchanged.

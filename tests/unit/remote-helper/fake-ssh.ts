@@ -159,9 +159,10 @@ export function result(nonce: string, lines: Record<string, string>, end = 'ok')
  * changes the tree as the install, commit, sweep and remove scripts do and
  * answers as they print; any other script gets null. The sweep removes the
  * earlier builds' folders only when its own text carries that step
- * (scripts.ts SWEEP_EARLIER_HELPERS, its `helpers-removed` and
- * `helpers-kept` lines), by the rule that text states (2.1.3-beta.24,
- * aicc_planning#442): each one that no held session's own files name. The
+ * (scripts.ts SWEEP_EARLIER_HELPERS: its loop, guarded by `helper/` being a
+ * private real folder, then its `helpers-removed` and `helpers-kept` lines),
+ * by the rule that text states (2.1.3-beta.24, aicc_planning#442): each one
+ * that no held session's own files name. The
  * real scripts' run on sh is sweep-earlier-helpers-sh.test.ts's (CI) and
  * tests/live/remote-helper-device.live.ts's.
  */
@@ -233,7 +234,8 @@ export class DeviceTree {
       case 'sweep': {
         const folder = c.values[3]
         const lines: Record<string, string> = {}
-        if (scriptText('sweep').includes('; r helpers-removed $g; r helpers-kept $j; ')) {
+        const t = scriptText('sweep')
+        if (t.includes('; if pv "$A/helper"; then for V in $(ls -A "$A/helper" 2>/dev/null); do ') && t.includes('; done; fi; r helpers-removed $g; r helpers-kept $j; ')) {
           const { removed, kept } = this.sweepEarlier(folder)
           lines['helpers-removed'] = removed.join(' ')
           lines['helpers-kept'] = kept.join(' ')

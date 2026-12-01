@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
@@ -688,6 +688,25 @@ describe('remote machines: a Check names the earlier helper copies it removes an
       `[remote-helper] rocky.lan: removed the earlier session helper folder helper/${HELPER.folder} (4096 bytes); no session kept there uses it`,
       '[remote-helper] rocky.lan: its session folders were not checked (ssh could not connect to it)',
     ])
+  })
+
+  it('a sweep whose link drops inside its removed line (no line end after it) names none of that line: a cut word could name a wrong size', async () => {
+    const { m, did, ssh } = await updatedMachine()
+    const base = ssh.host
+    // The line was cut inside its last word: 2600 arrived as 26.
+    ssh.host = { answer: (c) => (c.script === 'sweep' ? { code: 255, stderr: 'Connection reset', stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\nAICC-RESULT ${c.values[0]} helpers-removed ${HELPER.folder}:4096 0.0.8-${'8'.repeat(12)}:26` } : base.answer(c)) }
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check.' })
+    expect(logs.filter((l) => l.includes('folder'))).toEqual(['[remote-helper] rocky.lan: its session folders were not checked (ssh could not connect to it)'])
+  })
+
+  it('a size is said in KB under 0.1 MB, rounded up, and in MB with one decimal from 0.1 MB', () => {
+    expect(sizeText(0)).toBe('0 KB')
+    expect(sizeText(1023)).toBe('1 KB')
+    expect(sizeText(1024)).toBe('1 KB')
+    // 0.1 MB is 104857.6 bytes.
+    expect(sizeText(104_857)).toBe('103 KB')
+    expect(sizeText(104_858)).toBe('0.1 MB')
+    expect(sizeText(1_258_291)).toBe('1.2 MB')
   })
 
   it('more than one copy: the answer counts them and adds their sizes', async () => {

@@ -303,9 +303,13 @@ folder, unless the own folder (`sessions/<sid>/`) of a session whose holder
 has a record names it (`grep -r -F` for `/helper/<folder>/`; any answer but
 "not there", a missing session folder included, keeps it). A store that does
 not read, a `<sid>.json.<...>` being written, or a record of another name keeps
-them all. It prints `AICC-RESULT helpers-removed <folder>:<bytes> ...` and
+them all, and a `helper/` that is not a private real folder of the user's (as
+the install requires) has nothing under it read or removed. It prints
+`AICC-RESULT helpers-removed <folder>:<bytes> ...` and
 `AICC-RESULT helpers-kept <folder> ...` before `swept <n>`; the app names both
-in the Check's answer and logs one line per folder (from 2.1.3-beta.24,
+in the Check's answer and logs one line per folder, also from an answer cut
+short before its end line, but never from a last line that no line end follows
+(it may be cut inside a word) (from 2.1.3-beta.24,
 aicc_planning#442; before it, `helpers <n>`, and none went while any holder had
 a record). `sessions` never removes a helper folder.
 

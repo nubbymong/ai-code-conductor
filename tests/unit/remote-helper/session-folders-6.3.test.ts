@@ -128,13 +128,14 @@ describe('6.3: the list at start-up removes the folders whose holder is gone', (
   // Run on a real sh in sweep-earlier-helpers-sh.test.ts (CI) and
   // tests/live/remote-helper-device.live.ts (the update case);
   // machines.test.ts drives a Check through it on DeviceTree.
-  it('an earlier build\'s helper folder that a held session\'s own files name stays; one none names goes, by its name and size, and each kept one is named; never this build\'s, a staging folder, a link, a folder holding more, or another name (the Check\'s sweep only)', () => {
+  it('an earlier build\'s helper folder that a held session\'s own files name stays; one none names goes, by its name and size, and each kept one is named; never this build\'s, a staging folder, a link, a folder holding more, another name, or anything under a helper folder that is not a private real folder (the Check\'s sweep only)', () => {
     const t = scriptText('sweep')
     const step = [
       'k=0; l=; q=; g=; j=',
       'if [ -e "$A/store" ] || [ -L "$A/store" ]; then { [ -d "$A/store" ] && [ ! -L "$A/store" ] && l=$(ls -A "$A/store"); } || k=1; fi',
       'for R in $l; do case "$R" in *.json.*) k=1;; *.json) s=${R%.json}; case "$s" in *[!A-Za-z0-9_-]*|"") k=1;; *) q="$q $s";; esac;; esac; done',
-      'for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "${A:?}/helper/${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null; g="$g $V:$z"; done',
+      // helper/ itself must be a private real folder of the user's, as the install requires.
+      'if pv "$A/helper"; then for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "${A:?}/helper/${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null; g="$g $V:$z"; done; fi',
       'r helpers-removed $g',
       'r helpers-kept $j',
     ].join('; ')

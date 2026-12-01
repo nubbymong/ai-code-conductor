@@ -193,7 +193,10 @@ export const HELPER_FOLDER_ERE = '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9
  *  (`<sid>.json.<...>`), or a record of another name keeps every earlier
  *  folder. Never this build's folder (`F`), a name that is not
  *  HELPER_FOLDER_ERE's, a link, or a folder that holds anything but its one
- *  helper file; nothing outside `helper/`. Each folder that went is printed
+ *  helper file; nothing outside `helper/`, and nothing at all unless
+ *  `helper/` itself is a private real folder of the user's (`pv`, as the
+ *  install requires): under a link, no folder is read, removed or kept, and
+ *  both lines below are empty. Each folder that went is printed
  *  with its helper file's size (`helpers-removed <folder>:<bytes> ...`), and
  *  each one kept (`helpers-kept <folder> ...`), so the app names them. The
  *  scripts run with globbing off (`set -f`), so folders are read by `ls`. */
@@ -201,7 +204,7 @@ const SWEEP_EARLIER_HELPERS = [
   'k=0; l=; q=; g=; j=',
   'if [ -e "$A/store" ] || [ -L "$A/store" ]; then { [ -d "$A/store" ] && [ ! -L "$A/store" ] && l=$(ls -A "$A/store"); } || k=1; fi',
   'for R in $l; do case "$R" in *.json.*) k=1;; *.json) s=${R%.json}; case "$s" in *[!A-Za-z0-9_-]*|"") k=1;; *) q="$q $s";; esac;; esac; done',
-  `for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "${HELPER_FOLDER_ERE}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "\${A:?}/helper/\${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "\${A:?}/helper/\${V:?}" 2>/dev/null; g="$g $V:$z"; done`,
+  `if pv "$A/helper"; then for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "${HELPER_FOLDER_ERE}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "\${A:?}/helper/\${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "\${A:?}/helper/\${V:?}" 2>/dev/null; g="$g $V:$z"; done; fi`,
   'r helpers-removed $g',
   'r helpers-kept $j',
 ]

@@ -12,7 +12,13 @@
  * - never this build's folder, a staging folder, a link, a folder holding
  *   more than its helper file, or a name that is not a helper folder's;
  * - once the holder is gone, the next sweep removes the folder it named;
- * - a record still being written keeps every earlier folder.
+ * - what the sweep cannot read keeps every earlier folder: a record still
+ *   being written, a held session whose own folder is missing (grep's "could
+ *   not read" is not "not there"), and a store that is a file;
+ * - a file in the session's bin/ (the clipboard stand-in) naming a folder
+ *   keeps it: grep reads the session's folder all the way down;
+ * - a helper folder that is a link, not a private real folder, has nothing
+ *   under it read or removed.
  *
  * Each run has only HOME and PATH. The scripts refuse a home under a folder
  * its group or others may write (scripts.ts CHECKS), so the test homes are
@@ -92,15 +98,24 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     // The held session: its record, and its files as the first build's launch wrote them.
     fs.writeFileSync(path.join(device, 'store', `${SID}.json`), '{}\n')
     fs.writeFileSync(path.join(device, 'store', '.lock'), '')
-    const launch = (sid: string, folder: string) => claudeRemoteLaunch.launch({ reconnect: false, cwd: h, settings: null, tools: true }, record(h, folder), remoteHelperCommands(record(h, folder), sid), [])
-    for (const f of launch(SID, KEPT).files) fs.writeFileSync(path.join(device, 'sessions', SID, f.name), f.content, { mode: 0o600 })
+    /** Writes a session's files as a launch with helper folder `folder` writes them. */
+    const writeSession = (sid: string, folder: string) => {
+      const launch = claudeRemoteLaunch.launch({ reconnect: false, cwd: h, settings: null, tools: true }, record(h, folder), remoteHelperCommands(record(h, folder), sid), [])
+      for (const f of launch.files) fs.writeFileSync(path.join(device, 'sessions', sid, f.name), f.content, { mode: 0o600 })
+    }
+    writeSession(SID, KEPT)
     // The gone holder's session folder (no record) names another earlier folder.
-    for (const f of launch(GONE, UNHELD).files) fs.writeFileSync(path.join(device, 'sessions', GONE, f.name), f.content, { mode: 0o600 })
+    writeSession(GONE, UNHELD)
     return {
-      device, helper,
+      home: h, device, helper, writeSession,
       run: () => sh(['-c', scriptText('sweep'), 'aicc', N, D, I, F, H], { HOME: h, PATH: '/usr/bin:/bin' }),
       helpers: () => fs.readdirSync(helper).sort(),
     }
+  }
+
+  /** The words after a result line's key (`helpers-removed` or `helpers-kept`), sorted: ls -A lists in its own order. */
+  function words(out: string, key: string): string[] | undefined {
+    return out.split('\n').find((l) => l === `AICC-RESULT ${N} ${key}` || l.startsWith(`AICC-RESULT ${N} ${key} `))?.split(' ').slice(3).sort()
   }
 
   it('an update\'s Check: the folder the held session\'s files name stays, named as kept; the others go, each named with its size; the rest is left as it is', () => {
@@ -109,9 +124,8 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     expect(r.code, r.err).toBe(0)
     expect(r.out, r.err).toContain(`AICC-HASH ${N} ok ${H}\n`)
     const lines = r.out.split('\n').filter((l) => l.startsWith(`AICC-RESULT ${N} `))
-    // ls -A lists in its own order; the app reads the words, whatever their order.
-    const removed = lines.find((l) => l.startsWith(`AICC-RESULT ${N} helpers-removed`))?.split(' ').slice(3).sort()
-    expect(removed).toEqual([`${UNHELD}:2600`, `${UNNAMED}:3900`])
+    // ls -A lists in its own order; the app reads the words, whatever their order, so both sides are sorted.
+    expect(words(r.out, 'helpers-removed')).toEqual([`${UNHELD}:2600`, `${UNNAMED}:3900`].sort())
     expect(lines).toContain(`AICC-RESULT ${N} helpers-kept ${KEPT}`)
     expect(lines.slice(-2)).toEqual([`AICC-RESULT ${N} swept 1`, `AICC-RESULT ${N} end ok`])
     expect(h.helpers()).toEqual([`.new-${N}`, LINKED, MORE, F, KEPT, ODD, 'elsewhere'].sort())
@@ -139,8 +153,67 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     fs.writeFileSync(path.join(h.device, 'store', `${GONE}.json.4242.tmp`), '')
     const r = h.run()
     expect(r.out, r.err).toContain(`AICC-RESULT ${N} helpers-removed\n`)
-    const kept = r.out.split('\n').find((l) => l.startsWith(`AICC-RESULT ${N} helpers-kept`))?.split(' ').slice(3).sort()
-    expect(kept).toEqual([KEPT, UNHELD, UNNAMED].sort())
+    expect(words(r.out, 'helpers-kept')).toEqual([KEPT, UNHELD, UNNAMED].sort())
     expect(h.helpers()).toEqual(expect.arrayContaining([KEPT, UNHELD, UNNAMED, F]))
+  })
+
+  it('a held session whose own folder is missing keeps every earlier folder, each named as kept: grep could not read it, which is not "not there"', () => {
+    const h = home('missing')
+    fs.rmSync(path.join(h.device, 'sessions', SID), { recursive: true, force: true })
+    expect(fs.existsSync(path.join(h.device, 'store', `${SID}.json`))).toBe(true)
+    const r = h.run()
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} end ok\n`)
+    expect(words(r.out, 'helpers-removed')).toEqual([])
+    expect(words(r.out, 'helpers-kept')).toEqual([KEPT, UNHELD, UNNAMED].sort())
+    expect(h.helpers()).toEqual(expect.arrayContaining([KEPT, UNHELD, UNNAMED, F]))
+  })
+
+  it('a held session whose only file naming an earlier folder is its clipboard stand-in in bin/ keeps that folder: grep reads the session\'s folder all the way down', () => {
+    const h = home('stand-in')
+    // Its settings.json and mcp.json now name this build's helper; only bin/xclip names the earlier one.
+    h.writeSession(SID, F)
+    const bin = path.join(h.device, 'sessions', SID, 'bin')
+    fs.mkdirSync(bin, { mode: 0o700 })
+    const c = remoteHelperCommands(record(h.home, KEPT), SID)
+    const standIn = `#!/bin/sh\nexec '${c.helperPath}' clip --store '${c.store}' --session '${SID}' --as xclip -- "$@"\n`
+    expect(standIn).toContain(`/helper/${KEPT}/`)
+    fs.writeFileSync(path.join(bin, 'xclip'), standIn, { mode: 0o700 })
+    for (const f of fs.readdirSync(path.join(h.device, 'sessions', SID))) {
+      if (f !== 'bin') expect(fs.readFileSync(path.join(h.device, 'sessions', SID, f), 'utf8'), f).not.toContain(`/helper/${KEPT}/`)
+    }
+    const r = h.run()
+    expect(r.code, r.err).toBe(0)
+    expect(words(r.out, 'helpers-kept')).toEqual([KEPT])
+    expect(words(r.out, 'helpers-removed')).toEqual([`${UNHELD}:2600`, `${UNNAMED}:3900`].sort())
+    expect(h.helpers()).toContain(KEPT)
+    expect(h.helpers()).not.toContain(UNHELD)
+  })
+
+  it('a store that is a file keeps every earlier folder, each named as kept', () => {
+    const h = home('store-file')
+    fs.rmSync(path.join(h.device, 'store'), { recursive: true, force: true })
+    fs.writeFileSync(path.join(h.device, 'store'), '')
+    const r = h.run()
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} end ok\n`)
+    expect(words(r.out, 'helpers-removed')).toEqual([])
+    expect(words(r.out, 'helpers-kept')).toEqual([KEPT, UNHELD, UNNAMED].sort())
+    expect(h.helpers()).toEqual(expect.arrayContaining([KEPT, UNHELD, UNNAMED, F]))
+  })
+
+  it('a helper folder that is a link, not a private real folder, has nothing under it removed or named', () => {
+    const h = home('helper-link')
+    const real = path.join(h.home, 'helper-elsewhere')
+    fs.renameSync(h.helper, real)
+    fs.symlinkSync(real, h.helper)
+    const r = h.run()
+    // The launch still reaches this build's helper through the link; the sweep step reads nothing under it.
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-HASH ${N} ok ${H}\n`)
+    expect(r.out).toContain(`AICC-RESULT ${N} end ok\n`)
+    expect(words(r.out, 'helpers-removed')).toEqual([])
+    expect(words(r.out, 'helpers-kept')).toEqual([])
+    expect(fs.readdirSync(real)).toEqual(expect.arrayContaining([KEPT, UNHELD, UNNAMED, F]))
   })
 })
