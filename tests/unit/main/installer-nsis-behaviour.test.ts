@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, parse } from 'node:path'
 import { originalHomeEnv } from '../../helpers/home-guard-core.mjs'
 import { makensisIn, nsisCacheFolders, nsisCachePresent } from '../../helpers/nsis-cache'
 import { escapeRegExp } from '../../helpers/escape-regexp'
@@ -971,10 +971,14 @@ const UNINSTALL_PROBE_MACROS = [
   'CccDefaultDataFolder',
   'CccUserFolders',
   'CccSameFolder',
+  'CccDetail',
+  'CccQuiet',
   'CccUserFolderUsable',
   'CccIsOwnFolder',
   'CccRemoveTree',
   'CccRemoveAppNamesIn',
+  'CccKeptFolder',
+  'CccRemoveUserFolder',
   'CccRemoveUserData',
   'CccRemoveUserDataIfAsked',
   'CccRemoveBrowserProfile',
@@ -986,7 +990,54 @@ const UNINSTALL_PROBE_MACROS = [
   // the same Windows user and named the same two folders.
   'CccRunsAsThisUser',
   'customUnInit',
+  // The last step of customRemoveFiles: electron-builder's own step for
+  // --delete-app-data, which the probe runs after it, finds no flag.
+  'CccHideDeleteAppData',
 ]
+
+/**
+ * The one message the data removal shows, on a run someone sees, when
+ * anything of the app's was kept after Remove them. The probe logs it
+ * instead (CccProbeBox), so a case can read it and nothing waits for a click.
+ */
+const KEPT_BOX_RE = /^(\s*)MessageBox MB_OK\|MB_ICONINFORMATION ("[^"\r\n]*") \/SD IDOK(\r?)$/gm
+
+/**
+ * CccRunsAsThisUser's read of this copy's own SID. With `otherSid=1` the probe
+ * takes the Null SID (S-1-0-0, which no process runs as) in its place, so
+ * any process, the probe's own included, reads as another Windows user,
+ * whoever runs the tests and however elevated.
+ */
+const OWN_SID_READ = "System::Call '*$R9(p .R6)'"
+const OWN_SID_SWAP = [
+  '${If} $cccProbeOtherSid == "1"',
+  "  System::Call 'advapi32::ConvertStringSidToSidW(w \"S-1-0-0\", *p .R6) i .r2'",
+  '${Else}',
+  `  ${OWN_SID_READ}`,
+  '${EndIf}',
+].join('\r\n')
+
+/**
+ * electron-builder's own step for --delete-app-data, as the pinned template
+ * has it (uninstaller.nsh, after customRemoveFiles, before the uninstall
+ * entry goes), over the probe's roaming folder instead of the real one. The
+ * probe runs it after customUnInstall and CccHideDeleteAppData, the order of
+ * the uninstall section, so a case sees whatever it would remove.
+ */
+function builderAppDataStep(): string {
+  const tpl = readFileSync(join(__dirname, '../../../node_modules/app-builder-lib/templates/nsis/uninstaller.nsh'), 'utf-8').replace(/\r\n/g, '\n')
+  const from = tpl.indexOf('  Var /GLOBAL isDeleteAppData')
+  const to = tpl.indexOf('  DeleteRegKey SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}"', from)
+  if (from < 0 || to < from) throw new Error("electron-builder's --delete-app-data step was not found in uninstaller.nsh")
+  const text = tpl.slice(from, to)
+    .replace(/\$APPDATA\\/g, '$cccProbeAppData\\')
+    .replace(/\$installMode\b/g, '$cccProbeInstallMode')
+  // Fail closed: nothing may reach the real roaming folder.
+  if (/\$APPDATA\b/.test(text)) throw new Error("the --delete-app-data step would reach the real roaming folder")
+  if ((text.match(/RMDir \/r "\$cccProbeAppData\\/g) ?? []).length !== 3) throw new Error('the --delete-app-data step no longer has its three removals')
+  if (!text.includes('${GetOptions} $R0 "--delete-app-data" $R1')) throw new Error('the --delete-app-data step no longer reads the flag as pinned')
+  return text
+}
 
 /**
  * CccRemoveUserDataIfAsked's one "is this run silent?" gate. The probe is
@@ -1005,7 +1056,10 @@ function extractUninstallMacros(): string {
   let text = UNINSTALL_PROBE_MACROS.map((name) => {
     const m = src.match(new RegExp(`^!macro ${name}\\b[\\s\\S]*?^!macroend`, 'm'))
     if (!m) throw new Error(`macro ${name} not found in build/installer.nsh`)
-    return m[0]
+    if (name !== 'CccRunsAsThisUser') return m[0]
+    // The same-user proof's own SID, swappable for one no process runs as.
+    if (m[0].split(OWN_SID_READ).length !== 2) throw new Error(`expected CccRunsAsThisUser to read its own SID once (${OWN_SID_READ})`)
+    return m[0].replace(OWN_SID_READ, () => OWN_SID_SWAP)
   }).join('\n\n')
     .replace(/Software\\(AI Code Conductor|Claude Command Center|Claude Conductor)/g, 'Software\\CccProbe\\$1')
     .replace(/\$PROFILE/g, '$cccProbeProfile')
@@ -1024,6 +1078,9 @@ function extractUninstallMacros(): string {
     .replace(/ReadEnvStr (\$\w+|\$\{\w+\}) CODEX_HOME\b/g, 'StrCpy $1 $cccProbeCodexHome')
     .replace(/aicc-helper\.exe/gi, PROBE_HELPER_EXE)
     .replace(/^(\s*)DetailPrint\b/gm, '$1!insertmacro CccProbeDetail')
+  const boxes = text.match(KEPT_BOX_RE)?.length ?? 0
+  if (boxes !== 1) throw new Error(`expected the data removal's one message, found ${boxes}`)
+  text = text.replace(KEPT_BOX_RE, '$1!insertmacro CccProbeBox $2$3')
   const gates = text.split(UNINSTALL_SILENT_GATE).length - 1
   if (gates !== 1) throw new Error(`expected CccRemoveUserDataIfAsked's ${UNINSTALL_SILENT_GATE} gate once, found ${gates}`)
   text = text.replace(UNINSTALL_SILENT_GATE, () => '${If} $cccProbeSilent == "1"')
@@ -1039,6 +1096,7 @@ function extractUninstallMacros(): string {
     ['a real registry key', /Software\\(?!CccProbe\\)/],
     ['a detail line the probe cannot read', /\bDetailPrint\b/],
     ['a silent test the probe cannot drive', /\$\{Silent\}/],
+    ['a message box the probe would wait on', /\bMessageBox\b/],
   ] as const) {
     if (re.test(text)) throw new Error(`the uninstall probe would reach ${what}: ${text.match(re)?.[0]}`)
   }
@@ -1061,8 +1119,14 @@ InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 ; The uninstaller pass: customHeader declares only what both passes use.
 !define BUILD_UNINSTALLER
+; The two folder names electron-builder's own --delete-app-data step uses
+; (NsisTarget.js defines, for this app).
+!define APP_FILENAME "AI Code Conductor"
+!define APP_PACKAGE_NAME "claude-conductor"
 
 Var cccProbeLog
+Var cccProbeOtherSid
+Var cccProbeInstallMode
 Var cccProbeUpdated
 Var cccProbeAdmin
 Var cccProbeInner
@@ -1107,8 +1171,10 @@ Var cccProbeOuterPid
 ; does nothing. The call customUnInit makes is logged apart, so the
 ; clean-ups' calls still count alone. That copy's process id comes back as
 ; the label read it, which here is this process's own, so the same Windows
-; user; outerPid stands in for another copy's (0 for none, 4 for the System
-; process, which runs as another user).
+; user; outerPid stands in for another copy's (0 for none, or one no process
+; has, whose user cannot be told). With otherSid, CccRunsAsThisUser takes a
+; user no process runs as for this copy's own, so every process, this one
+; included, reads as another user's.
 !macro UAC_AsUser_Call TYPE NAME FLAGS
   !if "\${TYPE}" != "Label"
     !error "the probe's UAC_AsUser_Call takes a Label"
@@ -1148,6 +1214,12 @@ Var cccProbeOuterPid
   \${EndIf}
 !macroend
 
+; The data removal's one message: logged, with a line after it, since its
+; text runs over several lines. Nothing is shown, so nothing waits.
+!macro CccProbeBox TEXT
+  FileWrite $cccProbeLog "box=\${TEXT}$\\r$\\nbox-end=1$\\r$\\n"
+!macroend
+
 ; Each DetailPrint of the macros under test: logged, then shown.
 !macro CccProbeDetail TEXT
   \${If} $cccProbeOuter == "1"
@@ -1184,6 +1256,8 @@ ${readCfg('$cccProbeOuterRemove', 'outerRemove')}
 ${readCfg('$cccProbeOuterData', 'outerData')}
 ${readCfg('$cccProbeOuterRes', 'outerRes')}
 ${readCfg('$cccProbeOuterPid', 'outerPid')}
+${readCfg('$cccProbeOtherSid', 'otherSid')}
+  StrCpy $cccProbeInstallMode ""
   StrCpy $cccProbeOuter 0
   ClearErrors
   FileOpen $cccProbeLog "${log}" w
@@ -1192,6 +1266,14 @@ ${readCfg('$cccProbeOuterPid', 'outerPid')}
   !insertmacro customUnInit
   FileWrite $cccProbeLog "asked=$cccUnAsked$\\r$\\nchoice=$cccUnRemove$\\r$\\n"
   !insertmacro customUnInstall
+  ; Then, as in the uninstall section: the last step of customRemoveFiles,
+  ; and electron-builder's own step for --delete-app-data, over the case's
+  ; roaming folder only: with none set it would name a drive's top folder,
+  ; so it does not run at all.
+  !insertmacro CccHideDeleteAppData
+  \${If} $cccProbeAppData != ""
+${builderAppDataStep()}
+  \${EndIf}
   FileWrite $cccProbeLog "done=1$\\r$\\n"
   FileClose $cccProbeLog
 SectionEnd
@@ -1390,6 +1472,10 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
    *  its Your data page was shown (`outerAsked`), its answer
    *  (`outerRemove`), the two folders it named (`outerData`, `outerRes`)
    *  and, left out for this process's own, its process id (`outerPid`).
+   *  `otherSid` makes this copy's own Windows user one no process runs as,
+   *  so any process reads as another user's. The message the data removal
+   *  shows on a run someone sees comes back as `box`, its lines joined with
+   *  "\n" (null when none was shown).
    *  Returns the probe's log, the details list of the helper clean-up
    *  (`details`), of the pick folders' (`pickDetails`, after it), of the
    *  caches' (`cacheDetails`, after that) and of the data removal
@@ -1397,7 +1483,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
    *  key's data folder as the uninstall left them (`key`), what customUnInit
    *  left (`asked`, `choice`), and how long the uninstall took. A loop that
    *  never ends fails at 30 seconds instead of hanging the suite. */
-  function runUninstall(cfg: { localAppData: string; profile: string; temp?: string; tmp?: string; updated?: boolean; admin?: boolean; inner?: boolean; outerGone?: boolean; data?: string; res?: string; appData?: string; claudeDir?: string; codexHome?: string; silent?: boolean; remove?: boolean; args?: string[]; legacyData?: string; outerAsked?: boolean; outerRemove?: boolean; outerData?: string; outerRes?: string; outerPid?: number }) {
+  function runUninstall(cfg: { localAppData: string; profile: string; temp?: string; tmp?: string; updated?: boolean; admin?: boolean; inner?: boolean; outerGone?: boolean; data?: string; res?: string; appData?: string; claudeDir?: string; codexHome?: string; silent?: boolean; remove?: boolean; args?: string[]; legacyData?: string; outerAsked?: boolean; outerRemove?: boolean; outerData?: string; outerRes?: string; outerPid?: number; otherSid?: boolean }) {
     regClear()
     if (cfg.data !== undefined) regSet('AI Code Conductor', 'DataDirectory', cfg.data)
     if (cfg.res !== undefined) regSet('AI Code Conductor', 'ResourcesDirectory', cfg.res)
@@ -1423,6 +1509,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       `outerData=${cfg.outerData ?? ''}`,
       `outerRes=${cfg.outerRes ?? ''}`,
       `outerPid=${cfg.outerPid ?? ''}`,
+      `otherSid=${cfg.otherSid ? 1 : ''}`,
       '',
     ].join('\r\n'))
     rmSync(ulog(), { force: true })
@@ -1462,7 +1549,11 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // What customUnInit left: where this copy found the question settled
     // (3: the user copy's Remove them, refused here), and the answer it uses.
     const val = (k: string) => log.split(/\r?\n/).find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1)
-    return { log, ms, details, pickDetails, cacheDetails, dataDetails, key: key!, asked: val('asked'), choice: val('choice') }
+    // The message, if one was shown: at most one per uninstall.
+    const boxAt = log.indexOf('box=')
+    expect(log.indexOf('box=', boxAt + 1), 'more than one message').toBe(-1)
+    const box = boxAt < 0 ? null : log.slice(boxAt + 'box='.length, log.indexOf('\r\nbox-end=1', boxAt)).replace(/\r\n/g, '\n')
+    return { log, ms, details, pickDetails, cacheDetails, dataDetails, key: key!, asked: val('asked'), choice: val('choice'), box }
   }
 
   /**
@@ -2096,6 +2187,12 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
   // --------------- the caches, and the user's data when asked (aicc_planning #468)
 
+  /** The registry key's two details lines: removed, or kept because a folder was. */
+  const KEYS_GONE = 'Removed AI Code Conductor\'s settings from the registry.'
+  const KEYS_KEPT = 'Kept AI Code Conductor\'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again.'
+  /** The first line of the one message a run someone sees gets when anything was kept. */
+  const KEPT_BOX = 'Some of your data was kept because it could not be removed safely:'
+
   /**
    * A user's folders as the app leaves them: the data folder at its default,
    * the resources folder inside it, with what the app makes in each; a
@@ -2173,11 +2270,16 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       otherTemp: join(temp, 'chrome-debug-9223', 'keep.txt'),
       otherLad: join(lad, 'Other App', 'keep.txt'),
       otherRoaming: join(roaming, 'Other App', 'keep.txt'),
+      // A folder of the app's name in the roaming folder, which the app never
+      // makes (its data folder is in the local one), so nothing in it is the
+      // app's: electron-builder's own --delete-app-data step names it.
+      brandRoaming: join(roaming, 'AI Code Conductor', 'keep.txt'),
       // Not the app's prefix, by case.
       upperUpdate: join(data, 'updates', 'CCC-UPD-Xy', 'keep.txt'),
       ...(own ? { dataNote: join(data, 'my-notes.txt'), resNote: join(res, 'my-stuff', 'keep.txt') } : {}),
     }
     for (const p of Object.values(others)) file(p)
+    junction(join(roaming, 'AI Code Conductor', 'linked'), canary)
     return { root, profile, lad, roaming, temp, data, res, claude, userClaude, canary, canaryFiles, dataApp, resApp, home, electron, caches, others }
   }
   type AppTree = ReturnType<typeof appTree>
@@ -2211,6 +2313,10 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(r.key.data, 'the data folder stays recorded').toBe(t.data)
     expect(r.key.res, 'the resources folder stays recorded').toBe(t.res)
     expect(r.dataDetails).toEqual([])
+    // Nothing asked to go stayed, so no message; and electron-builder's own
+    // --delete-app-data step, after this file's, removed nothing either.
+    expect(r.box).toBeNull()
+    expect(existsSync(t.others.brandRoaming), 'the roaming folder of the app\'s name stays').toBe(true)
   }
 
   function expectDataGone(t: AppTree, r: ReturnType<typeof runUninstall>) {
@@ -2229,6 +2335,13 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       `Removed ${t.electron}`,
       'Removed AI Code Conductor\'s settings from the registry.',
     ]))
+    // Everything asked for went, so no message. electron-builder's own
+    // --delete-app-data step, after this file's, removed nothing more: the
+    // roaming folder of the app's name, which the app never makes, stays
+    // with what is in it.
+    expect(r.box).toBeNull()
+    expect(existsSync(t.others.brandRoaming), 'the roaming folder of the app\'s name stays').toBe(true)
+    expect(existsSync(join(t.roaming, 'AI Code Conductor', 'linked')), 'and the link in it').toBe(true)
   }
 
   it('a silent uninstall removes the caches and keeps the data, Electron\'s folder and the registry key, and never follows a link', () => {
@@ -2305,23 +2418,39 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     for (const p of users) expect(existsSync(p), `${p} stays`).toBe(true)
     expect(readFileSync(join(canary, 'keep.txt'), 'utf-8')).toBe('keep')
     expect(r.dataDetails).toEqual(expect.arrayContaining([
-      `${shared} holds things AI Code Conductor did not make, so only what no other program makes is removed from it.`,
-      `${sharedRes} holds things AI Code Conductor did not make, so only what no other program makes is removed from it.`,
-      `Left the folder ${shared} in place: you chose it, so only what the app made in it was removed.`,
+      `${shared} is not named after AI Code Conductor, so only what no other program makes is removed from it.`,
+      `${sharedRes} is not named after AI Code Conductor, so only what no other program makes is removed from it.`,
+      `Left the folder ${shared} in place: you chose it, and it is not named after AI Code Conductor.`,
     ]))
   }, 60_000)
 
-  it('a folder of the user\'s choosing that holds only the app\'s names is emptied and left in place; one named after the app goes', () => {
+  it('a folder of the user\'s choosing keeps every name another program could use, even when it holds nothing else, and a tools folder of their own keeps its scripts and skills; one named after the app goes', () => {
     const root = join(uwork, 'un468-dedicated')
     rmSync(root, { recursive: true, force: true, maxRetries: 5 })
     const profile = join(root, 'me')
     dir(profile)
     const data = join(root, 'CCC Data')
     const res = join(root, 'CCC Res')
-    for (const p of [join(data, 'sessions', 'tabs.json'), join(data, 'logs', 'app.log'), join(res, 'CONFIG', 'settings.json'), join(res, 'scripts', 'x.js')]) file(p)
-    runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, silent: true, args: ['--delete-app-data'] })
-    expect(readdirSync(data)).toEqual([])
-    expect(readdirSync(res)).toEqual([])
+    // Only the app's names in each, generic and distinctive alike: whatever
+    // is in it, a folder that is not named after the app is not the app's.
+    const generic = [join(data, 'sessions', 'tabs.json'), join(data, 'logs', 'app.log'), join(res, 'CONFIG', 'settings.json'), join(res, 'scripts', 'x.js')]
+    const distinct = [join(data, 'account-web', 'Cookies'), join(res, 'account-profiles', 'p', 'x.json')]
+    for (const p of [...generic, ...distinct]) file(p)
+    const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, silent: true, args: ['--delete-app-data'] })
+    for (const p of generic) expect(existsSync(p), `${p} stays: another program could have made it`).toBe(true)
+    for (const p of distinct) expect(existsSync(p), `${p} is removed`).toBe(false)
+    expect(r.dataDetails).toContain(`${res} is not named after AI Code Conductor, so only what no other program makes is removed from it.`)
+
+    // An existing folder of the user's own chosen as the resources folder:
+    // their scripts and skills stay, though those are names the app uses too.
+    const tools = join(root, 'Tools')
+    const mine = [join(tools, 'scripts', 'mine.ps1'), join(tools, 'skills', 'mine', 'SKILL.md'), join(tools, 'screenshots', 'mine.png')]
+    for (const p of mine) file(p, 'mine')
+    file(join(tools, 'account-profiles', 'p', 'x.json'))
+    runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res: tools, silent: true, args: ['--delete-app-data'] })
+    for (const p of mine) expect(readFileSync(p, 'utf-8'), `${p} stays`).toBe('mine')
+    expect(existsSync(join(tools, 'account-profiles')), 'what no other program makes goes').toBe(false)
+    expect(existsSync(tools), 'the folder stays').toBe(true)
 
     // A folder the user named after the app, somewhere of their choosing.
     const named = join(root, 'AI Code Conductor')
@@ -2344,8 +2473,20 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     junction(join(both, 'account-profiles', 'p', 'projects'), canary)
     // Spelled two ways: forward slashes and a trailing separator.
     runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data: both, res: `${both.replace(/\\/g, '/')}/`, silent: true, args: ['--delete-app-data'] })
-    expect(readdirSync(both)).toEqual([])
+    // Not named after the app, so the names another program could use stay
+    // (each list's own), and what no other program makes goes.
+    expect(readdirSync(both).sort()).toEqual(['CONFIG', 'scripts', 'sessions', 'transcripts.db'])
     expect(readFileSync(join(canary, 'keep.txt'), 'utf-8')).toBe('keep')
+
+    // Named after the app: one pass with both lists, and it all goes.
+    const named = join(root, 'AI Code Conductor')
+    for (const p of [join(named, 'sessions', 'tabs.json'), join(named, 'transcripts.db'), join(named, 'CONFIG', 'settings.json'), join(named, 'scripts', 'x.js')]) file(p)
+    dir(join(named, 'account-profiles', 'p'))
+    junction(join(named, 'account-profiles', 'p', 'projects'), canary)
+    const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data: named, res: named, silent: true, args: ['--delete-app-data'] })
+    expect(existsSync(named)).toBe(false)
+    expect(readFileSync(join(canary, 'keep.txt'), 'utf-8')).toBe('keep')
+    expect(r.dataDetails.filter((d) => d === `Removing what AI Code Conductor made in ${named}`)).toHaveLength(1)
   }, 60_000)
 
   it('with nothing recorded, removes from the folders the app uses by default, as the app finds them', () => {
@@ -2397,11 +2538,30 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     junction(linked, target)
     cases.push({ label: 'a link, and a relative path', data: linked, res: 'relative\\res', files: behind })
 
+    // A Claude Code folder set to the top folder of the drive the folders are
+    // on: every folder on that drive is inside it.
+    const top = join(root, 'AI Code Conductor')
+    const onDrive = [...fill(top), ...fill(join(top, 'resources'))]
+    cases.push({ label: 'CLAUDE_CONFIG_DIR at the top of the drive', data: top, res: join(top, 'resources'), claudeDir: parse(root).root, files: onDrive })
+
     for (const c of cases) {
       const r = runUninstall({ localAppData: lad, profile, data: c.data, res: c.res, codexHome: c.codexHome, claudeDir: c.claudeDir, silent: true, args: ['--delete-app-data'] })
       for (const p of c.files) expect(existsSync(p), `${c.label}: ${p} stays`).toBe(true)
       expect(r.dataDetails.filter((d) => d.startsWith('Removing what')), c.label).toEqual([])
+      // A data or resources folder was left as it is, so the registry key
+      // stays, and a reinstall finds the data that stayed.
+      expect(r.key.data, `${c.label}: the data folder stays recorded`).toBe(c.data)
+      expect(r.key.res, `${c.label}: the resources folder stays recorded`).toBe(c.res)
+      expect(r.dataDetails, c.label).toContain(KEYS_KEPT)
+      expect(r.dataDetails, c.label).not.toContain(KEYS_GONE)
+      // A silent run shows no message: its details list says it all.
+      expect(r.box, c.label).toBeNull()
     }
+    const atTop = runUninstall({ localAppData: lad, profile, data: top, res: join(top, 'resources'), claudeDir: parse(root).root, silent: true, args: ['--delete-app-data'] })
+    expect(atTop.dataDetails).toEqual(expect.arrayContaining([
+      `Left ${top} as it is, because it is, holds or is inside your Claude Code, Codex or SSH folder.`,
+      `Left ${join(top, 'resources')} as it is, because it is, holds or is inside your Claude Code, Codex or SSH folder.`,
+    ]))
     const first = runUninstall({ localAppData: lad, profile, data: profile, res: join(profile, '.claude'), silent: true, args: ['--delete-app-data'] })
     expect(first.dataDetails).toEqual(expect.arrayContaining([
       `Left ${profile} as it is, because it holds your user folder.`,
@@ -2434,7 +2594,9 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(existsSync(join(res, 'scripts')), 'the rest of the resources folder goes').toBe(false)
     expect(existsSync(join(res, 'CONFIG', 'settings.json')), 'the folder holding the data folder stays whole').toBe(true)
     expect(readFileSync(join(res, 'CONFIG', 'notes.txt'), 'utf-8')).toBe('mine')
-    expect(readdirSync(data), 'the data folder\'s own names go, and the folder stays').toEqual([])
+    // The data folder is not named after the app: what no other program
+    // makes goes from it, and a name another program could use stays.
+    expect(readdirSync(data), 'the data folder keeps sessions, and stays').toEqual(['sessions'])
     expect(r.dataDetails).toContain(`Kept ${join(res, 'CONFIG')}, because it holds your data or resources folder.`)
     expect(r.dataDetails).toContain(`Kept the folder ${res}, because something is still in it.`)
   }, 60_000)
@@ -2493,25 +2655,34 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
   it('fails closed: the elevated copy acts on the first copy\'s Remove them only when that copy runs as the same Windows user and named the same two folders; otherwise it keeps the data and says so', () => {
     // Each: the first copy showed the page and chose Remove them; this copy
-    // skips its pages (asked 2) but keeps everything, and its details list
-    // says why. Nothing else is removed from the data, and the caches still go.
+    // skips its pages (asked 3) but keeps everything, its details list says
+    // why, and its one message names the two folders that page named.
+    // Nothing else is removed from the data, not even by electron-builder's
+    // own step for --delete-app-data, which the command line gives here, and
+    // the caches still go.
     const refused = (name: string, outer: (t: AppTree) => Partial<Parameters<typeof runUninstall>[0]>) => {
       const t = appTree(name)
-      const r = runOn(t, { admin: true, inner: true, outerAsked: true, outerRemove: true, outerData: t.data, outerRes: t.res, remove: false, ...outer(t) })
+      const cfg = { admin: true, inner: true, outerAsked: true, outerRemove: true, outerData: t.data, outerRes: t.res, remove: false, args: ['--delete-app-data'], ...outer(t) }
+      const r = runOn(t, cfg)
       expect(r.log).toContain('asuser-answer=1')
       expect([r.asked, r.choice], name).toEqual(['3', '0'])
       for (const [k, p] of Object.entries({ ...t.dataApp, ...t.resApp })) expect(existsSync(p), `${name}: ${k} stays`).toBe(true)
       expect(existsSync(join(t.electron, 'Partitions', 'acct', 'Cookies')), `${name}: Electron's folder stays`).toBe(true)
+      expect(existsSync(t.others.brandRoaming), `${name}: the roaming folder of the app's name stays`).toBe(true)
       expect(r.key.data, `${name}: the data folder stays recorded`).toBe(t.data)
       expect(r.key.res, `${name}: the resources folder stays recorded`).toBe(t.res)
       expect(r.dataDetails, name).toEqual([REMOVE_REFUSED])
+      expect(r.box, name).toBe([KEPT_BOX, cfg.outerData, cfg.outerRes].join('\n'))
       expectCachesGone(t, r.cacheDetails)
       expectLinksNeverFollowed(t)
     }
-    // Another Windows user: the System process (pid 4) runs as SYSTEM, never
-    // as the user running the tests, so its user is either read and found
-    // different or cannot be read; either way it is not this user.
-    refused('un468-refuse-other-user', () => ({ outerPid: 4 }))
+    // Another Windows user, whoever runs the tests and however elevated: this
+    // copy's own user is made one no process runs as (otherSid), so the first
+    // copy, which is this very process, reads as another user's.
+    refused('un468-refuse-other-user', () => ({ otherSid: true }))
+    // A first copy whose user cannot be told: a process id no process has,
+    // so it cannot be opened, on any runner.
+    refused('un468-refuse-cannot-tell', () => ({ outerPid: 2147483644 }))
     // No process id handed back: cannot tell.
     refused('un468-refuse-no-pid', () => ({ outerPid: 0 }))
     // This same user, but the page named another data folder, or another
@@ -2556,9 +2727,10 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       `Removing what AI Code Conductor made in ${def}`,
       `Removed the folder ${def}`,
     ]))
-    // The chosen folders lose the app's names and stay, as ever.
-    expect(readdirSync(data)).toEqual([])
-    expect(readdirSync(res)).toEqual([])
+    // The chosen folders are not named after the app, so they stay, with the
+    // names another program could use too.
+    expect(readdirSync(data)).toEqual(['sessions'])
+    expect(readdirSync(res)).toEqual(['CONFIG'])
 
     // A file of the user's in the default folder stays, and so does the folder.
     file(join(def, 'debug', 'debug.log'))
@@ -2600,6 +2772,165 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     dir(profile)
     const n = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, silent: true })
     expect(n.cacheDetails).toEqual(['Found no downloaded updates, in-app browser files or installer copy to remove.'])
+  }, 60_000)
+
+  it('on Remove them, electron-builder\'s own step for --delete-app-data removes nothing this file kept: a data folder of the user\'s inside the roaming folder of the app\'s name keeps their own files, and what a link there leads to stays', () => {
+    const t = appTree('un468-builder-step')
+    // The user chose a data folder inside the roaming folder of the app's
+    // name, with a file of their own in it beside the app's.
+    const data = join(t.roaming, 'AI Code Conductor', 'My Data')
+    file(join(data, 'sessions', 'tabs.json'))
+    file(join(data, 'account-web', 'Cookies'))
+    file(join(data, 'notes.txt'), 'mine')
+    const r = runOn(t, { silent: true, args: ['--delete-app-data'], data, res: t.res })
+    expect(existsSync(join(data, 'account-web')), 'what no other program makes goes').toBe(false)
+    expect(readFileSync(join(data, 'notes.txt'), 'utf-8')).toBe('mine')
+    expect(existsSync(join(data, 'sessions')), 'a name another program could use stays, in a folder not named after the app').toBe(true)
+    expect(existsSync(t.others.brandRoaming), 'the rest of that roaming folder stays').toBe(true)
+    expect(existsSync(t.electron), 'Electron\'s folder goes, through this file\'s own step').toBe(false)
+    expectLinksNeverFollowed(t)
+    expect(r.key.data, 'nothing was refused, so the key goes').toBeNull()
+
+    // The same on Remove them chosen on the page, given the flag too.
+    const p = appTree('un468-builder-step-page')
+    const pr = runOn(p, { remove: true, args: ['--delete-app-data'] })
+    expectDataGone(p, pr)
+    expectLinksNeverFollowed(p)
+  }, 120_000)
+
+  it('when Remove them leaves something of the app\'s, a run someone sees says so once, before it finishes, naming the folders it kept; the registry key stays; a silent run says so in its details only', () => {
+    const shown = appTree('un468-kept-shown')
+    // A resources folder recorded as a link: refused, so left as it is.
+    const target = join(shown.root, 'res-target')
+    file(join(target, 'CONFIG', 'settings.json'), 'keep')
+    const linkedRes = join(shown.root, 'linked-res')
+    junction(linkedRes, target)
+    const r = runOn(shown, { remove: true, res: linkedRes })
+    expect(r.box).toBe(`${KEPT_BOX}\n${linkedRes}`)
+    expect(r.dataDetails).toContain(`Left ${linkedRes} as it is, because it is a link.`)
+    expect(readFileSync(join(target, 'CONFIG', 'settings.json'), 'utf-8')).toBe('keep')
+    expect(existsSync(linkedRes), 'the link itself stays').toBe(true)
+    expect(r.key.res, 'a resources folder was refused, so the key stays').toBe(linkedRes)
+    expect(r.dataDetails).toContain(KEYS_KEPT)
+    // The rest still went.
+    for (const [k, f] of Object.entries(shown.dataApp)) expect(existsSync(f), `${k} is removed`).toBe(false)
+    expect(existsSync(shown.electron)).toBe(false)
+
+    // Two folders kept: both named, one a line (the resources folder's step
+    // comes before the data folder's).
+    const two = appTree('un468-kept-two')
+    const target2 = join(two.root, 'data-target')
+    file(join(target2, 'sessions', 'tabs.json'), 'keep')
+    const linkedData = join(two.root, 'linked-data')
+    junction(linkedData, target2)
+    const t2 = runOn(two, { remove: true, data: linkedData, res: linkedRes })
+    expect(t2.box).toBe(`${KEPT_BOX}\n${linkedRes}\n${linkedData}`)
+    expect(readFileSync(join(target2, 'sessions', 'tabs.json'), 'utf-8')).toBe('keep')
+
+    // Silent: the same folders kept, and the details list says so, but no message.
+    const quiet = appTree('un468-kept-silent')
+    const q = runOn(quiet, { silent: true, args: ['--delete-app-data'], res: linkedRes })
+    expect(q.box).toBeNull()
+    expect(q.dataDetails).toContain(`Left ${linkedRes} as it is, because it is a link.`)
+    expect(q.key.res).toBe(linkedRes)
+
+    // Nothing kept: no message, and the key goes.
+    const all = appTree('un468-kept-none')
+    const a = runOn(all, { remove: true })
+    expect(a.box).toBeNull()
+    expect(a.key.data).toBeNull()
+  }, 180_000)
+
+  it('leaves alone a name ending in a space or a dot, which the app never makes: it stays, with what is in it, and so does the folder above it', () => {
+    const t = appTree('un468-name-ends')
+    const profiles = join(t.res, 'account-profiles')
+    // Each beside a profile folder of the app's of the same name without the
+    // space or the dot. Made through \\?\, which keeps the name as it is.
+    const odd = (name: string) => `\\\\?\\${join(profiles, name)}`
+    file(join(profiles, 'p1', 'x.json'))
+    file(join(profiles, 'p2', 'x.json'))
+    for (const name of ['p1 ', 'p2.']) {
+      mkdirSync(odd(name))
+      writeFileSync(`${odd(name)}\\keep.txt`, 'keep')
+    }
+    writeFileSync(odd('notes.'), 'keep')
+    try {
+      const r = runOn(t, { silent: true, args: ['--delete-app-data'] })
+      for (const name of ['p1 ', 'p2.']) expect(readFileSync(`${odd(name)}\\keep.txt`, 'utf-8'), name).toBe('keep')
+      expect(readFileSync(odd('notes.'), 'utf-8')).toBe('keep')
+      // The app's own folders beside them go; the folder above them stays.
+      expect(existsSync(join(profiles, 'p1')), 'p1 goes').toBe(false)
+      expect(existsSync(join(profiles, 'p2')), 'p2 goes').toBe(false)
+      expect(existsSync(join(profiles, 'profile-abc123-def456')), 'the rest of account-profiles goes').toBe(false)
+      expect(r.dataDetails).toContain(`Kept ${profiles}, because something in it is still in use or could not be removed.`)
+      expectLinksNeverFollowed(t)
+    } finally {
+      for (const name of ['p1 ', 'p2.', 'notes.']) rmSync(odd(name), { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('the staged updates go only from a data folder that passes the data removal\'s checks, and never when it or its updates folder is a link', () => {
+    // Silent, without --delete-app-data: the caches go, the data stays.
+    const update = (d: string) => join(d, 'updates', 'ccc-upd-a1B2c3', 'AI-Code-Conductor-2.1.3.exe')
+
+    // The data folder recorded as a link to a folder with staged updates.
+    const a = appTree('un468-updates-data-link')
+    const target = join(a.root, 'data-target')
+    file(update(target), 'keep')
+    const linkedData = join(a.root, 'linked-data')
+    junction(linkedData, target)
+    const ra = runOn(a, { silent: true, data: linkedData })
+    expect(readFileSync(update(target), 'utf-8')).toBe('keep')
+    expect(ra.cacheDetails).toContain(`Left the downloaded updates in ${join(linkedData, 'updates')} as they are, because the data folder did not pass the uninstaller's checks.`)
+
+    // A real data folder whose updates folder is a link.
+    const b = appTree('un468-updates-link')
+    const elsewhere = join(b.root, 'updates-target')
+    file(join(elsewhere, 'ccc-upd-x', 'setup.exe'), 'keep')
+    rmSync(join(b.data, 'updates'), { recursive: true, force: true })
+    junction(join(b.data, 'updates'), elsewhere)
+    const rb = runOn(b, { silent: true })
+    expect(readFileSync(join(elsewhere, 'ccc-upd-x', 'setup.exe'), 'utf-8')).toBe('keep')
+    expect(rb.cacheDetails).toContain(`Left the downloaded updates in ${join(b.data, 'updates')} as they are, because that folder or the data folder is a link.`)
+
+    // A data folder the data removal refuses: the user's own .claude folder.
+    const c = appTree('un468-updates-refused')
+    file(update(c.claude), 'keep')
+    const rc = runOn(c, { silent: true, data: c.claude })
+    expect(readFileSync(update(c.claude), 'utf-8')).toBe('keep')
+    expect(rc.cacheDetails).toContain(`Left the downloaded updates in ${join(c.claude, 'updates')} as they are, because the data folder did not pass the uninstaller's checks.`)
+    // The check's own reason is dropped here: the clean-up adds notes only,
+    // and its note says what was left.
+    expect(rc.log).not.toContain('because it is, holds or is inside your Claude Code, Codex or SSH folder.')
+  }, 120_000)
+
+  it('each folder is asked only its own list: a data folder keeps the resources folder\'s names, and a resources folder the data folder\'s', () => {
+    const root = join(uwork, 'un468-lists')
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+    const profile = join(root, 'me')
+    dir(profile)
+    const lad = join(profile, 'AppData', 'Local')
+    // Shared folders, not named after the app.
+    const data = join(root, 'Shared Data')
+    const res = join(root, 'Shared Res')
+    const resNamesInData = [join(data, 'scripts', 'mine.ps1'), join(data, 'screenshots', 's.png'), join(data, 'secret_notes', 'n.txt'), join(data, 'account-profiles', 'p', 'x.json')]
+    const dataNamesInRes = [join(res, 'sessions', 'x.json'), join(res, 'tokenomics.db'), join(res, 'account-web', 'Cookies'), join(res, 'codex-hooks', 'h', 'hook.cmd')]
+    for (const p of [...resNamesInData, ...dataNamesInRes]) file(p, 'mine')
+    runUninstall({ localAppData: lad, profile, data, res, silent: true, args: ['--delete-app-data'] })
+    for (const p of [...resNamesInData, ...dataNamesInRes]) expect(readFileSync(p, 'utf-8'), `${p} stays: not on that folder's list`).toBe('mine')
+
+    // Folders named after the app, each still asked only its own list.
+    const named = join(root, 'AI Code Conductor')
+    const namedRes = join(root, 'Res', 'AI Code Conductor')
+    const inData = [join(named, 'scripts', 'mine.ps1'), join(named, 'secret_notes', 'n.txt')]
+    const inRes = [join(namedRes, 'sessions', 'x.json'), join(namedRes, 'tokenomics.db')]
+    for (const p of [...inData, ...inRes]) file(p, 'mine')
+    file(join(named, 'logs', 'app.log'))
+    file(join(namedRes, 'CONFIG', 'settings.json'))
+    runUninstall({ localAppData: lad, profile, data: named, res: namedRes, silent: true, args: ['--delete-app-data'] })
+    for (const p of [...inData, ...inRes]) expect(readFileSync(p, 'utf-8'), `${p} stays: not on that folder's list`).toBe('mine')
+    expect(existsSync(join(named, 'logs')), 'the data folder\'s own name goes').toBe(false)
+    expect(existsSync(join(namedRes, 'CONFIG')), 'the resources folder\'s own name goes').toBe(false)
   }, 60_000)
 })
 

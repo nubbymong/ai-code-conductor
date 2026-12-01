@@ -2964,11 +2964,26 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).not.toContain('If you chose other folders at first-run setup')
     expect(p).toContain('and so do your own Claude Code, Codex and SSH folders')
     // Where Windows asks for administrator rights (the pinned electron-builder
-    // templates), and the elevated copy that will not act on another Windows
-    // user's Remove them (customUnInit).
-    expect(p).toContain('An uninstall for everyone needs administrator rights. With only that install, Windows asks before the first page, and the pages then show the folders of the Windows user who signed in at that prompt.')
-    expect(p).toContain('If you also have an install just for you, Windows asks after Your data, and if the uninstall then runs as a different Windows user from the one who chose Remove them, it removes none of the data and its details say so.')
-    expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, and an update never removes any of it.')
+    // templates: the /allusers in Windows' own uninstall entry elevates before
+    // any page, and only a start with no switch while both installs exist
+    // asks later), and the elevated copy that will not act on another Windows
+    // user's Remove them (customUnInit), which now says so in a message.
+    expect(p).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
+    expect(p).toContain('Only when the uninstaller is started from its own folder while an install just for you also exists does Windows ask later, after Your data and the page that asks which install to remove, and if the uninstall then runs as a different Windows user from the one who chose Remove them, it removes none of the data and tells you so before it finishes.')
+    expect(p).not.toContain('If you also have an install just for you, Windows asks after Your data')
+    expect(p).not.toContain('its details say so')
+    // The flag removes what Remove them removes and no more: electron-builder's
+    // own step for it finds no flag (CccHideDeleteAppData).
+    expect(p).toContain('A silent uninstall keeps your data unless it is given --delete-app-data, which then removes what Remove them removes and nothing more, and an update never removes any of it.')
+    // Only a folder named after the app loses the names another program could
+    // use (CccIsOwnFolder), and what was kept is said before the end, with the
+    // registry key kept when a whole folder was (CccRemoveUserDataIfAsked).
+    expect(p).toContain('from a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed, and names another program could also use (sessions, logs, CONFIG, scripts, skills and the like) stay, whatever else is in it.')
+    expect(p).not.toContain('from a folder you chose that also holds things of yours')
+    expect(p).toContain("If you chose Remove them and something of the app's could not be removed safely (a file still in use, say), the uninstaller tells you which folders it kept before it finishes, and when it left a whole data or resources folder as it is, its settings in the registry stay too, so a reinstall finds that folder again.")
+    const nshText = read('build', 'installer.nsh')
+    expect(nshText).toContain('MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:')
+    expect(nshText).toContain(`DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
     // The CONFIG question it replaced is gone, here and in the uninstaller.
     expect(p).not.toContain('the uninstaller asks whether to remove that too')
     const nsh = read('build', 'installer.nsh')
@@ -3031,8 +3046,13 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     // prompt and refusal, as the Feature Guide.
     expect(flat).toContain('If your data folder is not the default one, what CCC made in its default data folder (`%LOCALAPPDATA%\\AI Code Conductor`) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
     expect(flat).not.toContain('If you chose other folders at first-run setup')
-    expect(flat).toContain('With only that install, Windows asks before the first page, and the pages then show the folders of the Windows user who signed in at that prompt.')
-    expect(flat).toContain('If you also have an install just for you, Windows asks after **Your data**; if the uninstall then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data, and its details list says so.')
+    expect(flat).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
+    expect(flat).toContain('Only when the uninstaller is started from its own folder while an install just for you also exists does Windows ask later, after **Your data** and the page that asks which install to remove; if the uninstall then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data, and tells you so before it finishes.')
+    expect(flat).not.toContain('its details list says so')
+    // The same folder rule, message, registry rule and flag as the Feature Guide.
+    expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
+    expect(flat).toContain("If you chose **Remove them** and something of CCC's could not be removed safely (a file still in use, say), the uninstaller tells you which folders it kept before it finishes. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again.")
+    expect(flat).toContain('A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`, which then removes what **Remove them** removes and nothing more.')
   })
 
   it('none of the new text uses an em dash or says Codex tab', () => {

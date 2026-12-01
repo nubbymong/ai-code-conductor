@@ -711,20 +711,29 @@ asks once:
   folder (`%LOCALAPPDATA%\AI Code Conductor`) goes too: what a first start
   wrote there before you chose folders, and any sessions and logs from before
   you moved your data. Anything else in those folders stays, and so do your
-  own `~\.claude`, `~\.codex` and `~\.ssh` folders. From a folder you chose
-  that also holds things of yours, only what no other program makes is
-  removed: names another program could also use (`logs`, `config`, `scripts`
-  and the like) stay there, and so does the folder.
+  own `~\.claude`, `~\.codex` and `~\.ssh` folders. From a folder that is not
+  named after AI Code Conductor, such as one you chose, only what no other
+  program makes is removed: names another program could also use (`sessions`,
+  `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does
+  the folder, whatever else is in it.
 
-An uninstall for everyone needs administrator rights. With only that install,
-Windows asks before the first page, and the pages then show the folders of the
-Windows user who signed in at that prompt. If you also have an install just
-for you, Windows asks after **Your data**; if the uninstall then runs as a
-different Windows user from the one who chose **Remove them**, it removes none
-of the data, and its details list says so.
+If you chose **Remove them** and something of CCC's could not be removed
+safely (a file still in use, say), the uninstaller tells you which folders it
+kept before it finishes. When it left a whole data or resources folder as it
+is, the registry key stays too, so a reinstall finds that folder again.
 
-A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`.
-An update never removes anything. After either choice the uninstaller's own
+An uninstall for everyone needs administrator rights, and Windows asks for
+them before the first page; the pages then show the folders of the Windows
+user who signed in at that prompt. Only when the uninstaller is started from
+its own folder while an install just for you also exists does Windows ask
+later, after **Your data** and the page that asks which install to remove; if
+the uninstall then runs as a different Windows user from the one who chose
+**Remove them**, it removes none of the data, and tells you so before it
+finishes.
+
+A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`,
+which then removes what **Remove them** removes and nothing more. An update
+never removes anything. After either choice the uninstaller's own
 temporary copy (`Un_A.exe` in `%TEMP%\~nsuA.tmp` or `~nsu.tmp`) stays behind,
 because a running program cannot delete itself: Windows removes it at the next
 restart only when the uninstall was started as administrator, and otherwise it

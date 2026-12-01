@@ -62,6 +62,8 @@
 ; Comparison is case-insensitive because LogicLib's == compiles to StrCmp, which
 ; is — matching Windows path semantics. Defines no labels of its own, so it is
 ; safe to insert repeatedly. Scratch: $R5 $R6 $R7.
+; A ${DIR} that already ends in a backslash, as a drive's top folder "X:\"
+; does, holds every path that starts with it.
 !macro IsSameOrInside DIR PATH OUT
   StrCpy ${OUT} 0
   ${If} "${PATH}" != ""
@@ -72,6 +74,11 @@
       ${If} $R5 == ""
       ${OrIf} $R5 == "\"
         StrCpy ${OUT} 1
+      ${Else}
+        StrCpy $R5 "${DIR}" 1 -1
+        ${If} $R5 == "\"
+          StrCpy ${OUT} 1
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -1727,21 +1734,31 @@ FunctionEnd
 ; the standard user's; the standard user's stay. The same was true of the
 ; CONFIG question this page replaces.
 ; Asked once. An uninstall for everyone started without administrator rights
-; starts itself again as administrator (UAC_RunElevated), and where depends on
-; what is installed (the pinned electron-builder, multiUser.nsh and
-; multiUserUi.nsh):
-;   - Only the install for everyone: in un.onInit, before any page
-;     (initMultiUser inserts setInstallModePerAllUsers, which elevates in the
-;     uninstaller). The first copy shows nothing, and the elevated copy shows
-;     both pages, once.
-;   - An install for this user too: after both pages, from the install mode
-;     page, when the user picks the install for everyone. The elevated copy
-;     starts its wizard again from page 1, takes the answer the first copy
-;     gave (customUnInit, below) and skips both pages (un.CccUnWelcomePre,
-;     un.CccDataPage), as Setup's elevated copy skips its Welcome page
-;     (CccWelcomePre). It acts on Remove them from there only when it runs as
-;     the same Windows user and finds the same two folders the page named;
-;     otherwise it keeps the data, and its details list says so.
+; starts itself again as administrator (UAC_RunElevated). Where depends first
+; on the switch it was started with, then on what is installed (the pinned
+; electron-builder: initMultiUser in assistedInstaller.nsh, multiUser.nsh and
+; multiUserUi.nsh). initMultiUser reads the installs from the registry, then
+; lets /allusers or /currentuser on the command line decide in their place,
+; and Windows' own uninstall entry always carries one of them
+; (registryAddInstallInfo writes it into UninstallString):
+;   - Started with /allusers, as Settings, Apps starts an install for
+;     everyone, whatever else is installed; or started with no switch while
+;     only the install for everyone is recorded: in un.onInit, before any
+;     page (initMultiUser inserts setInstallModePerAllUsers, which elevates
+;     in the uninstaller). The first copy shows nothing, and the elevated
+;     copy shows both pages, once.
+;   - Started with no switch (the uninstaller run from its own folder) while
+;     an install for this user is recorded too: after both pages, from the
+;     install mode page, when the user picks the install for everyone. The
+;     elevated copy starts its wizard again from page 1, takes the answer the
+;     first copy gave (customUnInit, below) and skips both pages
+;     (un.CccUnWelcomePre, un.CccDataPage), as Setup's elevated copy skips its
+;     Welcome page (CccWelcomePre). It acts on Remove them from there only
+;     when it runs as the same Windows user and finds the same two folders the
+;     page named; otherwise it keeps the data and says so before it finishes
+;     (CccRemoveUserDataIfAsked).
+;   - Started with /currentuser, as Settings, Apps starts an install for this
+;     user: it never asks for administrator rights.
 !macro customUnWelcomePage
   !define MUI_WELCOMEPAGE_TITLE "Uninstall AI Code Conductor"
   !define MUI_WELCOMEPAGE_TEXT "Setup will remove AI Code Conductor from this computer.$\r$\n$\r$\nDownloaded updates and the in-app browser's temporary files are always removed.$\r$\n$\r$\nOn the next page you choose whether to keep your settings and sessions.$\r$\n$\r$\nAny terminals the app is still running are ended.$\r$\n$\r$\nClick Next to continue."
@@ -1770,8 +1787,9 @@ FunctionEnd
 ;     a standard user's uninstall makes this copy that administrator, with
 ;     another registry and other folders. Anything short of that proof keeps
 ;     the data ($cccUnRemove 0) and marks the answer refused ($cccUnAsked 3),
-;     so the details list says why (CccRemoveUserDataIfAsked); it never asks
-;     again.
+;     so this copy says so before it finishes, naming the two folders that
+;     page named, kept in this copy's $cccUnData and $cccUnRes
+;     (CccRemoveUserDataIfAsked); it never asks again.
 ; Anything else (that copy never showed the page, is gone, or this copy is
 ; not the elevated one) leaves this copy to show both pages itself, Keep them
 ; first. Saves $6 to $9.
@@ -1790,6 +1808,8 @@ FunctionEnd
   ${ElseIf} $9 == "1:1"
     StrCpy $cccUnAsked 3
     StrCpy $cccUnRemove 0
+    StrCpy $cccUnData "$7"
+    StrCpy $cccUnRes "$6"
     !insertmacro CccRunsAsThisUser $8 $9
     ${If} $9 == 1
       !insertmacro CccUserFolders $8 $9
@@ -3489,7 +3509,7 @@ FunctionEnd
 ; the answer the copy the user started already gave (customUnInit), it takes
 ; Remove them only when it runs as the same Windows user and finds the same
 ; two folders that copy's page named, so what goes is still what the page
-; named; otherwise it removes none of the data and the details list says so.
+; named; otherwise it removes none of the data and says so.
 ; Then CccRemoveUserData removes:
 ;   - the app's names in the resources folder, in the data folder's own
 ;     resources folder when that is another folder, and in the data folder;
@@ -3498,15 +3518,24 @@ FunctionEnd
 ;     there before its setup chooses folders (CccDefaultDataFolder);
 ;   - Electron's own folder of the app, claude-conductor in the roaming app
 ;     data folder (sign-ins to claude.ai, caches);
-;   - the app's registry key, and the two keys of the names it had before.
+;   - the app's registry key, and the two keys of the names it had before,
+;     unless a data or resources folder was left as it is, so that a
+;     reinstall finds the data that stayed.
 ; Kept: what the session helper clean-up left, everything that is not one of
 ; the app's names, and the user's own Claude Code, Codex and SSH folders.
+; When Remove them was chosen on a run someone sees and anything of the
+; app's was kept, one message names the folders before the uninstall
+; finishes: electron-builder's uninstaller never shows its details list
+; (ShowUninstDetails nevershow, templates/nsis/common.nsh). A silent run has
+; the details list only.
+; Nothing else removes the data: electron-builder's own step for
+; --delete-app-data, which runs after this, finds no flag (CccHideDeleteAppData).
 ;
 ; SAFETY. The resources folder holds junctions into the user's .claude,
 ; .codex and .ssh folders, and files hard-linked from them
-; (src/main/account-profiles.ts ensureLink, ensureHardLink), and RMDir /r
-; follows a junction (measured, see RemoveLegacyInstall). So nothing here
-; deletes with NSIS's own RMDir /r: CccRemoveTree walks a tree itself.
+; (src/main/account-profiles.ts ensureLink, ensureHardLink). Nothing here
+; deletes with NSIS's own RMDir /r: CccRemoveTree walks a tree itself, and
+; removes a link as a link.
 ;   - A folder is checked not to be a link right before it is read. A link
 ;     (a junction, a symbolic link, anything with a reparse point, or a
 ;     folder whose attributes cannot be read) is never entered: plain RMDir
@@ -3516,24 +3545,23 @@ FunctionEnd
 ;     link removes that name only, so the user's own file stays.
 ;   - Folders go with plain RMDir once what is in them has gone, so a folder
 ;     holding a file still in use stays, and the details list says so.
+;   - The app never makes a name ending in a space or a dot, so the walk
+;     leaves one alone.
 ;   - Bounded: at most 1024 folders wait to be read. A wider folder is read
 ;     again in another round while each round removes a folder, at most 64
 ;     rounds and 200000 folders read in all; past that, what is left stays.
 ; Only names the app makes go (CccDataName, CccResourcesName, each with its
 ; inventory), and only from a folder that passes CccUserFolderUsable. A name
 ; another program could use too (logs, config, scripts and the like) goes
-; only from a folder that is the app's own (CccIsOwnFolder): named after the
-; app, the resources folder inside such a folder, or holding nothing but the
-; app's names. From any other folder only the names no other program uses
-; go, so a data folder set to a shared folder loses nothing else. The folder
-; itself goes, with plain RMDir, only when it is empty and named after the
-; app: never a folder the user picked or made.
+; only from a folder that is the app's own by its name (CccIsOwnFolder):
+; named after the app, or the resources folder inside such a folder, which
+; the app's default data folder's resources folder always is. From any other
+; folder only the names no other program uses go, so a folder the user chose
+; (a shared folder, or one of their own such as a tools folder) loses nothing
+; else, whatever is in it. The folder itself goes, with plain RMDir, only when
+; it is empty and named after the app: never a folder the user picked or made.
 ; No delete waits for the next restart (no /REBOOTOK), for the reason given
 ; beside RemoveUserHelperFolder.
-; Not covered, as for the helper folder: a program already running as the
-; user that swaps a checked folder for a link between the check and the
-; read. That needs a hostile program racing the uninstall, and such cases
-; wait for a real report.
 ;
 ; These are macros, not Functions, and declare no Var, for the reason given
 ; beside the helper clean-up (TWO PASSES), except CccUserFolders and the
@@ -3726,13 +3754,25 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; The two macros CccUserFolderUsable hands each of its lines to: CccDetail
+; shows the line in the details list, CccQuiet drops it.
+!macro CccDetail TEXT
+  DetailPrint "${TEXT}"
+!macroend
+
+!macro CccQuiet TEXT
+!macroend
+
 ; ${OUT} = 1 when the app's names may be removed from ${DIR}, a folder read
-; from the registry or the app's default, in CanonPathPair's plain spelling.
-; Otherwise 0, and the details list says why. Refused:
+; from the registry or the app's default, in CanonPathPair's plain spelling;
+; 2 when it is not there, so there is nothing to remove; 0 when it is
+; refused. Each line saying why goes to ${SAY}, the macro that takes it:
+; CccDetail shows it in the details list, CccQuiet drops it (the caches
+; clean-up, which adds a note of its own). Refused:
 ;   - a path that is not whole (a drive letter and a backslash, or a network
 ;     path), a \\?\ or \\.\ device path, or one with a . or .. step;
 ;   - a whole drive, or a network share's top folder;
-;   - a folder that is not there, or that is a link;
+;   - a folder that is a link;
 ;   - the user's own folder, or a folder that holds it;
 ;   - a folder inside Windows' own folder;
 ;   - a folder that is, holds or is inside the user's Claude Code, Codex or
@@ -3740,7 +3780,7 @@ FunctionEnd
 ;     folders CLAUDE_CONFIG_DIR and CODEX_HOME name when they are set.
 ; Saves $0 $1 $2; scratch $R5 $R6 $R7 and $cccCanon* (the canonical
 ; comparisons). ${DIR} and ${OUT} must not be any of those.
-!macro CccUserFolderUsable DIR OUT
+!macro CccUserFolderUsable DIR OUT SAY
   Push $0
   Push $1
   Push $2
@@ -3756,7 +3796,7 @@ FunctionEnd
     StrCpy ${OUT} 0
   ${EndIf}
   ${If} ${OUT} != 1
-    DetailPrint "Left ${DIR} as it is, because it is not a whole path."
+    !insertmacro ${SAY} "Left ${DIR} as it is, because it is not a whole path."
   ${Else}
     StrCpy $0 0
     ${Do}
@@ -3768,7 +3808,7 @@ FunctionEnd
       ${If} $1 == "\..\"
       ${OrIf} $2 == "\.\"
         StrCpy ${OUT} 0
-        DetailPrint "Left ${DIR} as it is, because its path has a . or .. step in it."
+        !insertmacro ${SAY} "Left ${DIR} as it is, because its path has a . or .. step in it."
         ${ExitDo}
       ${EndIf}
       IntOp $0 $0 + 1
@@ -3798,19 +3838,19 @@ FunctionEnd
       StrCpy ${OUT} 0
     ${EndIf}
     ${If} ${OUT} != 1
-      DetailPrint "Left ${DIR} as it is, because it is a whole drive."
+      !insertmacro ${SAY} "Left ${DIR} as it is, because it is a whole drive."
     ${EndIf}
   ${EndIf}
   ${If} ${OUT} == 1
     ${IfNot} ${FileExists} "${DIR}\*.*"
-      StrCpy ${OUT} 0
-      DetailPrint "Nothing to remove in ${DIR}: it is not there."
+      StrCpy ${OUT} 2
+      !insertmacro ${SAY} "Nothing to remove in ${DIR}: it is not there."
     ${Else}
       ; Fail closed: only a hard "0" (no reparse attribute) goes on.
       ${GetFileAttributes} "${DIR}" "REPARSE_POINT" $0
       ${If} $0 != 0
         StrCpy ${OUT} 0
-        DetailPrint "Left ${DIR} as it is, because it is a link."
+        !insertmacro ${SAY} "Left ${DIR} as it is, because it is a link."
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -3818,14 +3858,14 @@ FunctionEnd
     !insertmacro IsSameOrInsideCanon "${DIR}" "$PROFILE" $0
     ${If} $0 == 1
       StrCpy ${OUT} 0
-      DetailPrint "Left ${DIR} as it is, because it holds your user folder."
+      !insertmacro ${SAY} "Left ${DIR} as it is, because it holds your user folder."
     ${EndIf}
   ${EndIf}
   ${If} ${OUT} == 1
     !insertmacro IsSameOrInsideCanon "$WINDIR" "${DIR}" $0
     ${If} $0 == 1
       StrCpy ${OUT} 0
-      DetailPrint "Left ${DIR} as it is, because it is in the Windows folder."
+      !insertmacro ${SAY} "Left ${DIR} as it is, because it is in the Windows folder."
     ${EndIf}
   ${EndIf}
   ${If} ${OUT} == 1
@@ -3851,7 +3891,7 @@ FunctionEnd
     ClearErrors
     ${If} $0 == 1
       StrCpy ${OUT} 0
-      DetailPrint "Left ${DIR} as it is, because it is, holds or is inside your Claude Code, Codex or SSH folder."
+      !insertmacro ${SAY} "Left ${DIR} as it is, because it is, holds or is inside your Claude Code, Codex or SSH folder."
     ${EndIf}
   ${EndIf}
   Pop $2
@@ -3861,15 +3901,16 @@ FunctionEnd
 
 ; ${OUT} = 2 when ${DIR} is the app's own folder by its name: AI Code
 ; Conductor or a name the app had before, or (for a resources folder) the
-; resources folder inside such a folder. 1 when everything in it is one of
-; the app's names for a folder of ${KIND} (CccAppName). 0 otherwise, or when
-; it cannot be read: a shared folder. Saves $0 to $3; ${DIR}, ${KIND} and
-; ${OUT} must not be any of them.
+; resources folder inside such a folder. The app's default data folder is
+; always one of those names (CccDefaultDataFolder), so its resources folder
+; is the app's own too. 0 for any other folder, whatever is in it: a folder
+; the user chose, such as a tools folder of their own that holds their own
+; scripts and skills, is never taken for the app's because of the names in
+; it. Saves $0 $1 $2; ${DIR}, ${KIND} and ${OUT} must not be any of them.
 !macro CccIsOwnFolder DIR KIND OUT
   Push $0
   Push $1
   Push $2
-  Push $3
   StrCpy ${OUT} 0
   ${GetFileName} "${DIR}" $0
   !insertmacro IsLegacyBrandFolder "$0" $1
@@ -3886,31 +3927,6 @@ FunctionEnd
       StrCpy ${OUT} 2
     ${EndIf}
   ${EndIf}
-  ${If} ${OUT} == 0
-    StrCpy ${OUT} 1
-    ClearErrors
-    FindFirst $2 $0 "${DIR}\*.*"
-    ${If} ${Errors}
-      StrCpy ${OUT} 0
-    ${EndIf}
-    ${Do}
-      ${If} $0 == ""
-        ${ExitDo}
-      ${EndIf}
-      ${If} $0 != "."
-      ${AndIf} $0 != ".."
-        !insertmacro CccAppName "$0" "${KIND}" $3
-        ${If} $3 == 0
-          StrCpy ${OUT} 0
-          ${ExitDo}
-        ${EndIf}
-      ${EndIf}
-      FindNext $2 $0
-    ${Loop}
-    FindClose $2
-  ${EndIf}
-  ClearErrors
-  Pop $3
   Pop $2
   Pop $1
   Pop $0
@@ -3923,7 +3939,10 @@ FunctionEnd
 ; right before it is read; a link is removed with plain RMDir, which takes
 ; the link and never what it leads to. A file (or a link to one) goes with
 ; Delete; an entry that is neither a readable folder nor removed by Delete
-; (a link to a folder that is not there) is tried with plain RMDir. Bounded:
+; (a link to a folder that is not there) is tried with plain RMDir. The app
+; never makes a name ending in a space or a dot, so the walk leaves one
+; alone, the folder it starts at included: it keeps it, never enters it and
+; never deletes it, and the folders above it stay. Bounded:
 ; at most 1024 entries wait, so a folder with more folders in it than that
 ; has the rest left unread in that round. The walk then starts again from
 ; ${DIR} (the root, kept on the stack under the walk), and does so only while
@@ -3948,83 +3967,91 @@ FunctionEnd
   StrCpy $2 "${DIR}"
   StrCpy $6 0
   StrCpy $7 0
-  Push "$2"
-  ${Do}
-    IntOp $7 $7 + 1
-    StrCpy $8 0
-    Pop $2
-    Push $2
-    StrCpy $0 1
-    Push "0$2"
+  ; The app never makes a name ending in a space or a dot, so the walk leaves
+  ; one alone: the folder it starts at, and every name it finds (below).
+  StrCpy $5 "$2" 1 -1
+  ${If} $5 != " "
+  ${AndIf} $5 != "."
+    Push "$2"
     ${Do}
-      ${If} $0 < 1
-        ${ExitDo}
-      ${EndIf}
-      Pop $1
-      IntOp $0 $0 - 1
-      StrCpy $5 "$1" 1
-      StrCpy $2 "$1" "" 1
-      ${If} $5 == "1"
-        RMDir "$2"
-        ${IfNot} ${FileExists} "$2\*.*"
-          IntOp $8 $8 | 2
-        ${EndIf}
-        ${Continue}
-      ${EndIf}
-      ; Fail closed: only a hard "0" (no reparse attribute) is read.
-      ${GetFileAttributes} "$2" "REPARSE_POINT" $5
-      ${If} $5 != 0
-        RMDir "$2"
-        ${Continue}
-      ${EndIf}
-      IntOp $6 $6 + 1
-      Push "1$2"
-      IntOp $0 $0 + 1
-      ClearErrors
-      FindFirst $3 $4 "$2\*.*"
+      IntOp $7 $7 + 1
+      StrCpy $8 0
+      Pop $2
+      Push $2
+      StrCpy $0 1
+      Push "0$2"
       ${Do}
-        ${If} $4 == ""
+        ${If} $0 < 1
           ${ExitDo}
         ${EndIf}
-        ${If} $4 != "."
-        ${AndIf} $4 != ".."
-          ${If} ${FileExists} "$2\$4\*.*"
-            ${GetFileAttributes} "$2\$4" "REPARSE_POINT" $5
-            ${If} $5 != 0
-              RMDir "$2\$4"
-            ${ElseIf} $6 < 200000
-              ${If} $0 < 1024
-                Push "0$2\$4"
-                IntOp $0 $0 + 1
-              ${Else}
-                IntOp $8 $8 | 1
+        Pop $1
+        IntOp $0 $0 - 1
+        StrCpy $5 "$1" 1
+        StrCpy $2 "$1" "" 1
+        ${If} $5 == "1"
+          RMDir "$2"
+          ${IfNot} ${FileExists} "$2\*.*"
+            IntOp $8 $8 | 2
+          ${EndIf}
+          ${Continue}
+        ${EndIf}
+        ; Fail closed: only a hard "0" (no reparse attribute) is read.
+        ${GetFileAttributes} "$2" "REPARSE_POINT" $5
+        ${If} $5 != 0
+          RMDir "$2"
+          ${Continue}
+        ${EndIf}
+        IntOp $6 $6 + 1
+        Push "1$2"
+        IntOp $0 $0 + 1
+        ClearErrors
+        FindFirst $3 $4 "$2\*.*"
+        ${Do}
+          ${If} $4 == ""
+            ${ExitDo}
+          ${EndIf}
+          ; Not "." or "..", and no other name ending in a space or a dot.
+          StrCpy $5 "$4" 1 -1
+          ${If} $5 != " "
+          ${AndIf} $5 != "."
+            ${If} ${FileExists} "$2\$4\*.*"
+              ${GetFileAttributes} "$2\$4" "REPARSE_POINT" $5
+              ${If} $5 != 0
+                RMDir "$2\$4"
+              ${ElseIf} $6 < 200000
+                ${If} $0 < 1024
+                  Push "0$2\$4"
+                  IntOp $0 $0 + 1
+                ${Else}
+                  IntOp $8 $8 | 1
+                ${EndIf}
+              ${EndIf}
+            ${Else}
+              Delete "$2\$4"
+              ${If} ${FileExists} "$2\$4"
+                RMDir "$2\$4"
               ${EndIf}
             ${EndIf}
-          ${Else}
-            Delete "$2\$4"
-            ${If} ${FileExists} "$2\$4"
-              RMDir "$2\$4"
-            ${EndIf}
           ${EndIf}
-        ${EndIf}
-        FindNext $3 $4
+          FindNext $3 $4
+        ${Loop}
+        FindClose $3
       ${Loop}
-      FindClose $3
+      ; Another round only when this one left a folder unread for the cap and
+      ; removed a folder, the root is still there, and the bounds allow it.
+      Pop $2
+      Push $2
+      ${If} $8 != 3
+      ${OrIf} $7 >= 64
+      ${OrIf} $6 >= 200000
+        ${ExitDo}
+      ${EndIf}
+      ${IfNot} ${FileExists} "$2\*.*"
+        ${ExitDo}
+      ${EndIf}
     ${Loop}
-    ; Another round only when this one left a folder unread for the cap and
-    ; removed a folder, the root is still there, and the bounds allow it.
     Pop $2
-    Push $2
-    ${If} $8 != 3
-    ${OrIf} $7 >= 64
-    ${OrIf} $6 >= 200000
-      ${ExitDo}
-    ${EndIf}
-    ${IfNot} ${FileExists} "$2\*.*"
-      ${ExitDo}
-    ${EndIf}
-  ${Loop}
-  Pop $2
+  ${EndIf}
   ClearErrors
   Pop $8
   Pop $7
@@ -4040,25 +4067,30 @@ FunctionEnd
 ; Removes the app's names from ${DIR}, a folder of ${KIND} (CccAppName) that
 ; passed CccUserFolderUsable, in CanonPathPair's plain spelling, and shows in
 ; the details list what it did. A name the answer is 2 for always goes; one
-; it is 1 for only from the app's own folder (CccIsOwnFolder); 0 and 3 stay.
+; it is 1 for only from the app's own folder (CccIsOwnFolder); 0 and 3 stay,
+; and so does a name ending in a space or a dot, which the app never makes.
 ; An entry that is, or holds, the user's data or resources folder ($7, $8)
 ; stays. Then the folder itself, with plain RMDir, only when it is the app's
-; own by its name. Saves $0 $1 $3 $4 $5 $6; scratch $R5 $R6 $R7 and
-; $cccCanon* (HoldsUserFolder). ${DIR} and ${KIND} must not be any of those.
+; own by its name. ${KEPT} = 1 when an entry of the app's stayed (it holds
+; a user folder, or something in it is in use or could not be removed), and
+; 0 otherwise. Saves $0 $1 $3 $4 $5 $6; scratch $R5 $R6 $R7 and $cccCanon*
+; (HoldsUserFolder). ${DIR}, ${KIND} and ${KEPT} must not be any of those.
 ; CccIsOwnFolder answers in $6 and the answer is kept in $3: that macro saves
-; and restores $0 to $3 itself, so an answer it wrote to $3 would be lost when
-; it ends (installer-branding-guard.test.ts fails on any such call).
-!macro CccRemoveAppNamesIn DIR KIND
+; and restores $0 to $2 itself, so an answer it wrote to one of those would
+; be lost when it ends (installer-branding-guard.test.ts fails on any such
+; call).
+!macro CccRemoveAppNamesIn DIR KIND KEPT
   Push $0
   Push $1
   Push $3
   Push $4
   Push $5
   Push $6
+  StrCpy ${KEPT} 0
   !insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6
   StrCpy $3 $6
   ${If} $3 == 0
-    DetailPrint "${DIR} holds things AI Code Conductor did not make, so only what no other program makes is removed from it."
+    DetailPrint "${DIR} is not named after AI Code Conductor, so only what no other program makes is removed from it."
   ${Else}
     DetailPrint "Removing what AI Code Conductor made in ${DIR}"
   ${EndIf}
@@ -4068,8 +4100,10 @@ FunctionEnd
     ${If} $5 == ""
       ${ExitDo}
     ${EndIf}
-    ${If} $5 != "."
-    ${AndIf} $5 != ".."
+    ; Not "." or "..", and no other name ending in a space or a dot.
+    StrCpy $6 "$5" 1 -1
+    ${If} $6 != " "
+    ${AndIf} $6 != "."
       !insertmacro CccAppName "$5" "${KIND}" $6
       ${If} $6 == 1
       ${AndIf} $3 == 0
@@ -4080,6 +4114,7 @@ FunctionEnd
         StrCpy $0 "${DIR}\$5"
         !insertmacro HoldsUserFolder "$0" $1
         ${If} $1 == 1
+          StrCpy ${KEPT} 1
           DetailPrint "Kept $0, because it holds your data or resources folder."
         ${Else}
           ${If} ${FileExists} "$0\*.*"
@@ -4091,6 +4126,7 @@ FunctionEnd
             ${EndIf}
           ${EndIf}
           ${If} ${FileExists} "$0"
+            StrCpy ${KEPT} 1
             DetailPrint "Kept $0, because something in it is still in use or could not be removed."
           ${EndIf}
         ${EndIf}
@@ -4108,7 +4144,7 @@ FunctionEnd
       DetailPrint "Removed the folder ${DIR}"
     ${EndIf}
   ${ElseIf} ${FileExists} "${DIR}\*.*"
-    DetailPrint "Left the folder ${DIR} in place: you chose it, so only what the app made in it was removed."
+    DetailPrint "Left the folder ${DIR} in place: you chose it, and it is not named after AI Code Conductor."
   ${EndIf}
   Pop $6
   Pop $5
@@ -4118,14 +4154,59 @@ FunctionEnd
   Pop $0
 !macroend
 
+; Adds ${DIR} to ${LIST}, the folders where the data removal kept something
+; of the app's, one a line, for the message CccRemoveUserDataIfAsked shows.
+; A line that would not fit in one NSIS string with the message's own words
+; is left out. Saves its scratch, $0; ${LIST} and ${DIR} must not be $0.
+!macro CccKeptFolder LIST DIR
+  Push $0
+  StrLen $0 "${LIST}$\r$\n${DIR}"
+  ; Room is kept for the message's own words.
+  IntOp $0 $0 + 128
+  ${If} $0 < ${NSIS_MAX_STRLEN}
+    ${If} ${LIST} == ""
+      StrCpy ${LIST} "${DIR}"
+    ${Else}
+      StrCpy ${LIST} "${LIST}$\r$\n${DIR}"
+    ${EndIf}
+  ${EndIf}
+  Pop $0
+!macroend
+
+; One folder of the data removal, ${DIR}, a folder of ${KIND}
+; (CccRemoveAppNamesIn), after CccUserFolderUsable answered ${ANSWER} for it.
+; On 1 the app's names go from it. On 0 nothing goes from it, and
+; ${REFUSED} becomes 1, so the registry key stays (CccRemoveUserData). On 2
+; it is not there, and there is nothing to do. ${DIR} goes on ${KEPT}
+; (CccKeptFolder) when it was refused, or when an entry of the app's in it
+; stayed. ${ANSWER} is scratch afterwards. ${KIND}, ${ANSWER}, ${KEPT} and
+; ${REFUSED} must be none of the registers CccRemoveAppNamesIn saves.
+!macro CccRemoveUserFolder DIR KIND ANSWER KEPT REFUSED
+  ${If} ${ANSWER} == 0
+    StrCpy ${REFUSED} 1
+    !insertmacro CccKeptFolder ${KEPT} "${DIR}"
+  ${ElseIf} ${ANSWER} == 1
+    !insertmacro CccRemoveAppNamesIn "${DIR}" ${KIND} ${ANSWER}
+    ${If} ${ANSWER} == 1
+      !insertmacro CccKeptFolder ${KEPT} "${DIR}"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; Removes the user's data (ONLY WHEN ASKED, above), in this copy, and shows
-; in the details list what it did. $R0 is the data folder, $R1 the resources
-; folder, $R2 a folder, $R3 and $R4 answers; $7 and $8 hold the two folders
-; for HoldsUserFolder; $6 the app's default data folder, read before anything
+; in the details list what it did. ${KEPT} = the folders where something of
+; the app's stayed, one a line (CccKeptFolder), or "": a folder
+; CccUserFolderUsable refused, or one where an entry of the app's stayed.
+; $R0 is the data folder, $R1 the resources folder, $R2 a folder, $R3 and
+; $R4 answers; $5 is 1 once a data or resources folder was refused, which
+; keeps the registry key; $7 and $8 hold the two folders for
+; HoldsUserFolder; $6 the app's default data folder, read before anything
 ; is removed, so that removing the data folder cannot turn the default into
 ; another folder (one of a name the app had before). Every macro inserted
-; here keeps $6. Saves every register it uses.
-!macro CccRemoveUserData
+; here keeps $5 and $6. Saves every register it uses; ${KEPT} must not be
+; one of them.
+!macro CccRemoveUserData KEPT
+  Push $5
   Push $6
   Push $7
   Push $8
@@ -4137,6 +4218,8 @@ FunctionEnd
   Push $R5
   Push $R6
   Push $R7
+  StrCpy ${KEPT} ""
+  StrCpy $5 0
   !insertmacro CccUserFolders $R0 $R1
   !insertmacro CccDefaultDataFolder $6 $R2
   !insertmacro CanonPathPair "$6" $cccCanonA $cccCanonAS
@@ -4148,38 +4231,32 @@ FunctionEnd
   StrCpy $7 "$R0"
   StrCpy $8 "$R1"
   DetailPrint "Removing your settings, sessions and logs: data folder $R0, resources folder $R1"
-  !insertmacro CccUserFolderUsable "$R0" $R4
+  !insertmacro CccUserFolderUsable "$R0" $R4 CccDetail
   !insertmacro CccSameFolder "$R0" "$R1" $R3
   ${If} $R3 == 1
-    ${If} $R4 == 1
-      !insertmacro CccRemoveAppNamesIn "$R0" 3
-    ${EndIf}
+    !insertmacro CccRemoveUserFolder "$R0" 3 $R4 ${KEPT} $5
   ${Else}
-    !insertmacro CccUserFolderUsable "$R1" $R3
-    ${If} $R3 == 1
-      !insertmacro CccRemoveAppNamesIn "$R1" 2
-    ${EndIf}
+    !insertmacro CccUserFolderUsable "$R1" $R3 CccDetail
+    !insertmacro CccRemoveUserFolder "$R1" 2 $R3 ${KEPT} $5
     ${If} $R4 == 1
       ; The data folder's own resources folder, the one the app uses
       ; whenever no resources folder is recorded (data-paths.ts
       ; getResourcesDirectory), so it can hold what the app wrote before one
-      ; was: only from a data folder that is the app's own, since in a
-      ; shared one that name may be anyone's. Where a first start writes
-      ; before its setup chooses folders is the default data folder's, below.
+      ; was: only from a data folder that is the app's own, since in another
+      ; one that name may be anyone's. Where a first start writes before its
+      ; setup chooses folders is the default data folder's, below.
       StrCpy $R2 "$R0\resources"
       !insertmacro CccSameFolder "$R2" "$R1" $R3
       ${If} $R3 != 1
       ${AndIf} ${FileExists} "$R2\*.*"
         !insertmacro CccIsOwnFolder "$R0" 1 $R3
         ${If} $R3 != 0
-          !insertmacro CccUserFolderUsable "$R2" $R3
-          ${If} $R3 == 1
-            !insertmacro CccRemoveAppNamesIn "$R2" 2
-          ${EndIf}
+          !insertmacro CccUserFolderUsable "$R2" $R3 CccDetail
+          !insertmacro CccRemoveUserFolder "$R2" 2 $R3 ${KEPT} $5
         ${EndIf}
       ${EndIf}
-      !insertmacro CccRemoveAppNamesIn "$R0" 1
     ${EndIf}
+    !insertmacro CccRemoveUserFolder "$R0" 1 $R4 ${KEPT} $5
   ${EndIf}
 
   ; The app's default data folder, when the data folder is another one. A
@@ -4195,18 +4272,16 @@ FunctionEnd
   !insertmacro CccSameFolder "$R2" "$R0" $R3
   ${If} $R3 != 1
   ${AndIf} ${FileExists} "$R2\*.*"
-    !insertmacro CccUserFolderUsable "$R2" $R4
+    !insertmacro CccUserFolderUsable "$R2" $R4 CccDetail
     ${If} $R4 == 1
       !insertmacro CccSameFolder "$R2\resources" "$R1" $R3
       ${If} $R3 != 1
       ${AndIf} ${FileExists} "$R2\resources\*.*"
-        !insertmacro CccUserFolderUsable "$R2\resources" $R3
-        ${If} $R3 == 1
-          !insertmacro CccRemoveAppNamesIn "$R2\resources" 2
-        ${EndIf}
+        !insertmacro CccUserFolderUsable "$R2\resources" $R3 CccDetail
+        !insertmacro CccRemoveUserFolder "$R2\resources" 2 $R3 ${KEPT} $5
       ${EndIf}
-      !insertmacro CccRemoveAppNamesIn "$R2" 1
     ${EndIf}
+    !insertmacro CccRemoveUserFolder "$R2" 1 $R4 ${KEPT} $5
   ${EndIf}
 
   ; Electron's own folder of the app, by the package name, in the roaming
@@ -4220,8 +4295,10 @@ FunctionEnd
     !insertmacro CanonPathPair "$R2\claude-conductor" $cccCanonA $cccCanonAS
     StrCpy $R2 "$cccCanonA"
     ${If} ${FileExists} "$R2\*.*"
-      !insertmacro CccUserFolderUsable "$R2" $R3
-      ${If} $R3 == 1
+      !insertmacro CccUserFolderUsable "$R2" $R3 CccDetail
+      ${If} $R3 == 0
+        !insertmacro CccKeptFolder ${KEPT} "$R2"
+      ${ElseIf} $R3 == 1
         !insertmacro HoldsUserFolder "$R2" $R3
         ${If} $R3 != 1
           !insertmacro IsSameOrInsideCanon "$R0" "$R2" $R3
@@ -4230,10 +4307,12 @@ FunctionEnd
           !insertmacro IsSameOrInsideCanon "$R1" "$R2" $R3
         ${EndIf}
         ${If} $R3 == 1
+          !insertmacro CccKeptFolder ${KEPT} "$R2"
           DetailPrint "Kept $R2, because it is, holds or is inside your data or resources folder."
         ${Else}
           !insertmacro CccRemoveTree "$R2"
           ${If} ${FileExists} "$R2\*.*"
+            !insertmacro CccKeptFolder ${KEPT} "$R2"
             DetailPrint "Kept $R2, because something in it is still in use or could not be removed."
           ${Else}
             DetailPrint "Removed $R2"
@@ -4243,11 +4322,17 @@ FunctionEnd
     ${EndIf}
   ${EndIf}
 
-  ; The registry key last: the folders above were read from it.
-  DeleteRegKey HKCU "Software\AI Code Conductor"
-  DeleteRegKey HKCU "Software\Claude Command Center"
-  DeleteRegKey HKCU "Software\Claude Conductor"
-  DetailPrint "Removed AI Code Conductor's settings from the registry."
+  ; The registry key last: the folders above were read from it. It stays
+  ; when a data or resources folder was refused, so that a reinstall finds
+  ; the data that stayed there.
+  ${If} $5 == 0
+    DeleteRegKey HKCU "Software\AI Code Conductor"
+    DeleteRegKey HKCU "Software\Claude Command Center"
+    DeleteRegKey HKCU "Software\Claude Conductor"
+    DetailPrint "Removed AI Code Conductor's settings from the registry."
+  ${Else}
+    DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."
+  ${EndIf}
   ClearErrors
   Pop $R7
   Pop $R6
@@ -4260,6 +4345,7 @@ FunctionEnd
   Pop $8
   Pop $7
   Pop $6
+  Pop $5
 !macroend
 
 ; Removes the user's data only when asked (ONLY WHEN ASKED, above): Remove
@@ -4267,19 +4353,31 @@ FunctionEnd
 ; --delete-app-data option. Never on Setup's own run (/KEEP_APP_DATA), and
 ; the caller never inserts it on an update. On Keep it removes nothing. When
 ; the elevated copy refused the Remove them the copy the user started gave
-; ($cccUnAsked 3, customUnInit), it removes nothing either, and says why in
-; the details list: this copy has a window, the one that answered may not.
-; This is the uninstaller's one test of a silent run here. Saves $R0 $R1 $R2.
+; ($cccUnAsked 3, customUnInit), it removes nothing either, and says why.
+; On a run someone sees, when anything of the app's was kept after Remove
+; them, one message names those folders ($R8, CccKeptFolder) before the
+; uninstall finishes: the folders a refusal kept, or after a refused hand-over
+; the two folders the first copy's page named. The details list is never
+; shown (ONLY WHEN ASKED, above). A silent run has the details list only.
+; This is the uninstaller's one test of a silent run here ($R3). Saves $R0
+; $R1 $R2 $R3 $R8.
 !macro CccRemoveUserDataIfAsked
   Push $R0
   Push $R1
   Push $R2
+  Push $R3
+  Push $R8
   StrCpy $R0 0
+  StrCpy $R8 ""
+  StrCpy $R3 0
+  ${If} ${Silent}
+    StrCpy $R3 1
+  ${EndIf}
   ${GetParameters} $R1
   ClearErrors
   ${GetOptions} $R1 "/KEEP_APP_DATA" $R2
   ${If} ${Errors}
-    ${If} ${Silent}
+    ${If} $R3 == 1
       ClearErrors
       ${GetOptions} $R1 "--delete-app-data" $R2
       ${IfNot} ${Errors}
@@ -4291,10 +4389,17 @@ FunctionEnd
   ${EndIf}
   ClearErrors
   ${If} $R0 == 1
-    !insertmacro CccRemoveUserData
+    !insertmacro CccRemoveUserData $R8
   ${ElseIf} $cccUnAsked == 3
     DetailPrint "Kept your settings, sessions and logs, although you chose Remove them. The uninstall then started again as administrator, and it could not confirm that it runs as the Windows user who chose, with the folders the page named, so it removed none of them."
+    StrCpy $R8 "$cccUnData$\r$\n$cccUnRes"
   ${EndIf}
+  ${If} $R3 != 1
+  ${AndIf} $R8 != ""
+    MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:$\r$\n$R8" /SD IDOK
+  ${EndIf}
+  Pop $R8
+  Pop $R3
   Pop $R2
   Pop $R1
   Pop $R0
@@ -4514,43 +4619,52 @@ FunctionEnd
     !insertmacro CccRemoveBrowserProfile "$R0\edge-debug-9222"
   ${EndIf}
 
-  ; Staged updates, in the data folder's updates folder.
+  ; Staged updates, in the data folder's updates folder, only when the data
+  ; folder passes the checks the data removal makes (CccUserFolderUsable,
+  ; whose own lines are dropped here: this clean-up adds notes only), and
+  ; neither it nor the updates folder is a link.
   !insertmacro CanonPathPair "$7" $cccCanonA $cccCanonAS
-  StrCpy $R0 "$cccCanonA\updates"
+  StrCpy $R1 "$cccCanonA"
+  StrCpy $R0 "$R1\updates"
   ${If} ${FileExists} "$R0\*.*"
-    ${GetFileAttributes} "$cccCanonA" "REPARSE_POINT" $5
-    ${GetFileAttributes} "$R0" "REPARSE_POINT" $6
-    ${If} $5 != 0
-    ${OrIf} $6 != 0
-      !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."
+    !insertmacro CccUserFolderUsable "$R1" $5 CccQuiet
+    ${If} $5 != 1
+      !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because the data folder did not pass the uninstaller's checks."
     ${Else}
-      ClearErrors
-      FindFirst $R2 $R3 "$R0\ccc-upd-*"
-      ${Do}
-        ${If} $R3 == ""
-          ${ExitDo}
-        ${EndIf}
-        ; The wildcard ignores case; the app's prefix does not.
-        StrCpy $5 "$R3" 8
-        ${If} $5 S== "ccc-upd-"
-        ${AndIf} ${FileExists} "$R0\$R3\*.*"
-          StrCpy $R1 "$R0\$R3"
-          ${GetFileAttributes} "$R1" "REPARSE_POINT" $5
-          ${If} $5 != 0
-            !insertmacro CccHelperNote "Left the downloaded update $R1 as it is, because it is a link."
-          ${Else}
-            !insertmacro CccRemoveTree "$R1"
-            ${If} ${FileExists} "$R1\*.*"
-              !insertmacro CccHelperNote "Kept the downloaded update $R1, because a file in it is still in use."
+      ${GetFileAttributes} "$R1" "REPARSE_POINT" $5
+      ${GetFileAttributes} "$R0" "REPARSE_POINT" $6
+      ${If} $5 != 0
+      ${OrIf} $6 != 0
+        !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because that folder or the data folder is a link."
+      ${Else}
+        ClearErrors
+        FindFirst $R2 $R3 "$R0\ccc-upd-*"
+        ${Do}
+          ${If} $R3 == ""
+            ${ExitDo}
+          ${EndIf}
+          ; The wildcard ignores case; the app's prefix does not.
+          StrCpy $5 "$R3" 8
+          ${If} $5 S== "ccc-upd-"
+          ${AndIf} ${FileExists} "$R0\$R3\*.*"
+            StrCpy $R1 "$R0\$R3"
+            ${GetFileAttributes} "$R1" "REPARSE_POINT" $5
+            ${If} $5 != 0
+              !insertmacro CccHelperNote "Left the downloaded update $R1 as it is, because it is a link."
             ${Else}
-              !insertmacro CccHelperNote "Removed the downloaded update $R1"
+              !insertmacro CccRemoveTree "$R1"
+              ${If} ${FileExists} "$R1\*.*"
+                !insertmacro CccHelperNote "Kept the downloaded update $R1, because a file in it is still in use."
+              ${Else}
+                !insertmacro CccHelperNote "Removed the downloaded update $R1"
+              ${EndIf}
             ${EndIf}
           ${EndIf}
-        ${EndIf}
-        FindNext $R2 $R3
-      ${Loop}
-      FindClose $R2
-      ClearErrors
+          FindNext $R2 $R3
+        ${Loop}
+        FindClose $R2
+        ClearErrors
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 
@@ -4615,9 +4729,57 @@ FunctionEnd
 ; newer electron-builder that changes them fails there instead of drifting.
 ; Then CccReportLeftFiles says what the removal could not take. Before, a file
 ; another program still had open (another user's running copy of the app, on
-; an all-users uninstall) stayed with no word in the details list.
-; Uninstaller pass only: the installer pass never inserts either.
+; an all-users uninstall) stayed with no word in the details list. Last,
+; CccHideDeleteAppData, after CccReportLeftFiles has read --delete-app-data.
+; Uninstaller pass only: the installer pass never inserts any of them.
 !ifdef BUILD_UNINSTALLER
+
+; The user's data goes only as CccRemoveUserDataIfAsked decided: Keep them,
+; Remove them, or a silent run given --delete-app-data, and never on Setup's
+; own run. electron-builder's uninstall section has a step of its own for
+; --delete-app-data (uninstaller.nsh, after customRemoveFiles and before it
+; removes the uninstall entry), which removes AI Code Conductor and
+; claude-conductor in the roaming app data folder whenever that flag is on
+; the command line. This file's own steps already do what Remove them asks
+; there: CccRemoveUserData removes claude-conductor (Electron's folder, named
+; after the package: src/main/app-menu.ts) with CccRemoveTree, and the app
+; never makes AI Code Conductor in the roaming folder (its data folder is in
+; the local one: src/main/data-paths.ts). So that step must find no flag. It
+; reads the flag from $CMDLINE (FileFunc's GetParameters, then GetOptions,
+; which finds an option only where its text is in what it reads), so this
+; writes $CMDLINE again with each "delete-app-data", in any case, as
+; "kept-app-data", and the step removes nothing. electron-builder's own flag
+; tests (${isUpdated} and the like) read the process's command line through
+; StdUtils (nsisScriptGenerator.js), and initMultiUser read its switches in
+; un.onInit, so none of them changes. Saves $0 to $3.
+!macro CccHideDeleteAppData
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $0 ""
+  StrCpy $1 0
+  ${Do}
+    StrCpy $2 "$CMDLINE" 1 $1
+    ${If} $2 == ""
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $3 "$CMDLINE" 15 $1
+    ${If} $3 == "delete-app-data"
+      StrCpy $0 "$0kept-app-data"
+      IntOp $1 $1 + 15
+    ${Else}
+      StrCpy $0 "$0$2"
+      IntOp $1 $1 + 1
+    ${EndIf}
+  ${Loop}
+  StrCpy $CMDLINE "$0"
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
 !macro customRemoveFiles
   ${if} ${isUpdated}
     CreateDirectory "$PLUGINSDIR\old-install"
@@ -4645,6 +4807,7 @@ FunctionEnd
   RMDir /r $INSTDIR
 
   !insertmacro CccReportLeftFiles
+  !insertmacro CccHideDeleteAppData
 !macroend
 
 ; When $INSTDIR is still there after the removal, one details line for each
