@@ -253,20 +253,26 @@
 ; once installUtil.nsh has been included — which happens after Function .onInit,
 ; where customInit needs this. Same shape: an UninstallString is
 ; '"<dir>\Uninstall <app>.exe" /currentuser'.
-; Scratch: $cccQuoteWork $cccQuoteChar $cccQuoteIdx.
+; The scan runs for the string's length, read once with StrLen, and ends
+; there with no closing quote found: a compare with "" would also end it on a
+; character lstrcmpi counts as nothing (a zero-width non-joiner, say), so an
+; install path holding one would read as naming no uninstaller
+; (aicc_planning #476).
+; Scratch: $cccQuoteWork $cccQuoteChar $cccQuoteIdx $cccQuoteLen.
 !macro CccGetInQuotes STR OUT
   StrCpy ${OUT} ""
   StrCpy $cccQuoteWork "${STR}"
   StrCpy $cccQuoteChar "$cccQuoteWork" 1
   ${If} $cccQuoteChar == '"'
     StrCpy $cccQuoteWork "$cccQuoteWork" "" 1
+    StrLen $cccQuoteLen "$cccQuoteWork"
     StrCpy $cccQuoteIdx 0
     ${Do}
-      StrCpy $cccQuoteChar "$cccQuoteWork" 1 $cccQuoteIdx
-      ${If} $cccQuoteChar == ""
+      ${If} $cccQuoteIdx >= $cccQuoteLen
         StrCpy $cccQuoteIdx 0
         ${ExitDo}
       ${EndIf}
+      StrCpy $cccQuoteChar "$cccQuoteWork" 1 $cccQuoteIdx
       ${If} $cccQuoteChar == '"'
         ${ExitDo}
       ${EndIf}
@@ -595,6 +601,7 @@
     Var cccQuoteWork
     Var cccQuoteChar
     Var cccQuoteIdx
+    Var cccQuoteLen
 
     Var cccProveDir
     Var cccProveResult
@@ -4312,9 +4319,25 @@ FunctionEnd
                 RMDir "$0"
               ${EndIf}
             ${EndIf}
+            ; Said with its reason: a folder whose own listing ("$0\*.*") is
+            ; 260 characters or more, as an entry of 256 to 259 has, could
+            ; not be read; anything else was read, and something in it is in
+            ; use or could not be removed. A file of that length was read
+            ; and deleted above, so only an in-use one is still there.
             ${If} ${FileExists} "$0"
-              StrCpy ${KEPT} 1
-              DetailPrint "Kept $0, because something in it is still in use or could not be removed."
+              StrLen $1 "$0\*.*"
+              ${If} $1 >= 260
+                ${GetFileAttributes} "$0" "DIRECTORY" $1
+              ${Else}
+                StrCpy $1 0
+              ${EndIf}
+              ${If} $1 == 1
+                StrCpy ${KEPT} 1
+                DetailPrint "Kept $0, because its path is too long for the uninstaller to read."
+              ${Else}
+                StrCpy ${KEPT} 1
+                DetailPrint "Kept $0, because something in it is still in use or could not be removed."
+              ${EndIf}
             ${EndIf}
           ${EndIf}
         ${EndIf}
@@ -4922,9 +4945,14 @@ FunctionEnd
           ${If} $5 < 1
             ${ExitDo}
           ${EndIf}
-          ; The wildcard ignores case; the app's prefix does not.
+          ; The wildcard ignores case; the app's prefix does not. A staged
+          ; update whose own path ("$R0\$R3\*.*") is 260 characters or more
+          ; cannot be read in this spelling, so nothing in it goes: the look
+          ; below names it.
           StrCpy $5 "$R3" 8
+          StrLen $6 "$R0\$R3\*.*"
           ${If} $5 S== "ccc-upd-"
+          ${AndIf} $6 < 260
           ${AndIf} ${FileExists} "$R0\$R3\*.*"
             StrCpy $R1 "$R0\$R3"
             ${GetFileAttributes} "$R1\" "REPARSE_POINT" $5
@@ -4945,71 +4973,63 @@ FunctionEnd
         ClearErrors
       ${EndIf}
     ${EndIf}
-    ; A staged update still there, whatever kept it, puts the updates folder
-    ; on ${LEFT}: a folder of the app's prefix, compared with case, and not a
-    ; name ending in a space or a dot, which the app never makes.
-    ClearErrors
-    FindFirst $R2 $R3 "$R0\ccc-upd-*"
-    ${Do}
-      StrLen $5 "$R3"
-      ${If} $5 < 1
-        ${ExitDo}
-      ${EndIf}
-      StrCpy $5 "$R3" 8
-      StrCpy $6 "$R3" 1 -1
-      ${If} $5 S== "ccc-upd-"
-      ${AndIf} $6 != " "
-      ${AndIf} $6 != "."
-      ${AndIf} ${FileExists} "$R0\$R3\*.*"
-        !insertmacro CccKeptFolder ${LEFT} "$R0"
-        ${ExitDo}
-      ${EndIf}
-      FindNext $R2 $R3
-    ${Loop}
-    FindClose $R2
-    ClearErrors
+  ${EndIf}
+  ; A staged update still there, whatever kept it, a path too long to read
+  ; included, puts the updates folder on ${LEFT}: a folder of the app's
+  ; prefix, compared with case, and not a name ending in a space or a dot,
+  ; which the app never makes. This look only reads, and reads each path in
+  ; the spelling its length allows. A path under 260 characters is read as
+  ; everything above reads it. One of 260 or more cannot be (the uninstaller
+  ; is not long-path aware, CccUserFolderUsable says why), so nothing in it
+  ; went above, whatever the updates folder's own length: it is read through
+  ; the \\?\ spelling, which Windows reads at any length and which nothing in
+  ; this file removes through, and a staged update found so is named in a
+  ; note too. Decided for each path read: the search ("$R0\ccc-upd-*", 260
+  ; or more from a data folder of 242 characters) and each staged update in
+  ; it ("$R0\<name>\*.*", 260 or more from a data folder of 233 for the
+  ; app's 14-character names). $R1 is the \\?\ spelling of the updates
+  ; folder; a network path's is \\?\UNC\ and the path less its first two
+  ; backslashes.
+  StrCpy $5 "$R0" 2
+  ${If} $5 == "\\"
+    StrCpy $R1 "$R0" "" 2
+    StrCpy $R1 "\\?\UNC\$R1"
   ${Else}
-    ; An updates folder whose path ("$R0\*.*") is 260 characters or more
-    ; cannot be read in the spelling everything here is checked and removed
-    ; with (CccUserFolderUsable says why), so nothing in it goes. It is only
-    ; looked into, through the \\?\ spelling, which Windows reads at any
-    ; length and which nothing in this file removes through: a staged update
-    ; in it, by the test the list above makes (the app's prefix, compared
-    ; with case, not a name ending in a space or a dot, and a folder), names
-    ; the updates folder, in a note and on ${LEFT}. $R1 is that spelling; a
-    ; network path's is \\?\UNC\ and the path less its first two backslashes.
-    StrLen $5 "$R0\*.*"
-    ${If} $5 >= 260
-      StrCpy $5 "$R0" 2
-      ${If} $5 == "\\"
-        StrCpy $R1 "$R0" "" 2
-        StrCpy $R1 "\\?\UNC\$R1"
-      ${Else}
-        StrCpy $R1 "\\?\$R0"
-      ${EndIf}
-      ClearErrors
-      FindFirst $R2 $R3 "$R1\ccc-upd-*"
-      ${Do}
-        StrLen $5 "$R3"
-        ${If} $5 < 1
-          ${ExitDo}
-        ${EndIf}
-        StrCpy $5 "$R3" 8
-        StrCpy $6 "$R3" 1 -1
-        ${If} $5 S== "ccc-upd-"
-        ${AndIf} $6 != " "
-        ${AndIf} $6 != "."
-        ${AndIf} ${FileExists} "$R1\$R3\*.*"
-          !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because its path is too long for the uninstaller to read."
+    StrCpy $R1 "\\?\$R0"
+  ${EndIf}
+  StrLen $5 "$R0\ccc-upd-*"
+  ClearErrors
+  ${If} $5 < 260
+    FindFirst $R2 $R3 "$R0\ccc-upd-*"
+  ${Else}
+    FindFirst $R2 $R3 "$R1\ccc-upd-*"
+  ${EndIf}
+  ${Do}
+    StrLen $5 "$R3"
+    ${If} $5 < 1
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $5 "$R3" 8
+    StrCpy $6 "$R3" 1 -1
+    ${If} $5 S== "ccc-upd-"
+    ${AndIf} $6 != " "
+    ${AndIf} $6 != "."
+      StrLen $5 "$R0\$R3\*.*"
+      ${If} $5 < 260
+        ${If} ${FileExists} "$R0\$R3\*.*"
           !insertmacro CccKeptFolder ${LEFT} "$R0"
           ${ExitDo}
         ${EndIf}
-        FindNext $R2 $R3
-      ${Loop}
-      FindClose $R2
-      ClearErrors
+      ${ElseIf} ${FileExists} "$R1\$R3\*.*"
+        !insertmacro CccHelperNote "Left the downloaded updates in $R0 as they are, because its path is too long for the uninstaller to read."
+        !insertmacro CccKeptFolder ${LEFT} "$R0"
+        ${ExitDo}
+      ${EndIf}
     ${EndIf}
-  ${EndIf}
+    FindNext $R2 $R3
+  ${Loop}
+  FindClose $R2
+  ClearErrors
 
   ${If} $9 == ""
     !insertmacro CccHelperNote "Found no downloaded updates, in-app browser files or installer copy to remove."

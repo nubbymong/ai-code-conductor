@@ -820,6 +820,25 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
     expect(existsSync(join(f.programs, 'Claude Conductor Beta'))).toBe(false)
   }, 60_000)
 
+  it('reads the recorded uninstaller whole when its path holds a character lstrcmpi counts as nothing, and carries it across the commit point as proof (aicc_planning #476)', () => {
+    // CccGetInQuotes reads the path in an UninstallString's quotes one
+    // character at a time, for the string's length. A scan that ended on a
+    // compare with "" stopped at the zero-width non-joiner, read no path,
+    // and the record named no uninstaller: nothing then proved the old tree,
+    // which holds no "Uninstall *.exe", so it stayed. The character is in the
+    // file's own name, so every folder the probe reads from its ini file
+    // stays plain ASCII.
+    const f = upgradeFixture('e2e-recorded-zwnj', `unins${String.fromCharCode(0x200c)}000.exe`)
+    const log = run('e2e', { instdir: f.expected, parent: f.programs, linkRoot: f.links })
+    regClear()
+
+    // The probe writes its log in the ANSI code page, which has no such
+    // character, so the path is compared on either side of it.
+    expect(log.captured.startsWith(`${f.leaf}\\unins`), log.captured).toBe(true)
+    expect(log.captured.endsWith('000.exe'), log.captured).toBe(true)
+    expect(existsSync(join(f.programs, 'Claude Conductor Beta'))).toBe(false)
+  }, 60_000)
+
   it('leaves an install location recorded OUTSIDE the legacy tree alone', () => {
     // appId is frozen, so a per-user and a per-machine install share the key
     // PATH but are two separate installations. Retargeting a record that does
@@ -3274,7 +3293,16 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const profile = join(root, 'me')
     dir(profile)
     const lad = join(profile, 'AppData', 'Local')
-    // 262 characters, and its resources folder inside it.
+    // 262 characters, and its resources folder inside it. By the 260 rule
+    // (a folder the uninstaller lists has "<folder>\*.*" under 260
+    // characters, a file it deletes a path under 260): "<data>\*.*" is 266
+    // and "<res>\*.*" 276, so neither can be listed and nothing in them can
+    // go; the folder above the data folder is 262 - 18 = 244, its "\*.*"
+    // 248, so the climb lists it and finds the data folder there (for the
+    // resources folder, the folder above it is the data folder, which cannot
+    // be listed, so the climb goes one more step up, to the same one). The
+    // caches' search for staged updates, "<data>\updates\ccc-upd-*", is 280,
+    // so it reads through \\?\ and finds no updates folder.
     const data = pathOfLength(root, 262, 'AI Code Conductor')
     const res = join(data, 'resources')
     const made = [join(data, 'sessions', 'tabs.json'), join(data, 'tokenomics.db'), join(res, 'CONFIG', 'settings.json')]
@@ -3298,7 +3326,13 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
     // A data folder the uninstaller can read, with an entry of the app's
     // whose own path is 260 characters or more: that entry is kept, said, and
-    // its folder named; a shorter one beside it goes.
+    // its folder named; a shorter one beside it goes. By the 260 rule: the
+    // data folder is 240, its "\*.*" 244, so it is listed; the long entry,
+    // "<data>\codex-user-skills.json", is 240 + 1 + 22 = 263, so it is kept
+    // unread; "<data>\account-web" is 252, its "\*.*" 256, so the walk lists
+    // it, and the file "<data>\account-web\c" in it is 254, so it goes. The
+    // caches' search, "<data>\updates\ccc-upd-*", is 258: read as usual, and
+    // no updates folder is there.
     const root2 = join(uwork, 'un476-long-entry')
     rmSync(root2, { recursive: true, force: true, maxRetries: 5 })
     const profile2 = join(root2, 'me')
@@ -3480,14 +3514,26 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // 250 characters: the data folder can be listed, its updates folder
     // ("<data>\updates\*.*") cannot. Without the look through \\?\, the
     // whole step was skipped without a word and the details said there was
-    // nothing to remove.
+    // nothing to remove. By the 260 rule (a folder the uninstaller lists has
+    // "<folder>\*.*" under 260 characters, a file it deletes a path under
+    // 260): "<data>\*.*" is 254, so it is listed; "<data>\updates" is 258 and
+    // its "\*.*" 262, so it cannot be listed and stays, its staged update
+    // with it; the caches' search, "<data>\updates\ccc-upd-*", is 268 and
+    // the staged update's own "\*.*" 277, both read through \\?\. Of the
+    // app's entries that can be read at this length: the file
+    // "<data>\logs.db" is 258, so it is deleted (its "\*.*" would be 262: a
+    // file is not listed), and "<data>\logs" is 255, its "\*.*" 259, so the
+    // walk lists it, and the file "<data>\logs\a" in it is 257, so it goes.
     const data = pathOfLength(root, 250, 'AI Code Conductor')
     const updates = join(data, 'updates')
-    expect(`${data}\\*.*`.length).toBeLessThan(260)
-    expect(`${updates}\\*.*`.length).toBeGreaterThanOrEqual(260)
+    expect(`${data}\\*.*`.length).toBe(254)
+    expect(`${updates}\\*.*`.length).toBe(262)
     const staged = join(updates, 'ccc-upd-a1B2c3', 'AI-Code-Conductor-2.1.3.exe')
     file(staged, 'installer')
-    file(join(data, 'sessions', 'tabs.json'), 'keep')
+    const readable = [join(data, 'logs.db'), join(data, 'logs', 'a')]
+    expect(readable.map((p) => p.length)).toEqual([258, 257])
+    expect(`${join(data, 'logs')}\\*.*`.length).toBe(259)
+    for (const p of readable) file(p, 'keep')
     const NONE = 'Found no downloaded updates, in-app browser files or installer copy to remove.'
     const LONG = `Left the downloaded updates in ${updates} as they are, because its path is too long for the uninstaller to read.`
 
@@ -3501,11 +3547,16 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(k.key.data).toBe(data)
 
     // Remove them: the data removal cannot take the updates folder either,
-    // so it names the data folder, and the updates folder follows it.
+    // so it names the data folder, and the updates folder follows it. Its
+    // details give the updates folder's true reason: its own listing is too
+    // long to read (aicc_planning #476).
     const m = runUninstall({ localAppData: lad, profile, data, remove: true })
     expect(readFileSync(staged, 'utf-8')).toBe('installer')
-    expect(existsSync(join(data, 'sessions')), 'what can be read goes').toBe(false)
+    for (const p of readable) expect(existsSync(p), `${p}: what can be read goes`).toBe(false)
+    expect(existsSync(join(data, 'logs')), 'and the folder it was in').toBe(false)
     expect(m.cacheDetails).toContain(LONG)
+    expect(m.dataDetails).toContain(`Kept ${updates}, because its path is too long for the uninstaller to read.`)
+    expect(m.dataDetails.filter((d) => d.startsWith(`Kept ${updates},`))).toHaveLength(1)
     expect(m.box).toBe([KEPT_BOX, data, updates].join('\n'))
 
     // No staged update in it, only a folder of the user's: nothing named,
@@ -3516,6 +3567,44 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(n.cacheDetails).toEqual([NONE])
     expect(n.box).toBeNull()
     expect(readFileSync(join(updates, 'mine', 'notes.txt'), 'utf-8')).toBe('mine')
+  }, 120_000)
+
+  it('on a run someone sees, a staged update is named in the message whenever a path the look reads is too long, whatever the updates folder\'s own length: under a data folder of 240 characters the updates folder can be searched but the staged update in it not read, and under one of 245 not even searched', () => {
+    // Decided by the path actually read (aicc_planning #476). By the 260
+    // rule (a folder the uninstaller lists has "<folder>\*.*" under 260
+    // characters), for a data folder of D characters: "<data>\updates\*.*"
+    // is D + 12, the search "<data>\updates\ccc-upd-*" D + 18, and the
+    // staged update's own "\*.*" D + 27, its name 14 characters as the app
+    // makes them.
+    //   D = 240: 252, 258 and 267. The updates folder is listed, passes the
+    //     checks, and the search as usual finds the staged update, but its
+    //     own listing cannot be read as usual: read only so, the staged
+    //     update was neither removed nor named, and the details said there
+    //     was none.
+    //   D = 245: 257, 263 and 272. The updates folder is listed, but the
+    //     search itself cannot be made as usual: made only so, it found
+    //     nothing at all.
+    // Each path of 260 or more is read through \\?\ now, so both are named.
+    // The run is Keep, which touches nothing of the data.
+    const NONE = 'Found no downloaded updates, in-app browser files or installer copy to remove.'
+    for (const [length, sums] of [[240, [252, 258, 267]], [245, [257, 263, 272]]] as const) {
+      const root = join(uwork, `un476-updates-band-${length}`)
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+      const profile = join(root, 'me')
+      dir(profile)
+      const data = pathOfLength(root, length, 'AI Code Conductor')
+      const updates = join(data, 'updates')
+      const update = join(updates, 'ccc-upd-a1B2c3')
+      expect([`${updates}\\*.*`, `${updates}\\ccc-upd-*`, `${update}\\*.*`].map((p) => p.length), `${length}`).toEqual([...sums])
+      const staged = join(update, 'x.exe')
+      file(staged, 'installer')
+      const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, remove: false })
+      expect(readFileSync(staged, 'utf-8'), `${length}`).toBe('installer')
+      expect(r.cacheDetails, `${length}`).toEqual([`Left the downloaded updates in ${updates} as they are, because its path is too long for the uninstaller to read.`])
+      expect(r.cacheDetails, `${length}`).not.toContain(NONE)
+      expect(r.box, `${length}`).toBe([KEPT_BOX, updates].join('\n'))
+      expect(r.key.data, `${length}: Keep leaves the data recorded`).toBe(data)
+    }
   }, 120_000)
 
   it('after Remove them, the data folder\'s own resources folder, the default data folder and the resources folder in it are each checked whether or not they can be listed: one that is there but cannot be read is kept, named and keeps the registry key; one that is not there is nothing to remove, its path too long to read included', () => {
@@ -3580,16 +3669,30 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // Not there, with a path too long to read: a data folder of 250
     // characters of the app's name, its resources folder recorded elsewhere,
     // and no resources folder of its own. Only the listing of the data
-    // folder finds that, so it is nothing to remove, and the key goes.
+    // folder finds that, so it is nothing to remove, and the key goes. By
+    // the 260 rule (a folder the uninstaller lists has "<folder>\*.*" under
+    // 260 characters, a file it deletes a path under 260): "<data>\*.*" is
+    // 254, so the data folder is listed, by the climb too; the own resources
+    // folder, "<data>\resources", is 260 and its "\*.*" 264, so only that
+    // listing can say it is not there. What the app left in the data folder
+    // can all be read at this length, so the data folder empties and goes:
+    // the file "<data>\logs.db" is 258, and "<data>\logs" is 255, its "\*.*"
+    // 259, with the file "<data>\logs\a" in it at 257. The caches' search,
+    // "<data>\updates\ccc-upd-*", is 268: through \\?\, and no updates
+    // folder is there.
     const root3 = join(uwork, 'un476-own-res-long')
     rmSync(root3, { recursive: true, force: true, maxRetries: 5 })
     const profile3 = join(root3, 'me')
     dir(profile3)
     const data3 = pathOfLength(root3, 250, 'AI Code Conductor')
     const own3 = join(data3, 'resources')
-    expect(`${own3}\\*.*`.length).toBeGreaterThanOrEqual(260)
+    expect(own3.length).toBe(260)
+    expect(`${own3}\\*.*`.length).toBe(264)
     const res3 = join(root3, 'Elsewhere', 'AI Code Conductor')
-    file(join(data3, 'sessions', 'tabs.json'))
+    const left3 = [join(data3, 'logs.db'), join(data3, 'logs', 'a')]
+    expect(left3.map((p) => p.length)).toEqual([258, 257])
+    expect(`${join(data3, 'logs')}\\*.*`.length).toBe(259)
+    for (const p of left3) file(p)
     file(join(res3, 'CONFIG', 'settings.json'))
     const n = runUninstall({ localAppData: join(profile3, 'AppData', 'Local'), profile: profile3, data: data3, res: res3, remove: true })
     expect(n.dataDetails).toContain(`Nothing to remove in ${own3}: it is not there.`)
