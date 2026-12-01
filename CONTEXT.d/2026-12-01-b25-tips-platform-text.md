@@ -40,3 +40,14 @@ Resources Folder tip gave a `%LOCALAPPDATA%` path.
   sets `focusHintWin`; a self-test of the Windows-only check, which now flags a backslash
   between two parts of a path rather than any backslash; and checks of the new
   Credential Storage and Notes text. No Codex text changed.
+- **Review round 2.** The Resources Folder tip, on every system, no longer lists a `logs`
+  folder of per-session JSONL logs: nothing writes one under the resources folder. The old
+  file logs were in the data folder and are deleted (`src/main/logging/logs-wipe.ts`), and
+  the Logs page's index is `transcripts.db` in the data folder (`src/main/index.ts`), which
+  holds `resources` by default (`src/main/data-paths.ts`). The tip now says so. It lists
+  `secret_notes`, where the notes are kept (`src/main/ipc/notes-handlers.ts`): each note's
+  text encrypted, its label in a plain index. The app makes more folders there than the tip
+  lists (account homes, skills, canvas and others), so the list reads "Inside it, among
+  others", and neither the summary line nor the body says "everything". New tests check
+  each of these on every system, and each was run red with the old line put back. The WP1
+  manifest is regenerated because the text around the Codex lines changed.

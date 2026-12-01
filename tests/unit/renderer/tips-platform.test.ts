@@ -283,6 +283,42 @@ describe('Credential Storage, read on each system', () => {
   })
 })
 
+// What the Resources Folder tip lists must match the folders the app makes
+// there, on every system. Nothing writes a logs folder inside the resources
+// folder: the old file logs lived in the data folder and are deleted
+// (logs-wipe.ts), and the Logs page's index is transcripts.db in the data
+// folder (index.ts), which holds resources by default (data-paths.ts). The
+// encrypted notes are in secret_notes (notes-handlers.ts), and the app makes
+// more folders there than the tip lists, so the list says it is not complete.
+describe('the Resources Folder tip, read on each system', () => {
+  // Mutation to prove this can fail: put back any variant's old text, which
+  // listed a `logs` folder of per-session JSONL logs, left out secret_notes,
+  // and said the app stores everything in the resources folder.
+  const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.transparency.resources-folder')!.variants.primary
+
+  it('lists no logs folder, and says where the Logs page\'s index is kept', () => {
+    for (const p of SYSTEMS) {
+      const body = resolveBody(tip, p)
+      expect(body, p).not.toMatch(/`logs[/\\]`/)
+      expect(body, p).not.toContain('JSONL')
+      expect(body, p).toContain('kept outside it, in `transcripts.db` in the app\'s data folder')
+    }
+  })
+
+  it('names the folder the encrypted notes are kept in', () => {
+    for (const p of SYSTEMS) expect(resolveBody(tip, p), p).toMatch(/`secret_notes[/\\]` -- your notes; each note's text is encrypted/)
+  })
+
+  it('does not claim to list everything the app keeps there', () => {
+    expect(tip.shortText).not.toContain('everything')
+    for (const p of SYSTEMS) {
+      const body = resolveBody(tip, p)
+      expect(body, p).toContain('Inside it, among others:')
+      expect(body, p).not.toContain('everything')
+    }
+  })
+})
+
 describe('the Notes tip, read on Linux', () => {
   // Mutation to prove this can fail: put back tip.notes' old body, which named
   // only DPAPI and Keychain, and said the renderer never sees a note's text
