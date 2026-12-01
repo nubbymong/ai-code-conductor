@@ -10,6 +10,7 @@ use aicc_helper::client::Client;
 use aicc_helper::frame::{self, Body, Direction, Frame};
 use aicc_helper::json::{self, Value};
 use aicc_helper::pids;
+use aicc_helper::serve::HOLDER_CAPS;
 use aicc_helper::store::{self, Listing, Record};
 use aicc_helper::transport;
 use std::fs;
@@ -395,7 +396,9 @@ fn a_detached_holder_is_listed_launched_attached_again_and_ended() {
 
     let mut first = App::connect(&rec, true);
     assert_eq!(first.client.hello.state, "new");
-    assert_eq!(first.client.hello.caps, vec!["core".to_string(), "local".to_string(), "hooks".to_string(), "mcp".to_string(), "away".to_string(), "screen".to_string(), "title".to_string(), "status".to_string(), "paste".to_string()]);
+    // Everything a holder of this version offers (`HOLDER_CAPS`), not a list
+    // written out here that goes stale with each new capability.
+    assert_eq!(first.client.hello.caps, HOLDER_CAPS.iter().map(|c| c.to_string()).collect::<Vec<String>>());
     let id = first.id();
     expect_t(&first.call(msg("ping", id, vec![])), "pong");
     let id = first.id();
