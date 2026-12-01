@@ -23,7 +23,8 @@
  *   order of the two losses, and never starts the session without its
  *   conversation;
  * - exactly one start, and at most one a minute per terminal: a second loss
- *   within a minute leaves it ended, saying so;
+ *   within a minute leaves it ended, saying so, in the terminal and in the
+ *   note above it (aicc_planning#479);
  * - the new start shows one note, once.
  *
  * The real stores, spawn tracker and Restart; main's IPC is a stub.
@@ -38,7 +39,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { markSpawned, hasSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const lost = await import('../../../src/renderer/utils/heldTerminalLost')
-const { heldTerminalLost, listenForLostTerminals, takeLostExit, forgetLostExit, takeLostTerminalNote, LOST_TERMINAL_NOTES, LOST_AGAIN_TOO_SOON, RESTART_GAP_MS, _resetLostTerminalsForTest } = lost
+const { heldTerminalLost, listenForLostTerminals, takeLostExit, forgetLostExit, takeLostTerminalNote, LOST_TERMINAL_NOTES, LOST_AGAIN_TOO_SOON, LOST_AGAIN_NOTES, RESTART_GAP_MS, _resetLostTerminalsForTest } = lost
 
 const A_UUID = '11111111-2222-4333-8444-555555555555'
 const B_UUID = '66666666-7777-4888-9999-aaaaaaaaaaaa'
@@ -189,7 +190,9 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
     await settle()
     clock.now += RESTART_GAP_MS - 1
     heldTerminalLost('tab-a', deps)
-    expect(takeLostExit('tab-a')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON })
+    // aicc_planning#479: the note above it says so too, in place of the note
+    // that said it was restarted (a Claude Code tab: a session).
+    expect(takeLostExit('tab-a')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.session })
     // Another tab has its own minute.
     heldTerminalLost('tab-b', deps)
     expect(takeLostExit('tab-b')).toEqual({ restarting: true })
@@ -203,6 +206,25 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
       ['tab-b', { resumeUuid: B_UUID, resumeCwd: '/work/b' }],
       ['tab-a', { resumeUuid: A_UUID, resumeCwd: '/work/a' }],
     ])
+  })
+
+  it('a second loss within a minute of a Terminal only tab, of a partner terminal and of a Codex tab: each note says it was not restarted and points to Restart, in the words of the note its start showed (aicc_planning#479)', async () => {
+    useSessionStore.setState({ sessions: [tab('tab-a'), tab('tab-t', { shellOnly: true }), tab('tab-c', { provider: 'codex' })], activeSessionId: 'tab-t' })
+    const clock = { now: 1_000_000 }
+    const deps = depsAt(clock)
+    for (const id of ['tab-t', 'tab-a-partner', 'tab-c']) heldTerminalLost(id, deps)
+    await settle()
+    for (const id of ['tab-t', 'tab-a-partner', 'tab-c']) expect(takeLostExit(id)).toEqual({ restarting: true })
+    clock.now += 1_000
+    for (const id of ['tab-t', 'tab-a-partner', 'tab-c']) heldTerminalLost(id, deps)
+    expect(takeLostExit('tab-t')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.terminal })
+    expect(takeLostExit('tab-a-partner')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.terminal })
+    expect(takeLostExit('tab-c')).toEqual({ restarting: false, line: LOST_AGAIN_TOO_SOON, note: LOST_AGAIN_NOTES.session })
+    for (const note of Object.values(LOST_AGAIN_NOTES)) {
+      expect(note).toMatch(/not restarted/)
+      expect(note).toMatch(/Use Restart to start it again\.$/)
+      expect(note).not.toMatch(/started it again|restarted it/)
+    }
   })
 
   it('a terminal with no tab left: nothing is decided and nothing starts, so its view ends as it would', async () => {

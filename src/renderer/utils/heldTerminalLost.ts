@@ -45,6 +45,10 @@
  * The new view shows one note above the terminal, once its start has started
  * a process (takeLostTerminalNote; never in the terminal, where a new PTY's
  * first frame on Windows clears it: VM finding V1, utils/launchNote.ts).
+ * A second loss within the minute replaces that note (aicc_planning#479: the
+ * note went on saying it was started again while the terminal said it was
+ * not): the note then says it was not restarted and points to Restart
+ * (LOST_AGAIN_NOTES, the exit's `note`).
  */
 import type { Session } from '../stores/sessionStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -70,6 +74,15 @@ export const LOST_TERMINAL_NOTES = {
  *  minute: written in the terminal, as an exit line is, since nothing starts
  *  after it. */
 export const LOST_AGAIN_TOO_SOON = '[The session helper lost this terminal again within a minute, so it was not restarted. Use Restart to start it again.]'
+
+/** The note above the terminal when it was lost again within a minute, in
+ *  place of the note its start showed (aicc_planning#479), in the words of
+ *  that note: a provider's session, or a plain terminal (a Terminal only
+ *  tab, a partner terminal). */
+export const LOST_AGAIN_NOTES = {
+  session: 'The session helper lost this session again within a minute, so it was not restarted. Use Restart to start it again.',
+  terminal: 'The session helper lost this terminal again within a minute, so it was not restarted. Use Restart to start it again.',
+} as const
 
 export interface LostTerminalDeps {
   /** The tab's record in the session store; undefined once it is closed. */
@@ -106,8 +119,9 @@ export type LostExit =
   /** It starts again (or already did): the view ends quietly and keeps the
    *  spawn tracker for the Restart's own kill. */
   | { restarting: true }
-  /** It stays ended: the view ends with this line. */
-  | { restarting: false; line: string }
+  /** It stays ended: the view ends with this line, and the note above the
+   *  terminal becomes `note` (aicc_planning#479). */
+  | { restarting: false; line: string; note: string }
 
 /** When each terminal (by its pty id) last started again on its own. */
 const lastStart = new Map<string, number>()
@@ -140,11 +154,15 @@ export function listenForLostTerminals(pty: Pick<Window['electronAPI']['pty'], '
 export function heldTerminalLost(ptyId: string, deps: LostTerminalDeps = appDeps()): void {
   const parentId = parentOfPartnerPtyId(ptyId)
   const tabId = parentId ?? ptyId
-  if (!deps.getSession(tabId)) return
+  const tab = deps.getSession(tabId)
+  if (!tab) return
   const now = deps.now()
   const last = lastStart.get(ptyId)
   if (last !== undefined && now - last < RESTART_GAP_MS) {
-    exits.set(ptyId, { restarting: false, line: LOST_AGAIN_TOO_SOON })
+    // In the words of the note its start showed: a partner terminal and a
+    // Terminal only tab are terminals, a provider's tab is a session.
+    const plain = parentId !== null || tab.shellOnly === true
+    exits.set(ptyId, { restarting: false, line: LOST_AGAIN_TOO_SOON, note: plain ? LOST_AGAIN_NOTES.terminal : LOST_AGAIN_NOTES.session })
     return
   }
   lastStart.set(ptyId, now)
