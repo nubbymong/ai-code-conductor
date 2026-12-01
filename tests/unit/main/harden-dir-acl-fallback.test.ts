@@ -8,7 +8,8 @@
 // one-at-a-time
 // fallback (taken when the single replace fails, e.g. on an entry icacls
 // cannot name back) removes nothing until a read-back shows the user's own
-// explicit full-control entry, by the user's SID; without it the
+// explicit full-control entry, by the user's SID (or LA, for the computer's
+// built-in Administrator); without it the
 // step writes one fixed line to the log, once per folder, and answers false.
 //
 // Host-safe: icacls and whoami are a simulation in memory (`node:child_process`
@@ -549,34 +550,30 @@ describe('windowsAclRemovalArgs: a principal the step grants', () => {
   })
 })
 
-describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a read-back', () => {
+describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a read-back, by the user\'s SID (aicc_planning#474)', () => {
   const full = (p: string) => `${p}:(OI)(CI)(F)`
-  const SYSTEM_P = 'NT AUTHORITY\\SYSTEM'
-  const AUTH_P = 'NT AUTHORITY\\Authenticated Users'
-  it('a DOMAIN\\user spelling matches in full, in any letter case, and nothing else', () => {
-    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM_P)], [], 'pc\\DEV')).toBe('PC\\dev')
-    expect(grantedUserEntryPrincipal([full('OTHER\\dev'), full(SYSTEM_P)], [], 'PC\\dev')).toBeNull()
+  /** The computer's built-in Administrator (relative id 500), whose entries a saved list names LA. */
+  const ADMIN_500 = 'S-1-5-21-1111111111-2222222222-3333333333-500'
+  it('matches the user\'s SID in full, given back as the read names it', () => {
+    expect(grantedUserEntryPrincipal([full(AUTH_USERS), full(ME), full(SYSTEM)], ME)).toBe(ME)
   })
-  it('a bare spelling matches the account half of the entry the grant just made', () => {
-    expect(grantedUserEntryPrincipal([full(AUTH_P), full('PC\\dev'), full(SYSTEM_P)], [full(AUTH_P)], 'dev')).toBe('PC\\dev')
-    // A same-named account already there and one just made: the one just made.
-    expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [full('CORP\\dev')], 'DEV')).toBe('PC\\dev')
+  it('no one else\'s entry is the user\'s: a longer SID, SYSTEM\'s, a broad group\'s, or none at all', () => {
+    expect(grantedUserEntryPrincipal([full(`${ME}0`), full(SYSTEM), full(AUTH_USERS)], ME)).toBeNull()
+    expect(grantedUserEntryPrincipal([], ME)).toBeNull()
   })
-  it('a bare spelling matches the only such entry when the grant made none', () => {
-    expect(grantedUserEntryPrincipal([full('PC\\dev'), full(SYSTEM_P)], [full('PC\\dev')], 'dev')).toBe('PC\\dev')
+  it('only the entry the grant writes counts: an inherited, deny, narrower or folder-alone entry of the user\'s does not', () => {
+    expect(grantedUserEntryPrincipal([`${ME}:(I)(OI)(CI)(F)`], ME)).toBeNull()
+    expect(grantedUserEntryPrincipal([`${ME}:(DENY)(OI)(CI)(F)`], ME)).toBeNull()
+    expect(grantedUserEntryPrincipal([`${ME}:(OI)(CI)(0x1200a9)`], ME)).toBeNull()
+    expect(grantedUserEntryPrincipal([`${ME}:(F)`], ME)).toBeNull()
   })
-  it('two candidates, or only an inherited, deny or narrower entry, are no answer', () => {
-    expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [], 'dev')).toBeNull()
-    expect(grantedUserEntryPrincipal([full('CORP\\dev'), full('PC\\dev')], [full('CORP\\dev'), full('PC\\dev')], 'dev')).toBeNull()
-    expect(grantedUserEntryPrincipal(['PC\\dev:(I)(OI)(CI)(F)'], [], 'dev')).toBeNull()
-    expect(grantedUserEntryPrincipal(['PC\\dev:(DENY)(OI)(CI)(F)'], [], 'dev')).toBeNull()
-    expect(grantedUserEntryPrincipal(['PC\\dev:(OI)(CI)(RX)'], [], 'dev')).toBeNull()
-    expect(grantedUserEntryPrincipal([full('PC\\devname')], [], 'dev')).toBeNull()
-    expect(grantedUserEntryPrincipal([], [], 'dev')).toBeNull()
-  })
-  it('the user\'s SID, as the step asks (aicc_planning#474), matches that SID in full and no other', () => {
-    expect(grantedUserEntryPrincipal([full(AUTH_USERS), full(ME), full(SYSTEM)], [full(AUTH_USERS)], ME)).toBe(ME)
-    expect(grantedUserEntryPrincipal([full(`${ME}0`), full(SYSTEM)], [], ME)).toBeNull()
-    expect(grantedUserEntryPrincipal([`${ME}:(I)(OI)(CI)(F)`], [], ME)).toBeNull()
+  it('for the computer\'s built-in Administrator, LA is the user too; for any other user LA is another account', () => {
+    expect(grantedUserEntryPrincipal([full(SYSTEM), full('LA')], ADMIN_500)).toBe('LA')
+    expect(grantedUserEntryPrincipal([full(SYSTEM), full(ADMIN_500)], ADMIN_500)).toBe(ADMIN_500)
+    expect(grantedUserEntryPrincipal([full('LA'), full(SYSTEM)], ME)).toBeNull()
+    expect(grantedUserEntryPrincipal(['LA:(I)(OI)(CI)(F)', 'LA:(F)'], ADMIN_500)).toBeNull()
+    // 500 anywhere but the last place, or a longer last number, is not that account.
+    expect(grantedUserEntryPrincipal([full('LA')], 'S-1-5-21-1111111111-2222222222-500-1001')).toBeNull()
+    expect(grantedUserEntryPrincipal([full('LA')], `${ADMIN_500}0`)).toBeNull()
   })
 })

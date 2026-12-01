@@ -20,14 +20,21 @@
 //     removed like any other, and stays removed;
 //   - every read saves to a file of its own in this user's temp folder,
 //     quietly, and the file is gone once the read has answered;
-//   - with no SID from whoami, nothing is written, and the next call asks
-//     again;
+//   - the computer's built-in Administrator, whose entries a saved list
+//     names LA and not by SID, is known as the user all the same;
+//   - with no SID from whoami, nothing is written, one fixed line says so
+//     once for the whole run, and the next call asks again;
 //   - the SDDL reading itself (runs on every leg of the CI matrix).
 //
 // Host-safe: icacls and whoami are a simulation in memory
 // (`node:child_process` is mocked; anything else that would start a process
 // throws). Plain reads are answered as the VM measured them (OEM bytes), and
-// `/save` reads by writing the UTF-16 file to the path given, as icacls does.
+// `/save` reads by writing the UTF-16 file to the path given, as icacls does:
+// every account by SID, or by SDDL's abbreviation (LA for the built-in
+// Administrator). icacls takes `*LA` back as that account (measured with
+// /findsid on the VM), and refuses the SID of an account that no longer
+// exists (1332). `/grant:r` replaces only the principal's entries passed to
+// what is inside, as measured: an entry for the folder alone stays beside it.
 // No access list on this machine is read or written. The folders are temp
 // folders of this test's own, named with the measured characters.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
@@ -53,7 +60,13 @@ const h = vi.hoisted(() => {
     return Buffer.from(out)
   }
   interface Account { sid: string; abbreviation?: string; name: string }
-  const ME_SID = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+  /** This computer's own accounts' SIDs start with this. */
+  const MACHINE = 'S-1-5-21-1111111111-2222222222-3333333333'
+  const ME_SID = `${MACHINE}-1001`
+  /** The computer's built-in Administrator (relative id 500): a saved list names it LA. */
+  const ADMIN_SID = `${MACHINE}-500`
+  /** An account that no longer exists: a read names it by SID, and icacls refuses that SID (1332). */
+  const GONE_SID = 'S-1-5-21-9999999999-8888888888-7777777777-1234'
   const FIXED: Account[] = [
     { sid: 'S-1-5-18', abbreviation: 'SY', name: 'NT AUTHORITY\\SYSTEM' },
     { sid: 'S-1-5-32-544', abbreviation: 'BA', name: 'BUILTIN\\Administrators' },
@@ -61,11 +74,13 @@ const h = vi.hoisted(() => {
     { sid: 'S-1-1-0', abbreviation: 'WD', name: 'Everyone' },
   ]
   return {
-    E_ACUTE, L_STROKE, Z_ACUTE, JAPAN, oemBytes, ME_SID, FIXED,
+    E_ACUTE, L_STROKE, Z_ACUTE, JAPAN, oemBytes, ME_SID, ADMIN_SID, GONE_SID, FIXED,
     /** The account name of the user the process runs as, as Windows holds it. */
     user: 'dev',
-    /** Each folder's entries, by its path as the step names it, in one letter case. */
-    folders: new Map<string, Array<{ who: string; deny?: boolean; inherited?: boolean; rights: 'F' | 'M' | 'RX' }>>(),
+    /** The SID of the account the process runs as: what whoami gives. */
+    me: ME_SID,
+    /** Each folder's entries, by its path as the step names it, in one letter case. `folderOnly`: for the folder alone (saved with no OICI). */
+    folders: new Map<string, Array<{ who: string; deny?: boolean; inherited?: boolean; folderOnly?: boolean; rights: 'F' | 'M' | 'RX' }>>(),
     /** Every program run, in order: which, how it was started, and its arguments. */
     calls: [] as Array<{ program: string; how: 'main thread' | 'off thread'; argv: string[] }>,
     /** whoami gives no answer while this is set. */
@@ -78,8 +93,13 @@ vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>()
   const nodePath = await import('node:path')
   const nodeFs = await import('node:fs')
-  type Ace = { who: string; deny?: boolean; inherited?: boolean; rights: 'F' | 'M' | 'RX' }
-  const accounts = () => [...h.FIXED, { sid: h.ME_SID, name: `PC\\${h.user}` }]
+  type Ace = { who: string; deny?: boolean; inherited?: boolean; folderOnly?: boolean; rights: 'F' | 'M' | 'RX' }
+  /** The fixed accounts, the built-in Administrator (the user, when whoami gives its SID), and the user. */
+  const accounts = (): Array<{ sid: string; abbreviation?: string; name: string }> => [
+    ...h.FIXED,
+    { sid: h.ADMIN_SID, abbreviation: 'LA', name: h.me === h.ADMIN_SID ? `PC\\${h.user}` : 'PC\\Administrator' },
+    ...(h.me === h.ADMIN_SID ? [] : [{ sid: h.me, name: `PC\\${h.user}` }]),
+  ]
   /** What a name or `*SID` given to icacls stands for; null when it does not resolve (1332). */
   const resolve = (given: string): string | null => {
     if (given.startsWith('*')) {
@@ -87,7 +107,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       return accounts().find((a) => a.sid === token || a.abbreviation === token)?.sid ?? null
     }
     const up = given.toUpperCase()
-    if (up === h.user.toUpperCase()) return h.ME_SID
+    if (up === h.user.toUpperCase()) return h.me
     return accounts().find((a) => a.name.toUpperCase() === up)?.sid ?? null
   }
   const nameOf = (sid: string) => accounts().find((a) => a.sid === sid)?.name ?? sid
@@ -97,7 +117,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   const run = (program: string, argv: string[]): { status: number; out: Buffer } => {
     if (program === 'whoami.exe') {
       if (h.whoamiFails || argv.join(' ') !== '/user /fo csv /nh') return { status: 1, out: Buffer.alloc(0) }
-      return { status: 0, out: h.oemBytes(`"pc\\${h.user.toLowerCase()}","${h.ME_SID}"\r\n`) }
+      return { status: 0, out: h.oemBytes(`"pc\\${h.user.toLowerCase()}","${h.me}"\r\n`) }
     }
     const target = String(argv[0])
     const aces = h.folders.get(keyOf(target))
@@ -105,15 +125,15 @@ vi.mock('node:child_process', async (importOriginal) => {
     const ops = argv.slice(1)
     if (ops.length === 0) {
       // The plain read, as measured: the path, then the first entry; the rest indented; LF between them.
-      const print = (a: Ace) => `${nameOf(a.who)}:${a.deny ? '(DENY)' : ''}${a.inherited ? '(I)' : ''}(OI)(CI)(${a.rights})`
+      const print = (a: Ace) => `${nameOf(a.who)}:${a.deny ? '(DENY)' : ''}${a.inherited ? '(I)' : ''}${a.folderOnly ? '' : '(OI)(CI)'}(${a.rights})`
       const text = [`${target} ${aces[0] ? print(aces[0]) : ''}`, ...aces.slice(1).map((a) => `${' '.repeat(target.length + 1)}${print(a)}`)].join('\n')
       return { status: 0, out: h.oemBytes(`${text}\n\nSuccessfully processed 1 files; Failed processing 0 files\r\n`) }
     }
     if (ops[0] === '/save') {
       // The folder's name, then the list as SDDL, in UTF-16, to the file given.
       const sddl = 'D:' + aces.map((a) => {
-        const abbreviation = h.FIXED.find((f) => f.sid === a.who)?.abbreviation
-        return `(${a.deny ? 'D' : 'A'};OICI${a.inherited ? 'ID' : ''};${SDDL_RIGHTS[a.rights]};;;${abbreviation ?? a.who})`
+        const abbreviation = accounts().find((f) => f.sid === a.who)?.abbreviation
+        return `(${a.deny ? 'D' : 'A'};${a.folderOnly ? '' : 'OICI'}${a.inherited ? 'ID' : ''};${SDDL_RIGHTS[a.rights]};;;${abbreviation ?? a.who})`
       }).join('')
       nodeFs.writeFileSync(String(ops[1]), Buffer.from(`${nodePath.win32.basename(target)}\r\n${sddl}\r\n`, 'utf16le'))
       return { status: 0, out: h.oemBytes('Successfully processed 0 files; Failed processing 0 files\r\n') }
@@ -142,7 +162,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       else if (p.op === '/remove:g') next = next.filter((a) => a.inherited || a.deny || a.who !== p.who)
       else if (p.op === '/remove:d') next = next.filter((a) => a.inherited || !a.deny || a.who !== p.who)
       else if (p.op === '/inheritance:r') next = next.filter((a) => !a.inherited)
-      else next = [...next.filter((a) => a.inherited || a.deny || a.who !== p.who), { who: p.who!, rights: 'F' }]
+      else next = [...next.filter((a) => a.inherited || a.deny || a.folderOnly || a.who !== p.who), { who: p.who!, rights: 'F' }]
     }
     h.folders.set(keyOf(target), next)
     return { status: 0, out: Buffer.alloc(0) }
@@ -185,7 +205,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
 })
 
 import {
-  hardenDirAclWindows, hardenCredentialDirOffThread, _resetAclStateForTest,
+  hardenDirAclWindows, hardenCredentialDirOffThread, _resetAclStateForTest, ACL_NO_USER_SID_LOG,
   aclEntriesFromSddl, windowsAclIsOwnerOnly, windowsAclRemovalArgs, aclRemovalProvesUnnameable,
 } from '../../../src/main/account-profiles'
 
@@ -196,18 +216,20 @@ const ADMINS = 'S-1-5-32-544'
 const AUTH_USERS = 'S-1-5-11'
 const EVERYONE = 'S-1-1-0'
 const ME = h.ME_SID
+const ADMIN = h.ADMIN_SID
+const GONE = h.GONE_SID
 
 const made: string[] = []
 /** A temp folder of this test's own whose name holds the measured characters. */
-function oddFolder(aces: Array<{ who: string; deny?: boolean; inherited?: boolean; rights: 'F' | 'M' | 'RX' }>): string {
+function oddFolder(aces: Array<{ who: string; deny?: boolean; inherited?: boolean; folderOnly?: boolean; rights: 'F' | 'M' | 'RX' }>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `ccc-acl-${ODD}-`))
   made.push(dir)
   h.folders.set(path.win32.resolve(dir).toLowerCase(), aces)
   return dir
 }
-/** The folder's entries now, each as `who|allow or deny|explicit or inherited|rights`, sorted. */
+/** The folder's entries now, each as `who|allow or deny|explicit or inherited|rights`, sorted; `|folder alone` ends one for the folder alone. */
 const listOf = (dir: string) => (h.folders.get(path.win32.resolve(dir).toLowerCase()) ?? [])
-  .map((a) => `${a.who}|${a.deny ? 'deny' : 'allow'}|${a.inherited ? 'inherited' : 'explicit'}|${a.rights}`).sort()
+  .map((a) => `${a.who}|${a.deny ? 'deny' : 'allow'}|${a.inherited ? 'inherited' : 'explicit'}|${a.rights}${a.folderOnly ? '|folder alone' : ''}`).sort()
 const OWNER_ONLY = [`${ME}|allow|explicit|F`, `${SYSTEM}|allow|explicit|F`].sort()
 const isWrite = (c: { program: string; argv: string[] }) => c.program === 'icacls.exe' && c.argv.length > 1 && c.argv[1] !== '/save'
 
@@ -220,6 +242,7 @@ const savedDomain = process.env.USERDOMAIN
 beforeEach(() => {
   process.env.USERDOMAIN = 'PC'
   h.user = 'dev'
+  h.me = h.ME_SID
   h.folders.clear()
   h.calls.length = 0
   h.whoamiFails = false
@@ -294,16 +317,60 @@ describe.runIf(process.platform === 'win32')('the folder-rights read-back matche
     expect(files.size, 'a file of its own for each read').toBe(reads.length)
   })
 
-  it.each(DRIVERS)('%s: with no SID from whoami nothing is written and the answer is false; the next call asks again', async (_how, harden) => {
+  it.each(DRIVERS)('%s: the computer\'s built-in Administrator, whose entries a saved list names LA, is known as the user: never removed outright, its folder-alone entry taken in a write that grants it again, its grant read back, and the folder settles', async (_how, harden) => {
+    // Renamed with the measured characters; whoami gives the SID with relative id 500.
+    h.user = ODD
+    h.me = ADMIN
+    // A creator's default list (each entry for the folder alone), an entry
+    // that cannot be named back (it sends the step to its fallback) and a broad one.
+    const dir = oddFolder([
+      { who: SYSTEM, folderOnly: true, rights: 'F' },
+      { who: ADMIN, folderOnly: true, rights: 'F' },
+      { who: GONE, rights: 'RX' },
+      { who: AUTH_USERS, rights: 'M' },
+    ])
+    expect(await harden(dir), 'the folder was made owner-only').toBe(true)
+    expect(h.warned, 'no "not narrowed" line').toEqual([])
+    // The user and SYSTEM, each once as the grant writes it; only the entry that cannot be named back stays beside them.
+    expect(listOf(dir).filter((e) => !e.startsWith(`${GONE}|`)), JSON.stringify(h.calls.map((c) => c.argv.slice(1)))).toEqual([`${ADMIN}|allow|explicit|F`, `${SYSTEM}|allow|explicit|F`].sort())
+    // The fallback ran (the single replace was refused on the entry that cannot be named back).
+    const writes = h.calls.filter(isWrite).map((c) => c.argv)
+    expect(writes.some((a) => a.includes(`*${GONE}`)), 'the entry that cannot be named back was named').toBe(true)
+    expect(writes.length, 'more than the single replace').toBeGreaterThan(1)
+    // Every write that names the user's entries takes only their allow entries
+    // (/remove:g) and grants the user again after it, in the same write.
+    const namesUser = (x: string | undefined) => [`*LA`, `*${ADMIN}`, `PC\\${ODD}`.toUpperCase(), ODD.toUpperCase()].includes(String(x).toUpperCase())
+    for (const argv of writes) {
+      argv.forEach((x, i) => {
+        if (!x.startsWith('/remove') || !namesUser(argv[i + 1])) return
+        expect(x, argv.join(' ')).toBe('/remove:g')
+        expect(argv.findIndex((y, j) => j > i && y.toUpperCase() === `PC\\${ODD}:(OI)(CI)F`.toUpperCase()), argv.join(' ')).toBeGreaterThan(i)
+      })
+    }
+    // Settled: the next call reads once and writes nothing.
+    const seen = h.calls.length
+    expect(hardenDirAclWindows(dir)).toBe(true)
+    expect(h.calls.slice(seen).filter(isWrite), 'nothing written again').toEqual([])
+    expect(h.calls.slice(seen).filter((c) => c.program === 'icacls.exe'), 'one read').toHaveLength(1)
+  })
+
+  it.each(DRIVERS)('%s: with no SID from whoami nothing is written and the answer is false, one fixed line says so for the whole run, and the next call asks again', async (_how, harden) => {
     h.user = ODD
     const dir = oddFolder([{ who: SYSTEM, inherited: true, rights: 'F' }, { who: ME, inherited: true, rights: 'F' }, { who: AUTH_USERS, rights: 'M' }])
+    const other = oddFolder([{ who: SYSTEM, inherited: true, rights: 'F' }, { who: ME, inherited: true, rights: 'F' }])
     h.whoamiFails = true
     expect(await harden(dir)).toBe(false)
+    expect(await harden(other)).toBe(false)
+    expect(await harden(dir)).toBe(false)
     expect(h.calls.filter(isWrite)).toEqual([])
+    // One line for the whole run, in fixed words: no path, no SID.
+    expect(h.warned).toEqual([ACL_NO_USER_SID_LOG])
+    expect(ACL_NO_USER_SID_LOG).not.toMatch(/[\\/]|S-1-/)
     h.whoamiFails = false
     expect(await harden(dir)).toBe(true)
-    expect(h.calls.filter((c) => c.program === 'whoami.exe')).toHaveLength(2)
+    expect(h.calls.filter((c) => c.program === 'whoami.exe')).toHaveLength(4)
     expect(listOf(dir)).toEqual(OWNER_ONLY)
+    expect(h.warned).toEqual([ACL_NO_USER_SID_LOG])
   })
 })
 

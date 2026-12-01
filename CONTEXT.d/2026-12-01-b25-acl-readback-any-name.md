@@ -29,15 +29,29 @@ paid four icacls runs, and was never remembered as done.
 - **The user's own entries by the user's SID.** whoami.exe (`/user /fo csv /nh`, by full path,
   once per process, a step of the same sequence so the off-thread driver asks it off the thread)
   gives it; SYSTEM's SID is fixed. Without that SID nothing is written and the call answers
-  false; the next call asks again. Both are now granted principals from the first write, so the
-  guess at SYSTEM's localized name from what a write made is gone; a test fails if it is put
-  back. Grants still name the user as before (`DOMAIN\user`, then the bare name).
+  false; the next call asks again, and one fixed line in the log (once per process, no path,
+  no SID) says why. Both are now granted principals from the first write, so the guess at
+  SYSTEM's localized name from what a write made is gone; a test fails if it is put back.
+  Grants still name the user as before (`DOMAIN\user`, then the bare name).
+- **The computer's built-in Administrator.** SDDL writes that account (relative id 500) as `LA`,
+  not by the SID whoami gives, so the step also knows the user by `LA` when the user's SID ends
+  in -500: in what it grants, in the strip-and-grant's own removals, and in the read-back that
+  must show the user's grant before anything is removed one at a time. The rule is
+  owner-only-folders' (`sddlMayNameUserLA`), shared by both readers. Measured on the VM
+  (read-only `/findsid`): icacls takes `*LA` and the -500 SID back; a made-up abbreviation, `*DU`
+  off a domain, and a SID no account answers to are refused.
+- **The read-back match is by SID alone.** `grantedUserEntryPrincipal` takes the user's SID and
+  finds the user's own `(OI)(CI)(F)` entry; the matching of printed `DOMAIN\user` and bare names
+  is gone with the reads that printed them, and the module's comments now describe a read as
+  SIDs and abbreviations (the 2026-08-16 logon-session note kept, marked as made when reads gave
+  printed names).
 - **Users already hit.** Nothing was left on disk that needs a one-off repair: those folders
   kept the grants the strip-and-grant wrote, and the first hardening call after the update reads
   them by SID, replaces the list and settles.
 - **Tests.** `acl-readback-any-name.test.ts` drives both threads against a simulation that
   answers a plain read with the measured OEM bytes and a save read with the UTF-16 file: red on
-  beta, green now; plus the SDDL reading on every leg. The three
+  beta, green now; plus the SDDL reading on every leg. Its cases for the built-in
+  Administrator and for no SID from whoami are red with each of those changes taken out. The three
   icacls simulations (fallback, proven memo, off-thread) save SDDL now; their entry that cannot
   be named back is an account that no longer exists, as a logon session is named back by SID.
   The two whoami sites are in the spawn-site inventory; the new suite is listed host-safe.

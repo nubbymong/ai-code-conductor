@@ -953,17 +953,27 @@ const SDDL_FILE_RIGHTS: Readonly<Record<string, number>> = {
   SD: 0x10000, RC: 0x20000, WD: 0x40000, WO: 0x80000,
 }
 
+/** Whether SDDL may write the user's own account as LA rather than by SID:
+ *  it does for the computer's built-in Administrator, the account with the
+ *  relative id 500. One rule for every reader of a saved list: sddlAccount
+ *  here, and the folder-rights step (account-profiles.ts). A domain's own
+ *  built-in Administrator has that relative id too, while LA is still this
+ *  computer's; both are administrators, who can take any folder anyway. */
+export function sddlMayNameUserLA(userSid: string): boolean {
+  return /^S-1-5-21-\d+-\d+-\d+-500$/.test(userSid)
+}
+
 /** The SID an SDDL account stands for: a SID as written; SYSTEM's and the
  *  Administrators group's fixed abbreviations as their SIDs; LA (the
  *  computer's built-in Administrator, which SDDL writes for that account) as
- *  the user only when the user is the account with that relative id (500);
- *  any other abbreviation as itself, another account, which the verdict
- *  refuses. */
+ *  the user only when the user is the account with that relative id (500;
+ *  sddlMayNameUserLA); any other abbreviation as itself, another account,
+ *  which the verdict refuses. */
 function sddlAccount(token: string, userSid: string): string {
   if (token.startsWith('S-1-')) return token
   if (token === 'SY') return OWNER_ONLY_SYSTEM_SID
   if (token === 'BA') return OWNER_ONLY_ADMINISTRATORS_SID
-  if (token === 'LA' && /^S-1-5-21-\d+-\d+-\d+-500$/.test(userSid)) return userSid
+  if (token === 'LA' && sddlMayNameUserLA(userSid)) return userSid
   return token
 }
 
