@@ -4,7 +4,9 @@
 //! `too-large`. Nothing here runs anything; `serve.rs` acts on what passes.
 //!
 //! A `term.launch` may also carry `line` and `conpty` (the launch fields for
-//! Windows), on Windows only: on macOS and Linux either is `bad-field`.
+//! Windows), on Windows only: on macOS and Linux either is `bad-field`. From
+//! 2.1.3-beta.24 it may carry `appPid` on every system: the app's own process
+//! id, a whole number from 1 to 2^32 - 1 (`serve::AppProcess`).
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -116,6 +118,10 @@ pub struct Launch {
     pub conpty: Conpty,
     /// The hook kinds the session takes (`hookKinds`); None: the nine.
     pub hook_kinds: Option<Vec<String>>,
+    /// The app's own process id (`appPid`, from 2.1.3-beta.24): a clock
+    /// holder does not run out while that process runs
+    /// (`serve::AppProcess`). None: not given.
+    pub app_pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -164,7 +170,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid"])),
     ("term.attach", (&["t", "id", "from"], &[])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -339,7 +345,14 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(value) => Some(parse_hook_kinds(value, re)?),
         None => None,
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds })
+    let app_pid = match v.get("appPid") {
+        Some(value) => match value.as_u64() {
+            Some(pid) if (1..=u64::from(u32::MAX)).contains(&pid) => Some(pid as u32),
+            _ => return refuse(CODE_BAD_FIELD, re, "appPid must be a whole number from 1 to 4294967295"),
+        },
+        None => None,
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid })
 }
 
 /// A hook kind's shape: one plain word, 1 to `MAX_HOOK_KIND_CHARS` ASCII
@@ -696,6 +709,25 @@ mod tests {
     /// A launch with `more` (one or more `"key":value` members) after `rows`.
     fn launch_with(argv: &str, more: &str) -> String {
         launch(argv, "{}").replace("\"rows\":24", &format!("\"rows\":24,{more}"))
+    }
+
+    /// `appPid` (2.1.3-beta.24): the app's own process id, on every system,
+    /// a whole number from 1 to 2^32 - 1; a launch without it names none.
+    #[test]
+    fn the_apps_process_id_reads_on_every_system_and_one_out_of_range_is_refused() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let app = |text: &str| match parsed(text).unwrap() {
+            Request::Launch(l) => l.app_pid,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(app(&launch(&p, "{}")), None, "a launch without it");
+        assert_eq!(app(&launch_with(&p, "\"appPid\":4242")), Some(4242));
+        assert_eq!(app(&launch_with(&p, "\"appPid\":1")), Some(1));
+        assert_eq!(app(&launch_with(&p, "\"appPid\":4294967295")), Some(u32::MAX));
+        for bad in ["0", "4294967296", "-1", "1.5", "1e3", "\"4242\"", "null", "true", "[4242]"] {
+            assert_eq!(code(&launch_with(&p, &format!("\"appPid\":{bad}"))), CODE_BAD_FIELD, "appPid {bad}");
+        }
+        assert_eq!(code(&launch_with(&p, "\"appPid\":1,\"appPid\":2")), CODE_BAD_FIELD, "given twice");
     }
 
     #[test]

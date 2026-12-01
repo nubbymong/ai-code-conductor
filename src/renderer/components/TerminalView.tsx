@@ -31,6 +31,7 @@ import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
+import { startAgainAfterLostTerminal, takeLostTerminalStartLine } from '../utils/heldTerminalLost'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -561,6 +562,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unsubData: (() => void) | null = null
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
+    // aicc_planning#473: main said this terminal's holder was gone, just
+    // before its exit: the tab starts again on its own (utils/heldTerminalLost.ts).
+    let unsubHeldLost: (() => void) | null = null
+    let holderLost = false
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
@@ -1085,6 +1090,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
+          // aicc_planning#473: a tab that started again on its own after its
+          // held terminal was lost says so, once, above its new start.
+          const restartedLine = takeLostTerminalStartLine(sessionId)
+          if (restartedLine) writeAppLine(`\x1b[90m${restartedLine}\x1b[0m`)
           // aicc_planning#423: shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
           // within main's time limit.
@@ -1887,8 +1896,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (line) writeAppLine(line)
         markExited(null)
       })
+      unsubHeldLost = window.electronAPI.pty.onHeldTerminalLost?.(sessionId, () => { holderLost = true }) ?? null
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
         if (!exitHold.exit(exitCode)) return
+        if (holderLost) {
+          holderLost = false
+          // Started again at once, after this exit: its next view says so.
+          const again = startAgainAfterLostTerminal(sessionId)
+          markExited(again.restarting ? null : again.line ?? processExitLine(exitCode))
+          return
+        }
         markExited(processExitLine(exitCode))
       })
 
@@ -2113,6 +2130,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       hiddenOutput?.dispose()
       if (hiddenOutputRef.current === hiddenOutput) hiddenOutputRef.current = null
       unsubExit?.()
+      unsubHeldLost?.()
       unsubSpawnEnd?.()
       // DON'T kill PTY here - it survives HMR remounts.
       term?.dispose()

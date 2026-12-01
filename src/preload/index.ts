@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, ptyDataChannel, ptyExitChannel, ptyReplayAtHolderSizeChannel } from '../shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyExitChannel, ptyHeldTerminalLostChannel, ptyReplayAtHolderSizeChannel } from '../shared/ipc-channels'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
@@ -288,6 +288,10 @@ export interface ElectronAPI {
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
+    /** aicc_planning#473: the tab's held terminal found its holder gone when
+     *  it went to attach again; its exit follows, and the tab starts again on
+     *  its own (utils/heldTerminalLost.ts). */
+    onHeldTerminalLost: (sessionId: string, callback: () => void) => () => void
   }
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
@@ -1125,7 +1129,8 @@ const electronAPI: ElectronAPI = {
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
-    onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback)
+    onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
+    onHeldTerminalLost: (sessionId, callback) => onChannel(ptyHeldTerminalLostChannel(sessionId), () => callback())
   },
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) =>

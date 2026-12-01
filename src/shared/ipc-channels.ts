@@ -54,6 +54,7 @@ export const IPC = {
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
   PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data (aicc_planning#392)
+  PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, suffixed with :sessionId at runtime, no payload: the tab's held terminal found its holder gone when it went to attach again, just before its pty:exit (aicc_planning#473)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
   PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder (aicc_planning#423), an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
   PTY_TAB_SHOWN: 'pty:tabShown',   // renderer -> main: string, a tab shown and starting now (aicc_planning#423)
@@ -618,4 +619,12 @@ export function ptyExitChannel(sessionId: string): string {
  *  its replay at the holder's size (shared/replay-at-holder-size.ts). */
 export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
   return `${IPC.PTY_REPLAY_AT_HOLDER_SIZE}:${sessionId}`
+}
+
+/** The per-session channel a tab hears on that its held terminal's holder
+ *  was gone when the terminal went to attach again (aicc_planning#473): its
+ *  exit follows, and the tab starts again on its own
+ *  (renderer/utils/heldTerminalLost.ts). */
+export function ptyHeldTerminalLostChannel(sessionId: string): string {
+  return `${IPC.PTY_HELD_TERMINAL_LOST}:${sessionId}`
 }

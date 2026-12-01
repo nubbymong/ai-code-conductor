@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e6c29379de039efc8819efe06b6117bc2e949a722bef69815734d3fc7ba26ce9",
-  "manifestHead": "cbe9d9d8d5559447064bbd6fda10592a97218650",
+  "manifestPathDigest": "1d9306f57b8e41e52ae43a507db112f424cf4cd0c6d6c28a74439d663a8a8e3c",
+  "manifestHead": "0ce3c82e64d0e55815a27c0ad2129c108753e040",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5498,6 +5498,16 @@
       "disposition": "replace",
       "evidence": "WP2 commit 6f: the Codex introduction's one-time takeover takes the last turn in the boot chain, after every gate and the due waits (WP1.34, WP1.6); tests/unit/renderer/boot-gates.test.ts; tests/unit/renderer/hello-codex.acceptance.test.ts; WP2 commit 6f review round 1: bootChain, App's whole decision, so the takeover's two answers are tested as App uses them (WP1.34); tests/unit/renderer/hello-codex.acceptance.test.ts; WP2 reconfirm (owner decision 2026-09-26): the one-time Codex question takes its turn after the release notes and the upgrade harness, before the rest (WP1.34); tests/unit/renderer/codex-reconfirm-gate.test.ts, tests/unit/renderer/boot-gates.test.ts; WP2 PR 4 (59dd48c7): changed by those commits (WP1.34); tests/unit/renderer/boot-gates.test.ts",
       "note": ""
+    },
+    {
+      "path": "src/renderer/utils/heldTerminalLost.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.24 (aicc_planning#473): a tab whose held terminal lost its holder starts again on its own through its own Restart, resuming the conversation main knows it was on by the tab's own id, else as its provider's Restart starts it (restartPicksConversation; a Codex tab resumes the conversation main keeps for it); no provider name is compared here (WP1.68); tests/unit/renderer/held-terminal-lost.test.ts",
+      "note": "comment text only; the provider rule is restartPicksConversation in utils/launchAccount.ts"
     },
     {
       "path": "src/renderer/utils/imageTransfer.ts",
@@ -11438,6 +11448,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.4 closure test (parity row 14): the guided tour's first card names the assistants in use, as the title bar reads them (usesClaude, usesCodex): both on word for word as before, Claude Code alone with Codex off or not answered yet, Codex alone with Claude Code off, and it follows a switch (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx; every card walked for Codex alone (no Claude), Claude Code alone (no Codex) and both on (word for word as before) (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx; WP2 PR 3 fixer 9 (gate 3, quality item 6, row 14): walk() returns each card's body and whole text, no shared state (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx; WP2 PR 4 P4.1 and P4.3 (rows 51, 53; 0014a464): the canvas card is one text for every assistant mix, and the help card names the assistant Ask runs on (WP1.2); tests/unit/renderer/guided-tour-provider-copy.test.tsx",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/held-terminal-lost.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.24 (aicc_planning#473) test (tests/unit/renderer/held-terminal-lost.test.ts): a lost held terminal starts again once through its own Restart, on its own conversation, at most once a minute; a Codex tab, which main knows no target for, restarts with no picker as its own Restart does (WP1.2)",
+      "note": "created by aicc_planning#473"
     },
     {
       "path": "tests/unit/renderer/held-terminal-tab.test.ts",

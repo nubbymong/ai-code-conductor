@@ -138,6 +138,20 @@ export interface HelperPtyDriver {
    *  (`hookKinds`). Undefined: the spec's environment, and no `hookKinds`.
    *  Only for this launch: the usual way keeps the spawn's own environment. */
   launchHooks?(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined
+  /** The app's own process id for the launch on `conn` (`appPid`,
+   *  2.1.3-beta.24, aicc_planning#473): a clock holder on this computer then
+   *  does not end by its away clock while this process runs, so a stalled
+   *  main process finds its terminals still held. Undefined: no `appPid` (a
+   *  holder on another machine, which cannot see this process, or one whose
+   *  hello does not offer `app`). */
+  launchAppPid?(conn: HolderConnection): number | undefined
+  /** 2.1.3-beta.24 (aicc_planning#473): a tab's terminal on this computer
+   *  whose holder was gone when it went to attach again (its connection had
+   *  dropped, and the holder ended meanwhile). Set: the tab is told, just
+   *  before it reads the terminal as ended (heldTerminalLostNotice), so it
+   *  starts again on its own. Absent: nothing more (a run of the app's own, a
+   *  helper tab on another machine). */
+  restartsWhenLost?: true
   log(message: string): void
   /** The clock for the attach-again budget, and for the time a take-over's
    *  tab took to reach its holder's size (logged). */
@@ -280,6 +294,23 @@ let replayAtHolderSizeNotice: ReplayAtHolderSizeNotice | undefined
  *  size is shown its replay at its own size, as before. */
 export function setReplayAtHolderSizeNotice(notice: ReplayAtHolderSizeNotice | undefined): void {
   replayAtHolderSizeNotice = notice
+}
+
+/**
+ * 2.1.3-beta.24 (aicc_planning#473): how a tab is told that its terminal's
+ * holder was gone when the terminal went to attach again, just before the
+ * terminal's exit (LOST_EXIT_CODE) reaches it: the tab then starts again on
+ * its own, resuming its conversation, instead of staying ended
+ * (renderer/utils/heldTerminalLost.ts). The PTY handlers send it on its own
+ * channel to the app's window (ipc/pty-handlers.ts), by the tab's id.
+ */
+export type HeldTerminalLostNotice = (sessionId: string) => void
+let heldTerminalLostNotice: HeldTerminalLostNotice | undefined
+
+/** Set once by the PTY handlers, with the app's window. Unset (a test), a
+ *  terminal whose holder is gone only ends, as before. */
+export function setHeldTerminalLostNotice(notice: HeldTerminalLostNotice | undefined): void {
+  heldTerminalLostNotice = notice
 }
 
 class Emitter<T> {
@@ -654,6 +685,12 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    let appPid: number | undefined
+    try {
+      appPid = this.driver.launchAppPid?.(conn)
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     try {
       const launched = await conn.request({
         t: 'term.launch',
@@ -669,6 +706,8 @@ export class HelperPty implements IPty {
         // 2.1.3-beta.18: only for a launch whose hook events go through its
         // holder from its own environment; every other is the same frame as before.
         ...(hooks ? { hookKinds: [...hooks.hookKinds] } : {}),
+        // 2.1.3-beta.24: only for a holder on this computer that takes it.
+        ...(appPid !== undefined ? { appPid } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {
@@ -840,7 +879,9 @@ export class HelperPty implements IPty {
       if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn); return }
       // The connection dropped under the attach: tried again (within the budget).
       if (conn.isClosed && !this.replaced) { void this.reconnect('the connection closed while it attached'); return }
-      this.giveUp(`the terminal could not be attached${mode === 'again' ? ' again' : ''}: ${why}`)
+      // An attach again its holder refused (it is ending by its away clock): lost, as a holder gone is.
+      if (mode === 'again') { this.lost(`the terminal could not be attached again: ${why}`); return }
+      this.giveUp(`the terminal could not be attached: ${why}`)
       return
     }
     this.attaching = false
@@ -1302,7 +1343,9 @@ export class HelperPty implements IPty {
       conn = await this.driver.connect(record)
     } catch (err) {
       this.reconnecting = false
-      this.giveUp(`the terminal could not be attached again: ${(err as Error).message}`)
+      // Its holder is gone (it ended while nothing reached it): the tab is
+      // told first, so it starts again on its own (aicc_planning#473).
+      this.lost(`the terminal could not be attached again: ${(err as Error).message}`)
       return
     }
     this.reconnecting = false
@@ -1429,6 +1472,20 @@ export class HelperPty implements IPty {
    * its holder is ended too (unless another connection took it), so no shell
    * outlives its tab, and `ended` settles once that is done.
    */
+  /**
+   * 2.1.3-beta.24 (aicc_planning#473): its holder was gone when it went to
+   * attach again. A tab's terminal on this computer (restartsWhenLost) tells
+   * its tab first, so the tab starts again on its own; then it gives up as
+   * before, and the tab gets its exit (LOST_EXIT_CODE) right after the notice.
+   */
+  private lost(why: string): void {
+    if (this.exited || this.released) return
+    if (this.driver.restartsWhenLost) {
+      try { heldTerminalLostNotice?.(this.label) } catch { /* the tab only reads it as ended */ }
+    }
+    this.giveUp(why)
+  }
+
   private giveUp(why: string, endIt = true): void {
     if (this.exited || this.released) return
     this.driver.log(`[session-helper] ${this.sid}: ${why}`)

@@ -152,6 +152,7 @@ import { processGone } from '../process-alive'
 import { HolderConnection, type ConnectionOptions } from './connection'
 import { HelperPty, NothingStartedError, type HelperPtyDriver, type RedrawWay } from './helper-pty'
 import {
+  APP_CAP,
   APP_PTY_ID_RE,
   HELPER_FOLDER_RE,
   HOOK_KINDS_OFFERED_WITH,
@@ -1133,7 +1134,7 @@ export class SessionHelperManager implements MachinesSource {
       this.reclaimed.delete(sid)
       this.pinOwnId(ctx.sessionId, sid)
       const held = this.launchSpec(file, args, opts)
-      return this.track(new HelperPty({ sid, label: ctx.sessionId, spec: held, adopt, driver: this.plainDriver(direct, false), redraw: this.redrawFor(held) }), ctx.sessionId)
+      return this.track(new HelperPty({ sid, label: ctx.sessionId, spec: held, adopt, driver: { ...this.plainDriver(direct, false), restartsWhenLost: true }, redraw: this.redrawFor(held) }), ctx.sessionId)
     }
     if (!this.routesPlain()) return direct()
     this.retryInstallIfDue()
@@ -1149,8 +1150,9 @@ export class SessionHelperManager implements MachinesSource {
       return direct()
     }
     this.pinOwnId(ctx.sessionId, sid)
-    // A tab: one that starts the usual way after all says so (notHeldNote).
-    return this.track(new HelperPty({ sid, label: ctx.sessionId, spec, driver: { ...this.plainDriver(direct, true), notHeldNote: true }, redraw: this.redrawFor(spec) }), ctx.sessionId)
+    // A tab: one that starts the usual way after all says so (notHeldNote),
+    // and one whose holder is gone starts again (restartsWhenLost).
+    return this.track(new HelperPty({ sid, label: ctx.sessionId, spec, driver: { ...this.plainDriver(direct, true), notHeldNote: true, restartsWhenLost: true }, redraw: this.redrawFor(spec) }), ctx.sessionId)
   }
 
   /**
@@ -1258,8 +1260,9 @@ export class SessionHelperManager implements MachinesSource {
     // the holder asks for the screen reads and their title.
     const screen = this.deps.screens?.[ctx.kind] === true
     // A tab (never a run of the app's own, whose output is read): one that
-    // starts the usual way after all says so (notHeldNote).
-    const driver: HelperPtyDriver = { ...this.driver(direct, true, spec.conpty === 'bundled', cleared, hooks, tools, screen, screen), ...own, ...(ctx.run === true ? {} : { notHeldNote: true as const }) }
+    // starts the usual way after all says so (notHeldNote), and one whose
+    // holder is gone starts again, resuming its conversation (restartsWhenLost).
+    const driver: HelperPtyDriver = { ...this.driver(direct, true, spec.conpty === 'bundled', cleared, hooks, tools, screen, screen), ...own, ...(ctx.run === true ? {} : { notHeldNote: true as const, restartsWhenLost: true as const }) }
     const wrapper = this.track(new HelperPty({ sid, label: ctx.sessionId, spec, driver, redraw: this.redrawFor(spec), provider: ctx.kind }), ctx.sessionId)
     if (hooks) void wrapper.ended.then(() => hooks.ended())
     if (tools) this.agentRoutes.set(wrapper, { kind: ctx.kind, tools, ...(hooks ? { hooks } : {}) })
@@ -1328,7 +1331,7 @@ export class SessionHelperManager implements MachinesSource {
     // Its connections read the holder's size (`screen`), as a plain take-over's
     // do; the screen's title too for a provider whose composer rule reads it.
     // Its `direct` starts nothing: it only says the session was ended.
-    const driver: HelperPtyDriver = { ...this.driver(direct, false, false, undefined, hooks, tools, true, this.deps.screens?.[ctx.kind] === true), startsNothing: true }
+    const driver: HelperPtyDriver = { ...this.driver(direct, false, false, undefined, hooks, tools, true, this.deps.screens?.[ctx.kind] === true), startsNothing: true, restartsWhenLost: true }
     const wrapper = this.track(new HelperPty({ sid, label: ctx.sessionId, spec, adopt: record, driver, redraw: this.redrawFor(spec), provider: ctx.kind }), ctx.sessionId)
     if (hooks) void wrapper.ended.then(() => hooks.ended())
     // Its routes, for the next update to keep it again.
@@ -1725,6 +1728,11 @@ export class SessionHelperManager implements MachinesSource {
       } : {}),
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
+      // 2.1.3-beta.24 (aicc_planning#473): every holder here is on this
+      // computer, so a launch names this process to a holder that takes it:
+      // it does not end by its away clock while the app runs, a stalled app
+      // included.
+      launchAppPid: (conn) => (conn.hello.caps.includes(APP_CAP) ? process.pid : undefined),
       direct,
       ending: (sid, done) => {
         this.endings.set(sid, done)

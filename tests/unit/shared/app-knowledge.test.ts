@@ -2943,3 +2943,20 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     }
   })
 })
+
+/**
+ * 2.1.3-beta.24 (aicc_planning#473): a held terminal or session outlives an
+ * app that froze but kept running, and a tab whose held terminal was lost
+ * all the same starts again on its own, once a minute at most, saying so.
+ * The Feature Guide (and Ask Conductor) says both, for plain terminals and
+ * for Claude Code and Codex sessions.
+ */
+describe('a held terminal and a frozen app (aicc_planning#473)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  it('the Machines section says a held terminal outlives a frozen app, and a lost one starts again in its folder', () => {
+    expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end: once the app answers again, its tab shows it again with what it printed meanwhile. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, with one line saying so.")
+  })
+  it('the Machines section says a held session outlives a frozen app, and a lost one starts again and resumes its conversation', () => {
+    expect(body('machines')).toContain("Such a session does not survive a crash yet. While the app is still running but stops answering for a while (it froze), such a session keeps running, and its tab shows it again once the app answers. If a tab's session was lost all the same, the tab starts again on its own and resumes the conversation it was on (or offers the resume list when the app does not know it), at most once a minute, with one line saying so.")
+  })
+})

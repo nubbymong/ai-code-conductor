@@ -16,6 +16,22 @@
 //! (`due_to_end`). Every clock is monotonic (`Instant`), never the wall
 //! clock. Ending ends the whole process tree.
 //!
+//! The app process that launched it (capability `app`, from 2.1.3-beta.24,
+//! aicc_planning#473): a launch may name the app's own process (`appPid`).
+//! The holder then reads that process's start stamp at once, while it sends
+//! the launch (`AppProcess`), and a clock holder does not run out while that
+//! same process runs: an app whose main process stalls for minutes, so that
+//! the holder drops its silent connection after 60 s (`IDLE_TIMEOUT`), finds
+//! its holders still there and attaches again once it recovers. With nobody
+//! attached the clock looks once a second (`APP_LOOK_EVERY`), and the away
+//! time counts from the later of the last detach or drop and the last look
+//! that found that process running (`counted_away`). Once it is gone, or
+//! cannot be looked at, or its id names another process (another stamp), the
+//! away clock runs out exactly as before, so a quit, a crash and an update's
+//! hand-over to the next version are unchanged. A launch with no `appPid` (a
+//! holder on another machine, whose app process it cannot see) has today's
+//! clock.
+//!
 //! The endpoint (macOS and Linux): the holder marks its socket and folder as
 //! used every `TOUCH_EVERY`, so a cleaner of old files in /tmp passes them
 //! by, and if one is taken all the same (a sweep, a removal by hand) it binds
@@ -145,6 +161,7 @@ use crate::hello::{self, Hello, PROTO_VERSIONS};
 use crate::holder::{lock, HookEvent, HookQueue, Holder};
 use crate::json::Value;
 use crate::paste::{self, Upload};
+use crate::pids;
 use crate::pty::SpawnOptions;
 use crate::request::{self, Allowed, Launch, Refusal, Request, MAX_MCP_TO_APP};
 use crate::ring::RingError;
@@ -155,7 +172,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -178,6 +195,12 @@ pub const STATUS_CAP: &str = "status";
 /// The capability that allows the session's pictures (from 2.1.3-beta.21):
 /// `file.put` from the connection attached to the terminal (`paste.rs`).
 pub const PASTE_CAP: &str = paste::CAP;
+/// The capability that says the holder takes `appPid` in a launch (from
+/// 2.1.3-beta.24, aicc_planning#473): the app's own process, which keeps a
+/// clock holder past its away time while it runs (`AppProcess`). An app
+/// reads it from the hello and sends the field only to a holder that offers
+/// it; it need not ack it, and an ack of it changes nothing.
+pub const APP_CAP: &str = "app";
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -191,8 +214,9 @@ pub const PASTE_CAP: &str = paste::CAP;
 /// hook mode acks `hook::ACK_CAPS`, the status mode `status::ACK_CAPS` and
 /// the relay `relay::ACK_CAPS`. From 2.1.3-beta.21 it offers `paste` last,
 /// for the session's pictures, on every system; the app acks it only on the
-/// connection of a helper tab on a remote machine.
-pub const HOLDER_CAPS: [&str; 9] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP];
+/// connection of a helper tab on a remote machine. From 2.1.3-beta.24 it
+/// offers `app` after it: it takes `appPid` in a launch (`APP_CAP`).
+pub const HOLDER_CAPS: [&str; 10] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -234,6 +258,50 @@ pub const TOUCH_EVERY_TEST: Duration = Duration::from_secs(2);
 pub const TOUCH_EVERY: Duration = if cfg!(debug_assertions) { TOUCH_EVERY_TEST } else { TOUCH_EVERY_RELEASE };
 /// How long an end waits for a launch in progress to put its holder in place.
 const LAUNCH_WAIT: Duration = Duration::from_secs(30);
+/// How often the clock looks whether the app process that launched a clock
+/// holder still runs, while nobody is attached (`AppProcess`): once it is
+/// gone, the holder ends at most this much later than its away time after
+/// that.
+pub const APP_LOOK_EVERY: Duration = Duration::from_secs(1);
+
+/// The app process that launched the session (`appPid`, from 2.1.3-beta.24,
+/// aicc_planning#473): its id, and its start stamp (`pids::running_stamp`)
+/// read when the launch came, while that process was sending it. A clock
+/// holder does not run out while that same process runs (`counted_away`).
+/// The id with another stamp is another process, which keeps nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppProcess {
+    pub pid: u32,
+    pub stamp: u64,
+}
+
+impl AppProcess {
+    /// The process with this id as it runs now; None when none does, or its
+    /// stamp cannot be read (then nothing keeps the holder, as before).
+    pub fn of(pid: u32) -> Option<AppProcess> {
+        pids::running_stamp(pid).map(|stamp| AppProcess { pid, stamp })
+    }
+
+    /// True while that same process runs: a process with its id runs and has
+    /// its stamp. A look that fails is false, never true.
+    pub fn runs(&self) -> bool {
+        pids::running_stamp(self.pid) == Some(self.stamp)
+    }
+}
+
+/// How long a clock holder counts as away (`due_to_end`), from 2.1.3-beta.24:
+/// from the later of the moment nobody was attached any more (`away_for`,
+/// None while someone is) and the last look that found the app process that
+/// launched it running (`app_seen_ago`, None when no look did). So the holder
+/// does not run out while that process runs, and once it is gone its away
+/// clock runs in full from the last look that found it, as it runs from a
+/// dropped connection.
+pub fn counted_away(away_for: Option<Duration>, app_seen_ago: Option<Duration>) -> Option<Duration> {
+    match (away_for, app_seen_ago) {
+        (Some(away), Some(seen)) => Some(away.min(seen)),
+        (away, _) => away,
+    }
+}
 
 pub struct Options {
     pub store: PathBuf,
@@ -652,6 +720,10 @@ struct Serve {
     paste_dir: Option<PathBuf>,
     /// One picture at a time for the session.
     paste_slot: paste::Slot,
+    /// The app process that launched the session (`AppProcess`), set once,
+    /// by the launch that started its program with an `appPid`. Read by the
+    /// clock; it is no lock.
+    app: OnceLock<AppProcess>,
 }
 
 /// A forwarder is counted from the moment its attach is taken, under the
@@ -1543,10 +1615,28 @@ impl Serve {
     fn clock(self: Arc<Self>) {
         let mut last_touch = Instant::now();
         let mut recorded_exit = false;
+        // The last look at the app process that launched the session, and the
+        // last look that found it running (`AppProcess`).
+        let mut app_looked: Option<Instant> = None;
+        let mut app_seen: Option<Instant> = None;
         loop {
             thread::sleep(TICK);
             if self.ending.load(Ordering::SeqCst) {
                 return;
+            }
+            // A clock holder nobody is attached to: once a second, does the
+            // app process that launched it still run? Looked at outside the
+            // state lock, which is taken only to read whether anyone is
+            // attached.
+            if let (Lifetime::Away(_), Some(app)) = (self.opts.lifetime, self.app.get()) {
+                let nobody = lock(&self.state).attached.is_none();
+                if nobody && app_looked.map_or(true, |t| t.elapsed() >= APP_LOOK_EVERY) {
+                    let now = Instant::now();
+                    app_looked = Some(now);
+                    if app.runs() {
+                        app_seen = Some(now);
+                    }
+                }
             }
             if !recorded_exit {
                 if let Some(code) = self.holder().and_then(|h| h.exit_code()) {
@@ -1571,6 +1661,12 @@ impl Serve {
                 let launched = st.holder.is_some();
                 let exited = st.holder.as_ref().map_or(false, |h| h.exit_code().is_some());
                 let away_for = st.away_since.map(|t| t.elapsed());
+                // A clock holder is not away while the app process that
+                // launched it was last seen running (`counted_away`).
+                let away_for = match self.opts.lifetime {
+                    Lifetime::Away(_) => counted_away(away_for, app_seen.map(|t| t.elapsed())),
+                    Lifetime::UntilEnded => away_for,
+                };
                 st.attached.is_none() && !st.launching && due_to_end(self.opts.lifetime, away_for, launched, exited, st.attached_once) && self.claim_end(&mut st)
             };
             if expired {
@@ -2185,6 +2281,12 @@ impl Serve {
                     st.holder = Some(Arc::new(h));
                     st.launching = false;
                 }
+                // The app process that sent this launch, read while it sends
+                // it: from now a clock holder does not run out while that
+                // process runs. One that cannot be read keeps nothing.
+                if let Some(app) = l.app_pid.and_then(AppProcess::of) {
+                    let _ = self.app.set(app);
+                }
                 self.update_record(mark_running);
                 let _ = conn.send_json(reply("term.launched", l.id, vec![("pid", Value::uint(u64::from(pid)))]));
             }
@@ -2455,6 +2557,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         forwarders: AtomicUsize::new(0),
         paste_dir,
         paste_slot: paste::Slot::new(),
+        app: OnceLock::new(),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -2500,7 +2603,7 @@ mod tests {
 
     #[test]
     fn hooks_is_offered_and_an_ack_of_it_allows_hook_events() {
-        assert_eq!(HOLDER_CAPS.to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste"]);
+        assert_eq!(HOLDER_CAPS.to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -2596,7 +2699,8 @@ mod tests {
 
     #[test]
     fn paste_is_offered_last_and_an_ack_of_it_asks_for_the_sessions_pictures() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&PASTE_CAP));
+        // Last until 2.1.3-beta.24, which offers `app` after it.
+        assert_eq!(HOLDER_CAPS[8], PASTE_CAP);
         assert_eq!(PASTE_CAP, "paste");
         let asked = |text: &str| acked_asked(text).map(|(_, a)| a.paste);
         // A helper tab on a remote machine: everything a holder offers.
@@ -2893,6 +2997,60 @@ mod tests {
             child: child.to_string(),
             code,
         }
+    }
+
+    /// `app` (2.1.3-beta.24) is offered last: a holder of now takes `appPid`
+    /// in a launch. An ack of it is taken and allows nothing more; no helper
+    /// mode acks it.
+    #[test]
+    fn app_is_offered_last_and_an_ack_of_it_changes_nothing() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&APP_CAP));
+        assert_eq!(APP_CAP, "app");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false })));
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&APP_CAP));
+        }
+    }
+
+    /// aicc_planning#473: a clock holder counts as away from the later of
+    /// the last detach or drop and the last look that found the app process
+    /// that launched it running. While that process runs (each look finds
+    /// it), the holder never runs out, however long nobody is attached (a
+    /// stalled app); once it is gone, the away clock runs in full from the
+    /// last look that found it; with none (no `appPid`, or a process that
+    /// could not be read at the launch), exactly as before.
+    #[test]
+    fn a_clock_holder_does_not_run_out_while_the_app_process_that_launched_it_runs() {
+        let secs = Duration::from_secs;
+        // Nobody attached for ten minutes, the app seen running a second ago.
+        assert_eq!(counted_away(Some(secs(600)), Some(secs(1))), Some(secs(1)));
+        assert!(!due_to_end(Lifetime::Away(120), counted_away(Some(secs(600)), Some(secs(1))), true, false, true), "a holder ran out while its app process ran");
+        // The app process gone 119 s ago (last seen then): not yet; 120 s: now.
+        assert!(!due_to_end(Lifetime::Away(120), counted_away(Some(secs(600)), Some(secs(119))), true, false, true));
+        assert!(due_to_end(Lifetime::Away(120), counted_away(Some(secs(600)), Some(secs(120))), true, false, true));
+        // Detached since the last look: the detach counts.
+        assert_eq!(counted_away(Some(secs(2)), Some(secs(30))), Some(secs(2)));
+        // No app process: today's clock, to the second.
+        assert_eq!(counted_away(Some(secs(119)), None), Some(secs(119)));
+        assert!(due_to_end(Lifetime::Away(120), counted_away(Some(secs(120)), None), true, false, true));
+        // Someone attached: not away, whatever was seen.
+        assert_eq!(counted_away(None, Some(secs(5))), None);
+        assert_eq!(counted_away(None, None), None);
+    }
+
+    /// This test process, read now, runs; the same id with any other stamp
+    /// (the id given to another process since) does not, and neither does
+    /// id 0.
+    #[test]
+    fn an_app_process_runs_only_with_its_own_id_and_stamp() {
+        let me = AppProcess::of(std::process::id()).expect("this process can be read");
+        assert!(me.runs());
+        assert!(!AppProcess { pid: me.pid, stamp: me.stamp.wrapping_add(1) }.runs(), "a reused id with another stamp counted as the app process");
+        assert!(!AppProcess { pid: me.pid, stamp: me.stamp.wrapping_sub(1) }.runs());
+        assert!(AppProcess::of(0).is_none());
+        assert!(!AppProcess { pid: 0, stamp: me.stamp }.runs());
     }
 
     /// The clock's decision (`due_to_end`): a clock holder ends at its away

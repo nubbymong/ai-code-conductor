@@ -564,6 +564,32 @@ describe('a crash: held terminals come back', () => {
     expect(held.attached!.ackedCaps).not.toContain('paste')
   })
 
+  it('aicc_planning#473: a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdefea'
+    spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
+    const sid = heldSessionId(id)
+    await until(() => !!helper.holders.get(sid)?.attached, 'the terminal to attach')
+    const plain = helper.holders.get(sid)!
+    expect(plain.launch).toMatchObject({ t: 'term.launch', appPid: process.pid })
+    expect(plain.attached!.ackedCaps).not.toContain('app')
+    const agent = 'abcdef0123456789abcdefeb'
+    spawnAgentPty(claudeTab(agent), SHELL, [], agentOpts())
+    const asid = heldAgentSessionId(agent, 'claude')
+    await until(() => !!helper.holders.get(asid)?.attached, 'the agent session to attach')
+    expect(helper.holders.get(asid)!.launch).toMatchObject({ t: 'term.launch', appPid: process.pid })
+    // A holder whose hello does not offer `app` (from before 2.1.3-beta.24),
+    // which would refuse the field: the launch is the frame it was.
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+    const older = 'abcdef0123456789abcdefec'
+    spawnPlainPty({ plain: true, sessionId: older }, SHELL, [], opts())
+    const osid = heldSessionId(older)
+    await until(() => !!helper.holders.get(osid)?.attached, 'the older holder\'s terminal to attach')
+    expect(Object.keys(helper.holders.get(osid)!.launch ?? {})).not.toContain('appPid')
+  })
+
   it("the redraw after a replay from the middle: one resize at the tab's size on the console built into Windows (a plain terminal, launched or taken over, and a Claude Code session), one row shorter and back on node-pty's bundled ConPTY and off Windows (2.1.3-beta.13, plan section A4)", async () => {
     const first = await startedWith(makeManager(), ON_BOTH)
     setSessionHelper(first)
