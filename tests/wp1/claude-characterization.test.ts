@@ -478,7 +478,7 @@ describe('C7: setup:isCliReady and setup:spawnCliSetup on the base', () => {
     fs.rmSync(home, { recursive: true, force: true })
   })
 
-  it('isCliReady is true only when ~/.claude/projects holds the mangled install folder', async () => {
+  it('isCliReady is true once ~/.claude/projects holds the mangled install folder', async () => {
     const { isCliReady } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
     // aicc_planning#467: the shared rule (the literal names are pinned in
     // tests/unit/main/setup-cli-ready.test.ts).

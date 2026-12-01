@@ -15,12 +15,19 @@ a message was offered the screen again on every new version.
 **Decision: three signals, any one is enough.**
 
 - The project folder, as before (a used machine has it).
-- Folder trust accepted for the setup folder in `~/.claude.json`
-  (`projects[<folder>].hasTrustDialogAccepted === true`). Claude Code saves it
-  when Yes is chosen in a folder other than the home folder, which is the
-  Windows install folder. Keys are matched with forward slashes and no slash at
-  the end, as given and by real path, and without letter case on Windows. The
-  remote trust pre-seed (`ssh-shim.ts`) already relies on the same flag.
+- Folder trust accepted in `~/.claude.json`
+  (`projects[<folder>].hasTrustDialogAccepted === true`) for the setup folder
+  or for any folder above it. Claude Code saves the flag when Yes is chosen in
+  a folder other than the home folder, which is the Windows install folder.
+  Its own trust check walks up from the folder it starts in (read in Claude
+  Code's code, not run), so when a folder above the install folder is already
+  trusted it asks nothing and saves nothing for the install folder: matching
+  only the folder's own key would bring the screen back there. Keys are
+  matched with forward slashes and no slash at the end, as given and by real
+  path, without letter case on Windows, and each walked up to its root with
+  the platform's own path rules (a folder beside it, below it, or whose name
+  only starts like it does not count). The remote trust pre-seed
+  (`ssh-shim.ts`) already relies on the same flag.
 - The setup folder is the home folder, and `~/.claude.json` says Claude Code
   finished its own first-run steps (`hasCompletedOnboarding === true`, sign-in
   included). There trust cannot outlast the session, so nothing else can show
@@ -28,27 +35,42 @@ a message was offered the screen again on every new version.
   folder trust lasts, so onboarding alone is not enough there.
 
 The file read is the real home's (`homedir()`), as the setup terminal runs with
-the app's own environment and no account profile; the same file the app's
-other Claude identity reads use. It is capped at 16 MB, never throws, and a
-file that is missing, not an object, or unreadable reads as no signal.
+the app's own environment and no account profile. It goes through the one
+reader of that file in `src/main/account-identity.ts` (`readHomeClaudeJson`),
+which the account e-mail read now uses too, so both share one 5 MB cap. It
+never throws, and a file that is missing, not an object, or unreadable reads as
+no signal.
 
 **Nothing to recover on disk.** The bug was a read: it left no state behind, so
 an existing user whose Claude Code is set up is no longer offered the screen
 from the first start of this version.
 
-**Still open.** Whether a trust-only setup in the Windows install folder saves
-the trust flag is inferred from Claude Code's behaviour in other folders, not
-yet observed: the post-merge live check settles it. A user whose Claude
+**Still open.** Whether a Yes in the Windows install folder saves the trust
+flag with no message sent is inferred from Claude Code's code and its
+behaviour in other folders, not yet observed: the post-merge live check
+settles it, and should also see a folder above the install folder trusted
+(no question asked, and the screen not offered again). A user whose Claude
 accounts are all the app's accounts still sees the screen (the real home's
 Claude Code is never set up); whether CLI setup should run under the primary
-account's profile is a separate decision. The Known issues entry in
-`src/shared/app-knowledge.ts` now describes only that remaining case.
+account's profile is a separate decision. Every signal is read in Claude
+Code's default places, so where CLAUDE_CONFIG_DIR is set for the setup
+terminal the check does not see what Claude Code saves there; the app's other reads of `~/.claude.json`
+ignore that variable too, so it wants one change for all of them rather than
+a patch here. The Known issues entry in `src/shared/app-knowledge.ts`
+describes both remaining cases and the Windows trust question.
 
 **Tests.** `tests/unit/main/setup-cli-ready.test.ts` gains the Linux-shaped
-state file (home trust false, onboarding done: ready on macOS and Linux), the
-Windows trust flag (ready; letter case and a slash at the end do not matter),
-and guards: onboarding not done, values that are not exactly true, trust for
-another folder, onboarding alone in the install folder, and a malformed,
-list-shaped or folder-shaped `~/.claude.json`. Seen red with the fix reverted
-(the four positive cases), and under two mutants: the home-only condition
-dropped, and the trust flag read as any truthy value.
+state file (home trust false, onboarding done: ready on macOS, Linux, and
+Windows with no install folder), the Windows trust flag (ready; letter case and
+a slash at the end do not matter), trust for a folder above the install folder
+(ready, both with fixed Windows folders and in a temporary folder), the real
+path match (a saved path with a step back up), and guards: onboarding not
+done, values that are not exactly true, trust for a folder beside, below, or
+named like the install folder, onboarding alone in the install folder, and a
+malformed, list-shaped or folder-shaped `~/.claude.json`. The same real path
+match through a junction or symbolic link is in
+`tests/unit/main/setup-cli-ready-links.test.ts`, which plants a link and so
+runs in CI and on the VM only. Seen red with the fix reverted and under
+mutants: the home-only condition dropped, the trust flag read as any truthy
+value, the walk up removed, a folder above matched by the start of its name,
+and the real path match removed.

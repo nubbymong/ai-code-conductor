@@ -143,13 +143,15 @@ const signedIn = { hasCompletedOnboarding: true, oauthAccount: { emailAddress: '
 const INSTALL_KEY = 'C:/Users/jane/AppData/Local/Programs/AI Code Conductor'
 
 describe('isCliReady after a setup with no message sent', () => {
-  it.each(['darwin', 'linux'] as const)('on %s, is ready once Claude Code has finished its own setup, though home trust lasted one session and no folder was made', (platform) => {
+  // The setup folder is the home folder on macOS and Linux, and on Windows
+  // when no install folder is saved (a Store package or a dev run).
+  it.each(['darwin', 'linux', 'win32'] as const)('on %s, is ready once Claude Code has finished its own setup, though home trust lasted one session and no folder was made', (platform) => {
     runAs(platform)
     writeClaudeState({ ...signedIn, projects: { [forwardSlashes(home)]: { hasTrustDialogAccepted: false } } })
     expect(isCliReady()).toBe(true)
   })
 
-  it.each(['darwin', 'linux'] as const)('on %s, is not ready while Claude Code has not finished its own setup in the home folder', (platform) => {
+  it.each(['darwin', 'linux', 'win32'] as const)('on %s, is not ready while Claude Code has not finished its own setup in the home folder', (platform) => {
     runAs(platform)
     writeClaudeState({ projects: { [forwardSlashes(home)]: { hasTrustDialogAccepted: false } } })
     expect(isCliReady()).toBe(false)
@@ -171,23 +173,68 @@ describe('isCliReady after a setup with no message sent', () => {
     expect(isCliReady(DEFAULT_WINDOWS_INSTALL, 'win32')).toBe(true)
   })
 
-  it('on Windows, is not ready when trust for the install folder is not true, or is for another folder', () => {
+  // Claude Code's own trust check walks up from the folder it starts in: when
+  // a folder above it is trusted it asks nothing there, and saves nothing for
+  // the folder itself (or only an entry with trust false).
+  it.each([
+    ['the folder it is in', 'C:/Users/jane/AppData/Local/Programs'],
+    ['the home folder', 'C:/Users/jane'],
+    ['the drive', 'C:/'],
+  ])('on Windows, is ready when Claude Code records trust for a folder above the install folder (%s), as it then asks nothing there', (_what, above) => {
+    writeClaudeState({ ...signedIn, projects: { [INSTALL_KEY]: { hasTrustDialogAccepted: false }, [above]: { hasTrustDialogAccepted: true } } })
+    expect(isCliReady(DEFAULT_WINDOWS_INSTALL, 'win32')).toBe(true)
+  })
+
+  it('on Windows, is not ready when trust is not true, or is for a folder that is neither the install folder nor above it', () => {
     writeClaudeState({ ...signedIn, projects: { [INSTALL_KEY]: { hasTrustDialogAccepted: false } } })
     expect(isCliReady(DEFAULT_WINDOWS_INSTALL, 'win32')).toBe(false)
-    writeClaudeState({ projects: { [INSTALL_KEY]: { hasTrustDialogAccepted: 'true' } } })
+    writeClaudeState({ projects: { [INSTALL_KEY]: { hasTrustDialogAccepted: 'true' }, 'C:/Users/jane': { hasTrustDialogAccepted: 'true' } } })
     expect(isCliReady(DEFAULT_WINDOWS_INSTALL, 'win32')).toBe(false)
-    writeClaudeState({ projects: { 'C:/Users/jane/AppData/Local/Programs': { hasTrustDialogAccepted: true }, 'C:/Users/jane': { hasTrustDialogAccepted: true } } })
+    // A folder beside it, one below it, two whose names only start like it or
+    // like a folder above it, and another drive.
+    writeClaudeState({
+      projects: {
+        'C:/Users/jane/AppData/Local/Programs/Other App': { hasTrustDialogAccepted: true },
+        'C:/Users/jane/AppData/Local/Programs/AI Code Conductor/resources': { hasTrustDialogAccepted: true },
+        'C:/Users/jane/AppData/Local/Programs/AI Code Conductor Old': { hasTrustDialogAccepted: true },
+        'C:/Users/jane/AppData/Local/Prog': { hasTrustDialogAccepted: true },
+        'D:/': { hasTrustDialogAccepted: true },
+      },
+    })
     expect(isCliReady(DEFAULT_WINDOWS_INSTALL, 'win32')).toBe(false)
   })
 
   // Trust in the install folder lasts, so Claude Code's own setup being done
-  // is not enough there: that rule is for the home folder alone.
+  // is not enough there: that rule is for the home folder alone. The home
+  // folder is above this install folder, so its trust is false here, as
+  // Claude Code records it.
   it('in the install folder, Claude Code having finished its own setup is not enough', () => {
     const installed = path.join(home, 'Programs', 'AI Code Conductor')
     fs.mkdirSync(installed, { recursive: true })
     state.installPath = installed
-    writeClaudeState({ ...signedIn, projects: { [forwardSlashes(home)]: { hasTrustDialogAccepted: true } } })
+    writeClaudeState({ ...signedIn, projects: { [forwardSlashes(home)]: { hasTrustDialogAccepted: false } } })
     expect(isCliReady()).toBe(false)
+  })
+
+  it('in the install folder, trust recorded for a folder above it (here the home folder) is enough', () => {
+    const installed = path.join(home, 'Programs', 'AI Code Conductor')
+    fs.mkdirSync(installed, { recursive: true })
+    state.installPath = installed
+    writeClaudeState({ projects: { [forwardSlashes(home)]: { hasTrustDialogAccepted: true } } })
+    expect(isCliReady()).toBe(true)
+  })
+
+  // Claude Code keys the real path of the folder it starts in. A link or a
+  // junction is the usual way the saved install folder differs from it; that
+  // case plants a link, so it is in setup-cli-ready-links.test.ts, which runs
+  // in CI and on the VM only. Here a step back up (`..`) in the saved path
+  // stands in for it.
+  it('matches the install folder by its real path when the saved path names it another way', () => {
+    const installed = path.join(home, 'Programs', 'AI Code Conductor')
+    fs.mkdirSync(installed, { recursive: true })
+    state.installPath = [home, 'Programs', '..', 'Programs', 'AI Code Conductor'].join(path.sep)
+    writeClaudeState({ projects: { [forwardSlashes(fs.realpathSync(installed))]: { hasTrustDialogAccepted: true } } })
+    expect(isCliReady()).toBe(true)
   })
 
   it.each([
