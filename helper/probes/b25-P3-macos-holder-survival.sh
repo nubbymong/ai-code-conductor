@@ -65,7 +65,8 @@ for x in $list; do p=\${x%%:*}; r=\${x#*:}; s=\${r%%:*}; own \"\$p\" \"\$s\" && 
 sleep 1
 [ -x \"\$d/aicc-helper\" ] && \"\$d/aicc-helper\" list --store \"\$d/store\" >/dev/null 2>&1
 for e in $(printf '%s ' "${ENDPOINTS[@]:-}"); do case \"\$e\" in */p3m-*.sock) rm -f -- \"\$e\";; esac; done
-rm -f -- \"\${d:?}/aicc-helper\" \"\${d:?}/store/.lock\" \"\${d:?}/store/\"*.json
+rm -f -- \"\${d:?}/aicc-helper\" \"\${d:?}/store/.lock\"
+[ -d \"\${d:?}/store\" ] && find \"\${d:?}/store\" -maxdepth 1 -type f -name '*.json' -exec rm -f {} +
 [ -d \"\${d:?}/store\" ] && rmdir -- \"\${d:?}/store\"
 rmdir -- \"\${d:?}\"
 $(printf '%s\n' "$PREP" | sed -n 's/^@@rundir \(.*\) absent$/rmdir -- "\1" 2>\/dev\/null/p')
