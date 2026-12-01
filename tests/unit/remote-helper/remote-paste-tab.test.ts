@@ -17,7 +17,8 @@
  *   list mode, before the bridge). There: its image paste works, the picture
  *   sent by file.put and the key typed; not there, or no answer: not
  *   available, the paste route sends nothing and types nothing, never a
- *   path, and the log says why once. The key is read again at this start,
+ *   path, and the log says why once. A host that holds that read holds the
+ *   attach no longer than STANDIN_READ_MS. The key is read again at this start,
  *   and the holder's size is NOT read before the attach (a helper tab on
  *   another machine shows its replay as before: the screen read is for the
  *   paste only); a kept session whose launch does not ask runs no `standin`;
@@ -26,9 +27,10 @@
  * route port. Mutants this must catch: the holder's size read before a kept
  * attach; the stand-in taken as there for a launch that does not ask; the
  * stand-in taken as there at an attach whose `standin` did not say `clip
- * ok`; and (the 2.1.3-beta.25 defect) an attach that reads no stand-in.
+ * ok`; (the 2.1.3-beta.25 defect) an attach that reads no stand-in; and a
+ * stand-in read held to the 60 s of any other exec.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -36,7 +38,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, remoteTabScreen, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
+import { STANDIN_READ_MS, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { helperPasteRoute } from '../../../src/main/paste/helper-route'
 import { notPasted } from '../../../src/shared/clipboard-paste'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -292,6 +294,47 @@ describe('an attach to a session kept for the tab', () => {
     expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no answer); image paste in this tab is not available`])
     second.kill()
     await until('let go again', () => holder.attached === null)
+  })
+
+  it('a host that holds the stand-in read: the attach waits for it no longer than its bound, then goes on, its image paste not available, said as no answer', async () => {
+    expect(STANDIN_READ_MS).toBe(10_000)
+    plugIn()
+    const id = 'paste-tab-kept-stalled'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host(holder, {}, true)
+    const first = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    first.kill()
+    await until('let go', () => holder.attached === null)
+    host(holder, rebound, true)
+    ssh.host.hang = (c) => c.script === 'standin'
+    forgetRemoteHelperTab(id)
+    // Only the timers are faked, and they run on with the clock, so the
+    // start's own steps go as usual; the test moves the clock past the read's bound.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30) as unknown as RemoteHelperPty
+      await until('the stand-in read', () => ssh.calls.some((c) => c.script === 'standin'))
+      const read = ssh.children[ssh.calls.findIndex((c) => c.script === 'standin')]
+      // Short of its bound, the attach still waits for the read.
+      await vi.advanceTimersByTimeAsync(STANDIN_READ_MS - 2_000)
+      expect(read.killed).toBe(false)
+      expect(holder.attached).toBeNull()
+      // At its bound the read is ended and the attach goes on, long before
+      // the 60 s any other exec may take.
+      await vi.advanceTimersByTimeAsync(3_000)
+      await until('attached again', () => holder.attached !== null)
+      expect(read.killed).toBe(true)
+      expect(second.attachedToKept).toBe(true)
+      expect(second.clipStandInReady).toBe(false)
+      expect(remoteTabPaste(id)!.standIn).toBe(false)
+      expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no answer); image paste in this tab is not available`])
+      second.kill()
+      await until('let go again', () => holder.attached === null)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a kept session whose launch does not ask: no stand-in read or taken as there, and no screen read', async () => {

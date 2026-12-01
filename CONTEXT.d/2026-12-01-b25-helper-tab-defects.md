@@ -18,7 +18,12 @@ beta.24 and was not touched.
   it (writes nothing) when this start's launch asks for the stand-in on a
   Linux host; `clip ok` makes image paste available. Left as known issues: an
   attach whose account does not read as signed in there (no key is read on
-  that path), and a session started before 2.1.3-beta.21.
+  that path), and a session started before 2.1.3-beta.21. The read stays on
+  the attach's way (one more ssh connection before the terminal is shown),
+  so the paste route sees a settled answer from the first moment; it is
+  bounded by `STANDIN_READ_MS` (10 s, just over ssh's 8 s ConnectTimeout),
+  not the 60 s of other execs. A host that stalls past it leaves image paste
+  not available in that tab, logged as "no answer".
 - **A canvas note sent as an SSH Persistent tab closes, restarts or quits is
   sent.** The note's Enter goes as its own write about 0.3 s after its line.
   It is now owed to the session (`RemoteHelperPty.owedWrite`, read off the

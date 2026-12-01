@@ -334,6 +334,14 @@ function waitBeforeNextStart(sid: string, until: Promise<void>): void {
  *  go of its holder. */
 export const OWED_WRITE_WAIT_MS = 3_000
 
+/** 2.1.3-beta.25 (aicc_planning#484): the longest an attach to a kept
+ *  session waits for its `standin` read (readKeptStandIn), which runs before
+ *  the terminal is shown. Just over ssh's own ConnectTimeout (8 s, ssh-exec.ts),
+ *  so a slow connect still answers; a host that stalls past it holds the
+ *  attach this long, not the 60 s of any other exec, and image paste in that
+ *  tab is then not available. */
+export const STANDIN_READ_MS = 10_000
+
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
 
@@ -758,13 +766,15 @@ export class RemoteDriver implements HelperPtyDriver {
    *  wrote it did. A stand-in that is not there (a session kept since before
    *  2.1.3-beta.21, or one its launch could not write), or a host that does
    *  not answer, leaves image paste not available, and the log says why
-   *  once. Never fails the attach. */
+   *  once. Never fails the attach. It stays on the attach's way (one more
+   *  ssh connection before the terminal is shown), so the paste route reads
+   *  a settled answer from the start; STANDIN_READ_MS bounds it. */
   private async readKeptStandIn(sid: string, launch: RemoteLaunch): Promise<void> {
     if (clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) === null) return
     let said: string | undefined
     try {
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid])
+      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
       if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
       const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
       said = result?.ok ? result.values.get('clip') : undefined
