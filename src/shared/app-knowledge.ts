@@ -282,8 +282,6 @@ A Terminal only SSH config with an After connecting, run command is asked first,
 
 Quitting types into a terminal only where the app started the assistant. An SSH tab where you pressed Skip and started Claude by hand is closed when you quit and is not sent /exit, because the app did not start that Claude. In the other direction, the app sees an assistant it started end only in the moment after launch, so one you ended later by hand (/exit, then something else started in the same tab) can still be sent the exit keys when you quit. Workaround: type /exit in a tab yourself before you quit when you want that Claude to end cleanly.
 
-Remote sessions through the session helper (preview): Restart on a tab whose Connection is SSH starts a new conversation (an SSH Persistent tab keeps its conversation). Workaround: type /resume in the tab to pick the earlier conversation up.
-
 Remote sessions through the session helper (preview): an Agent Canvas note sent just as you close, quit or restart an SSH Persistent tab can stay typed, unsent, at that session's prompt. After a close or a restart the canvas says it was not sent; after a quit it says nothing. Workaround: when the tab is back, press Enter there to send that line; type it into the session yourself, as the canvas suggests, only when it is not already at the prompt.
 
 Remote sessions through the session helper (preview): a key with a passphrase works only while the ssh agent holds it, and the Windows OpenSSH Authentication Agent service is off by default. Workaround: start that service and run ssh-add for the key once, or use a key without a passphrase for that machine.
