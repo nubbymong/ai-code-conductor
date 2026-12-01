@@ -10,7 +10,7 @@
 // are injectable so tests never touch the live ~/.claude. Profile metadata is
 // persisted as an atomic profiles.json under the profiles root (NOT via
 // config-manager) so _setRootsForTest is a total seam.
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -256,8 +256,10 @@ const IS_WINDOWS = process.platform === 'win32'
 const ICACLS = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe')
 /** SYSTEM by SID: the account NAME is localized, the SID never is. */
 const SYSTEM_SID = '*S-1-5-18'
-/** Best-effort has to mean bounded -- the resources dir may be a network share. */
-const ICACLS_TIMEOUT_MS = 5000
+/** Best-effort has to mean bounded -- the resources dir may be a network share.
+ *  Every icacls run has this limit, on the main thread or off it; a session
+ *  start's wait for its folders is bounded from it (spawn-folders-ahead.ts). */
+export const ICACLS_TIMEOUT_MS = 5000
 /**
  * Every icacls invocation this module makes, reads included.
  *
@@ -337,6 +339,12 @@ export function windowsAclEntries(target: string): string[] {
       encoding: 'utf8', windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
     })
   } catch { return [] }
+  return aclEntriesIn(out, target)
+}
+
+/** The entries in what icacls printed for a read of `target`
+ *  (windowsAclEntries), however the read was started. */
+function aclEntriesIn(out: string, target: string): string[] {
   return out
     .split(/\r?\n/)
     .map((line) => (line.startsWith(target) ? line.slice(target.length) : line).trim())
@@ -518,8 +526,93 @@ function icaclsStatus(args: string[]): number | null {
   }
 }
 
-function icacls(args: string[]): boolean {
-  return icaclsStatus(args) === 0 /* else a principal did not resolve, or icacls is unavailable */
+// ── One sequence, two ways to start icacls (aicc_planning#451) ─────────────
+// The hardening below is written ONCE, as a sequence that asks for icacls
+// runs (AclStep) and is handed back what each one answered. hardenDirAclWindows
+// runs it on the main thread with execFileSync, exactly as it always ran.
+// hardenCredentialDirOffThread runs the SAME sequence with each run started by
+// execFile and awaited, so the main thread is free while icacls runs: a
+// session start used to hold it for fifteen runs back to back, 1.15-1.36 s
+// under load. What is run, in what order, and what each answer means are the
+// sequence's, so the two cannot drift apart; only how a run is started and
+// waited for differs.
+
+/** One icacls run the sequence asks for: a read of a folder's list, or a run
+ *  whose exit code is the answer. */
+type AclStep = { read: string } | { run: string[] }
+/** What a step is answered with: a read's entries (windowsAclEntries), or a
+ *  run's exit code (icaclsStatus: null when it never exited on its own). */
+type AclAnswer = string[] | number | null
+type AclSteps<T> = Generator<AclStep, T, AclAnswer>
+
+/** A read of `target`'s list, as the sequence asks for it. */
+function* readAclStep(target: string): AclSteps<string[]> {
+  const answer = yield { read: target }
+  return Array.isArray(answer) ? answer : []
+}
+
+/** An icacls run with `args`, as the sequence asks for it: its exit code. */
+function* runAclStep(args: string[]): AclSteps<number | null> {
+  const answer = yield { run: args }
+  return typeof answer === 'number' ? answer : null
+}
+
+/** Run `steps` on this thread: each icacls run holds it (execFileSync). */
+function runAclStepsHere<T>(steps: AclSteps<T>): T {
+  let r = steps.next()
+  while (!r.done) r = steps.next('read' in r.value ? windowsAclEntries(r.value.read) : icaclsStatus(r.value.run))
+  return r.value
+}
+
+/** Run `steps` with each icacls run started by execFile and awaited: the
+ *  main thread is free while one runs. Rejects only if the sequence itself
+ *  throws, which it does not. */
+async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
+  let r = steps.next()
+  while (!r.done) r = steps.next('read' in r.value ? await windowsAclEntriesOffThread(r.value.read) : await icaclsStatusOffThread(r.value.run))
+  return r.value
+}
+
+/** windowsAclEntries with icacls started by execFile and awaited: the same
+ *  program, arguments and time limit, the same limit on what it may print
+ *  (Node's default for both, past which the read is killed and fails), and
+ *  the same answer (no entries when the read failed in any way). Never
+ *  rejects. */
+function windowsAclEntriesOffThread(target: string): Promise<string[]> {
+  icaclsCallsMade++
+  return new Promise((resolve) => {
+    try {
+      execFile(ICACLS, [target], { encoding: 'utf8', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
+        resolve(err ? [] : aclEntriesIn(String(stdout), target))
+      })
+    } catch { resolve([]) }
+  })
+}
+
+/** icaclsStatus with icacls started by execFile and awaited: 0 when it
+ *  succeeded, its exit code when it exited on its own with another, and null
+ *  when it never got that far (killed on the time limit, failed to start).
+ *  The same program, arguments and time limit. One difference it cannot
+ *  avoid: execFile always pipes what icacls prints, where icaclsStatus
+ *  discards it, and kills a run that prints past its limit. A write killed
+ *  part-way would stop icacls part-way through its list of changes, so a
+ *  run's output has no size limit here (`maxBuffer: Infinity`); the time
+ *  limit bounds it, as it bounds the synchronous run. Never rejects. */
+function icaclsStatusOffThread(args: string[]): Promise<number | null> {
+  icaclsCallsMade++
+  return new Promise((resolve) => {
+    try {
+      execFile(ICACLS, args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, maxBuffer: Infinity }, (err) => {
+        if (!err) { resolve(0); return }
+        // `code` is the exit code only for a process that exited on its own;
+        // a kill on the time limit sets `killed`/`signal`, and a failed start
+        // sets `code` to a string such as ENOENT. Read through `?.`, as
+        // icaclsStatus does, for a mocked child_process.
+        const e = err as { code?: unknown; killed?: unknown; signal?: unknown } | null | undefined
+        resolve(e?.killed === true || (e?.signal ?? null) !== null || typeof e?.code !== 'number' ? null : e.code)
+      })
+    } catch { resolve(null) }
+  })
 }
 
 /**
@@ -685,11 +778,17 @@ let learnAttemptsLeft = LEARN_ATTEMPT_MAX
  * observing safe: an unhardened DACL is never a template, so the shape-matching
  * this replaced -- which read `[Everyone:(OI)(CI)(F), <user>:(OI)(CI)(F)]` as
  * hardened -- cannot come back through here.
+ *
+ * A step of the hardening sequence (runAclStepsHere / runAclStepsOffThread).
+ * Run off the thread, another sequence can learn the pair while this read
+ * runs; the pair is then kept as learned, never learned a second time.
  */
-function learnHardenedPrincipals(dir: string): void {
+function* learnHardenedPrincipals(dir: string): AclSteps<void> {
   if (hardenedPrincipals || learnAttemptsLeft <= 0) return
   learnAttemptsLeft--
-  const entries = windowsAclEntries(dir).filter((e) => !unremovableAclPrincipals.has(aclEntryPrincipal(e)))
+  const read = yield* readAclStep(dir)
+  if (hardenedPrincipals) return
+  const entries = read.filter((e) => !unremovableAclPrincipals.has(aclEntryPrincipal(e)))
   if (entries.length < 1 || entries.length > 2) return
   if (!entries.every((e) => !e.includes('(I)') && e.endsWith(':(OI)(CI)(F)'))) return
   const principals = new Set(entries.map(aclEntryPrincipal))
@@ -706,6 +805,7 @@ export function _resetAclStateForTest(): void {
   learnAttemptsLeft = LEARN_ATTEMPT_MAX
   fallbackUnprovenLogged.clear()
   provenOwnerOnlyDirs.clear()
+  hardeningOffThread.clear()
 }
 
 /** How long a folder stays remembered as owner-only (`provenOwnerOnlyDirs`). */
@@ -729,7 +829,11 @@ const HARDENED_DIR_MEMO_MAX = 512
  *     list. A write is never remembered, read back or not, nor a `false` or
  *     any fallback outcome: the next call reads, and that read decides. So a
  *     folder that needed hardening costs a read and a write, then one read,
- *     then nothing.
+ *     then nothing. A read started off the main thread
+ *     (hardenCredentialDirOffThread) is the same read and counts the same,
+ *     except that one during which any folder was forgotten
+ *     (`forgetHardenedDir`) is not remembered: the main thread runs on while
+ *     it waits, and the write that failed may have been into this folder.
  *   * Keyed by the resolved path, compared as the file system compares names
  *     (`folderKey`), and tied to the folder's file identity (`realFolderId`,
  *     taken BEFORE the read that proves it and checked again after, so a
@@ -751,6 +855,10 @@ const HARDENED_DIR_MEMO_MAX = 512
  *     through it (the session state and the saved price lists).
  */
 const provenOwnerOnlyDirs = new Map<string, { id: string; at: number }>()
+
+/** How many times forgetHardenedDir has run: a read that began before the
+ *  last one is not remembered (readAndProve). */
+let forgetsSoFar = 0
 
 /** Whether `dir` was proven owner-only within the last ten minutes and is
  *  still the same folder. Anything else forgets it. Never throws. */
@@ -790,7 +898,25 @@ function noteProvenOwnerOnly(dir: string, idBefore: string | null): void {
  * compares names). Never throws.
  */
 export function forgetHardenedDir(dir: string): void {
+  forgetsSoFar++
   try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
+}
+
+/**
+ * The read that begins every hardening of `dir`: its entries, and whether
+ * they are the owner-only list. When they are, the folder is remembered
+ * (`provenOwnerOnlyDirs`) if it is still the folder the read began on and no
+ * folder was forgotten while the read ran (the second can only happen to a
+ * read started off the main thread).
+ */
+function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: boolean }> {
+  // Before the read, so what is remembered is the folder the read saw.
+  const idBefore = realFolderId(dir)
+  const forgetsBefore = forgetsSoFar
+  const entries = yield* readAclStep(dir)
+  if (!windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) return { entries, ownerOnly: false }
+  if (forgetsSoFar === forgetsBefore) noteProvenOwnerOnly(dir, idBefore)
+  return { entries, ownerOnly: true }
 }
 
 /**
@@ -928,6 +1054,7 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * folder, and every call that is not such a hit, runs exactly the sequence
  * above, noted as one main-thread operation for the jank detector
  * (`execFileSync` holds the thread for every run of it).
+ * hardenCredentialDirOffThread runs the same sequence without holding it.
  *
  * Never throws. Every caller sits on a session-spawn or config-write path where
  * a permissions failure must not be fatal -- including the case where a mocked
@@ -939,19 +1066,17 @@ export function hardenDirAclWindows(dir: string): boolean {
   if (spellings.length === 0) return false
   if (isProvenOwnerOnly(dir)) return true
   const end = noteMainThreadOp(ICACLS_OP_LABEL)
-  try { return readThenHardenDirAcl(dir, spellings) } finally { end() }
+  try { return runAclStepsHere(readThenHardenDirAcl(dir, spellings)) } finally { end() }
 }
 
 /** `hardenDirAclWindows` past its remembered-folder answer: the read, and the
- *  writes when the read does not show the owner-only list. */
-function readThenHardenDirAcl(dir: string, spellings: string[]): boolean {
-  // Before the read, so what is remembered is the folder the read saw.
-  const idBefore = realFolderId(dir)
-  const entries = windowsAclEntries(dir)
-  if (windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) {
-    noteProvenOwnerOnly(dir, idBefore)
-    return true
-  }
+ *  writes when the read does not show the owner-only list. The steps of one
+ *  sequence, run here or off the thread (runAclStepsHere,
+ *  runAclStepsOffThread). */
+function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boolean> {
+  const first = yield* readAndProve(dir)
+  if (first.ownerOnly) return true
+  const entries = first.entries
 
   for (const principal of spellings) {
     const grants = ['/inheritance:r', '/grant:r', `${principal}:(OI)(CI)F`, `${SYSTEM_SID}:(OI)(CI)F`]
@@ -966,8 +1091,8 @@ function readThenHardenDirAcl(dir: string, spellings: string[]): boolean {
     // it resolved, so there is no window in which the app has no access. A
     // granted principal's allow entry that `/grant:r` leaves in place is taken
     // here too (`/remove:g`), ahead of the grant that writes its entry again.
-    if (removals.length > 0 && icacls([dir, ...removals, ...grants])) {
-      if (strandedAtStart === 0) learnHardenedPrincipals(dir)
+    if (removals.length > 0 && (yield* runAclStep([dir, ...removals, ...grants])) === 0) {
+      if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
       return true
     }
 
@@ -980,9 +1105,9 @@ function readThenHardenDirAcl(dir: string, spellings: string[]): boolean {
     // write (`/remove:g`, then the grants; stripAndGrantRemovals), so the
     // fallback below never has to name either. Those removals name the two as
     // the grants do, so they add no way for this write to fail.
-    if (!icacls([dir, ...stripAndGrantRemovals(entries, principal), ...grants])) continue
+    if ((yield* runAclStep([dir, ...stripAndGrantRemovals(entries, principal), ...grants])) !== 0) continue
     if (removals.length === 0) {
-      if (strandedAtStart === 0) learnHardenedPrincipals(dir)
+      if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
       return true
     }
 
@@ -992,7 +1117,7 @@ function readThenHardenDirAcl(dir: string, spellings: string[]): boolean {
     // below removes it, so through it the process keeps the right to write
     // this DACL (WRITE_DAC) for every one of them, whoever owns the folder.
     // Without that read-back nothing more is removed.
-    const now = windowsAclEntries(dir)
+    const now = yield* readAclStep(dir)
     const own = grantedUserEntryPrincipal(now, entries, principal)
     if (!own) {
       logFallbackUnproven(dir)
@@ -1030,7 +1155,7 @@ function readThenHardenDirAcl(dir: string, spellings: string[]): boolean {
     for (let i = 1; i < oneByOne.length; i += 2) {
       const option = oneByOne[i - 1]
       const target = oneByOne[i]
-      const status = icaclsStatus([dir, option, target, ...grants])
+      const status = yield* runAclStep([dir, option, target, ...grants])
       if (status === 0) continue
       // Memoised in the spelling icacls PRINTS, which is what both the removal
       // builder and the skip check compare against -- a bare SID is handed to
@@ -1047,10 +1172,10 @@ function readThenHardenDirAcl(dir: string, spellings: string[]): boolean {
     // nothing it did; its result is the answer -- reporting success after a
     // grant that did not land would report a folder the app cannot use as
     // hardened.
-    const regranted = icacls([dir, ...grants])
+    const regranted = (yield* runAclStep([dir, ...grants])) === 0
     // A principal still on the DACL that the memo does not discount makes the
     // read-back unable to match, so it is not paid for.
-    if (regranted && stranded === 0) learnHardenedPrincipals(dir)
+    if (regranted && stranded === 0) yield* learnHardenedPrincipals(dir)
     return regranted
   }
   return false
@@ -1064,6 +1189,73 @@ export function hardenCredentialDir(dir: string): boolean {
   if (!IS_POSIX) return hardenDirAclWindows(dir)
   try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ return false }
   return true
+}
+
+/** The folders being hardened off the main thread now, by key (`folderKey`),
+ *  and whether that run ends with the read that proves a folder it wrote: a
+ *  second call for one of them joins the first rather than running the
+ *  sequence again beside it. */
+const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: boolean }>()
+
+/**
+ * hardenCredentialDir without holding the main thread (aicc_planning#451): on
+ * Windows the same sequence hardenDirAclWindows runs, with every icacls run
+ * started by execFile and awaited (runAclStepsOffThread), the same answer and
+ * the same memo; on POSIX the same chmod, which starts nothing.
+ *
+ * For the work a caller does AHEAD of a synchronous writer, so that when the
+ * writer's own hardenCredentialDir runs it finds the folder proven and starts
+ * no icacls (spawn-folders-ahead.ts). It never takes the place of that call:
+ * every writer still hardens its folder and only then writes, on the main
+ * thread, and a folder this could not prove is hardened there exactly as
+ * before. Nothing here writes into the folder.
+ *
+ * A folder that needed writing is not remembered by the write (see
+ * `provenOwnerOnlyDirs`); the next call's read is what proves it. With
+ * `readBackAfterWrite`, that read is made here too, off the thread, once the
+ * sequence has answered true, so the writer's call that follows starts
+ * nothing. It is the caller's choice because it is only worth its cost for a
+ * folder whose writer will ask the memo: ~/.claude, yes; the canvas plugin's
+ * folders, no (the spawn checks that tree itself and hardens nothing in a
+ * tree it finds ready, and a rebuild makes new folders). Without it, this asks
+ * icacls exactly what hardenDirAclWindows asks.
+ *
+ * A call that joins one without the read, and wants it, waits for that run
+ * and then makes the read itself; a later call joins the read too.
+ *
+ * Never rejects.
+ */
+export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterWrite: boolean }): Promise<boolean> {
+  if (IS_POSIX) return Promise.resolve(hardenCredentialDir(dir))
+  const spellings = windowsAclPrincipals()
+  if (spellings.length === 0) return Promise.resolve(false)
+  if (isProvenOwnerOnly(dir)) return Promise.resolve(true)
+  let key: string
+  try { key = folderKey(dir) } catch { return Promise.resolve(false) }
+  const readBack = opts.readBackAfterWrite === true
+  const running = hardeningOffThread.get(key)
+  if (running && (running.readBack || !readBack)) return running.run
+  const run = (async (): Promise<boolean> => {
+    try {
+      const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir, spellings))
+      if (readBack && hardened && !isProvenOwnerOnly(dir)) await runAclStepsOffThread(readAndProve(dir))
+      return hardened
+    } catch {
+      return false
+    }
+  })()
+  const entry = { run, readBack }
+  hardeningOffThread.set(key, entry)
+  void run.then(() => { if (hardeningOffThread.get(key) === entry) hardeningOffThread.delete(key) })
+  return run
+}
+
+/** Whether hardenCredentialDir(dir) would start icacls on the main thread
+ *  if it ran now: on Windows, with a user to name, for a folder not proven
+ *  owner-only within the last ten minutes. Starts nothing. */
+export function credentialDirHardeningStartsIcacls(dir: string): boolean {
+  if (IS_POSIX) return false
+  return windowsAclPrincipals().length > 0 && !isProvenOwnerOnly(dir)
 }
 
 /** The app-managed roots below which every credential/identity/backup directory
@@ -1127,6 +1319,22 @@ export function mkdirSecure(dir: string): void {
     if (parent === cur) break
     cur = parent
   }
+}
+
+/**
+ * Make `dir` itself, once: not its parents (a parent that is not there fails,
+ * it is not made from here) and not over anything already there (that fails
+ * too). For a tree made folder by folder, each under a parent the caller made
+ * itself, once that parent's hardening has answered (the canvas plugin's
+ * rebuild). Returns the new folder's file identity (`realFolderId`), for the
+ * caller to ask later whether the folder at that path is still this one;
+ * throws when it is not a real folder once made.
+ */
+export function mkdirOnce(dir: string): string {
+  fs.mkdirSync(dir)
+  const id = realFolderId(dir)
+  if (id === null) throw new Error(`${dir} is not a folder once made`)
+  return id
 }
 /** Atomic write of a credential file with a restrictive 0o600 mode (POSIX),
  *  creating parent dirs (subsumes the old plain atomicWriteFile). Into a
@@ -1474,7 +1682,7 @@ const CASE_FOLDING_PATHS = IS_WINDOWS || process.platform === 'darwin'
 const folderKey = (dir: string): string => { const r = path.resolve(dir); return CASE_FOLDING_PATHS ? lowerAsciiLetters(r) : r }
 
 /** The folder's file identity when it is a real folder (never a link), else null. */
-function realFolderId(dir: string): string | null {
+export function realFolderId(dir: string): string | null {
   try {
     const st = fs.lstatSync(dir, { bigint: true })
     return !st.isSymbolicLink() && st.isDirectory() ? `${st.dev}:${st.ino}` : null

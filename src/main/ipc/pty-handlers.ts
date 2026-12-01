@@ -59,6 +59,7 @@ import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-star
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
+import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
@@ -1075,7 +1076,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const elevatedWindowsShell = options?.shellOnly === true && !options.ssh && process.platform === 'win32'
       && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) === true
     const holdForGsudo = elevatedWindowsShell && launchLookupsArmed() && !gsudoAnswerKept()
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo ? beginSpawnPreparation(win, sessionId, launchProvider) : null
+    // aicc_planning#451: on Windows, a local Claude Code session start whose
+    // spawn would make a folder owner-only on the main thread (~/.claude,
+    // where it writes its token files, and the canvas plugin's tree) waits,
+    // as a prepared spawn, while that is done off the main thread
+    // (spawn-folders-ahead.ts). The spawn's own writers then find their
+    // folders done and start no icacls; each still makes its folder
+    // owner-only before it writes, as it always did. Only a session start
+    // writes them: a sign-in tab counts as a Claude Code launch above, but it
+    // is terminal-only and writes none of them, so it never waits for them.
+    const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
+    const holdForSpawnFolders = startWritesSpawnFolders && spawnFoldersWantHardeningAhead()
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1276,6 +1288,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // PATH refresh, first lookup and version probe (holdForClaudeLookup
       // above).
       if (holdForClaudeLookup) await awaitClaudeStartLookup()
+      // The spawn's folders (holdForSpawnFolders above), made owner-only off
+      // the main thread before the spawn writes into them. Asked again here,
+      // as the walk below is, for a session start held for any wait above,
+      // not only one held for this: what was true when the hold was decided
+      // can have changed while the launch waited for something else (a
+      // folder's ten minutes as proven have run out, or another start has
+      // begun the plugin's rebuild, which this one then joins rather than
+      // wiping the tree under it at its spawn). hardenSpawnFoldersAhead does
+      // only what is still wanted, and nothing once all of it is done. It
+      // waits at most SPAWN_FOLDERS_WAIT_MS (one icacls run's time limit and
+      // as long again); past that the launch goes on, and the spawn's writers
+      // do their folders themselves, as before. Before the walk below, not
+      // after it, so the walk is asked once this wait is over too.
+      if (preparation && startWritesSpawnFolders) await hardenSpawnFoldersAhead()
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.
       // Asked again here, after every wait above, for any launch held for

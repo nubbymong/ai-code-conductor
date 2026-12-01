@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9b7f150fa84a0327417ef01bd7dc91b9a00bf4ab966762b857f0af3873d4fb71",
-  "manifestHead": "4cc164fb07425bc4a50d44ae4eb7dbc22a740966",
+  "manifestPathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
+  "manifestHead": "d41e881fc63010866057bb4da9c1810b6617c9ed",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9112,6 +9112,17 @@
       "disposition": "added",
       "evidence": "new 2.1.1-beta.3 test (tests/unit/main/pty-spawn-waits-for-script-folders.test.ts): while the start's check of the resources folder's scripts folders and the deploys into them still run, a local Claude Code or Codex launch is held as a prepared spawn and starts once they have run; a close while it waits starts nothing; a launch over SSH or a terminal-only one is not held (WP1.68); tests/unit/main/pty-spawn-waits-for-script-folders.test.ts",
       "note": "created by the 2.1.1-beta.3 scripts folders change; the Codex launch case added in its review fix pass"
+    },
+    {
+      "path": "tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.24 test (tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts): a local Claude Code start whose folders are still to make owner-only is held as a prepared spawn while that is done off the main thread, and starts once it is done; a close while it waits starts nothing; a launch over SSH, a terminal-only one or a Codex one is not held (WP1.68); tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
+      "note": "created by the aicc_planning#451 change (session folders made owner-only off the main thread); the Codex launch is named only as a launch this does not hold"
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",

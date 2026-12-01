@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T13:37:06.232Z",
-  "head": "4cc164fb07425bc4a50d44ae4eb7dbc22a740966",
-  "tree": "2d8658cfead32f35557bff37bb14816a0e50c1e5",
+  "generatedAt": "2026-12-01T13:46:11.853Z",
+  "head": "d41e881fc63010866057bb4da9c1810b6617c9ed",
+  "tree": "203f591e630059fdd10c88acec4252b8bbeb984e",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4160,
-  "excludedFileCount": 685,
-  "scannedFileCount": 3475,
+  "trackedFileCount": 4163,
+  "excludedFileCount": 686,
+  "scannedFileCount": 3477,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1169,
-  "pathDigest": "9b7f150fa84a0327417ef01bd7dc91b9a00bf4ab966762b857f0af3873d4fb71",
+  "matchedPathCount": 1170,
+  "pathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -6351,6 +6351,14 @@
         "P13"
       ],
       "lineCount": 21
+    },
+    {
+      "path": "tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 11
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",

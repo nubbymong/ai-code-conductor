@@ -38,6 +38,7 @@ import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } 
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
+import { armSpawnFoldersAhead } from './spawn-folders-ahead'
 import { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync } from './claude-cli-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
 import { providerProbeRefusal } from './provider-launch-gate'
@@ -608,6 +609,11 @@ if (!gotTheLock) {
       accountsWork,
       discover: discoverProvidersAtStart,
     })
+    // From here a local Claude Code start on Windows makes its folders
+    // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
+    // aicc_planning#451), rather than in the spawn, on it. Armed before the
+    // window and the pty handlers (below), so no start is asked for earlier.
+    armSpawnFoldersAhead()
     // Usage track MP3, D5: the Account usage page reads nothing of Claude Code
     // (no credential, refresh or request) while it is switched off, by the
     // same rule. Set here, before the usage handlers are registered below.
