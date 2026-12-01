@@ -252,7 +252,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     expect(launches(holder)).toBe(1)
     // 1.1's contract: the host reads and the field read run at every start,
     // launch or attach (section 3's readHostForStart), so the label is set again.
-    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
+    // 2.1.3-beta.25 (aicc_planning#484): and the attach reads the session's
+    // clipboard stand-in (`standin`, which writes nothing), as its launch asks for one.
+    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
     expect(s.accounts).toEqual([[id, { account: 'dev@example.com' }], [id, { account: 'home@example.com' }]])
     expect((second as RemoteHelperPty).attachedToKept).toBe(true)
     // The queued hook event comes once, as this tab's.

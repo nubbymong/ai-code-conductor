@@ -641,6 +641,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | --- | --- | --- |
 | hello; a one-shot exec | 20 s; 60 s, from ssh start, paused while an askpass prompt is open | `no-hello`; ssh stopped, exec failed |
 | the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group when its standard output closes |
+| the `standin` read at an attach to a kept session (section 15's clipboard stand-in; from 2.1.3-beta.25) | 10 s, from ssh start (`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), just over ssh's 8 s `ConnectTimeout`: it runs before the terminal is shown | ssh stopped; read as no answer, so the tab's image paste is not available, and the attach goes on |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |
 | heartbeat; helper with no frame from the app | `ping` every 15 s; 60 s | no `pong` in 45 s: link dropped; the relay exits, the holder stays (from 2.1.3-beta.24 a clock holder on This computer stays past its away time while the app process that launched it, or last attached to it naming itself, runs, section 15's `appPid`, so a stalled app finds it and attaches again) |
@@ -2065,6 +2066,22 @@ empty `PATH` gets no trailing colon. A folder that holds a colon, a single
 quote, a backslash or a control character gets no stand-in, and neither does
 a host that is not Linux (the machine's recorded system; Claude Code on macOS
 reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
+
+A start that attaches to a session kept until it is ended runs no `files`
+exec. From 2.1.3-beta.25 (aicc_planning#484), when its own launch would ask
+for the stand-in, it runs the fixed `standin` script instead (its one value
+the session id), which writes nothing: it answers `clip ok` when
+`sessions/<sid>/` and its `bin/` are private real folders of the user's (as
+the fixed scripts check one, section 1) and `xclip` and `wl-paste` there are
+each a regular file, not a link, that the user may run and that names the
+session; else `clip <why>` (`no-session-folder`, `no-bin`, `no-script`,
+`other-session`), and `end ok` either way. The launch that wrote those
+scripts put `bin/` first on its CLI's `PATH`, so `clip ok` means the kept
+session's image paste reads the pictures the tab sends. Any other answer, or
+none, leaves the tab's image paste not available; the attach goes on. The
+read runs before the terminal is shown, bounded by its own `timeoutMs`, 10 s
+(`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), not the one-shot
+exec's 60 s; a read past it counts as no answer.
 
 ```
 aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]

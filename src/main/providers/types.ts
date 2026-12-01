@@ -1044,6 +1044,20 @@ export interface RunScreenTyping {
    *  paste, its placeholder). Absent for every other session, and for a tab
    *  whose connection reads no screen now. */
   readonly heldScreen?: () => Promise<HeldScreenRows>
+  /** 2.1.3-beta.25 (aicc_planning#484): for a tab through the session helper
+   *  on its machine, `data` written into the run the door was asked for once
+   *  `after` settles: through the write port while that run is still the
+   *  session's; and when the tab is closed, restarted or the app quits
+   *  meanwhile, a tab kept until it is ended (SSH Persistent) lets go of its
+   *  holder only once it went (a few seconds at most), so a line typed just
+   *  before (a canvas note's) is not left unsent at the prompt there.
+   *  Resolves true when it was written, false when the run ended first.
+   *  Absent for every other session. */
+  readonly owedWrite?: (data: string, after: Promise<void>) => Promise<boolean>
+  /** 2.1.3-beta.25: with owedWrite, true while the tab, closed, restarted or
+   *  quit, waits for what is owed to its session before it lets go of its
+   *  holder (an owed write may still go then). */
+  readonly lettingGo?: () => boolean
 }
 
 /** ADR-032: what a run screen's clipboard paste member did. `placeholder`:

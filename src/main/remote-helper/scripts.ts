@@ -52,7 +52,9 @@
  * Check (at most SWEEP_SESSIONS_MAX a Check). From
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
  * clipboard stand-in's two scripts the `files` script writes there
- * (CLIP_STAND_IN); it goes with the folder.
+ * (CLIP_STAND_IN); it goes with the folder. From 2.1.3-beta.25
+ * (aicc_planning#484) a start that attaches to a kept session reads whether
+ * they are still there (`standin`, which writes nothing).
  *
  * From 2.1.3-beta.20 (section 3, Sign in on this machine) each account
  * signed in on the machine has a folder of its own,
@@ -893,6 +895,29 @@ const SPECS = {
       'p=0; for e in "$@"; do m=${e%%:*}; s=${e##*:}; F=$Q/.$m.$N; if [ -d "$Q/$m" ] && [ ! -L "$Q/$m" ]; then rm -f -- "$T"; no file-is-a-folder; fi; tail -c +$((p+1)) "$T" | head -c "$s" > "$F"; k=$(wc -c < "$F"); k=$((k+0)); if [ "$k" -ne "$s" ]; then rm -f -- "$F" "$T"; no short-file; fi; mv -f -- "$F" "$Q/$m" || { rm -f -- "$F" "$T"; no cannot-place; }; p=$((p+s)); done',
       'rm -f -- "$T"',
       ...CLIP_STAND_IN,
+      'r end ok',
+    ]),
+  },
+  /** 2.1.3-beta.25 (aicc_planning#484): whether the clipboard stand-in a
+   *  kept session's own launch wrote (`files`, CLIP_STAND_IN) is still in its
+   *  `bin/` folder, read when a start attaches to that session (an attach
+   *  writes no files). `clip ok` when the session's folder and its `bin/`
+   *  are private real folders of the user's, and `xclip` and `wl-paste`
+   *  there are each a regular file, not a link, the user may run, that
+   *  names this session; else `clip <why>`. Writes nothing. */
+  standin: {
+    values: [SESSION],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4',
+      ...CHECKS,
+      ...EXISTING,
+      'case "$X" in *[!A-Za-z0-9_-]*|"") no bad-session;; esac',
+      'Q=$A/sessions/$X; B=$Q/bin',
+      'sn() { r clip "$1"; r end ok; exit 0; }',
+      'pv "$Q" || sn no-session-folder',
+      'pv "$B" || sn no-bin',
+      'for t in xclip wl-paste; do [ -f "$B/$t" ] && [ ! -L "$B/$t" ] && [ -x "$B/$t" ] || sn no-script; grep -q -F -e "$X" -- "$B/$t" 2>/dev/null || sn other-session; done',
+      'r clip ok',
       'r end ok',
     ]),
   },

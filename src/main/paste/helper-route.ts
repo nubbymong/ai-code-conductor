@@ -41,7 +41,8 @@
 // nothing typed. That covers a helper tab of a CLI whose remote launch asks
 // for no stand-in (plan Q7: the second CLI's remote sessions come in
 // 2.1.3-beta.24, after probe PR2), and an attach to a session kept for the
-// tab after the app restarts, whose start wrote no stand-in (the remote
+// tab after the app restarts whose own stand-in is not there any more (from
+// 2.1.3-beta.25, aicc_planning#484, such an attach reads it: the remote
 // helper's remoteTabPaste). A tab on the old SSH path never reaches this
 // route (plan Q9: the paste module keeps today's fetch request for it).
 //

@@ -108,6 +108,7 @@ import { logInfo } from '../debug-logger'
 import { PasteQueue } from '../paste-queue'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
 import { isRemoteHelperTab, remoteTabScreen } from '../remote-helper'
+import type { OwedWritesRun } from '../remote-helper/session'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from './enter-delay'
 
 /** What the PTY manager lends this module, registered when it loads. */
@@ -186,6 +187,10 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   const p = port()
   const helperTab = isRemoteHelperTab(sessionId)
   const heldScreen = helperTab ? remoteTabScreen(sessionId) : undefined
+  // 2.1.3-beta.25 (aicc_planning#484): a write owed to such a tab's session
+  // goes through the write port while `run` is still the session's, and into
+  // the holder while a kept tab, closed, restarted or quit, waits for it.
+  const owed = helperTab ? owedWritesOf(run) : null
   return {
     leave: p.tmuxWrapped(sessionId) ? TMUX_WHEEL_EXIT_KEY : '',
     wholeWrites: helperTab,
@@ -193,7 +198,26 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
     write: (data) => p.write(sessionId, data),
     settled: (data, delayMs) => textSettled(data, delayMs),
     ...(heldScreen ? { heldScreen } : {}),
+    ...(owed
+      ? {
+          owedWrite: (data: string, after: Promise<void>) => owed.owedWrite(data, after, () => {
+            if (p.run(sessionId) !== run) return false
+            p.write(sessionId, data)
+            return true
+          }),
+          lettingGo: () => owed.lettingGo,
+        }
+      : {}),
   }
+}
+
+/** 2.1.3-beta.25 (aicc_planning#484): the run, when it takes writes owed to
+ *  its session through a close, a Restart or a quit (a tab through the
+ *  session helper on its machine: the remote helper's RemoteHelperPty), read
+ *  off the run itself; null for every other. */
+function owedWritesOf(run: IPty | undefined): OwedWritesRun | null {
+  const r = run as Partial<OwedWritesRun> | undefined
+  return r && typeof r.owedWrite === 'function' ? (r as OwedWritesRun) : null
 }
 
 /** Every registered provider's run screen, each handed to `each`. */

@@ -1114,6 +1114,10 @@ describe('remote helper on a real Linux host', () => {
     const relays: Relay[] = []
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      // 2.1.3-beta.25 (aicc_planning#484): a Claude launch on a Linux host
+      // asks for the clipboard stand-in, and its `files` exec wrote it here.
+      const standInLines = () => sessionLogs.filter((l) => l.includes('clipboard stand-in')).join('\n')
+      expect(first.clipStandInReady, standInLines()).toBe(true)
       first.write('before\r')
       await until('the echo', () => out.includes('echo: before'))
       // Let go, as Leave running and a quit do: no term.end.
@@ -1146,6 +1150,11 @@ describe('remote helper on a real Linux host', () => {
       await until('the replay', () => again.includes('echo: before'))
       expect(second.attachedToKept).toBe(true)
       expect(sessionLogs).toContain(`[remote-helper] ${plan.helper.sid}: a session kept for this tab runs on ${target.host}; attaching to it, nothing is launched`)
+      // The attach wrote no files: its `standin` read, over this real sshd,
+      // found the stand-in the launch above wrote, so the tab takes pictures
+      // again (2.1.3-beta.25, aicc_planning#484).
+      expect(second.clipStandInReady, standInLines()).toBe(true)
+      expect(second.pasteStandIn, standInLines()).toBe(true)
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))

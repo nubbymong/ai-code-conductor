@@ -135,6 +135,13 @@ const restoredTabs = new Set<string>()
 const keptOn = new Map<string, string>()
 /** The kept tabs whose terminal attached at least once this run, by app session id, until the tab is closed: only such a tab, one a restore brought back, or one opened by Re-attach launches again on its conversation when its kept session is gone; a tab whose first start failed starts fresh. */
 const keptShown = new Set<string>()
+/** 2.1.3-beta.25 (aicc_planning#484): the tabs with the away clock (whose
+ *  Connection is SSH) whose terminal attached at least once this run, by app
+ *  session id, until the tab is closed. A Restart ends such a tab's holder,
+ *  so its next start launches again on its conversation (--continue), as a
+ *  usual SSH tab's Restart does once its Claude ran; a tab whose first start
+ *  failed starts fresh. */
+const clockShown = new Set<string>()
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
 export function remoteTabsOn(did: string): number {
@@ -188,6 +195,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   restoredTabs.delete(sessionId)
   keptOn.delete(sessionId)
   keptShown.delete(sessionId)
+  clockShown.delete(sessionId)
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
@@ -302,7 +310,9 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     // `resumes`: a marked tab whose kept session is gone launches again on
     // its conversation (2.1.3-beta.19), as a reconnect does: one whose
     // terminal attached this run, one a restore brought back, or one opened
-    // by Re-attach (remoteHelperPty); a tab whose first start failed starts fresh.
+    // by Re-attach (remoteHelperPty); so does the Restart of a tab with the
+    // away clock whose terminal attached this run (2.1.3-beta.25,
+    // aicc_planning#484); a tab whose first start failed starts fresh.
     reconnect: !!options.ssh?.reconnect || resumes,
     cwd: remoteCwd(remotePath, m.home),
     settings,
@@ -353,7 +363,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')
   // Launched again on its conversation when its kept session is gone: only a
   // marked tab that showed its session this run, was restored, or is a Re-attach.
-  const resumes = marked && (keptShown.has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true)
+  // 2.1.3-beta.25 (aicc_planning#484): and a tab with the away clock that
+  // showed its session this run (its Restart ended that holder).
+  const resumes = marked
+    ? keptShown.has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
+    : !persistent && clockShown.has(sessionId)
   const startsNothing = (r: Extract<Route, { via: 'nothing' }>): IPty => {
     d.log(`[remote-helper] ${sessionId}: nothing started, because its session is kept by the session helper and ${r.why}`)
     const note = new NoticePty(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`, cols, rows)
@@ -497,10 +511,17 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       d.log(`[remote-helper] ${sessionId}: the Watchdog could not be armed (${(err as Error).message})`)
     }
   })
+  // The tab showed its session: a kept tab's, or (2.1.3-beta.25,
+  // aicc_planning#484) one with the away clock's, for its next start's --continue.
+  const noteShown = (): void => {
+    if (!pty.everShown) return
+    if (pty.untilEnded) keptShown.add(sessionId)
+    else clockShown.add(sessionId)
+  }
   pty.onExit(() => {
-    // An exit of its own (a link given up on); a killed one was counted at its
-    // kill, and a close's exit comes after the close forgot the tab.
-    if (!over && pty.untilEnded && pty.everShown) keptShown.add(sessionId)
+    // An exit of its own (a link given up on, or its CLI ended); a killed one
+    // was counted at its kill, and a close's exit comes after the close forgot the tab.
+    if (!over) noteShown()
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
   })
@@ -510,7 +531,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
-    if (pty.untilEnded && pty.everShown) keptShown.add(sessionId)
+    noteShown()
     kill(signal)
   }
   return pty

@@ -30,7 +30,10 @@
  * remoteTabPaste) sends the picture by putPicture, then the key the launch
  * read from the host's own keybindings file (imagePasteKey); such a tab's
  * own connection also reads its holder's screen (screenRead), where the
- * Claude package reads the paste's placeholder.
+ * Claude package reads the paste's placeholder. A start that attaches to a
+ * session kept for its tab writes no files: it reads whether the stand-in
+ * that session's own launch wrote is still there (2.1.3-beta.25,
+ * aicc_planning#484: the `standin` exec), and its image paste works when it is.
  *
  * Its own files (2.1.3-beta.18 section 3.2): before the hold, one exec reads
  * the host files the provider names (its hostReads: for Claude Code, the
@@ -316,6 +319,31 @@ async function afterEnding(sid: string): Promise<void> {
   if (timer) clearTimeout(timer)
 }
 
+/** 2.1.3-beta.25 (aicc_planning#484): a let-go that waits for the writes
+ *  owed to its tab (RemoteHelperPty.owedWrite): the tab's next start (a
+ *  Restart reuses the id) waits for it, as for an ending, so the Enter owed
+ *  to the session goes before another connection takes the holder. */
+function waitBeforeNextStart(sid: string, until: Promise<void>): void {
+  const prior = endings.get(sid)
+  const whole = prior ? Promise.all([prior.catch(() => undefined), until]).then(() => undefined) : until
+  endings.set(sid, whole)
+  void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
+}
+
+/** 2.1.3-beta.25 (aicc_planning#484): the longest a tab kept until it is
+ *  ended, closed, restarted or quit, waits for the writes owed to it (a
+ *  canvas note's Enter, PROMPT_ENTER_DELAY_MS after its line) before it lets
+ *  go of its holder. */
+export const OWED_WRITE_WAIT_MS = 3_000
+
+/** 2.1.3-beta.25 (aicc_planning#484): the longest an attach to a kept
+ *  session waits for its `standin` read (readKeptStandIn), which runs before
+ *  the terminal is shown. Just over ssh's own ConnectTimeout (8 s, ssh-exec.ts),
+ *  so a slow connect still answers; a host that stalls past it holds the
+ *  attach this long, not the 60 s of any other exec, and image paste in that
+ *  tab is then not available. */
+export const STANDIN_READ_MS = 10_000
+
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
 
@@ -399,13 +427,13 @@ export class RemoteDriver implements HelperPtyDriver {
    *  the picture the app sends. False when the launch did not ask, the host
    *  is not Linux, or the scripts were not written. It stays as it is while
    *  the tab re-attaches over its link (bin/ stays with the session's
-   *  folder). A start that attaches to a kept session runs no `files` exec,
-   *  so a driver that launched nothing (a kept tab after the app restarts)
-   *  has false, although that session's CLI may have the stand-in: the host
-   *  is not asked. The app's paste route reads this (RemoteHelperPty
+   *  folder). A start that attaches to a kept session runs no `files` exec:
+   *  from 2.1.3-beta.25 (aicc_planning#484) it reads that session's own
+   *  stand-in instead (readKeptStandIn, the `standin` exec), true when it
+   *  answers `clip ok` (the launch that wrote it put bin/ first on that
+   *  CLI's PATH). The app's paste route reads this (RemoteHelperPty
    *  pasteStandIn, plan block 5.1): false is "image paste is not available
-   *  yet", the plan's s5 fallback until probe PR1 passes on a host, so such
-   *  an attach sends no picture and types no key, never a path. */
+   *  yet", so such a tab sends no picture and types no key, never a path. */
   clipStandInReady = false
   /** 2.1.3-beta.21 (ADR-032 row 14): the key this start's launch gave for
    *  the CLI's image paste, from the host reads it made (the host's own
@@ -529,8 +557,11 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
       this.imagePasteKey = launch.imagePasteKey
-      if (held.attach) this.filesSent = launch.files.length > 0
-      else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
+      if (held.attach) {
+        this.filesSent = launch.files.length > 0
+        // 2.1.3-beta.25 (aicc_planning#484): the stand-in its own launch wrote.
+        await this.readKeptStandIn(sid, launch)
+      } else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
     }
     return held
   }
@@ -718,12 +749,41 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
-   *  word for why it wrote none): one log line when it wrote none. */
-  private standInWritten(sid: string, said: string | undefined): void {
+   *  word for why it wrote none), or (`kept`) what the `standin` exec read of
+   *  a kept session's: one log line when it is not there. */
+  private standInWritten(sid: string, said: string | undefined, kept = false): void {
     this.clipStandInReady = said === 'ok'
     if (this.clipStandInReady) return
     const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    this.o.log(`[remote-helper] ${sid}: the clipboard stand-in was not written on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
+    const what = kept ? 'the clipboard stand-in of the session kept for this tab is not there' : 'the clipboard stand-in was not written'
+    this.o.log(`[remote-helper] ${sid}: ${what} on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
+  }
+
+  /** 2.1.3-beta.25 (aicc_planning#484): an attach to a session kept for this
+   *  tab writes no files, so it reads the clipboard stand-in that session's
+   *  own launch wrote (the `standin` exec, which writes nothing): that launch
+   *  put the session's bin/ first on its CLI's PATH, so both scripts still
+   *  there serve its image paste. Asked only when this start's launch asks
+   *  for the stand-in on a Linux host (clipStandInFolder), as the launch that
+   *  wrote it did. A stand-in that is not there (a session kept since before
+   *  2.1.3-beta.21, or one its launch could not write), or a host that does
+   *  not answer, leaves image paste not available, and the log says why
+   *  once. Never fails the attach. It stays on the attach's way (one more
+   *  ssh connection before the terminal is shown), so the paste route reads
+   *  a settled answer from the start; STANDIN_READ_MS bounds it. */
+  private async readKeptStandIn(sid: string, launch: RemoteLaunch): Promise<void> {
+    if (clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) === null) return
+    let said: string | undefined
+    try {
+      const nonce = newNonce()
+      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
+      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      said = result?.ok ? result.values.get('clip') : undefined
+    } catch {
+      said = undefined
+    }
+    this.standInWritten(sid, said, true)
   }
 
   /** A holder this start made and cannot use: ended over a link of its own. */
@@ -1035,6 +1095,15 @@ export class RemoteDriver implements HelperPtyDriver {
 /** Input a tab typed while its start was still finding its holder, at most. */
 const EARLY_INPUT_MAX = 1024 * 1024
 
+/** 2.1.3-beta.25 (aicc_planning#484): a terminal that takes writes owed to
+ *  its session through a close, a Restart or a quit (RemoteHelperPty's
+ *  owedWrite and lettingGo), as the session input module reads it off the
+ *  run it was asked for (no import of this module there). */
+export interface OwedWritesRun {
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean>
+  readonly lettingGo: boolean
+}
+
 /**
  * The tab's terminal: a HelperPty over the remote driver, shaped as node-pty's
  * IPty. Its pid is 0: the holder's and the CLI's are the host's, and must
@@ -1050,7 +1119,7 @@ const EARLY_INPUT_MAX = 1024 * 1024
  * at a quit or an app update (kill: HelperPty.release), and ended only by
  * end(): End's term.end over a link of its own.
  */
-export class RemoteHelperPty implements IPty {
+export class RemoteHelperPty implements IPty, OwedWritesRun {
   readonly pid = 0
   readonly sid: string
   readonly machineDid: string
@@ -1172,10 +1241,9 @@ export class RemoteHelperPty implements IPty {
   /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
   get clipStandInReady(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
-   *  the app's paste route takes it: written by this start's launch
-   *  (clipStandInReady). An attach to a kept session wrote none, so its
-   *  image paste is not available yet (the plan's s5 fallback until probe
-   *  PR1), whatever that session's own launch wrote. */
+   *  the app's paste route takes it (clipStandInReady): written by this
+   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25,
+   *  aicc_planning#484), still there from that session's own launch. */
   get pasteStandIn(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined
@@ -1239,10 +1307,76 @@ export class RemoteHelperPty implements IPty {
     this.driver.closed = true
     const inner = this.inner
     if (!inner) { this.early.killed = true; return }
+    if (this.letGo === 'waiting') return
+    // 2.1.3-beta.25 (aicc_planning#484): a tab kept until it is ended lets go
+    // of its holder only once what is owed to its session went (a canvas
+    // note's Enter after its line), at most OWED_WRITE_WAIT_MS; its exit,
+    // and the tab's next start, wait for it. Only while its link is up and
+    // its program runs (isAttached): else nothing owed can reach the holder,
+    // so it lets go at once and each owed write answers false.
+    if (this.letGo === 'open' && this.owed.size > 0 && this.untilEnded && !this.driver.endAsked && inner.isAttached) {
+      this.letGo = 'waiting'
+      this.o.log(`[remote-helper] ${this.sid}: ${this.owed.size === 1 ? 'a write owed to its session (a canvas note\'s Enter) goes' : `${this.owed.size} writes owed to its session (canvas notes' Enters) go`} before it is let go of`)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const capped = this.o.sleep ? this.o.sleep(OWED_WRITE_WAIT_MS) : new Promise<void>((r) => { timer = setTimeout(r, OWED_WRITE_WAIT_MS) })
+      const waited = Promise.race([Promise.allSettled([...this.owed]).then(() => undefined), capped]).then(() => { if (timer) clearTimeout(timer) })
+      waitBeforeNextStart(this.sid, waited)
+      void waited.then(() => this.killNow(inner, signal))
+      return
+    }
+    this.killNow(inner, signal)
+  }
+
+  private killNow(inner: HelperPty, signal?: string): void {
+    this.letGo = 'done'
     if (this.untilEnded && !this.driver.endAsked && inner.release()) {
       this.o.log(`[remote-helper] ${this.sid}: let go of; its session runs on until it is ended`)
     }
     inner.kill(signal)
+  }
+
+  /** 2.1.3-beta.25 (aicc_planning#484): 'open' until the tab is closed,
+   *  restarted or quit; 'waiting' while a tab kept until it is ended waits
+   *  for the writes owed to its session before it lets go of its holder;
+   *  'done' from then on (and after End). */
+  private letGo: 'open' | 'waiting' | 'done' = 'open'
+  /** The writes owed to the session now (owedWrite), each settling with whether it went. */
+  private readonly owed = new Set<Promise<boolean>>()
+  /** True while the tab, closed, restarted or quit, waits for the writes owed to its session before it lets go of its holder. */
+  get lettingGo(): boolean { return this.letGo === 'waiting' }
+
+  /**
+   * 2.1.3-beta.25 (aicc_planning#484): `data` owed to the session once
+   * `after` settles (a canvas note's Enter, its own write once its line has
+   * gone: the Claude package's run screen, through the session input
+   * module's owedWrite). While the tab is open it goes through `port` (the
+   * app's write port, which answers whether this is still the session's
+   * run). When the tab is closed, restarted or the app quits meanwhile, a
+   * tab kept until it is ended lets go of its holder only once it went, so
+   * the line it follows is not left typed and unsent at the session's
+   * prompt there; it goes into the holder itself then. Resolves true when it
+   * was written; false when the tab was killed before it was owed, the
+   * session ended with the tab (a tab with the away clock, or End), or the
+   * tab's link was down or its program had exited when it came due after
+   * the close (nothing reaches the holder then).
+   */
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean> {
+    if (this.letGo !== 'open') return Promise.resolve(false)
+    const write = after.then(() => {
+      if (this.letGo === 'open') return port()
+      // A link that dropped, or a program that exited, meanwhile: HelperPty
+      // would queue the bytes, and its release drops that queue, or drop them
+      // at once. So it answers false, and the canvas is told the note was not
+      // sent.
+      if (this.letGo !== 'waiting' || !this.inner || !this.inner.isAttached) return false
+      // The tab's own write, into its HelperPty: the let-go waits, so the
+      // holder is not let go of yet.
+      this.write(data)
+      return true
+    }, () => false)
+    this.owed.add(write)
+    void write.finally(() => this.owed.delete(write))
+    return write
   }
 
   /**
@@ -1256,6 +1390,8 @@ export class RemoteHelperPty implements IPty {
   async end(): Promise<{ ok: true } | { ok: false; why: string }> {
     this.driver.endAsked = true
     this.driver.closed = true
+    // Nothing owed is written once End was asked: the session ends.
+    this.letGo = 'done'
     const inner = this.inner
     const record = inner?.heldRecord ?? this.held?.record
     if (inner) {

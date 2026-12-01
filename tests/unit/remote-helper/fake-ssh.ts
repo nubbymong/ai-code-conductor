@@ -31,7 +31,7 @@ export interface FakeAnswer {
   code?: number
 }
 
-const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'bridge', 'reads', 'files', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
+const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'bridge', 'reads', 'files', 'standin', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
 
 /** Which script and values a command line runs. */
 export function parseCommand(command: string): { script: ScriptName; values: string[] } {
@@ -91,6 +91,9 @@ export interface FakeHost {
    *  hash line (a cut link: ssh killed), with this exit code or signal;
    *  undefined: the bridge runs as `bridge` says. */
   bridgeCut?: (call: ExecCall) => { code: number | null; signal?: string } | undefined
+  /** A one-shot exec the host never answers: its ssh runs on until it is
+   *  ended on this computer (the exec's own time out kills it). */
+  hang?: (call: ExecCall) => boolean
 }
 
 export class FakeSsh implements SshRunner {
@@ -135,6 +138,7 @@ export class FakeSsh implements SshRunner {
     child.stdin.on('finish', () => {
       call.stdin = Buffer.concat(chunks)
       setImmediate(() => {
+        if (this.host.hang?.(call)) return
         const a = this.host.answer(call)
         if (a.stdout) child.stdout.write(a.stdout)
         if (a.stderr) child.stderr.write(a.stderr)
