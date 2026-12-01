@@ -68,6 +68,12 @@ decision line above is unchanged)
   started, records them, and checks they are gone; the sockets that started
   them stay as they were. With no user manager to ask, it records that and
   stops nothing.
+  Run 2 (with that stop) left one more trace the check above missed:
+  xdg-desktop-portal-gtk, started during the run and failed (no display), was
+  left in the failed state. The probe now also lists failed services before
+  its runs and clears the failed state (systemctl --user reset-failed) of any
+  service whose state changed to failed after it started, records them, and
+  checks none is left failed.
 
   python3 -I b25-PR2-codex-data-control.py --codex <path to codex> --base <folder>
 """
@@ -967,10 +973,10 @@ def user_procs(uid, skip):
     return procs
 
 
-def user_services():
-    """The login's user manager's active services, or None when there is no user manager to ask."""
+def user_services(states='active,activating,reloading,deactivating'):
+    """The login's user manager's services in those states, or None when there is no user manager to ask."""
     try:
-        r = subprocess.run(['systemctl', '--user', 'list-units', '--type=service', '--state=active,activating,reloading,deactivating',
+        r = subprocess.run(['systemctl', '--user', 'list-units', '--type=service', '--state=' + states,
                             '--no-legend', '--plain', '--no-pager', '--full'], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -979,18 +985,19 @@ def user_services():
     return {ln.split()[0] for ln in r.stdout.splitlines() if ln.split()}
 
 
-def entered_since(unit, mono_us):
-    """True when the user service became active at or after mono_us (CLOCK_MONOTONIC, microseconds)."""
+def entered_since(unit, mono_us, prop='ActiveEnterTimestampMonotonic'):
+    """True when the user service's timestamp prop is at or after mono_us (CLOCK_MONOTONIC, microseconds)."""
     try:
-        r = subprocess.run(['systemctl', '--user', 'show', '-p', 'ActiveEnterTimestampMonotonic', '--value', '--', unit],
+        r = subprocess.run(['systemctl', '--user', 'show', '-p', prop, '--value', '--', unit],
                            capture_output=True, text=True, timeout=30)
         return int(r.stdout.strip() or '0') >= mono_us
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return False
 
 
-def stop_started_services(before, mono_us):
-    """Stop the user services that became active during the run (fix after the Rocky run); record what was done."""
+def stop_started_services(before, failed_before, mono_us):
+    """Stop the user services that became active during the run, and clear the failed state of those that failed
+    during it (fixes after the Rocky runs 1 and 2); record what was done."""
     rec = {'userManager': before is not None}
     if before is None:
         return rec
@@ -1001,8 +1008,15 @@ def stop_started_services(before, mono_us):
         r = subprocess.run(['systemctl', '--user', 'stop', '--'] + started, capture_output=True, text=True, timeout=90)
         rec['stopExit'] = r.returncode
         rec['stopSays'] = ' '.join((r.stderr or '').split())[:400]
-        time.sleep(1.0)
+        time.sleep(2.0)
     rec['stillActive'] = sorted((user_services() or set()) & set(started))
+    failed = sorted(u for u in (user_services('failed') or set()) - (failed_before or set())
+                    if entered_since(u, mono_us, 'StateChangeTimestampMonotonic'))
+    rec['failedDuringRun'] = failed
+    if failed:
+        r = subprocess.run(['systemctl', '--user', 'reset-failed', '--'] + failed, capture_output=True, text=True, timeout=60)
+        rec['resetFailedExit'] = r.returncode
+    rec['stillFailed'] = sorted((user_services('failed') or set()) & set(failed))
     return rec
 
 
@@ -1042,7 +1056,9 @@ def main():
     skip = {os.getpid()}
     mono_start_us = int(time.monotonic() * 1e6)
     services_before = user_services()
-    out('user services active before: %s' % ('no user manager' if services_before is None else len(services_before)))
+    failed_before = user_services('failed')
+    out('user services active before: %s; failed before: %s' % (
+        'no user manager' if services_before is None else len(services_before), sorted(failed_before or [])))
     before = user_procs(os.getuid(), skip)
     out('processes before: %d' % len(before))
     both = ['ext_data_control_manager_v1', 'zwlr_data_control_manager_v1']
@@ -1072,7 +1088,7 @@ def main():
 
     # left as found
     time.sleep(1.0)
-    services = stop_started_services(services_before, mono_start_us)
+    services = stop_started_services(services_before, failed_before, mono_start_us)
     after = user_procs(os.getuid(), skip)
     new = {p: c for p, c in after.items() if p not in before and 'ps -u' not in c}
     changed = subprocess.run(['find', os.path.join(real_home, '.codex'), '-newer', marker], capture_output=True, text=True).stdout.split()
@@ -1080,7 +1096,7 @@ def main():
         shutil.rmtree(base)
     left = {'newProcesses': new, 'codexHomeChanged': changed, 'runFolderRemoved': not os.path.exists(base), 'userServices': services}
     out('left-as-found ' + json.dumps(left))
-    as_found = not new and not changed and left['runFolderRemoved'] and not services.get('stillActive')
+    as_found = not new and not changed and left['runFolderRemoved'] and not services.get('stillActive') and not services.get('stillFailed')
 
     a_runs = [r for r in results if r['run'] in ('A1', 'A2', 'A3')]
     d = next(r for r in results if r['run'] == 'D')
