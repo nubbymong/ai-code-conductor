@@ -14,6 +14,7 @@ import { EventEmitter } from 'events'
 import { PassThrough, type Duplex } from 'stream'
 import type { ChildProcess } from 'child_process'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { HELPER_FOLDER_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 
 export interface ExecCall {
@@ -153,16 +154,24 @@ export function result(nonce: string, lines: Record<string, string>, end = 'ok')
  * One machine's device folder (`~/.aicc/<did>`), as the paths under it (a
  * folder with nothing in it is `<path>/`), for the cases that read what a
  * Check or a Remove leaves there (2.1.3-beta.19: the earlier builds' helper
- * folders). `answer` changes it as the install, commit, sweep and remove
- * scripts do and answers as they print; any other script gets null. The
- * sweep removes the earlier builds' folders only when its own text carries
- * that step (scripts.ts SWEEP_EARLIER_HELPERS, its `r helpers` line), by the
- * rule that text states. The real scripts' run on sh is
+ * folders). `contents` holds the text of a file that has any (a session's
+ * settings.json, a helper file's bytes); any other file is empty. `answer`
+ * changes the tree as the install, commit, sweep and remove scripts do and
+ * answers as they print; any other script gets null. The sweep removes the
+ * earlier builds' folders only when its own text carries that step
+ * (scripts.ts SWEEP_EARLIER_HELPERS, its `helpers-removed` and
+ * `helpers-kept` lines), by the rule that text states (2.1.3-beta.24,
+ * aicc_planning#442): each one that no held session's own files name. The
+ * real scripts' run on sh is sweep-earlier-helpers-sh.test.ts's (CI) and
  * tests/live/remote-helper-device.live.ts's.
  */
 export class DeviceTree {
   readonly paths: Set<string>
-  constructor(paths: string[]) { this.paths = new Set(paths) }
+  readonly contents: Map<string, string>
+  constructor(paths: string[], contents: Record<string, string> = {}) {
+    this.paths = new Set(paths)
+    this.contents = new Map(Object.entries(contents))
+  }
   /** The names directly in `dir` (`''` for the device folder itself). */
   names(dir: string): string[] {
     const at = dir === '' ? '' : `${dir}/`
@@ -171,7 +180,41 @@ export class DeviceTree {
     return [...out].sort()
   }
   private drop(prefix: string): void {
-    for (const p of [...this.paths]) if (p === prefix || p.startsWith(`${prefix}/`)) this.paths.delete(p)
+    for (const p of [...this.paths]) if (p === prefix || p.startsWith(`${prefix}/`)) { this.paths.delete(p); this.contents.delete(p) }
+  }
+  /** Whether a held session's own folder names helper folder `v` as the
+   *  sweep's grep reads it: a folder that is not there counts as naming it. */
+  private namesHelper(sid: string, v: string): boolean {
+    const files = [...this.paths].filter((p) => p.startsWith(`sessions/${sid}/`))
+    if (files.length === 0) return true
+    return files.some((p) => (this.contents.get(p) ?? '').includes(`/helper/${v}/`))
+  }
+  /** SWEEP_EARLIER_HELPERS, as its text states it: the folders removed (with
+   *  their helper file's size) and kept. */
+  private sweepEarlier(folder: string): { removed: string[]; kept: string[] } {
+    // A store that is a file (`store`, not `store/`) is one that does not read.
+    let keepAll = this.paths.has('store')
+    const held: string[] = []
+    for (const r of this.names('store')) {
+      if (/\.json\./.test(r)) keepAll = true
+      else if (r.endsWith('.json')) {
+        const sid = r.slice(0, -'.json'.length)
+        if (/^[A-Za-z0-9_-]+$/.test(sid)) held.push(sid)
+        else keepAll = true
+      }
+    }
+    const removed: string[] = []
+    const kept: string[] = []
+    for (const v of this.names('helper')) {
+      if (v === folder || !HELPER_FOLDER_RE.test(v)) continue
+      // Only a real folder holding its one helper file, and nothing else.
+      if (this.names(`helper/${v}`).join(',') !== 'aicc-helper' || !this.paths.has(`helper/${v}/aicc-helper`)) continue
+      if (keepAll || held.some((sid) => this.namesHelper(sid, v))) { kept.push(v); continue }
+      const bytes = Buffer.byteLength(this.contents.get(`helper/${v}/aicc-helper`) ?? '')
+      this.drop(`helper/${v}`)
+      removed.push(`${v}:${bytes}`)
+    }
+    return { removed, kept }
   }
   answer(c: ExecCall): FakeAnswer | null {
     const n = c.values[0]
@@ -190,18 +233,10 @@ export class DeviceTree {
       case 'sweep': {
         const folder = c.values[3]
         const lines: Record<string, string> = {}
-        if (/; r helpers \$h; /.test(scriptText('sweep'))) {
-          let h = 0
-          const held = this.names('store').some((x) => /\.json$|\.json\./.test(x))
-          if (!held) {
-            for (const v of this.names('helper')) {
-              if (v === folder || v.startsWith('.') || !/^[0-9A-Za-z.-]+$/.test(v)) continue
-              this.paths.delete(`helper/${v}/aicc-helper`)
-              // rmdir: only a folder left empty goes.
-              if (this.names(`helper/${v}`).length === 0) { this.paths.delete(`helper/${v}/`); h++ }
-            }
-          }
-          lines.helpers = String(h)
+        if (scriptText('sweep').includes('; r helpers-removed $g; r helpers-kept $j; ')) {
+          const { removed, kept } = this.sweepEarlier(folder)
+          lines['helpers-removed'] = removed.join(' ')
+          lines['helpers-kept'] = kept.join(' ')
         }
         let swept = 0
         for (const x of this.names('sessions')) {

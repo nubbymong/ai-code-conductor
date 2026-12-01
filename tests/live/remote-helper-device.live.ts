@@ -1220,7 +1220,7 @@ describe('remote helper on a real Linux host', () => {
     await untilHost('no process of it', `pgrep -f -- "--session [r]${sid.slice(1)}" | wc -l`, '0')
   })
 
-  it('a list and an attach to an until-ended holder from a bridge of another build: an app update that changed the helper, after its Check; the first build\'s folder stays while its holder has a record, and the next Check removes it (2.1.3-beta.19 section 1.2)', async () => {
+  it('a list and an attach to an until-ended holder from a bridge of another build: an app update that changed the helper, after its Check; the first build\'s folder stays while its holder\'s files name it, and the next Check removes it, named (2.1.3-beta.19 section 1.2; aicc_planning#442)', async () => {
     const other = await readBundledLinuxHelper(await otherBuild())
     if (!other.ok) throw new Error(`the other build and its manifest do not read: ${other.why}`)
     expect(other.helper.sha256).not.toBe(helper.sha256)
@@ -1256,11 +1256,13 @@ describe('remote helper on a real Linux host', () => {
       const after = updated.get(machine.did)!
       expect(after.helper.sha256).toBe(other.helper.sha256)
       // The first build's folder stays beside the other's while its kept
-      // holder has a record in the store (2.1.3-beta.19).
+      // holder's own files name it (2.1.3-beta.19; per folder and named from
+      // 2.1.3-beta.24, aicc_planning#442): the Check's answer and log say so.
       const both = lsDevice('/helper')
       note('helper-folders-while-held', { helper: both, store: lsDevice('/store') })
       expect(both).toEqual([helper.folder, other.helper.folder].sort())
-      expect(machineLogs.slice(logsBefore).filter((l) => l.includes('helper folder'))).toEqual([])
+      expect(machineLogs.slice(logsBefore).filter((l) => l.includes('helper folder'))).toEqual([`[remote-helper] ${target.host}: kept the earlier session helper folder helper/${helper.folder}; a session kept there may still use it`])
+      expect(checked.message).toContain(' Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it.')
       // The other build's list names the first build's until-ended holder.
       const listed = await listKept({ runner, installId: machines.installId(), log: sessionLog }, after)
       expect(listed.ok, listed.ok ? '' : listed.why).toBe(true)
@@ -1299,7 +1301,12 @@ describe('remote helper on a real Linux host', () => {
     expect(lsDevice('/helper')).toEqual([other.helper.folder])
     expect(lsDevice('')).toEqual(top)
     expect(top).toEqual(expect.arrayContaining(['helper', 'owner', 'sessions', 'store']))
-    expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed 1 earlier helper folder(s), as no session is held there`)
+    // Named, with its size, in the answer and in one log line (aicc_planning#442).
+    const removedLines = machineLogs.slice(logsBefore).filter((l) => l.includes('removed the earlier session helper folder'))
+    expect(removedLines).toHaveLength(1)
+    expect(removedLines[0].startsWith(`[remote-helper] ${target.host}: removed the earlier session helper folder helper/${helper.folder} (`)).toBe(true)
+    expect(removedLines[0]).toMatch(/ \([1-9][0-9]* bytes\); no session kept there uses it$/)
+    expect(rechecked.message).toMatch(/ Removed 1 earlier copy of the session helper there \([0-9.]+ (MB|KB)\)\.$/)
     current = updated
   })
 

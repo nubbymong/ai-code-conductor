@@ -296,11 +296,18 @@ text: it decodes them bounded, keeps four os-release keys each checked
 against its own alphabet and the model as one plain line, and shows them only
 as text on the machine's card
 (`src/main/remote-helper/os-release.ts`).
-`sweep`: after list mode, every `helper/<version>-<hash12>` folder but this
-build's goes when the store holds no record (nor a `<sid>.json.<pid>.tmp` being
-written), by name and as a real folder, its file then the emptied folder; it
-prints `AICC-RESULT helpers <n>` before `swept <n>`. `sessions` never removes a
-helper folder.
+`sweep`: after list mode, each `helper/<version>-<hash12>` folder but this
+build's (its name checked against the helper folder pattern by `grep -E -x`, a
+real folder holding only its `aicc-helper`) goes, its file then the emptied
+folder, unless the own folder (`sessions/<sid>/`) of a session whose holder
+has a record names it (`grep -r -F` for `/helper/<folder>/`; any answer but
+"not there", a missing session folder included, keeps it). A store that does
+not read, a `<sid>.json.<...>` being written, or a record of another name keeps
+them all. It prints `AICC-RESULT helpers-removed <folder>:<bytes> ...` and
+`AICC-RESULT helpers-kept <folder> ...` before `swept <n>`; the app names both
+in the Check's answer and logs one line per folder (from 2.1.3-beta.24,
+aicc_planning#442; before it, `helpers <n>`, and none went while any holder had
+a record). `sessions` never removes a helper folder.
 
 **The one-shot run mode** (ADR-030 protocol change 6, from 2.1.3-beta.21;
 aicc_planning#446; probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is

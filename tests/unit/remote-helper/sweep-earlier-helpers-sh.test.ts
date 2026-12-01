@@ -1,0 +1,146 @@
+// HOST QUARANTINE: starts real processes (/bin/sh running the sweep script and a stand-in helper) and sets file modes in a temporary home. [CI] [VM] only -- never run on the owner's machine.
+/**
+ * aicc_planning#442 (2.1.3-beta.24): a Check's `sweep` script on a real
+ * /bin/sh, as the host runs it, after an update left earlier helper folders
+ * beside this build's:
+ *
+ * - an earlier folder that a held session's own files name (its settings.json
+ *   and mcp.json, as the Claude package's launch writes them) stays, and is
+ *   named as kept;
+ * - an earlier folder that only a session with no holder names, or that no
+ *   session names, goes, and is named with its helper file's size;
+ * - never this build's folder, a staging folder, a link, a folder holding
+ *   more than its helper file, or a name that is not a helper folder's;
+ * - once the holder is gone, the next sweep removes the folder it named;
+ * - a record still being written keeps every earlier folder.
+ *
+ * Each run has only HOME and PATH. The scripts refuse a home under a folder
+ * its group or others may write (scripts.ts CHECKS), so the test homes are
+ * new folders in the CI runner's own temp folder (RUNNER_TEMP), as in
+ * clip-stand-in-sh.test.ts. On CI without it the file fails, never skips;
+ * elsewhere without it, and where there is no /bin/sh (Windows), it is
+ * skipped.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'child_process'
+import { createHash } from 'crypto'
+import * as fs from 'fs'
+import * as path from 'path'
+import { scriptText } from '../../../src/main/remote-helper/scripts'
+import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+
+const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
+/** Where the test homes go: the CI runner's own temp folder. */
+const BASE = process.env.RUNNER_TEMP || ''
+if (POSIX && process.env.CI && !BASE) throw new Error('RUNNER_TEMP is needed on CI: the sweep script\'s tests make their homes there and would otherwise be skipped')
+
+const D = '0123456789abcdef0123456789abcdef'
+const I = 'fedcba9876543210fedcba9876543210'
+const N = '00112233445566778899aabbccddeeff'
+/** This build's helper folder, and the earlier builds'. */
+const F = '0.2.0-cccccccccccc'
+const KEPT = '0.1.0-aaaaaaaaaaaa'
+const UNHELD = '0.0.9-bbbbbbbbbbbb'
+const UNNAMED = '0.0.8-rc.1-dddddddddddd'
+const MORE = '0.0.7-eeeeeeeeeeee'
+const LINKED = '0.0.6-ffffffffffff'
+const ODD = '1-aaaaaaaaaaaa'
+/** A held session, and one whose holder is gone. */
+const SID = 'rm0123456789abcdef0123456789abcd'
+const GONE = 'rm1123456789abcdef0123456789abcd'
+/** The stand-in helper: list mode answers nothing and exits 0. */
+const STAND_IN = '#!/bin/sh\nexit 0\n'
+const H = createHash('sha256').update(STAND_IN).digest('hex')
+
+/** Runs `/bin/sh <args>` with exactly `env`, given up after 20 s. */
+function sh(args: string[], env: Record<string, string>): { code: number | null; out: string; err: string } {
+  const r = spawnSync('/bin/sh', args, { env, input: '', encoding: 'utf8', timeout: 20_000 })
+  return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' }
+}
+
+/** The machine record a launch on that home names its helper by. */
+function record(home: string, folder: string): RemoteMachineRecord {
+  return {
+    did: D, host: 'ubuntu.lan', port: 22, user: 'dev', label: 'Ubuntu', addedAt: 1, os: 'Linux', arch: 'x86_64', home, shell: '/bin/bash', shellIsSh: true,
+    claudePath: '/usr/bin/claude', path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: folder.split('-')[0], sha256: H, folder }, check: { at: 1, ok: true },
+  }
+}
+
+describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper folders no kept session uses, on a real sh', () => {
+  let root = ''
+  beforeAll(() => { root = fs.mkdtempSync(path.join(BASE, 'aicc-sweep-sh-')) })
+  afterAll(() => { if (BASE && root.startsWith(path.join(BASE, 'aicc-sweep-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
+
+  /** A home as an update's Check finds it: this build's helper (the stand-in),
+   *  the earlier folders, a held session whose files the first build's launch
+   *  wrote, and a session whose holder is gone, naming another earlier folder. */
+  function home(name: string) {
+    const h = path.join(root, name)
+    const device = path.join(h, '.aicc', D)
+    const helper = path.join(device, 'helper')
+    const dirs = [h, path.join(h, '.aicc'), device, helper, path.join(device, 'store'), path.join(device, 'sessions'), path.join(device, 'sessions', SID), path.join(device, 'sessions', GONE)]
+    for (const f of [F, KEPT, UNHELD, UNNAMED, MORE, ODD, `.new-${N}`, 'elsewhere']) dirs.push(path.join(helper, f))
+    for (const d of dirs) { fs.mkdirSync(d, { recursive: true }); fs.chmodSync(d, 0o700) }
+    fs.writeFileSync(path.join(device, 'owner'), `aicc-owner 1 ${D} ${I}\n`)
+    fs.writeFileSync(path.join(helper, F, 'aicc-helper'), STAND_IN, { mode: 0o700 })
+    for (const [f, size] of [[KEPT, 1300], [UNHELD, 2600], [UNNAMED, 3900], [MORE, 10], [ODD, 10], [`.new-${N}`, 10], ['elsewhere', 10]] as const) fs.writeFileSync(path.join(helper, f, 'aicc-helper'), 'x'.repeat(size), { mode: 0o700 })
+    fs.writeFileSync(path.join(helper, MORE, 'notes'), 'the user\'s own\n')
+    // A link of a helper folder's name, to a folder of its own.
+    fs.symlinkSync(path.join(helper, 'elsewhere'), path.join(helper, LINKED))
+    // The held session: its record, and its files as the first build's launch wrote them.
+    fs.writeFileSync(path.join(device, 'store', `${SID}.json`), '{}\n')
+    fs.writeFileSync(path.join(device, 'store', '.lock'), '')
+    const launch = (sid: string, folder: string) => claudeRemoteLaunch.launch({ reconnect: false, cwd: h, settings: null, tools: true }, record(h, folder), remoteHelperCommands(record(h, folder), sid), [])
+    for (const f of launch(SID, KEPT).files) fs.writeFileSync(path.join(device, 'sessions', SID, f.name), f.content, { mode: 0o600 })
+    // The gone holder's session folder (no record) names another earlier folder.
+    for (const f of launch(GONE, UNHELD).files) fs.writeFileSync(path.join(device, 'sessions', GONE, f.name), f.content, { mode: 0o600 })
+    return {
+      device, helper,
+      run: () => sh(['-c', scriptText('sweep'), 'aicc', N, D, I, F, H], { HOME: h, PATH: '/usr/bin:/bin' }),
+      helpers: () => fs.readdirSync(helper).sort(),
+    }
+  }
+
+  it('an update\'s Check: the folder the held session\'s files name stays, named as kept; the others go, each named with its size; the rest is left as it is', () => {
+    const h = home('update')
+    const r = h.run()
+    expect(r.code, r.err).toBe(0)
+    expect(r.out, r.err).toContain(`AICC-HASH ${N} ok ${H}\n`)
+    const lines = r.out.split('\n').filter((l) => l.startsWith(`AICC-RESULT ${N} `))
+    // ls -A lists in its own order; the app reads the words, whatever their order.
+    const removed = lines.find((l) => l.startsWith(`AICC-RESULT ${N} helpers-removed`))?.split(' ').slice(3).sort()
+    expect(removed).toEqual([`${UNHELD}:2600`, `${UNNAMED}:3900`])
+    expect(lines).toContain(`AICC-RESULT ${N} helpers-kept ${KEPT}`)
+    expect(lines.slice(-2)).toEqual([`AICC-RESULT ${N} swept 1`, `AICC-RESULT ${N} end ok`])
+    expect(h.helpers()).toEqual([`.new-${N}`, LINKED, MORE, F, KEPT, ODD, 'elsewhere'].sort())
+    // The folder holding the user's own file keeps both files; the link's target is untouched.
+    expect(fs.readdirSync(path.join(h.helper, MORE)).sort()).toEqual(['aicc-helper', 'notes'])
+    expect(fs.readdirSync(path.join(h.helper, 'elsewhere'))).toEqual(['aicc-helper'])
+    // The held session's folder stays; the gone holder's goes.
+    expect(fs.readdirSync(path.join(h.device, 'sessions'))).toEqual([SID])
+  })
+
+  it('once the held session\'s holder is gone, the next sweep removes the folder it named, named with its size', () => {
+    const h = home('after-end')
+    expect(h.run().code).toBe(0)
+    fs.rmSync(path.join(h.device, 'store', `${SID}.json`))
+    const r = h.run()
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} helpers-removed ${KEPT}:1300\n`)
+    // None kept: the line has no word after its key.
+    expect(r.out).toContain(`AICC-RESULT ${N} helpers-kept\n`)
+    expect(h.helpers()).not.toContain(KEPT)
+    expect(h.helpers()).toContain(F)
+  })
+
+  it('a holder\'s record still being written keeps every earlier folder, each named as kept', () => {
+    const h = home('writing')
+    fs.writeFileSync(path.join(h.device, 'store', `${GONE}.json.4242.tmp`), '')
+    const r = h.run()
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} helpers-removed\n`)
+    const kept = r.out.split('\n').find((l) => l.startsWith(`AICC-RESULT ${N} helpers-kept`))?.split(' ').slice(3).sort()
+    expect(kept).toEqual([KEPT, UNHELD, UNNAMED].sort())
+    expect(h.helpers()).toEqual(expect.arrayContaining([KEPT, UNHELD, UNNAMED, F]))
+  })
+})

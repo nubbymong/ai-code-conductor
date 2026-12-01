@@ -35,9 +35,11 @@
  * folder only once the app has compared its hash with the installer's
  * manifest (commit), or removed (discard). An earlier build's folder is not
  * removed by the commit that installs this build's (a kept session runs the
- * helper its launch named): a Check's `sweep` removes it once no holder has a
- * record in the store, at that same Check when none is held then, else at a
- * later one (2.1.3-beta.19). From 2.1.3-beta.18 (plan section
+ * helper its launch named): a Check's `sweep` removes it once no kept
+ * session's own files name it, at that same Check when none does then, else
+ * at a later one, and says which it removed and which it kept
+ * (2.1.3-beta.19; per folder and named from 2.1.3-beta.24,
+ * aicc_planning#442). From 2.1.3-beta.18 (plan section
  * 3.2) `~/.aicc/<did>/sessions/<sid>/` (0700) holds one session's own files,
  * which its provider's launch gives (`files`): written before its launch,
  * removed at its end (`unsession`), and by the next Check once its holder is
@@ -171,24 +173,37 @@ const SWEEP_GONE_FOLDERS = [
   'r end ok',
 ]
 
-/** At a Check only (`sweep`, 2.1.3-beta.19): the helper folders of earlier
- *  builds (`helper/<version>-<hash12>/`, which the commit that installed this
- *  build's left in place) go, but only while the store holds no holder's
- *  record, nor one being written. A kept session's CLI runs the helper by the
- *  path its launch wrote (its status line, hooks and MCP server), so while any
- *  holder has a record none goes, and a later Check takes them; list mode has
- *  just removed the records of holders that are gone. Never this build's
- *  folder (`F`), a staging `.new-*` folder, a link, or a name of other
- *  characters, and nothing outside `helper/`; a folder holding more than its
- *  helper file loses that file and stays. The scripts run with globbing off
- *  (`set -f`), so the store is read by `ls`, and a store that is not a real
- *  folder, or does not read, counts as holding a record. */
+/** An earlier build's helper folder name as `grep -E -x` reads it: the
+ *  protocol's HELPER_FOLDER_RE (`<version>-<hash12>`), written with no
+ *  backslash so it can sit in a fixed script's text. */
+export const HELPER_FOLDER_ERE = '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}'
+
+/** At a Check only (`sweep`; 2.1.3-beta.19, per folder and named from
+ *  2.1.3-beta.24, aicc_planning#442): the helper folders of earlier builds
+ *  (`helper/<version>-<hash12>/`, which the commit that installed this build's
+ *  left in place) that no kept session uses go. A kept session's CLI runs the
+ *  helper by the path its launch wrote into the session's own folder
+ *  (`sessions/<sid>/`: settings.json with the status line and the hooks,
+ *  mcp.json, and the clipboard stand-in's scripts), so an earlier folder stays
+ *  while the folder of any session whose holder has a record in the store
+ *  names it: `grep -F` for `/helper/<folder>/`, and any answer but "not
+ *  there" (a session folder that is missing or does not read included) keeps
+ *  it. List mode has just removed the records of holders that are gone. A
+ *  store that is not a real folder or does not read, a record being written
+ *  (`<sid>.json.<...>`), or a record of another name keeps every earlier
+ *  folder. Never this build's folder (`F`), a name that is not
+ *  HELPER_FOLDER_ERE's, a link, or a folder that holds anything but its one
+ *  helper file; nothing outside `helper/`. Each folder that went is printed
+ *  with its helper file's size (`helpers-removed <folder>:<bytes> ...`), and
+ *  each one kept (`helpers-kept <folder> ...`), so the app names them. The
+ *  scripts run with globbing off (`set -f`), so folders are read by `ls`. */
 const SWEEP_EARLIER_HELPERS = [
-  'h=0; k=0; l=',
+  'k=0; l=; q=; g=; j=',
   'if [ -e "$A/store" ] || [ -L "$A/store" ]; then { [ -d "$A/store" ] && [ ! -L "$A/store" ] && l=$(ls -A "$A/store"); } || k=1; fi',
-  'for R in $l; do case "$R" in *.json|*.json.*) k=1;; esac; done',
-  'if [ "$k" = 0 ]; then for V in $(ls -A "$A/helper"); do [ "$V" = "$F" ] && continue; case "$V" in .*|*[!0-9A-Za-z.-]*|"") continue;; esac; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; rm -f -- "${A:?}/helper/${V:?}/aicc-helper"; rmdir -- "${A:?}/helper/${V:?}" 2>/dev/null && h=$((h+1)); done; fi',
-  'r helpers $h',
+  'for R in $l; do case "$R" in *.json.*) k=1;; *.json) s=${R%.json}; case "$s" in *[!A-Za-z0-9_-]*|"") k=1;; *) q="$q $s";; esac;; esac; done',
+  `for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "${HELPER_FOLDER_ERE}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "\${A:?}/helper/\${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "\${A:?}/helper/\${V:?}" 2>/dev/null; g="$g $V:$z"; done`,
+  'r helpers-removed $g',
+  'r helpers-kept $j',
 ]
 
 /** A file a launch reads on the host, at most (2.1.3-beta.18 section 3.2). */
@@ -821,10 +836,11 @@ const SPECS = {
   },
   /** 2.1.3-beta.18 section 3.2, at Check: list mode first (it removes the
    *  records of holders that are gone), then, from 2.1.3-beta.19, the earlier
-   *  builds' helper folders when no holder has a record
-   *  (SWEEP_EARLIER_HELPERS), then every session folder whose holder has no
-   *  record goes. Through the launcher. Only a Check runs it: the start-up
-   *  list (`sessions`) never removes a helper folder. */
+   *  builds' helper folders that no kept session's files name, each named in
+   *  the answer (SWEEP_EARLIER_HELPERS; per folder from 2.1.3-beta.24), then
+   *  every session folder whose holder has no record goes. Through the
+   *  launcher. Only a Check runs it: the start-up list (`sessions`) never
+   *  removes a helper folder. */
   sweep: {
     values: [FOLDER, HASH],
     text: join([

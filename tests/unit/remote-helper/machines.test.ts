@@ -13,9 +13,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, type MachineStore } from '../../../src/main/remote-helper/machines'
+import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
@@ -71,6 +73,48 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: ()
 }
 
 beforeEach(() => { inUse = 0; logs = [] })
+
+/** The build after an update (aicc_planning#442's cases): another helper file. */
+const UPDATED: BundledLinuxHelper = { ...HELPER, version: '0.2.0', sha256: 'c'.repeat(64), folder: `0.2.0-${'c'.repeat(12)}` }
+
+/** A kept session's own files as a launch on machine `rec` writes them
+ *  (aicc_planning#442): settings.json and mcp.json from the Claude package's
+ *  own launch, and the clipboard stand-in's xclip in the form the `files`
+ *  script writes it (scripts.ts CLIP_STAND_IN). Each names the helper in the
+ *  record's folder, by the path the launch's commands give it. */
+function launchFiles(rec: RemoteMachineRecord, sid: string): { settings: string; mcp: string; standIn: string } {
+  const helper = remoteHelperCommands(rec, sid)
+  const launch = claudeRemoteLaunch.launch({ reconnect: false, cwd: '/home/dev', settings: null, tools: true }, rec, helper, [])
+  const file = (name: string): string => {
+    const f = launch.files.find((x) => x.name === name)
+    if (!f) throw new Error(`the launch wrote no ${name}`)
+    return f.content
+  }
+  return { settings: file('settings.json'), mcp: file('mcp.json'), standIn: `#!/bin/sh\nexec '${helper.helperPath}' clip --store '${helper.store}' --session '${sid}' --as xclip -- "$@"\n` }
+}
+
+/** A machine added with HELPER (4 KB on the machine), its device folder a
+ *  DeviceTree with only that helper, and this build now carrying UPDATED: its
+ *  next Check installs UPDATED, then sweeps. */
+async function updatedMachine() {
+  let bundled = HELPER
+  const ssh = new FakeSsh(linuxHost())
+  const m = machines(ssh, memoryStore(), () => bundled)
+  const q = await m.prepare(CONFIGS, 'cfg-key')
+  if (!q.ok) throw new Error(q.message)
+  await m.add(q.token)
+  const did = m.list()[0].did
+  const tree = new DeviceTree(['owner', `helper/${HELPER.folder}/aicc-helper`, 'sessions/', 'store/'], { [`helper/${HELPER.folder}/aicc-helper`]: 'x'.repeat(4096) })
+  const updated = linuxHost({
+    install: (c) => ({ stdout: result(c.values[0], { hash: UPDATED.sha256 }) }),
+    version: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${UPDATED.sha256}\naicc-helper 0.2.0\n` }),
+  })
+  ssh.host = { answer: (c) => tree.answer(c) ?? updated.answer(c) }
+  bundled = UPDATED
+  ssh.calls.length = 0
+  logs = []
+  return { m, did, tree, ssh, SID: 'rm0123456789abcdef0123456789abcd' }
+}
 
 describe('remote machines: the records file', () => {
   const ID = 'e'.repeat(32)
@@ -471,12 +515,17 @@ describe('remote machines: Check', () => {
   })
 
   // 2.1.3-beta.19 (the host lines after an update: helper/0.1.0-<earlier hash>
-  // stayed beside this build's folder until Remove). A kept session runs the
-  // helper its launch named, so the earlier folder goes only at a Check that
-  // finds no holder's record on the machine.
-  it('after an update, the earlier build\'s helper folder stays while a holder has a record and goes at a Check that finds none; this build\'s folder, sessions/, store/ and the owner stay; Remove still takes everything', async () => {
+  // stayed beside this build's folder until Remove); per folder and named from
+  // 2.1.3-beta.24 (aicc_planning#442; the owner, 2026-11-26: "This needs to
+  // not be something that happens silently in the final version"). A kept
+  // session runs the helper its launch named, so an earlier folder that a held
+  // session's own files name stays, and one no held session names goes at the
+  // same Check. The Check's answer names what it removed, with the size, and
+  // what it kept; the log has one line for each folder.
+  it('after an update, the earlier folder a held session\'s files name stays and an older one that none names goes, both named in the answer and one log line each; the first goes, named, at a Check after its session ends; this build\'s folder, sessions/, store/ and the owner stay; Remove still takes everything', async () => {
     const NEW_SHA = 'c'.repeat(64)
     const NEW: BundledLinuxHelper = { ...HELPER, version: '0.2.0', sha256: NEW_SHA, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
+    const OLDER = `0.0.9-${'d'.repeat(12)}`
     let bundled = HELPER
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh, memoryStore(), () => bundled)
@@ -485,41 +534,54 @@ describe('remote machines: Check', () => {
     await m.add(q.token)
     const did = m.list()[0].did
     const SID = 'rm0123456789abcdef0123456789abcd'
-    // The machine: this install's marker, the first build's helper, a kept
-    // session (its record and its folder), the store's lock, a staging folder
-    // an upload left, and a folder of a name no helper folder has.
-    const tree = new DeviceTree(['owner', `helper/${HELPER.folder}/aicc-helper`, 'helper/.new-0123abcd/aicc-helper', 'helper/notes_1/', 'sessions/', `sessions/${SID}/settings.json`, 'store/', 'store/.lock', `store/${SID}.json`])
+    // The kept session's own files, as its launch by the first build wrote them.
+    const files = launchFiles(m.list()[0], SID)
+    // The machine: this install's marker, the first build's helper (1.2 MB)
+    // and an older build's (2 MB), the kept session (its record, and its
+    // settings.json and mcp.json, which name the first build's helper), the
+    // store's lock, a staging folder an upload left, and a folder of a name
+    // no helper folder has.
+    const tree = new DeviceTree(['owner', `helper/${HELPER.folder}/aicc-helper`, `helper/${OLDER}/aicc-helper`, 'helper/.new-0123abcd/aicc-helper', 'helper/notes_1/', 'sessions/', `sessions/${SID}/settings.json`, `sessions/${SID}/mcp.json`, 'store/', 'store/.lock', `store/${SID}.json`], {
+      [`helper/${HELPER.folder}/aicc-helper`]: 'x'.repeat(1_258_291),
+      [`helper/${OLDER}/aicc-helper`]: 'x'.repeat(2_097_152),
+      [`sessions/${SID}/settings.json`]: files.settings,
+      [`sessions/${SID}/mcp.json`]: files.mcp,
+    })
     const updated = linuxHost({
       install: (c) => ({ stdout: result(c.values[0], { hash: NEW_SHA }) }),
       version: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${NEW_SHA}\naicc-helper 0.2.0\n` }),
     })
     ssh.host = { answer: (c) => tree.answer(c) ?? updated.answer(c) }
     bundled = NEW
-    // The update's Check, while the kept session's holder has its record: both folders stay.
+    // The update's Check, while the kept session's holder has its record.
     ssh.calls.length = 0
     logs = []
-    expect((await m.check(did)).ok).toBe(true)
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (2.0 MB). Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it.' })
+    // No exec of its own: the clean-up is the Check's own sweep, over the Check's connection.
     expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', HELPER.folder, NEW.folder, 'notes_1'])
-    expect(tree.names(`sessions/${SID}`)).toEqual(['settings.json'])
-    expect(logs.filter((l) => l.includes('helper folder'))).toEqual([])
+    expect(tree.names(`sessions/${SID}`)).toEqual(['mcp.json', 'settings.json'])
+    expect(logs.filter((l) => l.includes('helper folder'))).toEqual([
+      `[remote-helper] rocky.lan: removed the earlier session helper folder helper/${OLDER} (2097152 bytes); no session kept there uses it`,
+      `[remote-helper] rocky.lan: kept the earlier session helper folder helper/${HELPER.folder}; a session kept there may still use it`,
+    ])
     // Its holder ends (list mode drops its record); the next Check finds none.
     tree.paths.delete(`store/${SID}.json`)
     ssh.calls.length = 0
     logs = []
-    expect((await m.check(did)).ok).toBe(true)
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed 1 earlier copy of the session helper there (1.2 MB).' })
     expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', NEW.folder, 'notes_1'])
     expect(tree.names('')).toEqual(['helper', 'owner', 'sessions', 'store'])
     expect(tree.names('store')).toEqual(['.lock'])
     expect(logs.filter((l) => l.includes('folder'))).toEqual([
-      '[remote-helper] rocky.lan: removed 1 earlier helper folder(s), as no session is held there',
+      `[remote-helper] rocky.lan: removed the earlier session helper folder helper/${HELPER.folder} (1258291 bytes); no session kept there uses it`,
       '[remote-helper] rocky.lan: removed 1 session folder(s) whose holder is gone',
     ])
-    // A Check with nothing earlier left removes nothing and logs no helper line.
+    // A Check with nothing earlier left removes nothing, says nothing of it and logs no helper line.
     logs = []
-    expect((await m.check(did)).ok).toBe(true)
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check.' })
     expect(tree.names('helper')).toEqual(['.new-0123abcd', NEW.folder, 'notes_1'])
     expect(logs.filter((l) => l.includes('folder'))).toEqual([])
     // Remove still takes everything.
@@ -541,6 +603,136 @@ describe('remote machines: Check', () => {
     expect(r.ok).toBe(false)
     expect(m.list()[0].check.ok).toBe(false)
   })
+})
+
+// aicc_planning#442: a Check removes the earlier builds' helper folders that
+// no kept session uses, keeps the others, and names both in its answer.
+describe('remote machines: a Check names the earlier helper copies it removes and keeps', () => {
+  // A kept session runs the earlier helper by the path its launch wrote in
+  // three places; each one alone keeps that folder.
+  for (const [what, file] of [['settings.json (status line and hooks)', 'settings.json'], ['mcp.json (the Conductor\'s tools)', 'mcp.json'], ['clipboard stand-in', 'bin/xclip']] as const) {
+    it(`a held session whose ${what} alone names the earlier helper keeps that folder, and the answer says one copy was kept`, async () => {
+      const { m, did, tree, SID } = await updatedMachine()
+      const files = launchFiles(m.list()[0], SID)
+      tree.paths.add(`sessions/${SID}/${file}`)
+      tree.contents.set(`sessions/${SID}/${file}`, file === 'settings.json' ? files.settings : file === 'mcp.json' ? files.mcp : files.standIn)
+      tree.paths.add(`store/${SID}.json`)
+      expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it.' })
+      expect(tree.names('helper')).toEqual([HELPER.folder, UPDATED.folder])
+    })
+  }
+
+  it('a held session whose files name only this build\'s helper keeps no earlier folder: it goes at that Check, named with its size', async () => {
+    const { m, did, tree, SID } = await updatedMachine()
+    const files = launchFiles({ ...m.list()[0], helper: { ...m.list()[0].helper, folder: UPDATED.folder } }, SID)
+    tree.paths.add(`sessions/${SID}/settings.json`)
+    tree.contents.set(`sessions/${SID}/settings.json`, files.settings)
+    tree.paths.add(`store/${SID}.json`)
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (4 KB).' })
+    expect(tree.names('helper')).toEqual([UPDATED.folder])
+    expect(logs.filter((l) => l.includes('helper folder'))).toEqual([`[remote-helper] rocky.lan: removed the earlier session helper folder helper/${HELPER.folder} (4096 bytes); no session kept there uses it`])
+  })
+
+  // What the sweep cannot read keeps every earlier folder, and says so.
+  for (const [what, setUp] of [
+    ['a held session whose folder is not there', (t: DeviceTree, sid: string) => { t.paths.add(`store/${sid}.json`) }],
+    ['a holder\'s record still being written', (t: DeviceTree, sid: string) => { t.paths.add(`store/${sid}.json.4242.tmp`) }],
+    ['a store that is not a folder', (t: DeviceTree) => { t.paths.delete('store/'); t.paths.add('store') }],
+  ] as const) {
+    it(`${what}: the earlier folder stays, and the answer says one copy was kept`, async () => {
+      const { m, did, tree, SID } = await updatedMachine()
+      setUp(tree, SID)
+      const r = await m.check(did)
+      expect(r.message).toMatch(/ Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it\.$/)
+      expect(r.message).not.toContain('Removed')
+      expect(tree.names('helper')).toEqual([HELPER.folder, UPDATED.folder])
+    })
+  }
+
+  it('a Check that does not pass after its sweep still names what the sweep removed', async () => {
+    const { m, did, tree, ssh } = await updatedMachine()
+    // Claude Code is not found there any more: the Check fails after its sweep.
+    const base = ssh.host
+    ssh.host = { answer: (c) => (c.script === 'probe' ? { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', claude: '' }) } : base.answer(c)) }
+    expect(await m.check(did)).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: Claude Code was not found on it (not on the PATH of its login shell). Removed 1 earlier copy of the session helper there (4 KB).' })
+    expect(tree.names('helper')).toEqual([UPDATED.folder])
+  })
+
+  it('a sweep with no answer claims no removal; its answer is read strictly: a word that is not a helper folder\'s name and a plain size is never named, only counted in the log', async () => {
+    const { m, did, ssh } = await updatedMachine()
+    const base = ssh.host
+    // The link drops at the sweep.
+    ssh.host = { answer: (c) => (c.script === 'sweep' ? { code: 255, stderr: 'Connection reset' } : base.answer(c)) }
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check.' })
+    expect(logs.filter((l) => l.includes('helper folder'))).toEqual([])
+    // An answer naming things no helper folder is called, and sizes that are not plain digits.
+    ssh.host = {
+      answer: (c) => (c.script === 'sweep'
+        ? { stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\n${result(c.values[0], { 'helpers-removed': `../../etc:1 0.1.0-${'a'.repeat(12)}:12x 0.1.0-${'b'.repeat(12)}:2048`, 'helpers-kept': `x;rm 0.1.0-${'e'.repeat(11)}`, swept: '0' })}` }
+        : base.answer(c)),
+    }
+    logs = []
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed 1 earlier copy of the session helper there (2 KB).' })
+    expect(logs.filter((l) => l.includes('helper folder'))).toEqual([
+      `[remote-helper] rocky.lan: removed the earlier session helper folder helper/0.1.0-${'b'.repeat(12)} (2048 bytes); no session kept there uses it`,
+      '[remote-helper] rocky.lan: its answer named 4 earlier helper folder(s) in a form this app does not read',
+    ])
+  })
+
+  it('a sweep whose link drops after it removed a copy, before its end line, still names that copy', async () => {
+    const { m, did, ssh } = await updatedMachine()
+    const base = ssh.host
+    ssh.host = { answer: (c) => (c.script === 'sweep' ? { code: 255, stderr: 'Connection reset', stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\n${`AICC-RESULT ${c.values[0]} helpers-removed ${HELPER.folder}:4096\n`}` } : base.answer(c)) }
+    expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (4 KB).' })
+    expect(logs.filter((l) => l.includes('folder'))).toEqual([
+      `[remote-helper] rocky.lan: removed the earlier session helper folder helper/${HELPER.folder} (4096 bytes); no session kept there uses it`,
+      '[remote-helper] rocky.lan: its session folders were not checked (ssh could not connect to it)',
+    ])
+  })
+
+  it('more than one copy: the answer counts them and adds their sizes', async () => {
+    const { m, did, tree } = await updatedMachine()
+    for (const [v, n] of [[`0.0.8-${'8'.repeat(12)}`, 1_048_576], [`0.0.9-rc.1-${'9'.repeat(12)}`, 1_572_864]] as const) {
+      tree.paths.add(`helper/${v}/aicc-helper`)
+      tree.contents.set(`helper/${v}/aicc-helper`, 'x'.repeat(n))
+    }
+    // 4 KB + 1 MB + 1.5 MB.
+    expect((await m.check(did)).message).toBe('Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 3 earlier copies of the session helper there (2.5 MB).')
+    expect(tree.names('helper')).toEqual([UPDATED.folder])
+    expect(logs.filter((l) => l.includes('removed the earlier'))).toHaveLength(3)
+  })
+
+  it('Add never sweeps: a machine just added has no earlier copy, and its answer names none', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    expect(await m.add(q.token)).toEqual({ ok: true, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
+    expect(ssh.scripts()).not.toContain('sweep')
+  })
+
+  // Remote parity: the clean-up is the Linux helper's, as the helper is
+  // (this build adds Linux machines only). A machine whose probe now answers
+  // as macOS, or as a Windows host (Git Bash as its SSH shell, or no /bin/sh
+  // at all), gets no install and no sweep: nothing there is removed and the
+  // answer claims nothing of it.
+  for (const [what, probe] of [
+    ['macOS', (n: string): FakeAnswer => ({ stdout: result(n, { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin' }) })],
+    ['a Windows host whose SSH shell is Git Bash', (n: string): FakeAnswer => ({ stdout: result(n, { os: 'MINGW64_NT-10.0-26100', arch: 'x86_64', home: '/c/Users/dev', user: 'dev', shell: '/usr/bin/bash', path: '/usr/bin:/bin' }) })],
+    ['a Windows host with no /bin/sh', (): FakeAnswer => ({ code: 1, stderr: 'The system cannot find the path specified.' })],
+  ] as const) {
+    it(`a Check on ${what} installs nothing, sweeps nothing and claims no removal`, async () => {
+      const { m, did, tree, ssh } = await updatedMachine()
+      const base = ssh.host
+      ssh.host = { answer: (c) => (c.script === 'probe' ? probe(c.values[0]) : base.answer(c)) }
+      const before = [...tree.paths].sort()
+      const r = await m.check(did)
+      expect(r.ok).toBe(false)
+      expect(ssh.scripts()).toEqual(['probe'])
+      expect(r.message).not.toMatch(/Removed|Kept/)
+      expect([...tree.paths].sort()).toEqual(before)
+    })
+  }
 })
 
 // Found by the beta.17 final-head review: with no ssh on this computer, Add
