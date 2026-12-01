@@ -5,7 +5,8 @@
  * and optionally a postUse variant (for users who have).
  *
  * Priority: higher = shown sooner (0-100).
- * Platform-specific body copy: use `bodyMac` / `bodyWin` to override `body`.
+ * Platform-specific body copy: use `bodyMac` / `bodyWin` to override `body`,
+ * which is then the Linux text (resolveBody).
  * Focus hints describe WHERE in the UI to look.
  *
  * Categories:
@@ -83,17 +84,24 @@ export interface Tip {
   }
 }
 
-/** Resolve content body for the current platform */
-export function resolveBody(content: TipContent, isMac: boolean): string {
-  if (isMac && content.bodyMac) return content.bodyMac
-  if (!isMac && content.bodyWin) return content.bodyWin
+// The platform is Electron's name for the system the app runs on
+// (window.electronPlatform). The Windows text is shown only on Windows and the
+// Mac text only on a Mac; Linux, and a platform that is not known, read the
+// plain `body` and `focusHint`. Before aicc_planning#477 every system that was
+// not a Mac read the Windows text, so Linux was told about DPAPI and
+// %LOCALAPPDATA%.
+
+/** Resolve content body for the platform the app runs on */
+export function resolveBody(content: TipContent, platform: string | undefined): string {
+  if (platform === 'darwin' && content.bodyMac) return content.bodyMac
+  if (platform === 'win32' && content.bodyWin) return content.bodyWin
   return content.body
 }
 
-/** Resolve focus hint for the current platform */
-export function resolveFocusHint(content: TipContent, isMac: boolean): string | undefined {
-  if (isMac && content.focusHintMac) return content.focusHintMac
-  if (!isMac && content.focusHintWin) return content.focusHintWin
+/** Resolve focus hint for the platform the app runs on */
+export function resolveFocusHint(content: TipContent, platform: string | undefined): string | undefined {
+  if (platform === 'darwin' && content.focusHintMac) return content.focusHintMac
+  if (platform === 'win32' && content.focusHintWin) return content.focusHintWin
   return content.focusHint
 }
 
@@ -126,7 +134,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Stash secrets alongside your session',
         title: 'Encrypted Notes',
-        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock+ icon** in the session header (next to Restart) to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS. The renderer never sees plaintext; decryption happens in the main process only.',
+        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock+ icon** in the session header (next to Restart) to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS, and on Linux your desktop\'s keyring (libsecret or KWallet) when it finds one. Decryption happens in the main process, and a note\'s text reaches the app window only while you have that note open.',
         actionLabel: 'Got it',
         focusHint: 'Session header -- small lock icon with a + next to it',
       },
@@ -694,9 +702,10 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'How your SSH passwords are encrypted',
         title: 'Credential Storage',
-        body: 'SSH passwords and OAuth account tokens are encrypted using **Electron\'s safeStorage API**, which wraps your OS credential store:\n\n• **Windows** -- DPAPI (Data Protection API), tied to your Windows user account\n• **macOS** -- Keychain\n• **Linux** -- libsecret (Secret Service)\n\nEncrypted blobs are stored in `resources/CONFIG/ssh-credentials.json` with an `enc:` prefix. The renderer process **never** sees plaintext -- decryption happens only in the main process, right before the credential is needed.\n\nIf you move the app to a new machine, encrypted credentials won\'t work there -- you\'ll need to re-enter them (they\'re tied to the old OS\'s credential store).',
-        bodyMac: 'SSH passwords and OAuth account tokens are encrypted using **Electron\'s safeStorage API** which wraps macOS **Keychain**.\n\nEncrypted blobs are stored under your resources folder (`~/Library/Application Support/AI Code Conductor/resources/CONFIG/ssh-credentials.json` on a new install, `.../Claude Conductor/...` if you upgraded) with an `enc:` prefix. The renderer process **never** sees plaintext -- decryption happens only in the main process.\n\nIf you move the app to a new machine, encrypted credentials won\'t work there -- you\'ll need to re-enter them (they\'re tied to the old Keychain).',
-        bodyWin: 'SSH passwords and OAuth account tokens are encrypted using **Electron\'s safeStorage API** which wraps **Windows DPAPI** (Data Protection API), tied to your Windows user account.\n\nEncrypted blobs are stored under your resources folder (`%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\ssh-credentials.json` on a new install, `...\\Claude Command Center\\...` if you upgraded from an older version) with an `enc:` prefix. The renderer process **never** sees plaintext -- decryption happens only in the main process.\n\nIf you move the app to a new Windows machine or reinstall the OS, encrypted credentials won\'t decrypt there -- you\'ll need to re-enter them.',
+        // `body` is the Linux text: bodyMac and bodyWin cover the other two.
+        body: 'Your SSH and sudo passwords, the secret arguments you give a terminal session or a command button, and your GitHub tokens are encrypted using **Electron\'s safeStorage API**, which on Linux uses your desktop\'s keyring when it finds one: **libsecret** (GNOME Keyring and other Secret Service keyrings) or **KWallet** on KDE.\n\nThe encrypted values are kept in the `CONFIG` folder under your resources folder (`~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded): the passwords and secret arguments in `ssh-credentials.json`, the GitHub tokens in `github-config.json`. Once saved, they are **never** handed back to the renderer process -- decryption happens only in the main process.\n\nIf you move the app to a new machine, expect to re-enter them there: credentials kept in a keyring stay with that keyring.',
+        bodyMac: 'Your SSH and sudo passwords, the secret arguments you give a terminal session or a command button, and your GitHub tokens are encrypted using **Electron\'s safeStorage API** which wraps macOS **Keychain**.\n\nThe encrypted values are kept in the `CONFIG` folder under your resources folder (`~/Library/Application Support/AI Code Conductor/resources/CONFIG/` on a new install, `.../Claude Conductor/...` if you upgraded): the passwords and secret arguments in `ssh-credentials.json`, the GitHub tokens in `github-config.json`. Once saved, they are **never** handed back to the renderer process -- decryption happens only in the main process.\n\nIf you move the app to a new machine, encrypted credentials won\'t work there -- you\'ll need to re-enter them (they\'re tied to the old Keychain).',
+        bodyWin: 'Your SSH and sudo passwords, the secret arguments you give a terminal session or a command button, and your GitHub tokens are encrypted using **Electron\'s safeStorage API** which wraps **Windows DPAPI** (Data Protection API), tied to your Windows user account.\n\nThe encrypted values are kept in the `CONFIG` folder under your resources folder (`%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\` on a new install, `...\\Claude Command Center\\...` if you upgraded from an older version): the passwords and secret arguments in `ssh-credentials.json`, the GitHub tokens in `github-config.json`. Once saved, they are **never** handed back to the renderer process -- decryption happens only in the main process.\n\nIf you move the app to a new Windows machine or reinstall the OS, encrypted credentials won\'t decrypt there -- you\'ll need to re-enter them.',
       },
     },
   },
@@ -708,11 +717,12 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 15,
     variants: {
       primary: {
-        shortText: 'Where the app stores everything',
+        shortText: 'Where the app keeps its files',
         title: 'Resources Folder',
-        body: 'The app uses a **Resources Directory** for all user data. Configurable at first-run setup.\n\nContents:\n• `CONFIG/` -- JSON files for your configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `logs/` -- per-session JSONL activity logs\n• `screenshots/` -- any screenshots captured by the Snap features\n• `insights/` -- AI-generated usage reports\n• `status/` -- real-time session metrics (written by the statusline script)\n• `scripts/` -- deployed helper scripts like the statusline\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nBack up the whole `resources/` folder to move to a new machine (note: encrypted credentials won\'t transfer -- see the credential tip).',
-        bodyMac: 'The app stores everything under your resources folder -- `~/Library/Application Support/AI Code Conductor/resources/` on a new install, `.../Claude Conductor/...` if you upgraded:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `logs/` -- per-session JSONL activity logs\n• `screenshots/` -- captured by Snap features\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nBack up the whole `resources/` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to Keychain).',
-        bodyWin: 'The app stores everything under your resources folder -- `%LOCALAPPDATA%\\AI Code Conductor\\resources\\` on a new install, `...\\Claude Command Center\\...` if you upgraded:\n\n• `CONFIG\\` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `logs\\` -- per-session JSONL activity logs\n• `screenshots\\` -- captured by Snap features\n• `insights\\` -- AI usage reports\n• `status\\` -- real-time session metrics (from statusline script)\n• `scripts\\` -- deployed helper scripts\n• `claude-versions\\` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers\\` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms\\` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nBack up the whole `resources\\` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to DPAPI).',
+        // `body` is the Linux text: bodyMac and bodyWin cover the other two.
+        body: 'The app keeps its settings and most of its files under your resources folder -- `~/.ai-code-conductor/data/resources/` on a new install, `~/.claude-conductor/data/resources/` if you upgraded, or the folder you chose at first-run setup. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- captured by Snap features\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (saved passwords may need re-entering there -- see the credential tip).',
+        bodyMac: 'The app keeps its settings and most of its files under your resources folder -- `~/Library/Application Support/AI Code Conductor/resources/` on a new install, `.../Claude Conductor/...` if you upgraded. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- captured by Snap features\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to Keychain).',
+        bodyWin: 'The app keeps its settings and most of its files under your resources folder -- `%LOCALAPPDATA%\\AI Code Conductor\\resources\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. Inside it, among others:\n\n• `CONFIG\\` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes\\` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots\\` -- captured by Snap features\n• `insights\\` -- AI usage reports\n• `status\\` -- real-time session metrics (from statusline script)\n• `scripts\\` -- deployed helper scripts\n• `claude-versions\\` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers\\` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms\\` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources\\` sits in by default).\n\nBack up the whole `resources\\` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to DPAPI).',
       },
     },
   },
@@ -1733,9 +1743,8 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   // A Mac or Linux has no uninstaller. This is its own tip, limited to those two
-  // systems, so a Linux user is never shown the Windows text: resolveBody and
-  // resolveFocusHint treat every system but a Mac as Windows once bodyWin or
-  // focusHintWin is set.
+  // systems, because its short text and title differ from the Windows tip's too,
+  // and a platform variant can only replace the body and the focus hint.
   {
     id: 'tip.removing-the-app-by-hand',
     category: 'advanced',

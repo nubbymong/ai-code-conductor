@@ -238,9 +238,9 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
 
   if (!current) return null
   const { tip, content } = current
-  const isMac = typeof window !== 'undefined' && window.electronPlatform === 'darwin'
-  const body = resolveBody(content, isMac)
-  const focusHint = resolveFocusHint(content, isMac)
+  const platform = typeof window !== 'undefined' ? window.electronPlatform : undefined
+  const body = resolveBody(content, platform)
+  const focusHint = resolveFocusHint(content, platform)
   const unseen = countUnseenTips(tracking)
   // The two ways this card opens Ask Conductor (Discuss, and a tip whose action
   // is Ask): with Claude Code off they are disabled and say why.
