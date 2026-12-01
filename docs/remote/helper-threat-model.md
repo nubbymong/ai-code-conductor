@@ -297,10 +297,12 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `~/.aicc/<did>/sessions/<sid>` folders (from 2.1.3-beta.25,
   aicc_planning#475, each named): only when `sessions/` and the folder are
   private real folders of the user's (`pv`, so not a link), its name is a
-  session id's (SID_RE's shape, checked in the script), and the store holds no
-  record for it. Its size is read first by `find -type f` (no link followed)
-  through `cat`, and the delete path is built from the device folder and that
-  checked name, `${A:?}`/`${X:?}` guarded. At most 1024 go at one Check
+  session id's (SID_RE's shape, checked in the script with its characters
+  written out, so a host's locale cannot widen it), and the store holds no
+  record for it. Its size is read first from the files' metadata (`find -type
+  f`, no link followed, then `ls -ln`; no file's bytes are read), and the
+  delete path is built from the device folder and that checked name,
+  `${A:?}`/`${X:?}` guarded. At most 1024 go at one Check
   (SWEEP_SESSIONS_MAX), the most the app names from one answer. The app reads
   the `sessions-removed` and `sessions-kept` words strictly (SID_RE, plain
   digits, no cut last line), shows the user a count and a total size, and logs

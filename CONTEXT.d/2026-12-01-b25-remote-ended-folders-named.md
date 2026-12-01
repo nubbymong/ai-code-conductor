@@ -10,7 +10,8 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
   script ended with the same delete, and `kept.ts` listKept runs it at the app's start, when the
   Machines page opens, before an End or a sign-out, and for a session left running: connections
   the user did not start for a clean-up.
-- **Now, the start-up list only lists.** `sessions` runs list mode and ends; its script deletes
+- **Now, the start-up list only lists.** listKept runs `list`, list mode and nothing else (the
+  `sessions` script is gone since the recheck below); its script deletes
   nothing, so it removes no session folder and no helper copy (list mode itself still drops the
   store's records of holders that have ended, with their socket files, and the store's old
   temporary files), and listKept claims no removal even from an answer that says one. A folder a quit or a dropped
@@ -18,8 +19,9 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
   tab's own connection), the Check's sweep and Remove delete a session folder; a test pins that
   no other script does.
 - **Now, the Check names each one.** The sweep prints `sessions-removed <sid>:<bytes> ...` (each
-  folder once it is gone, with the bytes of its files read first by `find -type f`, which follows
-  no link, through `cat`) and `sessions-kept <sid> ...` (its holder has a record). It touches a
+  folder once it is gone, with the bytes of its files read first from their metadata: `find -type
+  f`, which follows no link, then `ls -ln`) and `sessions-kept <sid> ...` (its holder has a
+  record). It touches a
   folder only when `sessions/` and the folder are private real folders of the user's (`pv`, so not
   a link) and the name has the session id's shape (SID_RE, checked in the script); before, any
   name of the id's characters could go. So every folder that goes can be named. The app reads the
@@ -44,7 +46,7 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
   (models whichever rule the sweep's text states, so a reverted script turns the Check tests
   red), and `sweep-earlier-helpers-sh.test.ts` on a real /bin/sh (CI and VM only: the named
   sizes, a `bin/` counted, a link, a short name, a name with no leading letter or digit and a
-  folder its group may read all left, and the `sessions` script removing nothing). The live
+  folder its group may read all left, and the start-up list removing nothing). The live
   device test's 3.2 and 6.3 cases expect the new log lines and the start-up list leaving the
   folder for the next Check. The other fakes stopped answering `swept 0`.
 - **User-facing text.** `app-knowledge.ts` (Remote sessions paragraph) now says the next Check,
@@ -65,7 +67,8 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
     store's records of ended holders, their socket files and the store's old temporary files.
   - The sweep's loop had no limit while the app names at most 1024 a kind. It stops after
     SWEEP_SESSIONS_MAX removals (1024, in `scripts.ts`; the app's reader uses the same constant); the rest wait for
-    the next Check. That keeps every removal named and bounds the time inside the exec's 60 s.
+    the next Check. That keeps every removal named and bounds how many folders one Check goes
+    through (not their bytes; see the recheck below).
     A DeviceTree Check of 1025 ended folders removes and names 1024 and the next removes the last;
     the real-sh test runs the loop with its limit set to 2 (CI only). A well-formed word past the
     app's limit is logged as "more" than one Check names, not as a word it does not read.
@@ -77,6 +80,25 @@ Check (or Add, or Remove) the user started, over that Check's own connection.
   - Cosmetics: one byte is "1 byte", a kept folder's line says its session "is still running
     there", the check's local is `sweptNote`, and the protocol doc names Remove beside
     `unsession` and the sweep as what removes a session folder.
+- **Recheck round (same day).** The recheck found, and this round fixed:
+  - The sweep's name check used bracket ranges (`[!A-Za-z0-9]`), which follow the host's locale
+    in bash before 5.0 (globasciiranges off; RHEL and Rocky 8 run bash 4.4 as /bin/sh). Under a
+    UTF-8 locale there `[A-Za-z]` also takes an accented letter, so a folder such as
+    `rm<e-acute>aaaa...` was removed and only counted. Every shell pattern in `scripts.ts` now
+    writes its characters out (DIGITS, UPPER, LOWER and named lists such as NOT_SID), not only
+    the sweep's: `[a-f]` took `B` in the hex checks and `[0-9]` a superscript two, and the account
+    folder loops that read names from the host had the same class. `tr A-Z a-z` writes its sets
+    out, and the two greps that pick git's variables run under `LC_ALL=C` like #442's helper
+    folder check. `scripts-locale-ranges.test.ts` holds that no script has a range outside a grep
+    run under `LC_ALL=C`, checks that check, and reads the sweep's gate character by character
+    against SID_RE; the real-sh test runs the sweep on bash with globasciiranges off under
+    en_US.UTF-8 where the runner has it, with an accented name left and not named.
+  - Sizes are read from each file's metadata (`find -type f` then `ls -ln`, block size set back
+    to one byte, a word that is not a plain number not counted), not by piping every byte through
+    `cat`, so a folder of large pasted pictures takes no longer than a small one. Links stay
+    unfollowed. The real-sh test adds a 3 MB file, a name with a line end and a link outside.
+  - The start-up list had become `list` plus an end line no code read. `sessions` is gone:
+    listKept runs `list`, the protocol doc says so, and the tests' fakes answer `list` only.
 - **Not in this ticket.** The helper's own list mode still drops the records (and socket files)
   of holders that are gone from its store, on every list; that is its own run state, not a
   user's folder, and its listing reports only a count. Linux hosts only, as #442; re-apply when

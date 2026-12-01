@@ -441,7 +441,8 @@ describe('Sign out (3.1.8): the CLI\'s own sign-out in that folder, then only th
     expect(t.match(/rm -rf[^;]*/g)).toEqual(['rm -rf -- "${B:?}/${P:?}" || no cannot-remove'])
     expect(t).toContain('B=$HOME/.aicc/accounts')
     const del = t.indexOf('rm -rf')
-    const loop = t.lastIndexOf('for P in $L; do case "$P" in [!a-z0-9]*|*[!a-z0-9-]*|"") continue;; esac; Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue;', del)
+    // A profile id's characters, written out (a range follows the host's locale; scripts-locale-ranges.test.ts).
+    const loop = t.lastIndexOf('for P in $L; do case "$P" in [!0123456789abcdefghijklmnopqrstuvwxyz]*|*[!0123456789abcdefghijklmnopqrstuvwxyz-]*|"") continue;; esac; Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue;', del)
     expect(loop).toBeGreaterThan(-1)
     expect(loop).toBeLessThan(del)
     // The sign-out runs first, in that folder: its config variable set to it.

@@ -13,13 +13,15 @@
  *
  * List mode is asked once per added machine at start-up and when the Machines
  * page opens (no daemon, no polling), and for a left-running entry's liveness;
- * End goes to one holder over a link of its own. The exec (scripts.ts
- * `sessions`) runs list mode and nothing else: from 2.1.3-beta.25
- * (aicc_planning#475) it removes no session folder and no helper copy, since
- * it runs on connections the user did not start for a clean-up. List mode
- * itself still drops the store's records of holders that have ended, with
- * their socket files, and the store's old temporary files. A folder a quit
- * left goes, named, at the next Check.
+ * End goes to one holder over a link of its own. The exec is scripts.ts
+ * `list`, list mode and nothing else: from 2.1.3-beta.25 (aicc_planning#475)
+ * it removes no session folder and no helper copy, since it runs on
+ * connections the user did not start for a clean-up (from 2.1.3-beta.19 to
+ * 2.1.3-beta.24 it was a script of its own, `sessions`, that also removed the
+ * session folders whose holder was gone). List mode itself still drops the
+ * store's records of holders that have ended, with their socket files, and
+ * the store's old temporary files. A folder a quit left goes, named, at the
+ * next Check.
  *
  * This file imports nothing of Electron.
  */
@@ -42,7 +44,8 @@ export interface KeptDeps {
 /** One machine's sessions by list mode, or why they were not read. */
 export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string }
 
-/** List mode on machine `m`, through the launcher's hash check. It removes no
+/** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a
+ *  tab's start run), through the launcher's hash check. It removes no
  *  session folder and no helper copy there (list mode drops only the store's
  *  records of holders that have ended, with their socket files, and the
  *  store's old temporary files). */
@@ -51,7 +54,7 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   const nonce = newNonce()
   let r
   try {
-    r = await runScript(d.runner, target, 'sessions', [nonce, m.did, d.installId, m.helper.folder, m.helper.sha256])
+    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, m.helper.sha256])
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }

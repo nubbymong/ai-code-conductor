@@ -349,8 +349,8 @@ describe('the Pi\'s setup notes 3, 6, 7 and 8, as Add, Check and Remove run them
       expect(scriptText('probe')).toContain(`; ${read}`)
     }
     // Every script the app has, not only the ones Add, Check and Remove run:
-    // hold, bridge, reads, field, files, unsession and sessions too.
-    expect(SCRIPT_NAMES).toEqual(expect.arrayContaining(['hold', 'bridge', 'reads', 'field', 'files', 'unsession', 'sessions']))
+    // hold, bridge, reads, field, files and unsession too.
+    expect(SCRIPT_NAMES).toEqual(expect.arrayContaining(['hold', 'bridge', 'reads', 'field', 'files', 'unsession']))
     for (const name of SCRIPT_NAMES) expect(withoutLogindReads(name), name).not.toMatch(/loginctl|enable-linger|terminate-(session|user)/)
   })
 
