@@ -73,8 +73,9 @@ not crashed."
   and passed every new Rust test there, and went red in an existing test:
   `helper/tests/hooks.rs` compared the hello's capabilities with the nine
   written out by hand. It and `probe_transport.rs`, which held the same
-  list, now compare with `HOLDER_CAPS`. A second helper run checks that fix
-  and the test files the first one never reached. TypeScript: the stall
+  list, now compare with `HOLDER_CAPS`. The second helper run (46656246466,
+  at 567fc5c0) was green on all four runners, with all 22 test binaries
+  run, including the nine the first run never reached. TypeScript: the stall
   re-attach, the lost notice, the drop-four-times case and a kill during a
   failing attach again (`session-helper-flow.test.ts`), `appPid` on every
   attach (flow and `session-helper-manager.test.ts`), which terminals tell
