@@ -32,9 +32,9 @@ export interface ResumeTarget { uuid: string; cwd: string }
 /**
  * aicc_planning#235: the conversation a Claude Code launch of `sessionId` may
  * resume, its restored tab's target or the one its Restart carries on with.
- * One another tab's live run is on (that tab's exact bind owns it, the
- * transcript binder's one-owner rule) is not resumed: two CLIs would write
- * one transcript. A restored tab not started yet still carries its target on
+ * A conversation that another tab's live run is on (that tab's exact bind
+ * owns it, the transcript binder's one-owner rule) is not resumed: two CLIs
+ * would write one transcript. A restored tab not started yet still carries its target on
  * the renderer's record after another tab opened that conversation with
  * /resume, and nothing else stops it. The launch then starts without it, in
  * the tab's own folder, and the log says why. The tab's own conversation,

@@ -488,6 +488,27 @@ describe('enrichSessionStateWithResumeTargets keeps one conversation on one tab 
     expect(targetOf(s, 'B')).toEqual(X)
   })
 
+  // The tab that is not live comes first in the list, so only the rank (a
+  // live bind over any other bind this run) can give X to the live tab.
+  it("a live bind wins over another tab's last bind this run, even with that tab first in the list", () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), getLastExactResumeTarget: (id) => (id === 'A' ? pathOf(X) : null), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it("a live bind wins over another tab's hooks-off guess from the folder, even with that tab first in the list", () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({
+      ...liveOn({ B: X }),
+      isExactBindSourceActive: () => false,
+      getLatestTranscriptPath: (id) => (id === 'A' ? pathOf(X) : null),
+      ...heads,
+    }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
   it('a bound mark alone never takes a conversation from a tab that carries it as its target', () => {
     const s = state([{ id: 'A', provider: 'claude', pendingResumeUuid: X.uuid }, { id: 'B', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }])
     enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), ...heads }))

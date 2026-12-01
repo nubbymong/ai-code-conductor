@@ -47,13 +47,22 @@ the spawn's resume decision, an ADR-009 path; under the standing rule for
 betas it gets its adversarial round before stable.
 
 **User text.** `app-knowledge.ts`, the "Reopening after a crash" paragraph,
-says one conversation is never reopened in two tabs and what the other tab
-does. No tip mentioned it.
+says that at a start one Claude Code conversation is never reopened in two
+tabs (the restore step runs whatever the logging setting), and, separately,
+what happens while the app runs with session logging on: the save keeps it on
+the tab you opened it in while that tab is still on it, and the launch check
+holds only while that tab's Claude Code is running on it. Once that tab has
+left the conversation or its Claude Code has ended, the other tab may resume
+it; with logging off the app never sees the /resume, so the other tab can
+resume it at the same time. No tip mentioned it.
 
 **Tests.** Binder: the other tab's kept bind goes on a bind, comes back on its
 own later bind, case-insensitive, and `liveOwnerOf`. Save: way 2 both orders,
-the exited tab, last bind over carried target, a bound mark never beats a
-target, ties, no cross, other providers untouched. Durability core with the
+the exited tab, last bind over carried target, a live bind over another tab's
+last bind or hooks-off guess with that tab first in the list, a bound mark
+never beats a target, ties, no cross, other providers untouched. Main's
+composed core (`app-session-durability`): the save hands the rule main's app
+log, so the "saved with no conversation" line reaches app.log. Durability core with the
 real binder: way 1 through the save on the move, a save of the tab list and
 the exit flush. Start: a pair, the record keeper, three tabs, no save time, the
 mark beside a lost target, no cross, way 1 end to end. Launch: through the real

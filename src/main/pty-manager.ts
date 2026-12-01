@@ -6343,7 +6343,7 @@ function spawnPtyResolved(
       const persistedTarget = options?.resume
       const selfCapturedTarget = getLastResumeTarget(sessionId)
       clearLastResumeTarget(sessionId)
-      const effectiveTarget = resumableTarget(sessionId, persistedTarget ?? selfCapturedTarget) // aicc_planning#235: never one another live tab is on
+      const effectiveTarget = resumableTarget(sessionId, persistedTarget ?? selfCapturedTarget) // aicc_planning#235: never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
       // without it there is nothing to capture. The app-relaunch path uses the
