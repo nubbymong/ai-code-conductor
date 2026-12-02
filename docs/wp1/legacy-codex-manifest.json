@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T09:46:27.355Z",
-  "head": "44b56ac9cc655d556f6c2aba95cc029da5ece668",
-  "tree": "e629d03c8ba780e47880c50304f28453bab8f52a",
+  "generatedAt": "2026-12-02T10:36:03.918Z",
+  "head": "38928129f7abadfc0e566cd1be2ac12e22dd9566",
+  "tree": "cc44d3dca1b4da928073a1a0bece3d1e23190ae0",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4166,7 +4166,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 108
+      "lineCount": 113
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4380,7 +4380,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 11
     },
     {
       "path": "tests/e2e/helpers/codex-mode.ts",
@@ -5250,7 +5250,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 108
+      "lineCount": 112
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -5814,7 +5814,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 68
+      "lineCount": 71
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -8441,7 +8441,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 38
+      "lineCount": 51
     },
     {
       "path": "tests/unit/renderer/codex-switch-account.test.tsx",
@@ -8635,7 +8635,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 15
     },
     {
       "path": "tests/unit/renderer/hello-codex.acceptance.test.ts",
@@ -9785,7 +9785,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 559,
+      "lineCount": 561,
       "truncated": true
     },
     {
