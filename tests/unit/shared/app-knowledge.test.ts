@@ -2769,14 +2769,20 @@ describe('the 2.1.3-beta.20 final review', () => {
 
   // F-2: a sign-in is renewed by the Usage page, and by a helper tab's status
   // line (at most once a minute), for an account nothing on THIS computer uses.
-  it('renewal names both of its triggers, for an account nothing on this computer is using (F-2)', () => {
+  // nubbymong/aicc_planning#509: renewal now has one trigger, the background
+  // check of idle accounts; neither the page nor a helper tab renews.
+  it('renewal names its one trigger, for an account nothing on this computer is using (F-2, #509)', () => {
     const guide = flat('docs', 'USER_GUIDE.md')
-    expect(guide).toContain('The one exception is renewal: for a Claude Code account that nothing on this computer is using, the Usage page renews a sign-in that is still valid, at the address Claude Code itself uses (PRIVACY.md lists it). So does a Claude Code tab through the session helper (preview) when it reads that account\'s limits for its status line, at most once a minute.')
+    expect(guide).toContain('The one exception is renewal: for a Claude Code account that nothing on this computer is using, the app\'s slow background check of idle accounts renews a sign-in that is still valid, at the address Claude Code itself uses (PRIVACY.md lists it). Opening the Usage page renews nothing.')
     const known = body('known-issues')
-    expect(known).toContain('The one exception is renewal: for a Claude Code account that nothing on this computer is using, the Usage page renews a sign-in that is still valid, at the address Claude Code itself uses (see Multiple Claude accounts). So does a Claude Code tab through the session helper (preview) when it reads that account\'s limits for its status line, at most once a minute.')
-    for (const said of [guide, known]) expect(said).not.toContain('for a Claude Code account that nothing is using')
+    expect(known).toContain('The one exception is renewal: for a Claude Code account that nothing on this computer is using, the app\'s slow background check of idle accounts renews a sign-in that is still valid, at the address Claude Code itself uses (see Multiple Claude accounts). Opening the Usage page renews nothing.')
+    for (const said of [guide, known]) {
+      expect(said).not.toContain('for a Claude Code account that nothing is using')
+      expect(said).not.toContain('at most once a minute')
+    }
     const privacy = flat('PRIVACY.md')
-    expect(privacy).toContain('| `platform.claude.com` | Renews a Claude Code sign-in that is still valid, at the address Claude Code itself uses, so the Usage page, and in the remote sessions preview the status line of a Claude Code tab through the session helper, can read the account\'s allowance without a terminal.')
+    expect(privacy).toContain('| `platform.claude.com` | Renews a Claude Code sign-in that is still valid, at the address Claude Code itself uses, so the app\'s background check of idle accounts can read the account\'s allowance for the Usage page without a terminal.')
+    expect(privacy).not.toContain('press Refresh')
     expect(privacy).not.toContain('so the Usage page can read the account\'s allowance')
   })
 })
