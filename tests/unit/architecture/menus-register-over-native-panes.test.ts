@@ -70,8 +70,38 @@
 // take keys meant for the tab in front: the Switch account picker switched
 // the account on a 1 typed into a page's field), or that portals itself and
 // holds with `{ onBody: true }` (it stays on screen when its tab hides), or is
-// listed in KEYS_OUTSIDE_TABS with why: drawn outside every tab, or an
-// app-wide shortcut meant to work from any tab.
+// listed in KEYS_OUTSIDE_TABS with why. A listed entry is one of these kinds:
+//  - drawn outside every tab: the root App, the sidebar, the tab strip, the
+//    footer, the window-level overlays and onboarding pages;
+//  - an app-wide shortcut meant to work from any tab;
+//  - a listener whose own check already acts only for what is on screen: the
+//    active terminal's chords, Tab containment (a hidden surface has no tab
+//    stops), the canvas zoom chord (focus in the pane or the pointer over it)
+//    and the canvas library's / and Escape (they act only on its own search
+//    box, which a hidden tab cannot focus, and take / from no field);
+//  - outside the app window (the Snap overlay's own window), or not mounted
+//    anywhere (DebugPanel);
+//  - a known gap: an Agent Canvas listener, which this change may not touch,
+//    that still hears keys from a canvas in a hidden session (the canvas
+//    pane's Escape and ArrowUp, the evidence recall's arrow keys, the history
+//    menu's Escape), left for a canvas change.
+// The four Agent Canvas entries add five listeners: three are those gaps, and
+// two (the zoom chord, the library's keys) carry their own check.
+//
+// What is checked about a KEYS_OUTSIDE_TABS entry, and what is not:
+//  - the count of unchecked listeners it names is exact;
+//  - it is pinned in DRAWN_FROM, or named in MOUNT_INDEPENDENT with a reason its
+//    listing does not rest on where the component is mounted. An entry in
+//    neither fails, so a listing that says "drawn outside every tab" cannot be
+//    added without the mount files being pinned;
+//  - a DRAWN_FROM entry is drawn only from the files pinned for it (a mount in
+//    a new file fails), and App.tsx keeps it, and every component that draws
+//    it, out of TabOnScreen, renderPage and renderSessions (matched by name);
+//  - NOT checked: that a MOUNT_INDEPENDENT reason is true (a person reads
+//    those), and the mounts of a component the scan cannot see (one not drawn
+//    as a JSX element).
+// Keyed by component alone, the first listing put TrainingWalkthrough outside
+// every tab while the Settings page drew a second one inline in its own tab.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -120,10 +150,17 @@ const PINNED: Record<string, number> = {
 }
 
 /**
- * Hand-written key listeners that may hear keys from any tab, each with why:
- * the component or hook is drawn outside every tab (the window-level overlays,
- * the sidebar, the tab strip, the footer), or the listener is an app-wide
- * shortcut, or it already acts only for what is on screen by its own test.
+ * Hand-written key listeners that may hear keys from any tab, each with why.
+ * Each entry is one of these kinds (the header's KEYS paragraph lists them in
+ * full): the component or hook is drawn outside every tab (the window-level
+ * overlays, the sidebar, the tab strip, the footer); the listener is an
+ * app-wide shortcut; it already acts only for what is on screen by its own
+ * check; it is outside the app window (the Snap overlay) or not mounted
+ * anywhere (DebugPanel); or it is an Agent Canvas listener this change may not
+ * touch. The four canvas entries add five listeners, and three of them are
+ * known gaps that still hear keys from a canvas in a hidden session
+ * (CanvasSurface's Escape and ArrowUp, CanvasEvidenceRecall,
+ * CanvasHistoryControl), left for a canvas change.
  * Keyed `<path from the repo root>#<the component, hook or function that adds
  * it>`, and pinned to how many such listeners it adds, so one added later is
  * looked at too.
@@ -143,8 +180,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'the tip card: a window-level card App draws outside every tab' },
   'src/renderer/components/GuidedTour.tsx#GuidedTour': { listeners: 1, why:
     'the guided tour: a window-level overlay App draws outside every tab' },
-  'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': { listeners: 1, why:
-    'the walkthrough: a window-level overlay App draws outside every tab' },
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': { listeners: 1, why:
     'the End notice: a window-level dialog App draws outside every tab, above every other dialog' },
   'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': { listeners: 1, why:
@@ -160,7 +195,7 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': { listeners: 1, why:
     'a window-level onboarding page App draws outside every tab' },
   'src/renderer/onboarding/contain-focus.ts#useContainFocus': { listeners: 1, why:
-    'Tab containment for the window-level dialogs and onboarding pages (CloseDialog, SshCloseDialog, the End notice, OnboardingShell); a surface that is not on screen has no tab stops and traps nothing' },
+    'Tab containment for the window-level dialogs and onboarding pages (CloseDialog, SshCloseDialog, the End notice, OnboardingShell), and for the GitHub sign-in card (OAuthDeviceFlow, drawn in the Settings tab, which also passes its own on-screen check); a surface that is not on screen has no tab stops and traps nothing' },
   'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings': { listeners: 1, why:
     "the terminal's copy and paste chords: each terminal acts only while it is the active, shown one (opts.isActive) and no modal is open" },
   'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage': { listeners: 1, why:
@@ -175,6 +210,71 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'Agent Canvas, which this change may not touch: Escape closes its history menu in a hidden session too; left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
   'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary': { listeners: 1, why:
     "Agent Canvas, which this change may not touch: its / and Escape act only on the library's own search box, which a hidden tab cannot focus, and / is taken from no field" },
+}
+
+/**
+ * The KEYS_OUTSIDE_TABS entries that say "drawn outside every tab" (every entry
+ * not named in MOUNT_INDEPENDENT below), with the proof: the files whose
+ * components can draw it. A component is drawn by the
+ * ones that render it (a JSX element `<Name`), and those by the ones that
+ * render them, up to the root; this is every file on those paths (its own file
+ * too, when it renders itself or a sibling does). An entry above is keyed by
+ * component, but a component can be drawn from more than one place, and the
+ * listing was wrong exactly that way once: TrainingWalkthrough was filed as a
+ * window-level overlay App draws, while the Settings page draws a second one
+ * inline in its own tab (follow-up 3). So the premise is checked per mount
+ * site: a new mount in another file fails here until someone has checked that
+ * place is outside every tab too (or has given the component the on-screen
+ * check and taken it off KEYS_OUTSIDE_TABS).
+ * Keyed like KEYS_OUTSIDE_TABS.
+ */
+const DRAWN_FROM: Record<string, string[]> = {
+  'src/renderer/components/Sidebar.tsx#Sidebar': ['src/renderer/App.tsx'],
+  'src/renderer/components/TabBar.tsx#TabBar': ['src/renderer/App.tsx'],
+  'src/renderer/components/TipCard.tsx#TipCard': ['src/renderer/App.tsx'],
+  'src/renderer/components/GuidedTour.tsx#GuidedTour': ['src/renderer/App.tsx'],
+  'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': ['src/renderer/App.tsx'],
+  // the dock is the sidebar's: App draws the Sidebar, the Sidebar the dock, the dock this
+  'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx', 'src/renderer/components/sidebar/AskConductorDock.tsx'],
+  // the footer's: App draws the BottomBar, which draws the account statusline
+  'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': ['src/renderer/App.tsx', 'src/renderer/components/BottomBar.tsx', 'src/renderer/components/MultiAccountStatusline.tsx'],
+  'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx'],
+  // the setup flow's step (OnboardingHarness) and the one-time takeover (HelloCodexHost)
+  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': ['src/renderer/App.tsx', 'src/renderer/onboarding/HelloCodex.tsx', 'src/renderer/onboarding/OnboardingHarness.tsx'],
+  'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': ['src/renderer/App.tsx'],
+  'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': ['src/renderer/App.tsx'],
+  // nothing draws it
+  'src/renderer/components/DebugPanel.tsx#DebugPanel': [],
+}
+
+/**
+ * The KEYS_OUTSIDE_TABS entries that are NOT pinned in DRAWN_FROM, each with why
+ * its listing does not rest on where the component is mounted. Keyed like
+ * KEYS_OUTSIDE_TABS. An entry is in this list or in DRAWN_FROM, never both and
+ * never neither: a listing that says "drawn outside every tab" is a claim about
+ * where it is mounted, and needs the pin.
+ */
+const MOUNT_INDEPENDENT: Record<string, string> = {
+  'src/renderer/App.tsx#App':
+    'the root: main.tsx mounts it once, so it is outside every tab by definition, and its one listener tests for the session area itself',
+  'src/renderer/hooks/useKeyboardShortcuts.ts#useKeyboardShortcuts':
+    'app-wide shortcuts, meant to work from any tab; they are the keys that switch tab, so they cannot wait for a tab to be on screen',
+  'src/renderer/components/github/GitHubPanel.tsx#GitHubPanel':
+    'an app-wide shortcut (Ctrl+/ toggles the panel from anywhere, which the tips library documents); it is meant to hear keys while its own tab is hidden, wherever the panel is mounted',
+  'src/renderer/onboarding/contain-focus.ts#useContainFocus':
+    'a hook, not a surface: on each Tab key it looks for tab stops drawn inside its container, and a container that is not on screen has none, so it traps nothing wherever its caller is mounted',
+  'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings':
+    'not a component: each terminal acts only while it is the active, shown one (opts.isActive), whatever draws the terminal',
+  'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage':
+    "the Snap overlay's own window, a separate page from the app window: it has no tabs and nothing mounts it inside one",
+  'src/renderer/components/AgentCanvasPane.tsx#CanvasSurface':
+    'Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the entry says what it hears from a hidden session and is left for a canvas change',
+  'src/renderer/components/CanvasEvidenceRecall.tsx#CanvasEvidenceRecall':
+    'Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the entry says what it hears from a hidden session and is left for a canvas change',
+  'src/renderer/components/CanvasHistoryControl.tsx#CanvasHistoryControl':
+    'Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the entry says what it hears from a hidden session and is left for a canvas change',
+  'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary':
+    "Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the listing rests on the library's own search box, which a hidden tab cannot focus",
 }
 
 type N = { type: string; loc?: { start: { line: number } }; [k: string]: any }
@@ -346,6 +446,15 @@ const childPortals = new Set<string>()
  * content (RowMenu, the usage chip).
  */
 const portalsOwnSurface = new Set<string>()
+/**
+ * Every component under src/renderer, with its file and the components it
+ * renders directly (filled by scan()). A mount outside any component (a table
+ * of steps whose `render` arrows build elements, in OnboardingHarness) counts
+ * for every component its file defines.
+ */
+const componentList: Array<{ file: string; name: string; renders: Set<string> }> = []
+/** Every `<Name` mount outside any component, by file (filled by scan()): a file with no component of its own still shows up. */
+const looseMounts: Array<{ file: string; name: string }> = []
 
 const isCreatePortal = (callee: N | undefined): boolean =>
   (callee?.type === 'Identifier' && callee.name === 'createPortal') ||
@@ -385,10 +494,18 @@ function scan(): Scanned[] {
   const components: Array<{ name: string; calls: boolean; renders: Set<string> }> = []
   for (const full of tsxFiles(RENDERER)) {
     const { file, program } = programOf(full)
+    const firstOfFile = componentList.length
     walk(program, (n, ancestors) => {
+      if (n.type === 'JSXOpeningElement' && n.name?.type === 'JSXIdentifier' && isPascal(n.name.name) && !ownerOf(ancestors)) {
+        looseMounts.push({ file, name: n.name.name })
+      }
       if (FUNCTIONS.has(n.type)) {
         const name = functionName(n, ancestors)
-        if (isPascal(name)) components.push({ name, calls: hookCalls(n) !== 'none', renders: rendered(n) })
+        if (isPascal(name)) {
+          const renders = rendered(n)
+          components.push({ name, calls: hookCalls(n) !== 'none', renders })
+          componentList.push({ file, name, renders: new Set(renders) })
+        }
       }
       if (n.type !== 'CallExpression') return
       const site = { file, component: ownerOf(ancestors)?.name ?? '(module)', line: n.loc?.start.line ?? 0 }
@@ -402,6 +519,9 @@ function scan(): Scanned[] {
         keyHookCalls.push({ ...site, hook: n.callee.name, onBody: saysOnBody(n.arguments?.[3]) })
       }
     })
+    for (let i = firstOfFile; i < componentList.length; i++) {
+      for (const m of looseMounts) if (m.file === file) componentList[i].renders.add(m.name)
+    }
     walk(program, (n, ancestors) => {
       let what: string | null = null
       /** The element the layer is drawn by, when there is one. */
@@ -677,7 +797,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       .map((l) => `${keyOwner(l)} (line ${l.line})`)
     expect(
       offenders,
-      'this key listener still hears keys while its tab is hidden (a layer left open in a kept-mounted tab after Ctrl+Tab): read const onScreen = useSurfaceOnScreen() in this component or hook and add no listener while it is false (onScreen in the effect deps), or route Escape through useDialogEscape; if it is drawn outside every tab or is an app-wide shortcut, list it in KEYS_OUTSIDE_TABS with why',
+      'this key listener still hears keys while its tab is hidden (a layer left open in a kept-mounted tab after Ctrl+Tab): read const onScreen = useSurfaceOnScreen() in this component or hook and add no listener while it is false (onScreen in the effect deps), or route Escape through useDialogEscape; if it is drawn outside every tab, list it in KEYS_OUTSIDE_TABS with why AND pin every file that can draw it in DRAWN_FROM (a component drawn outside every tab also needs its mount files pinned); if it is an app-wide shortcut or acts only for what is on screen by its own test, list it in KEYS_OUTSIDE_TABS and name it in MOUNT_INDEPENDENT with why',
     ).toEqual([])
   })
 
@@ -692,5 +812,79 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       'a key listener was added to (or taken from) a listed component: check the new one is also outside every tab or app-wide (or give it the on-screen check), then update the count; remove an entry whose component now asks useSurfaceOnScreen()',
     ).toEqual([])
     for (const [k, e] of Object.entries(KEYS_OUTSIDE_TABS)) expect(e.why.trim().length, k).toBeGreaterThan(20)
+  })
+
+  /**
+   * What can draw a component: the components that render it, those that render
+   * them, and so on up to the root (App, where the window-level layers are
+   * drawn: going further up only finds main.tsx), and the files they are in.
+   */
+  const drawnBy = (name: string): { names: Set<string>; files: string[] } => {
+    const names = new Set([name])
+    const files = new Set<string>()
+    for (let grew = true; grew;) {
+      grew = false
+      for (const c of componentList) {
+        if (![...c.renders].some((r) => names.has(r))) continue
+        files.add(c.file)
+        if (!names.has(c.name) && c.name !== 'App') { names.add(c.name); grew = true }
+      }
+    }
+    for (const m of looseMounts) if (names.has(m.name) && m.name !== 'App') files.add(m.file)
+    return { names, files: [...files].sort() }
+  }
+  const drawnFrom = (name: string): string[] => drawnBy(name).files
+
+  it('every entry that says it is drawn outside every tab is drawn only from the files pinned for it (a second mount inside a page tab fails here)', () => {
+    const wrong = Object.entries(DRAWN_FROM)
+      .filter(([k, pinned]) => JSON.stringify(drawnFrom(k.split('#')[1])) !== JSON.stringify([...pinned].sort()))
+      .map(([k, pinned]) => `${k}: drawn from ${JSON.stringify(drawnFrom(k.split('#')[1]))}, pinned at ${JSON.stringify(pinned)}`)
+    expect(
+      wrong,
+      'a component listed as outside every tab is drawn from a file the pin does not name: open that place and check it is outside every tab too (App.tsx outside TabOnScreen, the sidebar, the footer). If it is drawn inside a page tab or the session area (the Settings page drew a second TrainingWalkthrough), give the component the on-screen check (useSurfaceOnScreen()) and take it off KEYS_OUTSIDE_TABS and DRAWN_FROM; otherwise update the pin',
+    ).toEqual([])
+  })
+
+  it('every KEYS_OUTSIDE_TABS entry is pinned in DRAWN_FROM or named in MOUNT_INDEPENDENT with why (a listing cannot say "drawn outside every tab" without its mount files pinned)', () => {
+    const accountedFor = (k: string) => k in DRAWN_FROM || k in MOUNT_INDEPENDENT
+    const unpinned = Object.keys(KEYS_OUTSIDE_TABS).filter((k) => !accountedFor(k))
+    expect(
+      unpinned,
+      'a KEYS_OUTSIDE_TABS entry has no mount pin: a component drawn outside every tab needs its mount files pinned in DRAWN_FROM (the first listing put TrainingWalkthrough there while the Settings page drew a second one inside its own tab); an app-wide shortcut, or one whose own test acts only for what is on screen, is named in MOUNT_INDEPENDENT with why its listing does not rest on where it is mounted',
+    ).toEqual([])
+  })
+
+  it('every MOUNT_INDEPENDENT entry names a KEYS_OUTSIDE_TABS entry, is not also pinned in DRAWN_FROM, and says why', () => {
+    const stray = Object.keys(MOUNT_INDEPENDENT).filter((k) => !(k in KEYS_OUTSIDE_TABS))
+    expect(stray, 'a mount-independent note for a component that is no longer listed: remove it').toEqual([])
+    const both = Object.keys(MOUNT_INDEPENDENT).filter((k) => k in DRAWN_FROM)
+    expect(both, 'an entry is either pinned by its mount files or independent of them, not both: if it is pinned, drop it from MOUNT_INDEPENDENT').toEqual([])
+    for (const [k, why] of Object.entries(MOUNT_INDEPENDENT)) expect(why.trim().length, k).toBeGreaterThan(40)
+  })
+
+  it('in App.tsx, nothing that draws a pinned component sits inside a kept-mounted tab (TabOnScreen, renderPage, renderSessions)', () => {
+    const inTabs = new Set<string>()
+    walk(programOf(join(RENDERER, 'App.tsx')).program, (n, ancestors) => {
+      if (n.type === 'JSXElement' && pascalNameOf(n) === 'TabOnScreen') for (const r of rendered(n)) inTabs.add(r)
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && (n.id.name === 'renderPage' || n.id.name === 'renderSessions') && n.init) {
+        for (const r of rendered(n.init)) inTabs.add(r)
+      }
+    })
+    // The scan reads the tabs: what App keeps mounted there is found.
+    for (const k of ['TerminalView', 'SettingsPage', 'GitHubPanel']) expect(inTabs.has(k), k).toBe(true)
+    const inside = Object.keys(DRAWN_FROM)
+      .map((k) => [k, [...drawnBy(k.split('#')[1]).names].filter((n) => inTabs.has(n))] as const)
+      .filter(([, hit]) => hit.length > 0)
+      .map(([k, hit]) => `${k}: App draws ${hit.join(', ')} inside a tab`)
+    expect(inside, 'a component listed as outside every tab, or one that draws it, is mounted inside a TabOnScreen block or renderPage/renderSessions in App.tsx: move it out, or give it the on-screen check').toEqual([])
+  })
+
+  it('every DRAWN_FROM pin names a KEYS_OUTSIDE_TABS entry, and the scan finds a drawn-from path for the ones that are mounted (a broken scan cannot pass empty)', () => {
+    const stray = Object.keys(DRAWN_FROM).filter((k) => !(k in KEYS_OUTSIDE_TABS))
+    expect(stray, 'a pin for a component that is no longer listed: remove it').toEqual([])
+    // The components the report named: mounted from one place or more, all outside the tabs.
+    expect(drawnFrom('SettingsPage'), 'the scan reads JSX mounts').toContain('src/renderer/App.tsx')
+    expect(drawnFrom('TrainingWalkthrough'), 'the Settings page draws its own walkthrough, which the scan must see').toContain('src/renderer/components/SettingsPage.tsx')
+    expect(drawnFrom('Sidebar')).toEqual(['src/renderer/App.tsx'])
   })
 })

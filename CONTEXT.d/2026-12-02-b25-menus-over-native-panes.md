@@ -77,22 +77,91 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   false: `ToolbarPopup` (which also ignores a digit pressed with Ctrl, Alt or Cmd, so Ctrl+3 jumps
   to a tab without picking item 3), the command bar's `ConfirmCard`, `ArgsPopover`,
   `BroadcastChooser`, `CommandDialog`, `NoteDialog`, `GuiExeDialog` and `CapturedRunModal`, the
-  terminal's right-click menu, the usage popover, the Cloud Agents page's agent menu, and the
-  shared `useClickOutside` (the Insights run confirm) and `useFocusTrap` (the Freeze modal, the
-  GitHub setup dialog; `AccountsModal` and `AddProfileModal` pass `{ onBody: true }`, being
-  portalled). The trap reads the flag at the key, so hiding a tab moves no focus. App's Escape that
+  terminal's right-click menu, the usage popover, the Cloud Agents page's agent menu, the Replay
+  Training walkthrough the Settings page draws inline (`TrainingWalkthrough`, help mode: it is not
+  modal, so Ctrl+1 to a session left it open and hidden, and an Escape meant for the terminal
+  closed it unseen), and the shared `useClickOutside` (the Insights run confirm) and
+  `useFocusTrap` (the Freeze modal, the GitHub setup dialog; `AccountsModal` and `AddProfileModal`
+  pass `{ onBody: true }`, being portalled). The trap reads the flag at the key, so hiding a tab
+  moves no focus. App draws a second `TrainingWalkthrough` outside every tab, where the context
+  says "on screen", so that one is unchanged. `AddProfileModal` switches its trap OFF while it
+  shows the device-flow sign-in: that flow is returned inline in the Settings tab, before the
+  portal, and has its own Escape (`useDialogEscape`, which follows its tab and runs the cancel that
+  releases the device code). With the trap left on, its `{ onBody: true }` made it hear Escape from
+  a hidden Settings tab, close the dialog unseen and leave the sign-in polling. Focus around that
+  switch is owned in one place each. The dialog's trap passes `returnFocusOnUnmount`
+  (`useFocusTrap`'s new option): it takes the button that opened the dialog once, when it first
+  arms, and gives focus back to it once, when the dialog closes, whichever way (Close, Escape on
+  the form, a sign-in that succeeds, after any number of cancelled sign-ins), as the trap did when
+  it stayed on throughout. Switching off for the card gives no focus back, and switching on again
+  after a cancel keeps the opener. Before this, switching off handed focus to the opener, behind
+  the card, and switching on again took the page body as the place to return to, so closing the
+  dialog after a cancel, or by a successful sign-in, left focus on the body. `OAuthDeviceFlow`
+  takes focus on its own primary button ("Open GitHub") the first time it is on screen (not in a
+  hidden tab: Ctrl+1 while the sign-in starts leaves the terminal in front its focus), and when it
+  goes it gives focus back to what had it then, if focus went with it and it is on screen: the
+  re-sign-in button in AccountPanel, the setup step's sign-in button (before this, focus was left
+  on the body when those cards closed). In the dialog that return point is the body, so the
+  dialog's own return is the one that counts. App's Escape that
   closes the active session's browser pane now acts only while the session area is the tab in
   front (behind a page tab the pane is already hidden, and an Escape in a page's field closed it).
   The guard parses every `.ts` and `.tsx` under `src/renderer` for `addEventListener('keydown' |
   'keyup' | 'keypress')`: the component or hook that adds one must ask `useSurfaceOnScreen()`, or
   portal itself with `{ onBody: true }` (`RowMenu`, the identity editor), or be listed, with why
   and how many listeners, as drawn outside every tab (the sidebar, tab strip, footer, window-level
-  overlays and onboarding pages, the Snap overlay's own window) or app-wide (the keyboard
-  shortcuts, Ctrl+/ for the GitHub panel, which the tips library says works from anywhere, the
-  terminal's copy and paste chords, already gated on the active terminal). Left as they are, by
+  overlays and onboarding pages) or not drawn anywhere (the unused debug panel), or as not resting
+  on where it is mounted (the keyboard shortcuts, Ctrl+/ for the GitHub panel, which the tips
+  library says works from anywhere, the terminal's copy and paste chords, already gated on the
+  active terminal, the Snap overlay's own window, and the four Agent Canvas entries, which this
+  change may not touch: their five listeners are two that check focus or the pointer themselves
+  and three known gaps, below). Each listed entry is also accounted for by where it is mounted, so the listing cannot
+  rest on a wrong premise again (the first one had put the walkthrough outside every tab on the
+  premise that App draws it, and missed the Settings page's own). An entry that says "drawn outside
+  every tab" is pinned in `DRAWN_FROM`: every file that can draw it (the files that render it,
+  those that render them, up to App; today 12 entries), so a mount in a new file fails the guard
+  until someone has looked, and the guard also reads App.tsx to keep each pinned component, and
+  everything that draws it, out of `TabOnScreen`, `renderPage` and `renderSessions` (matched
+  by name). An entry that makes no such claim is named in `MOUNT_INDEPENDENT` with why (today 10:
+  the root `App`, the app-wide shortcuts, `GitHubPanel`, `useContainFocus`, the terminal chords,
+  the Snap overlay and the four canvas entries, which add five listeners), and an entry in neither
+  table fails. Not checked:
+  that a `MOUNT_INDEPENDENT` reason is true (a person reads those), and the mounts of a component
+  the scan cannot see (one not drawn as a JSX element). Left as they are, by
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
   the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
   hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
+- **Three older faults in the GitHub sign-in dialogs, fixed where they start.** They were there
+  before this branch, in code it changed. (1) `useFocusTrap` re-armed whenever it was handed a new
+  `onEscape`, and every caller passes an inline arrow, so each parent re-render moved focus to the
+  dialog's first control. In the Renew dialog that is its Close button: the account panel
+  re-renders on every statusline update while a session works, so focus left the token field every
+  few seconds, and the next Enter or Space closed the dialog and lost the typed token. The trap now
+  holds `onEscape` in a ref, arms only when `active` or the container changes, and Escape calls the
+  one passed last. (2) `OAuthDeviceFlow` cancels its device flow when it goes mid sign-in (its
+  Settings tab closed, the setup step left), once, and never after a sign-in that succeeded.
+  Before, main kept polling GitHub until the code expired, and a sign-in finished in the browser
+  saved, or replaced, an account with nothing on screen to say so. The cancel waits one turn of
+  the event loop, and React StrictMode's rehearsal remount (every development run) takes it back,
+  so the rehearsal cancels nothing. The card also asks main once per flow and reuses that answer on
+  the rehearsal's run: it used to start a second poll and then ignore the answer, so in development
+  a sign-in that succeeded stayed on Waiting. Cancel and Escape still cancel exactly once. (3) The
+  card keeps Tab inside it while it is on screen (`useContainFocus`): Copy, Cancel and Open GitHub
+  go round, where Tab used to walk out to the Settings controls behind the scrim or to the button
+  that opened the card. On the setup step the card is drawn inside the onboarding shell, whose own
+  containment did not see it (a dialog inside the shell counts as the shell's own, which the
+  introduction's page needs), so `useContainFocus` now gives way to an active containment drawn inside
+  its own surface: the innermost one wins, and Tab is never left uncontained.
+- **Each sign-in test owns its timers (follow-up 7, tests only).** The card's cancel on unmount
+  waits one turn of the event loop, and `account-panel.test.tsx` took each card down as the last
+  line of its test, so a cancel put off by one test fired inside the next, after that test's
+  `beforeEach` had cleared the shared `oauthCancelMock`. The check that Cancel sends a cancel then
+  passed even when Cancel sent nothing. Now an `afterEach` takes down whatever a test left up and
+  lets the put-off work run before the next test clears any mock; a test that fails half way can
+  no longer leave a dialog or a key listener mounted for the next one; a guard at the end of
+  `beforeEach` fails the test that finds a cancel left over from the one before; and the Cancel
+  check counts, exactly one cancel for the flow. `github-sign-in-card.test.tsx` and
+  `tab-on-screen.test.tsx` got the same drain in their teardowns (tab-on-screen takes the card
+  down while its bridge is still there, then drops the bridge). No product code changed.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).

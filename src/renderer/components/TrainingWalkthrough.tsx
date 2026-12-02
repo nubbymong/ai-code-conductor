@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
-import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import {
   trainingSteps,
@@ -171,7 +171,16 @@ export default function TrainingWalkthrough({ onClose, showAll = false, mode = '
   // Esc closes in both modes. In help mode the user is already poking
   // around the app so this lets them dismiss without reaching for the
   // close button. In first-run, Esc is a deliberate "I want out".
+  //
+  // Only while the card can be seen. App draws one instance outside every tab
+  // (the context says "on screen" there), but the Settings page draws another
+  // inline ("Replay Training", help mode), and help mode is not modal: the
+  // user can Ctrl+1 to a session with it open. Settings is then hidden but
+  // kept mounted, and an Escape meant for the terminal in front (or a field on
+  // another page) must not close the card unseen (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -180,7 +189,7 @@ export default function TrainingWalkthrough({ onClose, showAll = false, mode = '
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [handleClose])
+  }, [handleClose, onScreen])
 
   if (steps.length === 0) {
     return null

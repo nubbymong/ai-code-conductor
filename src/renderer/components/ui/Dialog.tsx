@@ -257,6 +257,8 @@ export interface DialogButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLB
   block?: boolean
   style?: React.CSSProperties
   testId?: string
+  /** The button element (React 19 hands `ref` to a function component as a prop; it goes to the button with the rest). */
+  ref?: React.Ref<HTMLButtonElement>
 }
 
 export function DialogButton({ variant = 'secondary', size = 'sm', block, className = '', style, testId, children, type = 'button', ...rest }: DialogButtonProps) {
@@ -331,8 +333,10 @@ let escapeHolds = 0
  *    a dialog using this hook swallows Escape before an enclosing trap sees
  *    it. When a trapped dialog renders a child that calls this hook, Escape
  *    closes the CHILD only. That is the behaviour we want (innermost wins),
- *    but it is a coupling, not an accident — see `AddProfileModal`, which is
- *    trapped and renders `OAuthDeviceFlow`.
+ *    but it is a coupling, not an accident. `AddProfileModal`, which renders
+ *    `OAuthDeviceFlow`, no longer leans on it: it switches its own trap off
+ *    while the device flow shows, so the trap cannot hear a key the flow does
+ *    not (a flow left in a hidden tab hears nothing, and the trap must not).
  *  - **`stopImmediatePropagation`, not `stopPropagation`.** Both of these
  *    listeners sit on the same target (`window`), and `stopPropagation` does
  *    not stop other listeners on the same target — so two mounted dialogs
