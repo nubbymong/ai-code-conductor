@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T07:17:07.204Z",
-  "head": "95786886fac3ccc60627d231c3f5aec20333acf4",
-  "tree": "75261fd7af8fcff236e187f9b84640126c22cda1",
+  "generatedAt": "2026-12-02T07:45:27.065Z",
+  "head": "ba9694a2c69971049aeda2d267465c7865a680cf",
+  "tree": "083db8f02d25346c4105627030ff11ea59cebdfe",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 189
+      "lineCount": 195
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3161,7 +3161,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 121
+      "lineCount": 122
     },
     {
       "path": "src/renderer/components/SessionDialog/CodexFormFields.tsx",
@@ -3998,7 +3998,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 290
+      "lineCount": 288
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -8259,7 +8259,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 40
+      "lineCount": 67
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -9072,7 +9072,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 145
+      "lineCount": 148
     },
     {
       "path": "tests/unit/renderer/session-dialog-codex-extra-args.test.tsx",
