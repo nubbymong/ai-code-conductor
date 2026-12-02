@@ -75,7 +75,9 @@ describe('useStatuslineSubscription -- effort graceful-fail', () => {
 describe('useStatuslineSubscription -- account identity (Phase 3 harmonise-remote)', () => {
   it('LOCAL sessions never take accountEmail/accountColour from a tick (v1.5.9 anti-clobber)', () => {
     renderHook(() => useStatuslineSubscription('s1'))
-    act(() => { cb!({ sessionId: 's1', accountEmail: 'other@x.com', accountColour: 'mauve', contextUsedPercent: 10 }) })
+    // A status line's share rides with its window (planning #508: a share
+    // without one is no reading).
+    act(() => { cb!({ sessionId: 's1', accountEmail: 'other@x.com', accountColour: 'mauve', contextUsedPercent: 10, contextWindowSize: 200000 }) })
     const s = useSessionStore.getState().sessions[0]
     expect(s.accountEmail).toBeUndefined()
     expect(s.accountColour).toBeUndefined()

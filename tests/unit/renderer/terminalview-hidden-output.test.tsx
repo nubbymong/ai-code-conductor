@@ -472,7 +472,9 @@ describe('a restart under the same id, and an SSH session (aicc_planning#303)', 
 
   it('an SSH session (the same output handler) is batched while hidden, and the output parse still reads each chunk as it arrives', async () => {
     const sshConfig = { host: 'build-box', port: 22, username: 'dev', remotePath: '/srv/app' }
-    await mount({ isActive: false, props: { ssh: sshConfig }, session: claudeSession({ sessionType: 'ssh', sshConfig }) })
+    // A terminal-only SSH session: only a terminal-only session's text is a
+    // context reading (planning #508), so its reading shows the parse ran.
+    await mount({ isActive: false, props: { ssh: sshConfig, shellOnly: true }, session: claudeSession({ sessionType: 'ssh', sshConfig, shellOnly: true }) })
     send('12% context left')
     // The output parse runs 250 ms after a chunk, before the batch is due.
     advance(250)

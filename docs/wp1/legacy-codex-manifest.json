@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T11:46:26.298Z",
-  "head": "5dffad4aaa77026e56185af72aad4880b6a1f909",
-  "tree": "d53b7e7f534cda3f71bf7d7d1962a232b19b7f40",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-02T13:55:05.909Z",
+  "head": "e2da7bc3ef4e750b8d4251332cc983f3e23b7865",
+  "tree": "1209e45779e7d095c0065154ee651bac4af62925",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4234,
-  "excludedFileCount": 699,
-  "scannedFileCount": 3535,
+  "trackedFileCount": 4237,
+  "excludedFileCount": 700,
+  "scannedFileCount": 3537,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1247,
-  "pathDigest": "e9ad218d125fc3f28b853628a79081699b5cc381538e4c3eacb306d675a1b03e",
+  "matchedPathCount": 1250,
+  "pathDigest": "36d085b8a6a9584d8071a584b014604be52ce7383a3b505be7d0bd74db38dab6",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3226,7 +3226,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 58
+      "lineCount": 59
     },
     {
       "path": "src/renderer/components/TitleBar.tsx",
@@ -3507,6 +3507,13 @@
         "P11"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/renderer/components/terminal/contextPercent.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 7
     },
     {
       "path": "src/renderer/components/terminal/screenRegistry.ts",
@@ -8559,6 +8566,14 @@
       "lineCount": 3
     },
     {
+      "path": "tests/unit/renderer/context-meter-one-reading.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/renderer/context-percent.test.ts",
       "predicates": [
         "P13"
@@ -9391,7 +9406,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 181
+      "lineCount": 182
     },
     {
       "path": "tests/unit/renderer/terminalview-console-repaint.test.tsx",
@@ -9399,6 +9414,13 @@
         "P13"
       ],
       "lineCount": 7
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { statuslineRouter } from '../lib/sessionBroadcastRouter'
+import { statusContextReading } from '../components/terminal/contextPercent'
 
 /**
  * Subscribe to statusline API updates for a session.
@@ -14,7 +15,12 @@ export function useStatuslineSubscription(sessionId: string) {
   useEffect(() => {
     const unsub = statuslineRouter.subscribe(sessionId, (data) => {
       const updates: Record<string, unknown> = {}
-      if (data.contextUsedPercent != null) updates.contextPercent = data.contextUsedPercent
+      // planning #508: the share used, the tokens and the window are one
+      // reading, set together or not at all (statusContextReading): the
+      // strip's "N / window", its bar and the card never mix two, and a share
+      // with no window keeps the last good reading.
+      const context = statusContextReading(data)
+      if (context) Object.assign(updates, context)
       if (data.costUsd != null) updates.costUsd = data.costUsd
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort
@@ -30,8 +36,6 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.fastMode != null) updates.fastMode = data.fastMode
       if (data.linesAdded != null) updates.linesAdded = data.linesAdded
       if (data.linesRemoved != null) updates.linesRemoved = data.linesRemoved
-      if (data.contextWindowSize != null) updates.contextWindowSize = data.contextWindowSize
-      if (data.inputTokens != null) updates.inputTokens = data.inputTokens
       if (data.outputTokens != null) updates.outputTokens = data.outputTokens
       if (data.totalDurationMs != null) updates.totalDurationMs = data.totalDurationMs
       if (data.rateLimitCurrent != null) updates.rateLimitCurrent = data.rateLimitCurrent

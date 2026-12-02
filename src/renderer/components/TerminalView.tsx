@@ -52,7 +52,7 @@ import { getTerminalTheme } from './terminal/terminalTheme'
 import { installTerminalKeybindings } from './terminal/terminalKeybindings'
 import { registerRepainter, requestResync } from './terminal/repaintRegistry'
 import { registerScreenReader, readXtermScreen, keepTerminalTitle } from './terminal/screenRegistry'
-import { readContextPercent, stripTerminalControls } from './terminal/contextPercent'
+import { readContextPercent, stripTerminalControls, terminalTextIsContextSource } from './terminal/contextPercent'
 import { typeWhenCodexComposerReady, planModeNote, CODEX_PLAN_MODE_WAIT_MS } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
@@ -1616,7 +1616,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           const contextReading = readContextPercent(contextBuffer)
           if (contextReading) {
             const updates: Record<string, any> = {}
-            if (contextReading.used !== null) {
+            // planning #508: only a terminal-only session's text is a context
+            // reading. A Claude Code or Codex session's is its status line's,
+            // and a figure in its terminal is the conversation's (a reply, a
+            // sub-agent's output), which painted 100% beside "194k / 1.0m".
+            if (contextReading.used !== null && terminalTextIsContextSource({ shellOnly })) {
               updates.contextPercent = contextReading.used
             }
 

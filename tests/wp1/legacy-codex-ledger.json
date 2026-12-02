@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e9ad218d125fc3f28b853628a79081699b5cc381538e4c3eacb306d675a1b03e",
-  "manifestHead": "5dffad4aaa77026e56185af72aad4880b6a1f909",
+  "manifestPathDigest": "36d085b8a6a9584d8071a584b014604be52ce7383a3b505be7d0bd74db38dab6",
+  "manifestHead": "e2da7bc3ef4e750b8d4251332cc983f3e23b7865",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4698,7 +4698,7 @@
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "WP2 commit 6c: a Codex launch runs on the session's saved Codex account or the Codex default, resolved by utils/launchAccount.ts and sent as providerAccountId, with this launch's acknowledgement where the account needs one (WP1.38, WP1.42, WP1.45); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 commit 6e: a transient install tab runs its command once; a Restart opens a plain shell (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session, and nothing is asked first while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): a one-shot line a Switch account left for the next start (utils/launchNote) is written dimmed as the start begins, control characters removed (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 1 (rows 61, 69): registers its live screen for the composer gate; a Plan mode Codex launch waits for the ready composer to type /plan, with a note if it never is (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 2 (row 69): the Plan mode note says Plan mode is not on and the session is read-only (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 3 (rows 36, 69): records the preset main says a Codex run launched with, and reads \"N% context left\" as the share left (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 4 (row 69): a launch that started nothing records no launched preset (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.13 round 1 (WP1.60): the tab reads pty:spawn's own refusal type, and an already-running refusal makes a toggle the screen shows on the saved one; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): the exit line names the code only when one is known (processExitLine), as a session under the bundled ConPTY can end before its code is known; tests/unit/renderer/terminalview-account-launch.test.tsx, tests/unit/renderer/spawn-exit-hold.test.ts, tests/unit/renderer/session-pty-exit-recorded.test.ts; WP2 PR 3 P3.16a main track round 1 (WP1.68): each mount sends its generation with the integrity report (N8); tests/unit/renderer/terminalview-integrity-generation.test.tsx; WP2 PR 4 P4.3 carrier (row 53, fc460f8f): the Ask prompt comment says a Codex Ask takes the question too (comment only) (WP1.68); tests/unit/main/codex-ask-carrier.test.ts",
+      "evidence": "WP2 commit 6c: a Codex launch runs on the session's saved Codex account or the Codex default, resolved by utils/launchAccount.ts and sent as providerAccountId, with this launch's acknowledgement where the account needs one (WP1.38, WP1.42, WP1.45); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 commit 6e: a transient install tab runs its command once; a Restart opens a plain shell (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session, and nothing is asked first while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): a one-shot line a Switch account left for the next start (utils/launchNote) is written dimmed as the start begins, control characters removed (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 1 (rows 61, 69): registers its live screen for the composer gate; a Plan mode Codex launch waits for the ready composer to type /plan, with a note if it never is (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 2 (row 69): the Plan mode note says Plan mode is not on and the session is read-only (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 3 (rows 36, 69): records the preset main says a Codex run launched with, and reads \"N% context left\" as the share left (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 4 (row 69): a launch that started nothing records no launched preset (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.13 round 1 (WP1.60): the tab reads pty:spawn's own refusal type, and an already-running refusal makes a toggle the screen shows on the saved one; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): the exit line names the code only when one is known (processExitLine), as a session under the bundled ConPTY can end before its code is known; tests/unit/renderer/terminalview-account-launch.test.tsx, tests/unit/renderer/spawn-exit-hold.test.ts, tests/unit/renderer/session-pty-exit-recorded.test.ts; WP2 PR 3 P3.16a main track round 1 (WP1.68): each mount sends its generation with the integrity report (N8); tests/unit/renderer/terminalview-integrity-generation.test.tsx; WP2 PR 4 P4.3 carrier (row 53, fc460f8f): the Ask prompt comment says a Codex Ask takes the question too (comment only) (WP1.68); tests/unit/main/codex-ask-carrier.test.ts; planning #508: the output parse no longer takes a context reading from a Claude Code or Codex session's terminal text, Codex's \"N% context left\" footer included; only a terminal-only session's text is read (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx, tests/unit/renderer/terminalview-account-launch.test.tsx",
       "note": "the Claude profile picker (shouldGateAccountChoice) stays Claude-only; a Codex launch resolves its own account through utils/launchAccount.ts"
     },
     {
@@ -5109,6 +5109,16 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.10 (row 43): the reason shown on a Watchdog check the session's CLI has no patterns for (Codex's safeguard check) (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx",
       "note": "copy constant only"
+    },
+    {
+      "path": "src/renderer/components/terminal/contextPercent.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "planning #508: where the context meter takes its reading from. A Claude Code or Codex session reads its status line alone, never its terminal text (terminalTextIsContextSource: only a terminal-only session's text is read), and a status update sets the share, the tokens and the window as one (statusContextReading); its comments name Codex's footer and the share of 0 Codex sends on release (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx; tests/unit/renderer/context-meter-one-reading.test.tsx",
+      "note": "existing renderer module (WP2 PR 3 P3.8 round 3) that now names Codex in its comments; pure, no provider conditional"
     },
     {
       "path": "src/renderer/components/terminal/screenRegistry.ts",
@@ -12171,6 +12181,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/context-meter-one-reading.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "planning #508: one status line update sets the context meter's share, tokens and window together; a window missing for one update keeps the last good reading; the share of 0 Codex sends on release needs no window; the strip and the sidebar card show the same figure (WP1.68); tests/unit/renderer/context-meter-one-reading.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/context-percent.test.ts",
       "predicates": [
         "P13"
@@ -13323,7 +13344,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "WP2 commit 6c launch path and restart menu (WP1.42); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session; no sign-in question, account picker or Connecting card while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): the Switch account note is said once, dimmed, without control characters (WP1.68); WP2 PR 3 P3.8 round 1 (rows 61, 69) added the Plan mode wait and screen registration cases (WP1.68); WP2 PR 3 P3.8 round 2: the Plan mode note case (WP1.68); WP2 PR 3 P3.8 round 3 added the launched-preset and context-left cases (WP1.68); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): an exit with no known code reads \"[Process exited]\"; tests/unit/renderer/terminalview-account-launch.test.tsx",
+      "evidence": "WP2 commit 6c launch path and restart menu (WP1.42); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session; no sign-in question, account picker or Connecting card while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): the Switch account note is said once, dimmed, without control characters (WP1.68); WP2 PR 3 P3.8 round 1 (rows 61, 69) added the Plan mode wait and screen registration cases (WP1.68); WP2 PR 3 P3.8 round 2: the Plan mode note case (WP1.68); WP2 PR 3 P3.8 round 3 added the launched-preset and context-left cases (WP1.68); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): an exit with no known code reads \"[Process exited]\"; tests/unit/renderer/terminalview-account-launch.test.tsx; planning #508: the P3.8 round 3 footer test now expects no context reading from Codex's \"100% context left\" (a Codex session reads its status line alone) (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx",
       "note": "drives the real TerminalView launch path"
     },
     {
@@ -13335,6 +13356,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.15 section A1 test (aicc_planning#394) (tests/unit/renderer/terminalview-console-repaint.test.tsx): on Windows a plain terminal's output goes through the console repaint aligner and each size the view sends tells it first; a held terminal's replay at the holder's size is written as it came and the fit after it tells the aligner; a local Codex session (the console host the app ships) and macOS and Linux write straight into the terminal (WP1.68)",
       "note": "created by 2.1.3-beta.15 section A1; the real TerminalView with a stand-in aligner, nothing started"
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "planning #508: the real TerminalView takes no context reading from a Claude Code or Codex terminal's text (an agent's \"100% used\", Codex's \"N% context left\" footer); a terminal-only session's text is still read (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",
