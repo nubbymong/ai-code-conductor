@@ -80,3 +80,62 @@ An independent recheck of the fix round above found one fault and two loose ends
   `src/main/remote-helper/ssh-exec.ts`, `docs/remote/helper-protocol.md`,
   `architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md`, and the
   tests above.
+
+## 2026-12-02 -- the second recheck: an unusable saved password holds nothing back, and a cancelled password sends nothing
+
+An independent recheck of the recheck's fix found one fault and two loose ends.
+
+- **F1 (the previous F3 was too broad).** Holding a machine whose configs keep a password the
+  app cannot use (different passwords, one that does not read, one too long) to key sign-in
+  turned off the key passphrase's dialog too, not only the password dialog. An Add from a key
+  config whose key has a passphrase (not in ssh-agent), on a machine where another config keeps
+  an unreadable password, was asked for the passphrase at its probe (a first connection, which
+  takes no saved password) and answered it; the install step is not a first connection, so it
+  got key sign-in only (`BatchMode=yes`), the key could not load, and the Add failed with "its
+  config's saved password was not sent" after the user had answered, naming a config the Add is
+  not from. Check, a tab and the cleanup Remove failed the same way. Decision: revert that one
+  change (`lease()`, `keepsPassword` is `heldBack` again and is set for a refused saved
+  password only). Such a machine behaves as at 933886ea8: at a press its ssh gets the user's
+  own dialogs (a passphrase, and a typed password), and an automatic ssh there has password
+  sign-in off like any ssh nothing can answer a password for; a refused saved password stays
+  held back, which the live test pins. The user-facing sentence is made exact instead of being
+  made true by the code: a key's passphrase is asked for, "or a password for a machine none of
+  whose configs keeps a saved password the app can use" (the Settings text, How remote tabs
+  work, the Feature Guide and its known-issues entry, the user guide). Changelog line: the lane's
+  line file carries the sentence.
+- **F2 (words that left a case out).** The protocol's "the dialog below is only ever for a
+  machine no config keeps a password for" said the passphrase dialog too; it now says the
+  password dialog. `SshSignIn.asking` and the header's "Which ssh gets the askpass" name what
+  holds a machine back (a refused password; the app's own problem) and what does not (an
+  unusable saved password).
+- **F3 (a cancel still sent an empty password; pre-existing in the #487 lane).** A password
+  question the user cancelled, or let time out, at their own press ended in one empty password:
+  the askpass replied no, OpenSSH's `read_passphrase` returned an empty string, and ssh sent it
+  (sshd logs a failed password, fail2ban counts it; several ssh sharing one dialog each sent
+  one; a plain ssh the user Ctrl-C's at the prompt sends nothing). The earlier round called this
+  unsafe to stop mid-ssh; it is not: ssh is blocked on the askpass until the reply. The lease
+  now takes an abort hook that ssh-exec sets after spawn (`SignInLease.setAbort`, in an exec and
+  in a bridge); when the dialog gives no answer for a password question the askpass calls it
+  before it replies, so ssh is ended first. The exec's result carries `signInCancelled`, which
+  `sshFailure` reads as the sign-in's own failure (the same words, "sign-in was cancelled") and
+  `isFinalSshFailure` as final, as the old Permission denied was, so no caller treats an ssh the
+  app ended as a remote command's exit or tries again by itself. A passphrase question that is
+  cancelled is unchanged (a key that does not load sends nothing to the machine); an ssh the
+  app ended does not clear a machine's need of the user (its exit status says nothing of the
+  machine).
+- **Tests.** `machines.test.ts` (an Add from a passphrase key config, on a machine where another
+  config keeps an unreadable, different or too long password: one dialog, every ssh of the Add,
+  the Check after it, and a failed Add's cleanup sign in), `askpass.test.ts` (the unusable
+  password machine at a press, on a tab, and past the window), `askpass-user.test.ts` (the
+  abort before the reply, for a cancel, an answer ssh cannot take and a timeout; one shared
+  dialog; an ssh that ended meanwhile; the need of the user kept), `ssh-exec-password.test.ts`
+  (a FakeSsh that sends an empty password when given no answer: killed before the reply in an
+  exec and a bridge, the words and finality, a passphrase cancel unchanged), the pins of the
+  user-facing sentence. Each red under its mutant.
+- **ADR-009.** The askpass and ssh argv path again (credentials, askpass, ssh child control);
+  its pass stays with the pre-stable round (planning #320). Files touched by this round:
+  `src/main/remote-helper/askpass.ts`, `src/main/remote-helper/ssh-exec.ts`,
+  `src/renderer/components/RemoteSignInDialog.tsx` (a comment), `src/shared/remote-machines.ts`,
+  `src/shared/app-knowledge.ts`, `docs/USER_GUIDE.md`, `docs/remote/helper-protocol.md`,
+  `architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md`, and the
+  tests above.
