@@ -1,0 +1,64 @@
+// 2.1.3-beta.26 (planning #487): password sign-in goes through the remote
+// session helper, so the surfaces a user reads say so, and say where it does
+// not: the Settings switch text and How remote tabs work no longer list
+// password sign-in as not through the helper yet; the Feature Guide's remote
+// sessions section says how a saved password is used; the known issues name
+// each gap that ships with a workaround (a passphrase key, a folder name
+// outside ASCII or an ssh before 8.4, a host key not yet known, a
+// keyboard-interactive or one-time-code host); the tip and the user guide say
+// a saved password is taken; the host sign-in notice no longer says key
+// sign-in only.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\s+/g, ' ')
+const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
+const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
+const section = (id: string) => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+
+describe('password sign-in on the surfaces a user reads (planning #487)', () => {
+  it('the Settings text and How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
+    const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
+    const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
+    for (const text of [tail, notYet]) {
+      expect(text.startsWith('Not through the helper yet: containers, and macOS and Windows machines (')).toBe(true)
+      expect(text).toContain("A config that keeps a password signs in with it through the helper too: the app answers ssh's own password prompt for that machine, once for each connection, and only on a host key this computer already knows")
+      expect(text).toContain("the app's folder has a letter outside plain ASCII in its name, or this computer's ssh is older than OpenSSH 8.4")
+      expect(text).toContain('A key with a passphrase works only while the ssh agent holds it.')
+    }
+    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('A Claude Code tab whose saved config signs in by key or with its saved password, with no container,')
+    expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password, with no container,')
+    expect([REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
+  })
+
+  it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
+    const remote = section('machines')
+    expect(remote).toContain('from a saved SSH config that signs in by key or with its saved password: the app asks first')
+    expect(remote).toContain('not through the helper yet are containers, and macOS and Windows hosts.')
+    expect(remote).not.toContain('not through the helper yet are password sign-in')
+    expect(remote).toContain('A password the machine refused is not sent again until you correct it in the config or press Check.')
+    expect(ALL_KNOWLEDGE).not.toMatch(/a machine not added or not checked, password sign-in,/)
+  })
+
+  it('the known issues name each gap that ships, with its workaround', () => {
+    expect(ALL_KNOWLEDGE).toContain('The helper never asks for a passphrase itself, because each step on a machine is a connection of its own and it would ask many times. Workaround: start that service and run ssh-add for the key once, or use a key without a passphrase for that machine, or save the machine\'s password in its config instead.')
+    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII')
+    expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead.')
+    expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password must have its host key known on this computer before Add, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
+    expect(ALL_KNOWLEDGE).toContain('Workaround: open an SSH tab to it once with the setting off and accept its key; for the other two, sign in to that machine with a key.')
+  })
+
+  it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
+    expect(tip.variants.primary.body).toContain('from a saved SSH config that signs in with a key, or with the password saved in it')
+    const guide = read('docs/USER_GUIDE.md')
+    expect(guide).toContain('**Signing in to another machine through the session helper.** A config that signs in with a key, or with the password saved in it, is taken.')
+    expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
+    expect(read('src/renderer/utils/hostSignIn.ts')).toContain('No saved SSH config that the session helper can use reaches')
+  })
+})

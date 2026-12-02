@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T18:10:39.557Z",
-  "head": "45b9aabfb574528d9fe0629da8dce2777a5144fa",
-  "tree": "2a0afdd941c63ece3c2c1ec965b0b0e7475ec00f",
+  "generatedAt": "2026-12-02T19:07:28.746Z",
+  "head": "263b16d9b93f51a80263b86aad75065c33289fca",
+  "tree": "c59da278d05ac607ba6e2ee8e7b16653d1917ff0",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 200
+      "lineCount": 201
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 212
+      "lineCount": 214
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",

@@ -237,6 +237,26 @@ program (per app OS; OpenSSH 8.4+, else only passphrase-free keys; it says why).
 - **A failed release** (ssh ends before a hello or result, or prints
   `Permission denied`) stops release and automatic reconnect until the user acts.
 
+**As built in 2.1.3-beta.26 (planning #487).** The program is the session helper
+itself in its askpass mode (`helper/src/askpass.rs`: `AICC_ASKPASS_TOKEN` set and a
+first argument that is none of its commands), and the server is the app's
+`src/main/remote-helper/askpass.ts`. `AICC_ASKPASS_ENDPOINT` names the endpoint:
+`\\.\pipe\aicc-askpass-<32 hex>` on Windows (Node's pipe, its default security; the
+token is the gate), `askpass.sock` in a 0700 folder of the user's on Linux (the CI
+check; the program checks the folder and the peer's uid). One line each way:
+`AICC-ASKPASS 1 <64 hex token> <prompt as hex>`, then `ok <answer as hex>` or `no`.
+Narrower than the design above: only the saved password is released, once per ssh,
+at `<user>@<host>'s password: ` for the target's user and its host (or `ssh -G`'s
+hostname or hostkeyalias); every other prompt is refused, not shown to the user:
+a key's passphrase stays the ssh agent's (each step is a connection of its own, so a
+dialog would ask many times), and a keyboard-interactive or one-time-code host is not
+signed in. Such an ssh runs with `BatchMode=no`, `NumberOfPasswordPrompts=1`,
+`PreferredAuthentications=publickey,password` and `StrictHostKeyChecking=yes`, a first
+connection's included. A refused password is not released again for that target
+until the user presses Check or Add, or saves another password. Where the app cannot
+run this (no helper program, its path not ASCII: P2's one failure, an ssh before
+8.4), a tab whose config keeps a password keeps the usual SSH path and says why.
+
 ## 4 Remote command lines
 
 Every command the app starts on a host is an exec over ssh, never typed into

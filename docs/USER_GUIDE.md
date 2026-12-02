@@ -60,7 +60,7 @@ instance of it. You can run many sessions from the same config.
   session helper* on (Windows, a preview, off by default), a **Terminal only**
   SSH tab with no container, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine you
-  added and checked on the Machines page with key sign-in, run through the
+  added and checked on the Machines page, run through the
   session helper there: the machine's login shell, in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
@@ -96,6 +96,20 @@ instance of it. You can run many sessions from the same config.
   starts on the machine you connected to, as your own user. Make such a
   command one that ends, give the config the machine and the user the
   assistant should run as, or use a Terminal only tab for that command.
+- **Signing in to another machine through the session helper.** A config
+  that signs in with a key, or with the password saved in it, is taken.
+  For a saved password the app answers ssh's own password prompt for that
+  machine, once for each connection, and only on a host key this computer
+  already knows: open an SSH tab to the machine once with the setting off,
+  to accept its key before you add it. The password is never put on a
+  command line, in a variable or in a file. A password the machine refused
+  is not sent again until you correct it in the config or press Check. Such
+  a config keeps the usual SSH path (a Codex config starts nothing) when the
+  app is installed in a folder whose name has a letter outside plain ASCII,
+  or when this computer's ssh is older than OpenSSH 8.4. A key with a
+  passphrase works only while the ssh agent holds it, and a machine that
+  asks only for keyboard-interactive sign-in or a one-time code is not
+  signed in by the helper.
 
 ### Naming the work in each window (rename)
 
