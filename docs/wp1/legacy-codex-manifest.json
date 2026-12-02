@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T19:53:12.295Z",
-  "head": "314864113f96125de41b9f2c7c2cf349d5ffbd92",
-  "tree": "270ccc492c828d66d2593c508c3cb947af1cdcd3",
+  "generatedAt": "2026-12-02T00:18:42.558Z",
+  "head": "da3e8319e306f0f3a074469637f86a671c805fae",
+  "tree": "cc78394c67159bd46b2c9459c625dd1cd894228b",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4172,
-  "excludedFileCount": 692,
-  "scannedFileCount": 3480,
+  "trackedFileCount": 4186,
+  "excludedFileCount": 690,
+  "scannedFileCount": 3496,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1170,
-  "pathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
+  "matchedPathCount": 1175,
+  "pathDigest": "5e3e948e31a9b6eba8c30193e9b57330ef7a5dd77bd6da7c35e6b604468691a3",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1065,9 +1065,49 @@
     {
       "path": "helper/probes/README.md",
       "predicates": [
+        "P04",
         "P14"
       ],
-      "lineCount": 72
+      "lineCount": 79
+    },
+    {
+      "path": "helper/probes/b25-449-macos-prompt-list.sh",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "helper/probes/b25-P14-codex-shared-signin.py",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "lineCount": 40
+    },
+    {
+      "path": "helper/probes/b25-P6-macos-zsh-path.sh",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "helper/probes/b25-PR2-codex-data-control.py",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "lineCount": 51
+    },
+    {
+      "path": "helper/probes/b25-PR5-macos-pasteboard.sh",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "helper/probes/c7-scenarios.json",

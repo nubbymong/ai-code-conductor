@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
-  "manifestHead": "314864113f96125de41b9f2c7c2cf349d5ffbd92",
+  "manifestPathDigest": "5e3e948e31a9b6eba8c30193e9b57330ef7a5dd77bd6da7c35e6b604468691a3",
+  "manifestHead": "da3e8319e306f0f3a074469637f86a671c805fae",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1582,12 +1582,67 @@
     {
       "path": "helper/probes/README.md",
       "predicates": [
+        "P04",
         "P14"
       ],
       "category": "OTHER",
       "disposition": "added",
       "evidence": "ADR-030 probes P18 (2.1.3-beta.10 section B1) and P19 (2.1.3-beta.11 section A1): P18, a Windows test-machine probe that measures how Claude Code and Codex start a tool server, never run in CI; P19, a measurement of whether Claude Code and Codex redraw their screen after a resize when a re-attach starts mid-stream, run on the Windows test machine and by a dispatch-only CI job; neither is shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
       "note": "how to run probes P7, P16, P18 and P19; names Codex as one of the CLIs P18 and P19 measure"
+    },
+    {
+      "path": "helper/probes/b25-449-macos-prompt-list.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 1 probe pack (aicc_planning#483): ADR-030 #449 prompt list, a test-host probe script run by hand over SSH; never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "lists which macOS prompts the helper, Claude Code and Codex raise at install, first run and first paste on a macOS test VM"
+    },
+    {
+      "path": "helper/probes/b25-P14-codex-shared-signin.py",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 1 probe pack (aicc_planning#483): ADR-030 probe P14, a test-host probe script run by hand over SSH; never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "measures whether one Codex sign-in used on two machines at once survives a renewal on one of them"
+    },
+    {
+      "path": "helper/probes/b25-P6-macos-zsh-path.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 1 probe pack (aicc_planning#483): ADR-030 probe P6, a test-host probe script run by hand over SSH; never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "compares the PATH an SSH exec gets with a zsh login shell on a macOS test VM, including where the Claude Code and Codex CLIs are found"
+    },
+    {
+      "path": "helper/probes/b25-PR2-codex-data-control.py",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 1 probe pack (aicc_planning#483): ADR-032 probe PR2, a test-host probe script run by hand over SSH; never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "measures whether Codex reads a picture from a private Wayland data-control socket with no display, as the holder will serve it"
+    },
+    {
+      "path": "helper/probes/b25-PR5-macos-pasteboard.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 1 probe pack (aicc_planning#483): ADR-032 probe PR5, a test-host probe script run by hand over SSH; never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "measures whether the macOS pasteboard can be written and read over SSH with and without a desktop login, for Claude Code and Codex image paste"
     },
     {
       "path": "helper/probes/c7-scenarios.json",
