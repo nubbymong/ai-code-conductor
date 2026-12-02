@@ -145,7 +145,10 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(k).toMatch(/for the attention dot, for its notification rules and to follow which conversation/)
     expect(k).not.toMatch(/only tells the app/)
     // 2.1.3-beta.25: the first session can show a second Codex screen, an offer of a newer model.
-    expect(k).toContain("Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with.")
+    // 2.1.3-beta.26 (aicc_planning#506): either answer reaches the prompt there now, so the copy
+    // says what each does instead of steering to one.
+    expect(k).toContain("Codex may also offer a newer model in an account's first session: Try new model moves the session to it, and Use existing model keeps the model the session was set up with.")
+    expect(k).not.toContain('choose Use existing model')
     expect(k).not.toContain('either choice works')
   })
 })
@@ -2969,40 +2972,32 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(guide).not.toContain('through the session helper on a Linux machine (a preview) runs on that machine instead')
   })
 
-  // 2.1.3-beta.25 copy round: on another machine the app reads Codex's ready prompt by the
-  // session's own model (tabModels), so Try new model leaves its prompt buttons, canvas notes,
-  // Compact, model pill and Plan mode launch unable to reach the prompt until the first message.
-  // The copy steers to Use existing model and a known issue says what Try new model costs there.
-  // Last recheck of the round: picture paste and Snap go through the same check (helper-route.ts
-  // -> session-input pasteFromClipboard -> run-screen-doors.ts -> submitCodexClipboard, with
-  // footerModelsOf), so the entry names them; and a config on Default: follows Codex (model '',
-  // dropped by tabModels, so footerRe(null) takes any model) is not affected, so it says so.
-  // The integration recheck split the picture part: Snap and Alt+V with the focus outside the
-  // terminal wait for a ready composer and type nothing, while Alt+V or Ctrl+V in the terminal
-  // types the key at once and so does paste the picture; only the app's own reading fails.
-  it('Codex\'s offer of a newer model: the remote copy says to choose Use existing model, and a known issue says what Try new model costs there', () => {
-    const choice = "Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with."
+  // 2.1.3-beta.25 copy round: on another machine the app read Codex's ready prompt by the
+  // session's own model (tabModels), so Try new model left its prompt buttons, canvas notes,
+  // Compact, model pill, Plan mode launch and picture paste unable to reach the prompt until the
+  // first message; the copy steered to Use existing model and a known issue said what Try new
+  // model cost there. 2.1.3-beta.26 (aicc_planning#506): the footer is read for any model until
+  // Codex has reported the session's own after a turn (a config on Default: follows Codex was
+  // already read that way), so either answer reaches the prompt. The known issue and its
+  // workaround are gone, and the copy says what each answer does.
+  it('Codex\'s offer of a newer model: the remote copy says what each answer does, and no known issue says what Try new model costs there (#506)', () => {
+    const choice = "Codex may also offer a newer model in an account's first session: Try new model moves the session to it, and Use existing model keeps the model the session was set up with."
+    const remote = issue('Codex on another machine (preview): a Codex session on a Linux machine runs through the session helper only')!
     expect(body('remote-sessions')).toContain(choice)
-    expect(issue('Codex on another machine (preview): a Codex session on a Linux machine runs through the session helper only')!).toContain(choice)
-    const k = issue('Codex on another machine (preview): if ')!
-    expect(k).toBeDefined()
-    expect(k).toContain("if a config set to a model (not Default: follows Codex) starts an account's first session there, Codex offers a newer model and you choose Try new model")
-    expect(k).toContain('A config on Default: follows Codex names no model, so its sessions are not affected.')
-    expect(k).toContain("the app's prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
-    // Integration recheck: a press in the terminal types the key at once (helper-route.ts passes
-    // no sentence, session-screen.ts writes the key without a ready check), so Codex pastes the
-    // picture, but codexComposerDraft reads null under the new model's footer and the app then
-    // says Codex did not show it. The entry says so, and says not to press again.
-    expect(k).toContain("A picture pasted with Alt+V or Ctrl+V in the terminal does reach Codex's prompt, but the app does not recognise the prompt either, so it says Codex did not show the picture: do not press Alt+V again, or the picture is pasted twice.")
-    expect(k).not.toContain('picture paste (Alt+V, Ctrl+V)')
-    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact and the model pill work again')
-    expect(k).toContain('next time, choose Use existing model.')
+    expect(remote).toContain(choice)
+    expect(issue('Codex on another machine (preview): if ')).toBeUndefined()
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all).not.toContain('choose Use existing model')
+    expect(all).not.toContain('until you send your first message in that session')
+    expect(all).not.toContain('about its offer of a newer model')
+    // The model check that stays: once Codex has reported the session's model after a turn.
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it or the model the config names (just after you pick another model in Codex's picker, they wait for its next turn to report it)")
+    expect(remote).not.toContain("naming the session's own model once it is known")
     // The Ask Conductor on Codex entry names the questions Codex can show as askConductor.ts does.
     expect(issue('Ask Conductor on Codex cannot pass on emoji')!).toContain('so you can first answer a question Codex shows (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval).')
-    for (const text of [body('remote-sessions'), k]) {
+    for (const text of [body('remote-sessions'), remote]) {
       expect(text).not.toMatch(/\u2014/)
       expect(text).not.toMatch(/\bCodex tab\b/)
-      expect(text).not.toContain('either choice works')
     }
   })
 

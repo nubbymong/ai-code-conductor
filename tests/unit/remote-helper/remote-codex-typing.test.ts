@@ -130,7 +130,7 @@ afterEach(() => {
 })
 
 describe('typing into a Codex tab on another machine', () => {
-  it('its run screen opens at its start, read from its holder there, the footer checked against its own model', async () => {
+  it('its run screen opens at its start, read from its holder there, the footer read for any model until Codex reports the model of the run (#506)', async () => {
     const id = 'codex-typing-open'
     forgetRemoteHelperTab(id)
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -140,7 +140,10 @@ describe('typing into a Codex tab on another machine', () => {
     expect(opened.map(([sid]) => sid)).toEqual([id])
     const o = opened[0][1]
     expect(typeof o.remote?.read).toBe('function')
-    expect(o.remote?.models()).toEqual(['gpt-5.5'])
+    // aicc_planning#506: the config's model is not yet known to be the run's
+    // (Codex's first-session offer can start it on a newer one), so none is
+    // named until the status line reports one.
+    expect(o.remote?.models()).toBeNull()
     expect(o.held).toBeUndefined()
     // It writes into the tab's terminal, and is current while that is the tab's.
     await until('the attach', () => holder.attached !== null)
@@ -203,7 +206,7 @@ describe("what the tab's signals tell the typing doors", () => {
     await until('the holder to end', () => holder.ended)
   })
 
-  it("the model its status line reports joins the models the footer may name; one of another shape does not", async () => {
+  it("the model its status line reports turns the footer check on, with the config's; one of another shape does not (#506)", async () => {
     const id = 'codex-typing-status-model'
     forgetRemoteHelperTab(id)
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -212,15 +215,45 @@ describe("what the tab's signals tell the typing doors", () => {
     const pty = remoteHelperPty(win, id, { provider: 'codex', ssh: SSH_TAB, codexOptions: { permissionsPreset: 'standard', model: 'gpt-5.5' } }, 100, 30)
     await until('the attach', () => holder.attached !== null && holder.attached.ackedCaps.includes('status'))
     const o = opened.find(([sid]) => sid === id)![1]
-    expect(o.remote?.models()).toEqual(['gpt-5.5'])
-    holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-5.4-mini' } })
-    await until('the status line', () => lines.length === 1)
+    expect(o.remote?.models()).toBeNull()
+    // A model of another shape is no report: the footer is still read for any model.
+    holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: '/home/dev/.codex/auth.json' } })
+    await until('the first status line', () => lines.length === 1)
+    expect(o.remote?.models()).toBeNull()
+    holder.attached!.sendJson({ t: 'status', seq: 2, payload: { model: 'gpt-5.4-mini' } })
+    await until('the status line', () => lines.length === 2)
     expect(o.remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
-    holder.attached!.sendJson({ t: 'status', seq: 2, payload: { model: '/home/dev/.codex/auth.json' } })
-    await until('the second status line', () => lines.length === 2)
+    holder.attached!.sendJson({ t: 'status', seq: 3, payload: { model: '/home/dev/.codex/auth.json' } })
+    await until('the third status line', () => lines.length === 3)
     expect(o.remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
     pty!.kill()
     await until('the holder to end', () => holder.ended)
+  })
+
+  it('a start again (a Restart) forgets the model the earlier run reported: its footer is read for any model until this run reports its own (#506)', async () => {
+    const id = 'codex-typing-status-restart'
+    forgetRemoteHelperTab(id)
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.caps = [...holder.caps, 'status']
+    plugIn(holder, { signals: signals as never })
+    const first = remoteHelperPty(win, id, { provider: 'codex', ssh: SSH_TAB, codexOptions: { permissionsPreset: 'standard', model: 'gpt-5.5' } }, 100, 30)
+    await until('the attach', () => holder.attached !== null && holder.attached.ackedCaps.includes('status'))
+    holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-5.4-mini' } })
+    await until('the status line', () => lines.length === 1)
+    expect(opened.filter(([sid]) => sid === id)[0][1].remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
+    first!.kill()
+    await until('the holder to end', () => holder.ended)
+    // The tab is not closed (no forget): its next start is a Restart.
+    const again = new FakeHolder(remoteSessionId(id), id, store)
+    again.caps = [...again.caps, 'status']
+    plugIn(again, { signals: signals as never })
+    const second = remoteHelperPty(win, id, { provider: 'codex', ssh: SSH_TAB, codexOptions: { permissionsPreset: 'standard', model: 'gpt-5.5' } }, 100, 30)
+    await until('the second attach', () => again.attached !== null)
+    const runs = opened.filter(([sid]) => sid === id)
+    expect(runs).toHaveLength(2)
+    expect(runs[1][1].remote?.models()).toBeNull()
+    second!.kill()
+    await until('the second holder to end', () => again.ended)
   })
 })
 

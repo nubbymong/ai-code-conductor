@@ -74,7 +74,7 @@ let store = ''
 let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
-function plugIn(): void {
+function plugIn(extra: Partial<Parameters<typeof setRemoteHelperDeps>[0] & object> = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
@@ -85,6 +85,7 @@ function plugIn(): void {
     systemPrefersDark: () => true,
     onOutput: () => {},
     log: () => {},
+    ...extra,
   })
 }
 
@@ -145,6 +146,9 @@ function holderFor(id: string): FakeHolder {
 }
 
 const PROMPT = 'Run the tests and say what failed'
+/** The tab's signals (index.ts notingTyping reads its status lines and hook
+ *  events), inert. */
+const SIGNALS = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }
 
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-codex-screen-'))
@@ -206,17 +210,164 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
     await until('let go again', () => holder.attached === null)
   })
 
-  it('a footer that names another model than the tab\'s: nothing is typed (the stricter check, over the real driver)', async () => {
+  it('once its status line has reported the run\'s model, a footer that names another model than the tab\'s: nothing is typed (the stricter check, over the real driver)', async () => {
     const id = 'codex-screen-other-model'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
+    const statuses: unknown[] = []
+    plugIn({ signals: { ...SIGNALS, status: (_sid: string, line: unknown) => { statuses.push(line) } } as never })
     host(holder)
     drawCodex(holder, 'gpt-4o-mini')
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
-    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    await until('the launch', () => holder.launch !== null && holder.attached !== null && holder.attached.ackedCaps.includes('status'))
+    holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-5.5' } })
+    await until('the status line', () => statuses.length === 1)
     expect(await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).toEqual({ delivered: false, reason: 'busy-timeout' })
     expect(holder.screenReads).toBeGreaterThan(0)
     expect(holder.input).toEqual([])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+})
+
+/**
+ * aicc_planning#506: Codex's offer of a newer model in an account's first
+ * session ("Meet <model>": 1. Try new model, 2. Use existing model), and its
+ * screens after "Try new model": the footer names the offered model (by its
+ * display name, as Codex 0.157.1 names a model its catalogue knows), one the
+ * tab was not told about, and Codex reports the run's model only after the
+ * first turn. The offer's rows are the ones the remote paste check's CI run
+ * drew (codex-screen-p41.test.ts); the model's names are that fixture's.
+ */
+describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
+  const OFFERED = 'GPT-6 Sol'
+  const BULLET = String.fromCharCode(0x2022)
+  const OFFER = [
+    '',
+    `  Meet ${OFFERED}`,
+    '',
+    '  Our latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily',
+    '  driver for complex tasks, especially coding.',
+    '',
+    `${GLYPH} 1. Try new model`,
+    '  2. Use existing model',
+    '',
+    `  enter/esc confirm ${DOT} ctrl+c quit`,
+  ]
+  type Shown = 'offer' | 'composer' | 'busy' | 'blocked'
+  /** A fake Codex in `holder` on the offered model: `shown` says which
+   *  screen it draws; typed text goes in the composer, Enter submits it. */
+  function drawOffered(holder: FakeHolder): { submitted: string[]; shown: Shown } {
+    const codex = { submitted: [] as string[], shown: 'offer' as Shown }
+    let composer = ''
+    holder.onTyped = (bytes) => {
+      const s = bytes.toString('utf8')
+      if (codex.shown !== 'composer') return
+      if (s === '\r') { if (composer) codex.submitted.push(composer); composer = '' }
+      else if (s === CTRL_U) composer = ''
+      else composer += s
+    }
+    holder.screenDrawn = () => {
+      if (codex.shown === 'offer') return OFFER.map((text) => ({ text }))
+      const footer = { text: `  ${OFFERED} medium ${DOT} ~/work` }
+      const input = composer ? { text: `${GLYPH} ${composer}` } : { text: `${GLYPH} Ask Codex to do anything`, typed: GLYPH }
+      // A turn running: its status row above the composer.
+      if (codex.shown === 'busy') return [{ text: `${BULLET} Working (2s ${BULLET} esc to interrupt)` }, { text: '' }, input, { text: '' }, footer]
+      // A question of Codex's on screen over its composer and footer.
+      if (codex.shown === 'blocked') return [...OFFER.slice(6, 8).map((text) => ({ text })), { text: '' }, input, { text: '' }, footer]
+      return [{ text: '  Tip: New Build faster with Codex.' }, { text: '' }, input, { text: '' }, footer]
+    }
+    return codex
+  }
+
+  it('a prompt button\'s text reaches its ready composer before Codex has reported a model, then Enter', async () => {
+    const id = 'codex-screen-offered'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host(holder)
+    const codex = drawOffered(holder)
+    codex.shown = 'composer'
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+    await until('the Enter', () => codex.submitted.length > 0)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([PROMPT, '\r'])
+    expect(codex.submitted).toEqual([PROMPT])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  it('a turn running, or a question of Codex\'s on screen, over a footer naming that model: nothing is typed', async () => {
+    const id = 'codex-screen-offered-not-ready'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host(holder)
+    const codex = drawOffered(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    codex.shown = 'busy'
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    codex.shown = 'blocked'
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    codex.shown = 'offer'
+    expect((await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).delivered).toBe(false)
+    expect(holder.screenReads).toBeGreaterThan(0)
+    expect(holder.input).toEqual([])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  it('a Plan mode launch\'s /plan waits through the offer and is typed once Try new model is answered', async () => {
+    const id = 'codex-screen-offered-plan'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    const firsts: Array<{ delivered: boolean }> = []
+    // The session input module's door, here Codex's own submit primitive: what
+    // is under test is the ready check it waits on (the door's command
+    // confirmation is session-input-first-command.test.ts's).
+    plugIn({
+      typeFirstCommand: (sid: string, text: string, o: { readyWaitMs: number; stillWanted: () => boolean }) =>
+        submitCodexText(sid, text, { readyWaitMs: o.readyWaitMs, stillWanted: o.stillWanted }).then((r) => { firsts.push(r); return r }),
+    })
+    host(holder)
+    const codex = drawOffered(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' } }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    await until('a read of the offer', () => holder.screenReads > 1)
+    expect(holder.input).toEqual([])
+    // The user answers Try new model: Codex's composer, its footer on the offered model.
+    codex.shown = 'composer'
+    await until('the /plan', () => firsts.length > 0, 8_000)
+    expect(firsts).toEqual([{ delivered: true }])
+    await until('the Enter', () => codex.submitted.length > 0)
+    expect(codex.submitted).toEqual(['/plan'])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  it('once Codex reports the run\'s model, the footer naming it reads ready, and another model types nothing', async () => {
+    const id = 'codex-screen-offered-reported'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    const statuses: unknown[] = []
+    plugIn({ signals: { ...SIGNALS, status: (_sid: string, line: unknown) => { statuses.push(line) } } as never })
+    host(holder)
+    const codex = drawOffered(holder)
+    codex.shown = 'composer'
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null && holder.attached.ackedCaps.includes('status'))
+    // The status line names the run's model by its id.
+    holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-6-sol' } })
+    await until('the status line', () => statuses.length === 1)
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+    await until('the Enter', () => codex.submitted.length > 0)
+    expect(codex.submitted).toEqual([PROMPT])
+    // A footer on a model neither the config nor the status line names.
+    const drawn = holder.screenDrawn!
+    holder.screenDrawn = () => drawn().map((l) => (l.text.includes(OFFERED) ? { ...l, text: l.text.replace(OFFERED, 'gpt-4o-mini') } : l))
+    const typed = holder.input.length
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    expect(holder.input).toHaveLength(typed)
     pty.kill()
     await until('the holder to end', () => holder.ended)
   })

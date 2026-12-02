@@ -295,6 +295,49 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
   })
 })
 
+// aicc_planning#506: after Codex's "Try new model" (an account's first
+// session), the footer names the offered model, one the tab was not told
+// about, until Codex reports the run's model after the first turn. The paste
+// used to wait for a composer on the config's model, never saw [Image #1]
+// there and said Codex did not show the picture (HELPER_CODEX_NO_PLACEHOLDER_NOTE).
+describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
+  it('Alt+V pastes before Codex has reported a model: Ctrl+V, then the sentence and Enter once Codex shows [Image #1]', async () => {
+    const id = 'codex-paste-offered'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host(holder)
+    const codex = drawCodex(holder, 'GPT-6 Sol')
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    const answer = await route(PNG, 3_000).paste(id, { press: { ...press.press, sessionId: id } })
+    expect(answer).not.toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_CODEX_NO_PLACEHOLDER_NOTE })
+    expect(answer).toEqual({ outcome: 'sent' })
+    await until('the Enter', () => holder.input.length >= 3)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the turn', () => codex.submitted.length > 0)
+    expect(codex.submitted[0].startsWith('[Image #1]')).toBe(true)
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  it('Alt+V in the terminal before Codex has reported a model: only Ctrl+V is typed, Codex shows [Image #1], and the app says nothing went wrong', async () => {
+    const id = 'codex-paste-offered-in-terminal'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host(holder)
+    drawCodex(holder, 'GPT-6 Sol')
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    const answer = await route(PNG, 3_000).paste(id, { press: { ...press.press, sessionId: id, focused: true } })
+    expect(answer).not.toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_CODEX_NO_PLACEHOLDER_NOTE })
+    expect(answer).toEqual({ outcome: 'pasted' })
+    expect(holder.pictures.map((x) => x.bytes)).toEqual([PNG])
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+})
+
 describe('an attach to a session kept for a Codex tab reads whether its socket is there', () => {
   async function keptAttach(id: string, wl: string | null): Promise<{ holder: FakeHolder; codex: ReturnType<typeof drawCodex>; second: RemoteHelperPty }> {
     forgetRemoteHelperTab(id)

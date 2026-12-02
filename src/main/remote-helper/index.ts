@@ -627,6 +627,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // provider's composer rule with the stricter check for a screen a remote
   // machine drew; a provider that reads no screen of its own does nothing.
   promptsSeen.delete(sessionId)
+  // aicc_planning#506: a start's run has reported no model yet (tabModels).
+  statusModels.delete(sessionId)
   openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
   d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
@@ -724,8 +726,9 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
 }
 
 /** 2.1.3-beta.25 plan phase 3: the model each open tab's status line last
- *  reported, by app session id, until the tab is closed: one of the models
- *  its run screen's stricter check reads its footer by (openRemoteRunScreen). */
+ *  reported since its latest start, by app session id, until the tab is
+ *  closed: one of the models its run screen's stricter check reads its footer
+ *  by (openRemoteRunScreen), and what turns that check on (tabModels). */
 const statusModels = new Map<string, string>()
 /** 2.1.3-beta.25 plan phase 3: the tabs whose hook events showed a prompt
  *  sent since their latest start, by app session id: a command for the CLI's
@@ -751,11 +754,29 @@ function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
   }
 }
 
-/** The models a tab's footer must name, where known: its config's model and
- *  the one its status line last reported; null when neither is known. */
+/**
+ * The models a tab's footer must name, once the run's model is known: its
+ * config's model and the one its status line last reported. Null (the footer
+ * read as for every run: any model with one of Codex's levels) until the
+ * status line has reported a model since the tab's latest start.
+ *
+ * aicc_planning#506: the config's model is the one the session was asked
+ * for, not always the one Codex runs. An account's first Codex session can
+ * offer a newer model ("Meet <model>"), and after "Try new model" the footer
+ * names that one; Codex reports a model only after the first turn (its
+ * rollout's turn_context). Checking the footer against the config's model
+ * alone read that ready composer as no prompt, and nothing could be typed
+ * (prompt buttons, canvas notes, a Plan mode launch's /plan, a pasted image)
+ * until the user sent a message by hand. Until Codex says which model the run
+ * is on, the check is the one a config on Codex's default model already
+ * gets: the whole composer, the footer's level and folder, nothing busy and
+ * no question of Codex's on screen. Only the model's name is not yet narrowed.
+ */
 function tabModels(sessionId: string, options: RemoteSpawnOptions): readonly string[] | null {
-  const own = [options.codexOptions?.model, statusModels.get(sessionId)].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
-  return own.length > 0 ? [...new Set(own)] : null
+  const reported = statusModels.get(sessionId)
+  if (reported === undefined) return null
+  const own = [options.codexOptions?.model, reported].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
+  return [...new Set(own)]
 }
 
 /** 2.1.3-beta.25 plan phase 3: the tab's run screen, from its provider's

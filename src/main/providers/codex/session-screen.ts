@@ -39,10 +39,13 @@
 // such a pane would parse is a byte the remote machine drew, and a read that
 // fails or comes back cut is no reading, as for a held run here. The rule then
 // takes the stricter check for a screen a remote machine drew: the footer must
-// name the tab's own model where it is known (the config's, or the one its
-// status line last reported: `remote.models`), not any model, before
-// anything is typed. Where none is known yet, the footer is read as for every
-// run (any model id with one of Codex's levels).
+// name the tab's own model where it is known (once its status line has
+// reported the run's model: the config's, or the reported one,
+// `remote.models`), not any model, before anything is typed. Where none is
+// known yet, the footer is read as for every run (any model id with one of
+// Codex's levels): Codex can start a run on a newer model than the config's
+// (its first-session offer, aicc_planning#506), and says which only after
+// the first turn.
 //
 // ONE RUN. A pane belongs to the process it was opened for: a respawn opens a
 // new one, and every key the primitive sends checks first that its run is
