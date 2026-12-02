@@ -4,6 +4,7 @@ import { stampChips, trailLineParts } from '../canvas/canvas-state-stamp'
 import { trailClockTime } from '../../shared/canvas-review-serialize'
 import { PAGE_REPORTED_MARK, PAGE_REPORTED_TITLE } from '../canvas/page-reported'
 import { DismissButton } from './ui/DismissButton'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /**
  * The one sentence that explains why there is no live site here.
@@ -122,7 +123,12 @@ export function CanvasEvidenceRecall({
     [count],
   )
 
+  // The arrow keys step the evidence only while its canvas is on screen
+  // (#505): a recall left open in a hidden session hears no arrow pressed in
+  // the session in front.
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
@@ -136,7 +142,7 @@ export function CanvasEvidenceRecall({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [step])
+  }, [onScreen, step])
 
   const chips = useMemo(() => (note?.evidence ? stampChips(note.evidence.stamp) : []), [note])
 

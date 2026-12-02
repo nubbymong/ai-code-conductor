@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, BrowserWindow, type WebContents } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import { setActiveSessionId } from '../active-session'
 import type {
@@ -7,6 +7,7 @@ import type {
   RendererProfilePatch,
   ReauthResult,
   SessionGitHubIntegration,
+  DeviceCodeResponse,
 } from '../../shared/github-types'
 import type { SavedSession } from '../../shared/types'
 import {
@@ -104,6 +105,8 @@ interface OAuthFlow {
   intervalSec: number
   scope: string
   cancelled: boolean
+  /** The id of the webContents whose document started the sign-in (#504). */
+  owner: number
 }
 
 // Lightweight branch-only read for orchestrator registration. readLocalGitState
@@ -176,6 +179,71 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   })()
 
   const activeFlows = new Map<string, OAuthFlow>()
+  /** The flows whose code GitHub has exchanged for a token, while the token is
+   *  checked and the account saved: Cancel, and the window going, still reach
+   *  them up to the write. A save already writing completes, as nothing is
+   *  rolled back, and its poll then answers ok. */
+  const savingFlows = new Map<string, OAuthFlow>()
+
+  // aicc_planning#504: a GitHub sign-in belongs to the window document that
+  // started it. When that document goes (a reload or a navigation commits in
+  // its main frame, an error page takes its place, its renderer crashes, or
+  // its webContents is destroyed), its sign-ins are cancelled as the card's
+  // Cancel cancels one: the poll stops, and a token GitHub hands over
+  // meanwhile saves nothing. Main used to keep polling until the code expired
+  // (about 15 minutes), and a sign-in finished in the browser then saved, or
+  // replaced, an account no window had asked for any more: the card's own
+  // cancel when it unmounts runs one turn after the unmount, a turn that
+  // never comes when the whole renderer goes. Only navigations that COMMIT
+  // count: the window's will-navigate guard stops every navigation its page
+  // starts, and did-start-navigation fires before that guard, so a stopped
+  // one would have cancelled a sign-in still on screen. An in-page navigation
+  // keeps the document, and its sign-ins. One set of listeners per
+  // webContents, taken off once none of its sign-ins is left.
+  const flowOwners = new Map<number, { flows: Set<OAuthFlow>; detach: () => void }>()
+  const untieFlow = (flow: OAuthFlow): void => {
+    const owner = flowOwners.get(flow.owner)
+    if (!owner || !owner.flows.delete(flow) || owner.flows.size > 0) return
+    flowOwners.delete(flow.owner)
+    owner.detach()
+  }
+  const cancelFlow = (flow: OAuthFlow): void => {
+    flow.cancelled = true
+    if (activeFlows.get(flow.deviceCode) === flow) activeFlows.delete(flow.deviceCode)
+    untieFlow(flow)
+  }
+  /** Ties `flow` to the webContents that asked for it. False when that one is
+   *  gone or its events cannot be heard: the sign-in is then not started. */
+  const tieFlow = (sender: WebContents, flow: OAuthFlow): boolean => {
+    const existing = flowOwners.get(sender.id)
+    if (existing) {
+      existing.flows.add(flow)
+      return true
+    }
+    const flows = new Set<OAuthFlow>([flow])
+    const gone = (): void => { for (const f of [...flows]) cancelFlow(f) }
+    const failed = (_e: unknown, _code: number, _desc: string, _url: string, isMainFrame: boolean): void => {
+      if (isMainFrame === true) gone()
+    }
+    const detach = (): void => {
+      try { sender.removeListener('destroyed', gone) } catch { /* gone */ }
+      try { sender.removeListener('render-process-gone', gone) } catch { /* gone */ }
+      try { sender.removeListener('did-navigate', gone) } catch { /* gone */ }
+      try { sender.removeListener('did-fail-load', failed) } catch { /* gone */ }
+    }
+    try {
+      if (sender.isDestroyed()) return false
+      sender.once('destroyed', gone)
+      sender.on('render-process-gone', gone)
+      sender.on('did-navigate', gone)
+      sender.on('did-fail-load', failed)
+    } catch {
+      detach()
+      return false
+    }
+    flowOwners.set(sender.id, { flows, detach })
+    return true
+  }
 
   // Orchestrator dependencies. The RateLimitShield and EtagCache are shared
   // across all syncs — the shield tracks per-bucket reset times regardless
@@ -653,13 +721,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // buildOAuthScopeString unions + dedupes against the mode's base.
     const extras = opts?.extraScopes ?? (opts?.includeUserScope ? ['user'] : [])
     const scope = buildOAuthScopeString(mode, extras)
-    const resp = await requestDeviceCode(scope)
-    activeFlows.set(resp.device_code, {
-      deviceCode: resp.device_code,
-      intervalSec: resp.interval,
-      scope,
-      cancelled: false,
-    })
+    const resp = await startFlow(e.sender, scope)
+    // The window that asked went while GitHub answered: no sign-in is left.
+    if (!resp) return null
     return {
       flowId: resp.device_code,
       userCode: resp.user_code,
@@ -683,60 +747,106 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       )
       if (r.access_token) {
         // The device code is spent once it has been exchanged for a token, so
-        // the flow is over whatever happens to the account below.
+        // the flow is over whatever happens to the account below. Cancel, and
+        // the window going, still reach it while its token is checked
+        // (savingFlows); a save already writing completes.
         activeFlows.delete(flowId)
-        const v = await verifyToken(r.access_token).catch(() => null)
-        if (!v) return { ok: false, error: 'verify-failed' }
-        const caps = scopesToCapabilities('oauth', v.scopes)
-        // Signing in to the SAME GitHub account must replace, not duplicate
-        // (review catch on 8026a72): the AI-usage re-auth flow would otherwise
-        // leave the old narrow-scope token in the store, and first-profile
-        // consumers could pick it on next launch, silently reverting the
-        // meter to scope-missing. ProfilePatch can't carry a token, so the
-        // store adds the fresh profile, carries the old account's per-account
-        // featureToggles onto it (review F5 — a re-auth must NOT reset toggles
-        // to the master defaults the fresh profile is seeded with) and removes
-        // every OTHER oauth profile with this username, all in ONE read and
-        // ONE write: a refusal means nothing was written.
-        const id = await profileStore.addProfile(
-          {
-            kind: 'oauth',
-            label: v.username,
-            username: v.username,
-            avatarUrl: v.avatarUrl,
-            scopes: v.scopes,
-            capabilities: caps,
-            rawToken: r.access_token,
-            expiryObservable: false,
-          },
-          { replaceSameAccount: true },
-        )
-        cachedConfig = undefined
-        void syncNotificationsPollerToConfig()
-        return { ok: true, profileId: id }
+        savingFlows.set(flowId, flow)
+        try {
+          return await saveSignIn(flow, r.access_token)
+        } finally {
+          savingFlows.delete(flowId)
+          untieFlow(flow)
+        }
       }
       if (r.error === 'cancelled') {
-        activeFlows.delete(flowId)
+        cancelFlow(flow)
         return { ok: false, error: 'cancelled' }
       }
       return { ok: false, error: 'pending' }
     } catch (err) {
       // github-config.json did not read, or the save failed, while the account
-      // was being saved: the dialog shows that sentence as it stands.
+      // was being saved: the dialog shows that sentence as it stands. That
+      // flow was ended above (its code is spent), so nothing more is done.
       if (err instanceof GitHubConfigUnreadableError || err instanceof GitHubConfigWriteError) {
         return refusedAnswer(err)
       }
+      // The poll itself failed (the code expired, the user denied it, GitHub
+      // answered with an error): the flow is over, and the card asks once per
+      // flow. It no longer stays in activeFlows, and its window's listeners go
+      // with its last sign-in, as for a Cancel (#504).
+      cancelFlow(flow)
       return { ok: false, error: String(err) }
     }
   })
 
+  /** The account a sign-in's token belongs to, checked and saved. #504: a
+   *  sign-in cancelled while its code was exchanged, or while its token is
+   *  checked (Cancel, or the window that started it going), saves nothing,
+   *  and its token is dropped unused. A cancel that comes once the account is
+   *  being written cannot stop that write: it completes. */
+  async function saveSignIn(flow: OAuthFlow, token: string): Promise<{ ok: true; profileId: string } | { ok: false; error: string }> {
+    if (flow.cancelled) return { ok: false, error: 'cancelled' }
+    const v = await verifyToken(token).catch(() => null)
+    if (flow.cancelled) return { ok: false, error: 'cancelled' }
+    if (!v) return { ok: false, error: 'verify-failed' }
+    const caps = scopesToCapabilities('oauth', v.scopes)
+    // Signing in to the SAME GitHub account must replace, not duplicate
+    // (review catch on 8026a72): the AI-usage re-auth flow would otherwise
+    // leave the old narrow-scope token in the store, and first-profile
+    // consumers could pick it on next launch, silently reverting the
+    // meter to scope-missing. ProfilePatch can't carry a token, so the
+    // store adds the fresh profile, carries the old account's per-account
+    // featureToggles onto it (review F5 — a re-auth must NOT reset toggles
+    // to the master defaults the fresh profile is seeded with) and removes
+    // every OTHER oauth profile with this username, all in ONE read and
+    // ONE write: a refusal means nothing was written.
+    const id = await profileStore.addProfile(
+      {
+        kind: 'oauth',
+        label: v.username,
+        username: v.username,
+        avatarUrl: v.avatarUrl,
+        scopes: v.scopes,
+        capabilities: caps,
+        rawToken: token,
+        expiryObservable: false,
+      },
+      { replaceSameAccount: true },
+    )
+    cachedConfig = undefined
+    void syncNotificationsPollerToConfig()
+    return { ok: true, profileId: id }
+  }
+
   ipcMain.handle(IPC.GITHUB_OAUTH_CANCEL, async (e, flowId: string) => {
     if (!trusted(e)) return refused('sign-in cancel', NOT_APP_WINDOW)
-    const f = activeFlows.get(flowId)
-    if (f) f.cancelled = true
-    activeFlows.delete(flowId)
+    const f = activeFlows.get(flowId) ?? savingFlows.get(flowId)
+    if (f) cancelFlow(f)
     return { ok: true }
   })
+
+  /** A device code from GitHub for `scope`, as a sign-in of `sender`'s
+   *  document (#504): tied to it BEFORE the request, so a document that goes
+   *  while GitHub answers leaves no sign-in behind. Null when the sign-in
+   *  could not be tied (the webContents is gone), or its document went
+   *  meanwhile. A request that fails throws, as before. */
+  async function startFlow(sender: WebContents, scope: string): Promise<DeviceCodeResponse | null> {
+    const flow: OAuthFlow = { deviceCode: '', intervalSec: 0, scope, cancelled: false, owner: sender.id }
+    if (!tieFlow(sender, flow)) return null
+    let resp: DeviceCodeResponse
+    try {
+      resp = await requestDeviceCode(scope)
+    } catch (err) {
+      untieFlow(flow)
+      throw err
+    }
+    if (flow.cancelled) return null
+    flow.deviceCode = resp.device_code
+    flow.intervalSec = resp.interval
+    activeFlows.set(resp.device_code, flow)
+    return resp
+  }
 
   ipcMain.handle(IPC.GITHUB_REAUTH_PROFILE, async (e, profileId: string): Promise<ReauthResult> => {
     if (!trusted(e)) return refused('reauth', NOT_APP_WINDOW)
@@ -750,13 +860,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     const plan = reauthPlanForProfile(profile, defaults)
     if (plan.kind === 'oauth') {
       const scope = buildOAuthScopeString(plan.mode, plan.scopes)
-      const resp = await requestDeviceCode(scope)
-      activeFlows.set(resp.device_code, {
-        deviceCode: resp.device_code,
-        intervalSec: resp.interval,
-        scope,
-        cancelled: false,
-      })
+      const resp = await startFlow(e.sender, scope)
+      // The window that asked went while GitHub answered: no sign-in is left.
+      if (!resp) return { ok: false, error: 'cancelled' }
       return {
         ok: true,
         plan,

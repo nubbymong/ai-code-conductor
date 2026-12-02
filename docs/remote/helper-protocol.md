@@ -2308,7 +2308,9 @@ paste route sends the picture by `file.put` as a PNG only (the socket
 offers no JPEG: a picture whose PNG is over 20 MiB is too large to send),
 presses Ctrl+V, Codex's own key there, on the holder's screen, and types
 the sentence and Enter once Codex's composer shows `[Image #N]` there, by
-Codex's run screen's stricter check (the footer names the tab's model).
+Codex's run screen's stricter check (the footer names the tab's model once
+Codex has reported it after a turn, and before that any model with one of
+Codex's levels; aicc_planning#506).
 Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
 readKeptWayland), `src/main/paste/helper-route.ts`; tests:
 `tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a

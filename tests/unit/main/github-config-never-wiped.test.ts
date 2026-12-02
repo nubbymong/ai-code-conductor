@@ -29,6 +29,7 @@
  * one does, and is answered an empty success.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -250,7 +251,9 @@ function customSeed() {
 const CUSTOM_TEXT = JSON.stringify(customSeed(), null, 2)
 
 const mainFrame = { name: 'main' }
-const webContents = { mainFrame, send: () => {} }
+// An event emitter with an id, as a webContents is: a sign-in is tied to the
+// webContents that starts it (aicc_planning#504, github-oauth-flow-owner.test.ts).
+const webContents = Object.assign(new EventEmitter(), { id: 1, mainFrame, send: () => {}, isDestroyed: () => false })
 const win = { isDestroyed: () => false, webContents }
 const APP = { sender: webContents, senderFrame: mainFrame }
 
