@@ -55,7 +55,11 @@
  *      Codex runs with WAYLAND_DISPLAY set and the bus address at /dev/null,
  *      Ctrl+V is its key, and its composer reads on the holder's screen by
  *      Codex's own run screen (the stricter check: the footer names the tab's
- *      model).
+ *      model). The run's CODEX_HOME is new to Codex, so, as on a user's first
+ *      Codex session on a machine, Codex first asks to review the app's six
+ *      hooks ("Hooks need review"): the app reads that screen as blocked, and
+ *      the check answers it once as the user is told to (Trust all and
+ *      continue), then waits for the composer.
  *   6. Alt+V from outside the terminal: picture C by file.put, only Ctrl+V,
  *      the sentence and Enter typed (the sentence once [Image #1] showed on
  *      the holder's screen); Codex read the picture through the socket, and
@@ -82,6 +86,7 @@ import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-sc
 import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
+import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
 import { readCodexScreen } from '../../src/shared/codex-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { checkTarget } from './never-hosts'
@@ -485,18 +490,57 @@ describe('a picture into a Codex tab through the session helper, read from the s
       clamp: (data) => data,
       remote: { read: () => { const read = tab.screenRead; return read ? read() : Promise.reject(new Error('the tab reads no screen now')) }, models: () => [CODEX_MODEL] },
     })
+    // The run's CODEX_HOME is a new account to Codex, so this is that account's
+    // first session there: Codex opens on its own review of the app's hooks,
+    // new to it ("Hooks need review"), as a user's first Codex session on a
+    // machine does. The app types nothing into that screen (it reads as
+    // blocked), and the user answers it once, as Hello Codex tells them
+    // ("Trust the hooks once ... choose Trust all and continue"). The check
+    // answers it the same way, by the marked option (probe P20's rule on
+    // 0.157.1): Down to "2. Trust all and continue" (Up from 3), then Enter,
+    // once; then Codex's composer.
+    let hooksReview: { screen: string; read: string } | undefined
+    const trustKeys: string[] = []
     try {
       await until('the Codex tab to read its holder\'s screen', () => !!tab.screenRead, 60_000)
       await until('Codex\'s ready composer on the holder\'s screen', async () => {
         const read = tab.screenRead
         if (!read) return false
-        try { const rows = await read(); return readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen === 'ready' } catch { return false }
+        let rows: Awaited<ReturnType<NonNullable<typeof tab.screenRead>>>
+        try { rows = await read() } catch { return false }
+        const seen = readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen
+        if (seen === 'ready') return true
+        const text = rows.lines.map((l) => l.text)
+        if (!text.some((t) => /Hooks need review/i.test(t)) || trustKeys.includes('\r')) return false
+        // The first look that shows the review whole (its count line drawn).
+        if (!hooksReview || !/hooks? (?:is|are) new or changed/i.test(hooksReview.screen)) hooksReview = { screen: text.join('\n'), read: seen }
+        // The marked option's number (Codex marks it with U+203A; > and U+276F as probe P20 allows).
+        const marked = text.map((t) => /^\s*[\u203A>\u276F]\s*(\d)[.)]\s/.exec(t)?.[1]).find((n) => n !== undefined)
+        const key = marked === '2' && text.some((t) => /^\s*[\u203A>\u276F]\s*2[.)]\s*Trust all and continue\b/.test(t)) ? '\r' : marked === '3' ? '\u001b[A' : '\u001b[B'
+        if (trustKeys.length >= 6) throw new Error(`Codex's hooks review did not take its answer (keys ${JSON.stringify(trustKeys)})`)
+        trustKeys.push(key)
+        tab.write(key)
+        // The screen redraws before the next look.
+        await sleep(600)
+        return false
       }, 120_000)
     } catch (err) {
+      note('codex-hooks-review', hooksReview ?? null)
+      note('codex-trust-keys', trustKeys)
       note('codex-start-screen', await codexScreenText())
       note('codex-start-output-tail', out.slice(-4000))
       throw err
     }
+    note('codex-hooks-review', hooksReview ?? null)
+    note('codex-trust-keys', trustKeys)
+    // The first session on the account showed the review of the app's six
+    // hooks, the app read it as blocked (so it typed nothing into it), and
+    // the user's one answer, Trust all and continue, took it to the composer.
+    expect(hooksReview, 'Codex did not ask to review the app\'s hooks on a new account').toBeDefined()
+    expect(hooksReview!.read).toBe('blocked')
+    expect(hooksReview!.screen).toContain(`${CODEX_HOOK_EVENTS.length} hooks are new or changed`)
+    expect(trustKeys.at(-1)).toBe('\r')
+    expect(trustKeys.filter((k) => k === '\r')).toHaveLength(1)
     note('codex-start-screen', await codexScreenText())
     // The holder answered ok: the socket is the session's, and the paste is served through it.
     expect(tab.pasteByDataControl, logs.filter((l) => l.includes('data-control')).join('\n')).toBe(true)

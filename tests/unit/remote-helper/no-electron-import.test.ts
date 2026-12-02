@@ -80,6 +80,9 @@ describe('the modules the remote helper device check imports', () => {
       // the composer the holder drew.
       import('../../../src/main/providers/codex/session-screen'),
       import('../../../src/shared/codex-screen'),
+      // The Codex hook events the app gives a launch, whose count the paste
+      // check's Codex case reads on Codex's own review of them.
+      import('../../../src/main/providers/codex/hooks'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')
@@ -100,6 +103,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[20].submitToCodexComposer).toBe('function')
     expect(typeof modules[21].submitCodexClipboard).toBe('function')
     expect(typeof modules[22].readCodexScreen).toBe('function')
+    expect(modules[23].CODEX_HOOK_EVENTS).toHaveLength(6)
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -111,7 +115,9 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/paste/helper-route',
       '../../src/main/providers/claude/remote-launch',
       '../../src/main/providers/claude/run-screen',
-      // 2.1.3-beta.25 plan phase 5: the Codex case's launch, run screen and screen reader.
+      // 2.1.3-beta.25 plan phase 5: the Codex case's hook events (the count
+      // on Codex's review of them), launch, run screen and screen reader.
+      '../../src/main/providers/codex/hooks',
       '../../src/main/providers/codex/remote-launch',
       '../../src/main/providers/codex/session-screen',
       '../../src/main/providers/types',
