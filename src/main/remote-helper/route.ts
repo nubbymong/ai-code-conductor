@@ -95,7 +95,10 @@
  * name, keeps the usual path (`sudoNotByName`), where the user would
  * otherwise type the password the config saves (D14). A helper-only tab
  * (Codex) and a tab whose session the helper keeps (marked) have no usual
- * path, so they go through the helper all the same.
+ * path, so they go through the helper all the same. So does a config with
+ * no post-connect command of its own (the recheck at the lane merge, F7): a
+ * Terminal only tab's container entry alone is the app's composed entry,
+ * which calls sudo by name or none, so the usual path would type nothing.
  *
  * This file imports nothing of Electron.
  */
@@ -189,10 +192,13 @@ export const ROUTE_WHY = {
    *  where the usual path starts the CLI inside it. */
   postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends',
   /** 2.1.3-beta.26 (planning #488 review): a config that saves a sudo
-   *  password, whose command calls no sudo by that name
+   *  password, whose own post-connect command (with a Terminal only tab's
+   *  container entry after it) calls no sudo by that name
    *  (post-connect-shape.ts callsSudoByName): a sudo in a script it runs, or
    *  by its folder, which the usual path types the saved password for, and
-   *  the session helper does not answer (session.ts SUDO_STEP). */
+   *  the session helper does not answer (session.ts SUDO_STEP). Never given
+   *  to a config with no post-connect command of its own (the recheck at the
+   *  lane merge, F7), so its words name only the post-connect command. */
   sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (the usual SSH path types the saved password at any sudo prompt after the command)',
   /** 2.1.3-beta.26 (planning #487): a config that keeps a password, where
    *  the app cannot run its sign-in through the helper now; the route adds
@@ -321,8 +327,14 @@ export function routeSshTab(i: RouteInput): Route {
   // at any sudo prompt after the command. A tab with no usual path (Codex,
   // or one whose session the helper keeps) goes through the helper all the
   // same: that beats starting nothing, and such a sudo asks in its terminal.
+  // Asked only of a config with a post-connect command of its own (the
+  // recheck at the lane merge, F7): a Terminal only tab whose one step is
+  // its container's entry runs the app's composed entry, which calls sudo by
+  // name (The container engine needs sudo) or no sudo at all, so the usual
+  // path would type nothing either.
   const command = helperPostConnect(ssh, i.shellOnly && i.partner !== true)
-  if (!helperOnly && !marked && !!ssh.sudoPassword && command !== undefined && !callsSudoByName(command)) return today('sudoNotByName')
+  const ownCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
+  if (!helperOnly && !marked && !!ssh.sudoPassword && ownCommand && command !== undefined && !callsSudoByName(command)) return today('sudoNotByName')
   // A new SSH Persistent session needs a machine that keeps it past a logout;
   // a marked one is held there already, and its holder answers for itself.
   if (persistent && !marked) {

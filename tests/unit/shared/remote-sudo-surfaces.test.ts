@@ -42,7 +42,9 @@ describe('the Settings switch text (planning #488 review)', () => {
     expect(parts[2]).toContain('A Terminal only tab, and the partner terminal beside any SSH tab (on the machine itself, also for a container config), go through the helper')
     expect(parts[2]).toContain('one whose config runs in a container enters it after that command')
     expect(parts[2]).toContain('when you leave the container a line says you are back on the machine')
-    expect(parts[2]).toContain('or where its config saves a sudo password while neither its command nor its container entry calls sudo by that name')
+    // The recheck at the lane merge, F7: only a tab with a post-connect command of its own (its container entry alone calls sudo by name or none).
+    expect(parts[2]).toContain('or where it has a post-connect command and its config saves a sudo password while neither that command nor its container entry calls sudo by that name')
+    expect(parts[2]).not.toContain('or where its config saves a sudo password while neither its command')
     expect(parts[2]).toContain('A config whose Runtime settings the app does not accept (a container name or folder it refuses) keeps the usual SSH path for any tab, which refuses it and says why.')
     expect(parts[2]).not.toContain('A Terminal only tab with no container')
     expect(parts[2]).not.toContain('unless its config saves a sudo password for it')

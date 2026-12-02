@@ -107,7 +107,13 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '/usr/bin/sudo -v', sudoPassword: 'pw' } })).toEqual(notByName)
     // A container entered with no sudo, and a sudo only in the script before it.
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(notByName)
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(notByName)
+    // The recheck at the lane merge, F7: with no post-connect command of its
+    // own, its one step is the app's composed entry, which calls sudo by name
+    // or none (a docker exec with no sudo shows no sudo prompt, so the usual
+    // path would type nothing): through the helper, ticked or not.
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ' ', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' }, sudoPassword: 'pw' } })).toEqual(AWAY)
     // The container's own sudo calls it by name.
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
