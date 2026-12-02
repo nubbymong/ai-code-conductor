@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "97454a8c5dce2ca6e911f0686992d8cc56668b9a4d91d253161a9ec968b5b9b4",
-  "manifestHead": "5e4a15865f7860964fa81e19be366cca2686b068",
+  "manifestPathDigest": "393c3097429ba9482aa6a4bb8ef6bf369e79d8cdb9f75f385aa8d495bbcff204",
+  "manifestHead": "6cdd6932db87f67f4adba114b140911256e0bc93",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -14070,6 +14070,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/remote-sudo-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #488 review) test: the user-facing text for sudo and containers through the remote session helper (the Settings switch text, How remote tabs work, the Machines section, the known issue with its workaround, the tip and the user guide) says what the route does: a sudo called by name answered once, a sudo not called by name keeping the usual SSH path while a Codex session goes through the helper all the same, a Terminal only tab in a container going through, and only a Claude Code or Codex session in a container not through the helper yet (WP1.68); tests/unit/shared/remote-sudo-surfaces.test.ts",
       "note": ""
     },
     {
