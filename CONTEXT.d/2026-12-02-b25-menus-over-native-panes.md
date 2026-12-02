@@ -77,10 +77,18 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   false: `ToolbarPopup` (which also ignores a digit pressed with Ctrl, Alt or Cmd, so Ctrl+3 jumps
   to a tab without picking item 3), the command bar's `ConfirmCard`, `ArgsPopover`,
   `BroadcastChooser`, `CommandDialog`, `NoteDialog`, `GuiExeDialog` and `CapturedRunModal`, the
-  terminal's right-click menu, the usage popover, the Cloud Agents page's agent menu, and the
-  shared `useClickOutside` (the Insights run confirm) and `useFocusTrap` (the Freeze modal, the
-  GitHub setup dialog; `AccountsModal` and `AddProfileModal` pass `{ onBody: true }`, being
-  portalled). The trap reads the flag at the key, so hiding a tab moves no focus. App's Escape that
+  terminal's right-click menu, the usage popover, the Cloud Agents page's agent menu, the Replay
+  Training walkthrough the Settings page draws inline (`TrainingWalkthrough`, help mode: it is not
+  modal, so Ctrl+1 to a session left it open and hidden, and an Escape meant for the terminal
+  closed it unseen), and the shared `useClickOutside` (the Insights run confirm) and
+  `useFocusTrap` (the Freeze modal, the GitHub setup dialog; `AccountsModal` and `AddProfileModal`
+  pass `{ onBody: true }`, being portalled). The trap reads the flag at the key, so hiding a tab
+  moves no focus. App draws a second `TrainingWalkthrough` outside every tab, where the context
+  says "on screen", so that one is unchanged. `AddProfileModal` switches its trap OFF while it
+  shows the device-flow sign-in: that flow is returned inline in the Settings tab, before the
+  portal, and has its own Escape (`useDialogEscape`, which follows its tab and runs the cancel that
+  releases the device code). With the trap left on, its `{ onBody: true }` made it hear Escape from
+  a hidden Settings tab, close the dialog unseen and leave the sign-in polling. App's Escape that
   closes the active session's browser pane now acts only while the session area is the tab in
   front (behind a page tab the pane is already hidden, and an Escape in a page's field closed it).
   The guard parses every `.ts` and `.tsx` under `src/renderer` for `addEventListener('keydown' |
@@ -89,7 +97,13 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   and how many listeners, as drawn outside every tab (the sidebar, tab strip, footer, window-level
   overlays and onboarding pages, the Snap overlay's own window) or app-wide (the keyboard
   shortcuts, Ctrl+/ for the GitHub panel, which the tips library says works from anywhere, the
-  terminal's copy and paste chords, already gated on the active terminal). Left as they are, by
+  terminal's copy and paste chords, already gated on the active terminal). "Drawn outside every
+  tab" is checked per mount site, not per component (the first listing had put the walkthrough
+  there on the premise that App draws it, and missed the Settings page's own): `DRAWN_FROM` pins,
+  for each such component, every file that can draw it (the files that render it, those that
+  render them, up to App), so a new mount in a page fails the guard until someone has looked, and
+  the guard also reads App.tsx to keep every one of them out of `TabOnScreen`, `renderPage` and
+  `renderSessions`. Left as they are, by
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
   the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
   hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
