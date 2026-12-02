@@ -158,6 +158,13 @@ fn main() -> ExitCode {
     if aicc_helper::askpass::asked(&raw) {
         return aicc_helper::askpass::command(&raw);
     }
+    // 2.1.3-beta.26 (planning #488): sudo in a tab's post-connect command
+    // runs this program as its askpass (`sudo -A`) when the app's wrapper
+    // gave it the launch's AICC_SUDO_TOKEN; the same rule for a first
+    // argument that is one of the helper's own commands.
+    if aicc_helper::sudo::asked(&raw) {
+        return aicc_helper::sudo::command(&raw);
+    }
     if raw.first().map_or(false, |c| c.as_os_str() == "hook") {
         return cmd_hook(&raw[1..]);
     }
