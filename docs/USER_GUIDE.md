@@ -71,22 +71,29 @@ instance of it. You can run many sessions from the same config.
   yash) keeps the usual SSH path, which types the command at the first prompt.
   A Terminal only config whose *Runtime* is a container enters that container
   as a step after its command, through the helper too; when you leave the
-  container you are at your shell on the machine. A config whose container
+  container, a line says you are back on the machine, and you are at your
+  shell there. A Claude Code config in a container keeps the usual SSH path,
+  and a Codex config in a container does not start. A config whose container
   name or folder the app does not accept keeps the usual SSH path, which
   refuses it and says why.
 - **Sudo in a post-connect command on another machine.** With the same
   preview on, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)
   is answered with the config's saved *Sudo password* through the session
-  helper, for a Terminal only, Claude Code or Codex tab: the app gives it once
-  each time the tab starts, over the session's own connection, before the
-  assistant starts, and never types it into the terminal or shows it. With no
-  saved sudo password, sudo asks in the terminal as before. Only a sudo the
-  command calls by that name is answered: a sudo inside a script, one called
-  as `/usr/bin/sudo`, `su`, `doas` and a sudo you type later ask in the
-  terminal. A wrong saved password makes the command's sudo fail; fix it in
-  the config and Restart the tab. On a machine set to ask again for every
-  sudo, put the steps that need it under one `sudo sh -c '...'`.
+  helper, for a Terminal only, Claude Code or Codex tab, when the command
+  calls `sudo` by that name: the app gives it once each time the tab starts,
+  over the session's own connection, before the assistant starts, and never
+  types it into the terminal or shows it. With no saved sudo password, sudo
+  asks in the terminal as before. A config with a saved sudo password whose
+  command calls no `sudo` by that name (its sudo is inside a script, or
+  called as `/usr/bin/sudo`) keeps the usual SSH path, which types the
+  password at sudo's prompt; a Codex session, and an SSH Persistent session
+  the helper keeps, go through the helper all the same, and that sudo asks in
+  the terminal. A sudo that asks after the one answer (after a wrong saved
+  password, or a second sudo on a machine set to ask again for every sudo)
+  asks in the terminal, where you type the password; it is not shown. `su`,
+  `doas` and a sudo you type later ask in the terminal too. To fix a wrong
+  saved password, edit the config and Restart the tab.
 - **A post-connect command before Claude Code or Codex on another machine.**
   With the same preview on, a Claude Code or Codex SSH tab whose config has an
   *After connecting, run* command runs through the session helper too. The
