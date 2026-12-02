@@ -34,7 +34,7 @@ import type { StatuslineData } from '../../../shared/types'
  * Whether a session's terminal text may set its cost and its 5h and 7d
  * figures (planning #508): only a terminal-only session's. An agent session
  * takes them from its status line alone, as it takes its context share, and
- * every agent session has one that carries them:
+ * every agent session the app sets up has one that carries them:
  *
  * - Claude Code on this computer: the bridge's update
  *   (providers/claude/statusline.ts: cost.total_cost_usd and
@@ -57,6 +57,16 @@ import type { StatuslineData } from '../../../shared/types'
  * "$5" or "5h: 80%" there is the conversation's: a reply, an agent's output, a
  * page under review. Taking it painted the session's cost and its 5h and 7d
  * bars with another thing's figures until the next status line.
+ *
+ * Two agent-session cases have no status line from the app, so no source for
+ * these figures but a status line of the user's own: a Claude Code tab whose
+ * deployed status line script failed its check at start (launchStatuslineSetting
+ * returns no setting, in one warning, and the user's own line, if set, stays),
+ * and an SSH tab whose user clicked Skip ("Manage manually", no auto writes)
+ * and runs claude by hand, so no shim is installed. This is accepted: the first
+ * is a warned fault and the second a manual mode, the user's own line has no
+ * fixed format and sits among the conversation's text, and the context share is
+ * not read from it either (see the head of this file).
  */
 export function terminalTextIsStatusSource(view: { shellOnly?: boolean }): boolean {
   return view.shellOnly === true

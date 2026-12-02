@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "36d085b8a6a9584d8071a584b014604be52ce7383a3b505be7d0bd74db38dab6",
-  "manifestHead": "b115780a72cb54b73ebe316bc72bec7c31ac5554",
+  "manifestPathDigest": "8f81577112998f9e1ecbabe733e8451013f38e7daad513504f1d3bcd73232b90",
+  "manifestHead": "709d20e9105d9a29f37b7e60b1ee13e704e419b8",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11680,6 +11680,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.16b follow-up test (parity row 14; OD27 M1 D5): the AI usage popover has no Codex section while Codex is off or not set up, shows the one muted D5 line in place of its Claude section while Claude Code is off, keeps both sections with both on, and re-renders when a switch flips while it is open (WP1.2, WP1.60 enable/disable); tests/unit/renderer/ai-usage-popover-provider-off.test.tsx",
       "note": "created by WP2 PR 3 P3.16b follow-up; the P05 hits are the settings fixture (codexEnabled)"
+    },
+    {
+      "path": "tests/unit/renderer/ai-usage-popover-terminal-only.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new planning #508 fix round test: the AI usage popover reads a session's 5h and 7d only from an agent session, so a terminal-only tab (no provider reads as Claude) is neither the Claude card's nor the Codex card's session, whether it is active, newest, or stored with provider codex; no provider name compared (WP1.68); tests/unit/renderer/ai-usage-popover-terminal-only.test.tsx",
+      "note": "P05 and P13: the settings fixture's codexEnabled and the codex provider value of the fixture sessions only"
     },
     {
       "path": "tests/unit/renderer/ai-usage-popover-weekly-only.test.tsx",

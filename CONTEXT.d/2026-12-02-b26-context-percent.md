@@ -57,8 +57,8 @@ and the sidebar card read 100%, then both dropped back. 194k of 1.0m is 19%.
   context-shaped figure, so an agent's "100% used ... $5 ... 5h: 80%" in the conversation
   reached the session's cost chip and its 5h and 7d bars until the next status line (the same
   class as the context fault). Now only a terminal-only session's text sets them
-  (`terminalTextIsStatusSource`, terminal/contextPercent.ts). Every agent session shape has
-  another source: Claude Code here (the bridge: `cost.total_cost_usd`,
+  (`terminalTextIsStatusSource`, terminal/contextPercent.ts). Every agent session shape the
+  app sets up has another source: Claude Code here (the bridge: `cost.total_cost_usd`,
   `rate_limits.five_hour` / `seven_day`, the usage gather filling a gap); Claude Code over SSH
   on the usual path (the remote shim, by the /status tunnel or the CMSTATUS sentinel, the same
   fields); Claude Code through the helper (`claudeRemoteStatusLine`, the same fields); Codex
@@ -67,7 +67,27 @@ and the sidebar card read 100%, then both dropped back. 194k of 1.0m is 19%.
   5h/7d, and by design no cost). None of these CLIs prints those figures into its terminal
   (the bridge and the shim print one space, the helper's status mode prints nothing, Codex
   shows no dollar figure), so no shape loses a true reading: a remote Codex tab's cost chip
-  was only ever the conversation's "$" figure.
+  was only ever the conversation's "$" figure. Two agent-session cases have no status line from
+  the app, so no source for these figures but a status line of the user's own: a Claude Code
+  tab whose deployed status line script failed its check at start (`launchStatuslineSetting`
+  returns no setting, in one warning, and the user's own line, if set, stays;
+  providers/claude/statusline.ts), and an SSH tab whose user clicked Skip ("Manage manually, no
+  auto writes") and runs claude by hand, so no shim is installed. Accepted: the first is a warned
+  fault and the second a manual mode, the user's own line has no fixed format and sits among the
+  conversation's text, and the context share is not read from it either (618b53ed0 already
+  stopped that).
+- **AI usage popover.** It reads a session's 5h and 7d too (its "Claude" and "Codex" sections),
+  from the active session unless that is the other provider's, else the newest session of the
+  provider. A terminal-only tab has no provider, and no provider means Claude
+  (`useLaunchConfig`), so a terminal-only tab opened after the last Claude tab (with a Codex tab
+  active) was picked as the Claude session and its shell-text figures shown as Claude Code's, or
+  "no session telemetry this run" shown while a live Claude session had readings. Both picks now
+  skip a terminal-only tab (`AiUsagePopover.tsx`, `agentSessions`). Pinned by
+  `tests/unit/renderer/ai-usage-popover-terminal-only.test.tsx` (Codex tab active, an older
+  Claude session at 30% and 50%, a newer terminal-only tab at 80%: the Claude card reads 30% and
+  50%; also the terminal-only tab active, only a terminal-only tab open, and a terminal-only tab
+  stored with provider codex), each red under the mutant that drops the filter, or filters only
+  the active pick, or only the recency pick.
 - **Tests.** `tests/unit/renderer/terminalview-context-reading.test.tsx` (the real
   TerminalView: an agent's "100% used" in a Claude Code terminal, Codex's footer, a
   terminal-only session's text sets no share; an agent's "$5.00", "5h: 80%" and "7d: 60%"
