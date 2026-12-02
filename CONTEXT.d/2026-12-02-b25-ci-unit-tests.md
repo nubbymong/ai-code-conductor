@@ -20,3 +20,23 @@ files. Neither was a product bug.
   SSH, offers and saves no account. Each new assertion fails under a mutant that lets a local
   account through: the dialog's SSH-only check on the saved account, the machine list's external
   filter, or the save line.
+
+### The macOS run: a product bug, the Check's sweep on a Mac
+
+The same PR's macOS unit job failed tests/unit/remote-helper/sweep-earlier-helpers-sh.test.ts:
+`/bin/sh -c` answered "syntax error near unexpected token `;;'" for the whole sweep script, so
+a Check on a Mac remote would fail outright. macOS runs bash 3.2 as /bin/sh, and that bash ends
+a `$( )` at the `)` that balances its `(`. The line that sums a session folder's file sizes
+(scripts.ts FOLDER_BYTES, aicc_planning#475) holds a case inside `$( )`, so the pattern's bare
+`)` ended the substitution there. Later bashes (Linux CI, RHEL 8's 4.4) read it as meant.
+
+- The pattern now opens with the `(` POSIX allows (`case "$s" in (...) continue;; esac`), which
+  keeps the parentheses balanced in every sh.
+- The class: a new guard, tests/unit/remote-helper/case-in-substitution.test.ts, reads every
+  fixed script, the text the probe and the sign-out hand a login shell, and the tmux stage
+  script as bash 3.2 ends each `$( )` and backtick, and fails on a case pattern without its `(`
+  inside one. Every src/ file whose code holds a shell `case` must have its texts on the guard's
+  list. The sweep line was the only instance. It goes red when the bare pattern is put back, and
+  each of its own checks goes red under its own mutant.
+- No bash 3.2 runs on the Windows machine this was fixed on, and the real-sh test is
+  host-quarantined there. The macOS CI run on the PR is the proof.
