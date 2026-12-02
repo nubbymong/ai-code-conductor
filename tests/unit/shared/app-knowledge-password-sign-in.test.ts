@@ -41,7 +41,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
   it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
     const remote = section('machines')
     expect(remote).toContain('from a saved SSH config that signs in by key or with its saved password: the app asks first')
-    expect(remote).toContain('not through the helper yet are containers, and macOS and Windows hosts.')
+    // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
+    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not), and macOS and Windows hosts.')
     expect(remote).not.toContain('not through the helper yet are password sign-in')
     expect(remote).toContain('A password the machine refused is not sent again until you correct it in the config or press Check.')
     expect(ALL_KNOWLEDGE).not.toMatch(/a machine not added or not checked, password sign-in,/)

@@ -1657,6 +1657,23 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo).
+    id: 'tip.remote-sudo-and-containers',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 30,
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Saved sudo passwords work through the session helper',
+        title: 'Sudo and Containers Through the Session Helper',
+        body: 'With **Remote sessions through the session helper** on (Windows, a preview), a sudo in a config\'s **After connecting, run** command is answered with the config\'s saved **Sudo password** through the helper: the app gives it once each time the tab starts, over the session\'s own connection, and it is never typed into the terminal or shown. With no saved sudo password, sudo asks in the terminal as before.\n\nA **Terminal only** config whose **Runtime** is **In a Docker container** goes through the helper too: its command runs first, then the app enters the container for you (**The container engine needs sudo** is answered the same way), and when you leave the container you are at your shell on the machine. A Claude Code or Codex config in a container keeps the usual SSH path for now.\n\nOnly a sudo the command calls by that name is answered: a sudo inside a script, **/usr/bin/sudo**, **su** and a sudo you type later ask in the terminal.',
+        focusHint: 'Sidebar -- the pencil on a saved SSH config, Runtime, and Advanced, After connecting, run',
+      },
+    },
+  },
+
+  {
     id: 'tip.services-panel',
     category: 'advanced',
     complexity: 'intermediate',

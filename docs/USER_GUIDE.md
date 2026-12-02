@@ -58,7 +58,7 @@ instance of it. You can run many sessions from the same config.
   directory, and — if the repo is wired to GitHub — the repo + connection state.
 - **Plain terminals on another machine.** With *Remote sessions through the
   session helper* on (Windows, a preview, off by default), a **Terminal only**
-  SSH tab with no container, and the **partner terminal** beside any SSH tab
+  SSH tab, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine you
   added and checked on the Machines page, run through the
   session helper there: the machine's login shell, in your home folder (a
@@ -66,10 +66,27 @@ instance of it. You can run many sessions from the same config.
   folder is not on the machine), with nothing typed into it, ended when you
   close the tab. A Terminal only tab's *After connecting, run* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
-  your shell when it ends or when you stop it with Ctrl-C. A config that saves
-  a sudo password for that command, or a machine whose login shell is not of
-  the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), keeps the usual
-  SSH path, which types the command at the first prompt.
+  your shell when it ends or when you stop it with Ctrl-C. A machine whose
+  login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
+  yash) keeps the usual SSH path, which types the command at the first prompt.
+  A Terminal only config whose *Runtime* is a container enters that container
+  as a step after its command, through the helper too; when you leave the
+  container you are at your shell on the machine. A config whose container
+  name or folder the app does not accept keeps the usual SSH path, which
+  refuses it and says why.
+- **Sudo in a post-connect command on another machine.** With the same
+  preview on, a `sudo` in an *After connecting, run* command (and the
+  container engine's own sudo, *The container engine needs sudo* in Runtime)
+  is answered with the config's saved *Sudo password* through the session
+  helper, for a Terminal only, Claude Code or Codex tab: the app gives it once
+  each time the tab starts, over the session's own connection, before the
+  assistant starts, and never types it into the terminal or shows it. With no
+  saved sudo password, sudo asks in the terminal as before. Only a sudo the
+  command calls by that name is answered: a sudo inside a script, one called
+  as `/usr/bin/sudo`, `su`, `doas` and a sudo you type later ask in the
+  terminal. A wrong saved password makes the command's sudo fail; fix it in
+  the config and Restart the tab. On a machine set to ask again for every
+  sudo, put the steps that need it under one `sudo sh -c '...'`.
 - **A post-connect command before Claude Code or Codex on another machine.**
   With the same preview on, a Claude Code or Codex SSH tab whose config has an
   *After connecting, run* command runs through the session helper too. The
@@ -85,8 +102,10 @@ instance of it. You can run many sessions from the same config.
   harmless reason (a file it reads only when there, `nvm use` with no
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
-  The same two cases as for a Terminal only tab keep the usual SSH path, and
-  so does a command that opens a shell or a session of its own (`su`,
+  A login shell outside the sh family keeps the usual SSH path, as for a
+  Terminal only tab, and so does a config whose Runtime is a container (the
+  assistant would run inside it, where the helper is not), and a command that
+  opens a shell or a session of its own (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
   `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
   where the helper would start it only once that shell ends. A Codex session
