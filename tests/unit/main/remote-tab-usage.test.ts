@@ -64,6 +64,8 @@ describe('helperFrameBuckets: a helper frame\'s 5-hour and weekly windows', () =
     expect(helperFrameBuckets({ rateLimitWeekly: 70 }).map((x) => x.key)).toEqual(['weekly_all:'])
     expect(helperFrameBuckets({ rateLimitCurrent: Number.NaN, rateLimitWeekly: '50' })).toEqual([])
     expect(helperFrameBuckets({ rateLimitCurrent: 140, rateLimitWeekly: -3 }).map((x) => x.percent)).toEqual([100, 0])
+    // A window at 0% used is a reading, not a missing one.
+    expect(helperFrameBuckets({ rateLimitCurrent: 0, rateLimitWeekly: 0 }).map((x) => [x.key, x.percent])).toEqual([['session:', 0], ['weekly_all:', 0]])
     expect(helperFrameBuckets({})).toEqual([])
     expect(helperFrameBuckets(null)).toEqual([])
   })

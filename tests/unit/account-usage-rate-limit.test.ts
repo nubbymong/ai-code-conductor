@@ -174,6 +174,9 @@ describe('a 429 from the sign-in renewal pauses every account\'s renewal', () =>
   // counted as the account's own failure, so it waited a back-off of its own.
   it('a background check stopped by a rate limit is the host\'s, not the account\'s: it is due again as soon as the pause ends', async () => {
     for (const p of profiles) signIn(p.id, NOW + 3_600_000)
+    // Each sign-in written before the check, so none reads as signed in again after it.
+    const before = new Date(NOW - 3_600_000)
+    for (const p of profiles) fs.utimesSync(path.join(tmpRoot, p.id, '.claude', '.credentials.json'), before, before)
     answer[USAGE] = { status: 429, headers: { 'retry-after': '600' } }
     const checker = _usageCheckerForTest()
     checker.start()

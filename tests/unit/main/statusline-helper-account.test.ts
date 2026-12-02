@@ -404,6 +404,28 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
     expect(tabHooks.calls).toHaveLength(2)
   })
 
+  // Claude Code's source loads its module on the first call, so an open can
+  // take longer than the end that follows it: each lands in the order made.
+  it('the session calls of the tab land in the order they were made: a slow open is not undone by an end made after it', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const landed: unknown[][] = []
+    const slow: RemoteAccountUsage = {
+      ...SOURCE,
+      tabSession: async (tab, id) => { if (id) await gate; landed.push(['session', tab, id]) },
+      tabReading: async (tab, id, buckets) => { landed.push(['reading', tab, id, buckets.length]) },
+    }
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, slow)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    endHelperAccount('tab-remote')
+    await settle()
+    expect(landed).toEqual([])
+    release()
+    await settle()
+    expect(landed).toEqual([['session', 'tab-remote', 'profile-work'], ['reading', 'tab-remote', 'profile-work', 2], ['session', 'tab-remote', null]])
+  })
+
   it('a tab ended before its account is found opens no session', async () => {
     setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
     endHelperAccount('tab-remote')
