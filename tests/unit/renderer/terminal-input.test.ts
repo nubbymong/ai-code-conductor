@@ -4,6 +4,11 @@ import {
   decideContextMenuAction,
   resolveContextMenuIntent,
   isMouseTracking,
+  isInputBorderRow,
+  isClickOnInputArea,
+  clickBufferRow,
+  contextMenuClickRow,
+  INPUT_AREA_SCAN_ROWS,
   blindPasteNeedsMenu,
   sanitizeClipboardForPaste,
   sanitizePasteIntoTerminal,
@@ -106,44 +111,307 @@ describe('sanitizeClipboardForPaste', () => {
   })
 })
 
-describe('resolveContextMenuIntent (the term.modes wiring)', () => {
+// Box-drawing glyphs, written as escapes.
+const RULE = '\u2500'.repeat(40)
+const POINTER = '\u276f'
+const ROUND_TOP = `\u256d${'\u2500'.repeat(20)}\u256e`
+const ROUND_BOTTOM = `\u2570${'\u2500'.repeat(20)}\u256f`
+const SIDE = '\u2502'
+
+/** A buffer of rows as the line reader sees it: undefined past either end. */
+const reader = (lines: readonly string[]) => (row: number): string | undefined =>
+  row >= 0 && row < lines.length ? lines[row] : undefined
+
+describe('resolveContextMenuIntent (the term.modes and buffer wiring)', () => {
   // A fake terminal exposing just the slice the resolver reads. This is the glue
   // that a pure-function test of decideContextMenuAction cannot cover: a flip of
-  // the mouseTrackingMode compare in resolveContextMenuIntent must FAIL here.
+  // the mouseTrackingMode compare in resolveContextMenuIntent must FAIL here, and
+  // so must a paste that ignores where the click landed (aicc_planning#497).
+  //
+  // The default screen is a plain shell: output above, the prompt on the last
+  // row with the cursor on it. baseY is 1 so the cursor's row is only right when
+  // read as baseY + cursorY.
+  const SHELL = ['$ ls', 'a.txt', 'b.txt', '$ ']
+  const CURSOR = SHELL.length - 1
   const fakeTerm = (over: {
     selection?: string
     mouseTrackingMode?: string
     bracketedPasteMode?: boolean
     noModes?: boolean
-  } = {}) => ({
-    getSelection: () => over.selection ?? '',
-    modes: over.noModes
-      ? undefined
-      : { mouseTrackingMode: over.mouseTrackingMode ?? 'none', bracketedPasteMode: over.bracketedPasteMode ?? false },
-  })
+    noBuffer?: boolean
+    lines?: string[]
+    cursorRow?: number
+    baseY?: number
+    /** What getLine gives past either end of the buffer (xterm's ring can give a stale row). */
+    outOfRange?: string
+  } = {}) => {
+    const lines = over.lines ?? SHELL
+    const baseY = over.baseY ?? 1
+    const cursorRow = over.cursorRow ?? lines.length - 1
+    return {
+      getSelection: () => over.selection ?? '',
+      modes: over.noModes
+        ? undefined
+        : { mouseTrackingMode: over.mouseTrackingMode ?? 'none', bracketedPasteMode: over.bracketedPasteMode ?? false },
+      buffer: over.noBuffer
+        ? undefined
+        : {
+            active: {
+              baseY,
+              cursorY: cursorRow - baseY,
+              length: lines.length,
+              getLine: (y: number) => {
+                const text = y >= 0 && y < lines.length ? lines[y] : over.outOfRange
+                return text === undefined ? undefined : { translateToString: () => text }
+              },
+            },
+          },
+    }
+  }
 
   it('maps a mouse-tracking terminal (no selection) to the menu, not a paste', () => {
-    expect(resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'any' }), true).action).toBe('menu')
-    expect(resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'vt200' }), false).action).toBe('menu')
+    expect(resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'any' }), true, CURSOR).action).toBe('menu')
+    expect(resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'vt200' }), false, CURSOR).action).toBe('menu')
   })
 
-  it('maps a non-tracking classic prompt (no selection) to a paste', () => {
-    const r = resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'none' }), true)
+  it('maps a non-tracking classic prompt (no selection), clicked on the cursor row, to a paste', () => {
+    const r = resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'none' }), true, CURSOR)
     expect(r.action).toBe('paste')
     expect(r.mouseTracking).toBe(false)
   })
 
-  it('reports selection as copy and surfaces bracketedPaste for the caller', () => {
-    const r = resolveContextMenuIntent(fakeTerm({ selection: 'x', bracketedPasteMode: true }), true)
+  it('a classic right-click on output above the prompt opens the menu, never a paste (#497)', () => {
+    // The owner's report: a right-click at the top right of the terminal pasted
+    // into the prompt. The paste lands at the cursor whatever row was clicked, so
+    // off the input it must be the menu (Paste stays one click away there).
+    const r = resolveContextMenuIntent(fakeTerm(), true, 0)
+    expect(r.action).toBe('menu')
+    expect(resolveContextMenuIntent(fakeTerm(), true, CURSOR - 1).action).toBe('menu')
+  })
+
+  it('a click outside the terminal screen (padding, scrollbar: no row) opens the menu', () => {
+    expect(resolveContextMenuIntent(fakeTerm(), true, null).action).toBe('menu')
+  })
+
+  it('reads the cursor row as baseY + cursorY, the absolute buffer row the click is mapped to', () => {
+    // cursorY alone is the row on the screen; the click row is a buffer row.
+    const lines = ['old 1', 'old 2', 'old 3', 'old 4', 'out', '$ ', '']
+    const term = fakeTerm({ lines, baseY: 4, cursorRow: 5 })
+    expect(resolveContextMenuIntent(term, true, 5).action).toBe('paste')
+    expect(resolveContextMenuIntent(term, true, 1).action).toBe('menu')
+  })
+
+  it('reads the buffer rows for the box: a click on its border pastes, a click above it opens the menu', () => {
+    const lines = ['answer', '', RULE, `${POINTER} fix it`, RULE, '  ? for shortcuts']
+    const term = fakeTerm({ lines, baseY: 0, cursorRow: 3 })
+    expect(resolveContextMenuIntent(term, true, 2).action).toBe('paste')
+    expect(resolveContextMenuIntent(term, true, 4).action).toBe('paste')
+    expect(resolveContextMenuIntent(term, true, 1).action).toBe('menu')
+    expect(resolveContextMenuIntent(term, true, 5).action).toBe('menu')
+  })
+
+  it('never reads a row past either end of the buffer as a border of the box', () => {
+    // xterm's getLine on its ring can hand back a stale row for an index out of
+    // range; the resolver must stop at the buffer's ends instead.
+    const top = fakeTerm({ lines: ['$ ', 'x', RULE, ''], baseY: 0, cursorRow: 0, outOfRange: RULE })
+    expect(resolveContextMenuIntent(top, true, 1).action).toBe('menu')
+    const bottom = fakeTerm({ lines: ['', RULE, 'x', '$ '], baseY: 0, cursorRow: 3, outOfRange: RULE })
+    expect(resolveContextMenuIntent(bottom, true, 2).action).toBe('menu')
+  })
+
+  it('with no buffer to read, a right-click opens the menu (fails closed)', () => {
+    expect(resolveContextMenuIntent(fakeTerm({ noBuffer: true }), true, CURSOR).action).toBe('menu')
+  })
+
+  it('reports selection as copy, wherever the click lands, and surfaces bracketedPaste for the caller', () => {
+    const r = resolveContextMenuIntent(fakeTerm({ selection: 'x', bracketedPasteMode: true }), true, 0)
     expect(r.action).toBe('copy')
     expect(r.bracketedPaste).toBe(true)
+    expect(resolveContextMenuIntent(fakeTerm({ selection: 'x' }), true, null).action).toBe('copy')
   })
 
   it('treats absent term.modes as no tracking / no bracketed paste (no throw)', () => {
-    const r = resolveContextMenuIntent(fakeTerm({ noModes: true }), true)
+    const r = resolveContextMenuIntent(fakeTerm({ noModes: true }), true, CURSOR)
     expect(r.action).toBe('paste')
     expect(r.mouseTracking).toBe(false)
     expect(r.bracketedPaste).toBe(false)
+  })
+})
+
+describe('isInputBorderRow (a border of the box drawn around an input)', () => {
+  it('is a row of box-drawing horizontal lines, trimmed', () => {
+    expect(isInputBorderRow(RULE)).toBe(true)
+    expect(isInputBorderRow(`  ${RULE}  `)).toBe(true)
+    expect(isInputBorderRow('\u2501'.repeat(12))).toBe(true)
+    expect(isInputBorderRow('\u2504'.repeat(12))).toBe(true)
+    expect(isInputBorderRow('\u254c'.repeat(12))).toBe(true)
+  })
+
+  it('may carry a corner at either end (rounded and square boxes)', () => {
+    expect(isInputBorderRow(ROUND_TOP)).toBe(true)
+    expect(isInputBorderRow(ROUND_BOTTOM)).toBe(true)
+    expect(isInputBorderRow(`\u250c${'\u2500'.repeat(8)}\u2510`)).toBe(true)
+    expect(isInputBorderRow(`\u2514${'\u2500'.repeat(8)}\u2518`)).toBe(true)
+  })
+
+  it('is not a prompt row, a boxed input row, words between rules, ASCII dashes, or nothing', () => {
+    expect(isInputBorderRow(`${POINTER} fix the tests`)).toBe(false)
+    expect(isInputBorderRow(`${SIDE} > hello ${SIDE}`)).toBe(false)
+    expect(isInputBorderRow(`${'\u2500'.repeat(4)} Title ${'\u2500'.repeat(4)}`)).toBe(false)
+    expect(isInputBorderRow('\u256d\u256e')).toBe(false)
+    expect(isInputBorderRow('----------')).toBe(false)
+    expect(isInputBorderRow('')).toBe(false)
+    expect(isInputBorderRow('   ')).toBe(false)
+    expect(isInputBorderRow(undefined)).toBe(false)
+  })
+})
+
+describe('isClickOnInputArea (aicc_planning#497: where a blind right-click paste may land)', () => {
+  // Claude Code's screen as it reads in the buffer: a rule above and below its
+  // prompt (no side borders), a draft wrapped onto a second row, its footer two
+  // columns in under the box, and an earlier full-width rule further up.
+  const CLAUDE = [
+    'PS C:\\work> claude', // 0
+    RULE, // 1  a rule in the welcome banner, far above the input
+    ' Claude Code', // 2
+    '', // 3
+    '> earlier message', // 4
+    'an answer', // 5
+    '', // 6
+    RULE, // 7  box top
+    `${POINTER} fix the tests`, // 8  the prompt row, the cursor on it
+    '  and the lint', // 9  the draft wrapped
+    RULE, // 10 box bottom
+    '  auto mode on', // 11 footer
+    '  ? for shortcuts', // 12 footer
+  ]
+
+  it('the cursor row pastes', () => {
+    expect(isClickOnInputArea(8, 8, reader(CLAUDE))).toBe(true)
+  })
+
+  it('a row inside the box pastes', () => {
+    expect(isClickOnInputArea(9, 8, reader(CLAUDE))).toBe(true)
+    // The cursor on the draft's second row finds the same box.
+    expect(isClickOnInputArea(8, 9, reader(CLAUDE))).toBe(true)
+  })
+
+  it('the box border rows paste', () => {
+    expect(isClickOnInputArea(7, 8, reader(CLAUDE))).toBe(true)
+    expect(isClickOnInputArea(10, 8, reader(CLAUDE))).toBe(true)
+  })
+
+  it('a row above the box opens the menu (output, blank rows, an earlier rule)', () => {
+    for (const row of [6, 5, 4, 1, 0]) expect(isClickOnInputArea(row, 8, reader(CLAUDE)), `row ${row}`).toBe(false)
+  })
+
+  it('the footer under the box is not the input', () => {
+    expect(isClickOnInputArea(11, 8, reader(CLAUDE))).toBe(false)
+    expect(isClickOnInputArea(12, 8, reader(CLAUDE))).toBe(false)
+  })
+
+  it('a fully drawn box (rounded corners, side borders) counts every row of it', () => {
+    const boxed = ['output', ROUND_TOP, `${SIDE} > hello${' '.repeat(13)}${SIDE}`, `${SIDE}${' '.repeat(20)}${SIDE}`, ROUND_BOTTOM, '']
+    for (const row of [1, 2, 3, 4]) expect(isClickOnInputArea(row, 2, reader(boxed)), `row ${row}`).toBe(true)
+    expect(isClickOnInputArea(0, 2, reader(boxed))).toBe(false)
+    expect(isClickOnInputArea(5, 2, reader(boxed))).toBe(false)
+  })
+
+  it('a plain shell (no border): only the cursor row pastes', () => {
+    const shell = ['PS C:\\> ls', '', '    Directory: C:\\', 'a.txt', 'PS C:\\> ', '', '']
+    expect(isClickOnInputArea(4, 4, reader(shell))).toBe(true)
+    for (const row of [0, 2, 3, 5, 6]) expect(isClickOnInputArea(row, 4, reader(shell)), `row ${row}`).toBe(false)
+  })
+
+  it('a border on one side only is not a box: a rule printed above a shell prompt adds nothing', () => {
+    const above = ['$ tool', RULE, 'result', RULE, '$ ', '', '']
+    expect(isClickOnInputArea(4, 4, reader(above))).toBe(true)
+    expect(isClickOnInputArea(3, 4, reader(above))).toBe(false)
+    expect(isClickOnInputArea(2, 4, reader(above))).toBe(false)
+    // And a rule drawn under the cursor with none above it.
+    const below = ['$ ', RULE, '']
+    expect(isClickOnInputArea(0, 0, reader(below))).toBe(true)
+    expect(isClickOnInputArea(1, 0, reader(below))).toBe(false)
+  })
+
+  it(`looks for each border at most ${INPUT_AREA_SCAN_ROWS} rows from the cursor`, () => {
+    expect(INPUT_AREA_SCAN_ROWS).toBe(12)
+    const box = (rowsBelow: number) => [RULE, `${POINTER} draft`, ...Array<string>(rowsBelow - 1).fill('  more draft'), RULE, '']
+    // The bottom border exactly 12 rows under the cursor: still the box.
+    expect(isClickOnInputArea(2, 1, reader(box(12)))).toBe(true)
+    expect(isClickOnInputArea(13, 1, reader(box(12)))).toBe(true)
+    // 13 rows under it: out of reach, so the cursor row alone.
+    expect(isClickOnInputArea(2, 1, reader(box(13)))).toBe(false)
+    expect(isClickOnInputArea(1, 1, reader(box(13)))).toBe(true)
+    // The same bound above the cursor.
+    const tall = [RULE, ...Array<string>(12).fill('  more draft'), `${POINTER} draft`, RULE]
+    expect(isClickOnInputArea(0, 13, reader(tall))).toBe(false)
+    expect(isClickOnInputArea(0, 12, reader(tall))).toBe(true)
+  })
+
+  it('no click row (a click outside the screen) is never the input', () => {
+    expect(isClickOnInputArea(null, 8, reader(CLAUDE))).toBe(false)
+    // Not even with the box starting on the buffer's first row (null is not row 0).
+    expect(isClickOnInputArea(null, 1, reader([RULE, `${POINTER} hi`, RULE]))).toBe(false)
+  })
+})
+
+describe('clickBufferRow (a click mapped to a buffer row, as xterm maps it)', () => {
+  // The .xterm-screen box: 24 rows of 20 px, inside the host div's padding.
+  const SCREEN = { left: 18, top: 8, width: 800, height: 480 }
+  const at = (clientX: number, clientY: number) => ({ clientX, clientY })
+
+  it('maps the click to its row on the screen plus the row the view starts on', () => {
+    expect(clickBufferRow(at(100, 8 + 20 * 10 + 5), SCREEN, 24, 0)).toBe(10)
+    expect(clickBufferRow(at(100, 8 + 20 * 10 + 5), SCREEN, 24, 100)).toBe(110)
+    expect(clickBufferRow(at(18, 8), SCREEN, 24, 0)).toBe(0)
+    expect(clickBufferRow(at(817, 8 + 479.5), SCREEN, 24, 0)).toBe(23)
+  })
+
+  it('a click outside the screen (the padding above, left, below, the scrollbar strip on the right) has no row', () => {
+    expect(clickBufferRow(at(100, 4), SCREEN, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(10, 100), SCREEN, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(100, 8 + 480), SCREEN, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(18 + 800, 100), SCREEN, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(18 + 805, 12), SCREEN, 24, 0)).toBeNull()
+  })
+
+  it('no screen, or one with no size or no rows, has no row', () => {
+    expect(clickBufferRow(at(100, 100), null, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(100, 100), { ...SCREEN, height: 0 }, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(100, 100), { ...SCREEN, width: 0 }, 24, 0)).toBeNull()
+    expect(clickBufferRow(at(100, 100), SCREEN, 0, 0)).toBeNull()
+  })
+})
+
+describe('contextMenuClickRow (the DOM read TerminalView hands the resolver)', () => {
+  const SCROLLBAR = '.xterm-scrollable-element > .scrollbar'
+  const screen = { getBoundingClientRect: () => ({ left: 18, top: 8, width: 800, height: 480 }) }
+  const term = (over: { element?: null; noScreen?: boolean } = {}) => ({
+    element: over.element === null
+      ? undefined
+      : { querySelector: (sel: string) => (sel === '.xterm-screen' && !over.noScreen ? screen : null) },
+    rows: 24,
+    buffer: { active: { viewportY: 5 } },
+  })
+  const target = (inScrollbar: boolean) => ({ closest: (sel: string) => (inScrollbar && sel === SCROLLBAR ? {} : null) })
+
+  it('reads the row from .xterm-screen and the row the view starts on', () => {
+    expect(contextMenuClickRow({ clientX: 100, clientY: 8 + 20 * 3 + 1, target: target(false) }, term())).toBe(8)
+  })
+
+  it('a click on xterm\'s scrollbar has no row, even where it lies over the screen', () => {
+    expect(contextMenuClickRow({ clientX: 810, clientY: 100, target: target(true) }, term())).toBeNull()
+  })
+
+  it('no terminal element or no screen element: no row', () => {
+    expect(contextMenuClickRow({ clientX: 100, clientY: 100, target: target(false) }, term({ element: null }))).toBeNull()
+    expect(contextMenuClickRow({ clientX: 100, clientY: 100, target: target(false) }, term({ noScreen: true }))).toBeNull()
+  })
+
+  it('a target with no closest (a text node) is read by position alone', () => {
+    expect(contextMenuClickRow({ clientX: 100, clientY: 8 + 1, target: {} }, term())).toBe(5)
+    expect(contextMenuClickRow({ clientX: 100, clientY: 8 + 1, target: null }, term())).toBe(5)
   })
 })
 

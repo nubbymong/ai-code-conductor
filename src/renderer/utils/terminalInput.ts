@@ -32,7 +32,9 @@ export function isControlReportOnly(data: string): boolean {
 //     the user cannot see what a paste would do, and the click was probably an
 //     attempted copy that xterm's disabled selection turned into "no selection".
 //   - no selection + no tracking + classicMode → PASTE, the PuTTY behaviour the
-//     setting promises (classicTerminalCopyPaste, default on).
+//     setting promises (classicTerminalCopyPaste, default on). Only on the
+//     input area, though: resolveContextMenuIntent turns a PASTE whose click
+//     landed anywhere else into MENU (aicc_planning#497, isClickOnInputArea).
 //   - no selection + no tracking + non-classic → MENU. The old "always paste"
 //     rested entirely on the false copy-on-select premise; an explicit menu
 //     pastes one click later and can never execute something unasked.
@@ -134,23 +136,147 @@ export function isMouseTracking(term: { modes?: { mouseTrackingMode?: string } }
   return (term.modes?.mouseTrackingMode ?? 'none') !== 'none'
 }
 
-// Resolve what a right-click should do from the terminal's LIVE modes. Extracted
-// from TerminalView so the glue — reading term.modes and mapping it into
-// decideContextMenuAction's inputs — is unit-testable and mutation-catchable. The
+// WHERE a blind right-click paste may land (aicc_planning#497).
+//
+// A blind paste goes to the program at its cursor, whatever row was clicked.
+// Before #497 the click's position was not an input to the decision at all, so a
+// stray right-click on output far above the prompt, on the pane's padding or in
+// its top-right corner put the clipboard into the prompt. The paste itself is
+// unchanged; only the area where it is allowed shrinks to the INPUT AREA, and a
+// right-click anywhere else opens the terminal menu, where Paste is one
+// deliberate click away.
+//
+// The input area is the cursor's row and, when the program draws a box around
+// its input, every row of that box: from the nearest border row above the cursor
+// to the nearest one below, inclusive, the whole row width. Claude Code draws a
+// rule above and below its prompt and keeps the terminal's cursor on the prompt
+// row (a recorded screen: tests/unit/renderer/console-repaint-cc-streams.ts); a
+// bordered input draws a full box. Both borders must lie within
+// INPUT_AREA_SCAN_ROWS of the cursor. A border on one side only (a rule a command
+// printed above a shell prompt) is not a box, so a plain shell's input area is
+// its cursor's row alone.
+
+/** How far from the cursor, each way, a border of the input box is looked for. */
+export const INPUT_AREA_SCAN_ROWS = 12
+
+// Box-drawing horizontals (light, heavy, dashed, double) and the corners that
+// may close a border row at either end (square, heavy, double, rounded).
+const BOX_HORIZONTAL = '\u2500\u2501\u2504\u2505\u2508\u2509\u254c\u254d\u2550'
+const BOX_CORNER = '\u250c\u2510\u2514\u2518\u250f\u2513\u2517\u251b\u2554\u2557\u255a\u255d\u256d\u256e\u256f\u2570'
+const INPUT_BORDER_ROW = new RegExp(`^[${BOX_CORNER}]?[${BOX_HORIZONTAL}]+[${BOX_CORNER}]?$`)
+
+/** A border row of a box drawn around an input: its text, trimmed, is a run of
+ *  box-drawing horizontals, with an optional corner at either end. */
+export function isInputBorderRow(text: string | undefined): boolean {
+  return text !== undefined && INPUT_BORDER_ROW.test(text.trim())
+}
+
+/** A buffer row's text, or undefined past either end of the buffer. */
+export type BufferRowReader = (row: number) => string | undefined
+
+/** Is a right-click on `clickRow` (a buffer row; null for a click outside the
+ *  terminal's screen) on the input area of a terminal whose cursor is on
+ *  `cursorRow`? Pure: the rows are read through `readRow`. */
+export function isClickOnInputArea(clickRow: number | null, cursorRow: number, readRow: BufferRowReader): boolean {
+  if (clickRow === null) return false
+  if (clickRow === cursorRow) return true
+  const nearestBorder = (step: -1 | 1): number | null => {
+    for (let i = 1; i <= INPUT_AREA_SCAN_ROWS; i++) {
+      const row = cursorRow + step * i
+      const text = readRow(row)
+      if (text === undefined) return null
+      if (isInputBorderRow(text)) return row
+    }
+    return null
+  }
+  const top = nearestBorder(-1)
+  if (top === null) return false
+  const bottom = nearestBorder(1)
+  if (bottom === null) return false
+  return clickRow >= top && clickRow <= bottom
+}
+
+/** The buffer row a click lands on, mapped the way xterm maps a mouse event
+ *  (browser/input/Mouse.ts): against the `.xterm-screen` element's box, one row
+ *  per `height / rows` pixels (xterm sizes that element to rows x the cell
+ *  height), plus the row the view starts on. Null when the click is outside the
+ *  screen: the host div's padding, the scrollbar strip beside the screen. */
+export function clickBufferRow(
+  click: { clientX: number; clientY: number },
+  screen: { left: number; top: number; width: number; height: number } | null | undefined,
+  rows: number,
+  viewportY: number,
+): number | null {
+  if (!screen || !(rows > 0) || !(screen.width > 0) || !(screen.height > 0)) return null
+  const x = click.clientX - screen.left
+  const y = click.clientY - screen.top
+  if (x < 0 || y < 0 || x >= screen.width || y >= screen.height) return null
+  return viewportY + Math.min(rows - 1, Math.floor(y / (screen.height / rows)))
+}
+
+// xterm 6's scrollbar (its vendored VS Code scrollable element). It sits beside
+// the screen once the terminal is fitted, but a click on it is never on the
+// input even where it overlaps the screen's box.
+const XTERM_SCROLLBAR = '.xterm-scrollable-element > .scrollbar'
+
+/** The buffer row a right-click landed on, read from the terminal's DOM for
+ *  resolveContextMenuIntent; null for a click outside the screen or on the
+ *  scrollbar. */
+export function contextMenuClickRow(
+  e: { clientX: number; clientY: number; target?: unknown },
+  term: {
+    element?: { querySelector: (selector: string) => { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null } | null
+    rows: number
+    buffer: { active: { viewportY: number } }
+  },
+): number | null {
+  const target = e.target as { closest?: (selector: string) => unknown } | null | undefined
+  if (typeof target?.closest === 'function' && target.closest(XTERM_SCROLLBAR)) return null
+  const screen = term.element?.querySelector('.xterm-screen')
+  return clickBufferRow(e, screen ? screen.getBoundingClientRect() : null, term.rows, term.buffer.active.viewportY)
+}
+
+// Resolve what a right-click should do from the terminal's LIVE modes, and, for
+// a blind paste, from where the click landed. Extracted from TerminalView so the
+// glue (reading term.modes and the active buffer and mapping them into
+// decideContextMenuAction's inputs) is unit-testable and mutation-catchable. The
 // #145 post-mortem is explicit that predicate tests cannot see wiring bugs; a
 // one-character flip of the mouseTracking compare silently resurrects the
 // blind-paste-at-a-TUI defect, so the compare lives here, behind a test.
+//
+// `clickRow` is contextMenuClickRow's answer: the buffer row clicked, or null
+// for a click outside the screen. A PASTE whose click is not on the input area
+// becomes MENU (aicc_planning#497); COPY (a selection) and MENU are unchanged.
+// No buffer to read means no input area: MENU (fails closed).
 export function resolveContextMenuIntent(
   term: {
     getSelection: () => string
     modes?: { mouseTrackingMode?: string; bracketedPasteMode?: boolean }
+    buffer?: {
+      active: {
+        baseY: number
+        cursorY: number
+        length: number
+        getLine: (row: number) => { translateToString: (trimRight?: boolean) => string } | undefined
+      }
+    }
   },
   classicMode: boolean,
+  clickRow: number | null,
 ): { action: 'copy' | 'paste' | 'menu'; mouseTracking: boolean; bracketedPaste: boolean } {
   const mouseTracking = isMouseTracking(term)
   const hasSelection = !!term.getSelection()
+  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking })
+  if (action === 'paste') {
+    const buf = term.buffer?.active
+    // Bounded here: xterm's getLine on its ring can hand back a stale row for
+    // an index past either end of the buffer.
+    const readRow: BufferRowReader = (row) =>
+      buf && row >= 0 && row < buf.length ? buf.getLine(row)?.translateToString(true) : undefined
+    if (!buf || !isClickOnInputArea(clickRow, buf.baseY + buf.cursorY, readRow)) action = 'menu'
+  }
   return {
-    action: decideContextMenuAction({ hasSelection, classicMode, mouseTracking }),
+    action,
     mouseTracking,
     bracketedPaste: !!term.modes?.bracketedPasteMode,
   }
