@@ -255,4 +255,31 @@ describe('6.3 with #475: the list at start-up removes no folder; the Check\'s sw
     expect(logs.filter((l) => l.includes('was not removed'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the session's folder on ubuntu.lan was not removed (ssh could not connect to it); the next Check on the Machines page removes it`])
     forgetRemoteHelperTab(id)
   })
+
+  // 2.1.3-beta.25 (end-folder-held.test.ts): only End, whose holder answered
+  // term.end or was gone, asks again after `held`. A tab's own end does not
+  // know its holder ended (a quit does not wait for it), so it is as before.
+  it('a tab\'s end whose unsession answers held: one removal, no list, and the line (End alone asks again)', async () => {
+    const id = 'q63-unsession-held'
+    forgetRemoteHelperTab(id)
+    plugIn()
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'unsession') return { stdout: result(n, {}, 'refused held') }
+        return { stdout: result(n, {}) }
+      },
+      bridge: () => holder.connect(),
+    }
+    const pty = remoteHelperPty(win, id, { ssh: { host: 'ubuntu.lan', port: 22, username: 'dev', remotePath: '~', detachable: false } }, 100, 30)!
+    await until('attached', () => holder.attached !== null)
+    const before = ssh.calls.length
+    pty.kill()
+    await until('the folder\'s log line', () => logs.some((l) => l.includes('was not removed')))
+    expect(ssh.calls.slice(before).map((c) => c.script).filter((s) => s !== 'bridge')).toEqual(['unsession'])
+    expect(logs.filter((l) => l.includes('was not removed'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the session's folder on ubuntu.lan was not removed (its holder still runs); the next Check on the Machines page removes it`])
+    forgetRemoteHelperTab(id)
+  })
 })
