@@ -85,22 +85,12 @@ export const usePaneOcclusionStore = create<PaneOcclusionState>((set) => ({
  */
 export type NativePaneCover = 'none' | 'menu' | 'full'
 
-type CoverInputs = Pick<PaneOcclusionState, 'activeView' | 'overlays'> & { menus?: number }
+type CoverInputs = Pick<PaneOcclusionState, 'activeView' | 'overlays' | 'menus'>
 
-/** Pure: what covers the session area (see NativePaneCover). */
+/** Pure: what covers the session area (see NativePaneCover). A pane may paint only when it says 'none'. */
 export function nativePaneCover(s: CoverInputs): NativePaneCover {
   if (s.activeView !== 'sessions' || s.overlays > 0) return 'full'
-  return (s.menus ?? 0) > 0 ? 'menu' : 'none'
-}
-
-/** Pure: true when a native pane must not paint. */
-export function isNativePaneOccluded(s: CoverInputs): boolean {
-  return nativePaneCover(s) !== 'none'
-}
-
-/** True while a native pane must not paint (a page tab is active, or an overlay or a menu is up). */
-export function useNativePanesOccluded(): boolean {
-  return usePaneOcclusionStore((s) => isNativePaneOccluded(s))
+  return s.menus > 0 ? 'menu' : 'none'
 }
 
 /** What covers the session area right now (see NativePaneCover). */

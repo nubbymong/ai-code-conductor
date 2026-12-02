@@ -2,13 +2,13 @@
 // or any window-level overlay mounted, means no. Pure store; the pane and the
 // overlays are exercised in the renderer suites.
 import { describe, it, expect, beforeEach } from 'vitest'
-import { usePaneOcclusionStore, isNativePaneOccluded, nativePaneCover } from '../../../src/renderer/stores/paneOcclusionStore'
+import { usePaneOcclusionStore, nativePaneCover } from '../../../src/renderer/stores/paneOcclusionStore'
 import type { ViewType } from '../../../src/renderer/types/views'
 
 const store = usePaneOcclusionStore
-const occluded = () => isNativePaneOccluded(store.getState())
-
 const cover = () => nativePaneCover(store.getState())
+/** A native pane must not paint: anything but 'none' covers it. */
+const occluded = () => cover() !== 'none'
 
 beforeEach(() => { store.setState({ activeView: 'sessions', overlays: 0, menus: 0 }) })
 
@@ -109,8 +109,10 @@ describe('paneOcclusionStore: menus (#501)', () => {
     expect(cover()).toBe('none')
   })
 
-  it('the pure answer reads a state without a menu count as no menus (callers that predate them)', () => {
-    expect(nativePaneCover({ activeView: 'sessions', overlays: 0 })).toBe('none')
-    expect(isNativePaneOccluded({ activeView: 'sessions', overlays: 0, menus: 2 })).toBe(true)
+  it('the pure answer reads the counts it is given: menus alone are a menu cover, none at all is no cover', () => {
+    expect(nativePaneCover({ activeView: 'sessions', overlays: 0, menus: 0 })).toBe('none')
+    expect(nativePaneCover({ activeView: 'sessions', overlays: 0, menus: 2 })).toBe('menu')
+    expect(nativePaneCover({ activeView: 'sessions', overlays: 1, menus: 2 })).toBe('full')
+    expect(nativePaneCover({ activeView: 'help', overlays: 0, menus: 0 })).toBe('full')
   })
 })
