@@ -38,6 +38,18 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   already hid is not photographed (main leaves it a 1x1 speck). When the last menu closes, bounds
   go first, then the view, and the photo goes 100 ms after main answers, unless another menu opened
   meanwhile. Dialogs and page tabs keep the plain hide.
+- **A hold counts only while it can be seen.** Page tabs and sessions stay mounted while another
+  tab shows (display: none), so a drawer, modal or popover left open in one stayed mounted after a
+  keyboard tab switch (Ctrl+Tab, Ctrl+1-9) and kept holding: the Memory drawer left open, then
+  Ctrl+1 to a session, blanked that session's artifacts pane and parked a pane opened there; a
+  Freeze modal in session A did the same to session B. App.tsx now marks the session area, each
+  session and each page tab with `<TabOnScreen shown>`, using the same condition its display uses,
+  and both hooks hold only while their tab is on screen. A portal onto document.body leaves its
+  tab's box and stays on screen when the tab is hidden, so its hold stays: the account and GitHub
+  dialogs and the usage popover wrap their portal in `<PortalOnScreen>`, and RowMenu and the
+  identity editor register with `{ onBody: true }`. The guard checks both: every `createPortal`
+  is covered one of those two ways, and `{ onBody: true }` is accepted only from a component that
+  portals.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).
