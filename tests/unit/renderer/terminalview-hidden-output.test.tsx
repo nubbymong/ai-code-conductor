@@ -472,14 +472,17 @@ describe('a restart under the same id, and an SSH session (aicc_planning#303)', 
 
   it('an SSH session (the same output handler) is batched while hidden, and the output parse still reads each chunk as it arrives', async () => {
     const sshConfig = { host: 'build-box', port: 22, username: 'dev', remotePath: '/srv/app' }
-    await mount({ isActive: false, props: { ssh: sshConfig }, session: claudeSession({ sessionType: 'ssh', sshConfig }) })
-    send('12% context left')
+    // A terminal-only SSH session: the only kind whose text the parse still
+    // reads (planning #508: an agent session's context share, cost and 5h/7d
+    // come from its status line alone), so its cost reading shows the parse ran.
+    await mount({ isActive: false, props: { ssh: sshConfig, shellOnly: true }, session: claudeSession({ sessionType: 'ssh', sshConfig, shellOnly: true }) })
+    send('12% context left $0.50')
     // The output parse runs 250 ms after a chunk, before the batch is due.
     advance(250)
     expect(writes()).toEqual([])
-    expect(H.sessionState.updateSession).toHaveBeenCalledWith('s-1', expect.objectContaining({ contextPercent: 88 }))
+    expect(H.sessionState.updateSession).toHaveBeenCalledWith('s-1', expect.objectContaining({ costUsd: 0.5 }))
     advance(HIDDEN_OUTPUT_FLUSH_MS - 250)
-    expect(writes()).toEqual(['12% context left'])
+    expect(writes()).toEqual(['12% context left $0.50'])
   })
 })
 

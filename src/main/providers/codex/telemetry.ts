@@ -504,8 +504,13 @@ async function countRange(
 /**
  * Convert a TokenCountEvent into a StatuslineData update.
  *
- * - inputTokens = input_tokens (cached_input_tokens is a SUBSET of it — verified
- *   against real rollouts where total_tokens == input_tokens + output_tokens)
+ * - inputTokens = contextTokensInWindow: the tokens occupying the window, the
+ *   figure the strip shows as "N / window" and the one contextUsedPercent is
+ *   measured from, so the text and the share are one reading (planning #508).
+ *   It is NOT the cumulative input_tokens, which passes the window after a few
+ *   turns ("600k / 258k" beside 23%). The cost below still uses the cumulative
+ *   counts (cached_input_tokens is a SUBSET of input_tokens — verified against
+ *   real rollouts where total_tokens == input_tokens + output_tokens)
  * - outputTokens = output_tokens (reasoning_output_tokens is likewise a subset)
  * - costUsd: computed via computeCodexCostUsd; undefined if model has no pricing entry
  * - contextUsedPercent: contextTokensInWindow / contextWindow * 100 when contextWindow is known
@@ -533,6 +538,7 @@ export function mapTokenCountToStatusline(
   contextWindow: number | null = null,
 ): StatuslineData {
   const u = tc.total_token_usage
+  const inWindow = contextTokensInWindow(tc)
 
   const cost = computeCodexCostUsd(meta.model, {
     inputTokens: u.input_tokens,
@@ -544,11 +550,11 @@ export function mapTokenCountToStatusline(
     sessionId,
     model: meta.model,
     reasoningEffort: meta.reasoningEffort,
-    inputTokens: u.input_tokens,
+    inputTokens: inWindow,
     outputTokens: u.output_tokens,
     costUsd: cost ?? undefined,
     contextWindowSize: contextWindow ?? undefined,
-    contextUsedPercent: contextWindow ? Math.min(100, (contextTokensInWindow(tc) / contextWindow) * 100) : undefined,
+    contextUsedPercent: contextWindow ? Math.min(100, (inWindow / contextWindow) * 100) : undefined,
   }
   // The rate-limit fields come only from the validated allowance
   // (withAllowance), never from this event's raw rate_limits.

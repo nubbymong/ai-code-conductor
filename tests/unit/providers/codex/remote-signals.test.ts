@@ -143,7 +143,7 @@ describe('a Codex status line from another machine', () => {
     expect(codexRemoteStatusLine(status(), NOW)).toEqual({
       model: 'gpt-5.5',
       reasoningEffort: 'high',
-      inputTokens: 12_000,
+      inputTokens: 10_000,
       outputTokens: 3_000,
       contextWindowSize: 200_000,
       contextUsedPercent: 5,
@@ -154,11 +154,38 @@ describe('a Codex status line from another machine', () => {
     })
   })
 
+  // planning #508: the strip shows "inputTokens / window" beside the share, so
+  // inputTokens is the figure the share is measured from, not the cumulative
+  // input, which passes the window after a few turns ("600k / 258k" beside 23%).
+  it('its tokens are the ones the share is measured from, not the conversation\'s cumulative input', () => {
+    const s = codexRemoteStatusLine(status({
+      window: 258_400,
+      tokens: { input: 600_000, cached: 540_000, output: 30_000, reasoning: 0, total: 630_000 },
+      last: { input: 58_000, output: 1_432 },
+    }), NOW)!
+    expect(s.inputTokens).toBe(59_432)
+    expect(s.outputTokens).toBe(30_000)
+    expect((s.inputTokens! / s.contextWindowSize!) * 100).toBeCloseTo(s.contextUsedPercent!, 8)
+  })
+
+  it('with no last response its tokens are the conversation\'s total, as the share is', () => {
+    const s = codexRemoteStatusLine(status({ last: undefined, tokens: { input: 21_805, output: 30, total: 21_835 } }), NOW)!
+    expect(s.inputTokens).toBe(21_835)
+    expect((s.inputTokens! / s.contextWindowSize!) * 100).toBeCloseTo(s.contextUsedPercent!, 8)
+  })
+
+  it('with no window it carries no token count to show beside a share it has none of', () => {
+    const s = codexRemoteStatusLine(status({ window: undefined }), NOW)!
+    expect(s.inputTokens).toBeUndefined()
+    expect(s.contextWindowSize).toBeUndefined()
+    expect(s.contextUsedPercent).toBeUndefined()
+  })
+
   it('reaches the tab through its signals, cut to the keep-list first', () => {
     const t = codexSignals()
     t.emit('status', { seq: 1, payload: { ...status(), transcript_path: '/home/dev/.codex/sessions/x.jsonl', text: 'the conversation' } })
     expect(t.lines).toHaveLength(1)
-    expect(t.lines[0]).toMatchObject({ model: 'gpt-5.5', inputTokens: 12_000, contextWindowSize: 200_000 })
+    expect(t.lines[0]).toMatchObject({ model: 'gpt-5.5', inputTokens: 10_000, contextWindowSize: 200_000 })
     expect(JSON.stringify(t.lines[0])).not.toMatch(/sessions|conversation/)
   })
 

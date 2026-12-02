@@ -1267,7 +1267,8 @@ describe('remote helper on a real Linux host', () => {
       await until('the status line from the session file', () => statusOf(id).length > statusBefore)
       const line = statusOf(id).at(-1)!
       note('codex-status', line)
-      expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 12000, outputTokens: 3000, contextWindowSize: 200000 })
+      // planning #508: "N / window" is the tokens in the window (last 9000 + 1000), the share's own count, not the cumulative 12000.
+      expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 10000, contextUsedPercent: 5, outputTokens: 3000, contextWindowSize: 200000 })
       for (const never of [d, home, 'never kept', 'secret', 'the answer', '.jsonl']) expect(JSON.stringify(line)).not.toContain(never)
       await until('the Stop event', () => eventsOf(id).some((e) => e.kind === 'Stop'))
       expect(eventsOf(id).find((e) => e.kind === 'Stop')!.payload).toEqual({ hook_event_name: 'Stop', session_id: conversation, turn_id: 'turn-1' })

@@ -207,8 +207,13 @@ function AiUsagePopoverBody({
   // when it is Codex, else the most-recent Codex session. "Most-recent" is the
   // highest createdAt so a just-spawned session wins, matching what the user is
   // looking at. Both fall back to a quiet "no session this run" line.
-  const active = sessions.find((s) => s.id === activeSessionId) || null
-  const byRecency = [...sessions].sort((a, b) => b.createdAt - a.createdAt)
+  // A terminal-only tab is neither: it runs no agent, and a tab with no provider
+  // counts as Claude (useLaunchConfig), so without this it was picked as the
+  // Claude session and its shell text's 5h/7d read as Claude Code's (planning
+  // #508: a session's figures from the wrong source).
+  const agentSessions = sessions.filter((s) => !s.shellOnly)
+  const active = agentSessions.find((s) => s.id === activeSessionId) || null
+  const byRecency = [...agentSessions].sort((a, b) => b.createdAt - a.createdAt)
   const isCodex = (s: Session) => (s.provider ?? 'claude') === 'codex'
   const claudeSession =
     (active && !isCodex(active) ? active : null) || byRecency.find((s) => !isCodex(s)) || null

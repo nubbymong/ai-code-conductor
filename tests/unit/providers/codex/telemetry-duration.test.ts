@@ -41,7 +41,8 @@ function dayOf(sessions: string, d: Date): string {
 }
 const iso = (t: number) => new Date(t).toISOString()
 const metaLine = (id: string, cwd: string, t: number) => JSON.stringify({ timestamp: iso(t), type: 'session_meta', payload: { id, timestamp: iso(t), cwd, cli_version: '0.155.1' } })
-const tokenLine = (t: number, input: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: input + 1 } }, rate_limits: null } })
+// planning #508: a token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
+const tokenLine = (t: number, input: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 /** A turn Codex completed at `t` after `ms` of work (the shape both versions record). */
 const doneLine = (t: number, ms: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', last_agent_message: 'ok', started_at: Math.floor((t - ms) / 1000), completed_at: Math.floor(t / 1000), duration_ms: ms } })
 const filler = (bytes: number) => {
