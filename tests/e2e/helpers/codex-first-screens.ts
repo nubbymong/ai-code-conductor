@@ -18,13 +18,17 @@
  *   - each screen is answered once (the probes show one of each; a second one
  *     would need its own option text), and nothing is answered while the
  *     screen is unchanged since the last answer;
+ *   - a second caller reads them the same way: the remote paste check
+ *     (tests/live/remote-paste.live.ts, step 5) takes the live screen and the
+ *     selected row of its menu from liveFirstScreen and selectedRow, and picks
+ *     its own option on each (it trusts the hooks, as a user does);
  *   - ready (9.2): no prompt on screen, Codex's footer on the last line, and
  *     the composer above it showing its placeholder. During the sandbox
  *     set-up the composer reads "Input disabled until setup completes." over
  *     the same footer, so the footer alone is not enough.
  */
 
-export type FirstScreen = 'sandbox' | 'hooks' | 'trust'
+export type FirstScreen = 'sandbox' | 'hooks' | 'trust' | 'model'
 
 export interface FirstScreenRule {
   /** How the screen's title reads on both versions (9.2 PB4; P3.10). */
@@ -44,10 +48,15 @@ export const FIRST_SCREENS: Readonly<Record<FirstScreen, FirstScreenRule>> = {
   hooks: { title: /Hooks need review/i, answer: /^\s*\u203A\s*3\.\s*Continue without trusting/, option: '3. Continue without trusting', keys: ['\x1b[B', '\x1b[B'] },
   // Option 1 is selected when the prompt opens (PB1, PB4).
   trust: { title: /Do you trust the contents/i, answer: /^\s*\u203A\s*1\.\s*Yes, continue/, option: '1. Yes, continue', keys: [] },
+  // Codex's offer of a model newer than the one the session was started with
+  // ("Meet <model>", then "1. Try new model" selected when it opens and
+  // "2. Use existing model"; 0.157.1, the remote paste check's runs and
+  // probes P11 and b25-PR2). The spec keeps its model: one Down to option 2.
+  model: { title: /^\s{0,4}Meet \S/, answer: /^\s*\u203A\s*2\.\s*Use existing model/, option: '2. Use existing model', keys: ['\x1b[B'] },
 }
 
 /** Any prompt text, a title or an option: none may be on screen when ready. */
-const PROMPT_TEXT = /trust the contents|Do you trust|Yes, continue|No, quit|Set up default sandbox|Use non-admin sandbox|Set up the Codex agent sandbox|Hooks need review/i
+const PROMPT_TEXT = /trust the contents|Do you trust|Yes, continue|No, quit|Set up default sandbox|Use non-admin sandbox|Set up the Codex agent sandbox|Hooks need review|Try new model|Use existing model/i
 const SELECTED = /^\s*\u203A\s*\d+\./
 const PLACEHOLDER = /^\s*\u203A\s+(?:Ask Codex to do anything|Ask a follow-up question)\s*$/
 /** Codex's footer: "<model> <effort> . <folder>" (src/shared/codex-screen.ts).
