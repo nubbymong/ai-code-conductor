@@ -2973,16 +2973,23 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // session's own model (tabModels), so Try new model leaves its prompt buttons, canvas notes,
   // Compact, model pill and Plan mode launch unable to reach the prompt until the first message.
   // The copy steers to Use existing model and a known issue says what Try new model costs there.
+  // Last recheck of the round: picture paste and Snap go through the same check (helper-route.ts
+  // -> session-input pasteFromClipboard -> run-screen-doors.ts -> submitCodexClipboard, with
+  // footerModelsOf), so the entry names them; and a config on Default: follows Codex (model '',
+  // dropped by tabModels, so footerRe(null) takes any model) is not affected, so it says so.
   it('Codex\'s offer of a newer model: the remote copy says to choose Use existing model, and a known issue says what Try new model costs there', () => {
     const choice = "Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with."
     expect(body('remote-sessions')).toContain(choice)
     expect(issue('Codex on another machine (preview): a Codex session on a Linux machine runs through the session helper only')!).toContain(choice)
-    const k = issue("Codex on another machine (preview): if Codex offers a newer model")!
+    const k = issue('Codex on another machine (preview): if ')!
     expect(k).toBeDefined()
-    expect(k).toContain('you choose Try new model')
-    expect(k).toContain("the app's prompt buttons, canvas notes, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
-    expect(k).toContain('Workaround: send one message in that session')
+    expect(k).toContain("if a config set to a model (not Default: follows Codex) starts an account's first session there, Codex offers a newer model and you choose Try new model")
+    expect(k).toContain('A config on Default: follows Codex names no model, so its sessions are not affected.')
+    expect(k).toContain("the app's prompt buttons, canvas notes, picture paste (Alt+V, Ctrl+V) and Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
+    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, picture paste (Alt+V, Ctrl+V) and Snap, Compact and the model pill work again')
     expect(k).toContain('next time, choose Use existing model.')
+    // The Ask Conductor on Codex entry names the questions Codex can show as askConductor.ts does.
+    expect(issue('Ask Conductor on Codex cannot pass on emoji')!).toContain('so you can first answer a question Codex shows (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval).')
     for (const text of [body('remote-sessions'), k]) {
       expect(text).not.toMatch(/\u2014/)
       expect(text).not.toMatch(/\bCodex tab\b/)

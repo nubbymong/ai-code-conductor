@@ -80,6 +80,8 @@ describe('the tips library', () => {
     expect(t.variants.primary.body).toContain('Trust all and continue')
     expect(t.variants.primary.body).toContain('off by default')
     expect(t.variants.primary.actionTarget).toBe('machines')
+    // Codex's offer of a newer model follows the hooks review there: keep the config's model.
+    expect(t.variants.primary.body).toContain('choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, choose **Use existing model**.')
   })
 
   it('has a right-click tip that says the paste is on the input line only', () => {
@@ -118,6 +120,7 @@ describe('the Feature Guide cards', () => {
     const c = text('codex-provider')
     expect(c).toContain('On a Linux machine, a Codex session has its terminal')
     expect(c).toContain('**Trust all and continue**')
+    expect(c).toContain('choose **Trust all and continue**. If Codex then offers a newer model, choose **Use existing model**')
   })
 })
 
