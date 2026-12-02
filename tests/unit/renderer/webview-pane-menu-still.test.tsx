@@ -32,10 +32,13 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 
+// A real observer delivers its first notification after layout, not inside
+// observe(): asynchronously here too, so the order of what a re-show sends is
+// the pane's own doing and not an accident of the stub.
 ;(globalThis as any).ResizeObserver = class {
   private cb: (entries: unknown[]) => void
   constructor(cb: (entries: unknown[]) => void) { this.cb = cb }
-  observe() { this.cb([]) }
+  observe() { setTimeout(() => this.cb([]), 0) }
   unobserve() {}
   disconnect() {}
 }

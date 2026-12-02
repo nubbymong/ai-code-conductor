@@ -73,8 +73,13 @@ describe('paneOcclusionStore: menus (#501)', () => {
     expect(store.getState().menus).toBe(0)
     expect(occluded()).toBe(false)
     expect(cover()).toBe('none')
+    // A second release of the same menu is a no-op: it must not take another
+    // menu's hold away (an effect cleanup that runs twice, for example).
+    const other = store.getState().acquireMenu()
     release()
-    expect(store.getState().menus).toBe(0)
+    expect(store.getState().menus).toBe(1)
+    expect(cover()).toBe('menu')
+    other()
   })
 
   it('menus nest: the pane stays aside until the last one closes', () => {
