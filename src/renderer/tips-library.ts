@@ -1211,6 +1211,25 @@ export const TIPS_LIBRARY: Tip[] = [
       },
     },
   },
+  {
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the other way round.
+    id: 'tip.codex-claude-review-on-machine',
+    category: 'agents',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'codex',
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'A Claude review from a Codex session on Linux runs there',
+        title: 'Claude Review on the Machine',
+        body: 'In a Codex session through the session helper on a Linux machine (a preview, **off by default**), ask for a **Claude review** and it runs **on that machine**: the app reads the change there and starts Claude Code there, read-only, so the review is of the copy you are working on, not one on this computer.\n\nClaude Code must be installed and signed in on the machine, and the review uses that machine\'s own Claude Code sign-in, not one of your Claude accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine and the model.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- a Linux machine\'s card, Check',
+      },
+    },
+  },
 
   {
     id: 'tip.codex-restart-pick',
@@ -1675,13 +1694,12 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'intermediate',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Sign a Claude account in on a Linux machine',
+        shortText: 'Sign an account in on a Linux machine',
         title: 'Accounts on a Linux Machine',
-        body: 'With a Linux machine added for **Remote sessions through the session helper** (a preview, off by default), its card on the **Machines** page lists your Claude Code accounts under **Accounts**, folded to one line until you open it. Press **Sign in** on an account\'s row and a tab on the machine runs Claude Code\'s own sign-in, which you approve as you would here. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\n**Check** reads who is signed in, **Sign out** ends one, and **Remove** signs the accounts out first. A tab through the helper then starts on its config\'s account. If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
+        body: 'With a Linux machine added for **Remote sessions through the session helper** (a preview, off by default), its card on the **Machines** page lists your Claude Code and Codex accounts under **Accounts**, folded to one line until you open it. Press **Sign in** on an account\'s row and a tab on the machine runs that assistant\'s own sign-in: Claude Code\'s, which you approve as you would here, or Codex\'s device sign-in, which shows a code to enter in your browser. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\n**Check** reads who is signed in, **Sign out** ends one, and **Remove** signs the accounts out first. A tab through the helper then starts on its config\'s account (a Codex config with no account, on the machine\'s own Codex sign-in). If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s card, Accounts',

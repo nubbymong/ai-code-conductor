@@ -47,7 +47,7 @@ import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
 import { isAllowedBrowserUrl } from '../shared/browser-url'
 import { pushAgentUrlToWebview } from './webview-manager'
 import type { GlobalVisionConfig } from '../shared/types'
-import { registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexReviewTool, remoteCodexReviewOffered, abortSessionReviews, cancelReviewRequest } from './codex-review-mcp-tool'
+import { registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexReviewTool, registerRemoteClaudeReviewTool, remoteCodexReviewOffered, remoteClaudeReviewReady, abortSessionReviews, cancelReviewRequest } from './codex-review-mcp-tool'
 import { forgetRemoteReviewSession, remoteReviewTarget } from './remote-helper/review-sessions'
 import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
@@ -1237,7 +1237,9 @@ export async function startMcpServer(
       codexEnabled: savedSettings?.codexEnabled === true && savedSettings?.codexAnswered === true,
       // Never lets a readiness check take the other tools down with it.
       codexReviewReady: () => { try { return remoteReview ? remoteCodexReviewOffered(remoteReview) : getAccountsService()?.reviewReady('codex') === true } catch { return false } },
-      claudeReviewReady: () => { try { return getAccountsService()?.reviewReady('claude') === true } catch { return false } },
+      // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a remote Codex
+      // session's, when its machine's last Check found Claude Code there.
+      claudeReviewReady: () => { try { return remoteReview ? remoteClaudeReviewReady(remoteReview) : getAccountsService()?.reviewReady('claude') === true } catch { return false } },
     })
     if (reviewTool === 'codex_review' && remoteReview) {
       // The same tool, run on the tab's machine (codex-review-mcp-tool.ts
@@ -1256,7 +1258,11 @@ export async function startMcpServer(
     // WP2 commit 5b: claude_review (see offeredReviewTool). The session must
     // also have registered (a local Codex spawn with a real project folder);
     // the tool checks that per call.
-    if (reviewTool === 'claude_review') {
+    if (reviewTool === 'claude_review' && remoteReview) {
+      // The same tool, run on the session's machine (codex-review-mcp-tool.ts
+      // registerRemoteClaudeReviewTool); never on this computer.
+      registerRemoteClaudeReviewTool(server, z, () => boundSessionId, (sessionId: string) => remoteReviewTarget(sessionId))
+    } else if (reviewTool === 'claude_review') {
       registerClaudeReviewTool(
         server,
         z,

@@ -32,14 +32,18 @@ const CLAUDE_ONLY = [
   'tip.container-runtime', 'tip.multi-account', 'tip.config-edit-guard',
   // 2.1.1-beta.3: Claude Code found through the PowerShell profile; SSH (Claude only) attention.
   'tip.claude-powershell-profile', 'tip.remote-attention',
-  // 2.1.3-beta.20: only Claude Code accounts sign in on a machine, and Switch Account on a helper tab is Claude Code's.
-  'tip.remote-account-sign-in', 'tip.switch-account-helper-tab',
+  // 2.1.3-beta.20: Switch Account on a helper tab is Claude Code's. Since
+  // 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine too, so
+  // tip.remote-account-sign-in is about both and carries no mark.
+  'tip.switch-account-helper-tab',
   // 2.1.3-beta.21: a Codex review asked for from a Claude Code helper tab runs on its machine.
   'tip.review-on-machine',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',
   'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox', 'tip.hello-codex-replay',
+  // 2.1.3-beta.25 plan phase 4: a Claude review asked for from a Codex session through the helper runs on its machine.
+  'tip.codex-claude-review-on-machine',
 ]
 
 describe('which tips carry a mark', () => {

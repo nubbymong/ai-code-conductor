@@ -283,6 +283,9 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   conversationOf: codexRemoteConversation,
   // 2.1.3-beta.25 plan phase 4: Codex's accounts sign in on hosts, each in a folder of its own.
   accounts: () => CODEX_REMOTE_ACCOUNTS,
+  // 2.1.3-beta.25 plan phase 4: a Codex session asks for a Claude Code review
+  // on its machine, run there (claude-review-remote.ts).
+  reviewsOnMachine: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands): RemoteLaunch => {
     // A sign-in tab runs Codex's own sign-in in the account's folder there.
     if (o.signIn) return codexSignInLaunch(o, m)

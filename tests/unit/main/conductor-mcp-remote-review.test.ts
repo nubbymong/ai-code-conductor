@@ -42,7 +42,9 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 vi.mock('../../../src/main/providers/core', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/providers/core')>()
   const { codexRemoteReview } = await import('../../../src/main/providers/codex/remote-review')
-  return { ...real, tryGetProviderPackage: (id: string) => (id === 'codex' ? { review: { run: async () => ({ ok: false, code: 'failed', message: 'no local review here' }), remote: codexRemoteReview } } : real.tryGetProviderPackage(id as never)) }
+  const { claudeRemoteReview } = await import('../../../src/main/providers/claude/remote-review')
+  const local = { run: async () => ({ ok: false, code: 'failed', message: 'no local review here' }) }
+  return { ...real, tryGetProviderPackage: (id: string) => (id === 'codex' ? { review: { ...local, remote: codexRemoteReview } } : id === 'claude' ? { review: { ...local, remote: claudeRemoteReview } } : real.tryGetProviderPackage(id as never)) }
 })
 // The running app's wiring gives no proof of its own: this build's
 // REMOTE_REVIEW_PROVEN decides. A test past the gate gives one here, for that
@@ -134,8 +136,8 @@ afterEach(() => {
 
 /** A remote tab's tool stream, as its holder hands it over: the record a
  *  credential would make, with none made (remote-machines-handlers.ts). */
-function stream(sid: string): FakeLink {
-  server.recordHeldToolSession(sid, 'claude')
+function stream(sid: string, provider: 'claude' | 'codex' = 'claude'): FakeLink {
+  server.recordHeldToolSession(sid, provider)
   const link = new FakeLink()
   links.push(link)
   expect(server.serveToolStream(sid, link)).toBe(true)
@@ -196,5 +198,39 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
     sessions.registerRemoteReviewSession('rr-mcp-4', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
     server.unregisterCodexReviewSession('rr-mcp-4')
     expect(sessions.remoteReviewTarget('rr-mcp-4')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.25 plan phase 4 (nubbymong/aicc_planning#482): the other way
+// round. A Codex session through the session helper whose machine's record
+// names Claude Code is offered claude_review, and it runs on that machine.
+describe('claude_review for a Codex session through the session helper', () => {
+  const CLAUDE_RESULT = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Reviewed by Claude on the machine.', usage: { input_tokens: 10, output_tokens: 2 } }) + '\n'
+
+  it('is offered naming the machine, and runs Claude Code there: no account of this computer is asked for', async () => {
+    run.mockImplementationOnce(async () => ({ outcome: { code: 0, signal: null, timeout: false, cut: false }, stdout: CLAUDE_RESULT, stderr: '', timedOut: false, cancelled: false }))
+    expect(sessions.registerRemoteReviewSession('rr-mcp-c1', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)).toBe(true)
+    const link = stream('rr-mcp-c1', 'codex')
+    const tools = await link.tools()
+    expect(tools.map((t) => t.name)).not.toContain('codex_review')
+    const tool = tools.find((t) => t.name === 'claude_review')
+    expect(tool, 'claude_review is listed').toBeDefined()
+    expect(tool!.description).toContain('Rocky (dev@rocky.lan:22)')
+    const answer = await link.call(3, 'tools/call', { name: 'claude_review', arguments: { mode: 'working' } })
+    const text = answer.result.content[0].text as string
+    expect(answer.result.isError).toBeFalsy()
+    expect(text).toContain('Reviewed by Claude on the machine.')
+    expect(text).toContain("Claude review on Rocky (dev@rocky.lan:22), with Rocky (dev@rocky.lan:22)'s own Claude Code sign-in")
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect((run.mock.calls[0] as unknown[])[1]).toMatchObject({ argv: expect.arrayContaining([MACHINE.claudePath, '-p', '--restricted']), cwd: '/home/dev/proj' })
+    expect(prepareLaunch).not.toHaveBeenCalled()
+  })
+
+  it('is not offered while the machine\'s record names no Claude Code', async () => {
+    sessions.registerRemoteReviewSession('rr-mcp-c2', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
+    machine.value = { ...MACHINE, claudePath: null }
+    const link = stream('rr-mcp-c2', 'codex')
+    expect((await link.tools()).map((t) => t.name)).not.toContain('claude_review')
   })
 })

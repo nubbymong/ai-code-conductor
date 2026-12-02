@@ -964,9 +964,12 @@ export class RemoteMachines {
       this.deps.log(`[remote-helper] ${target.host}: the Codex model list there was not read (${why}); a review there takes no model by name until a Check reads it`)
       return null
     }
+    const read = reviewer.modelListRead
+    const parseList = reviewer.parseModelList
+    if (!read || !parseList) return no('this CLI lists no models to read')
     let r: ExecResult
     try {
-      r = await runScript(this.deps.runner, target, 'cliread', [nonce, did, install, reviewer.program, reviewer.modelListRead.words.join(','), reviewer.modelListRead.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024 })
+      r = await runScript(this.deps.runner, target, 'cliread', [nonce, did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024 })
     } catch (err) {
       return no((err as Error).message)
     }
@@ -981,7 +984,7 @@ export class RemoteMachines {
     const marker = `AICC-CLI ${nonce}\n`
     const at = text.indexOf(marker)
     if (at < 0) return no('Codex did not start through the login shell there')
-    const models = reviewer.parseModelList(text.slice(at + marker.length))
+    const models = parseList(text.slice(at + marker.length))
     if (!models) return no('Codex did not print a model list this app reads')
     return { version, models: models.map((m) => ({ id: m.id, label: m.label, ...(m.efforts ? { efforts: [...m.efforts] } : {}) })) }
   }

@@ -2832,7 +2832,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
     const tools = body('tools')
     expect(tools).not.toContain('Code review runs in local sessions only')
-    expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, which runs on that machine (see Code review between Claude and Codex).')
+    expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, and a Codex session through it for a Claude review, each run on that machine (see Code review between Claude and Codex).')
   })
 
   it('says a review from a helper tab runs on its machine, on Linux x86-64, and what is refused', () => {
@@ -2848,6 +2848,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('known-issues')).not.toContain('reviews do not yet run on a remote session')
     const review = body('code-review')
     expect(review).toContain("that review runs on the tab's machine, not on this computer")
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a Claude review from a Codex session there.
+    expect(review).toContain("A Codex session through the session helper on a Linux machine can ask for a Claude review the same way, and that review runs on the session's machine too.")
+    expect(review).toContain("The review uses that machine's own Claude Code sign-in, not one of your Claude accounts signed in there")
+    expect(review).toContain('the last Check of that machine found Claude Code there')
+    expect(own).toContain("it uses that machine's own Claude Code sign-in, a session on a machine whose last Check found no Claude Code is not offered it")
     expect(review).toContain('Nothing falls back to this computer')
     expect(review).not.toContain('runs on this computer only')
   })
@@ -2891,7 +2896,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     for (const notYet of ['its status line, account and limits', 'the Watchdog', 'prompt buttons, broadcast', 'image paste and Snap']) expect(k, notYet).toContain(notYet)
     expect(k).toContain('Workaround: ')
-    expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): reviews go both ways on the machine now.
+    expect(k).not.toContain('reviews asked for from it')
+    expect(k).toContain('A Codex session there can ask for a Claude review, and a Claude Code tab through the session helper for a Codex review, each run on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
     for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
       expect(text).not.toMatch(/—/)
       expect(text).not.toMatch(/\bCodex tab\b/)
@@ -2899,7 +2906,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // The User Guide's Codex paragraph says the same limit (C-9): an arm64
     // machine refuses the review (codex-review-remote.ts REMOTE_REVIEW_PROVEN).
     const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
-    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead; see Code review between Claude and Codex.')
+    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead, and so does a Claude review asked for from a Codex session there; see Code review between Claude and Codex.')
     expect(guide).not.toContain('through the session helper on a Linux machine (a preview) runs on that machine instead')
   })
 
@@ -2910,7 +2917,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
     expect(m).toContain('After an app update, press Check for the machine once')
     expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine (Linux x86-64 so far)')
-    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), as Code review between Claude and Codex says.')
+    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), and so does a Claude review asked for from a Codex session there, as Code review between Claude and Codex says.')
   })
 
   it('the Feature Guide says Send to all sessions from a right-click, and where it is greyed out', () => {
@@ -2982,7 +2989,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {
     const ids = TIPS_LIBRARY.map((x) => x.id)
-    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine']) expect(ids, id).toContain(id)
+    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine']) expect(ids, id).toContain(id)
     const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-picture-ctrl-v')!.variants.primary.body
     expect(ctrl).toContain('With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture')
     expect(ctrl).toContain('With text on the clipboard, **Ctrl+V** pastes the text, as before.')
@@ -2992,7 +2999,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const texts = [
       body('draw'), body('shortcuts'), body('machines'), body('code-review'), body('codex'), body('remote-sessions'),
       ...NEW_ISSUES.map((s) => issue(s) ?? ''),
-      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
+      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
     ]
     for (const text of texts) {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T01:55:19.963Z",
-  "head": "5fbf11e1ab690c4fe23c5eae6118e8ecec54c14e",
-  "tree": "a2c83fc0692921d7fa36a2c5dfd8002cef44d811",
+  "generatedAt": "2026-12-02T02:17:24.770Z",
+  "head": "13be42747ca6b22db8b8ab2ee4590f45c91781f8",
+  "tree": "9f8b2a3af25e04c947aa4eb108ad04e9272978ed",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4198,
-  "excludedFileCount": 691,
-  "scannedFileCount": 3507,
+  "trackedFileCount": 4202,
+  "excludedFileCount": 692,
+  "scannedFileCount": 3510,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1207,
-  "pathDigest": "8a3ffbb71e687ef6b218af3de0bc8872ab177b65c61a7bf357e85ae228b7f331",
+  "matchedPathCount": 1211,
+  "pathDigest": "81f085c1571b4e216bf9bf05ed0a64eafdf6a6e3feb306c7fbc313d018eaafe4",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 186
+      "lineCount": 189
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1630,6 +1630,13 @@
       "lineCount": 1
     },
     {
+      "path": "src/main/claude-review-remote.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 7
+    },
+    {
       "path": "src/main/cloud-agent-manager.ts",
       "predicates": [
         "P05",
@@ -1661,7 +1668,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 76
+      "lineCount": 78
     },
     {
       "path": "src/main/codex-review-remote.ts",
@@ -1688,7 +1695,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 92
+      "lineCount": 94
     },
     {
       "path": "src/main/conductor-tools-groups.ts",
@@ -2048,7 +2055,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "src/main/providers/claude/legacy-store.ts",
@@ -2070,6 +2077,13 @@
         "P14"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "src/main/providers/claude/remote-review.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "src/main/providers/claude/review-launch.ts",
@@ -2363,7 +2377,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 144
+      "lineCount": 145
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3873,7 +3887,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 256
+      "lineCount": 267
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -3995,7 +4009,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 198
+      "lineCount": 202
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5121,7 +5135,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 86
+      "lineCount": 96
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",
@@ -5588,6 +5602,14 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/main/claude-review-remote.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "tests/unit/main/clipboard-paste-tables.test.ts",
       "predicates": [
         "P07",
@@ -5970,7 +5992,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 35
+      "lineCount": 41
     },
     {
       "path": "tests/unit/main/conductor-mcp-review-switches.test.ts",
@@ -8465,6 +8487,13 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/renderer/machines-nav.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/renderer/machines-page.test.tsx",
       "predicates": [
         "P13"
@@ -9098,7 +9127,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 25
+      "lineCount": 29
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",
@@ -9469,7 +9498,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 518,
+      "lineCount": 524,
       "truncated": true
     },
     {
