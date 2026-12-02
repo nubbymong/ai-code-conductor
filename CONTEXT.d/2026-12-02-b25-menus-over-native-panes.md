@@ -88,22 +88,33 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   shows the device-flow sign-in: that flow is returned inline in the Settings tab, before the
   portal, and has its own Escape (`useDialogEscape`, which follows its tab and runs the cancel that
   releases the device code). With the trap left on, its `{ onBody: true }` made it hear Escape from
-  a hidden Settings tab, close the dialog unseen and leave the sign-in polling. That switch-off
-  hands focus back to the button that opened the dialog (the Settings "Add account" button, or
-  AccountPanel's re-sign-in), which sits behind the sign-in card, so `OAuthDeviceFlow` now puts
-  focus on its own primary button ("Open GitHub") as it appears (a mount effect: `autoFocus` runs
-  before the trap's release and loses to it). AccountPanel's and the setup step's sign-in cards
-  take focus the same way. App's Escape that
+  a hidden Settings tab, close the dialog unseen and leave the sign-in polling. Focus around that
+  switch is owned in one place each. The dialog's trap passes `returnFocusOnUnmount`
+  (`useFocusTrap`'s new option): it takes the button that opened the dialog once, when it first
+  arms, and gives focus back to it once, when the dialog closes, whichever way (Close, Escape on
+  the form, a sign-in that succeeds, after any number of cancelled sign-ins), as the trap did when
+  it stayed on throughout. Switching off for the card gives no focus back, and switching on again
+  after a cancel keeps the opener. Before this, switching off handed focus to the opener, behind
+  the card, and switching on again took the page body as the place to return to, so closing the
+  dialog after a cancel, or by a successful sign-in, left focus on the body. `OAuthDeviceFlow`
+  takes focus on its own primary button ("Open GitHub") the first time it is on screen (not in a
+  hidden tab: Ctrl+1 while the sign-in starts leaves the terminal in front its focus), and when it
+  goes it gives focus back to what had it then, if focus went with it and it is on screen: the
+  re-sign-in button in AccountPanel, the setup step's sign-in button (before this, focus was left
+  on the body when those cards closed). In the dialog that return point is the body, so the
+  dialog's own return is the one that counts. App's Escape that
   closes the active session's browser pane now acts only while the session area is the tab in
   front (behind a page tab the pane is already hidden, and an Escape in a page's field closed it).
   The guard parses every `.ts` and `.tsx` under `src/renderer` for `addEventListener('keydown' |
   'keyup' | 'keypress')`: the component or hook that adds one must ask `useSurfaceOnScreen()`, or
   portal itself with `{ onBody: true }` (`RowMenu`, the identity editor), or be listed, with why
   and how many listeners, as drawn outside every tab (the sidebar, tab strip, footer, window-level
-  overlays and onboarding pages) or as not resting on where it is mounted (the keyboard
-  shortcuts, Ctrl+/ for the GitHub panel, which the tips library says works from anywhere, the
-  terminal's copy and paste chords, already gated on the active terminal, the Snap overlay's own
-  window). Each listed entry is also accounted for by where it is mounted, so the listing cannot
+  overlays and onboarding pages) or not drawn anywhere (the unused debug panel), or as not resting
+  on where it is mounted (the keyboard shortcuts, Ctrl+/ for the GitHub panel, which the tips
+  library says works from anywhere, the terminal's copy and paste chords, already gated on the
+  active terminal, the Snap overlay's own window, and the four Agent Canvas entries, which this
+  change may not touch: their five listeners are two that check focus or the pointer themselves
+  and three known gaps, below). Each listed entry is also accounted for by where it is mounted, so the listing cannot
   rest on a wrong premise again (the first one had put the walkthrough outside every tab on the
   premise that App draws it, and missed the Settings page's own). An entry that says "drawn outside
   every tab" is pinned in `DRAWN_FROM`: every file that can draw it (the files that render it,
@@ -112,7 +123,8 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   everything that draws it, out of `TabOnScreen`, `renderPage` and `renderSessions` (matched
   by name). An entry that makes no such claim is named in `MOUNT_INDEPENDENT` with why (today 10:
   the root `App`, the app-wide shortcuts, `GitHubPanel`, `useContainFocus`, the terminal chords,
-  the Snap overlay and the four canvas listeners), and an entry in neither table fails. Not checked:
+  the Snap overlay and the four canvas entries, which add five listeners), and an entry in neither
+  table fails. Not checked:
   that a `MOUNT_INDEPENDENT` reason is true (a person reads those), and the mounts of a component
   the scan cannot see (one not drawn as a JSX element). Left as they are, by
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,

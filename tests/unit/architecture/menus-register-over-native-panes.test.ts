@@ -70,9 +70,23 @@
 // take keys meant for the tab in front: the Switch account picker switched
 // the account on a 1 typed into a page's field), or that portals itself and
 // holds with `{ onBody: true }` (it stays on screen when its tab hides), or is
-// listed in KEYS_OUTSIDE_TABS with why: drawn outside every tab, or an
-// app-wide shortcut meant to work from any tab, or one whose own test already
-// acts only for what is on screen.
+// listed in KEYS_OUTSIDE_TABS with why. A listed entry is one of these kinds:
+//  - drawn outside every tab: the root App, the sidebar, the tab strip, the
+//    footer, the window-level overlays and onboarding pages;
+//  - an app-wide shortcut meant to work from any tab;
+//  - a listener whose own check already acts only for what is on screen: the
+//    active terminal's chords, Tab containment (a hidden surface has no tab
+//    stops), the canvas zoom chord (focus in the pane or the pointer over it)
+//    and the canvas library's / and Escape (they act only on its own search
+//    box, which a hidden tab cannot focus, and take / from no field);
+//  - outside the app window (the Snap overlay's own window), or not mounted
+//    anywhere (DebugPanel);
+//  - a known gap: an Agent Canvas listener, which this change may not touch,
+//    that still hears keys from a canvas in a hidden session (the canvas
+//    pane's Escape and ArrowUp, the evidence recall's arrow keys, the history
+//    menu's Escape), left for a canvas change.
+// The four Agent Canvas entries add five listeners: three are those gaps, and
+// two (the zoom chord, the library's keys) carry their own check.
 //
 // What is checked about a KEYS_OUTSIDE_TABS entry, and what is not:
 //  - the count of unchecked listeners it names is exact;
@@ -136,10 +150,17 @@ const PINNED: Record<string, number> = {
 }
 
 /**
- * Hand-written key listeners that may hear keys from any tab, each with why:
- * the component or hook is drawn outside every tab (the window-level overlays,
- * the sidebar, the tab strip, the footer), or the listener is an app-wide
- * shortcut, or it already acts only for what is on screen by its own test.
+ * Hand-written key listeners that may hear keys from any tab, each with why.
+ * Each entry is one of these kinds (the header's KEYS paragraph lists them in
+ * full): the component or hook is drawn outside every tab (the window-level
+ * overlays, the sidebar, the tab strip, the footer); the listener is an
+ * app-wide shortcut; it already acts only for what is on screen by its own
+ * check; it is outside the app window (the Snap overlay) or not mounted
+ * anywhere (DebugPanel); or it is an Agent Canvas listener this change may not
+ * touch. The four canvas entries add five listeners, and three of them are
+ * known gaps that still hear keys from a canvas in a hidden session
+ * (CanvasSurface's Escape and ArrowUp, CanvasEvidenceRecall,
+ * CanvasHistoryControl), left for a canvas change.
  * Keyed `<path from the repo root>#<the component, hook or function that adds
  * it>`, and pinned to how many such listeners it adds, so one added later is
  * looked at too.
