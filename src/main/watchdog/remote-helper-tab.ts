@@ -9,8 +9,10 @@
  * this is the Watchdog side it is given (ipc/remote-machines-handlers.ts).
  *
  * Armed as an SSH tab (`ssh: true`): the pane is drawn by a remote host, so
- * the send gate needs Claude Code's own chrome on screen before it types,
- * exactly as for a usual SSH tab. Its retry goes through the host's send
+ * the send gate needs the CLI's own chrome on screen before it types,
+ * exactly as for a usual SSH tab. 2.1.3-beta.25 plan phase 3: and as a tab
+ * through the helper (`helper: true`), so a Codex session there is armed too, with
+ * Codex's own detectors and its own chrome (its ready composer and footer). Its retry goes through the host's send
  * (session-input submitRetry), which types into the tab's terminal by the
  * Claude Code rule for a tab through the helper. Teardown is the PTY
  * manager's, as for every tab (cleanupSessionResources).
@@ -20,7 +22,7 @@ import { getWatchdogManager } from './watchdog-manager'
 
 export const remoteHelperWatchdog: RemoteWatchdogDeps = {
   arm: (sessionId, tab) => {
-    getWatchdogManager()?.startWatchdog(sessionId, { provider: tab.provider, ssh: true, shellOnly: tab.shellOnly, ask: tab.ask, cols: tab.cols, rows: tab.rows })
+    getWatchdogManager()?.startWatchdog(sessionId, { provider: tab.provider, ssh: true, helper: true, shellOnly: tab.shellOnly, ask: tab.ask, cols: tab.cols, rows: tab.rows })
   },
   feed: (sessionId, data) => {
     getWatchdogManager()?.feedData(sessionId, data)

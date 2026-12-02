@@ -498,6 +498,20 @@ describe('a Codex session on another machine', () => {
     expect(opts.providerAccountId).toBeUndefined()
     expect(opts.acknowledgeRealmOnly).toBeUndefined()
   })
+
+  // 2.1.3-beta.25 plan phase 3: on another machine main types a Plan mode
+  // launch's /plan (remote-helper/index.ts, reading the holder's screen
+  // there); the renderer's own wait, which reads this computer's copy of the
+  // screen, never starts for it.
+  it("a Plan mode launch there leaves /plan to main: the renderer's own wait never starts", async () => {
+    planWait.calls.length = 0
+    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(planWait.calls).toHaveLength(0)
+  })
 })
 
 describe("a later launch on this computer's own sign-in asks first", () => {

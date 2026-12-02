@@ -703,6 +703,11 @@ export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'to
  *  or not delivered and why. */
 export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason }
 
+/** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the CLI commands the
+ *  status strip (Compact) and the command bar (the model pill) have main type
+ *  into a Codex session on another machine (pty:submitCommand). */
+export type CliBarCommand = '/compact' | '/model'
+
 /** What a command bar prompt button's press did (pty:submitPrompt, #333):
  *  - `sent`: typed and submitted (on Codex, confirmed on screen first);
  *  - `typed`: typed with no Enter. With no reason, because the setting says

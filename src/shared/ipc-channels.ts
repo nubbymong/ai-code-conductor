@@ -300,6 +300,12 @@ export const IPC = {
   // (session-input submitPrompt) and reads the Send or Type it only setting
   // itself; the renderer never sends the Enter.
   PTY_SUBMIT_PROMPT: 'pty:submitPrompt', // renderer -> main: { sessionId, text } -> PromptButtonResult
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+  // strip) or the model pill (the command bar) on a Codex session on another
+  // machine through the session helper. Main types the command by the run
+  // screen's rule, reading the holder's screen there (session-input
+  // submitCliCommand); only /compact and /model are taken.
+  PTY_SUBMIT_COMMAND: 'pty:submitCommand', // renderer -> main: { sessionId, command } -> SubmitTextResult
 
   // Tokenomics v2 — SQLite-backed summary/sessions/detail + index push
   TOKENOMICS2_SUMMARY: 'tokenomics2:summary',

@@ -192,7 +192,8 @@ describe('the hooks: the helper\'s hook mode, one command for every tab', () => 
     const hookEntries = l.args.filter((a) => a.startsWith('hooks.'))
     expect(hookEntries).toHaveLength(CODEX_HOOK_EVENTS.length)
     expect(hookEntries[0]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command="'${HELPER.helperPath}' hook",timeout=10,async=true}]}]`)
-    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: HELPER.store, [HOOK_MODE_ENV.session]: SID })
+    // Plan phase 3: and the switch that has the hook mode post the status from Codex's session file.
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: HELPER.store, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
     expect(l.hookKeep).toEqual(CODEX_REMOTE_HOOK_KEEP)
   })
 
@@ -249,6 +250,18 @@ describe('the conversation: resumed by the id its hook events named', () => {
     expect(codexRemoteConversation({ hook_event_name: 'SessionStart', session_id: ID })).toBe(ID)
     for (const bad of ['', 'not-an-id', `${ID} `, `${ID}\n`, 7, null, undefined, { id: ID }]) {
       expect(codexRemoteConversation({ hook_event_name: 'Stop', session_id: bad as never })).toBeNull()
+    }
+  })
+})
+
+// 2.1.3-beta.25 plan phase 3: a Plan mode launch starts read-only, then
+// Codex's own /plan is typed at its first ready prompt (remote-helper/index.ts);
+// no other launch names a first command.
+describe('Plan mode: the launch names /plan for the first ready prompt', () => {
+  it('only a Plan mode launch names it', () => {
+    for (const [name, co] of CONFIGS) {
+      const l = codexRemoteLaunch.launch(opts(co), MACHINE, HELPER, [])
+      expect(l.firstCommand, name).toBe(co.permissionsPreset === 'plan' ? '/plan' : undefined)
     }
   })
 })

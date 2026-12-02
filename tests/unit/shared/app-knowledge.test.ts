@@ -2863,7 +2863,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
     expect(body('sessions')).not.toContain('Codex is local-only')
     expect(body('remote-sessions')).toContain('A Codex config whose Connection is SSH or SSH Persistent runs through the session helper the same way, and only that way')
-    expect(body('session-watchdog')).toContain('not yet for a Codex session through the session helper on another machine')
+    // 2.1.3-beta.25 plan phase 3: a Codex session through the session helper is watched too.
+    expect(body('session-watchdog')).toContain("for Codex sessions on this computer or through the session helper on a Linux machine (there it arms once the session first shows, and types a retry only while Codex's own input box and status bar are on the screen that machine drew)")
+    expect(body('session-watchdog')).not.toContain('not yet for a Codex session through the session helper on another machine')
     expect(issue('Codex does not run over SSH in this release.')).toBeUndefined()
     // Fix round 1: a Codex-only machine passes its Check (finding 5), and a
     // restored tab carries on with its conversation (finding 6).
@@ -2874,7 +2876,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain('With its hooks trusted, Restart, an SSH Persistent session started again after its machine lost it, and a tab the app brings back when it starts again carry on with the conversation it was on.')
     // Review round 2 (finding 3): Codex's own review of the hooks on each
     // machine, again after a new session helper there, and what is lost without it.
-    expect(body('remote-sessions')).toContain("The first Codex session on a machine, and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, and Restart and a restart of the app may not carry on with the conversation it was on.")
+    expect(body('remote-sessions')).toContain("The first Codex session on a machine, and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, its status line stays empty, and Restart and a restart of the app may not carry on with the conversation it was on.")
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
     expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
@@ -2883,11 +2885,18 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain("runs through the session helper only, on that machine's own Codex sign-in")
     // Fix round 1: what it has now (findings 3 and 6).
     expect(k).toContain('its conversation across Restart and across a restart of the app')
-    expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them)')
+    expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them, and canvas notes held to the end of Codex')
     // Review round 2 (finding 3): the hooks review that comes back with a new session helper.
     expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine, and again for the first after an app update brings a new session helper there")
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
-    for (const notYet of ['its status line, account and limits', 'the Watchdog', 'prompt buttons, broadcast', 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
+    // 2.1.3-beta.25 plan phase 3: what it has now, and what it has not yet.
+    expect(k).toContain("its status line (the model, effort, tokens, context window and limits, read after each of its hook events from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, the model pill (Codex's own model and effort picker) and Plan mode's /plan, each typed only while Codex waits at an empty prompt")
+    expect(k).toContain('just after you pick another model in Codex')
+    expect(k).toContain('the Agent Canvas, the in-app browser and the vision browser each act for that tab')
+    expect(k).not.toContain('Not there yet: its status line')
+    expect(k).not.toContain("Plan mode's /plan included")
+    expect(k).not.toContain('Compact and the model pill (they type from')
+    for (const notYet of ['its account name and weekly bars', "a note above the terminal when Plan mode's /plan could not be typed", 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
     expect(k).toContain('Workaround: ')
     expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
     for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {

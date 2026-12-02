@@ -3,7 +3,7 @@ import { IPC, ptyDataChannel, ptyExitChannel, ptyReplayAtHolderSizeChannel } fro
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
-import type { StatuslineData, SubmitTextResult, PromptButtonResult, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
+import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
@@ -267,6 +267,10 @@ export interface ElectronAPI {
      *  pane; main types it by one rule and reads the Send or Type it only
      *  setting itself (never pass the Enter). */
     submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
+    /** 2.1.3-beta.25 plan phase 3: Compact or the model pill on a Codex
+     *  session on another machine; main types it by the run screen's rule
+     *  (pty:submitCommand). */
+    submitCommand: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032, aicc_planning#459).
     resize: (sessionId: string, cols: number, rows: number) => void
@@ -1123,6 +1127,7 @@ const electronAPI: ElectronAPI = {
     write: (sessionId, data) =>
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
     submitPrompt: (args: { sessionId: string; text: string }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_PROMPT, args),
+    submitCommand: (args: { sessionId: string; command: CliBarCommand }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_COMMAND, args),
     resize: (sessionId, cols, rows) =>
       ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
     kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),

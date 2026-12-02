@@ -130,6 +130,21 @@ export class RemoteSignals {
     }
   }
 
+  /** One hook event's payload as the tab keeps it: cut to the launch's
+   *  `hookKeep`, then (2.1.3-beta.25 plan phase 3) each field in its own
+   *  shape where the provider names them (ProviderRemoteLaunch.hookFields).
+   *  A provider read that throws keeps nothing of the payload. */
+  private hookPayload(payload: Readonly<Record<string, unknown>>): Record<string, unknown> {
+    const cut = keepFields(payload, this.launch.hookKeep)
+    if (typeof this.o.via.hookFields !== 'function') return cut
+    try {
+      return this.o.via.hookFields(cut)
+    } catch (err) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: a hook event's fields did not read (${(err as Error).message})`)
+      return {}
+    }
+  }
+
   /** A connection of the tab's (its launch's or one that attached again). */
   connected(conn: HolderConnection): void {
     const { appPtyId, deps } = this.o
@@ -148,7 +163,7 @@ export class RemoteSignals {
     conn.on('event', (e) => {
       if (e.seq <= this.lastEvent) return
       this.lastEvent = e.seq
-      deps.event(appPtyId, { ...e, payload: keepFields(e.payload, this.launch.hookKeep) })
+      deps.event(appPtyId, { ...e, payload: this.hookPayload(e.payload) })
     })
     // The links and their routing are a held session's on this computer
     // (session-helper/tool-links.ts); each stream is served as the tab's.

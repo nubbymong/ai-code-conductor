@@ -32,7 +32,7 @@
 //  - characters outside the Basic Multilingual Plane are dropped by the
 //    composer itself (PB3), so a text holding one cannot be confirmed.
 import {
-  readCodexScreen, codexTextTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
   type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitTextResult } from '../../../shared/types'
@@ -160,6 +160,12 @@ export interface ComposerSubmitOptions {
    *  sentence sets it: Ctrl+U clears Codex's whole composer, the picture's
    *  placeholder with it, and that rule takes nothing back. */
   takeBack?: boolean
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the text is one of
+   *  Codex's own commands (`/plan`), whose popup replaces the footer once it
+   *  is typed: it is confirmed as the app's Codex commands are
+   *  (codexCommandTyped: the composer holding exactly it, and under it only
+   *  its popup or the footer). Absent or false: a text, confirmed as one. */
+  command?: boolean
 }
 
 type Ready = 'ready' | 'blocked' | 'waiting'
@@ -318,7 +324,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       return notDelivered('prompt-on-screen')
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
-    const confirmed = folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title) : codexTextTyped(screen.lines, text, models, screen.title)
+    const confirmed = opts.command === true
+      ? codexCommandTyped(screen.lines, text, models, screen.title)
+      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title) : codexTextTyped(screen.lines, text, models, screen.title)
     if (confirmed) {
       deps.write(ENTER)
       return { delivered: true }

@@ -1,0 +1,156 @@
+// What a Codex session on another machine sends the app through the session
+// helper there, past its terminal (2.1.3-beta.25 plan phase 3,
+// aicc_planning#481): its hook events and its status line, each cut to a
+// keep-list here and read field by field, so nothing the host writes reaches
+// the app in any other shape.
+//
+// - Hook events. The app keeps what the attention mark, the canvas notes'
+//   turn boundary and the conversation need (CODEX_REMOTE_HOOK_KEEP): the
+//   event's kind, Codex's conversation id, and the turn, tool and call ids the
+//   attention mark pairs an approval with its own call by
+//   (attention-source.ts). Each must be of its own shape (codexRemoteHookFields):
+//   a field too long, of another type, or holding a path is dropped. Prompts,
+//   tool inputs and results, the transcript path and the folder never come.
+// - The status line. Codex has no status command; the helper's hook mode, at
+//   each of Codex's hook events, reads the end of Codex's one session file for
+//   the conversation (helper/src/codex_status.rs) and posts only numbers and
+//   labels: the model, the effort, the token counts, the context window and
+//   the account's limits, and the time of the reading. No conversation text
+//   leaves the host. The app cuts the status to CODEX_REMOTE_STATUS_KEEP and
+//   maps it as the local tail maps Codex's session file (telemetry.ts
+//   mapTokenCountToStatusline, withAllowance), field by field again here.
+//
+// Pure, with no import that reaches Electron: core loads it under plain Node
+// too (tests/live/remote-helper-device.live.ts).
+import { normaliseCodexRateLimits, isoFromEpochMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
+import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
+import type { RemoteStatusLine } from '../types'
+
+/** What of a hook event the app keeps for a Codex session on another machine. */
+export const CODEX_REMOTE_HOOK_KEEP: readonly string[] = ['hook_event_name', 'session_id', 'turn_id', 'tool_name', 'tool_use_id']
+
+/** A hook kind: one plain word. */
+const HOOK_KIND_RE = /^[A-Za-z]{1,64}$/
+/** A turn, tool or call id as Codex writes them: no space, no slash, no
+ *  backslash, so a path is never one. */
+const HOOK_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/
+
+/** The shape each kept hook field must have. */
+const HOOK_FIELD_SHAPES: Readonly<Record<string, RegExp>> = {
+  hook_event_name: HOOK_KIND_RE,
+  session_id: CODEX_CONVERSATION_ID_RE,
+  turn_id: HOOK_ID_RE,
+  tool_name: HOOK_ID_RE,
+  tool_use_id: HOOK_ID_RE,
+}
+
+/** A hook event's payload, already cut to CODEX_REMOTE_HOOK_KEEP, with every
+ *  field that is not a string of its own shape dropped. Untrusted input. */
+export function codexRemoteHookFields(payload: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [name, shape] of Object.entries(HOOK_FIELD_SHAPES)) {
+    const v = Object.prototype.hasOwnProperty.call(payload, name) ? payload[name] : undefined
+    if (typeof v === 'string' && shape.test(v)) out[name] = v
+  }
+  return out
+}
+
+/** What of a status the app keeps for a Codex session on another machine:
+ *  the payload the helper's hook mode posts (helper/src/codex_status.rs). */
+export const CODEX_REMOTE_STATUS_KEEP: readonly string[] = [
+  'model', 'effort', 'window',
+  'tokens.input', 'tokens.cached', 'tokens.output', 'tokens.reasoning', 'tokens.total',
+  'last.input', 'last.output',
+  'limits.id', 'limits.plan',
+  'limits.primary.used', 'limits.primary.minutes', 'limits.primary.resets',
+  'limits.secondary.used', 'limits.secondary.minutes', 'limits.secondary.resets',
+  'at',
+]
+
+/** A model as Codex names it (the launch's own model charset). */
+const MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/
+/** An effort level: a short plain word. */
+const EFFORT_RE = /^[a-z]{1,16}$/
+/** The reading's time: an ISO instant in UTC, as Codex stamps each line. */
+const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/
+/** A plan as Codex names it. */
+const PLAN_RE = /^[a-z_]{1,32}$/
+
+/** The largest integer the app reads exactly. */
+const MAX_COUNT = Number.MAX_SAFE_INTEGER
+
+const objectAt = (v: unknown): Readonly<Record<string, unknown>> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+/** A count: a whole number from 0, within what the app reads exactly. */
+const count = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_COUNT ? v : undefined)
+/** A label of `re`'s shape. */
+const label = (v: unknown, re: RegExp): string | undefined => (typeof v === 'string' && re.test(v) ? v : undefined)
+/** A percentage as Codex reports one used: a finite number from 0 to 1000. */
+const percent = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1000 ? v : undefined)
+
+/** One limit window as the rollout's rate_limits names it (rate-limits.ts
+ *  reads it again: its window length and reset bounds). */
+function windowOf(raw: unknown): Record<string, number> | undefined {
+  const w = objectAt(raw)
+  const used = percent(w.used)
+  if (used === undefined) return undefined
+  const minutes = count(w.minutes)
+  const resets = count(w.resets)
+  return { used_percent: used, ...(minutes !== undefined ? { window_minutes: minutes } : {}), ...(resets !== undefined ? { resets_at: resets } : {}) }
+}
+
+/**
+ * The tab's status line from one status, already cut to
+ * CODEX_REMOTE_STATUS_KEEP, as the local tail shows one (telemetry.ts): the
+ * model and effort, the token counts, the context window and how full it is
+ * (the last response's tokens over it, else the conversation's total), and
+ * the default limit's five-hour and weekly use with their resets. No cost (it
+ * is this computer's price list over the counts, and the keep-list is only
+ * what the host reported), no usage buckets (the weekly bars are this
+ * computer's own reading of the account, never the host's), no path. Every
+ * field of another shape is dropped. Null when nothing is left to show.
+ * `now` is the clock the limits' reset bounds are read against.
+ */
+export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>, now: number = Date.now()): RemoteStatusLine | null {
+  const s: RemoteStatusLine = {}
+  const model = label(payload.model, MODEL_RE)
+  if (model) s.model = model
+  const effort = label(payload.effort, EFFORT_RE)
+  if (effort) s.reasoningEffort = effort
+  const tokens = objectAt(payload.tokens)
+  const input = count(tokens.input)
+  const output = count(tokens.output)
+  if (input !== undefined) s.inputTokens = input
+  if (output !== undefined) s.outputTokens = output
+  const window = count(payload.window)
+  if (window !== undefined && window > 0) {
+    s.contextWindowSize = window
+    const last = objectAt(payload.last)
+    const lastTokens = (count(last.input) ?? 0) + (count(last.output) ?? 0)
+    const inWindow = lastTokens > 0 ? lastTokens : count(tokens.total)
+    if (inWindow !== undefined) s.contextUsedPercent = Math.min(100, (inWindow / window) * 100)
+  }
+  const limits = objectAt(payload.limits)
+  const primary = windowOf(limits.primary)
+  const secondary = windowOf(limits.secondary)
+  if (primary || secondary) {
+    const id = label(limits.id, /^[A-Za-z0-9._-]{1,64}$/)
+    const plan = label(limits.plan, PLAN_RE)
+    const at = label(payload.at, AT_RE)
+    const atMs = at ? Date.parse(at) : NaN
+    const raw = { ...(id ? { limit_id: id } : {}), ...(plan ? { plan_type: plan } : {}), ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) }
+    const reading = normaliseCodexRateLimits(raw, 'rollout', Number.isFinite(atMs) ? atMs : null, now)
+    const main = reading?.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
+    if (main?.primary) {
+      s.rateLimitCurrent = Math.round(main.primary.usedPercent)
+      const iso = isoFromEpochMs(main.primary.resetsAt)
+      if (iso) s.rateLimitCurrentResets = iso
+    }
+    if (main?.secondary) {
+      s.rateLimitWeekly = Math.round(main.secondary.usedPercent)
+      const iso = isoFromEpochMs(main.secondary.resetsAt)
+      if (iso) s.rateLimitWeeklyResets = iso
+    }
+  }
+  return Object.keys(s).length > 0 ? s : null
+}

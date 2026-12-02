@@ -388,6 +388,13 @@ export interface RemoteLaunch {
    *  picks at most a chord from that table, never raw bytes). Absent: the
    *  session takes no image paste (a sign-in). */
   readonly imagePasteKey?: PasteKey
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
+   *  commands the app types at the CLI's first ready prompt after this
+   *  launch, through the run screen of the tab's provider (a Codex Plan mode
+   *  launch's `/plan`: the session starts read-only, then Codex's own Plan
+   *  mode is turned on, as on this computer). Never on an attach to a kept
+   *  session. Absent: none. */
+  readonly firstCommand?: string
 }
 
 /** A status line as a provider gives it for the tab's strip: StatuslineData's
@@ -424,6 +431,12 @@ export interface ProviderRemoteLaunch {
    *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
    *  kept session gone on the host. Absent: none is kept. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one hook event's
+   *  payload, already cut to the launch's `hookKeep`, as the provider keeps
+   *  it: each field only in its own shape, a field too long, of another type
+   *  or holding a path dropped. Untrusted input from the host. Absent: the
+   *  cut payload as it is. */
+  hookFields?(payload: Readonly<Record<string, unknown>>): Record<string, unknown>
   /** 2.1.3-beta.19 section 3 (aicc_planning#434): the host file field that
    *  names the account the tab's CLI is signed in as, which the tab's status
    *  line and header show (an email address, or nothing). Core reads it with
@@ -976,8 +989,13 @@ export interface SessionRunScreen {
    *  helper may hold, which is known only once its first byte comes. Asked
    *  then: a read of the holder's screen, and no pane is opened; none (the
    *  terminal started the usual way, or its holder reads no screen), the pane
-   *  is opened then, before that byte is fed. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined }): void
+   *  is opened then, before that byte is fed. `remote` (2.1.3-beta.25 plan
+   *  phase 3, aicc_planning#481): the run is a tab through the session helper
+   *  on another machine, read from its holder there from its open and never
+   *  a pane, by the stricter check for a screen a remote machine drew (the
+   *  footer naming one of `models`, where known). A package that reads no
+   *  screen of its own does nothing with it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */
@@ -996,7 +1014,7 @@ export interface SessionRunScreen {
    *  says no and nothing is typed (2.1.3-beta.10 section A2: the Watchdog's
    *  retry sets both). Absent (2.1.3-beta.18 section 4): the package reads
    *  no screen to confirm a text on. */
-  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean }): Promise<SubmitTextResult>
+  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean }): Promise<SubmitTextResult>
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).

@@ -200,6 +200,11 @@ export interface WatchdogSessionInfo {
   /** Ask Conductor sessions are ephemeral one-shot surfaces: a watchdog badge
    *  on one confuses more than it helps, so they never arm one (#266 MAJOR-5). */
   ask?: boolean
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a tab through the
+   *  session helper on another machine (with `ssh`), armed at its first
+   *  attach (remote-helper/index.ts, watchdog/remote-helper-tab.ts). A Codex
+   *  session is watched on another machine only so. */
+  helper?: boolean
   /** Initial viewport for the rendered pane; kept live via noteResize. */
   cols?: number
   rows?: number
@@ -391,8 +396,9 @@ function readWatchdogSettings(): WatchdogSettings {
 // banners on the rendered tail. An SSH session's PTY carries exactly the same
 // signal, and its retry send() reaches the remote claude through the same PTY —
 // so remote sessions are watched too (owner, 2026-08-31: "it's monitoring the
-// PTY, why wouldn't it work for remote"). Still NEVER a bare shell (no claude
-// output to detect), Codex, or an Ask one-shot (#266 MAJOR-5: an ephemeral ask
+// PTY, why wouldn't it work for remote"). Still NEVER a bare shell (no CLI
+// output to detect), a Codex session over SSH other than through the session
+// helper, or an Ask one-shot (#266 MAJOR-5: an ephemeral ask
 // surface must not grow a retry badge). The whole feature is default-OFF
 // (settings.enabled), so enabling SSH only widens an already-opted-in watchdog.
 function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | null {
@@ -401,10 +407,11 @@ function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | nul
   if (info.ask) return null
   const provider = info.provider ?? 'claude'
   if (provider === 'claude') return 'claude'
-  // P3.10 (row 43): a local Codex session, with Codex's own patterns. A Codex
-  // tab through the session helper on another machine (2.1.3-beta.25) is not
-  // watched yet: arming it there is plan phase 3.
-  if (provider === 'codex' && info.ssh !== true) return 'codex'
+  // P3.10 (row 43): a local Codex session, with Codex's own patterns; and
+  // (2.1.3-beta.25 plan phase 3) a Codex session through the session helper
+  // on another machine, with the same patterns and the remote send gate
+  // below. Codex has no other path to another machine.
+  if (provider === 'codex' && (info.ssh !== true || info.helper === true)) return 'codex'
   return null
 }
 
@@ -569,7 +576,10 @@ export class WatchdogManager {
       isSessionAlive: () => this.host.isSessionAlive(sessionId),
       // SSH panes are remote-drawn — harden the send gate (positive Claude
       // chrome required; dim companion dropped). See WatchdogAdapter.
-      requireClaudeChrome: provider === 'claude' && info?.ssh === true,
+      // 2.1.3-beta.25 plan phase 3: a Codex pane through the session helper
+      // on another machine too, by Codex's own reading of its chrome (its
+      // detectors' hasInputChrome: its ready composer and footer).
+      requireClaudeChrome: info?.ssh === true,
       // P3.10: each CLI's own detectors, and for Codex its screen's structure.
       detectors: provider === 'codex' ? CODEX_DETECTORS : CLAUDE_DETECTORS,
       getScreen: () => {

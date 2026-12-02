@@ -1404,7 +1404,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // Codex's start-up is), within a bounded wait; a note above the
                 // terminal says so when it is not, and that the session is
                 // read-only.
-                if (!nothingStarted && provider === 'codex' && !shellOnly && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
+                // 2.1.3-beta.25 plan phase 3: on another machine main types it
+                // instead (remote-helper/index.ts), by the composer rule
+                // reading the session helper's screen there.
+                if (!nothingStarted && provider === 'codex' && !shellOnly && !ssh && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
                   planModeWait?.cancel()
                   planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
                     timeoutMs: CODEX_PLAN_MODE_WAIT_MS,

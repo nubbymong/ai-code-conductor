@@ -634,6 +634,58 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
   return screen.marker(sessionId, line, { readyWaitMs: MARKER_FALLBACK_FLUSH_MS, ...(canvasId !== undefined ? { canvasId } : {}) }, typingFor(sessionId, run))
 }
 
+/**
+ * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a launch's command for its
+ * CLI's first ready prompt (RemoteLaunch.firstCommand: a Codex Plan mode
+ * launch's /plan on another machine), asked by the remote helper module once
+ * that launch's CLI runs in its holder. The run screen of the provider that
+ * runs the session types it by its submit primitive as one of the CLI's own
+ * commands (`command`: confirmed with its popup under it), at its ready,
+ * empty composer only, within `readyWaitMs`, and only while `stillWanted`
+ * says so (no prompt sent since the start, the tab still the same run). A
+ * session whose provider has no submit member gets nothing typed, one log
+ * line, and the answer not delivered (`session-gone`). Throws before the PTY
+ * manager registers its ports, as every door does.
+ */
+export function submitFirstCommand(sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean }): Promise<SubmitTextResult> {
+  return submitCommandBy(sessionId, command, "a launch's command for the first prompt", { readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted })
+}
+
+/** 2.1.3-beta.25 plan phase 3: how long a command from the status strip or
+ *  the command bar waits for the CLI's ready, empty composer (two reads 300
+ *  ms apart, over the connection to its machine) before it answers not
+ *  delivered and the user is told why. */
+export const CLI_COMMAND_READY_WAIT_MS = 2_000
+
+/**
+ * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
+ * commands from the status strip (Compact) or the command bar (the model
+ * pill, which opens Codex's own model and effort picker), for a Codex session
+ * on another machine through the session helper (pty:submitCommand). The run
+ * screen of the provider that runs the session types it by its submit
+ * primitive as a command, reading the holder's screen there with the stricter
+ * check for a screen a remote machine drew (session-screen.ts), within
+ * CLI_COMMAND_READY_WAIT_MS. A session whose provider has no submit member
+ * gets nothing typed, one log line, and the answer not delivered
+ * (`session-gone`). Throws before the PTY manager registers its ports, as
+ * every door does.
+ */
+export function submitCliCommand(sessionId: string, command: string): Promise<SubmitTextResult> {
+  return submitCommandBy(sessionId, command, 'a command from the status strip or the command bar', { readyWaitMs: CLI_COMMAND_READY_WAIT_MS })
+}
+
+/** One of the CLI's own commands by the submit member of the session's run
+ *  screen (`command`: confirmed with its popup under it); `what` names the
+ *  door in the log line of a provider with no such member. */
+function submitCommandBy(sessionId: string, command: string, what: string, opts: { readyWaitMs: number; stillWanted?: () => boolean }): Promise<SubmitTextResult> {
+  const screen = screenOf(sessionId)
+  if (!screen?.submit) {
+    notTaken(sessionId, what)
+    return Promise.resolve({ delivered: false, reason: 'session-gone' })
+  }
+  return screen.submit(sessionId, command, { readyWaitMs: opts.readyWaitMs, ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}), command: true })
+}
+
 /** WP2 PR 4, P4.3: how long an Ask question waits for Codex's ready, empty
  *  composer. A first Ask in a fresh account folder shows folder trust and the
  *  sandbox setup first, which the user answers (PB4), and a live tab may be

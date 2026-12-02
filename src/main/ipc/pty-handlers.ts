@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
-import { handOffAskQuestion, submitPrompt, type PromptButtonMode } from '../session-input'
+import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
 import { ASK_HELP_FOLDER_FAILED } from '../../shared/ask-conductor-provider'
 import { getResourcesDirectory } from './setup-handlers'
@@ -779,6 +779,14 @@ const promptSubmitSchema = z.object({
   text: z.string().min(1).max(PROMPT_BUTTON_MAX_CHARS),
 }).strict()
 
+/** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): `pty:submitCommand`'s
+ *  payload: the session and one of the two CLI commands the status strip and
+ *  the command bar type (CliBarCommand), exactly; strict. */
+const cliCommandSchema = z.object({
+  sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  command: z.enum(['/compact', '/model']),
+}).strict()
+
 /** #333: Settings, Custom Commands, "Prompt buttons": type only when the
  *  saved settings say exactly 'type'; anything else sends (the default). */
 export function promptButtonModeIn(settings: unknown): PromptButtonMode {
@@ -865,6 +873,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!parsed.success) return { outcome: 'not-sent', reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
     return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode())
+  })
+
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+  // strip) or the model pill (the command bar) on a Codex session on another
+  // machine through the session helper: main types the command by the run
+  // screen's rule, reading the holder's screen there (session-input
+  // submitCliCommand), never as a raw write. The app's window only; only
+  // /compact and /model; a partner terminal's id is refused (it runs no CLI).
+  ipcMain.handle(IPC.PTY_SUBMIT_COMMAND, async (e, args: unknown): Promise<SubmitTextResult> => {
+    if (!fromApp(e)) return { delivered: false, reason: 'session-gone' }
+    const parsed = cliCommandSchema.safeParse(args)
+    if (!parsed.success) return { delivered: false, reason: 'refused-text' }
+    if (isPartnerPtyId(parsed.data.sessionId)) return { delivered: false, reason: 'session-gone' }
+    return submitCliCommand(parsed.data.sessionId, parsed.data.command)
   })
 
   // The body of pty:spawn. `claim` holds the one-at-a-time gate's ticket for this
