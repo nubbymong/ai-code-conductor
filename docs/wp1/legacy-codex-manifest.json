@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T11:10:48.681Z",
-  "head": "3eaf69410c3df42078b60805dbc2626ca3446182",
-  "tree": "ca2a8fe166d56631b8121a41e541a2b9887f0de2",
+  "generatedAt": "2026-12-02T11:26:51.581Z",
+  "head": "e821639c325b3e8f9aca13c6490e3aa5c975f620",
+  "tree": "7d529865f982aa2609b9a15e702de6d5d3342e7e",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4232,
-  "excludedFileCount": 698,
-  "scannedFileCount": 3534,
+  "trackedFileCount": 4234,
+  "excludedFileCount": 699,
+  "scannedFileCount": 3535,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -8259,7 +8259,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 80
+      "lineCount": 83
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -9112,7 +9112,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 14
     },
     {
       "path": "tests/unit/renderer/session-dialog-effort.test.tsx",
@@ -9785,7 +9785,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 568,
+      "lineCount": 574,
       "truncated": true
     },
     {
