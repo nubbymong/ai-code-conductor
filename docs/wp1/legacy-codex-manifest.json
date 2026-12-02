@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T12:14:43.018Z",
-  "head": "0f58d542aef89c285571d4069450dfc331ede322",
-  "tree": "961c4fc1ac9bd2121597d8d91a9ca6e8f883ceb4",
+  "generatedAt": "2026-12-02T13:10:31.469Z",
+  "head": "c310368dc5a95d81f610c5b30644eb7bfca9632d",
+  "tree": "a6d0d9524e0b38dda6ba244b6538f673fa2f86d0",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4236,
-  "excludedFileCount": 697,
-  "scannedFileCount": 3539,
+  "trackedFileCount": 4238,
+  "excludedFileCount": 698,
+  "scannedFileCount": 3540,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -2597,7 +2597,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 100
+      "lineCount": 101
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -4307,7 +4307,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 59
+      "lineCount": 60
     },
     {
       "path": "tests/e2e/cloud-agents.spec.ts",
