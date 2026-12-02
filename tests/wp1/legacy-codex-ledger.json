@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "1ed735ae7adfc5366136ccc290d96880a40a9ff99009a8d20d6f693701cafdd8",
-  "manifestHead": "51d3e926520320827797f65082d9fa4d1d769ceb",
+  "manifestPathDigest": "387cf90590ffebad4cac919e279477157689d12a81bf450a1c8ecef6475108b4",
+  "manifestHead": "45b9aabfb574528d9fe0629da8dce2777a5144fa",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13910,6 +13910,16 @@
       "note": "",
       "resolved": true,
       "resolvedEvidence": "WP1.58 landed in WP2 commit 6g: the fake no longer names Codex; tests/wp1/legacy-codex-retired.test.ts asserts it carries no codex block"
+    },
+    {
+      "path": "tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (nubbymong/aicc_planning#486) review fix round test: the user-facing text for a Claude Code or Codex session whose config has a post-connect command through the remote session helper gives the ; true workaround for a harmless failure (a known issue, the Machines section, the Settings switch text, the route line and the tip), and the route line says a Codex session starts nothing where such a command keeps the usual SSH path (WP1.68); tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/shared/app-knowledge.test.ts",

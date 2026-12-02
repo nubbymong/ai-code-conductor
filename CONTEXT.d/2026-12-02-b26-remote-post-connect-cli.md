@@ -61,8 +61,10 @@ by #485 on this branch.
   keep the usual path; zsh, dash and ksh as the login shell (the runner's is bash;
   `post-connect-sh.test.ts` runs the wrapper text under those shells, with no terminal, so Ctrl-C
   there is from local probes only); a real Codex CLI on the runner.
-- **Open.** The Machines page's sign-in still leaves out a config with a post-connect command
-  (`signInConfigFor`); a Codex session in Plan mode whose command takes about two minutes or
+- **Open.** A sign-in tab from the Machines page can borrow the target of a config with a
+  post-connect command (`signInConfigFor` takes such a config), and never its command (the tab's
+  `sshConfig` carries the target alone, and `signInPty` drops `postCommand`; both tested since
+  the review fix round); a Codex session in Plan mode whose command takes about two minutes or
   more misses its `/plan` (REMOTE_FIRST_COMMAND_WAIT_MS), a known issue with a workaround; a
   command that opens a shell in a way the reading does not know runs the CLI only after that
   shell ends, on this machine, a known issue with a workaround; the Watchdog's clock runs from the

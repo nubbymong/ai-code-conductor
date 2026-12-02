@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T17:35:23.877Z",
-  "head": "51d3e926520320827797f65082d9fa4d1d769ceb",
-  "tree": "f2e4bb2825fb4c77062dba2e3b27e9a5d2d054a6",
+  "generatedAt": "2026-12-02T18:10:39.557Z",
+  "head": "45b9aabfb574528d9fe0629da8dce2777a5144fa",
+  "tree": "2a0afdd941c63ece3c2c1ec965b0b0e7475ec00f",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4241,
-  "excludedFileCount": 701,
-  "scannedFileCount": 3540,
+  "trackedFileCount": 4244,
+  "excludedFileCount": 702,
+  "scannedFileCount": 3542,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1250,
-  "pathDigest": "1ed735ae7adfc5366136ccc290d96880a40a9ff99009a8d20d6f693701cafdd8",
+  "matchedPathCount": 1251,
+  "pathDigest": "387cf90590ffebad4cac919e279477157689d12a81bf450a1c8ecef6475108b4",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 210
+      "lineCount": 212
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4278,7 +4278,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 6
+      "lineCount": 7
     },
     {
       "path": "src/shared/sentinel-types.ts",
@@ -9801,6 +9801,13 @@
         "P13"
       ],
       "lineCount": 59
+    },
+    {
+      "path": "tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
     },
     {
       "path": "tests/unit/shared/app-knowledge.test.ts",
