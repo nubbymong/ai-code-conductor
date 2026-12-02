@@ -67,15 +67,16 @@ and the sidebar card read 100%, then both dropped back. 194k of 1.0m is 19%.
   5h/7d, and by design no cost). None of these CLIs prints those figures into its terminal
   (the bridge and the shim print one space, the helper's status mode prints nothing, Codex
   shows no dollar figure), so no shape loses a true reading: a remote Codex tab's cost chip
-  was only ever the conversation's "$" figure. Two agent-session cases have no status line from
-  the app, so no source for these figures but a status line of the user's own: a Claude Code
-  tab whose deployed status line script failed its check at start (`launchStatuslineSetting`
-  returns no setting, in one warning, and the user's own line, if set, stays;
-  providers/claude/statusline.ts), and an SSH tab whose user clicked Skip ("Manage manually, no
-  auto writes") and runs claude by hand, so no shim is installed. Accepted: the first is a warned
-  fault and the second a manual mode, the user's own line has no fixed format and sits among the
-  conversation's text, and the context share is not read from it either (618b53ed0 already
-  stopped that).
+  was only ever the conversation's "$" figure. An agent session has no status line from the
+  app when the user switched it off (Settings, Status line: "When off, only the session controls
+  remain"; the same switch turns off the SSH shim's line), when it could not be set up (the
+  deployed script failed its start check, or the resources or home folder path holds a character
+  the shell reads as more than a path: `launchStatuslineSetting` returns undefined or null, each
+  in a warning; providers/claude/statusline.ts), or on an SSH tab the user Skipped ("Manage
+  manually", no auto writes) and runs claude by hand. Its only source for these figures is then a
+  status line of the user's own. Accepted: the user chose it, or it is a warned fault or a manual
+  mode; the user's own line has no fixed format and sits among the conversation's text; and the
+  context share is not read from it either (618b53ed0 already stopped that).
 - **AI usage popover.** It reads a session's 5h and 7d too (its "Claude" and "Codex" sections),
   from the active session unless that is the other provider's, else the newest session of the
   provider. A terminal-only tab has no provider, and no provider means Claude

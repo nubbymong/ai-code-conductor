@@ -58,15 +58,18 @@ import type { StatuslineData } from '../../../shared/types'
  * page under review. Taking it painted the session's cost and its 5h and 7d
  * bars with another thing's figures until the next status line.
  *
- * Two agent-session cases have no status line from the app, so no source for
- * these figures but a status line of the user's own: a Claude Code tab whose
- * deployed status line script failed its check at start (launchStatuslineSetting
- * returns no setting, in one warning, and the user's own line, if set, stays),
- * and an SSH tab whose user clicked Skip ("Manage manually", no auto writes)
- * and runs claude by hand, so no shim is installed. This is accepted: the first
- * is a warned fault and the second a manual mode, the user's own line has no
- * fixed format and sits among the conversation's text, and the context share is
- * not read from it either (see the head of this file).
+ * An agent session has no status line from the app when the user switched it
+ * off (Settings, Status line: "When off, only the session controls remain";
+ * the same switch turns off the SSH shim's line), when it could not be set up
+ * (the deployed script failed its start check, or the resources or home
+ * folder path holds a character the shell reads as more than a path:
+ * launchStatuslineSetting returns undefined or null, each in a warning), or on
+ * an SSH tab the user Skipped ("Manage manually", no auto writes) and runs
+ * claude by hand. Its only source for these figures is then a status line of
+ * the user's own. Accepted: the user chose it, or it is a warned fault or a
+ * manual mode; the user's own line has no fixed format and sits among the
+ * conversation's text; and the context share is not read from it either (see
+ * the head of this file).
  */
 export function terminalTextIsStatusSource(view: { shellOnly?: boolean }): boolean {
   return view.shellOnly === true
