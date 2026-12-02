@@ -35,8 +35,8 @@ Tickets: nubbymong/aicc_planning#507, #509, #510, #511.
   That carried pause (`HostPauses.adopt`, beta.26 aggregate) logs that it
   was carried over a restart, names no Retry-After, and leaves the back-off
   at its first step: a restart is no new 429, so the next 429 with no
-  Retry-After waits about 15 minutes, not 30. An idle card shows that it is rate limited, with a live countdown to its
-  next check.
+  Retry-After waits about 15 minutes, not 30. An idle card shows that it is
+  rate limited, with a live countdown to its next check.
 - **#507, #510.** Meters read "N% used" and fill with use. The groups are In
   use, Not in use (most room first) and Not usable now. Room is the 5h
   window, else the weekly one for an account that reports no 5h window.
