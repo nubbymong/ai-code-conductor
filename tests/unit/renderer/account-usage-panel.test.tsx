@@ -207,6 +207,17 @@ describe('AccountCard: identity, D2 and ages (usage track MP4)', () => {
     expect(q(d.container, 'account-usage-from')?.textContent).toBe('Updated 1 day ago')
     d.unmount()
   })
+
+  // #509: a window a newer reading did not report is kept from an older one
+  // with its own time (readingAt); its meter says how old that figure is.
+  it('a window kept from an older reading says how old its own figure is; the others, and one past its reset, say nothing', () => {
+    const kept: UsageBucket = { ...bucket('Fable', 12, at(9, 0, 30)), readingAt: NOW - 3 * 3_600_000 }
+    const passed: UsageBucket = { ...bucket('Sonnet', 40, at(9, 40)), readingAt: NOW - 3 * 3_600_000 }
+    const r = render(<AccountCard row={row({ buckets: [bucket('5h', 34, at(15, 10)), kept, passed], stale: true, fetchedAt: NOW - 60_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    const meters = Array.from(r.container.querySelectorAll('[data-testid="account-usage-meter"]'))
+    expect(meters.map((m) => m.querySelector('[data-testid="account-usage-window-age"]')?.textContent ?? null)).toEqual([null, 'as of 3 h ago', null])
+    r.unmount()
+  })
 })
 
 // nubbymong/aicc_planning#509: an idle account whose stored sign-in has

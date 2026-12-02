@@ -19,7 +19,8 @@ export interface UsageBucket {
   /** When this window's figure was read (epoch ms), set only when it is older
    *  than the reading it is shown with: a window a newer reading did not
    *  report, kept from an older one with its own age
-   *  (nubbymong/aicc_planning#509). */
+   *  (nubbymong/aicc_planning#509). The Account usage card shows it beside
+   *  the window ("as of 3 h ago"). */
   readingAt?: number
 }
 

@@ -905,12 +905,15 @@ function fillColour(percentUsed: number): string {
 // track. The meter being sorted on is bold; a per-model bucket (Fable) is
 // small. #509: a window whose reset has passed reads 0% used (projected: the
 // account has used none of its new window as far as the app knows, and
-// nothing was read) and says when it reset.
+// nothing was read) and says when it reset. A window kept from an older
+// reading than the one the card shows (a per-model weekly window after a
+// session that reports only 5h and weekly) says how old its own figure is.
 function Meter({ bucket, now, bold, small, usedUp, loading }: { bucket: UsageBucket; now: number; bold: boolean; small: boolean; usedUp: boolean; loading: boolean }) {
   const text = small ? 'text-[0.71875rem]' : 'text-[0.75rem]'
   const projected = bucketPastReset(bucket, now)
   const used = usedNow(bucket, now)
   const when = projected ? 'reset' : usedUp ? 'back at' : 'resets'
+  const windowAge = !projected && typeof bucket.readingAt === 'number' ? relAgo(bucket.readingAt, now) : ''
   return (
     <div data-testid="account-usage-meter" data-bold={bold ? 'true' : undefined} data-projected={projected ? 'true' : undefined}>
       <div className={`flex items-baseline gap-1.5 mb-1 ${text}`}>
@@ -918,6 +921,9 @@ function Meter({ bucket, now, bold, small, usedUp, loading }: { bucket: UsageBuc
         <span className={`ml-auto tabular-nums ${bold ? 'text-text font-semibold' : 'text-subtext1'}`} data-testid="account-usage-used">{used}% used</span>
         {bucket.resetsAt && (
           <span className="text-[0.6875rem] shrink-0" style={{ color: MUTED }} data-testid="account-usage-reset">{when} {formatResetTime(bucket.resetsAt)}</span>
+        )}
+        {windowAge && (
+          <span className="text-[0.6875rem] shrink-0" style={{ color: MUTED }} data-testid="account-usage-window-age">as of {windowAge}</span>
         )}
       </div>
       <span
