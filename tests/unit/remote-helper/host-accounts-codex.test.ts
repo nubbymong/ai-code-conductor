@@ -1,0 +1,355 @@
+/**
+ * Codex accounts sign in on a machine (2.1.3-beta.25 plan phase 4,
+ * aicc_planning#482), as Claude Code's have since 2.1.3-beta.20, against a
+ * FAKE host (./fake-ssh.ts) and a fake holder: core's remote helper with the
+ * Claude Code package's accounts and the Codex package's together.
+ *
+ * - a Codex tab on an account signed in there starts with that account's own
+ *   folder as CODEX_HOME; on one not signed in there it starts nothing and
+ *   the notice names the Codex accounts signed in there; a config with no
+ *   account runs on the machine's own sign-in and reads nothing;
+ * - a sign-in tab runs Codex's own device sign-in in the account's folder;
+ * - a sign-out runs `codex logout` in that folder, and is refused while a tab
+ *   on that account runs there;
+ * - each provider's read, sign-out and Remove touch only its own folders.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import type { IPty } from 'node-pty'
+import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
+import { registerProvider } from '../../../src/main/providers'
+import { forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperPty, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount, tabAccountId } from '../../../src/main/remote-helper'
+import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { CODEX_REMOTE_ACCOUNTS, codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
+import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
+import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { _resetHostAccountsForTest, machineAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
+import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import { IPC } from '../../../src/shared/ipc-channels'
+import type { HostAccountNotice } from '../../../src/shared/host-accounts'
+import { FakeHolder } from '../main/session-helper-fake-holder'
+import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+
+const SHA = 'a'.repeat(64)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
+  codex: { path: '/usr/local/bin/codex', version: '0.157.1', models: null },
+  path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+} as RemoteMachineRecord
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/proj', detachable: false }
+const INSTALL = 'f'.repeat(32)
+
+const WORK = 'acct-00000000000000a1'
+const SPARE = 'acct-00000000000000a2'
+const FRESH = 'acct-00000000000000a3'
+const CODEX_PROFILES: HostProfile[] = [{ id: WORK, name: 'Work' }, { id: SPARE, name: 'Spare' }, { id: FRESH, name: 'Fresh' }]
+const CLAUDE_PROFILES: HostProfile[] = [{ id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' }]
+let codexHeld: HostProfile[]
+const CODEX_VIA: RemoteAccounts = { ...CODEX_REMOTE_ACCOUNTS, profiles: async () => codexHeld }
+const CLAUDE_VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => CLAUDE_PROFILES }
+
+const base = {
+  resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+  detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  runScreen: CLAUDE_RUN_SCREEN,
+}
+const claude = { ...base, id: 'claude', displayName: 'Claude', remoteLaunch: { ...claudeRemoteLaunch, accounts: () => CLAUDE_VIA } } as unknown as SessionProvider
+const codex = { ...base, id: 'codex', displayName: 'Codex', remoteLaunch: { ...codexRemoteLaunch, accounts: () => CODEX_VIA } } as unknown as SessionProvider
+
+/** A Codex sign-in's claims as the helper's field mode prints them (no token). */
+const codexSignIn = (email: string): Sign => ({ kind: 'codex', id: { 'tokens.id_token.email': email }, cr: { 'tokens.id_token.chatgpt_plan_type': 'plus', 'tokens.id_token.exp': 1_767_225_600 } })
+const claudeSignIn = (email: string): Sign => ({ kind: 'claude', id: { 'oauthAccount.emailAddress': email }, cr: { 'claudeAiOauth.subscriptionType': 'max', 'claudeAiOauth.expiresAt': 1_764_000_000_000 } })
+/** One sign-in on the host, by whose CLI's files it is in. */
+type Sign = { kind: 'claude' | 'codex'; id?: Record<string, unknown>; cr?: Record<string, unknown> }
+
+/** The machine's own sign-ins (~/.claude and ~/.codex), and every account folder under ~/.aicc/accounts. */
+let own: Sign[]
+let folders: Map<string, Sign>
+let kept: Array<Record<string, unknown>>
+let ssh: FakeSsh
+let holder: FakeHolder
+let store = ''
+let sent: Array<[string, unknown]>
+const win = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false }
+
+/** The `accounts` exec as the real script runs it: every folder of this
+ *  install, each read with the files and keys the asking provider names (a
+ *  file of the other CLI's is not there, so its read prints nothing). */
+function accountsOut(c: ExecCall): string {
+  const n = c.values[0]
+  const [ownId, , folderId] = c.values.slice(5, 8)
+  const kindOf = (file: string): Sign['kind'] => (file.endsWith('auth.json') ? 'codex' : 'claude')
+  const lines = [`AICC-HASH ${n} ok ${SHA}`]
+  const field = (slot: string, part: string, obj?: Record<string, unknown>) => { lines.push(`AICC-FIELD ${n} ${slot} ${part}`); if (obj) lines.push(JSON.stringify(obj)) }
+  const o = own.find((s) => s.kind === kindOf(ownId))
+  field('own', 'id', o?.id)
+  field('own', 'cr', o?.cr)
+  for (const [id, f] of folders) {
+    const mine = f.kind === kindOf(folderId)
+    field(id, 'id', mine ? f.id : undefined)
+    field(id, 'cr', mine ? f.cr : undefined)
+  }
+  return `${lines.join('\n')}\nAICC-RESULT ${n} end ok\n`
+}
+
+function answer(c: ExecCall): FakeAnswer {
+  const n = c.values[0]
+  switch (c.script) {
+    case 'accounts': return { stdout: accountsOut(c) }
+    case 'account': {
+      const [, , , id, mode] = c.values
+      if (!folders.has(id)) {
+        if (mode !== 'make') return { stdout: result(n, { gone: 'yes' }) }
+        folders.set(id, { kind: id.startsWith('acct-') ? 'codex' : 'claude' })
+      }
+      return { stdout: result(n, {}) }
+    }
+    case 'signout': {
+      const [, , , kind, id] = c.values
+      if (kind === 'own') return { stdout: result(n, { logout: '0' }) }
+      if (kind === 'folder' && !folders.has(id)) return { stdout: result(n, { gone: 'yes' }) }
+      const named = id === '-' ? [] : id.split(',')
+      const lines: string[] = []
+      for (const x of named) {
+        if (!folders.has(x)) continue
+        folders.delete(x)
+        lines.push(`AICC-RESULT ${n} out ${x} 0`, `AICC-RESULT ${n} removed ${x}`)
+      }
+      if (kind === 'list') for (const x of folders.keys()) lines.push(`AICC-RESULT ${n} left ${x}`)
+      return { stdout: `${lines.join('\n')}${lines.length ? '\n' : ''}AICC-RESULT ${n} end ok\n` }
+    }
+    case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept, removed: 0, skipped: 0 })}\n` }
+    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
+    case 'reads': return { stdout: result(n, {}) }
+    case 'files': case 'unsession': return { stdout: result(n, {}) }
+    default: return { code: 1 }
+  }
+}
+
+function plugIn(machines?: RemoteMachines): void {
+  ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
+  setRemoteHelperDeps({
+    platform: 'win32',
+    settings: () => ({ remoteSessionsThroughHelper: true }),
+    machines: machines ?? { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    runner: ssh,
+    bundledSha256: () => SHA,
+    systemPrefersDark: () => true,
+    onOutput: () => {},
+    log: () => {},
+    profileSignIn: () => ({}),
+  })
+}
+
+async function until(ok: () => boolean, ms = 4000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+const launchOf = () => holder.launch as { argv?: string[]; env?: Record<string, string> } | null
+const notices = () => sent.filter(([ch]) => ch === IPC.REMOTE_ACCOUNT_NOTICE).map(([, d]) => d as HostAccountNotice)
+const shown = (id: string) => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+const CODEX_TAB = { provider: 'codex' as const, codexOptions: { permissionsPreset: 'standard' as const } }
+
+function start(id: string, extra: Record<string, unknown> = {}): IPty {
+  holder = new FakeHolder(remoteSessionId(id), id, store)
+  const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX_TAB, ...extra }, 100, 30)
+  expect(pty, 'a Codex tab through the helper').not.toBeNull()
+  return pty as IPty
+}
+
+beforeEach(() => {
+  registerProvider(claude)
+  registerProvider(codex)
+  _resetHostAccountsForTest()
+  store = mkdtempSync(join(tmpdir(), 'rh-codex-acct-'))
+  own = [claudeSignIn('personal@example.com'), codexSignIn('machine@example.com')]
+  folders = new Map<string, Sign>([[WORK, codexSignIn('work@example.com')], ['profile-personal', claudeSignIn('personal@example.com')]])
+  codexHeld = CODEX_PROFILES
+  kept = []
+  sent = []
+  plugIn()
+})
+afterEach(() => {
+  setRemoteHelperDeps(null)
+  registerProvider(claude)
+  if (store) rmSync(store, { recursive: true, force: true })
+  store = ''
+})
+
+describe('a Codex tab\'s account on its machine', () => {
+  it('is its registry account id (providerAccountId), never a Claude Code profile id', () => {
+    expect(tabAccountId(CODEX_VIA, { providerAccountId: WORK, profileId: 'profile-personal' })).toBe(WORK)
+    expect(tabAccountId(CODEX_VIA, { profileId: 'profile-personal' })).toBeUndefined()
+    expect(tabAccountId(CLAUDE_VIA, { providerAccountId: WORK, profileId: 'profile-personal' })).toBe('profile-personal')
+    expect(tabAccountId(CODEX_VIA, { providerAccountId: '../x' })).toBeUndefined()
+  })
+
+  it('signed in in its own folder: the folder is brought up to date (its own config kept), then Codex starts with it as CODEX_HOME', async () => {
+    const id = 'codex-on-work'
+    const pty = start(id, { providerAccountId: WORK })
+    await until(() => launchOf() !== null)
+    expect(ssh.scripts()).toEqual(['accounts', 'account', 'hold', 'files', 'bridge'])
+    // The read is the Codex package's: its files and the claims of auth.json.
+    expect(ssh.calls[0].values.slice(5)).toEqual(['.codex/auth.json', '.codex/auth.json', 'auth.json', 'auth.json', 'tokens.id_token.email', 'tokens.id_token.chatgpt_plan_type,tokens.id_token.exp'])
+    const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
+    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep'])
+    expect(refresh.stdin.length).toBe(0)
+    expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${WORK}`)
+    expect(launchOf()?.argv).toContain('/usr/local/bin/codex')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('not signed in there: nothing starts, and the notice names the Codex accounts signed in there, none of Claude Code\'s', async () => {
+    const id = 'codex-on-spare'
+    start(id, { providerAccountId: SPARE })
+    await until(() => notices().length === 1)
+    const n = notices()[0]
+    expect(n.kind).toBe('launch-refused')
+    if (n.kind !== 'launch-refused') return
+    expect(n.refusal).toMatchObject({ provider: 'codex', profileId: SPARE, state: 'not-signed-in', signedInThere: [WORK] })
+    expect(n.refusal.text).toBe('Spare is not signed in on Rocky (dev@rocky.lan:22), so this tab started nothing. Sign it in on that machine from the Machines page, or start this tab on an account that is signed in there.')
+    expect(launchOf()).toBeNull()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts', async () => {
+    const id = 'codex-own'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    expect(ssh.scripts()).not.toContain('accounts')
+    expect(ssh.scripts()).not.toContain('account')
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // Plan phase 4 fix round 2: an account this computer starts no session on
+  // now (made inactive, or blocked) starts none on a machine either, even
+  // while it is signed in there.
+  it('on an account that needs attention on this computer: nothing starts though it is signed in there, the machine is not read, and the tab says why with no notice', async () => {
+    codexHeld = CODEX_PROFILES.map((p) => (p.id === WORK ? { ...p, stopped: true as const } : p))
+    const id = 'codex-on-parked-work'
+    start(id, { providerAccountId: WORK })
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    await until(() => shown(id).includes(note))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts()).toEqual([])
+    expect(launchOf()).toBeNull()
+    expect(notices()).toEqual([])
+    forgetRemoteHelperTab(id)
+  })
+
+  it('on such an account, a session kept for the tab there is still attached, and nothing is launched', async () => {
+    const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+    plugIn({ findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines)
+    codexHeld = CODEX_PROFILES.map((p) => (p.id === WORK ? { ...p, stopped: true as const } : p))
+    const id = 'codex-kept-parked'
+    holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launch = { t: 'term.launch' }
+    holder.child = 'running'
+    kept = [{ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }]
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, ...CODEX_TAB, providerAccountId: WORK }, 100, 30) as IPty
+    expect(pty).not.toBeNull()
+    await until(() => holder.attaches > 0)
+    expect(ssh.scripts()).toEqual(['list', 'bridge'])
+    expect(notices()).toEqual([])
+    expect(holder.launch).toEqual({ t: 'term.launch' })
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+describe('a Codex sign-in tab', () => {
+  it('makes the account\'s folder and runs Codex\'s own device sign-in in it; its end reads the machine and tells the renderer', async () => {
+    const id = 'codex-signin'
+    start(id, { providerAccountId: FRESH, remoteAccountSignIn: true, shellOnly: true })
+    await until(() => launchOf() !== null)
+    expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
+    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep'])
+    expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/codex', 'login', '--device-auth'])
+    expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${FRESH}`)
+    folders.set(FRESH, codexSignIn('fresh@example.com'))
+    holder.exitChild(0)
+    await until(() => notices().length === 1)
+    // No email of a Codex account is known here: its own folder signed in is its own.
+    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: FRESH, state: 'signed-in-here', provider: 'codex' })
+    forgetRemoteHelperTab(id)
+  })
+
+  it('names its account by the Codex account id: a Claude Code profile id alone is no Codex account', async () => {
+    const id = 'codex-signin-noacct'
+    start(id, { profileId: 'profile-personal', remoteAccountSignIn: true, shellOnly: true })
+    await until(() => sent.some(([ch, d]) => ch === `pty:data:${id}` && String(d).includes('no account of this computer was named')))
+    expect(ssh.scripts()).toEqual([])
+  })
+})
+
+describe('reads, sign-out and Remove, per provider', () => {
+  it('each provider\'s read takes its own folders only: neither names the other\'s as a folder of an account no longer held', async () => {
+    const reads = await readRemoteAccounts()
+    expect(reads.map((r) => r.provider ?? 'claude')).toEqual(['claude', 'codex'])
+    const [cl, cx] = reads
+    expect(cl.others).toEqual([])
+    expect(cx.others).toEqual([])
+    expect(cx.accounts.map((a) => [a.profileId, a.state])).toEqual([[WORK, 'signed-in-here'], [SPARE, 'not-signed-in'], [FRESH, 'not-signed-in']])
+    // The expiry is the ID token's, in seconds, held as ms.
+    expect(cx.accounts[0].facts).toEqual({ identity: 'work@example.com', plan: 'plus', tier: null, expiresAt: 1_767_225_600_000, credentials: true })
+    // The machine's own Codex sign-in is read, and never taken for an account this computer knows no email of.
+    expect(cx.own?.identity).toBe('machine@example.com')
+    expect(cl.accounts).toEqual([expect.objectContaining({ profileId: 'profile-personal', state: 'signed-in-here' })])
+    // Each provider's record is its own: the Claude Code one is as it was.
+    expect(machineAccounts(MACHINE.did, CLAUDE_PROFILES)).toEqual(cl)
+    const state = await remoteAccountsState()
+    expect(state.machines.map((m) => m.provider ?? 'claude')).toEqual(['claude', 'codex'])
+  })
+
+  it('a provider this computer holds no account of is not read there', async () => {
+    codexHeld = []
+    await readRemoteAccounts()
+    expect(ssh.scripts()).toEqual(['accounts'])
+    expect(ssh.calls[0].values[5]).toBe('.claude.json')
+  })
+
+  it('Sign out of a Codex account runs `codex logout` with its folder as CODEX_HOME, then only that folder goes', async () => {
+    const r = await signOutRemoteAccount({ did: MACHINE.did, profileId: WORK })
+    expect(r).toMatchObject({ ok: true, signedOutWithService: true, state: 'not-signed-in', message: 'Signed Work out on Rocky (dev@rocky.lan:22), and removed its folder there.' })
+    const out = ssh.calls.find((c) => c.script === 'signout') as ExecCall
+    expect(out.values.slice(3)).toEqual(['folder', WORK, 'CODEX_HOME', 'codex', 'logout'])
+    expect([...folders.keys()]).toEqual(['profile-personal'])
+  })
+
+  it('Sign out is refused while a tab on that Codex account runs there', async () => {
+    const id = 'codex-running'
+    const pty = start(id, { providerAccountId: WORK })
+    await until(() => launchOf() !== null)
+    const r = await signOutRemoteAccount({ did: MACHINE.did, profileId: WORK })
+    expect(r).toEqual({ ok: false, message: 'A tab on that account runs on Rocky (dev@rocky.lan:22). Close it, then sign out.' })
+    expect(folders.has(WORK)).toBe(true)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('Remove signs out each provider\'s folders by its own CLI, and each names only its own', async () => {
+    folders.set('acct-00000000000000ff', codexSignIn('gone@example.com'))
+    const r = await signOutForRemove(MACHINE)
+    const outs = ssh.calls.filter((c) => c.script === 'signout')
+    expect(outs.map((c) => c.values.slice(3))).toEqual([
+      ['list', 'profile-personal', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
+      ['list', `${WORK},${SPARE},${FRESH}`, 'CODEX_HOME', 'codex', 'logout'],
+    ])
+    expect(r.ok).toBe(true)
+    // The Codex folder of an account no longer held is left and named once, by the Codex sign-out only.
+    expect(r.message).toBe('Signed out Personal there first. Signed out Work there first. An account no longer on this computer stays signed in there: sign it out there, or end that sign-in in your ChatGPT account settings on chatgpt.com.')
+  })
+})

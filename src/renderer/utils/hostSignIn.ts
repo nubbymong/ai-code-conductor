@@ -19,13 +19,20 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { goToSession } from '../lib/goToSession'
 import { hostAccountNamer, machineLabel, signInConfigFor, type HostMachineRef } from './hostAccounts'
+import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { registryHostAccounts, registryHostNamer, signsInByRegistry } from './hostProviderAccounts'
+import type { ProviderId } from '../../shared/types'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 
 /** The account's name as the app's lists name it (its profile's name, else
  *  its alias, else its email), over the stores. Phase 5 round 5 (R5-2): by
  *  the one naming rule, hostAccountNamer. Final review round 3 (F3-1): with
  *  its words for an account with no name, or one this computer does not
  *  hold, in lower case, as they end the tab's name. */
-export function hostAccountName(profileId: string): string {
+export function hostAccountName(profileId: string, provider?: ProviderId): string {
+  // 2.1.3-beta.25 phase 4: a registry account (Codex) by the registry's name for it.
+  if (signsInByRegistry(provider)) return registryHostNamer(registryHostAccounts(useProviderAccountsStore.getState().snapshot, provider ?? DEFAULT_PROVIDER_ID), NOT_HELD_ACCOUNT)(profileId)
   return hostAccountNamer(useAccountProfilesStore.getState().profiles, useSettingsStore.getState().settings.accountAliases)(profileId)
 }
 
@@ -37,9 +44,11 @@ export function hostSignInTabLabel(machine: string, who: string): string {
 /**
  * Open a sign-in tab for `profileId` on `machine` and bring it forward.
  * Refused, saying why, when no saved SSH config that the session helper
- * takes reaches that machine.
+ * takes reaches that machine. 2.1.3-beta.25 plan phase 4: `provider`, whose
+ * account it is (absent: Claude Code's): a Codex account's tab names it by
+ * `providerAccountId` and runs Codex's own device sign-in there.
  */
-export function openHostSignInTab(machine: HostMachineRef, profileId: string): { ok: true; sessionId: string } | { ok: false; why: string } {
+export function openHostSignInTab(machine: HostMachineRef, profileId: string, provider?: ProviderId): { ok: true; sessionId: string } | { ok: false; why: string } {
   const config = signInConfigFor(machine, useConfigStore.getState().configs)
   const where = machineLabel(machine)
   if (!config?.sshConfig) {
@@ -49,7 +58,7 @@ export function openHostSignInTab(machine: HostMachineRef, profileId: string): {
   const id = generateId()
   useSessionStore.getState().addSession({
     id,
-    label: hostSignInTabLabel(where, hostAccountName(profileId)),
+    label: hostSignInTabLabel(where, hostAccountName(profileId, provider)),
     workingDirectory: '',
     model: '',
     // The default colour of tabs the app opens itself (as useReauthAccount).
@@ -59,8 +68,10 @@ export function openHostSignInTab(machine: HostMachineRef, profileId: string): {
     sessionType: 'ssh',
     shellOnly: true,
     transient: true,
-    provider: 'claude',
-    profileId,
+    ...(signsInByRegistry(provider)
+      // Its spawn is a Codex one, which carries its options (none is used by a sign-in).
+      ? { provider, providerAccountId: profileId, codexOptions: config.codexOptions ?? { permissionsPreset: 'read-only' as const } }
+      : { provider: DEFAULT_PROVIDER_ID, profileId }),
     remoteAccountSignIn: true,
     sshConfig: {
       host: s.host,

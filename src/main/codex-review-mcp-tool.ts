@@ -15,7 +15,7 @@ import { isHomeOrAncestor } from './path-utils'
 import { tryGetProviderPackage } from './providers/core'
 import type { AccountsService, ProviderRemoteReview, ProviderReviewOperations, ReviewUsage, ReviewRunResult } from './providers/core'
 import { getAccountsService } from './provider-accounts'
-import { providerLaunchRefusal } from './provider-launch-gate'
+import { providerLaunchRefusal, providerProbeRefusal } from './provider-launch-gate'
 import type { ProviderId, ProviderLaunchRefusal } from '../shared/providers'
 import { recordReview } from './codex-review-usage'
 import { logInfo } from './debug-logger'
@@ -30,6 +30,7 @@ import {
   REVIEW_TIMEOUT_MS, TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX, formatTimeoutForMessage, reviewArgsSchema, buildClaudePrompt, buildCodexPrompt, chooseCodexReview, chooseClaudeReview, claudeReviewEnvironment, codexRanOn, claudeRanOn, codexReviewChoiceText, claudeReviewChoiceText, MAX_REVIEWS_PER_SESSION, reviewsInFlight, type ReviewArgs, type ReviewToolResult, type ReviewMaterial, type ReviewPick, type ReviewPickResult,
 } from './review-request'
 import { REMOTE_REVIEW_NOT_ENABLED, remoteReviewOffered, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewHost } from './codex-review-remote'
+import { REMOTE_CLAUDE_REVIEW_NOT_ENABLED, remoteClaudeReviewOffered, runRemoteClaudeReview } from './claude-review-remote'
 
 /** `ranOn` null: the reviewer never started, so the footer names no model. */
 function formatFooter(usage: ReviewUsage | undefined, name: string, ranOn: string | null): string {
@@ -608,6 +609,84 @@ export function registerRemoteCodexReviewTool(
       getBoundSessionId,
       'Codex review unavailable: this MCP connection has no bound Conductor session. Restart the tab from inside AI Code Conductor.',
       REMOTE_REVIEW_NOT_ENABLED,
+    ),
+  )
+}
+
+// ── claude_review for a remote session (2.1.3-beta.25 plan phase 4, aicc_planning#482) ──
+//
+// The mirror of the above: a Codex session through the session helper is
+// offered claude_review while its machine's record names Claude Code, and the
+// review runs there (claude-review-remote.ts runRemoteClaudeReview), on the
+// machine's own Claude Code sign-in: never on this computer, and never on an
+// account of it.
+
+/** The Claude Code package's review on another machine (core's
+ *  ProviderRemoteReview), as the registry holds it; undefined before the
+ *  package is registered with its reviewer. */
+export function registeredClaudeRemoteReview(): ProviderRemoteReview | undefined {
+  return defaultClaudeReviewDeps.reviewer()?.remote
+}
+
+/** The running app's deps for a Claude review on a machine. */
+function runningAppRemoteClaudeDeps(host: RemoteReviewHost | null): RemoteReviewDeps | null {
+  if (!host) return null
+  return {
+    ...host,
+    registry: () => getRegistry(),
+    launchRefusal: (providerId) => providerLaunchRefusal(providerId),
+    reviewer: () => registeredClaudeRemoteReview(),
+    onUsage: (sid, usage) => CLAUDE_SPEC.onUsage?.(sid, usage),
+  }
+}
+
+/** Whether a registered remote session's connection is offered claude_review:
+ *  its machine's record names Claude Code (its last Check found it there).
+ *  Fix round 1: and Claude Code is on here, by main's one launch rule, as the
+ *  local offer (reviewReady) and the other direction (codexEnabled) are
+ *  gated: a call while it is off would only be refused. Fix round 2: asked
+ *  in its silent form (providerProbeRefusal), since an offer starts nothing:
+ *  a connection made while Claude Code is off logs no launch refusal. */
+export function remoteClaudeReviewReady(
+  target: RemoteReviewTarget | null,
+  host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost,
+  launchRefusal: (providerId: ProviderId) => ProviderLaunchRefusal | null = providerProbeRefusal,
+): boolean {
+  if (launchRefusal('claude') !== null) return false
+  return remoteClaudeReviewOffered(target, host)
+}
+
+/**
+ * Register claude_review for a registered remote Codex session's connection:
+ * the same tool, run on the session's machine (runRemoteClaudeReview). The
+ * session id comes from the connection only, as registerClaudeReviewTool's
+ * rule is. Its model and effort lists are this app's Claude lists (Claude
+ * Code lists none to read on a machine).
+ */
+export function registerRemoteClaudeReviewTool(
+  server: any,  // McpServer (lazy-typed in conductor-mcp-server.ts)
+  zMod: any,    // zod module (lazy-loaded)
+  getBoundSessionId: () => string | null,
+  getTarget: (sessionId: string) => RemoteReviewTarget | null,
+  deps: RemoteReviewDeps | null = runningAppRemoteClaudeDeps(remoteReviewHost),
+): void {
+  const registry: ModelRegistry = deps ? deps.registry() : getRegistry()
+  const bound = getBoundSessionId()
+  const target = bound ? getTarget(bound) : null
+  let machine: RemoteMachineRecord | null = null
+  try { machine = target && deps ? deps.machine(target.did) : null } catch { machine = null }
+  const where = machine ? machineName(machine) : 'the machine this session runs on'
+  server.tool(
+    'claude_review',
+    `Get a Claude Code review of a change. Use when the user asks for a "Claude review" or "second opinion". This session runs on ${where}, and the review runs there too, with that machine's own Claude Code sign-in: the change is read there and Claude Code runs there, never on the user's computer. The mode arg picks scope: "working" for uncommitted changes to tracked files (no extra arg), "range" for a git revision range (provide range, e.g. "HEAD~1..HEAD"), "paths" for specific files (provide paths). Optional focus directs Claude's attention. Read-only: it can read files in the session's folder there, nothing else. Optional model and effort choose the Claude model and the effort level it runs on: each lists the values it takes, and any other value is refused with that list; unset, it runs on Claude Code's defaults for the machine's own sign-in. Returns the review markdown plus a footer naming the machine, the model and the effort it ran on and where each came from (caller or default; the model as Claude Code reports it, or marked not confirmed), and its token usage. The Conductor session id is resolved automatically from the MCP connection -- no need to pass it.`,
+    reviewToolShape(zMod, RANGE_TEXT, claudeReviewChoiceText(registry)),
+    reviewHandler(
+      (args, _optedIn, _cwd, signal) => runRemoteClaudeReview(args, getTarget(String(args.cccSessionId)), deps, signal),
+      () => new Set<string>(),
+      (sessionId: string) => getTarget(sessionId)?.cwd ?? null,
+      getBoundSessionId,
+      'Claude review unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+      REMOTE_CLAUDE_REVIEW_NOT_ENABLED,
     ),
   )
 }

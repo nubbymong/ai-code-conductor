@@ -490,7 +490,7 @@ export const codexCapabilities: ProviderCapabilities = {
   'session.launch': { state: 'supported' },
   'session.history': { state: 'unknown', note: 'the resume picker works today; the provider-contract history listing returns nothing until the Codex adapter slice wires it' },
   'session.cloud': { state: 'unsupported', note: 'Codex has no cloud-agent surface' },
-  'session.ssh': { state: 'supported', note: 'through the session helper on a Linux machine only (remote-launch.ts, plan phase 2 of 2.1.3-beta.25), on that machine\'s own Codex sign-in; never the usual SSH path: where the helper cannot take a tab, nothing starts and the tab says the step' },
+  'session.ssh': { state: 'supported', note: 'through the session helper on a Linux machine only (remote-launch.ts, plan phases 2 and 4 of 2.1.3-beta.25), on its Codex account signed in on that machine, else that machine\'s own Codex sign-in; never the usual SSH path: where the helper cannot take a tab, nothing starts and the tab says the step' },
 }
 
 /** The declaration once the composition root wires the registry's realms:

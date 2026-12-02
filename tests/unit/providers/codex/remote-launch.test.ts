@@ -41,7 +41,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
-import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE } from '../../../../src/main/providers/codex/remote-launch'
+import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
@@ -266,13 +266,111 @@ describe('Plan mode: the launch names /plan for the first ready prompt', () => {
   })
 })
 
-describe('no account on the machine yet (phase 4)', () => {
-  it('runs on the machine\'s own sign-in; a launch on an account\'s folder or a sign-in is refused, never run on the machine\'s own', () => {
+describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
+  const FOLDER = '/home/dev/.aicc/accounts/acct-0123456789abcdef'
+
+  it('a config with no account runs on the machine\'s own sign-in: no CODEX_HOME is named', () => {
     const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, [])
     expect(Object.keys(l.env).some((k) => k.toUpperCase() === 'CODEX_HOME')).toBe(false)
-    expect(codexRemoteLaunch.accounts).toBeUndefined()
-    expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: '/home/dev/.aicc/accounts/p1' }), MACHINE, HELPER, [])).toThrow(new Error("Codex accounts do not run on other machines yet; a Codex session there runs on the machine's own Codex sign-in"))
-    expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { signIn: {} }), MACHINE, HELPER, [])).toThrow(/do not sign in on other machines yet/)
+  })
+
+  it('a tab on an account signed in there runs with that account\'s own folder as CODEX_HOME, and is otherwise the same launch', () => {
+    const own = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, [])
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }), MACHINE, HELPER, [])
+    expect(l.env.CODEX_HOME).toBe(FOLDER)
+    expect(l.program).toBe(own.program)
+    expect(l.args).toEqual(own.args)
+    expect({ ...l.env, CODEX_HOME: undefined }).toEqual({ ...own.env, CODEX_HOME: undefined })
+    expect(l.hookKinds).toEqual(own.hookKinds)
+  })
+
+  it('a folder that is not an absolute path of plain characters is refused, never named to Codex', () => {
+    for (const configDir of ['relative/acct-0123456789abcdef', '/home/dev/.aicc/accounts/acct\n0123']) {
+      expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir }), MACHINE, HELPER, [])).toThrow(/cannot be named to Codex safely/)
+    }
+  })
+
+  it('a sign-in tab runs Codex\'s own device sign-in in the account\'s folder, with no session file, hook or tool', () => {
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: { email: 'a@b.c' } }), MACHINE, HELPER, [])
+    expect(l.program).toBe(MACHINE.codex?.path)
+    expect(l.args).toEqual(['login', '--device-auth'])
+    expect(l.env).toEqual({ CODEX_HOME: FOLDER })
+    expect(l.files).toEqual([])
+    expect(l.statusKeep).toEqual([])
+    expect(l.hookKeep).toEqual([])
+    expect(l.hookKinds).toBeUndefined()
+  })
+
+  it('a sign-in with no account folder is refused: it would sign in the machine\'s own', () => {
+    expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { signIn: {} }), MACHINE, HELPER, [])).toThrow(/needs the account's own folder there/)
+  })
+
+  it('the sign-in and sign-out words are the ones this computer runs (cli-runner.ts)', async () => {
+    const { codexCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
+    const words = (op: 'login-device' | 'logout'): string[] => {
+      const c = codexCommandLine('/codex', op, 'linux', {})
+      if ('refused' in c) throw new Error(c.refused)
+      return [...c.args]
+    }
+    expect([...CODEX_SIGN_IN_ARGS]).toEqual(words('login-device'))
+    const a = codexRemoteLaunch.accounts?.()
+    expect(a?.signOut.args).toEqual(words('logout'))
+    expect(a?.signOut.program).toBe('codex')
+  })
+
+  it('its accounts are its registry ids, each in a folder of its own, read by the claims of auth.json and never a token', () => {
+    const a = codexRemoteLaunch.accounts?.()
+    expect(a).toBe(CODEX_REMOTE_ACCOUNTS)
+    expect(a?.provider).toBe('codex')
+    expect(a?.accountOption).toBe('providerAccountId')
+    expect(a?.owns?.('acct-0123456789abcdef')).toBe(true)
+    // A Claude Code profile id is never a Codex folder.
+    for (const id of ['profile-mabc12-0a1b2c', 'acct-NOTHEX0123456789', 'acct-0123', 'realm-0123456789abcdef', 'work']) expect(a?.owns?.(id)).toBe(false)
+    expect(a?.files).toEqual({ own: { identity: '.codex/auth.json', credentials: '.codex/auth.json' }, folder: { identity: 'auth.json', credentials: 'auth.json' } })
+    expect(a?.keys).toEqual({ identity: 'tokens.id_token.email', plan: 'tokens.id_token.chatgpt_plan_type', expiresAt: 'tokens.id_token.exp' })
+    for (const k of Object.values(a?.keys ?? {})) expect(k).not.toMatch(/access|refresh|api_key|OPENAI/i)
+    expect(a?.expiresIn).toBe('s')
+    expect(a?.folderMatch).toBe('folder')
+    expect(a?.configVar).toBe('CODEX_HOME')
+    expect(a?.links).toEqual({ home: '.codex', folders: ['sessions', 'prompts', 'skills'], files: ['AGENTS.md'] })
+    // The folder's config.toml is Codex's own: no settings copy is made.
+    expect(a?.settingsCopy).toBeUndefined()
+  })
+
+  it('this computer\'s Codex accounts are every registry Codex account not archived and not its own ~/.codex, named as the app names them; one that starts no session now is marked so', async () => {
+    const snapshot = {
+      registry: { mode: 'ready' },
+      identities: [{ id: 'idn-1', friendlyName: ' Work ', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],
+      accounts: [
+        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false },
+        { id: 'acct-00000000000000a2', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'Second' },
+        { id: 'acct-00000000000000a3', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false },
+        { id: 'acct-00000000000000a4', providerId: 'codex', identityId: 'idn-1', lifecycle: 'archived', external: false },
+        { id: 'acct-00000000000000a5', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: true },
+        { id: 'acct-00000000000000a6', providerId: 'claude', identityId: 'idn-1', lifecycle: 'active', external: false },
+        // Fix round 2: listed, but marked as starting no session now.
+        { id: 'acct-00000000000000a7', providerId: 'codex', identityId: 'idn-2', lifecycle: 'inactive', external: false, providerLabel: 'Parked' },
+        { id: 'acct-00000000000000a8', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', operationalState: 'blocked', external: false, providerLabel: 'Held' },
+      ],
+    }
+    const pa = await import('../../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ snapshot: () => snapshot } as never)
+    try {
+      expect(await CODEX_REMOTE_ACCOUNTS.profiles()).toEqual([
+        { id: 'acct-00000000000000a1', name: 'Work' },
+        { id: 'acct-00000000000000a2', name: 'Second' },
+        { id: 'acct-00000000000000a3' },
+        { id: 'acct-00000000000000a7', name: 'Parked', stopped: true },
+        { id: 'acct-00000000000000a8', name: 'Held', stopped: true },
+      ])
+      // A registry that does not read is said as such, never as no accounts.
+      spy.mockReturnValue({ snapshot: () => ({ ...snapshot, registry: { mode: 'recovery', reason: 'unreadable' } }) } as never)
+      await expect(CODEX_REMOTE_ACCOUNTS.profiles()).rejects.toThrow(/did not read/)
+      spy.mockReturnValue(null)
+      await expect(CODEX_REMOTE_ACCOUNTS.profiles()).rejects.toThrow(/did not read/)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('is helper-only: a Codex session has no usual SSH path', () => {

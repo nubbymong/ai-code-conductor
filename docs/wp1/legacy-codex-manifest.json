@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T03:39:32.295Z",
-  "head": "c5eb0b55c1e07506513b2eb0a996887db3bb9be8",
-  "tree": "e32495e28b68c2a1847e1049ee7f93893bbed6e8",
+  "generatedAt": "2026-12-02T03:59:46.490Z",
+  "head": "b452611b4cb5779b6a8691e7102f77448b0da194",
+  "tree": "b87d803959a4045c24db9e167a5602a40240424e",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4213,
-  "excludedFileCount": 697,
-  "scannedFileCount": 3516,
+  "trackedFileCount": 4217,
+  "excludedFileCount": 694,
+  "scannedFileCount": 3523,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1211,
-  "pathDigest": "1c0fe7bda9762c49f91c2c13dae3bcc8bdf7b8e98042459e88dbad403e919caf",
+  "matchedPathCount": 1231,
+  "pathDigest": "067f48f937335e74411b63d3d947ca3351ab357b13668163d023df55a00678d2",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 186
+      "lineCount": 189
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1220,6 +1220,15 @@
       "lineCount": 3
     },
     {
+      "path": "helper/src/claims.rs",
+      "predicates": [
+        "P04",
+        "P09",
+        "P14"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "helper/src/codex_status.rs",
       "predicates": [
         "P01",
@@ -1227,6 +1236,13 @@
         "P14"
       ],
       "lineCount": 90
+    },
+    {
+      "path": "helper/src/field.rs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 3
     },
     {
       "path": "helper/src/hook.rs",
@@ -1673,6 +1689,13 @@
       "lineCount": 1
     },
     {
+      "path": "src/main/claude-review-remote.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "src/main/cloud-agent-manager.ts",
       "predicates": [
         "P05",
@@ -1702,9 +1725,10 @@
       "predicates": [
         "P01",
         "P04",
+        "P05",
         "P14"
       ],
-      "lineCount": 76
+      "lineCount": 80
     },
     {
       "path": "src/main/codex-review-remote.ts",
@@ -1731,7 +1755,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 92
+      "lineCount": 94
     },
     {
       "path": "src/main/conductor-tools-groups.ts",
@@ -2091,7 +2115,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "src/main/providers/claude/legacy-store.ts",
@@ -2109,6 +2133,13 @@
     },
     {
       "path": "src/main/providers/claude/remote-launch.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "src/main/providers/claude/remote-review.ts",
       "predicates": [
         "P14"
       ],
@@ -2406,7 +2437,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 96
+      "lineCount": 164
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2559,7 +2590,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 95
+      "lineCount": 97
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -2579,12 +2610,19 @@
       "lineCount": 304
     },
     {
+      "path": "src/main/remote-helper/host-accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "src/main/remote-helper/index.ts",
       "predicates": [
         "P07",
         "P14"
       ],
-      "lineCount": 16
+      "lineCount": 22
     },
     {
       "path": "src/main/remote-helper/machines.ts",
@@ -2592,7 +2630,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 36
+      "lineCount": 37
     },
     {
       "path": "src/main/remote-helper/route.ts",
@@ -2918,7 +2956,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 85
+      "lineCount": 90
     },
     {
       "path": "src/renderer/components/AccountsPanel.tsx",
@@ -3004,6 +3042,13 @@
       "lineCount": 6
     },
     {
+      "path": "src/renderer/components/HostSignInNotice.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 7
+    },
+    {
       "path": "src/renderer/components/InsightsPage.tsx",
       "predicates": [
         "P05",
@@ -3066,6 +3111,13 @@
       "lineCount": 70
     },
     {
+      "path": "src/renderer/components/RemoteMachinesSection.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
       "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
       "predicates": [
         "P05",
@@ -3081,7 +3133,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 118
+      "lineCount": 121
     },
     {
       "path": "src/renderer/components/SessionDialog/CodexFormFields.tsx",
@@ -3090,7 +3142,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 46
+      "lineCount": 55
     },
     {
       "path": "src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx",
@@ -3146,7 +3198,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 59
+      "lineCount": 58
     },
     {
       "path": "src/renderer/components/TitleBar.tsx",
@@ -3468,6 +3520,13 @@
       "lineCount": 8
     },
     {
+      "path": "src/renderer/hooks/useHelperTabHost.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/renderer/hooks/useKeyboardShortcuts.ts",
       "predicates": [
         "P11"
@@ -3767,10 +3826,11 @@
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
+        "P04",
         "P10",
         "P11"
       ],
-      "lineCount": 13
+      "lineCount": 18
     },
     {
       "path": "src/renderer/providers/core/descriptor.ts",
@@ -3835,6 +3895,13 @@
       "lineCount": 7
     },
     {
+      "path": "src/renderer/stores/hostAccountsStore.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/renderer/stores/insightsStore.ts",
       "predicates": [
         "P05",
@@ -3896,7 +3963,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 256
+      "lineCount": 271
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -3937,12 +4004,42 @@
       "lineCount": 1
     },
     {
+      "path": "src/renderer/utils/helperSwitch.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/renderer/utils/hostAccounts.ts",
+      "predicates": [
+        "P04",
+        "P11"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "src/renderer/utils/hostProviderAccounts.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "src/renderer/utils/hostSignIn.ts",
+      "predicates": [
+        "P07",
+        "P11"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "src/renderer/utils/launchAccount.ts",
       "predicates": [
         "P05",
         "P11"
       ],
-      "lineCount": 19
+      "lineCount": 20
     },
     {
       "path": "src/renderer/utils/logging-consent.ts",
@@ -3989,7 +4086,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 194
+      "lineCount": 204
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4057,6 +4154,14 @@
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/shared/host-accounts.ts",
+      "predicates": [
+        "P04",
+        "P14"
+      ],
+      "lineCount": 6
     },
     {
       "path": "src/shared/insights-codex-report.ts",
@@ -4138,7 +4243,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 5
+      "lineCount": 6
     },
     {
       "path": "src/shared/sentinel-types.ts",
@@ -5109,7 +5214,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 86
+      "lineCount": 96
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",
@@ -5576,6 +5681,14 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/main/claude-review-remote.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "tests/unit/main/cli-command-ipc.test.ts",
       "predicates": [
         "P13"
@@ -5982,7 +6095,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 35
+      "lineCount": 42
     },
     {
       "path": "tests/unit/main/conductor-mcp-review-switches.test.ts",
@@ -7418,7 +7531,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 105
+      "lineCount": 150
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -7765,6 +7878,18 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 86
     },
     {
       "path": "tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
@@ -8219,7 +8344,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 32
     },
     {
       "path": "tests/unit/renderer/codex-title-busy.test.ts",
@@ -8418,6 +8543,24 @@
       "lineCount": 304
     },
     {
+      "path": "tests/unit/renderer/host-accounts-lines.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 16
+    },
+    {
+      "path": "tests/unit/renderer/host-codex-accounts.test.tsx",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 86
+    },
+    {
       "path": "tests/unit/renderer/image-transfer-fetch-request.test.ts",
       "predicates": [
         "P13"
@@ -8457,7 +8600,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 89
+      "lineCount": 108
     },
     {
       "path": "tests/unit/renderer/launch-always-new.test.tsx",
@@ -8510,6 +8653,13 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/renderer/machines-nav.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/machines-page.test.tsx",
@@ -8735,6 +8885,13 @@
       "lineCount": 3
     },
     {
+      "path": "tests/unit/renderer/remote-machines-accounts.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
       "predicates": [
         "P05",
@@ -8810,7 +8967,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 121
+      "lineCount": 145
     },
     {
       "path": "tests/unit/renderer/session-dialog-codex-extra-args.test.tsx",
@@ -9115,7 +9272,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 174
+      "lineCount": 181
     },
     {
       "path": "tests/unit/renderer/terminalview-console-repaint.test.tsx",
@@ -9138,7 +9295,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 25
+      "lineCount": 30
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",
@@ -9509,7 +9666,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 523,
+      "lineCount": 539,
       "truncated": true
     },
     {

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "1c0fe7bda9762c49f91c2c13dae3bcc8bdf7b8e98042459e88dbad403e919caf",
-  "manifestHead": "c5eb0b55c1e07506513b2eb0a996887db3bb9be8",
+  "manifestPathDigest": "067f48f937335e74411b63d3d947ca3351ab357b13668163d023df55a00678d2",
+  "manifestHead": "b452611b4cb5779b6a8691e7102f77448b0da194",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1800,6 +1800,18 @@
       "note": "P14: the draw-codex line and its comment name Codex as the CLI whose screen it stands in for"
     },
     {
+      "path": "helper/src/claims.rs",
+      "predicates": [
+        "P04",
+        "P09",
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); helper/src/claims.rs tests (cargo test), tests/unit/providers/codex/remote-launch.test.ts",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "helper/src/codex_status.rs",
       "predicates": [
         "P01",
@@ -1810,6 +1822,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) helper module (helper/src/codex_status.rs): for a Codex session on another machine whose launch sets AICC_HELPER_STATUS_FROM, the hook mode reads the end of Codex's one session file for the event's conversation under CODEX_HOME (else ~/.codex) and posts only numbers and labels (model, effort, token counts, context window, limits, the reading's time) as the session's status; the four folders and the file the user's own and no link, at most 1 GiB, the last 512 KiB read, a line over 64 KiB not parsed (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts; fix round 1: a CODEX_HOME reached through a link is matched and walked by its resolved folder too, as Codex resolves the CODEX_HOME it is given (WP1.68); helper/src/codex_status.rs (a_linked_codex_home_is_matched_by_its_resolved_folder), tests/live/remote-helper-device.live.ts",
       "note": "P04: the name of the variable that names Codex's home folder, read from the session's own environment (never set or written by the helper)"
+    },
+    {
+      "path": "helper/src/field.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): the session helper's field mode names the claim keys of a Codex sign-in (helper/src/claims.rs) in its list; it reads display fields only, never a token; no legacy Codex code path (WP1.68); helper/src/claims.rs tests, tests/wp1/legacy-codex-gate.test.ts",
+      "note": "the claims are the email, plan and expiry of the ID token in Codex's auth.json on a remote machine"
     },
     {
       "path": "helper/src/hook.rs",
@@ -2447,6 +2469,16 @@
       "note": ""
     },
     {
+      "path": "src/main/claude-review-remote.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/main/claude-review-remote.test.ts",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "src/main/cloud-agent-manager.ts",
       "predicates": [
         "P05",
@@ -2485,6 +2517,7 @@
       "predicates": [
         "P01",
         "P04",
+        "P05",
         "P14"
       ],
       "category": "REVIEW-MCP",
@@ -3106,6 +3139,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 2, review fix round 1 (nubbymong/aicc_planning#481): a file absent from the baseline, now mentioning Codex in a comment only: claudeRemoteProgram refuses a machine whose Check found no Claude Code, now that a Check passes with Codex alone, as Codex's launch refuses one with no Codex; no Codex code path (WP1.38, WP1.68); tests/unit/remote-helper/remote-launch.test.ts",
       "note": "P14: the comment naming Codex"
+    },
+    {
+      "path": "src/main/providers/claude/remote-review.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/main/claude-review-remote.test.ts",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "src/main/providers/claude/review-launch.ts",
@@ -3765,6 +3808,16 @@
       "note": "WP2 commit 4: the Codex branch runs only from the prepared launch (executable, realm env with CODEX_HOME, sessions folder) and holds its account lease until its process ends; the binding and lease are taken in pty:spawn through the accounts service. The Claude branch is unchanged (withProfileHome); running Claude sessions are counted for a Claude switch-off. Codex identity capture removed"
     },
     {
+      "path": "src/main/remote-helper/host-accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/remote-helper/host-accounts-codex.test.ts",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "src/main/remote-helper/index.ts",
       "predicates": [
         "P07",
@@ -4361,6 +4414,16 @@
       "note": ""
     },
     {
+      "path": "src/renderer/components/HostSignInNotice.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "src/renderer/components/InsightsPage.tsx",
       "predicates": [
         "P05",
@@ -4458,6 +4521,16 @@
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.5 (row 57): the assistant choice, the Codex account picker and the Auto checkbox for a Codex agent (WP1.38, WP1.60); tests/unit/renderer/cloud-agent-codex.test.tsx",
       "note": ""
+    },
+    {
+      "path": "src/renderer/components/RemoteMachinesSection.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
@@ -5052,6 +5125,16 @@
       "note": "codex_review usage subscription; channels retained"
     },
     {
+      "path": "src/renderer/hooks/useHelperTabHost.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "src/renderer/hooks/useKeyboardShortcuts.ts",
       "predicates": [
         "P11"
@@ -5499,6 +5582,7 @@
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
+        "P04",
         "P10",
         "P11"
       ],
@@ -5613,6 +5697,16 @@
       "disposition": "replace",
       "evidence": "WP2 commit 6c: a config carries the Codex account it runs under (providerAccountId, an opaque registry id; Codex only) (WP1.38, WP1.42); tests/unit/renderer/session-dialog-codex-account.test.tsx, tests/unit/renderer/launch-account.test.ts",
       "note": "its other Codex mentions are the codexOptions field and its type"
+    },
+    {
+      "path": "src/renderer/stores/hostAccountsStore.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "src/renderer/stores/insightsStore.ts",
@@ -5754,6 +5848,48 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.24 (aicc_planning#473): a tab whose held terminal lost its holder starts again on its own through its own Restart, resuming the conversation main knows it was on by the tab's own id, else as its provider's Restart starts it (restartPicksConversation; a Codex tab resumes the conversation main keeps for it); no provider name is compared here (WP1.68); tests/unit/renderer/held-terminal-lost.test.ts",
       "note": "comment text only; the provider rule is restartPicksConversation in utils/launchAccount.ts"
+    },
+    {
+      "path": "src/renderer/utils/helperSwitch.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
+      "path": "src/renderer/utils/hostAccounts.ts",
+      "predicates": [
+        "P04",
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
+      "path": "src/renderer/utils/hostProviderAccounts.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
+      "path": "src/renderer/utils/hostSignIn.ts",
+      "predicates": [
+        "P07",
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "src/renderer/utils/imageTransfer.ts",
@@ -5936,6 +6072,17 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 round 1 (rows 31, 32, 65; ADR-009 pass 1, spec, quality and VM findings) (WP1.68): the Session Context result carries the session's assistant, which the recent-files heading names; Claude's context unchanged otherwise; tests/unit/renderer/session-context-heading.test.ts",
       "note": "newly names Codex in WP2 PR 3 P3.12 round 1"
+    },
+    {
+      "path": "src/shared/host-accounts.ts",
+      "predicates": [
+        "P04",
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "src/shared/insights-codex-report.ts",
@@ -8047,6 +8194,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.13 round 1 test (tests/unit/main/claude-managed-launch-one-at-a-time.test.ts): on the real pty:spawn and the real pty-manager, a Claude managed launch parked by the profile-refresh wait or the project gate counts as a copy main holds (a second copy is refused), and a parked copy that fails or is closed leaves the config free (WP1.38, WP1.68); WP2 PR 4 fix pass 13 (cdde4930): its mock of the Conductor MCP server names releaseMcpSessionProvider; no Codex text changed",
       "note": "created by WP2 PR 3 P3.13 round 1 (ADR-009 lens B probe adopted); node-pty faked, the project gate never answers, own temp folders removed"
+    },
+    {
+      "path": "tests/unit/main/claude-review-remote.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/main/claude-review-remote.test.ts",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "tests/unit/main/cli-command-ipc.test.ts",
@@ -11082,6 +11240,21 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/remote-helper/host-accounts-codex.test.ts",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
       "predicates": [
         "P04",
@@ -11976,6 +12149,30 @@
       "note": "created with the Hello Codex spec (2026-09-24)"
     },
     {
+      "path": "tests/unit/renderer/host-accounts-lines.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482) fix round 1: each provider's own words for its sign-in on a machine (Codex's device sign-in, where to end a Codex sign-in); new tests that name Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-accounts-lines.test.ts",
+      "note": "Codex accounts on a machine: the sign-in wording per provider"
+    },
+    {
+      "path": "tests/unit/renderer/host-codex-accounts.test.tsx",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-codex-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
       "path": "tests/unit/renderer/image-transfer-fetch-request.test.ts",
       "predicates": [
         "P13"
@@ -12104,6 +12301,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the Codex reason gone; no-transcript names the assistant; tests/unit/renderer/logs/log-empty-state.test.tsx",
       "note": "re-dispositioned in WP2 PR 3 P3.12 (was retain)"
+    },
+    {
+      "path": "tests/unit/renderer/machines-nav.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/machines-nav.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "tests/unit/renderer/machines-page.test.tsx",
@@ -12411,6 +12618,16 @@
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/remote-machines-accounts.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/remote-machines-accounts.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "tests/unit/renderer/remote-resumable-section.test.tsx",

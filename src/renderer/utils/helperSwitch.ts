@@ -23,8 +23,11 @@ import type { Session } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { isAccountActive } from '../../shared/account-types'
-import { persistLastUsedAccount } from '../session-persistence'
+import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
 import { hostEarlierInstall, hostElsewhere, hostLaunchable, machineLabel, sessionMachine } from './hostAccounts'
+import { hostAccountsOf } from '../stores/hostAccountsStore'
+import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { registryHostAccounts, sessionHostAccountId, signsInByRegistry } from './hostProviderAccounts'
 
 /** Tabs whose switch is ending their kept session: a second pick meanwhile is ignored. */
 const switching = new Set<string>()
@@ -49,26 +52,36 @@ export function switchHelperTabAccount(
   restart: (overrides?: Partial<Session>) => boolean,
   opts: { carry?: boolean } = {},
 ): 'notice' | 'switching' | 'none' {
-  if (!nextId || !differs(session.profileId, nextId) || switching.has(session.id)) return 'none'
-  const target = useAccountProfilesStore.getState().profiles.find((p) => p.id === nextId)
-  if (!target || !isAccountActive(target)) return 'none'
+  // 2.1.3-beta.25 plan phase 4: a provider whose accounts sign in on machines
+  // as registry accounts (Codex) switches its `providerAccountId`, to one of
+  // its own accounts that is active, by that provider's read of the machine.
+  const registry = signsInByRegistry(session.provider) ? session.provider : undefined
+  if (!nextId || !differs(sessionHostAccountId(session), nextId) || switching.has(session.id)) return 'none'
+  if (registry) {
+    const target = registryHostAccounts(useProviderAccountsStore.getState().snapshot, registry).find((a) => a.id === nextId)
+    if (!target || !target.active) return 'none'
+  } else {
+    const target = useAccountProfilesStore.getState().profiles.find((p) => p.id === nextId)
+    if (!target || !isAccountActive(target)) return 'none'
+  }
   const host = useHostAccountsStore.getState()
   // Round 1 (MAJOR-1): a switch is the tab's own next step; a wait it had for
   // a sign-in is over.
   host.dropWaits(session.id)
   const machine = sessionMachine(session, host.machines)
-  const acc = machine ? host.byDid[machine.did] : undefined
+  const acc = machine ? hostAccountsOf(host, session.provider, machine.did) : undefined
   const there = acc?.accounts.find((a) => a.profileId === nextId)
   if (machine && acc && (there?.state === 'not-signed-in' || there?.state === 'someone-else')) {
     host.openNotice({
       kind: 'switch',
+      ...(registry ? { provider: registry } : {}),
       sessionId: session.id,
       did: machine.did,
       machineName: machineLabel(machine),
       profileId: nextId,
       state: there.state,
       ...(there.state === 'someone-else' && there.facts?.identity ? { identity: there.facts.identity } : {}),
-      signedInThere: acc.accounts.filter((a) => hostLaunchable(a.state) && a.profileId !== nextId && a.profileId !== session.profileId).map((a) => a.profileId),
+      signedInThere: acc.accounts.filter((a) => hostLaunchable(a.state) && a.profileId !== nextId && a.profileId !== sessionHostAccountId(session)).map((a) => a.profileId),
       carry: opts.carry !== false,
       ...(hostElsewhere(acc, nextId) ? { elsewhere: true } : {}),
       // Round 2 (R2-1): it may be this computer's own: the notice offers Adopt.
@@ -111,8 +124,11 @@ export function switchHelperTabAccount(
           return
         }
       }
-      void persistLastUsedAccount(sessionId, nextId)
-      restart(opts.carry === false ? { profileId: nextId } : { profileId: nextId, carryConversation: true })
+      // The new account, pinned and saved as the tab's kind of account names it.
+      if (registry) await persistSessionProviderAccount(sessionId, nextId)
+      else void persistLastUsedAccount(sessionId, nextId)
+      const pin = registry ? { providerAccountId: nextId } : { profileId: nextId }
+      restart(opts.carry === false ? pin : { ...pin, carryConversation: true })
     } finally {
       switching.delete(sessionId)
     }

@@ -97,8 +97,10 @@ export const REMOTE_REVIEW_PROVEN: RemoteReviewProof = Object.freeze({
 })
 
 /** The entry for an architecture, by own keys only: a record's arch is a
- *  host's answer, never a property of Object's prototype. */
-function provenFor(proof: RemoteReviewProof, arch: string): RemoteReviewProofEntry | null {
+ *  host's answer, never a property of Object's prototype. 2.1.3-beta.25 plan
+ *  phase 4: a Claude review on a machine (claude-review-remote.ts) runs
+ *  through the same run mode, so it asks the same record. */
+export function provenFor(proof: RemoteReviewProof, arch: string): RemoteReviewProofEntry | null {
   if (!Object.prototype.hasOwnProperty.call(proof, arch)) return null
   const e = proof[arch]
   return e && typeof e === 'object' && typeof e.codex === 'string' && typeof e.git === 'string' ? e : null

@@ -56,6 +56,7 @@ import { concatHookMaps, helperHooksBlockFor, helperStatusCommand } from '../../
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
+import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
@@ -206,6 +207,8 @@ export function claudeAccountSettingsText(reads: readonly RemoteHostFile[]): str
  *  ALLOWED_KEYS), never a token. The folder links the shared folders and
  *  CLAUDE.md to `~/.claude`, and keeps settings.json as the sanitised copy. */
 export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
+  // 2.1.3-beta.25 plan phase 4: every folder there but a Codex account's (its registry id).
+  owns: (folderName: string) => !isOpaqueId(folderName, 'account'),
   profiles: async () => (await import('../../account-profiles')).listProfiles(),
   files: {
     own: { identity: CLAUDE_ACCOUNT_FIELD.file, credentials: '.claude/.credentials.json' },

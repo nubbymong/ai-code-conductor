@@ -24,6 +24,7 @@ import { createClaudeLegacyAccountsPort } from './legacy-store'
 import type { ClaudeLegacyAccountsIo } from './legacy-store'
 import { createClaudeReviewLaunch } from './review-launch'
 import type { ClaudeReviewPorts } from './review-launch'
+import { claudeRemoteReview } from './remote-review'
 import { createClaudeAuthOperations } from './auth-operations'
 import type { ClaudeAuthPorts } from './auth-operations'
 import { CLAUDE_ENABLEMENT } from './enablement'
@@ -355,7 +356,10 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude
     // sessions keep their own launch path (A12).
-    ...(reviewLaunch ? { setup: reviewLaunch.setup, launch: reviewLaunch.launch, review: reviewLaunch.review } : {}),
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a review on the
+    // machine a remote Codex session runs on, through the session helper
+    // there (remote-review.ts).
+    ...(reviewLaunch ? { setup: reviewLaunch.setup, launch: reviewLaunch.launch, review: { ...reviewLaunch.review, remote: claudeRemoteReview } } : {}),
     // Sign-in status and sign-out in the account's own profile home, by the
     // app's existing probe and the sign-out beside it (WP2 PR 4), run from
     // the executable this package's discovery proved (none without it).

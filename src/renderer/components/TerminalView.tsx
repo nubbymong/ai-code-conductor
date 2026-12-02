@@ -30,6 +30,7 @@ import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn }
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
+import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
@@ -39,7 +40,7 @@ import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
@@ -1267,12 +1268,32 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             startSpawn(resolvedProfileId, step.fields, failure)
           }
+          // Plan phase 4 fix round 2: a tab on another machine on a registry
+          // account this computer starts no session on now (made inactive,
+          // archived or blocked) starts nothing, saying so as a launch here
+          // does; main refuses the same. Judged once the snapshot has arrived.
+          // Not for a tab the helper may keep until it is ended (SSH
+          // Persistent: machineTabMayAttach): its start may be an attach to
+          // the session kept for it, which starts no CLI, so main decides.
+          const launchOnMachineAccount = async (resolvedProfileId: string | undefined, account: LaunchAccountFields) => {
+            const snapshot = await accountsSnapshotWhenLoaded()
+            if (disposed) return
+            const refusal = provider ? machineAccountLaunchRefusal(snapshot, provider, account.providerAccountId) : null
+            if (refusal) { settleOwnStart('nothing-started', refusal); return }
+            startSpawn(resolvedProfileId, account, {})
+          }
           const doSpawn = (resolvedProfileId: string | undefined) => {
-            // 2.1.3-beta.25 phase 2: a Codex session on another machine runs on that
-            // machine's own Codex sign-in, so no account of this computer is
-            // resolved or confirmed for it (main prepares none for it either).
             if (provider === 'codex' && !shellOnly && !ssh) { void launchCodex(resolvedProfileId); return }
-            startSpawn(resolvedProfileId, {}, {})
+            // 2.1.3-beta.25 plan phase 4: a tab on another machine of a provider
+            // whose accounts sign in there as registry accounts (Codex) names
+            // its account as such; main binds it to that account's own sign-in
+            // there (a sign-in tab's too). With none, the machine's own sign-in.
+            // Nothing of this computer's sign-in is resolved or confirmed for it.
+            const onMachine = remoteSpawnAccount(session, provider, !!ssh)
+            // A sign-in tab starts no session on the account: it is not judged.
+            // Nor is a tab that may attach to a session kept for it (see above).
+            if (onMachine.providerAccountId && !session?.remoteAccountSignIn && !machineTabMayAttach(session?.sshConfig)) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }
+            startSpawn(resolvedProfileId, onMachine, {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted
           // account gate leaves the session unspawned and re-gates on remount.

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { TerminalConfig, ProviderId, CodexOptions, useConfigStore } from '../stores/configStore'
 import { CodexFormFields } from './SessionDialog/CodexFormFields'
+import { registryHostAccounts } from '../utils/hostProviderAccounts'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, bucketLegacyColorToKey, type IdentityColorKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegistryStore } from '../stores/registryStore'
@@ -14,8 +15,8 @@ import { secretValueProblem, secretPlacementProblem } from '../../shared/command
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { parseDockerPostCommand } from '../../shared/container-command'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
-import { useProviderAccountsStore, externalSignInRetiring } from '../stores/providerAccountsStore'
-import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail } from '../utils/launchAccount'
+import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
+import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION } from '../utils/launchAccount'
 import { ClaudeGlyph, CodexGlyph } from './sidebar/Badges'
 import { CLAUDE_OFF_LAUNCH_REASON, CODEX_OFF_LAUNCH_REASON, CODEX_NOT_SET_UP_LAUNCH_REASON } from '../hooks/useLaunchConfig'
 import { PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
@@ -30,7 +31,7 @@ export interface SessionDialogLaunchAck {
 
 /** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
  *  another machine needs, said under the connection cards. */
-const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on that machine\'s own Codex sign-in: turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
+const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
 
 export type SessionType = 'local' | 'ssh'
 
@@ -279,11 +280,33 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const askRealmAck = !isEdit && codexAccount.needsAck && !codexAccount.notice
   // No Codex account at all (F9): only once the snapshot says so.
   const codexNoAccount = !!accountsSnapshot && codexAccount.options.length === 0 && !codexAccount.unlisted
-  // 2.1.3-beta.25 phase 2: a Codex config on another machine runs on that
-  // machine's own Codex sign-in, so this computer's Codex, its version and
-  // its accounts are not asked about for it (Codex accounts on a machine
-  // come with plan phase 4).
+  // 2.1.3-beta.25 phase 2: a Codex config on another machine: this
+  // computer's Codex, its version and its sign-in here are not asked about
+  // for it. Plan phase 4 (aicc_planning#482): it runs on one of its Codex
+  // accounts signed in on that machine, or on the machine's own Codex sign-in.
   const codexOnMachine = uiProvider === 'codex' && sessionType === 'ssh'
+  const machineListed = codexOnMachine ? registryHostAccounts(accountsSnapshot, uiProvider) : []
+  const machineActive = machineListed.filter((a) => a.active)
+  const [machineAccountPick, setMachineAccountPick] = useState<string | null>(null)
+  // Fix round 1: an edit of a config saved on another machine keeps the
+  // account it was saved on, as an edit of a local one keeps what is stored,
+  // even while that account cannot start a session: it is listed and never
+  // dropped unasked. Fix round 2: judged only once the snapshot has arrived,
+  // as the local picker judges (accountFieldState); one the machine's list
+  // does not offer then is "(Needs attention)", in the local picker's words,
+  // and a tab on it starts nothing (machineAccountLaunchRefusal, and main).
+  const savedOnMachine = isEdit && initial?.sessionType === 'ssh' && initial.providerAccountId ? initial.providerAccountId : undefined
+  const savedUnoffered = !!savedOnMachine && !machineActive.some((a) => a.id === savedOnMachine)
+  const savedNeedsAttention = savedUnoffered && !!accountsSnapshot
+  const savedView = savedOnMachine ? accountsSnapshot?.accounts.find((a) => a.id === savedOnMachine && a.providerId === uiProvider) : undefined
+  const savedLabel = !accountsSnapshot
+    ? 'The saved account'
+    : `${savedView ? accountDisplayName(accountsSnapshot, savedView) : 'An account that was removed'} (Needs attention)`
+  const machineAccounts = savedUnoffered && savedOnMachine
+    ? [...machineActive, { id: savedOnMachine, name: savedLabel }]
+    : machineActive
+  // Untouched: the account it was saved on, when a machine offers it; else the machine's own.
+  const machineAccountId = machineAccountPick ?? savedOnMachine ?? (machineActive.some((a) => a.id === initial?.providerAccountId) ? initial?.providerAccountId ?? '' : '')
 
   // ── Organise
   const [groupId, setGroupId] = useState<string | undefined>(initial?.groupId)
@@ -618,7 +641,8 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       // credential). Edit keeps what is stored unless the user re-pointed it.
       providerAccountId: uiProvider === 'codex' && !codexOnMachine
         ? (isEdit && codexAccountPick === null ? initial?.providerAccountId : (codexAccountId || undefined))
-        : undefined,
+        // Plan phase 4: on a machine, its account there; none, the machine's own sign-in.
+        : codexOnMachine ? (machineAccountId || undefined) : undefined,
       // Allow Multi Spawn (phase 4.1): TRI-STATE, not an opt-in-only flag.
       // Turning it off on a config that had it on stores an explicit `false`,
       // which the startup migration is forbidden to touch — otherwise the
@@ -1388,6 +1412,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       }}
                       tooOld={codexTooOld}
                       onMachine={codexOnMachine}
+                      machineAccount={{ value: machineAccountId, options: machineAccounts, ...(savedNeedsAttention && machineAccountId === savedOnMachine ? { notice: NEEDS_ATTENTION } : {}), onChange: (id) => setMachineAccountPick(id) }}
                       account={{
                         available: !!accountsSnapshot,
                         value: codexAccountId,

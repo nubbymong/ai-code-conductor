@@ -57,6 +57,12 @@ const RETIRED_SYMBOLS = new Set([
 const BRIDGE_FILES = new Set(['src/preload/index.ts', 'src/renderer/types/electron.d.ts'])
 const AUTH_FILE_HOME = 'src/main/providers/codex/realm-folders.ts'
 const AUTH_FILE_CONST = 'CODEX_AUTH_FILE'
+/** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the remote launch names the
+ *  sign-in file of a Codex account on ANOTHER machine, once, as the one
+ *  string of its CODEX_SIGN_IN_FILE constant: the session helper there reads
+ *  three claims of its ID token (helper/src/claims.rs), never a token, and
+ *  this computer opens no such file. Anything more there is still flagged. */
+const REMOTE_SIGN_IN_HOME = 'src/main/providers/codex/remote-launch.ts'
 const AUTH_FILE_PROBE = 'isAbsent'
 const CHANNEL_PREFIX = 'codex:'
 
@@ -325,10 +331,14 @@ export function ruleSymbols(files: RetiredFacts[]): string[] {
 export function ruleAuthJson(files: RetiredFacts[]): string[] {
   const out: string[] = []
   for (const f of files) {
-    if (f.strings.some((s) => /auth\.json/i.test(s)) && f.path !== AUTH_FILE_HOME) out.push(`names auth.json: ${f.path}`)
+    if (f.strings.some((s) => /auth\.json/i.test(s)) && f.path !== AUTH_FILE_HOME && f.path !== REMOTE_SIGN_IN_HOME) out.push(`names auth.json: ${f.path}`)
     if (f.path === AUTH_FILE_HOME) {
       const named = f.strings.filter((s) => /auth\.json/i.test(s))
       if (named.length !== 1 || named[0] !== 'auth.json') out.push(`${AUTH_FILE_HOME} names auth.json other than as its one CODEX_AUTH_FILE constant`)
+    }
+    if (f.path === REMOTE_SIGN_IN_HOME) {
+      const named = f.strings.filter((s) => /auth\.json/i.test(s))
+      if (named.length > 1 || (named.length === 1 && (named[0] !== 'auth.json' || !f.identifiers.includes('CODEX_SIGN_IN_FILE')))) out.push(`${REMOTE_SIGN_IN_HOME} names auth.json other than as its one CODEX_SIGN_IN_FILE constant`)
     }
     out.push(...f.authFileOpens.map((o) => `${AUTH_FILE_CONST} used other than as an absence probe's path: ${o}`))
   }
@@ -446,6 +456,12 @@ describe('WP1.57 the singleton Codex sign-in path is retired end to end (WP2 com
     expect(ruleAuthJson([F('src/main/x.ts', "const p = join(home, 'auth' + '.json')")]).length).toBe(1)
     expect(ruleAuthJson([F('src/main/x.ts', "const p = join(home, `auth${'.json'}`)")]).length).toBe(1)
     expect(ruleAuthJson([F('src/main/x.ts', '// reads ~/.codex/auth.json\nconst a = 1')])).toEqual([])
+    // The remote launch: its one constant, joined to a folder name on the machine, and nothing more.
+    const remote = (body: string) => F(REMOTE_SIGN_IN_HOME, `export const CODEX_SIGN_IN_FILE = 'auth.json'\n${body}`)
+    expect(ruleAuthJson([remote('const own = `.codex/${CODEX_SIGN_IN_FILE}`')])).toEqual([])
+    expect(ruleAuthJson([remote("const own = '.codex/auth.json'")]).length).toBe(1)
+    expect(ruleAuthJson([F(REMOTE_SIGN_IN_HOME, "const other = 'auth.json'")]).length).toBe(1)
+    expect(ruleAuthJson([F(REMOTE_SIGN_IN_HOME, "const p = join(home, '.codex', 'auth.json.bak')")]).length).toBe(1)
     const home = (body: string) => F(AUTH_FILE_HOME, `const CODEX_AUTH_FILE = 'auth.json'\n${body}`)
     expect(ruleAuthJson([home('const gone = isAbsent(pathApi.join(h, CODEX_AUTH_FILE))')])).toEqual([])
     expect(ruleAuthJson([home('const gone = isAbsent(join(h, CODEX_AUTH_FILE))')])).toEqual([])

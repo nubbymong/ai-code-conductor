@@ -679,9 +679,13 @@ const SPECS = {
       // by the same lookup (its version only within 10 s where `timeout` is
       // there), and the exec's git, for a review on the machine.
       ...REVIEW_PROBE_READS,
+      // 2.1.3-beta.25 plan phase 4, fix round 1: Claude Code's version, by the
+      // same lookup and bound, for a Claude review there (its read-only argv
+      // needs a Claude Code that knows its flags).
+      'command -v claude >/dev/null 2>&1 && r claude-version "$($W claude --version </dev/null 2>/dev/null | head -n 1)"',
       // `$` alone, so the PATH and the lookup expand in the login shell, not here.
       'v="$"',
-      'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; echo AICC-RESULT $N il-claude ${v}(command -v claude 2>/dev/null); echo AICC-RESULT $N il-codex ${v}(command -v codex 2>/dev/null); echo AICC-RESULT $N il-codex-version ${v}(command -v codex >/dev/null 2>&1 && $W codex --version </dev/null 2>/dev/null | head -n 1)" </dev/null 2>/dev/null;; esac',
+      'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; echo AICC-RESULT $N il-claude ${v}(command -v claude 2>/dev/null); echo AICC-RESULT $N il-claude-version ${v}(command -v claude >/dev/null 2>&1 && $W claude --version </dev/null 2>/dev/null | head -n 1); echo AICC-RESULT $N il-codex ${v}(command -v codex 2>/dev/null); echo AICC-RESULT $N il-codex-version ${v}(command -v codex >/dev/null 2>&1 && $W codex --version </dev/null 2>/dev/null | head -n 1)" </dev/null 2>/dev/null;; esac',
       'r end ok',
     ]),
   },

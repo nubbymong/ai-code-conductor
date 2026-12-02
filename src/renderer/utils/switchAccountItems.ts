@@ -94,22 +94,29 @@ export function switchAccountItems(
     })
   }
   const snapshot = sources.snapshot
-  const currentId = sessionProviderAccount({ provider, providerAccountId: session.providerAccountId }, snapshot)?.id
-  return selectProviderAccounts(snapshot, provider).map((a) => {
+  // 2.1.3-beta.25 plan phase 4: a tab through the helper (`host`) is on the
+  // account it names, or on the machine's own sign-in (none current); this
+  // computer's own sign-in is not offered there (no machine signs it in),
+  // and each account is marked with its sign-in on that machine, as Claude
+  // Code's are. Nothing of a launch here is asked there.
+  const currentId = host ? session.providerAccountId : sessionProviderAccount({ provider, providerAccountId: session.providerAccountId }, snapshot)?.id
+  return selectProviderAccounts(snapshot, provider).filter((a) => !host || !a.external).map((a) => {
     const current = a.id === currentId
     const inactive = a.lifecycle !== 'active'
     const blocked = a.operationalState === 'blocked'
-    const state: SwitchAccountState | undefined = inactive ? 'inactive' : blocked ? 'needs attention' : launchNeedsAcknowledgement(a) ? 'confirm at launch' : undefined
+    const state: SwitchAccountState | undefined = inactive ? 'inactive' : blocked ? 'needs attention' : !host && launchNeedsAcknowledgement(a) ? 'confirm at launch' : undefined
     const label = a.providerLabel?.trim()
     const name = accountDisplayName(snapshot, a)
+    const machine = host ? switchMachineMark(host.accounts?.accounts.find((x) => x.profileId === a.id), host.machineName, { elsewhere: hostElsewhere(host.accounts, a.id), earlierInstall: hostEarlierInstall(host.accounts, a.id) }) : undefined
     return {
       value: a.id,
       label: name,
       detail: label ? middleTruncateEmail(label) : '',
-      title: label || name,
+      title: machine?.title ?? (label || name),
       ...(state ? { state } : {}),
       active: current,
       disabled: (inactive || blocked) && !current,
+      ...(machine ? { machine } : {}),
     }
   })
 }

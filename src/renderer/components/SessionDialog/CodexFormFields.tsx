@@ -41,11 +41,20 @@ interface Props {
   account?: CodexAccountFieldProps
   /** "Codex 0.150.2 is too old for this app..." when discovery says so. */
   tooOld?: string | null
-  /** 2.1.3-beta.25 phase 2: the config runs on another machine, on that
-   *  machine's own Codex sign-in: this computer's Codex and its accounts are
-   *  not asked about, and the field says whose sign-in it runs on. */
+  /** 2.1.3-beta.25 phase 2: the config runs on another machine: this
+   *  computer's Codex and its sign-in there are not asked about. */
   onMachine?: boolean
+  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on another machine, the
+   *  Codex account it runs on there (each signs in on the machine from the
+   *  Machines page), or '' for the machine's own Codex sign-in. Fix round 2:
+   *  `notice`, what the user must act on about the account chosen (the one
+   *  an edited config was saved on, which starts no session now: a tab on it
+   *  starts nothing), said as the local picker says it. */
+  machineAccount?: { value: string; options: ReadonlyArray<{ id: string; name: string }>; notice?: AccountNotice; onChange: (id: string) => void }
 }
+
+/** The machine account choice's words for the machine's own sign-in. */
+export const MACHINE_OWN_SIGN_IN = "The machine's own Codex sign-in"
 
 const PRESETS = [
   { id: 'read-only' as const,    label: 'Read-only',    desc: 'Safe browsing -- no file writes' },
@@ -62,7 +71,7 @@ const warnBox = { borderColor: 'color-mix(in srgb, var(--status-warning) 40%, tr
 const dangerBox = { borderColor: 'color-mix(in srgb, var(--status-danger) 40%, transparent)', background: 'color-mix(in srgb, var(--status-danger) 9%, transparent)', color: 'var(--status-danger)' }
 const selectCls = 'w-full bg-[var(--surface-base)] border border-[var(--border-strong)] rounded-lg px-2.5 py-1.5 text-[12.5px] text-[var(--text-primary)] outline-none focus-ring'
 
-export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooOld, onMachine }: Props) {
+export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooOld, onMachine, machineAccount }: Props) {
   // Main's discovery, from the Accounts snapshot: says nothing until the
   // snapshot has arrived and main has looked for the CLI (at start, or on
   // Check again, and only once Codex is on: main never looks for the CLI of
@@ -117,9 +126,35 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
         </div>
       )}
 
-      {onMachine && (
+      {onMachine && !machineAccount && (
         <div className="text-xs leading-snug text-[var(--text-muted)]" data-testid="codex-machine-sign-in">
           Codex account: the machine's own Codex sign-in. Sign Codex in on that machine before you start this config.
+        </div>
+      )}
+      {onMachine && machineAccount && (
+        <div>
+          <label className="block text-xs text-[var(--text-secondary)] mb-1" htmlFor="codex-machine-account">Codex account on that machine</label>
+          <select
+            id="codex-machine-account"
+            value={machineAccount.value}
+            onChange={(e) => machineAccount.onChange(e.target.value)}
+            className={selectCls}
+            data-testid="codex-machine-account-select"
+          >
+            <option value="">{MACHINE_OWN_SIGN_IN}</option>
+            {machineAccount.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+          {machineAccount.notice ? (
+            <div className="mt-2 rounded-[9px] border p-3 text-xs leading-snug" style={warnBox} data-testid="codex-machine-account-notice">
+              {notice(machineAccount.notice)}
+            </div>
+          ) : (
+            <div className="mt-1 text-xs leading-snug text-[var(--text-muted)]" data-testid="codex-machine-sign-in">
+              {machineAccount.value
+                ? 'Sign this account in on that machine first, on the Machines page; a session on it there starts only once it is signed in there.'
+                : 'Sign Codex in on that machine before you start this config.'}
+            </div>
+          )}
         </div>
       )}
       {account?.available && !account.noAccount && !onMachine && (

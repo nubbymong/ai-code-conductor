@@ -2,7 +2,9 @@
  * A review on the machine a remote session runs on (2.1.3-beta.21 plan,
  * phase 6; aicc_planning#446): probes PV1 and PV2, the gate they decide, and
  * one codex_review from a Claude Code tab through the session helper, run on
- * that machine. The app's own code under Node, over real ssh with key sign-in
+ * that machine, and (2.1.3-beta.25 plan phase 4, aicc_planning#482) one
+ * claude_review for a Codex session the other way round, run there too. The
+ * app's own code under Node, over real ssh with key sign-in
  * only, as tests/live/remote-helper-device.live.ts runs it.
  *
  * Where it runs:
@@ -81,6 +83,17 @@
  *      side); every process this computer started for it was ssh. On a host
  *      line the fake CLI is the tab's program and this file sends the call
  *      itself, as phase 6 shipped.
+ *   7. One claude_review for a Codex session through the session helper,
+ *      registered for a review in its folder there, called by this file (the
+ *      stand-in Codex runs no session; the tool host's offer of claude_review
+ *      to a Codex session is the unit suite's), given this run's PASS as its
+ *      proof: the change is read there and Claude Code runs there through the
+ *      helper's run mode, with the Claude package's review argv. In CI that
+ *      is real Claude Code 2.1.332 answering the model stand-in, which the
+ *      run's environment names in place of the machine's own sign-in; on a
+ *      host line, the Claude Code the machine's Check found, signed in there.
+ *      The footer names the machine and its own Claude Code sign-in, and this
+ *      computer started nothing for it but ssh.
  * Then: the tab ends, the fixture folders, the config folder, the env file
  * and the machine's device folder go; a ~/.codex it did not make stays.
  *
@@ -147,7 +160,9 @@ import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/
 import { readHostReviewMaterial, runOnHost, type HostReviewCtx } from '../../src/main/remote-helper/review'
 import { forgetRemoteReviewSession, registerRemoteReviewSession, remoteReviewTarget } from '../../src/main/remote-helper/review-sessions'
 import { REMOTE_REVIEW_PROVEN, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewProofEntry } from '../../src/main/codex-review-remote'
+import { runRemoteClaudeReview } from '../../src/main/claude-review-remote'
 import { codexRemoteReview } from '../../src/main/providers/codex/remote-review'
+import { claudeRemoteReview } from '../../src/main/providers/claude/remote-review'
 import { REVIEW_DIFF_MAX_BYTES, produceReviewDiff, produceReviewFiles, type ReviewFile } from '../../src/main/review-diff'
 import { mergeRegistry, type ModelRegistry } from '../../src/shared/model-registry'
 import { readClaudeScreen } from '../../src/shared/claude-screen'
@@ -200,6 +215,8 @@ interface ModelEvent {
   kind?: string
   run?: string | null
   tools?: number
+  /** The first 400 characters of the text part that names the run. */
+  text?: string | null
   script?: {
     step: string
     run: string
@@ -225,6 +242,8 @@ const ENV_FILE = '.aicc-e2e-paste-env'
 /** The marked prompt: P11's stand-in answers its run with the review call. */
 const REVIEW_RUN = 'review-tool-1'
 const ASK = `p11 probe ${REVIEW_RUN}: ask for a Codex review of the working change.`
+/** Step 7's marked request: the model stand-in answers it with its turn text (CI). */
+const CLAUDE_REVIEW_RUN = 'claude-review-1'
 
 let target: SshTarget
 let helper: BundledLinuxHelper
@@ -233,6 +252,24 @@ let claude = ''
 let codexKind: 'stand-in' | 'real'
 const modelEvents: ModelEvent[] = []
 let standIn: { listen(): Promise<number>; close(): Promise<void> } | undefined
+let standInAt: Promise<number> | undefined
+/** The model stand-in on this computer's loopback, started once for the run (CI only): its port. */
+function standInPort(): Promise<number> {
+  if (!standInAt) {
+    standIn = createModelStandIn({ onEvent: (e) => { modelEvents.push(e) } })
+    standInAt = standIn.listen()
+  }
+  return standInAt
+}
+/** What Claude Code is given to answer the model stand-in (CI only): the
+ *  stand-in named, the made-up key, nothing sent anywhere else. */
+function standInEnv(port: number): Record<string, string> {
+  return {
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: FAKE_KEY, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    // The review tool sent in the request itself, never deferred behind a tool search.
+    ENABLE_TOOL_SEARCH: 'false',
+  }
+}
 let envFileWritten = false
 /** What the tool host here saw of the tab's tool stream (CI). */
 const toolHost = newToolHostSeen()
@@ -499,7 +536,7 @@ beforeAll(async () => {
   note('artifact-helper', { arch: helper.arch, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
   note('target', `${target.user}@${target.host}:${target.port}`)
   note('codex', codexKind)
-  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview })
+  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview, claudeReviewer: () => claudeRemoteReview })
   // The run's own folder on the host, inside the home folder (this computer's
   // is localDir): the fixtures, Claude Code's config folder in CI, the fake CLI on a host line.
   const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-pv.XXXXXXXX") && mkdir "$d/repo" "$d/big" "$d/config" && echo "$d"')
@@ -723,6 +760,11 @@ describe('a review on the machine a remote session runs on', () => {
     if (codexKind === 'stand-in') await reviewAskedByClaudeCode('pv-review-tab')
     else await reviewAskedByFakeCaller('pv-review-tab')
   }, 600_000)
+
+  it('7. a claude_review for a Codex session through the session helper runs Claude Code on the machine: the change read there, the footer names the machine and its own sign-in, and this computer started nothing but ssh', async () => {
+    expect(proof, 'PV1 and PV2 did not both pass in this run').not.toBeNull()
+    await claudeReviewOnTheMachine('pv-claude-review')
+  }, 600_000)
 })
 
 /** One file on the host, written whole by the test's own exec. */
@@ -742,8 +784,7 @@ const scripted = (from: number, step: string) => modelEvents.slice(from).find((e
  */
 async function reviewAskedByClaudeCode(id: string): Promise<void> {
   const remotePath = `${hostDir}/repo`
-  standIn = createModelStandIn({ onEvent: (e) => { modelEvents.push(e) } })
-  const port = await standIn.listen()
+  const port = await standInPort()
   // The config folder, as the paste check seeds its own: onboarding done, the
   // made-up key approved, the project trusted under every spelling of its
   // path, the model stand-in named, and the one review tool allowed.
@@ -755,11 +796,7 @@ async function reviewAskedByClaudeCode(id: string): Promise<void> {
     hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [FAKE_KEY.slice(-20)], rejected: [] },
     projects: Object.fromEntries([...new Set([remotePath, real, hostDir, realDir])].map((p) => [p, project])),
   }
-  const env = {
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: FAKE_KEY, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    // The review tool sent in the request itself, never deferred behind a tool search.
-    ENABLE_TOOL_SEARCH: 'false',
-  }
+  const env = standInEnv(port)
   putOnHost(`${hostDir}/config/.claude.json`, `${JSON.stringify(config, null, 2)}\n`)
   putOnHost(`${hostDir}/config/settings.json`, `${JSON.stringify({ env, permissions: { allow: [REVIEW_TOOL] } }, null, 2)}\n`)
   const home = sshRun('printf %s "$HOME"').out.trim()
@@ -929,6 +966,69 @@ async function reviewAskedByFakeCaller(id: string): Promise<void> {
     pty.kill()
     await pty.ended
     inUse = 0
+    forgetRemoteReviewSession(id)
+  }
+}
+
+/**
+ * Step 7 (2.1.3-beta.25 plan phase 4, aicc_planning#482): the other way
+ * round. A Codex session through the session helper, registered for a review
+ * in its folder there as the app's start of that session registers it, and
+ * this file's own call of the app's remote Claude review
+ * (src/main/claude-review-remote.ts) in place of the session's: the stand-in
+ * Codex in CI runs no session, and the tool host's offer of claude_review to
+ * a Codex session is the unit suite's
+ * (tests/unit/main/conductor-mcp-remote-review.test.ts). The change is read
+ * there and Claude Code runs there through the helper's run mode, with the
+ * Claude package's review argv. In CI that Claude Code is real Claude Code
+ * 2.1.332 (REMOTE_REVIEW_CLAUDE) answering the model stand-in on this
+ * runner's loopback, the stand-in named in the run's environment in place of
+ * the machine's own sign-in, with a config folder of the run's own; on a host
+ * line it is the Claude Code the machine's Check found, on its own sign-in
+ * there, which the line needs installed and signed in.
+ */
+async function claudeReviewOnTheMachine(id: string): Promise<void> {
+  const remotePath = `${hostDir}/repo`
+  let m: RemoteMachineRecord = machine
+  let env: (r: RemoteMachineRecord) => Record<string, string> = hostRunEnv
+  if (codexKind === 'stand-in') {
+    const port = await standInPort()
+    const configDir = `${hostDir}/claude-review-config`
+    const made = sshRun(`umask 077; mkdir -p ${q(configDir)} && echo MADE-OK`)
+    if (!made.out.includes('MADE-OK')) throw new Error(`the review's config folder was not made on the host: ${made.err}`)
+    putOnHost(`${configDir}/.claude.json`, `${JSON.stringify({ hasCompletedOnboarding: true, lastOnboardingVersion: CLAUDE_VERSION, autoUpdates: false, customApiKeyResponses: { approved: [FAKE_KEY.slice(-20)], rejected: [] } }, null, 2)}\n`)
+    m = { ...machine, claudePath: claude, claudeVersion: CLAUDE_VERSION }
+    env = (r) => ({ ...hostRunEnv(r), ...standInEnv(port), CLAUDE_CONFIG_DIR: configDir })
+  } else {
+    expect(machine.claudePath, 'the machine\'s Check found no Claude Code there: a host line needs it installed and signed in there for this step').toBeTruthy()
+  }
+  const d = deps({ machine: (did) => (did === m.did ? m : null), env, reviewer: () => claudeRemoteReview })
+  // As the app's start of the session: registered for a review in its folder there.
+  expect(registerRemoteReviewSession(id, { did: m.did, cwd: remoteCwd(remotePath, m.home) }, m.home)).toBe(true)
+  try {
+    const before = spawned.length
+    const from = modelEvents.length
+    const r = await runRemoteClaudeReview({ cccSessionId: id, mode: 'working', focus: `p11 probe ${CLAUDE_REVIEW_RUN}`, timeoutSeconds: 300 }, remoteReviewTarget(id), d)
+    const at = r.text.lastIndexOf('\n\n---\n')
+    const footer = at >= 0 ? r.text.slice(at + 6) : null
+    note('claude-review', { isError: r.isError, footer, text: r.text.slice(-4000) })
+    console.log(`CLAUDE REVIEW CHECK: the result's footer is: ${footer ?? '(none)'}`)
+    expect(r.isError, r.text).toBe(false)
+    // The footer names the machine and its own Claude Code sign-in.
+    expect(r.text).toContain(`\n\n---\nClaude review on ${name()}, with ${name()}'s own Claude Code sign-in, on `)
+    // This computer started nothing for the review but ssh (the host read and the run).
+    expect(spawned.slice(before).every((p) => /^ssh(\.exe)?$/i.test(p)), spawned.slice(before).join(', ')).toBe(true)
+    expect(spawned.length - before).toBeGreaterThanOrEqual(2)
+    if (codexKind === 'stand-in') {
+      // What reached the model is what Claude Code on the machine sent: the
+      // review's prompt, naming the run; the review is the stand-in's answer.
+      const asked = modelEvents.slice(from).filter((e) => e.ev === 'request' && e.run === CLAUDE_REVIEW_RUN)
+      note('claude-review-requests', asked.map(({ t, kind, tools, text }) => ({ t, kind, tools, text })))
+      expect(asked.length, 'no request of Claude Code\'s named the review\'s run').toBeGreaterThanOrEqual(1)
+      expect(asked[0].text ?? '').toContain('Review the following change.')
+      expect(['p11 ok', 'ok']).toContain(r.text.slice(0, at).trim())
+    }
+  } finally {
     forgetRemoteReviewSession(id)
   }
 }

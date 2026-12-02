@@ -1115,7 +1115,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run OpenAI Codex sessions beside Claude',
         title: 'Codex Sessions',
-        body: 'A saved config does not have to run Claude Code. Turn Codex on and add a Codex account in **Settings, Accounts**, and the session dialog lets a config pick **Codex** instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Logs page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. On another machine, a Codex config runs on Linux through the session helper only (a preview, off by default), on that machine\'s own Codex sign-in.',
+        body: 'A saved config does not have to run Claude Code. Turn Codex on and add a Codex account in **Settings, Accounts**, and the session dialog lets a config pick **Codex** instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Logs page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. On another machine, a Codex config runs on Linux through the session helper only (a preview, off by default), on its Codex account signed in on that machine (Sign in on the machine\'s card, Machines page), or on that machine\'s own Codex sign-in for a config with no account.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1205,6 +1205,25 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'A Codex review from a Linux x86-64 tab runs there',
         title: 'Code Review on the Machine',
         body: 'In a Claude Code tab through the session helper on a Linux machine (a preview, **off by default**), ask for a **Codex review** and it runs **on that machine**: the app reads the change there and starts Codex there, so the review is of the copy you are working on, not one on this computer.\n\nCodex must be installed and signed in on the machine, and the review uses that machine\'s own sign-in, not one of your Codex accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine, the model and the effort.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- a Linux machine\'s card, Check',
+      },
+    },
+  },
+  {
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the other way round.
+    id: 'tip.codex-claude-review-on-machine',
+    category: 'agents',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'codex',
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'A Claude review from a Codex session on Linux runs there',
+        title: 'Claude Review on the Machine',
+        body: 'In a Codex session through the session helper on a Linux machine (a preview, **off by default**), ask for a **Claude review** and it runs **on that machine**: the app reads the change there and starts Claude Code there, read-only, so the review is of the copy you are working on, not one on this computer.\n\nClaude Code must be installed and signed in on the machine, and the review uses that machine\'s own Claude Code sign-in, not one of your Claude accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine and the model.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s card, Check',
@@ -1675,13 +1694,12 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'intermediate',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Sign a Claude account in on a Linux machine',
+        shortText: 'Sign an account in on a Linux machine',
         title: 'Accounts on a Linux Machine',
-        body: 'With a Linux machine added for **Remote sessions through the session helper** (a preview, off by default), its card on the **Machines** page lists your Claude Code accounts under **Accounts**, folded to one line until you open it. Press **Sign in** on an account\'s row and a tab on the machine runs Claude Code\'s own sign-in, which you approve as you would here. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\n**Check** reads who is signed in, **Sign out** ends one, and **Remove** signs the accounts out first. A tab through the helper then starts on its config\'s account. If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
+        body: 'With a Linux machine added for **Remote sessions through the session helper** (a preview, off by default), its card on the **Machines** page lists your Claude Code and Codex accounts under **Accounts**, folded to one line until you open it. Press **Sign in** on an account\'s row and a tab on the machine runs that assistant\'s own sign-in: Claude Code\'s, which you approve as you would here, or Codex\'s device sign-in, which shows a code to enter in your browser. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\n**Check** reads who is signed in, **Sign out** ends one, and **Remove** signs the accounts out first. A tab through the helper then starts on its config\'s account (a Codex config with no account, on the machine\'s own Codex sign-in). If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s card, Accounts',
@@ -1694,15 +1712,14 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Switch Account works on a helper tab too',
         title: 'Switch Account on a Machine',
-        body: 'A Claude Code tab through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine**. Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
+        body: 'A Claude Code tab or a Codex session through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine** (a Codex session lists its Codex accounts). Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
         actionLabel: 'Got it',
-        focusHint: 'Right-click a Claude Code session on a Linux machine -- Switch Account',
+        focusHint: 'Right-click a Claude Code or Codex session on a Linux machine -- Switch Account',
       },
     },
   },

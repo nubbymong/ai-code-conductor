@@ -87,6 +87,10 @@ export interface RemoteMachineRecord {
   shellIsSh: boolean
   /** Where `claude` is: from the `-il` lookup, else the exec's PATH; null: not found. */
   claudePath: string | null
+  /** 2.1.3-beta.25 plan phase 4, fix round 1: Claude Code's version there, as
+   *  its last Check read it from the lookup its path came from; absent: not
+   *  read (a Claude review there is refused until a Check reads it). */
+  claudeVersion?: string
   /** The PATH a session's CLI starts with: the `-il` lookup's, else the exec's. */
   path: string
   lang: string | null
@@ -302,6 +306,7 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     os: hostText(r.os, 64) ?? 'Linux', arch,
     home, shell, shellIsSh: r.shellIsSh === true,
     claudePath: r.claudePath === null ? null : hostPath(r.claudePath, 4096),
+    ...(r.claudePath !== null && typeof r.claudeVersion === 'string' && RECORD_VERSION_RE.test(r.claudeVersion) ? { claudeVersion: r.claudeVersion } : {}),
     path: p, lang: typeof r.lang === 'string' && LANG_RE.test(r.lang) ? r.lang : null,
     helper: { path: file, version: helper.version, sha256: helper.sha256, folder: helper.folder },
     check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
@@ -541,6 +546,10 @@ export interface MachinesDeps {
    *  list by it; absent or undefined, the version reads as not read, and a
    *  review there is refused until a Check with it. */
   reviewer?: () => ProviderRemoteReview | undefined
+  /** 2.1.3-beta.25 plan phase 4, fix round 1: the Claude Code package's
+   *  review on another machine, by which a Check reads the version of Claude
+   *  Code there; absent or undefined, it reads as not read. */
+  claudeReviewer?: () => ProviderRemoteReview | undefined
   log: (message: string) => void
   now?: () => number
   random?: () => string
@@ -879,7 +888,12 @@ export class RemoteMachines {
     const shellIsSh = /\/(bash|zsh|sh|dash|ksh|mksh|ash|yash)$/.test(shell)
     const ilPath = hostText(probe.values.get('il-path'), 32767)
     const execPath = hostText(probe.values.get('path'), 32767) ?? '/usr/local/bin:/usr/bin:/bin'
-    const claudePath = hostPath(probe.values.get('il-claude'), 4096) ?? hostPath(probe.values.get('claude'), 4096)
+    const ilClaude = hostPath(probe.values.get('il-claude'), 4096)
+    const claudePath = ilClaude ?? hostPath(probe.values.get('claude'), 4096)
+    // Fix round 1: Claude Code's version, from the lookup its path came from, as Codex's is.
+    let claudeReviewer: ProviderRemoteReview | undefined
+    try { claudeReviewer = this.deps.claudeReviewer?.() } catch { claudeReviewer = undefined }
+    const claudeVersion = claudePath && claudeReviewer ? claudeReviewer.parseVersion((ilClaude ? probe.values.get('il-claude-version') : probe.values.get('claude-version')) ?? '') : null
     // 2.1.3-beta.21 (aicc_planning#446): Codex there, by the same lookup, and
     // its version; the exec's git. The version is read from the lookup the
     // path came from: the `-il` one's when its answer is the path, else the
@@ -928,6 +942,7 @@ export class RemoteMachines {
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       os, arch: row.arch, home, shell, shellIsSh, claudePath,
+      ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
       path: shellIsSh && ilPath ? ilPath : execPath,
       lang: typeof lang === 'string' && LANG_RE.test(lang) ? lang : null,
@@ -964,9 +979,12 @@ export class RemoteMachines {
       this.deps.log(`[remote-helper] ${target.host}: the Codex model list there was not read (${why}); a review there takes no model by name until a Check reads it`)
       return null
     }
+    const read = reviewer.modelListRead
+    const parseList = reviewer.parseModelList
+    if (!read || !parseList) return no('this CLI lists no models to read')
     let r: ExecResult
     try {
-      r = await runScript(this.deps.runner, target, 'cliread', [nonce, did, install, reviewer.program, reviewer.modelListRead.words.join(','), reviewer.modelListRead.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024 })
+      r = await runScript(this.deps.runner, target, 'cliread', [nonce, did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024 })
     } catch (err) {
       return no((err as Error).message)
     }
@@ -981,7 +999,7 @@ export class RemoteMachines {
     const marker = `AICC-CLI ${nonce}\n`
     const at = text.indexOf(marker)
     if (at < 0) return no('Codex did not start through the login shell there')
-    const models = reviewer.parseModelList(text.slice(at + marker.length))
+    const models = parseList(text.slice(at + marker.length))
     if (!models) return no('Codex did not print a model list this app reads')
     return { version, models: models.map((m) => ({ id: m.id, label: m.label, ...(m.efforts ? { efforts: [...m.efforts] } : {}) })) }
   }

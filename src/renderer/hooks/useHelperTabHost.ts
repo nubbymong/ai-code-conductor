@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import type { Session } from '../stores/sessionStore'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { hostAccountsOf, useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useThroughHelper } from './useThroughHelper'
 import { isHelperTab } from '../utils/sessionLaunch'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
@@ -18,14 +18,15 @@ export function useHelperTabHost(session: Session | null | undefined): { viaHelp
   const throughHelper = useThroughHelper(session?.id ?? '', session?.sessionType === 'ssh' && !!session?.sshConfig)
   const viaHelper = isHelperTab(session, throughHelper)
   const machines = useHostAccountsStore((s) => s.machines)
-  const byDid = useHostAccountsStore((s) => s.byDid)
+  // 2.1.3-beta.25 plan phase 4: the read of the tab's own provider's accounts (a Codex session's are Codex's).
+  const byProvider = useHostAccountsStore((s) => s.byProvider)
   useEffect(() => {
     if (viaHelper) void useHostAccountsStore.getState().load()
   }, [viaHelper])
   const host = useMemo<SwitchHostSource | undefined>(() => {
     if (!viaHelper) return undefined
     const m = sessionMachine(session, machines)
-    return m ? { machineName: machineLabel(m), accounts: byDid[m.did] } : undefined
-  }, [viaHelper, session, machines, byDid])
+    return m ? { machineName: machineLabel(m), accounts: hostAccountsOf({ byProvider }, session?.provider, m.did) } : undefined
+  }, [viaHelper, session, machines, byProvider])
   return { viaHelper, host }
 }

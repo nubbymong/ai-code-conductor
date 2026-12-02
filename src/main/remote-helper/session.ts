@@ -120,7 +120,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, type HostProfile } from './host-accounts'
+import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
 import { holderLabel, type HolderKind } from './scripts'
 import { untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
@@ -350,6 +350,17 @@ export const STANDIN_READ_MS = 10_000
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
 
+/** Why a tab's start starts nothing for its account: the machine's read of it
+ *  (HostLaunchRefusal, which the renderer's notice reads), or, plan phase 4
+ *  fix round 2, an account this computer starts no session on now
+ *  (stoppedAccountText: the tab's note only). */
+type AccountRefusal = HostLaunchRefusal | { stopped: true; text: string }
+
+/** A refusal as the app log's attach line says it. */
+function refusedState(r: AccountRefusal): string {
+  return 'stopped' in r ? 'needs attention on this computer' : `reads ${r.state} there`
+}
+
 /**
  * 2.1.3-beta.20 section 3: a tab's account on its machine. `plan` (the
  * session options') is the launch on the account's own folder there; `own`
@@ -471,7 +482,7 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Where this start's account read put it: its own folder, or the machine's own sign-in. */
   private boundTo: 'folder' | 'own' | undefined
   /** The tab started nothing for its account: why, for its note. */
-  private accountRefused: HostLaunchRefusal | undefined
+  private accountRefused: AccountRefusal | undefined
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
@@ -530,7 +541,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // renderer) and never stops the attach; a launch it does stop.
         const kept = this.untilEnded && !abandoned() ? await this.keptFor(sid) : null
         if (!kept) this.refuseForAccount(this.o.account, refused)
-        this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account reads ${refused.state} there)`)
+        this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
         if (first) {
           this.signals?.launched(first)
@@ -665,7 +676,7 @@ export class RemoteDriver implements HelperPtyDriver {
    * runs there to attach to). A folder signed in as another account is
    * never used.
    */
-  private async bindAccount(a: RemoteTabAccount): Promise<HostLaunchRefusal | null> {
+  private async bindAccount(a: RemoteTabAccount): Promise<AccountRefusal | null> {
     const m = this.o.machine
     const ctx = { runner: this.o.runner, installId: this.o.installId, log: this.o.log }
     if (a.signIn) {
@@ -682,7 +693,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // there is for this computer's accounts.
       if (!made.ok && made.refused === 'account-folder-elsewhere') {
         let last: ReturnType<typeof machineAccounts> | null = null
-        try { last = machineAccounts(m.did, await a.via.profiles()) } catch { last = null }
+        try { last = machineAccounts(m.did, await a.via.profiles(), a.via.provider) } catch { last = null }
         const named = !!last && last.readAt !== null && (last.elsewhere ?? []).includes(a.profileId)
         // Round 4 (R4-2), round 5 (R5-1): each of these notes names its own
         // steps only, so none gets the generic "Press Check ... Sign in on
@@ -697,9 +708,15 @@ export class RemoteDriver implements HelperPtyDriver {
       this.boundTo = 'folder'
       return null
     }
-    const accounts = await readMachineAccounts(ctx, m, a.via)
+    // Plan phase 4 fix round 2: an account this computer starts no session
+    // on now (its provider lists it `stopped`) starts none there either, and
+    // the machine is not read for it; an attach to a session kept for this
+    // tab still goes on (prepare), as for any refusal here.
     let profiles: readonly HostProfile[] | null
     try { profiles = await a.via.profiles() } catch { profiles = null }
+    const stopped = stoppedAccountText(profiles, a.profileId, a.aliases)
+    if (stopped !== null) return { stopped: true, text: stopped }
+    const accounts = await readMachineAccounts(ctx, m, a.via)
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases)
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
@@ -710,11 +727,16 @@ export class RemoteDriver implements HelperPtyDriver {
     return null
   }
 
-  /** The tab starts nothing for its account: its note, and the renderer's notice, say why. */
-  private refuseForAccount(a: RemoteTabAccount, refused: HostLaunchRefusal): never {
+  /** The tab starts nothing for its account: its note, and the renderer's
+   *  notice, say why (an account stopped on this computer: its note only). */
+  private refuseForAccount(a: RemoteTabAccount, refused: AccountRefusal): never {
     this.accountRefused = refused
-    this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because its account is ${refused.state} on ${this.o.machine.host}`)
-    try { a.notice?.({ kind: 'launch-refused', sessionId: this.o.appPtyId, refusal: refused }) } catch { /* the app's own */ }
+    this.o.log('stopped' in refused
+      ? `[remote-helper] ${this.o.appPtyId}: nothing started, because its account needs attention on this computer`
+      : `[remote-helper] ${this.o.appPtyId}: nothing started, because its account is ${refused.state} on ${this.o.machine.host}`)
+    if (!('stopped' in refused)) {
+      try { a.notice?.({ kind: 'launch-refused', sessionId: this.o.appPtyId, refusal: refused }) } catch { /* the app's own */ }
+    }
     this.why = refused.text
     throw new FinalError(refused.text)
   }
@@ -738,7 +760,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const m = this.o.machine
     let content: string | null
     try {
-      content = a.via.settingsCopy(files).content
+      // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file (prepareAccountFolder).
+      content = a.via.settingsCopy ? a.via.settingsCopy(files).content : null
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made (${(err as Error).message}); it has none`)
       content = null

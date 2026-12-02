@@ -32,8 +32,16 @@
  * Everything a machine reports is untrusted display text: each value is
  * checked here before it lands in a shape, and none is put on a command line.
  * This file imports nothing of Electron.
+ *
+ * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on
+ * a machine too, each in a folder of its own under the same
+ * `~/.aicc/accounts/` (its registry id, which no Claude Code profile id can
+ * be). Everything here is per provider: a read, its record for the run, a
+ * sign-out and Remove's sign-outs each take one provider's accounts
+ * (`RemoteAccounts`), its files and keys, and only the folders it `owns`.
  */
 import type { RemoteAccounts } from '../providers/types'
+import type { ProviderId } from '../../shared/providers/ids'
 import type { HostAccountSignIn, HostAccountsState, HostAdoptResult, HostLaunchRefusal, HostMachineAccounts, HostSignInFacts, HostSignInState } from '../../shared/host-accounts'
 import { HOST_ACCOUNTS_FOLDER, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, sentenceStart } from '../../shared/host-accounts'
 import { canonicaliseEmail } from '../../shared/account-chip-color'
@@ -50,8 +58,9 @@ export interface HostAccountsContext {
   now?: () => number
 }
 
-/** One of this computer's accounts, as the provider package lists it. */
-export type HostProfile = { id: string; accountEmail?: string; name?: string }
+/** One of this computer's accounts, as the provider package lists it
+ *  (`stopped`: RemoteAccounts.profiles). */
+export type HostProfile = { id: string; accountEmail?: string; name?: string; stopped?: true }
 
 /** What one read found: the machine's own sign-in (null: none), each
  *  account folder's there that holds this install's marker, by profile id,
@@ -90,16 +99,27 @@ const integerOf = (v: unknown): number | null => (typeof v === 'number' && Numbe
 
 /** One sign-in's facts from its two field reads (each the helper's object,
  *  or null when its file was not read). `credentials`: its credentials file
- *  names a sign-in (an expiry). */
-export function factsOf(id: Record<string, unknown> | null, cr: Record<string, unknown> | null, keys: RemoteAccounts['keys']): HostSignInFacts {
-  const expiresAt = integerOf(cr?.[keys.expiresAt])
+ *  names a sign-in (an expiry). `expiresIn` (2.1.3-beta.25 phase 4): the
+ *  expiry's unit as the provider's file holds it; the facts hold ms. */
+export function factsOf(id: Record<string, unknown> | null, cr: Record<string, unknown> | null, keys: RemoteAccounts['keys'], expiresIn: RemoteAccounts['expiresIn'] = 'ms'): HostSignInFacts {
+  const raw = integerOf(cr?.[keys.expiresAt])
+  const expiresAt = raw === null ? null : expiresIn === 's' ? (raw <= MAX_INTEGER / 1000 ? raw * 1000 : null) : raw
   return {
     identity: identityOf(id?.[keys.identity]),
     plan: wordOf(cr?.[keys.plan]),
-    tier: wordOf(cr?.[keys.tier]),
+    tier: keys.tier ? wordOf(cr?.[keys.tier]) : null,
     expiresAt,
     credentials: expiresAt !== null,
   }
+}
+
+/** 2.1.3-beta.25 phase 4: a read's view of one provider's folders: which are
+ *  its own (`owns`; absent, every one) and its expiry's unit. */
+export type SignInsReadOptions = Pick<RemoteAccounts, 'owns' | 'expiresIn'>
+
+/** The folder is the provider's (RemoteAccounts.owns; absent: every one). */
+export function ownsFolder(via: Pick<RemoteAccounts, 'owns'>, id: string): boolean {
+  try { return via.owns ? via.owns(id) === true : true } catch { return false }
 }
 
 /** One field read's object, or null for none: the line after its header,
@@ -124,7 +144,7 @@ function objectLine(line: string | undefined): Record<string, unknown> | null {
  * elsewhere`: that folder is another computer's (its marker names another
  * install), and nothing of it is read.
  */
-export function readSignIns(stdout: string, nonce: string, keys: RemoteAccounts['keys']): SignInsRead {
+export function readSignIns(stdout: string, nonce: string, keys: RemoteAccounts['keys'], opts: SignInsReadOptions = {}): SignInsRead {
   const prefix = `AICC-FIELD ${nonce} `
   const lines = afterHashLine(stdout, nonce).split(/\r?\n/)
   const got = new Map<string, { id?: Record<string, unknown> | null; cr?: Record<string, unknown> | null }>()
@@ -133,6 +153,8 @@ export function readSignIns(stdout: string, nonce: string, keys: RemoteAccounts[
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].startsWith(prefix)) continue
     const [slot, part, more] = lines[i].slice(prefix.length).split(' ')
+    // 2.1.3-beta.25 phase 4: another provider's folder is its own read's.
+    if (slot !== 'own' && ACCOUNT_PROFILE_RE.test(slot ?? '') && !ownsFolder(opts, slot)) continue
     if (more === undefined && part === 'elsewhere' && ACCOUNT_PROFILE_RE.test(slot ?? '')) { elsewhere.add(slot); continue }
     if (more === undefined && part === 'old' && ACCOUNT_PROFILE_RE.test(slot ?? '')) { old.add(slot); continue }
     if (more !== undefined || (slot !== 'own' && !ACCOUNT_PROFILE_RE.test(slot ?? '')) || (part !== 'id' && part !== 'cr')) continue
@@ -142,9 +164,9 @@ export function readSignIns(stdout: string, nonce: string, keys: RemoteAccounts[
     got.set(slot, entry)
   }
   const ownRead = got.get('own')
-  const own = ownRead ? factsOf(ownRead.id ?? null, ownRead.cr ?? null, keys) : null
+  const own = ownRead ? factsOf(ownRead.id ?? null, ownRead.cr ?? null, keys, opts.expiresIn) : null
   const folders = new Map<string, HostSignInFacts>()
-  for (const [slot, e] of got) if (slot !== 'own' && !elsewhere.has(slot)) folders.set(slot, factsOf(e.id ?? null, e.cr ?? null, keys))
+  for (const [slot, e] of got) if (slot !== 'own' && !elsewhere.has(slot)) folders.set(slot, factsOf(e.id ?? null, e.cr ?? null, keys, opts.expiresIn))
   for (const slot of old) if (!folders.has(slot)) old.delete(slot)
   return { own: own && (own.identity !== null || own.credentials) ? own : null, folders, elsewhere, old }
 }
@@ -163,11 +185,15 @@ const sameAccount = (email: string | undefined, identity: string | null): boolea
  * - else `not-signed-in`.
  * An account this computer knows no email for is never matched: its folder
  * signed in reads `someone-else`, and the machine's own sign-in is not taken
- * for it.
+ * for it. 2.1.3-beta.25 phase 4: unless its provider takes a folder by the
+ * folder (`match` 'folder', RemoteAccounts.folderMatch: its accounts here
+ * carry no email): then its own folder signed in reads `signed-in-here`
+ * whoever it names, and `someone-else` only when this computer knows
+ * another email for it.
  */
-export function signInStateOf(email: string | undefined, folder: HostSignInFacts | undefined, own: HostSignInFacts | null): Pick<HostAccountSignIn, 'state' | 'facts' | 'folder'> {
+export function signInStateOf(email: string | undefined, folder: HostSignInFacts | undefined, own: HostSignInFacts | null, match: RemoteAccounts['folderMatch'] = 'email'): Pick<HostAccountSignIn, 'state' | 'facts' | 'folder'> {
   if (folder?.credentials) {
-    return sameAccount(email, folder.identity)
+    return sameAccount(email, folder.identity) || (match === 'folder' && !email)
       ? { state: 'signed-in-here', facts: folder, folder: true }
       : { state: 'someone-else', facts: folder, folder: true }
   }
@@ -176,10 +202,20 @@ export function signInStateOf(email: string | undefined, folder: HostSignInFacts
 }
 
 /** What the last read of each machine found, or why it did not answer, by
- *  device id, for the run; and the last read that answered, for Remove's
- *  account list when the machine no longer answers. */
-const lastRead = new Map<string, { at: number; read: SignInsRead } | { at: number; why: string }>()
-const lastAnswer = new Map<string, { at: number; read: SignInsRead }>()
+ *  device id (and 2.1.3-beta.25 phase 4, provider: stateKey), for the run;
+ *  and the last read that answered, for Remove's account list when the
+ *  machine no longer answers. `match`: the provider's folder rule. */
+type AnsweredRead = { at: number; read: SignInsRead; match?: RemoteAccounts['folderMatch'] }
+const lastRead = new Map<string, AnsweredRead | { at: number; why: string }>()
+const lastAnswer = new Map<string, AnsweredRead>()
+
+/** A machine's record key for one provider's reads: the device id alone for
+ *  the default provider's (its accounts name no provider: as before
+ *  beta.25), else the provider first. */
+function stateKey(did: string, provider?: ProviderId): string {
+  return provider ? `${provider}:${did}` : did
+}
+
 let listener: ((m: HostMachineAccounts) => void) | null = null
 
 /** Where each read's result goes (the renderer's push), or null for nowhere. */
@@ -187,10 +223,11 @@ export function setHostAccountsListener(fn: ((m: HostMachineAccounts) => void) |
   listener = fn
 }
 
-/** A machine removed: its reads are forgotten. */
+/** A machine removed: its reads are forgotten, every provider's. */
 export function forgetHostAccounts(did: string): void {
-  lastRead.delete(did)
-  lastAnswer.delete(did)
+  for (const m of [lastRead, lastAnswer]) {
+    for (const k of [...m.keys()]) if (k === did || k.endsWith(`:${did}`)) m.delete(k)
+  }
 }
 
 /** For tests: every read forgotten. */
@@ -210,24 +247,27 @@ export function _resetHostAccountsForTest(): void {
  * round, MAJOR-1): the folders the app on another computer made there,
  * which this computer never signs out or removes.
  */
-export function machineAccounts(did: string, profiles: readonly HostProfile[]): HostMachineAccounts {
+export function machineAccounts(did: string, profiles: readonly HostProfile[], provider?: ProviderId): HostMachineAccounts {
   const accounts = profiles.filter((p) => ACCOUNT_PROFILE_RE.test(p.id))
   const held = new Set(accounts.map((p) => p.id))
-  const last = lastRead.get(did)
-  if (!last) return { did, readAt: null, ok: false, own: null, accounts: accounts.map((p) => ({ profileId: p.id, state: 'not-read', facts: null, folder: false })), others: [], elsewhere: [], mayBeEarlierInstall: false, oldMarker: [] }
+  const key = stateKey(did, provider)
+  // 2.1.3-beta.25 phase 4: whose accounts these are, for every provider but the default.
+  const whose = provider ? { provider } : {}
+  const last = lastRead.get(key)
+  if (!last) return { did, ...whose, readAt: null, ok: false, own: null, accounts: accounts.map((p) => ({ profileId: p.id, state: 'not-read', facts: null, folder: false })), others: [], elsewhere: [], mayBeEarlierInstall: false, oldMarker: [] }
   if ('why' in last) {
-    const answered = lastAnswer.get(did)?.read
+    const answered = lastAnswer.get(key)?.read
     const known = answered?.folders
     return {
-      did, readAt: last.at, ok: false, why: last.why, own: null,
+      did, ...whose, readAt: last.at, ok: false, why: last.why, own: null,
       accounts: accounts.map((p) => ({ profileId: p.id, state: 'not-read', facts: null, folder: known?.has(p.id) ?? false })),
       ...foldersElsewhere(answered, held),
     }
   }
   const { own, folders } = last.read
   return {
-    did, readAt: last.at, ok: true, own,
-    accounts: accounts.map((p) => ({ profileId: p.id, ...signInStateOf(p.accountEmail, folders.get(p.id), own) })),
+    did, ...whose, readAt: last.at, ok: true, own,
+    accounts: accounts.map((p) => ({ profileId: p.id, ...signInStateOf(p.accountEmail, folders.get(p.id), own, last.match) })),
     ...foldersElsewhere(last.read, held),
   }
 }
@@ -254,8 +294,8 @@ export function foldersElsewhere(read: SignInsRead | undefined, held: ReadonlySe
 }
 
 /** Every machine named, as machineAccounts gives each (MACHINES_REMOTE_ACCOUNTS: no exec). */
-export function hostAccountsState(dids: readonly string[], profiles: readonly HostProfile[]): HostAccountsState {
-  return { machines: dids.map((did) => machineAccounts(did, profiles)) }
+export function hostAccountsState(dids: readonly string[], profiles: readonly HostProfile[], provider?: ProviderId): HostAccountsState {
+  return { machines: dids.map((did) => machineAccounts(did, profiles, provider)) }
 }
 
 /** The values the `accounts` script takes after its nonce, device id and install id. */
@@ -263,7 +303,7 @@ export function accountsValues(m: Pick<RemoteMachineRecord, 'helper'>, via: Remo
   return [
     m.helper.folder, m.helper.sha256,
     via.files.own.identity, via.files.own.credentials, via.files.folder.identity, via.files.folder.credentials,
-    via.keys.identity, [via.keys.plan, via.keys.tier, via.keys.expiresAt].join(','),
+    via.keys.identity, [via.keys.plan, via.keys.tier, via.keys.expiresAt].filter((k): k is string => typeof k === 'string').join(','),
   ]
 }
 
@@ -275,11 +315,14 @@ export function accountsValues(m: Pick<RemoteMachineRecord, 'helper'>, via: Remo
 export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<HostMachineAccounts> {
   const at = ctx.now?.() ?? Date.now()
   const answered = await runAccountsRead(ctx, m, via)
+  const provider = via.provider
+  const key = stateKey(m.did, provider)
   if (answered.ok) {
-    lastRead.set(m.did, { at, read: answered.read })
-    lastAnswer.set(m.did, { at, read: answered.read })
+    const rec: AnsweredRead = { at, read: answered.read, ...(via.folderMatch ? { match: via.folderMatch } : {}) }
+    lastRead.set(key, rec)
+    lastAnswer.set(key, rec)
   } else {
-    lastRead.set(m.did, { at, why: answered.why })
+    lastRead.set(key, { at, why: answered.why })
     ctx.log(`[remote-helper] the accounts on ${m.host} were not read (${answered.why})`)
   }
   let profiles: readonly HostProfile[] = []
@@ -288,7 +331,7 @@ export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMac
   } catch (err) {
     ctx.log(`[remote-helper] this computer's accounts did not read (${(err as Error).message})`)
   }
-  const out = machineAccounts(m.did, profiles)
+  const out = machineAccounts(m.did, profiles, provider)
   try { listener?.(out) } catch { /* the listener's own */ }
   return out
 }
@@ -306,7 +349,7 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
     if (!hash) return { ok: false, why: 'the session helper there did not answer; press Check on the Machines page' }
     if (hash.state !== 'ok') return { ok: false, why: `the session helper file there did not pass its hash check (${hash.state}); press Check on the Machines page` }
     if (!result) return { ok: false, why: 'the read there did not finish' }
-    return { ok: true, read: readSignIns(r.stdout, nonce, via.keys) }
+    return { ok: true, read: readSignIns(r.stdout, nonce, via.keys, { ...(via.owns ? { owns: (id: string) => ownsFolder(via, id) } : {}), ...(via.expiresIn ? { expiresIn: via.expiresIn } : {}) }) }
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }
@@ -351,6 +394,20 @@ export function accountNamer(profiles: readonly HostProfile[], aliases?: Readonl
 }
 
 /**
+ * Plan phase 4 fix round 2: why a tab on account `profileId` starts nothing
+ * on its machine, on this computer's own word, before the machine is read:
+ * its provider lists it `stopped` (Codex: made inactive, or blocked until its
+ * sign-in here is confirmed), so it starts no session here either, and a
+ * Switch Account and the notice's list never offer it. Null otherwise. Said
+ * in the tab only: no notice, since signing it in there does not help.
+ */
+export function stoppedAccountText(profiles: readonly HostProfile[] | null, profileId: string, aliases?: Readonly<Record<string, string>>): string | null {
+  if (!profiles?.some((p) => p.id === profileId && p.stopped === true)) return null
+  const who = sentenceStart(accountNamer(profiles, aliases)(profileId))
+  return `${who} needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.`
+}
+
+/**
  * Section 3.1.7: the config's account decides. `accounts` is the machine's
  * read at this launch. Signed in in its own folder: the folder. Signed in as
  * the machine's own sign-in: the machine's own folder. Otherwise the tab
@@ -370,7 +427,8 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
   // "Work's folder"; the app's own words for an account take no possessive.
   const whoseFolder = folderOfStart(who)
   const signedInThere = accounts.accounts.filter((x) => x.state === 'signed-in-here' || x.state === 'machine-own').map((x) => x.profileId)
-  const base = { did: m.did, machineName: name, profileId, signedInThere }
+  // 2.1.3-beta.25 phase 4: whose tab it is, for any provider but the default.
+  const base = { did: m.did, machineName: name, ...(accounts.provider ? { provider: accounts.provider } : {}), profileId, signedInThere }
   if (profiles === null) {
     return { refused: { ...base, state: 'not-read', text: 'This computer\'s accounts could not be read, so this tab started nothing. Restart it to try again.' } }
   }
@@ -420,8 +478,9 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  */
 export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string }> {
   try {
-    const { value, stdin } = settingsInput(settings)
-    const name = via.settingsCopy([]).name
+    // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file there.
+    const { value, stdin } = settingsInput(via.settingsCopy ? settings : 'keep')
+    const name = via.settingsCopy ? via.settingsCopy([]).name : KEPT_SETTINGS_NAME
     const nonce = newNonce()
     const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, stdin ? { stdin } : {})
@@ -446,6 +505,11 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     return { ok: false, why: (err as Error).message }
   }
 }
+
+/** The settings file name `account` takes for a provider with no settings
+ *  copy (RemoteAccounts.settingsCopy absent, 2.1.3-beta.25 phase 4): its
+ *  copy is always `keep`, so nothing of that name is read or written. */
+const KEPT_SETTINGS_NAME = 'settings.json'
 
 /** What one sign-out on a machine did: `logout`, the CLI's sign-out's exit
  *  status (null when it printed none); `removed`, the account's folder went;
@@ -553,10 +617,13 @@ const MAX_LIST_IDS = 64
  * named in the answer. Never throws.
  */
 export async function signOutListOnMachine(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileIds: readonly string[]): Promise<RemoveSignOut> {
-  const ids = [...new Set(profileIds.filter((id) => ACCOUNT_PROFILE_RE.test(id)))].slice(0, MAX_LIST_IDS)
+  // 2.1.3-beta.25 phase 4: only this provider's folders, by its own CLI's
+  // sign-out; the folders it leaves are named by each provider for its own.
+  const mine = (id: string): boolean => ownsFolder(via, id)
+  const ids = [...new Set(profileIds.filter((id) => ACCOUNT_PROFILE_RE.test(id) && mine(id)))].slice(0, MAX_LIST_IDS)
   const run = await runSignOut(ctx, m, via, 'list', ids.length > 0 ? ids.join(',') : '-')
   if (!run.ok) return { ok: false, why: run.why, folders: run.folders }
-  return { ok: true, deviceGone: run.values.get('device') === 'gone', folders: run.folders, left: run.left, old: run.old, elsewhere: run.elsewhere }
+  return { ok: true, deviceGone: run.values.get('device') === 'gone', folders: run.folders, left: run.left.filter(mine), old: run.old.filter(mine), elsewhere: run.elsewhere.filter(mine) }
 }
 
 /** The states a launch may start on. */
@@ -574,7 +641,7 @@ export async function adoptAccountFolders(ctx: HostAccountsContext, m: RemoteMac
   let profiles: readonly HostProfile[]
   try { profiles = await via.profiles() } catch { return { ok: false, message: "This computer's accounts could not be read, so nothing was adopted.", adopted: [] } }
   const held = new Set(profiles.filter((p) => ACCOUNT_PROFILE_RE.test(p.id)).map((p) => p.id))
-  const last = machineAccounts(m.did, profiles)
+  const last = machineAccounts(m.did, profiles, via.provider)
   const elsewhere = new Set(last.elsewhere ?? [])
   const ids = [...new Set(profileIds)]
   const not = ids.filter((id) => !ACCOUNT_PROFILE_RE.test(id) || !held.has(id) || !elsewhere.has(id))

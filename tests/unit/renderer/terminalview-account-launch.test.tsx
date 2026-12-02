@@ -217,6 +217,8 @@ const { snapshot, provider, account } = await import('./accounts-snapshot-harnes
 const { forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
 
 let container: HTMLDivElement
 let root: Root
@@ -540,6 +542,67 @@ describe('a Codex session on another machine', () => {
     mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
     await settle()
     expect(planNotes.size).toBe(0)
+  })
+})
+
+// 2.1.3-beta.25 plan phase 4, follow-up round (aicc_planning#482): a Codex tab
+// on another machine whose saved account this computer starts no session on
+// now (inactive, archived or blocked) starts nothing, saying so as a launch
+// here does, when it cannot attach to a session the helper keeps for it. A
+// tab the helper keeps until it is ended (SSH Persistent, the default) may
+// attach, which starts no CLI, so it goes to main, which attaches when a
+// session is kept for it and otherwise refuses the account itself.
+describe('a Codex tab on another machine, saved on an account this computer starts no session on now', () => {
+  const SSH_PERSISTENT = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
+  const SSH_PLAIN = { ...SSH_PERSISTENT, detachable: false }
+  const NOT_STARTED = 'Not started: This account needs attention. Open Accounts.'
+  const mountMachineTab = (sshConfig: Record<string, unknown>, over: Record<string, unknown>) => {
+    H.sessionState.sessions = [codexSession({ sessionType: 'ssh', sshConfig, ...over })]
+    act(() => {
+      root.render(React.createElement(TerminalView as any, { key: 'cx-machine', sessionId: 's-1', cwd: '~', isActive: true, provider: 'codex', codexOptions: { permissionsPreset: 'standard' }, ssh: sshConfig }))
+    })
+  }
+  // Codex's accounts sign in on a machine as registry accounts: its package says so.
+  beforeEach(() => { composeRendererProviders() })
+  afterEach(() => { _resetRendererProviderRegistryForTest() })
+
+  it.each([
+    ['inactive', 'acc-parked'],
+    ['archived', 'acc-gone'],
+    ['blocked', 'acc-old'],
+  ])('a plain SSH tab whose account is %s starts nothing and says the account needs attention', async (_why, id) => {
+    mountMachineTab(SSH_PLAIN, { providerAccountId: id })
+    await settle()
+    expect(spawn).not.toHaveBeenCalled()
+    expect(termLines()).toContain(NOT_STARTED)
+  })
+
+  it('a plain SSH tab on an account that may start goes on, naming it for main', async () => {
+    mountMachineTab(SSH_PLAIN, { providerAccountId: 'acc-work' })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-work' })
+    expect(termLines()).not.toContain('Not started')
+  })
+
+  it.each([
+    ['inactive', 'acc-parked'],
+    ['archived', 'acc-gone'],
+    ['blocked', 'acc-old'],
+  ])('an SSH Persistent tab whose account is %s goes to main, which attaches to the session kept for it or refuses', async (_why, id) => {
+    mountMachineTab(SSH_PERSISTENT, { providerAccountId: id })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ provider: 'codex', providerAccountId: id })
+    expect(termLines()).not.toContain('Not started')
+  })
+
+  it('so does one restored or re-attached with the session the helper keeps marked on it, and one whose Connection is set to SSH Persistent', async () => {
+    mountMachineTab({ ...SSH_PERSISTENT, detachable: true }, { providerAccountId: 'acc-parked', remoteVia: 'helper', remoteDid: 'd'.repeat(32) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-parked', remoteVia: 'helper' })
+    expect(termLines()).not.toContain('Not started')
   })
 })
 
