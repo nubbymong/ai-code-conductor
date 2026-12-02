@@ -24,6 +24,11 @@
 //! fails loses that one event, silently. A holder from before hook events
 //! (no `hooks` in its hello) is sent nothing, not even the ack. The hook mode
 //! writes no file and starts no process.
+//!
+//! From 2.1.3-beta.25 (plan phase 3), for a Codex session whose launch set
+//! `AICC_HELPER_STATUS_FROM`, it also reads the end of Codex's one session
+//! file the event names and posts the session's status from it, as the
+//! status mode posts one, on a connection of its own (`codex_status.rs`).
 
 use crate::client::Client;
 use crate::frame::Body;
@@ -80,18 +85,32 @@ pub fn run(args: &[String]) {
     }
 }
 
-/// The work; None wherever it stops, and the event is lost.
+/// The work; None wherever it stops, and the event is lost. From
+/// 2.1.3-beta.25 (plan phase 3): for a session whose launch asked for it, the
+/// session's status from Codex's session file too, read before the event
+/// goes and posted after it as the status mode posts one
+/// (`codex_status`, `status::post`); losing one loses nothing of the other.
 fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let (store_dir, sid) = parse_args_or_env(args, from_env)?;
     let input = read_stdin()?;
     let (kind, payload) = event_from(&input)?;
+    let status = crate::codex_status::status_for_event(&payload, from_env);
     let rec = store::read(&store_dir, &sid)?.ok()?;
-    let mut client = Client::to_record(&rec, left(deadline)?).ok()?;
+    let sent = send_event(&rec, &kind, payload, deadline);
+    if let Some(status) = status {
+        crate::status::post(&rec, status, deadline);
+    }
+    sent
+}
+
+/// One `hook.event` to the session's holder, and its reply.
+fn send_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant) -> Option<()> {
+    let mut client = Client::to_record(rec, left(deadline)?).ok()?;
     if !client.hello.caps.iter().any(|c| c.as_str() == HOOKS_CAP) {
         return None;
     }
     client.send(hello::ack_message(1, &ACK_CAPS)).ok()?;
-    client.send(hook_event(&kind, payload)).ok()?;
+    client.send(hook_event(kind, payload)).ok()?;
     loop {
         match client.recv(left(deadline)?) {
             Ok(Some(f)) => {
