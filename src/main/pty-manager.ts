@@ -2826,7 +2826,7 @@ function spawnPtyResolved(
     // 2.1.3-beta.17 A2: through the session helper on its machine (remote-helper/), or on as below.
     const viaHelper = remoteHelperPty(win, sessionId, options, cols, rows)
     if (viaHelper) { ptyProcess = viaHelper; break sshBranch }
-    // 2.1.3-beta.25: Codex has no usual SSH path (remoteHelperPty answers every Codex tab); fail closed.
+    // 2.1.3-beta.25: Codex has no usual SSH path (remoteHelperPty answers every Codex session); fail closed.
     if ((options?.provider ?? 'claude') === 'codex') throw new Error('Codex runs on other machines through the session helper only; it was not started.')
 
     // SSH session: spawn ssh command, then chain claude after cd
@@ -6732,7 +6732,7 @@ function spawnPtyResolved(
   // MAJOR-5: an ephemeral ask surface must not grow a retry badge). No-op when
   // the feature is off (default). feedData already flows for every session.
   // P3.10 (row 43): a LOCAL Codex session too, with Codex's own patterns
-  // (watchdog/codex-patterns.ts); a Codex tab on another machine is the
+  // (watchdog/codex-patterns.ts); a Codex session on another machine is the
   // session helper's (remote-helper/index.ts), and is not watched yet.
   const watchdogProvider = options?.provider ?? 'claude'
   if (!options?.shellOnly && !options?.ssh && (watchdogProvider === 'claude' || watchdogProvider === 'codex')) {

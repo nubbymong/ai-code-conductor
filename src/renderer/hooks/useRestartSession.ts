@@ -207,7 +207,7 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // none known, a Restart that marked the picker shows it, and a plain
   // Restart that did not starts a new conversation.
   // 2.1.3-beta.25 phase 2 (review round 2): a session on another machine is
-  // marked only when the pick was asked for outright (a Codex tab's "Restart
+  // marked only when the pick was asked for outright (a Codex session's "Restart
   // and pick a conversation"): main then opens its CLI's own list there
   // (remote-helper/index.ts), never the conversation the tab was on.
   const pick = options?.pickConversation ?? restartPicksConversation(session.provider)

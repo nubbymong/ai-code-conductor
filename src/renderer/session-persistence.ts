@@ -8,12 +8,23 @@ import { migrateColorRecords } from './utils/migrateIdentityColors'
 import { markSessionForResumePicker } from './utils/resumePicker'
 import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
+import { isProviderId } from '../shared/providers/ids'
+import { tryGetRendererProvider } from './providers/core'
 // Type-only: livenessStore imports persistSessionState from THIS module, so a
 // value import of either store here closes a renderer import cycle (benign
 // while nothing reads across it at module scope; a boot-time TDZ crash the day
 // something does). The caller injects both (code-quality review, 2.1.1).
 import type { probeGoneSessions } from './stores/livenessStore'
 import type { pingAllDetachedHosts } from './stores/hostReachability'
+
+/** 2.1.3-beta.25 phase 2 (aicc_planning#481): whether a saved tab's provider
+ *  runs on another machine through the session helper only, so never on tmux
+ *  (its renderer descriptor's remoteHelperOnly: Codex's). The provider
+ *  registry is asked, not a name written here; a tab that names no provider,
+ *  or one this app does not know, is not such a tab. */
+function runsOnHelperOnly(s: { readonly provider?: string }): boolean {
+  return isProviderId(s.provider) && tryGetRendererProvider(s.provider)?.remoteHelperOnly === true
+}
 
 // Serialize the current sessionStore into the shape the main process persists.
 // Previously lived inline in App.tsx but the GitHub per-session config save
@@ -544,13 +555,13 @@ export async function restoreSavedSessions(
     // on tmux, so it names its config (`tmuxConfigId`), which main then reads
     // as under tmux before this tab spawns (it spawns only once shown): a new
     // tab of that config meanwhile keeps the usual path too. An id main's
-    // config id pattern refuses is left out (none is real). A Codex tab never
-    // runs on tmux (2.1.3-beta.25 phase 2: the session helper only), so none
-    // names its config.
+    // config id pattern refuses is left out (none is real). A tab whose
+    // provider runs there through the session helper only (runsOnHelperOnly:
+    // a Codex session) never runs on tmux, so none names its config.
     const restoredTabs = restoredSessions.map((s) => ({
       id: s.id,
       ...(s.sessionType === 'local' && !s.shellOnly && s.workingDirectory && s.workingDirectory.length <= 4096 ? { cwd: s.workingDirectory } : {}),
-      ...(s.sessionType === 'ssh' && s.provider !== 'codex' && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
+      ...(s.sessionType === 'ssh' && !runsOnHelperOnly(s) && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
     }))
     try { window.electronAPI.pty?.tabsRestored?.(restoredTabs) } catch { /* each kept session keeps its time limit */ }
     // SSH Persistent (Phase 1): rehydrate the left-running registry from the
@@ -594,10 +605,11 @@ export async function restoreSavedSessions(
     void (async () => {
       // 2.1.3-beta.19: a tab kept by the session helper is not tmux's: its
       // start attaches to its holder, and list mode answers for it. Nor is a
-      // Codex tab, marked or not: it never runs on tmux (2.1.3-beta.25 phase
-      // 2, the session helper only), so no tmux question is asked for it.
+      // tab whose provider runs there through the session helper only
+      // (runsOnHelperOnly: a Codex session), marked or not: it never runs on
+      // tmux, so no tmux question is asked for it.
       const persistentSsh = restoredSessions.filter(
-        (s) => s.sessionType === 'ssh' && s.provider !== 'codex' && !!s.sshConfig && s.sshConfig.detachable !== false && !!s.configId && s.remoteVia !== 'helper',
+        (s) => s.sessionType === 'ssh' && !runsOnHelperOnly(s) && !!s.sshConfig && s.sshConfig.detachable !== false && !!s.configId && s.remoteVia !== 'helper',
       )
       if (persistentSsh.length === 0) return
       const gone = await deps.probeGoneSessions(persistentSsh.map((s) => ({ id: s.id, configId: s.configId })))

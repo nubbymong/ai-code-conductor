@@ -147,6 +147,12 @@ describe('the arguments on the machine are the launch here\'s, except the named 
   it('refuses extra CLI arguments the rule refuses, as the launch here does', () => {
     expect(() => codexRemoteArgs(opts({ permissionsPreset: 'standard', extraArgs: '--model x' }), HELPER)).toThrow(/extra CLI arguments are refused/)
   })
+
+  // The message a refused tab's note can carry, word for word: it says
+  // "session", never the retired Settings tab's name.
+  it('refuses a launch whose config names no Codex options, and says so', () => {
+    expect(() => codexRemoteArgs({ ...opts({ permissionsPreset: 'standard' }), codexOptions: undefined }, HELPER)).toThrow(new Error("a Codex session needs its config's Codex options"))
+  })
 })
 
 describe('a host read cannot change the program, its arguments or its variables', () => {
@@ -252,11 +258,11 @@ describe('no account on the machine yet (phase 4)', () => {
     const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, [])
     expect(Object.keys(l.env).some((k) => k.toUpperCase() === 'CODEX_HOME')).toBe(false)
     expect(codexRemoteLaunch.accounts).toBeUndefined()
-    expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: '/home/dev/.aicc/accounts/p1' }), MACHINE, HELPER, [])).toThrow(/Codex accounts do not run on other machines yet/)
+    expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: '/home/dev/.aicc/accounts/p1' }), MACHINE, HELPER, [])).toThrow(new Error("Codex accounts do not run on other machines yet; a Codex session there runs on the machine's own Codex sign-in"))
     expect(() => codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { signIn: {} }), MACHINE, HELPER, [])).toThrow(/do not sign in on other machines yet/)
   })
 
-  it('is helper-only: a Codex tab has no usual SSH path', () => {
+  it('is helper-only: a Codex session has no usual SSH path', () => {
     expect(codexRemoteLaunch.helperOnly).toBe(true)
     expect(new CodexProvider().remoteLaunch).toBe(codexRemoteLaunch)
   })

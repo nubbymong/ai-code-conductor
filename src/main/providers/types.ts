@@ -205,7 +205,7 @@ export interface RemoteLaunchOptions {
   readonly disableAutoMemory?: boolean
   /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a Codex config's own
    *  options (its model, reasoning effort, permissions preset and extra
-   *  arguments), as pty:spawn checked them. Absent: not a Codex tab. */
+   *  arguments), as pty:spawn checked them. Absent: not a Codex session. */
   readonly codexOptions?: Readonly<CodexOptions>
   /** The tab starts again on its last conversation (its SSH options' `reconnect`). */
   readonly reconnect: boolean

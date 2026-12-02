@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T23:58:42.995Z",
-  "head": "c431096d78eac8ab3b131973208ed6ccee8c197a",
-  "tree": "adbfd56a7dc6f4ac1d10b6e0a0bff3b1f82880eb",
+  "generatedAt": "2026-12-02T00:31:56.455Z",
+  "head": "4886c4622e9b8e215548f4d82b7e4a0e779b6a00",
+  "tree": "64c60cebe0f9787dc693729c8ccabe8799d9dc53",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -3679,7 +3679,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 34
+      "lineCount": 31
     },
     {
       "path": "src/renderer/stores/appMetaStore.ts",
@@ -7263,7 +7263,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 98
+      "lineCount": 101
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
@@ -8151,7 +8151,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 37
+      "lineCount": 38
     },
     {
       "path": "tests/unit/renderer/feature-guide-summary-rich.test.tsx",
@@ -8729,7 +8729,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 37
+      "lineCount": 44
     },
     {
       "path": "tests/unit/renderer/session-persistence-resume.test.ts",

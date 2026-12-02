@@ -72,7 +72,7 @@ export function canSwitchAccountForSession(opts: {
   const provider = opts.provider ?? 'claude'
   if (opts.shellOnly) return false
   if (opts.isSsh && opts.viaHelper !== true) return false
-  // A Codex tab on another machine runs on that machine's own sign-in, with
+  // A Codex session on another machine runs on that machine's own sign-in, with
   // no account of this computer to switch to (Codex accounts on a machine are
   // plan phase 4, 2.1.3-beta.25).
   if (provider !== 'claude') return !opts.isSsh && (opts.providerAccountCount ?? 0) >= 2

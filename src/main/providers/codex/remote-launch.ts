@@ -41,7 +41,7 @@
 // - What of a hook event the app keeps: its kind and Codex's conversation id
 //   (the resume above). The full keep-list, the status line, the account
 //   label and image paste come with later phases of the plan.
-// - No account: a Codex tab runs on the machine's own Codex sign-in. Codex
+// - No account: a Codex session runs on the machine's own Codex sign-in. Codex
 //   accounts signed in on a machine, each in a folder of its own as
 //   CODEX_HOME, are plan phase 4; until then a launch that names an account's
 //   folder, or a sign-in, is refused rather than run on the machine's own.
@@ -59,7 +59,7 @@ import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags
 import type { ConductorToolSwitches } from './conductor-tools'
 import type { ProviderRemoteLaunch, RemoteHelperCommands, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
-/** What of a hook event the app keeps for a Codex tab on another machine in
+/** What of a hook event the app keeps for a Codex session on another machine in
  *  this phase: its kind, and the conversation it is in (codexRemoteConversation). */
 export const CODEX_REMOTE_HOOK_KEEP: readonly string[] = ['hook_event_name', 'session_id']
 
@@ -108,7 +108,7 @@ export function codexRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 
  *  command safely. */
 export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperCommands): string[] {
   const co = o.codexOptions
-  if (!co) throw new Error('a Codex tab needs its config\'s Codex options')
+  if (!co) throw new Error('a Codex session needs its config\'s Codex options')
   const flags = codexLeadingFlags(co)
   if (o.tools) {
     // The session helper's relay in place of the loopback address, its
@@ -162,7 +162,7 @@ export function codexRemoteConversation(payload: Readonly<Record<string, unknown
 }
 
 export const codexRemoteLaunch: ProviderRemoteLaunch = {
-  // Decided Q1: a Codex tab has no usual SSH path, and none is built.
+  // Decided Q1: a Codex session has no usual SSH path, and none is built.
   helperOnly: true,
   // Codex reads its own config on the host; the app reads nothing there first.
   hostReads: () => [],
@@ -171,7 +171,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
     // Phase 4 seam: an account's own folder there (as CODEX_HOME), and its
     // sign-in, are not built yet; never run either on the machine's own.
     if (o.signIn) throw new Error('Codex accounts do not sign in on other machines yet')
-    if (o.configDir) throw new Error('Codex accounts do not run on other machines yet; a Codex tab there runs on the machine\'s own Codex sign-in')
+    if (o.configDir) throw new Error('Codex accounts do not run on other machines yet; a Codex session there runs on the machine\'s own Codex sign-in')
     return {
       program: codexRemoteProgram(m),
       args: codexRemoteArgs(o, helper),

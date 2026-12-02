@@ -76,7 +76,7 @@ export function useSwitchAccount(
       // account signs in on that machine in a folder of its own.
       if (session.sshConfig && !isHelperTab(session, throughHelper)) return
       if ((session.provider ?? 'claude') !== 'claude') {
-        // A Codex tab on another machine runs on that machine's own sign-in:
+        // A Codex session on another machine runs on that machine's own sign-in:
         // no account of this computer is switched to (Codex accounts on a
         // machine are plan phase 4, 2.1.3-beta.25).
         if (!session.sshConfig) switchProviderAccount(session, newProfileId, restart)

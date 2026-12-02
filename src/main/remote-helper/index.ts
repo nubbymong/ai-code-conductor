@@ -279,7 +279,7 @@ export interface RemoteSpawnOptions {
   permissionMode?: string
   extraArgs?: string
   disableAutoMemory?: boolean
-  /** 2.1.3-beta.25 phase 2: a Codex tab's own options (its config's model,
+  /** 2.1.3-beta.25 phase 2: a Codex session's own options (its config's model,
    *  effort, permissions preset and extra arguments, as pty:spawn checked them). */
   codexOptions?: CodexOptions
   /** 2.1.3-beta.25 phase 2: the conversation a restored tab was saved on
@@ -362,7 +362,7 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     permissionMode: options.permissionMode,
     extraArgs: options.extraArgs,
     disableAutoMemory: options.disableAutoMemory,
-    // 2.1.3-beta.25 phase 2: a Codex tab's own options.
+    // 2.1.3-beta.25 phase 2: a Codex session's own options.
     ...(options.codexOptions ? { codexOptions: options.codexOptions } : {}),
     // `resumes`: a marked tab whose kept session is gone launches again on
     // its conversation (2.1.3-beta.19), as a reconnect does: one whose

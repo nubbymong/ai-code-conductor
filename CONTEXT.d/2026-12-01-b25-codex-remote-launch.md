@@ -88,3 +88,23 @@ helper). Owner approved the plan's scope on 2026-12-01.
 - **For phase 3.** Whether the Codex hook command should name a helper path that does not change
   with each helper build, so the hooks review on a machine survives app updates.
 - **Live check.** The device check's manual branch matches the Check's new failure wording.
+
+### Review fix round 3 (CI guards)
+
+The final review ran the repo-wide guard tests the earlier green runs had left out; three failed.
+
+- **Retired-tab sweep.** The source sweep refuses the words "Codex tab" anywhere under `src`
+  (they once named the retired Settings tab). The comments and the two refusal messages this
+  work added now say "Codex session"; the messages are pinned word for word in the remote launch
+  test.
+- **Provider-name ratchet.** The restore no longer compares a tab's provider with a name: the
+  renderer provider descriptor says whether its sessions on another machine run through the
+  session helper only (`remoteHelperOnly`, set on Codex's), and `session-persistence.ts` asks the
+  registry. The conformance suite holds it to the main package's `remoteLaunch.helperOnly`, so the
+  two answers cannot drift. The session dialog's ceiling follows its count down to 17; the total
+  is 266.
+- **Feature Guide pin.** The Codex-alone session options card is pinned to its new sentence (this
+  computer, or a Linux machine through the session helper), and "this computer only" is checked
+  gone from it.
+- **Process.** Every round from here runs the guard batch (sweeps, ratchets, WP1 gates, Feature
+  Guide and tips checks) before it commits, not only the tests it touched.

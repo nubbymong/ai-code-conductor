@@ -141,6 +141,17 @@ describe.each(cases)('provider conformance: $id', ({ id, create, descriptor, amb
     }
   })
 
+  // 2.1.3-beta.25 phase 2 (aicc_planning#481): the renderer asks the
+  // descriptor whether this provider's sessions on another machine run
+  // through the session helper only (session-persistence.ts, at restore);
+  // main asks the package's remote launch (helperOnly). Both say the same.
+  // Mutation to prove this can fail: drop remoteHelperOnly from the Codex
+  // descriptor, or set it on the Claude one.
+  it("renderer descriptor: runs on another machine through the session helper only exactly when the main package's remote launch does", () => {
+    expect(descriptor.remoteHelperOnly === true).toBe(pkg.session.remoteLaunch?.helperOnly === true)
+    expect(descriptor.remoteHelperOnly === true).toBe(id === 'codex')
+  })
+
   it('renderer descriptor: actions derive from the main capabilities on every platform; nothing unwired is enabled; experimental stays off and labelled', () => {
     for (const platform of PLATFORMS) {
       const actions = descriptor.actions({ platform, capabilities: pkg.capabilities, installation: { enabled: true, discoveryState: 'missing', setupState: 'needs-install' } })

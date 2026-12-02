@@ -30,5 +30,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
     { method: 'device', label: 'Sign in with a device code (beta)', capability: 'auth.device' },
     { method: 'apiKey', label: 'Use an OpenAI API key', capability: 'auth.apiKey' },
   ],
+  // 2.1.3-beta.25 phase 2: on another machine, through the session helper
+  // only, as the main package's remote launch says (helperOnly).
+  remoteHelperOnly: true,
   actions: (ctx) => defaultProviderActions(codexDescriptor, ctx),
 }
