@@ -12,7 +12,10 @@
  * 4.4) read it as meant. A pattern written with its leading `(`, which POSIX
  * allows and every sh takes (`case $s in (a|b) ...;; esac`), keeps the
  * parentheses balanced, so the count ends the substitution where the parser
- * does. Backticks are held to the same rule.
+ * does. Backticks are held to the same rule as a policy, stricter than bash
+ * 3.2 needs: it reads a backtick body without counting parentheses, so a bare
+ * case directly inside backticks parses there; only a `$( )` nested inside one
+ * is counted.
  *
  * The shell texts read here are every fixed script (scripts.ts), with the
  * text the probe and the sign-out hand a login shell (`${v}(`, where
@@ -174,7 +177,7 @@ describe('no shell text the app runs on a host holds a case pattern without its 
     expect(sums[0].endsWith('echo $t; }')).toBe(true)
   })
 
-  it('the check finds a bare pattern wherever bash 3.2 misreads one, and none where it does not', () => {
+  it('the check finds a bare pattern inside $( ) (where bash 3.2 misreads one) and, as a stricter policy, inside backticks, and none where the pattern is as meant', () => {
     // The sweep's line as it was: the pattern's ) ended the substitution.
     expect(bareInSubstitutions('z=$(ls | { t=0; while read -r s; do case "$s" in *[!0123456789]*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))')).toEqual(['*[!0123456789]*|""|0?*'])
     expect(bareInSubstitutions('z=$(ls | { t=0; while read -r s; do case "$s" in (*[!0123456789]*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))')).toEqual([])
@@ -182,7 +185,7 @@ describe('no shell text the app runs on a host holds a case pattern without its 
     expect(bareInSubstitutions('x=$(case $a in (1) echo;; 2) echo;; esac)')).toHaveLength(1)
     expect(bareInSubstitutions('x=$(case $a in (1) case $b in 2) ;; esac;; esac)')).toHaveLength(1)
     expect(bareInSubstitutions('x=$(case $a in (1) case $b in (2) ;; esac;; (*) ;; esac)')).toEqual([])
-    // Backticks, and a substitution inside double quotes.
+    // Backticks (policy: bash 3.2 reads a bare case directly inside them as meant), and a substitution inside double quotes.
     expect(bareInSubstitutions('x=`case $a in a) echo;; esac`')).toHaveLength(1)
     expect(bareInSubstitutions('x="$(case $a in a) echo;; esac)"')).toHaveLength(1)
     // A login shell's text built with v="$".
