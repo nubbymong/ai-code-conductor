@@ -76,17 +76,15 @@
 //  - an app-wide shortcut meant to work from any tab;
 //  - a listener whose own check already acts only for what is on screen: the
 //    active terminal's chords, Tab containment (a hidden surface has no tab
-//    stops), the canvas zoom chord (focus in the pane or the pointer over it)
-//    and the canvas library's / and Escape (they act only on its own search
-//    box, which a hidden tab cannot focus, and take / from no field);
+//    stops) and the canvas library's / and Escape (they act only on its own
+//    search box, which a hidden tab cannot focus, and take / from no field);
 //  - outside the app window (the Snap overlay's own window), or not mounted
-//    anywhere (DebugPanel);
-//  - a known gap: an Agent Canvas listener, which this change may not touch,
-//    that still hears keys from a canvas in a hidden session (the canvas
-//    pane's Escape and ArrowUp, the evidence recall's arrow keys, the history
-//    menu's Escape), left for a canvas change.
-// The four Agent Canvas entries add five listeners: three are those gaps, and
-// two (the zoom chord, the library's keys) carry their own check.
+//    anywhere (DebugPanel).
+// The Agent Canvas listeners that heard keys from a canvas in a hidden session
+// (the canvas pane's Escape and ArrowUp, and its zoom chord, the evidence
+// recall's arrow keys, the history menu's Escape) ask useSurfaceOnScreen()
+// since aicc_planning#505 and are listed no more; the library's keys keep
+// their own check.
 //
 // What is checked about a KEYS_OUTSIDE_TABS entry, and what is not:
 //  - the count of unchecked listeners it names is exact;
@@ -155,12 +153,10 @@ const PINNED: Record<string, number> = {
  * full): the component or hook is drawn outside every tab (the window-level
  * overlays, the sidebar, the tab strip, the footer); the listener is an
  * app-wide shortcut; it already acts only for what is on screen by its own
- * check; it is outside the app window (the Snap overlay) or not mounted
- * anywhere (DebugPanel); or it is an Agent Canvas listener this change may not
- * touch. The four canvas entries add five listeners, and three of them are
- * known gaps that still hear keys from a canvas in a hidden session
- * (CanvasSurface's Escape and ArrowUp, CanvasEvidenceRecall,
- * CanvasHistoryControl), left for a canvas change.
+ * check; or it is outside the app window (the Snap overlay) or not mounted
+ * anywhere (DebugPanel). The canvas library is the one Agent Canvas entry
+ * left: its keys act only on its own search box (the other canvas listeners
+ * ask useSurfaceOnScreen() since aicc_planning#505).
  * Keyed `<path from the repo root>#<the component, hook or function that adds
  * it>`, and pinned to how many such listeners it adds, so one added later is
  * looked at too.
@@ -202,14 +198,8 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     "the Snap overlay's own window, not the app window: it has no tabs" },
   'src/renderer/components/DebugPanel.tsx#DebugPanel': { listeners: 1, why:
     'not mounted anywhere in the app: nothing imports it' },
-  'src/renderer/components/AgentCanvasPane.tsx#CanvasSurface': { listeners: 2, why:
-    'Agent Canvas, which this change may not touch. The zoom chord acts only with focus inside the pane or the pointer over it, which a hidden pane cannot have; the Escape and ArrowUp listener acts on a canvas in a hidden session too, left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
-  'src/renderer/components/CanvasEvidenceRecall.tsx#CanvasEvidenceRecall': { listeners: 1, why:
-    'Agent Canvas, which this change may not touch: its arrow keys step evidence in a canvas in a hidden session too; left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
-  'src/renderer/components/CanvasHistoryControl.tsx#CanvasHistoryControl': { listeners: 1, why:
-    'Agent Canvas, which this change may not touch: Escape closes its history menu in a hidden session too; left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
   'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary': { listeners: 1, why:
-    "Agent Canvas, which this change may not touch: its / and Escape act only on the library's own search box, which a hidden tab cannot focus, and / is taken from no field" },
+    "Agent Canvas: its / and Escape act only on the library's own search box, which a hidden tab cannot focus, and / is taken from no field" },
 }
 
 /**
@@ -267,14 +257,8 @@ const MOUNT_INDEPENDENT: Record<string, string> = {
     'not a component: each terminal acts only while it is the active, shown one (opts.isActive), whatever draws the terminal',
   'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage':
     "the Snap overlay's own window, a separate page from the app window: it has no tabs and nothing mounts it inside one",
-  'src/renderer/components/AgentCanvasPane.tsx#CanvasSurface':
-    'Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the entry says what it hears from a hidden session and is left for a canvas change',
-  'src/renderer/components/CanvasEvidenceRecall.tsx#CanvasEvidenceRecall':
-    'Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the entry says what it hears from a hidden session and is left for a canvas change',
-  'src/renderer/components/CanvasHistoryControl.tsx#CanvasHistoryControl':
-    'Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the entry says what it hears from a hidden session and is left for a canvas change',
   'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary':
-    "Agent Canvas, which this change may not touch: no outside-every-tab claim is made, the listing rests on the library's own search box, which a hidden tab cannot focus",
+    "Agent Canvas: no outside-every-tab claim is made, the listing rests on the library's own search box, which a hidden tab cannot focus",
 }
 
 type N = { type: string; loc?: { start: { line: number } }; [k: string]: any }

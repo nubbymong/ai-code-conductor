@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import CanvasHistoryControl from '../../../src/renderer/components/CanvasHistoryControl'
 import type { CanvasVersion } from '../../../src/shared/canvas'
+import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -220,5 +221,46 @@ describe('a test run reads in Testing mode`s own words (M3)', () => {
       (el) => el.textContent ?? '',
     )
     expect(labels.some((l) => l.startsWith('Checkout flow · build v2 · '))).toBe(true)
+  })
+})
+
+// aicc_planning#505: the history menu's Escape acts only while its canvas is
+// on screen. A menu left open in a hidden session (its tab display:none, the
+// pane kept mounted) heard the Escape pressed in the session in front and
+// closed, unseen.
+describe('the history menu in a hidden session (#505)', () => {
+  const versions = [v('v1', 'plan'), v('v2', 'plan'), v('v3', 'design')]
+  async function renderIn(shown: boolean): Promise<void> {
+    await act(async () => {
+      root.render(
+        <TabOnScreen shown={shown}>
+          <CanvasHistoryControl versions={versions} activeVersionId="v1" onSelectVersion={() => {}} />
+        </TabOnScreen>,
+      )
+    })
+  }
+  const menuOpen = (): boolean => container.querySelectorAll('[data-testid="canvas-history-version-row"]').length > 0
+  const escape = async (): Promise<void> => {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  }
+
+  it('an Escape pressed while its session is hidden leaves the menu open; shown again, Escape closes it', async () => {
+    await renderIn(true)
+    await act(async () => (container.querySelector('[data-testid="canvas-history-button"]') as HTMLButtonElement).click())
+    expect(menuOpen()).toBe(true)
+    await renderIn(false)
+    await escape()
+    expect(menuOpen()).toBe(true)
+    await renderIn(true)
+    await escape()
+    expect(menuOpen()).toBe(false)
+  })
+
+  it('a press outside still closes it while hidden, as a press anywhere else is outside it', async () => {
+    await renderIn(true)
+    await act(async () => (container.querySelector('[data-testid="canvas-history-button"]') as HTMLButtonElement).click())
+    await renderIn(false)
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(menuOpen()).toBe(false)
   })
 })

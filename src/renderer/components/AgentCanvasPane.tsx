@@ -17,6 +17,7 @@ import { useCanvasStore, type CanvasSketchScene } from '../stores/canvasStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import {
   MAX_PACK_NAME_CHARS,
   MAX_RESOLVE_ANCHORS,
@@ -622,6 +623,11 @@ function CanvasSurface({
   onSelectVersion,
 }: SurfaceProps) {
   const togglePane = useExcalidrawStore((s) => s.togglePane)
+  // aicc_planning#505: whether this canvas is on screen. A canvas in a hidden
+  // session stays mounted (its tab is display:none), and its window-level key
+  // listeners are added only while it is on screen, so Escape, ArrowUp and the
+  // zoom chords pressed in the session in front never reach it.
+  const onScreen = useSurfaceOnScreen()
   /**
    * Closing the pane, from wherever the gesture came.
    *
@@ -1729,8 +1735,12 @@ function CanvasSurface({
   }, [canvasId, version.id, discardEvidence])
 
   // The same two keys, host-side, for when the HOST document has keyboard
-  // focus (after touching the panel or the chrome). Never while typing.
+  // focus (after touching the panel or the chrome). Never while typing, and
+  // never while the canvas is in a hidden session (#505): an Escape pressed in
+  // the session in front used to cancel this canvas's paused note, clear its
+  // focus and disarm its marquee, unseen.
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
@@ -1763,7 +1773,7 @@ function CanvasSurface({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sessionId, handleReportedKey, discardEvidence])
+  }, [onScreen, sessionId, handleReportedKey, discardEvidence])
 
   // ── Content zoom, host side (#368) ─────────────────────────────────────────
   // Ctrl+wheel anywhere over the pane's own chrome — the header, the glass in
@@ -1809,8 +1819,9 @@ function CanvasSurface({
   // claims it only while nothing OUTSIDE the pane holds focus: Chromium keeps
   // `:hover` on the last pointer position, so a pointer parked over the pane
   // must not eat a chord the user is typing into the terminal (independent
-  // review, C6).
+  // review, C6). Only while the canvas is on screen (#505), as its other keys.
   useEffect(() => {
+    if (!onScreen) return
     const isMac = navigator.platform.startsWith('Mac')
     const onKey = (e: KeyboardEvent) => {
       const chord = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
@@ -1845,7 +1856,7 @@ function CanvasSurface({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [applyZoom])
+  }, [onScreen, applyZoom])
 
   // The user changed the mode: bring the frame in line with it. (A frame that
   // is not ready yet is told on its `ready` instead — see the channel above.)

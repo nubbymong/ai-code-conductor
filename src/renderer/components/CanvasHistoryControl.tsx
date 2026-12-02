@@ -4,7 +4,7 @@ import { defaultPackName, verdictLabel } from '../../shared/canvas'
 import { CanvasArtifact, groupVersionsIntoArtifacts, locateVersion, splitArchived } from '../canvas/canvas-history'
 import { relativeTime } from '../utils/relativeTime'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /**
  * Two-level history (item C, phase 4): the version identity in the pane chrome
@@ -116,21 +116,27 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
   const located = useMemo(() => locateVersion(artifacts, activeVersionId), [artifacts, activeVersionId])
   const { live, archived } = useMemo(() => splitArchived(artifacts), [artifacts])
 
+  // The menu closes on a press outside it, and on Escape only while its canvas
+  // is on screen (#505): a menu left open in a hidden session hears no Escape
+  // pressed in the session in front. A press outside still closes it, as
+  // useClickOutside does: a press anywhere else is outside it.
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
     }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [open])
+  useEffect(() => {
+    if (!open || !onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
-    window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onScreen])
   useEffect(() => setConfirmDelete(null), [open])
 
   const stepTo = useCallback(

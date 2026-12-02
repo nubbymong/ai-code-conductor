@@ -130,6 +130,9 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
   the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
   hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
+  (No longer open: aicc_planning#505 gates all three, and the canvas zoom chord, on
+  `useSurfaceOnScreen()` and takes them off the guard's list; see
+  `2026-12-02-b26-small-bugs.md`.)
 - **Three older faults in the GitHub sign-in dialogs, fixed where they start.** They were there
   before this branch, in code it changed. (1) `useFocusTrap` re-armed whenever it was handed a new
   `onEscape`, and every caller passes an inline arrow, so each parent re-render moved focus to the
