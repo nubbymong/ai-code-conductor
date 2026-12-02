@@ -237,6 +237,24 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session, as the agent can on a desktop: the same user, the same trust as the
   session. The picture stays in the session folder until the next picture or
   the session's end.
+- **The data-control socket serving it** (ADR-032 R4, from 2.1.3-beta.25,
+  Linux only). For a launch that asks for it (`wayland`, protocol section 15)
+  the holder serves a Wayland socket, `sessions/<sid>/wl` (the session folder
+  and `sessions/` checked open to nobody else, the socket 0600, every peer's
+  user id checked, a socket of another kind in its place left and none made),
+  named in the CLI's `WAYLAND_DISPLAY`. It serves a seat with no
+  capabilities and the two data-control managers, no compositor, so no
+  window can be drawn; it offers only the session's current picture, and only
+  a PNG, read with the stand-in's checks, and writes it only into the
+  descriptor a client passes. It takes nothing from a client: a copy's source
+  is cancelled at once. Its work is bounded (one client at a time, idle and
+  lifetime limits, message, string, object, descriptor, type and picture
+  sizes, one picture written at a time within a time limit), and a
+  malformed request ends the connection. The same trust as the `xclip`
+  stand-in: any process of the session's user can read the current picture
+  through it. Such a launch also has `DBUS_SESSION_BUS_ADDRESS` pointed at an
+  address no bus answers, so the CLI's start cannot activate the host's
+  desktop services through the session bus.
 
 ### 3.4 Other users, shared homes and containers
 
