@@ -17,7 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, Snap takes its picture with the app's own capture and overlay by default. If a press cannot take a picture, the earlier Snap opens for that press; to use the earlier Snap every time, choose Settings, Custom Commands, Snap, Snap on Windows: Previous.
 - A picture you paste or Snap now goes through your clipboard. Snap leaves its picture there, and an image file you copied and paste into Claude Code is replaced on the clipboard by its picture. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.
 - Signing a Claude Code or Codex account in on a Linux machine (a preview on Windows, off by default) keeps that sign-in on that machine, in a folder only your user there can read. Nothing is copied from this computer. Sign out on the Machines page ends it, and Remove signs the accounts out first.
-- A picture you paste into a Codex session on a Linux machine (a preview on Windows, off by default) can be read by the programs Codex runs in that session, in the same way as for Claude Code there.
 - If you later install a stable release and want stable releases only, open Settings, General, Update Channel and choose Stable. A beta build can leave Beta saved, and a stable release would then keep offering betas.
 - To go back to 2.1.3-beta.24, download its installer from the GitHub releases page and run it over this version.
 
