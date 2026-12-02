@@ -289,7 +289,7 @@ cut over.
 | Persistence, resume and update | Nothing survives the main process | A tmux ladder on POSIX hosts; Windows hosts have no re-attach | The holder survives an update, a crash and a dropped link on every system; replay by offset; tabs re-open and re-attach; the CLI's own resume only after a machine restart |
 | Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines |
 | Containers and sudo | Not applicable | A typed entry command and a typed sudo password | Container entry as a helper step; sudo through askpass frames |
-| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password no config keeps, typed in the app's dialog for an ssh the user started (Add, Check, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
+| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password for a machine none of whose configs keeps one the app can use, typed in the app's dialog for an ssh the user started (Add, Check, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
 | Remote host kinds | Not applicable | Live packs for Linux and macOS hosts and a prototype Windows path | The helper on Linux (x64, arm64, 32-bit ARM), macOS and Windows hosts (D10); anything else is a labelled plain terminal |
 | App accounts | Windows and Linux, by moving the home folder; off on macOS | The host's own login | D7: Token or Standard login per account; remote by Token in the launch frame, or the host's own login by the per-machine switch |
@@ -1128,10 +1128,12 @@ ssh signs in by key as before, and the tab and the Add list say why. Built: a co
 password (once per ssh, at ssh's own password prompt for the target's user and host or its
 `ssh -G` names, on a host key already known only, not again after a refusal until the user
 presses Check or Add or saves another password, and until then that machine's every ssh signs
-in by key as before and nothing is asked for it, within an asking window or past it, as for a
-machine whose configs keep a password the app cannot use: different ones, one that does not read
-or is too long); a key's passphrase and a password no config of
-that machine keeps, typed by the user in the app's dialog, asked only for an ssh started while
+in by key as before and nothing is asked for it, within an asking window or past it; a machine
+whose configs keep a password the app cannot use, different ones, one that does not read or is
+too long, is not held back: its saved password is not sent, but its ssh at the user's press
+gets the dialogs below, a key's passphrase included); a key's passphrase and a password for a
+machine none of whose configs keeps a saved password the app can use, typed by the user in the
+app's dialog, asked only for an ssh started while
 the user is at that machine (Add, Check, a tab opened or re-attached; a restored tab is not),
 shared by ssh asking the same at once, held in memory for the steps of what the user started
 there (to the end of that three-minute window, so one press asks once) and for the run only
@@ -1139,7 +1141,9 @@ when the user ticks Keep, and dropped at once when the machine refuses it; such 
 sign-in methods the user's own ssh configuration names and turns off only keyboard-interactive,
 and password sign-in too where no password answer can come to it (the user is not at that machine
 and none is held), so it never reaches a prompt nothing answers, which ssh would send empty as a
-failed try against the account; an automatic step asks nothing, answers from what is held, and otherwise ends as "sign-in
+failed try against the account, and a password question the user cancels or lets time out ends
+that ssh before the askpass answers, for the same reason (it fails as "sign-in was cancelled");
+an automatic step asks nothing, answers from what is held, and otherwise ends as "sign-in
 needed". Every other ssh signs in by key exactly as before, a key config whose machine another
 config keeps a password for included, and so does a machine reached through a jump host. Not
 built, and not measured by P2: a jump host and the app's ProxyCommand, a non-ASCII user name, a

@@ -254,9 +254,13 @@ key exactly as before (`BatchMode=yes`, no askpass), within an asking window or 
 it: nothing is asked for it, and no ssh reaches its password prompt, where one the
 askpass leaves unanswered would still be a password try. A target whose configs keep a
 password the app cannot use (they keep different passwords, one does not read or is
-too long) signs in the same way, so the dialog below is only ever for a machine no
-config keeps a password for. The user's: a key's passphrase (`Enter passphrase
-for key '<file>': `) and a password no config of that machine keeps (the prompt
+too long) is not held back: its saved password is not sent and the reason is the note
+a `Permission denied` shows, but its ssh at a press gets the user's own dialogs below,
+a key's passphrase included (an Add from a key config with a passphrase is asked once
+and every step of it signs in), as a machine no config keeps a password for does. So the
+password dialog below is only ever for a machine none of whose configs keeps a saved
+password the app can use. The user's: a key's passphrase (`Enter passphrase
+for key '<file>': `) and a password for such a machine (the prompt
 above), typed in the app's dialog (main's `sign-in-dialog.ts`, the renderer's
 `RemoteSignInDialog`, `machines:remote:signInAsk` and `machines:remote:signInAnswer`,
 the answer from the app window's main frame only). The dialog is shown only for an ssh
@@ -276,8 +280,12 @@ and no typed password is held for it), that ssh also runs with
 answers), so it never reaches a password prompt it cannot answer: an askpass that
 fails there leaves ssh to send an empty password, which the machine counts as a failed
 try against the account, once per automatic step. Its `Permission denied (...)` list
-naming password ends it as "sign-in needed", as an unanswered prompt did. A typed
-password on a first connection goes
+naming password ends it as "sign-in needed", as an unanswered prompt did. A password
+question the user cancels, or lets time out, ends that ssh before the askpass answers
+(ssh is blocked on the answer, and given none sends an empty password), and it fails
+as "sign-in was cancelled", final like a refused sign-in; a passphrase question that
+is cancelled ends nothing, since a key that does not load sends nothing to the machine.
+A typed password on a first connection goes
 after `accept-new`, and the dialog says so; a saved password never does. Refused, not
 shown: host-key questions, confirm prompts, keyboard-interactive and one-time-code
 prompts, and any other text. An ssh that may release a saved password runs with
