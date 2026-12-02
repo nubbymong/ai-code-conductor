@@ -499,7 +499,10 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(stepText('logs')).not.toMatch(/tool calls, and thinking/)
     // 2.1.3-beta.20 (aicc_planning#445, #444): one grid of every account, not a section per assistant.
     // 2.1.3-beta.26 (#509): the app renews no sign-in; Claude Code renews it when a session opens.
-    expect(stepText('multi-account')).toMatch(/shows every account at once as one grid of cards, each bar saying what is left/)
+    // 2.1.3-beta.26 (#507, #510): the bars fill as the allowance is used, the cards sit in three
+    // groups, and the sort is Room, Weekly or Name, as the page and USER_GUIDE.md say.
+    expect(stepText('multi-account')).toMatch(/shows every account at once as one grid of cards grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name/)
+    expect(stepText('multi-account')).not.toMatch(/saying what is left|5h left|Weekly left/)
     expect(stepText('multi-account')).not.toMatch(/in a section per assistant when both are/)
     expect(stepText('multi-account')).toMatch(/The app never renews a sign-in itself: Claude Code \*\*renews it when you open a session\*\* on the account/)
     expect(stepText('multi-account')).not.toMatch(/renews itself|Refreshing meanwhile/)
