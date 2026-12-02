@@ -29,8 +29,28 @@ Tickets: nubbymong/aicc_planning#507, #509, #510, #511.
 - **#511.** The plan pill is `oauthAccount.planDisplayName` from the
   profile's `.claude.json`, read at run time. The name map is gone; with no
   reported name there is no pill.
-- **Open.** A helper tab's strip shows no bars for an account idle on this
-  computer until the background check has a fresh reading. The page
-  re-reads main every 10 s (list, sign-in state, usage; all local). The
-  ADR-009 pass for the credential-path files is deferred to pre-stable, per
-  the owner's rule for betas.
+- **Review fixes.**
+  - A tab through the session helper on an account this computer holds is a
+    session open on that account: the page groups it In use, the checker
+    never queues it, and the 5-hour and weekly windows its frames report are
+    its live reading.
+  - With several sessions on one account, a window the newest reading lacks
+    comes from the newest one that has it, so a local session's limits by
+    model stay on the card.
+  - A helper tab's strip shows the reading main holds, stale or not, each
+    window past its reset at 0%; Codex's stale reading is still none.
+  - An expired sign-in waits 3 hours, or a sign-in again, before the next
+    check, so its spent refresh token is not posted at each back-off step.
+  - The page re-reads only while its tab is on screen, quietly. The sign-in
+    check runs once per pass, not once per account.
+  - Switch account no longer reads usage, and `noRefresh` is gone from the
+    IPC surface.
+- **Open.**
+  - While a helper tab is the only session on its account, the strip and the
+    card show its 5-hour and weekly windows only. Claude Code there reports
+    no limits by model and no extra usage, and polling an account in use is
+    what #509 removed.
+  - Whether Codex's page-driven usage read (on opening the page, and Read
+    usage again) is in #509's scope is a question for the owner.
+  - The ADR-009 pass for the credential-path files is deferred to
+    pre-stable, per the owner's rule for betas.
