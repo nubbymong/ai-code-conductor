@@ -51,8 +51,10 @@ fn refused(what: String) -> io::Error {
 }
 
 /// Check a run folder as a client must find it: a real folder, the user's,
-/// open to nobody else.
-fn check_dir(dir: &Path) -> io::Result<()> {
+/// open to nobody else. The holder's data-control socket (`wayland.rs`,
+/// Linux only) checks the run folder by it too, before it makes its short
+/// link there again.
+pub(crate) fn check_dir(dir: &Path) -> io::Result<()> {
     let md = fs::symlink_metadata(dir)?;
     if !md.file_type().is_dir() {
         return Err(refused(format!("{} is not a real folder", dir.display())));

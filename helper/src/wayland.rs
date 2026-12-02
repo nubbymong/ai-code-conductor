@@ -18,8 +18,11 @@
 //! `wl-<sid>`, in the user's run folder (`transport::run_dir`, 0700, where
 //! the holder's own sockets are), which a client's connect follows. The
 //! holder keeps that link as it keeps its own socket there: made again if a
-//! cleaner of /tmp takes it, and marked as used every `TOUCH_EVERY`
-//! (`serve.rs`). It goes at the session's end with the socket.
+//! cleaner of /tmp takes it (only in a run folder that is still a real
+//! folder of this user's, open to nobody else), and marked as used every
+//! `TOUCH_EVERY` (`serve.rs`). It goes at the session's end with the socket.
+//! The child's own connect through that name makes no check of the run
+//! folder, as the holder's clients do (threat model 3.3).
 //!
 //! What it serves is the least PR2 found Codex needs: three globals,
 //! `wl_seat` (version 7, no capabilities, named `seat0`),
@@ -366,15 +369,23 @@ impl Endpoint {
 
     /// Keep the short name, when there is one: made again once it is gone (a
     /// cleaner of /tmp, a removal by hand), until `remove` runs. Anything in
-    /// its place is left (the link is never made over it). The holder calls
-    /// it every tick, just after it has bound its own socket in the run
-    /// folder again if that was gone, the folder made again with its checks
-    /// (`serve.rs`, `keep_endpoint`); while the folder is not there, the next
-    /// tick tries again.
+    /// its place is left (the link is never made over it). The run folder is
+    /// checked first, as a client of the holder checks it (a real folder, this
+    /// user's, open to nobody else): a cleaner of /tmp can take the folder
+    /// too, and another user can make one of that name first, and no link of
+    /// this session's is ever made in theirs. The holder calls it every tick,
+    /// just after it has bound its own socket in the run folder again if that
+    /// was gone, the folder made again with its checks (`serve.rs`,
+    /// `keep_endpoint`); while the folder is not there, or not private, the
+    /// next tick tries again.
     pub fn keep(&self) {
         let Some(link) = &self.link else { return };
         let removed = lock(&self.removed);
-        if !*removed {
+        if *removed {
+            return;
+        }
+        let Some(run) = link.parent() else { return };
+        if crate::transport::check_dir(run).is_ok() {
             let _ = std::os::unix::fs::symlink(&self.path, link);
         }
     }

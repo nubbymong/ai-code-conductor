@@ -802,6 +802,24 @@ fn a_session_folder_too_deep_for_a_socket_address_is_reached_by_a_short_link_in_
     age(&link);
     endpoint.touch();
     assert!(used_lately(&link), "the link was not marked as used");
+    // The run folder is checked before the link is made again, as a client
+    // of the holder checks it: a run folder open to others (as one another
+    // user made first would be; a test has no second user) or one that is a
+    // link gets no link from the holder, and a private one gets it back.
+    fs::remove_file(&link).expect("take the link away");
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o750)).expect("loosen the run folder");
+    endpoint.keep();
+    assert!(fs::symlink_metadata(&link).is_err(), "a link was made in a run folder open to others");
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).expect("the run folder's mode back");
+    let moved = folder.0.join("run-moved");
+    fs::rename(&run, &moved).expect("move the run folder");
+    std::os::unix::fs::symlink(&moved, &run).expect("a link in the run folder's place");
+    endpoint.keep();
+    assert!(fs::read_dir(&moved).expect("the moved folder").next().is_none(), "a link was made through a run folder that is a link");
+    fs::remove_file(&run).expect("remove the link in the run folder's place");
+    fs::rename(&moved, &run).expect("the run folder back");
+    endpoint.keep();
+    assert_eq!(fs::read_link(&link).ok(), Some(session.join("wl")), "the link was not made again in a private run folder");
     // The end takes both, and neither is made again after.
     endpoint.remove();
     assert!(fs::symlink_metadata(&link).is_err(), "the link outlived its socket");

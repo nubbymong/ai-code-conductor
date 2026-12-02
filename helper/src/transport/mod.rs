@@ -27,7 +27,7 @@ mod unix;
 #[cfg(unix)]
 pub use unix::{connect, peer_allowed, prepare_run_dir, remove_stale_endpoint, run_dir, Listener, Stream};
 #[cfg(target_os = "linux")]
-pub(crate) use unix::peer_uid;
+pub(crate) use unix::{check_dir, peer_uid};
 
 #[cfg(windows)]
 mod windows;
