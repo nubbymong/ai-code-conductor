@@ -49,8 +49,12 @@ export function setTranscriptPathSink(sink: (sessionId: string, path: string) =>
 // making its own redundant call. The figure is the buckets a live session's
 // statusline just delivered, so it is harvested HERE at the fan-out, through a
 // sink (like transcriptPathSink) so this module stays free of the account graph.
-let statuslineUsageSink: ((sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: string) => void) | null = null
-export function setStatuslineUsageSink(sink: (sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: string) => void): void {
+// The account email the status line reports goes with it (#509), so the
+// figure of a session with no local profile (an SSH tab) can be filed under
+// the profile with that email.
+type StatuslineUsageSink = (sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: string, accountEmail?: string) => void
+let statuslineUsageSink: StatuslineUsageSink | null = null
+export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
   statuslineUsageSink = sink
 }
 
@@ -112,7 +116,7 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   if (data.sessionId && Array.isArray(data.usageBuckets) && data.usageBuckets.length > 0 && statuslineUsageSink) {
     // The transcript path goes with it: the sink files the figure under a
     // profile only when the transcript lies in that profile's folder.
-    try { statuslineUsageSink(data.sessionId, data.usageBuckets, data.rateLimitExtra != null, data.transcriptPath) } catch { /* sink must not break fan-out */ }
+    try { statuslineUsageSink(data.sessionId, data.usageBuckets, data.rateLimitExtra != null, data.transcriptPath, data.accountEmail) } catch { /* sink must not break fan-out */ }
   }
   // Sentinel Trigger A: observe the raw model id (modelId preferred; fall back to
   // model which may be a display name — the resolver handles both). Safe before

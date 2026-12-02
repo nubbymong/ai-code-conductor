@@ -49,14 +49,20 @@ const fetchAllAccountsUsageStreaming = vi.fn(async (onResult: (u: AccountUsage) 
   }
 })
 const knownUsageLabels = vi.fn(() => ['5h', 'Weekly', 'Fable'])
+const heldAll = vi.fn(async (..._a: unknown[]) => [] as AccountUsage[])
+const heldOne = vi.fn(async (..._a: unknown[]) => null as AccountUsage | null)
+const backgroundCheck = vi.fn(async (..._a: unknown[]) => null)
 /** nubbymong/aicc_planning#445 (review F1): each profile's newest figure, stale. */
 const lastKnownUsage = vi.fn((): AccountUsage[] => [{ ...usage('p1'), stale: true, fetchedAt: 5 }])
 vi.mock('../../../src/main/usage/account-usage', () => ({
-  fetchAllAccountsUsage: vi.fn(), fetchAccountUsage: vi.fn(),
+  // nubbymong/aicc_planning#509: the page's channels read what main holds;
+  // the background check (fetchAccountUsage) must never be reached from them.
+  allAccountsUsageNow: (...a: unknown[]) => heldAll(...a), accountUsageNow: (...a: unknown[]) => heldOne(...a),
+  fetchAccountUsage: (...a: unknown[]) => backgroundCheck(...a),
   knownUsageLabels: () => knownUsageLabels(),
   lastKnownUsage: () => lastKnownUsage(),
   claudeAccountDataAllowed: () => h.claudeOn(),
-  fetchAllAccountsUsageStreaming: (cb: (u: AccountUsage) => void, opts?: { shouldContinue?: () => boolean }) => fetchAllAccountsUsageStreaming(cb, opts),
+  streamAccountsUsageNow: (cb: (u: AccountUsage) => void, opts?: { shouldContinue?: () => boolean }) => fetchAllAccountsUsageStreaming(cb, opts),
 }))
 vi.mock('../../../src/main/account-profiles', async () => {
   // The real error class and sentence, which the handlers compare against.
@@ -116,6 +122,9 @@ beforeEach(() => {
   emit.length = 0
   produced.length = 0
   fetchAllAccountsUsageStreaming.mockClear()
+  heldAll.mockClear()
+  heldOne.mockClear()
+  backgroundCheck.mockClear()
   h.inUse.mockReset().mockImplementation(() => false)
   h.safeTeardownProfile.mockClear()
   h.clearWebSession.mockReset().mockImplementation(async () => {})
@@ -130,6 +139,21 @@ beforeEach(() => {
 
 // Look up per call: handlers are registered in beforeEach, after module load.
 const runStream = (ev: any, arg: any) => handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL_STREAM)!(fromApp(ev), arg)
+
+describe('the page never starts a background check (nubbymong/aicc_planning#509)', () => {
+  it('fetchAll, fetchOne (whatever it sends) and the stream read what main holds and never reach the check', async () => {
+    emit.push(usage('a'))
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL)!(fromApp({}))
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1' })
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1', noRefresh: false })
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1', noRefresh: 'junk' })
+    await runStream(fakeEvent(), { channel: CH })
+    expect(heldAll).toHaveBeenCalledTimes(1)
+    expect(heldOne.mock.calls).toEqual([['p1'], ['p1'], ['p1']])
+    expect(fetchAllAccountsUsageStreaming).toHaveBeenCalledTimes(1)
+    expect(backgroundCheck).not.toHaveBeenCalled()
+  })
+})
 
 describe('accountUsage:fetchAllStream handler', () => {
   it('sends each streamed account on the caller-named channel, in order, then the end marker last', async () => {

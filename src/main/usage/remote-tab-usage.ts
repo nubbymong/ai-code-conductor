@@ -9,8 +9,9 @@
  * tab's start read on the host, among those of the usage source the tab's
  * provider package hands (providers/types.ts RemoteAccountUsage). For Claude
  * Code, its figure is the Account usage page's (account-usage.ts
- * fetchAccountUsage: a running session's own status line figure when one
- * reports it, else its own read; a stale one is none), asked at most once
+ * accountUsageNow: a running session's own status line figure when one
+ * reports it, else the last reading main holds, which is stale and so none
+ * here; never a request since nubbymong/aicc_planning#509), asked at most once
  * per REMOTE_TAB_USAGE_MAX_AGE_MS for each account, however many tabs and
  * status ticks ask, and never twice at once. For an account it does not
  * hold, nothing is read: the strip says "not available" with the reason.
@@ -73,7 +74,7 @@ export function usageViewOf(u: AccountUsage | null | undefined): RemoteTabUsage 
 }
 
 export interface RemoteTabUsageDeps {
-  /** One usage read of an account profile (account-usage.ts fetchAccountUsage). */
+  /** One usage read of an account profile (account-usage.ts accountUsageNow). */
   usage(profileId: string): Promise<AccountUsage>
   now?: () => number
   maxAgeMs?: number

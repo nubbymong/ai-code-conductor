@@ -12,7 +12,7 @@ import { isAccountActive, type AccountProfile } from '../../shared/account-types
 import { getAccountIdentity, getDefaultAccountEmail, getWatchedProfileId, isProfileInUseByLiveSession, sessionsOnProfile, detectedNewAccountEmail } from '../claude-account-identity'
 import { profileConsumerCount } from '../profile-consumers'
 import { appWindowSender } from './trusted-sender'
-import { fetchAllAccountsUsage, fetchAllAccountsUsageStreaming, fetchAccountUsage, knownUsageLabels, lastKnownUsage, claudeAccountDataAllowed } from '../usage/account-usage'
+import { allAccountsUsageNow, streamAccountsUsageNow, accountUsageNow, knownUsageLabels, lastKnownUsage, claudeAccountDataAllowed } from '../usage/account-usage'
 import { readAllProfileAuthInfo } from '../account-auth-info'
 import { logError, logWarn } from '../debug-logger'
 import { clearWebSession } from '../account-web/sign-in'
@@ -109,12 +109,17 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     }
   })
 
-  // All-accounts usage overview: fetch each profile's usage directly (no session).
-  handle(IPC.ACCOUNT_USAGE_FETCH_ALL, () => fetchAllAccountsUsage())
+  // All-accounts usage overview: what main holds for each profile, never a
+  // request (nubbymong/aicc_planning#509): an account in use reads live from
+  // its session, an idle one shows its last reading, and only main's own
+  // background check (usage-checker.ts) reads one from Anthropic. Nothing a
+  // renderer sends can start that check.
+  handle(IPC.ACCOUNT_USAGE_FETCH_ALL, () => allAccountsUsageNow())
 
   // Streaming variant (plan P3): the renderer opens a private reply channel and
   // passes its name; each account's usage is sent back on it AS IT RESOLVES, so
-  // the page fills per-account skeleton rows in load order. `channel` names only
+  // the page fills per-account skeleton rows in load order. Like the batch, it
+  // sends what main holds and no request (#509). `channel` names only
   // where to send on the CALLER's own webContents (event.sender) -- it can reach
   // no other window -- but it is prefix-checked so a stray value cannot address an
   // unrelated ipcRenderer listener in this same renderer. The invoke resolves when
@@ -139,7 +144,7 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     streamGenBySender.set(senderId, gen)
     const live = () => !event.sender.isDestroyed() && streamGenBySender.get(senderId) === gen
     try {
-      await fetchAllAccountsUsageStreaming((usage) => {
+      await streamAccountsUsageNow((usage) => {
         if (live()) event.sender.send(channel, usage)
       }, { shouldContinue: live })
     } finally {
@@ -175,13 +180,12 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
       return []
     }
   })
+  // One profile's usage now, from what main holds (accountUsageNow): never a
+  // request and never a token renewal, whatever is sent (`noRefresh` is no
+  // longer read: nothing this channel does can rotate a token;
+  // nubbymong/aicc_planning#509).
   handle(IPC.ACCOUNT_USAGE_FETCH_ONE, (_e, p: { id: string; noRefresh?: boolean }) =>
-    // `!!p.noRefresh`, not `=== true` (adversarial review): a hostile/garbled
-    // noRefresh must fail toward NOT rotating the token (a stale number), never
-    // toward a rotation that could strand a respawning session. Junk is truthy
-    // → suppress; only a real falsy/absent value (the panel's normal call)
-    // allows the idle-account refresh.
-    p && isValidProfileId(p.id) ? fetchAccountUsage(p.id, { noRefresh: !!p.noRefresh }) : null,
+    p && isValidProfileId(p.id) ? accountUsageNow(p.id) : null,
   )
 
   // Renderer pull: the reliable per-session account identity captured at spawn.

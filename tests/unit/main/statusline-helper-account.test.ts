@@ -56,7 +56,8 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 // Claude Code's own account list and usage read on this computer: what its package's usage source asks (providers/claude/remote-launch.ts CLAUDE_ACCOUNT_USAGE), and what core asked for every helper tab before the source was the package's. It holds me@example.com too, so a look-up for a tab handed no source would show its bars.
 const core = vi.hoisted(() => ({ profiles: 0, usage: [] as unknown[][] }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => { core.profiles++; return [{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }] } }))
-vi.mock('../../../src/main/usage/account-usage', () => ({ fetchAccountUsage: async (...args: unknown[]) => { core.usage.push(args); return { profileId: 'profile-core', email: 'me@example.com', name: 'Core', isPrimary: false, active: true, status: 'ok', fetchedAt: 1, buckets: [{ key: 'weekly:Core', label: 'Core', group: 'weekly', percent: 5, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' }] } } }))
+// nubbymong/aicc_planning#509: a helper tab reads what main holds (accountUsageNow), never the background check.
+vi.mock('../../../src/main/usage/account-usage', () => ({ fetchAccountUsage: () => { throw new Error('a helper tab never starts a usage check') }, accountUsageNow: async (...args: unknown[]) => { core.usage.push(args); return { profileId: 'profile-core', email: 'me@example.com', name: 'Core', isPrimary: false, active: true, status: 'ok', fetchedAt: 1, buckets: [{ key: 'weekly:Core', label: 'Core', group: 'weekly', percent: 5, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' }] } } }))
 // Fix round 1: this computer's Codex accounts and their usage, as the accounts
 // service gives them, for Codex's own usage source (providers/codex/remote-launch.ts
 // codexAccountUsage): its account list, and one account's usage view.

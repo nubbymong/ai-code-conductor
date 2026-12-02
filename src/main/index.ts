@@ -28,7 +28,7 @@ import {
 } from './canvas/ccc-ux-protocol'
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
-import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeCliRenewal, setClaudeSignInProblem, setLiveUsageTranscriptProfile, setLiveUsageSessionReports } from './usage/account-usage'
+import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeCliRenewal, setClaudeSignInProblem, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { readClaudeCliAuth } from './account-web/claude-cli-auth'
 import { readClaudeSignInProblem } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
@@ -1251,10 +1251,17 @@ if (!gotTheLock) {
     setTranscriptPathSink(routeTranscriptPath)
     // Plan P2: harvest each live session's delivered usage so the account-usage
     // page can reuse an OPEN account's figure rather than making a redundant call.
-    setStatuslineUsageSink(recordLiveUsageForSession)
+    // nubbymong/aicc_planning#509: the email a status line reports goes too, so
+    // an SSH tab's figure (no local profile) is filed under the profile with
+    // that email.
+    setStatuslineUsageSink((sid, buckets, hasCredits, transcriptPath, accountEmail) => recordLiveUsageForSession(sid, buckets, hasCredits, transcriptPath, Date.now(), accountEmail))
     // aicc_planning#378: a session launched without the app's status line
     // reports no figure, so the page fetches its account as before.
     setLiveUsageSessionReports((sid) => !sessionLaunchedWithoutAppStatusLine(sid))
+    // #509: the one reader of idle accounts' usage from Anthropic: one account
+    // at a time, minutes apart, hours per account, waiting out rate limits.
+    // Stopped in before-quit.
+    startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 
     // Start polling each provider's public status page, only while it is on;
@@ -1325,6 +1332,7 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // otherwise leave its chain below cmd.exe running once the app is gone.
     try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
     stopServiceStatusPoller()
+    try { stopAccountUsageChecker() } catch { /* never started */ }
     stopLoopStallMonitor()
     stopUpdateWatcher()
     stopUpdateServer()

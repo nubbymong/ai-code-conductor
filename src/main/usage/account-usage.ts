@@ -1,6 +1,15 @@
-// Fetches Anthropic usage for every account profile no running Claude Code session uses, without opening a session. An account a session uses is never fetched: it shows that session's own figure (inSessionUsage).
+// The usage of every Claude Code account profile, as the Account usage page
+// and a helper tab's strip show it (nubbymong/aicc_planning#509):
+//  - The page never sends a request. It shows what main holds
+//    (accountUsageNow): for an account a session uses, that session's own
+//    status line figure, live (inSessionUsage); for an idle account, its
+//    newest reading, its last session's or its last background check's.
+//  - Only the background checker (usage-checker.ts, started by main) reads an
+//    idle account from Anthropic, one at a time and hours apart, and only
+//    it renews a lapsed sign-in (fetchAccountUsage). Every call it makes
+//    waits out a rate limit (usage-rate-limit.ts).
 // A session launched without the app's status line reports no figure, so its
-// account is fetched as one no session uses (setLiveUsageSessionReports).
+// account is checked as one no session uses (setLiveUsageSessionReports).
 //
 // Each account profile has its own OAuth credentials file (its isolated home),
 // so we can read that account's access token and call the same usage endpoint
@@ -19,18 +28,22 @@
 // a refresh token the service refused as expired or revoked (invalid_grant), a
 // profile signed in to the same account as another, or to a different account
 // than its label (nubbymong/aicc_planning#444). Anything else that kept a fresh
-// figure from loading is tried again on the next read (the card: Refreshing).
+// figure from loading is tried again at a later background check, after a
+// back-off (usage-checker.ts), never in a loop.
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { listProfiles, getProfileConfigDir, readProfileAccountEmail, atomicWriteSecure, hardenCredentialFile, credentialFoldersVerdict, CREDENTIAL_FOLDER_REFUSAL, syncPrimaryCredentialsWithGlobal } from '../account-profiles'
 import { isAccountActive } from '../../shared/account-types'
 import type { AccountProfile } from '../../shared/account-types'
-import { isProfileInUseByLiveSession, getClaudeProfileId, sessionsOnProfile } from '../claude-account-identity'
+import { isProfileInUseByLiveSession, getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../claude-account-identity'
 import { noteProfileRefreshInFlight } from '../profile-consumers'
 import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
-import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
+import { heldProfileFor } from './remote-tab-usage'
+import { USAGE_HOST, TOKEN_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
+import { UsageChecker, type CheckOutcome, type CheckSchedule } from './usage-checker'
+import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
 import { logWarn, logInfo } from '../debug-logger'
 
 export type { AccountUsage } from '../../shared/usage-types'
@@ -47,26 +60,12 @@ interface StoredCreds {
   signedIn: boolean
 }
 
-/** Space consecutive account fetches out so a batch doesn't burst the usage
- *  endpoint's per-IP rate limit (the old Promise.all drew 429s on valid tokens). */
-const STAGGER_MS = 300
-/** Max 429 retries per account before giving up and reporting the error. */
-const MAX_429_RETRIES = 3
 /** Claude Code's public OAuth client id — used for the refresh_token grant. If it
  *  ever changes, refresh just gets rejected (no rotation, no harm) and we fall back
  *  to showing last-known usage / the "open a session" hint. */
 const OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-/** Parse a Retry-After header (delta-seconds form; capped at 10s). Null when
- *  absent or not a plain number (HTTP-date form is not sent by this endpoint). */
-function parseRetryAfterMs(header: string | string[] | undefined): number | null {
-  const v = Array.isArray(header) ? header[0] : header
-  if (!v) return null
-  const secs = Number(v)
-  return Number.isFinite(secs) && secs >= 0 ? Math.min(secs * 1000, 10_000) : null
-}
 
 /** Read a profile's OAuth tokens + expiry + signed-in state from its isolated
  *  credentials file (falling back to global ~/.claude for the primary account).
@@ -116,13 +115,14 @@ export type RawResult =
 
 /** GET api.anthropic.com/api/oauth/usage with a bearer token. Resolves the
  *  parsed JSON, or an { httpStatus, retryAfterMs } marker on a non-2xx (so
- *  401 -> token lapsed, 429 -> caller backs off and retries). */
+ *  401 -> token lapsed, 429 -> the caller pauses the host, usage-rate-limit.ts;
+ *  it is never sent again at once). */
 async function fetchUsageRaw(token: string): Promise<RawResult> {
   const https = await import('https')
   return new Promise((resolve) => {
     const req = https.request(
       {
-        hostname: 'api.anthropic.com',
+        hostname: USAGE_HOST,
         path: '/api/oauth/usage',
         method: 'GET',
         headers: {
@@ -142,7 +142,7 @@ async function fetchUsageRaw(token: string): Promise<RawResult> {
             try { resolve({ ok: true, data: JSON.parse(body) }) }
             catch { resolve({ ok: false, httpStatus: status, retryAfterMs: null }) }
           } else {
-            resolve({ ok: false, httpStatus: status, retryAfterMs: parseRetryAfterMs(res.headers['retry-after']) })
+            resolve({ ok: false, httpStatus: status, retryAfterMs: parseRetryAfter(res.headers['retry-after'], Date.now()) })
           }
         })
       },
@@ -153,19 +153,18 @@ async function fetchUsageRaw(token: string): Promise<RawResult> {
   })
 }
 
-/** Run `fetch` and retry on HTTP 429 with backoff, honouring Retry-After when
- *  present. The usage endpoint burst-rate-limits by IP, so a batch of accounts
- *  can 429 even with a valid token. Exported for testing; `sleepFn` is injectable
- *  so tests exercise the retry logic without waiting real time. */
-export async function fetchWithRetry(
-  fetch: () => Promise<RawResult>,
-  sleepFn: (ms: number) => Promise<void> = sleep,
-): Promise<RawResult> {
-  let res = await fetch()
-  for (let attempt = 1; attempt <= MAX_429_RETRIES && !res.ok && res.httpStatus === 429; attempt++) {
-    await sleepFn(res.retryAfterMs ?? attempt * 600)
-    res = await fetch()
-  }
+/**
+ * One usage read through the host's rate limit pause (usage-rate-limit.ts):
+ * nothing is sent while the usage host is paused (undefined: no read made);
+ * a 429 pauses it, once, for every caller, and is never retried here; a
+ * success resets its back-off. Exported for the tests, with the read itself
+ * injectable.
+ */
+export async function readUsageThroughPause(read: () => Promise<RawResult>): Promise<RawResult | undefined> {
+  if (usageHostPauses.pausedUntil(USAGE_HOST) !== null) return undefined
+  const res = await read()
+  if (res.ok) usageHostPauses.succeeded(USAGE_HOST)
+  else if (res.httpStatus === 429) usageHostPauses.rateLimited(USAGE_HOST, res.retryAfterMs, 'usage read, HTTP 429')
   return res
 }
 
@@ -179,8 +178,8 @@ export async function fetchWithRetry(
 // and rotate the token out from under a running session).
 
 /** The app's renewal posts where Claude Code itself does (its TOKEN_URL),
- *  with the same client id (nubbymong/aicc_planning#444). */
-const TOKEN_HOST = 'platform.claude.com'
+ *  with the same client id (nubbymong/aicc_planning#444): TOKEN_HOST, from
+ *  usage-rate-limit.ts, whose pause it waits out. */
 const TOKEN_PATH = '/v1/oauth/token'
 /** An answer larger than this is not read further (it then reads as one that
  *  cannot be parsed, and is tried again). A real one is a few hundred bytes. */
@@ -192,13 +191,15 @@ const TOKEN_BODY_MAX = 64 * 1024
  *  - `renewed`: a 2xx with a JSON body (parseRefreshResponse checks its tokens);
  *  - `expired`: a 400 or 401 whose error is invalid_grant, the service's answer
  *    for a refresh token that has expired or been revoked: the user must sign in;
- *  - `retry`: anything else (a redirect, a server error, a network failure or
- *    time-out, another refusal, a body that cannot be parsed). Not proof the
- *    sign-in is gone: tried again on the next read, never shown as expired. */
+ *  - `retry`: anything else (a redirect, a server error, a rate limit, a
+ *    network failure or time-out, another refusal, a body that cannot be
+ *    parsed). Not proof the sign-in is gone: tried again at a later
+ *    background check, never shown as expired. A 429 carries the wait its
+ *    Retry-After header names (`retryAfterMs`), for the pause. */
 export type TokenAnswer =
   | { kind: 'renewed'; data: unknown }
   | { kind: 'expired'; httpStatus: number }
-  | { kind: 'retry'; httpStatus: number | null }
+  | { kind: 'retry'; httpStatus: number | null; retryAfterMs?: number | null }
 
 /** Pure: classify one answer of the token address (see TokenAnswer). `httpStatus`
  *  null is a network failure or a time-out. Exported for the tests. */
@@ -248,7 +249,10 @@ async function postTokenRefresh(refreshToken: string): Promise<TokenAnswer> {
         res.on('end', () => {
           const status = typeof res.statusCode === 'number' ? res.statusCode : null
           // An answer too large to read is one that cannot be parsed: retried.
-          resolve(overflow ? { kind: 'retry', httpStatus: status } : classifyTokenAnswer(status, body))
+          const answer: TokenAnswer = overflow ? { kind: 'retry', httpStatus: status } : classifyTokenAnswer(status, body)
+          // A rate limit names its wait in a header, never in the body.
+          if (answer.kind === 'retry' && status === 429) answer.retryAfterMs = parseRetryAfter(res.headers['retry-after'], Date.now())
+          resolve(answer)
         })
       },
     )
@@ -350,10 +354,11 @@ async function writeRefreshedCreds(
 
 /** What one renewal came to: the new access token, or none, and whether the
  *  service said the sign-in itself has expired (the only failure that asks
- *  the user to sign in again). */
+ *  the user to sign in again). `rateLimited`: not sent, or answered 429, while
+ *  the token host is paused (usage-rate-limit.ts). */
 type Renewal =
   | { ok: true; accessToken: string; expiresAt: number }
-  | { ok: false; expired: boolean }
+  | { ok: false; expired: boolean; rateLimited?: boolean }
 
 /** Per-profile in-flight guard so two concurrent fetches (fetchAll + a manual
  *  refreshOne) never double-refresh the same account and rotate twice. */
@@ -377,6 +382,11 @@ function refreshTokenNowIn(credsPath: string): string | null {
 async function refreshProfileToken(profileId: string, refreshToken: string, credsPath: string): Promise<Renewal> {
   const existing = refreshInFlight.get(profileId)
   if (existing) return existing
+  // nubbymong/aicc_planning#509: nothing goes to the token host while a rate
+  // limit pauses it: no token is spent and nothing is written (checked before
+  // the in-flight guard registers, so no consumer waits on a renewal that
+  // never runs).
+  if (usageHostPauses.pausedUntil(TOKEN_HOST) !== null) return { ok: false, expired: false, rateLimited: true }
   const run = (async (): Promise<Renewal> => {
     const res = await postTokenRefresh(refreshToken)
     if (res.kind === 'expired') {
@@ -388,9 +398,16 @@ async function refreshProfileToken(profileId: string, refreshToken: string, cred
       return { ok: false, expired: true }
     }
     if (res.kind === 'retry') {
-      logWarn(`[account-usage] token refresh not completed for profile=${profileId} (http=${res.httpStatus ?? 'none'}); tried again on the next read`)
+      // A rate limit pauses every call to the token host, with one log line
+      // for the pause (usage-rate-limit.ts), not one per account.
+      if (res.httpStatus === 429) {
+        usageHostPauses.rateLimited(TOKEN_HOST, res.retryAfterMs ?? null, 'sign-in renewal, HTTP 429')
+        return { ok: false, expired: false, rateLimited: true }
+      }
+      logWarn(`[account-usage] token refresh not completed for profile=${profileId} (http=${res.httpStatus ?? 'none'}); tried again at a later background check`)
       return { ok: false, expired: false }
     }
+    usageHostPauses.succeeded(TOKEN_HOST)
     const parsed = parseRefreshResponse(res.data)
     if (!parsed) { logWarn(`[account-usage] token refresh response unparseable for profile=${profileId}`); return { ok: false, expired: false } }
     // Persist the ROTATED tokens immediately (a Claude spawning right now re-reads
@@ -433,53 +450,53 @@ function hydrateSnapshots(): void {
   for (const [id, snap] of loadSnapshots()) lastGoodUsage.set(id, snap)
 }
 
-// -- An account a running session uses is never fetched (plan P2; aicc_planning#378) --
+// -- An account a session uses reads live from that session (plan P2; aicc_planning#378, #509) --
 //
-// An account with a running Claude Code session already has its usage on
-// screen: that session's status line read it seconds ago and the watcher
-// fanned the buckets out (`recordLiveUsageForSession`, wired to the status
-// line's fan-out through setStatuslineUsageSink in main/index). The page uses
-// that and makes no request of its own for the account: no GET and no token
-// refresh, for the primary account as for any other (the owner, 2026-11-21:
-// asking again is where the page's problems came from). The page shows the
-// newest figure it has for the account, the session's or the last one fetched
-// while the account had no session, with its time (inSessionUsage):
-//  - a figure older than LIVE_USAGE_MAX_AGE_MS is shown as not updated since
-//    then (`stale`, with `inSession`, so the card does not call it a refresh
-//    that failed);
+// An account with a session open already has its usage on screen: that
+// session's status line carries the rate limits Claude Code reports on each
+// update, and the watcher fans the buckets out (`recordLiveUsageForSession`,
+// wired to the status line's fan-out through setStatuslineUsageSink in
+// main/index). The page takes that figure and nothing else for the account:
+// no GET and no token refresh, the primary as any other, and the background
+// checker never queues it. The page shows (inSessionUsage):
+//  - the newest figure its open sessions delivered, live, however long ago
+//    the session's last update was: an idle session's account is not used,
+//    so its figure still holds (#509: the 90-second expiry that turned an
+//    idle session's card into "Last updated 10 min ago" is gone);
+//  - before any of its open sessions has delivered one (no turn yet), it says
+//    it is waiting for its session's first reading (`sessionReading` false)
+//    and keeps the newest older figure with its time, or `waiting` with none;
 //  - the status line carries no credits figure (its `rateLimitExtra` has no
 //    currency), so the credits row shows the last fetched credits with the
-//    time of that fetch, or no row;
-//  - with no figure yet, the card waits for the session (`waiting`), or says
-//    Not signed in when the account has no sign-in at all (read from its
-//    credentials file; nothing goes on the network).
-// Accounts with no running session are fetched as before, one at a time.
+//    time of that fetch, or no row.
+// With several sessions on one account the newest reading wins.
 //
-// "A running session" is a Claude Code session on the profile now
+// "A session open" is a Claude Code session on the profile now
 // (sessionsOnProfile) that was launched with the app's status line
-// (setLiveUsageSessionReports). The other things that hold a profile (the
-// sign-in probe, headless and Insights runs, cloud agents, a plain shell under
-// the account) report no status line, so an account only they hold is fetched
-// as before; the token refresh still waits for every one of them
-// (isProfileInUseByLiveSession, at the refresh in fetchAccountUsage). With the
-// status line switched off, an account is fetched whether or not a session
-// uses it: a session launched without the app's status line (the switch off,
-// or its script not set up) reports nothing, so its account is fetched as one
-// no session uses.
-
-/** How old a figure may be and still be shown as current. A session's status
- *  line updates while it works; past this (a session idle for a while) its
- *  figure is shown as not updated since then. It is never fetched instead. */
-export const LIVE_USAGE_MAX_AGE_MS = 90_000
+// (setLiveUsageSessionReports), or a session on another machine (an SSH tab)
+// whose status line names this profile's account (remoteSessionsOnProfile;
+// such a session runs on that machine's own sign-in and no local profile id,
+// so its figure is matched by the email its status line reports). The other
+// things that hold a profile (the sign-in probe, headless and Insights runs,
+// cloud agents, a plain shell under the account) report no status line, so an
+// account only they hold is idle for the page; the token refresh still waits
+// for every one of them (isProfileInUseByLiveSession, at the refresh in
+// fetchAccountUsage). A session launched without the app's status line reports
+// nothing, so its account is idle for the page too.
 
 interface LiveUsageEntry {
   buckets: UsageBucket[]
   fetchedAt: number
 }
 
-/** Latest session-delivered usage per profile: one entry per open account,
- *  overwritten on each statusline tick and read only for an in-use account. */
+/** Latest session-delivered usage per profile, from any session: what an
+ *  idle account's card shows after its last session ended, when that is
+ *  newer than its last background check. */
 const liveUsageByProfile = new Map<string, LiveUsageEntry>()
+
+/** Latest delivered usage per session, with the profile it was filed under:
+ *  what an account in use shows (the newest of its open sessions'). */
+const liveUsageBySession = new Map<string, LiveUsageEntry & { profileId: string }>()
 
 /** A delivered bucket, defensively -- the local bridge file is trusted, but a
  *  malformed record must not paint wrong numbers on the account page. */
@@ -497,30 +514,67 @@ export function setLiveUsageTranscriptProfile(resolve: ((transcriptPath: string)
   transcriptProfileOf = resolve
 }
 
+/** The account profile a session on another machine reports as: the one
+ *  whose email is the email its status line names, cached per session and
+ *  email so a status tick does not read the profile list each time. */
+const remoteProfileCache = new Map<string, { email: string; profileId: string | undefined }>()
+
+function profileForReportedEmail(sessionId: string, email: string): string | undefined {
+  const cached = remoteProfileCache.get(sessionId)
+  if (cached && cached.email === email) return cached.profileId
+  let profileId: string | undefined
+  try { profileId = heldProfileFor(email, listProfiles()) } catch { profileId = undefined }
+  remoteProfileCache.set(sessionId, { email, profileId })
+  // Bounded: an entry per session seen; the oldest goes past 256.
+  if (remoteProfileCache.size > 256) { const first = remoteProfileCache.keys().next().value; if (first !== undefined) remoteProfileCache.delete(first) }
+  return profileId
+}
+
 /**
  * Record the usage a live session just delivered, keyed by the PROFILE it runs
- * under (the primary's as any other's), and only when the session's
- * transcript lies in that profile's folder (profileOfTranscript). An empty or
- * all-malformed set is ignored (nothing to show), and an SSH or default-home
- * session has no local profile id so it stores nothing. `hasCredits` is not
- * kept: the status line has no credits figure to show, so the credits row
+ * under (the primary's as any other's):
+ *  - a session on this computer, only when its transcript lies in that
+ *    profile's folder (profileOfTranscript); a write from the session's
+ *    previous run under another profile (Switch account keeps the session id)
+ *    is not filed;
+ *  - a session with no local profile (an SSH tab, on its machine's own
+ *    sign-in), under the profile whose email is the one its status line
+ *    reports (`accountEmail`), when this computer holds one; that session
+ *    then counts as open on the profile (noteRemoteSessionProfile).
+ * An empty or all-malformed set is ignored (nothing to show). `hasCredits` is
+ * not kept: the status line has no credits figure to show, so the credits row
  * comes from the last fetch (see newestFigure).
  */
-export function recordLiveUsageForSession(sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: unknown, now: number = Date.now()): void {
-  const profileId = getClaudeProfileId(sessionId)
-  if (!profileId) return
-  // The figure is this profile's only when the session that wrote it keeps its
-  // transcript in this profile's folder: a write from the session's previous
-  // run under another profile (Switch account keeps the session id) is not
-  // filed here. With no transcript path nothing is recorded, as for a
-  // default-home session.
-  let owner: string | undefined
-  try { owner = typeof transcriptPath === 'string' && transcriptProfileOf ? transcriptProfileOf(transcriptPath) : undefined } catch { owner = undefined }
-  if (owner !== profileId) return
+export function recordLiveUsageForSession(sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: unknown, now: number = Date.now(), accountEmail?: unknown): void {
+  if (typeof sessionId !== 'string' || !sessionId) return
   if (!Array.isArray(buckets)) return
   const clean = buckets.filter(isLiveBucket)
   if (clean.length === 0) return
-  liveUsageByProfile.set(profileId, { buckets: clean, fetchedAt: now })
+  const localProfile = getClaudeProfileId(sessionId)
+  let profileId: string | undefined
+  if (localProfile) {
+    let owner: string | undefined
+    try { owner = typeof transcriptPath === 'string' && transcriptProfileOf ? transcriptProfileOf(transcriptPath) : undefined } catch { owner = undefined }
+    if (owner !== localProfile) return
+    profileId = localProfile
+  } else {
+    // A session's own report carries its transcript path. A frame of a tab
+    // through the session helper carries none (its strip's bars are this
+    // computer's own figure, statusline-watcher.ts dispatchHelperStatus), so
+    // it is never filed as a session's reading.
+    if (typeof transcriptPath !== 'string' || !transcriptPath) return
+    if (typeof accountEmail !== 'string' || !accountEmail) return
+    profileId = profileForReportedEmail(sessionId, accountEmail)
+    // An account this computer does not hold (a switch on that machine) is
+    // forgotten: the session no longer counts as open on the earlier one.
+    noteRemoteSessionProfile(sessionId, profileId ?? '')
+    if (!profileId) return
+  }
+  const entry = { buckets: clean, fetchedAt: now }
+  liveUsageByProfile.set(profileId, entry)
+  liveUsageBySession.set(sessionId, { ...entry, profileId })
+  // Bounded: a session that ended is dropped once 256 have reported.
+  if (liveUsageBySession.size > 256) { const first = liveUsageBySession.keys().next().value; if (first !== undefined) liveUsageBySession.delete(first) }
 }
 
 /** Whether a session reports usage on the app's status line: false for one
@@ -532,13 +586,33 @@ export function setLiveUsageSessionReports(fn: ((sessionId: string) => boolean) 
   sessionReports = fn ?? (() => true)
 }
 
-/** Whether a Claude Code session that reports usage on the app's status line
- *  runs on the profile now: the page then shows the account without a request
- *  (inSessionUsage). An account whose sessions all report nothing is fetched. */
-function hasRunningSession(profileId: string): boolean {
-  return sessionsOnProfile(profileId).some((sid) => {
+/** The sessions open on the profile that report usage on a status line: this
+ *  computer's launched with the app's status line, and those on other
+ *  machines that report as its account. */
+function openSessionsOn(profileId: string): string[] {
+  const local = sessionsOnProfile(profileId).filter((sid) => {
     try { return sessionReports(sid) !== false } catch { return true }
   })
+  return [...local, ...remoteSessionsOnProfile(profileId)]
+}
+
+/** Whether a session is open on the profile: the page then shows the
+ *  account from that session alone (inSessionUsage), and the background
+ *  checker never queues it. */
+function hasRunningSession(profileId: string): boolean {
+  return openSessionsOn(profileId).length > 0
+}
+
+/** The newest figure the profile's open sessions delivered, or undefined
+ *  before the first. */
+function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
+  let best: LiveUsageEntry | undefined
+  for (const sid of openSessionsOn(profileId)) {
+    const e = liveUsageBySession.get(sid)
+    if (!e || e.profileId !== profileId) continue
+    if (!best || e.fetchedAt > best.fetchedAt) best = e
+  }
+  return best
 }
 
 interface ShownFigure {
@@ -549,6 +623,15 @@ interface ShownFigure {
   creditsFetchedAt?: number
 }
 
+/** A figure with the last fetched credits beside it (a delivered figure has
+ *  none), with the time of that fetch. */
+function withLastCredits(profileId: string, f: LiveUsageEntry): ShownFigure {
+  const last = lastGoodUsage.get(profileId)
+  const shown: ShownFigure = { buckets: f.buckets, fetchedAt: f.fetchedAt }
+  if (last?.credits) { shown.credits = last.credits; shown.creditsFetchedAt = last.fetchedAt }
+  return shown
+}
+
 /** The newest figure the page has for a profile: the one its sessions last
  *  delivered, or the last one fetched (usage-snapshots.json), whichever is
  *  newer, or undefined for none. A delivered figure has no credits, so it
@@ -556,53 +639,45 @@ interface ShownFigure {
 function newestFigure(profileId: string): ShownFigure | undefined {
   const live = liveUsageByProfile.get(profileId)
   const last = lastGoodUsage.get(profileId)
-  if (live && (!last || live.fetchedAt >= last.fetchedAt)) {
-    const shown: ShownFigure = { buckets: live.buckets, fetchedAt: live.fetchedAt }
-    if (last?.credits) { shown.credits = last.credits; shown.creditsFetchedAt = last.fetchedAt }
-    return shown
-  }
+  if (live && (!last || live.fetchedAt >= last.fetchedAt)) return withLastCredits(profileId, live)
   if (!last) return undefined
   const shown: ShownFigure = { buckets: last.buckets, fetchedAt: last.fetchedAt }
   if (last.credits) shown.credits = last.credits
   return shown
 }
 
-/**
- * What the page shows for an account a running session uses, with no request
- * of any kind (see the block comment above): the newest figure, current when
- * it is at most LIVE_USAGE_MAX_AGE_MS old and otherwise not updated since
- * then; with no current figure, Not signed in when the account has no sign-in
- * at all (its credentials file is read, nothing is refreshed), else the older
- * figure, else `waiting`.
- */
-async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: boolean, now: number = Date.now()): Promise<AccountUsage> {
-  const figure = newestFigure(profileId)
-  const show = (f: ShownFigure, stale: boolean): AccountUsage => {
-    const out: AccountUsage = { ...base, status: 'ok', inSession: true, stale, buckets: f.buckets, fetchedAt: f.fetchedAt }
-    if (f.credits) out.credits = f.credits
-    if (f.creditsFetchedAt !== undefined) out.creditsFetchedAt = f.creditsFetchedAt
-    return out
-  }
-  if (figure && now - figure.fetchedAt <= LIVE_USAGE_MAX_AGE_MS) return show(figure, false)
-  const creds = await readProfileToken(profileId, isPrimary)
-  if (!creds.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
-  if (figure) return show(figure, true)
-  return { ...base, status: 'waiting', inSession: true, detail: "waiting for this account's session" }
+/** An `ok` reading of a figure. */
+function okOf(base: AccountUsage, f: ShownFigure, extra: Partial<AccountUsage>): AccountUsage {
+  const out: AccountUsage = { ...base, status: 'ok', buckets: f.buckets, fetchedAt: f.fetchedAt, ...extra }
+  if (f.credits) out.credits = f.credits
+  if (f.creditsFetchedAt !== undefined) out.creditsFetchedAt = f.creditsFetchedAt
+  return out
 }
 
-/** Whether fetchAllAccountsUsageStreaming should count a profile toward the
- *  network stagger: active, with no running session (fetchAccountUsage's own
- *  rule: an account a session uses is shown without a request). */
-function accountUsageWillNetwork(profile: AccountProfile): boolean {
-  return isAccountActive(profile) && !hasRunningSession(profile.id)
+/**
+ * What the page shows for an account a session uses, with no request of any
+ * kind (see the block comment above): the newest figure its open sessions
+ * delivered, live (`sessionReading` true); before the first, Not signed in
+ * when the account has no sign-in at all (its credentials file is read,
+ * nothing is refreshed), else the newest older figure with its time
+ * (`sessionReading` false, `stale`), else `waiting`.
+ */
+async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: boolean): Promise<AccountUsage> {
+  const live = openSessionFigure(profileId)
+  if (live) return okOf(base, withLastCredits(profileId, live), { inSession: true, sessionReading: true, stale: false })
+  const creds = await readProfileToken(profileId, isPrimary)
+  if (!creds.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
+  const figure = newestFigure(profileId)
+  if (figure) return okOf(base, figure, { inSession: true, sessionReading: false, stale: true })
+  return { ...base, status: 'waiting', inSession: true, sessionReading: false, detail: "waiting for its session's first reading" }
 }
 
 /** Test seam: the live cache is module state and outlives a test file otherwise. */
-export function _resetLiveUsageForTest(): void { liveUsageByProfile.clear() }
+export function _resetLiveUsageForTest(): void { liveUsageByProfile.clear(); liveUsageBySession.clear(); remoteProfileCache.clear() }
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */
-export function _resetSnapshotsForTest(): void { lastGoodUsage.clear(); snapshotsLoaded = false }
+export function _resetSnapshotsForTest(): void { lastGoodUsage.clear(); lastCheckResult.clear(); snapshotsLoaded = false }
 
 /** Pure decision: given the account's signed-in state, whether its token was
  *  usable, the fetch result (if we made one), and any cached usage, produce the
@@ -632,9 +707,10 @@ export function resolveUsageOutcome(
       ? { ...base, status: 'ok', stale: true, buckets: cached.buckets, credits: cached.credits, fetchedAt: cached.fetchedAt }
       : fallback
 
-  // The app renews a lapsed sign-in itself (or Claude Code does, for the
-  // primary): nothing for the user to open. The detail is the shared constant
-  // the page reads as Refreshing (nubbymong/aicc_planning#445).
+  // The app renews a lapsed sign-in itself, in its background check (or
+  // Claude Code does, for the primary): nothing for the user to open. Since
+  // nubbymong/aicc_planning#509 this is the check's own record only: the page
+  // shows an idle account's last reading, or that it has none yet.
   const refreshHint: AccountUsage = { ...base, status: 'error', detail: USAGE_DETAIL_RENEWING }
 
   // Signed in but no usable token, or we never fetched -> can't fetch live; show
@@ -859,20 +935,19 @@ export function lastKnownUsage(): AccountUsage[] {
 }
 
 /**
- * Fetch usage for one profile. Signed-out, expired, duplicate or wrong-account ->
- * needs-login; signed-in but not fetchable -> last-known (stale) or the
- * refreshing hint; success -> fresh.
- * Auto-refreshes a lapsed token (guarded) so idle accounts still show live usage.
- * An account a running session uses is not fetched at all: it shows that
- * session's figure (inSessionUsage).
+ * One background check of one profile (usage-checker.ts is its one caller in
+ * the app; nubbymong/aicc_planning#509): signed-out, expired, duplicate or
+ * wrong-account -> needs-login; signed-in but not readable -> last-known
+ * (stale) or the renewing hint; success -> fresh.
+ * Renews a lapsed token (guarded) so an idle account's figure can be read
+ * without opening a session. Every call waits out a rate limit on its host
+ * (usage-rate-limit.ts): nothing is sent to a paused host, and a 429 pauses it
+ * for every caller, never retried at once. An account a running session uses
+ * is not read at all: it shows that session's figure (inSessionUsage).
  *
  * `noRefresh` suppresses the single-use refresh-token rotation entirely (#447):
- * the account-switch snapshot fires this the instant BEFORE the session
- * respawns onto the same profile, and the live-session guard cannot see that
- * imminent consumer yet — so a rotation here would spend the very token the
- * child is about to use and log the account out. With `noRefresh` a lapsed
- * token simply falls back to the last-known snapshot; a valid token still
- * fetches live. Never rotates, so it is always safe next to a spawn.
+ * a lapsed token then simply falls back to the last-known snapshot; a valid
+ * token still reads. Never rotates, so it is always safe next to a spawn.
  */
 export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: boolean }): Promise<AccountUsage> {
   const profiles = listProfiles()
@@ -921,7 +996,7 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
   // renewal (a renewal in one duplicate spends the other's refresh token) and
   // no request. A profile with no sign-in at all says that first.
   const problem = signedIn ? signInProblemOf(profileId) : null
-  if (problem) return resolveUsageOutcome(base, { signedIn, tokenUsable: false, signInProblem: problem }, undefined)
+  if (problem) return noteCheck(profileId, resolveUsageOutcome(base, { signedIn, tokenUsable: false, signInProblem: problem }, undefined))
 
   // Auto-refresh a lapsed token so an idle-but-signed-in account still shows live
   // usage without opening a session. GUARDS (all must hold): signed in, we have a
@@ -955,6 +1030,9 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
   //    written; the card falls back as with noRefresh. A folder with no verdict
   //    yet (the first open after a start) is renewed by Claude Code instead,
   //    which waits for the check itself before it runs in the account's home.
+  //  - #509: while a rate limit pauses the token host, neither route runs (the
+  //    app's POST checks the pause itself, refreshProfileToken; Claude Code's
+  //    `auth status` renews at the same host, so it waits too).
   let expired = false
   if (!opts?.noRefresh && !tokenUsable && signedIn && creds.refreshToken && creds.credsPath && !isProfileInUseByLiveSession(profileId)) {
     const route = renewalRoute(isPrimary, creds.credsPath)
@@ -967,7 +1045,7 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
       } else {
         expired = refreshed.expired
       }
-    } else if (route === 'cli') {
+    } else if (route === 'cli' && usageHostPauses.pausedUntil(TOKEN_HOST) === null) {
       const renewal = await renewThroughCli(profileId, isPrimary)
       const after = renewal?.creds
       if (after && !after.signedIn) {
@@ -989,8 +1067,10 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
 
   let fetched: RawResult | undefined
   if (signedIn && tokenUsable && token) {
-    fetched = await fetchWithRetry(() => fetchUsageRaw(token))
-    if (!fetched.ok && fetched.httpStatus && fetched.httpStatus !== 401 && fetched.httpStatus !== 403) {
+    const t = token
+    fetched = await readUsageThroughPause(() => fetchUsageRaw(t))
+    // A rate limit has its one line for the pause (usage-rate-limit.ts).
+    if (fetched && !fetched.ok && fetched.httpStatus && fetched.httpStatus !== 401 && fetched.httpStatus !== 403 && fetched.httpStatus !== 429) {
       logWarn(`[account-usage] fetch failed profile=${profileId} http=${fetched.httpStatus}`)
     }
   }
@@ -1000,58 +1080,176 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
     lastGoodUsage.set(profileId, { buckets: result.buckets, credits: result.credits, fetchedAt: result.fetchedAt })
     saveSnapshots(lastGoodUsage)
   }
+  return noteCheck(profileId, result)
+}
+
+// -- What the page shows: what main holds, never a request (#509) --
+
+/** The last background check's answer per profile, for a card that must sign
+ *  in again: kept in memory only, and set aside once the account's sign-in
+ *  is written after it (a sign-in again). */
+const lastCheckResult = new Map<string, { at: number; result: AccountUsage }>()
+
+function noteCheck(profileId: string, result: AccountUsage): AccountUsage {
+  lastCheckResult.set(profileId, { at: Date.now(), result })
   return result
 }
 
-/** Fetch usage for every account, sequentially with a small stagger between
- *  accounts. The usage endpoint burst-rate-limits by IP, so firing every account
- *  at once (the old Promise.all) drew 429s on otherwise-valid tokens. Order
- *  matches listProfiles (primary first is the store's responsibility). */
-export async function fetchAllAccountsUsage(): Promise<AccountUsage[]> {
-  // The batch shape, for callers that want the whole set at once (SettingsPage).
-  // The streaming variant owns the ordering, pacing and the hydrate-before-stagger
-  // fix; this collects its results in order.
+/** When the profile's credentials file was last written (epoch ms), or null
+ *  when it cannot be read. Stat only: nothing in it is read. */
+function signInWrittenAt(profileId: string): number | null {
+  try { return fs.statSync(path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json')).mtimeMs } catch { return null }
+}
+
+/** Whether the profile's sign-in was written after `at`. */
+function signInChangedSince(profileId: string, at: number): boolean {
+  const written = signInWrittenAt(profileId)
+  return written !== null && written > at
+}
+
+/** The shared constant a card shows for an idle account with no reading yet. */
+function noReading(base: AccountUsage): AccountUsage {
+  return { ...base, status: 'error', detail: USAGE_DETAIL_NO_READING }
+}
+
+/**
+ * What the page shows for an idle account, with no request (#509): its sign-in
+ * state from its own files (no sign-in at all, a duplicate or wrong-account
+ * profile, or the last check's "sign in again" while nothing was written
+ * since), else its newest reading, its last session's or its last check's,
+ * whichever is newer (`stale`: a last reading, not a live one; the page reads
+ * each window past its reset as 0% used), else no reading yet; with where it
+ * stands in the background check's queue.
+ */
+async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boolean, queue: ReadonlyMap<string, CheckSchedule>): Promise<AccountUsage> {
+  const creds = await readProfileToken(profileId, isPrimary)
+  if (!creds.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
+  const problem = signInProblemOf(profileId)
+  if (problem) return resolveUsageOutcome(base, { signedIn: true, tokenUsable: false, signInProblem: problem }, undefined)
+  const figure = newestFigure(profileId)
+  const last = lastCheckResult.get(profileId)
+  if (last && last.result.status === 'needs-login' && (!figure || figure.fetchedAt < last.at) && !signInChangedSince(profileId, last.at)) {
+    const out: AccountUsage = { ...base, status: 'needs-login' }
+    if (last.result.detail) out.detail = last.result.detail
+    return out
+  }
+  const sched = queue.get(profileId)
+  const extra: Partial<AccountUsage> = {}
+  if (sched) {
+    extra.nextCheckAt = sched.nextCheckAt
+    if (sched.rateLimitedUntil !== undefined) extra.rateLimitedUntil = sched.rateLimitedUntil
+  }
+  if (figure) return okOf(base, figure, { stale: true, ...extra })
+  return { ...noReading(base), ...extra }
+}
+
+/**
+ * What the Account usage page (and a helper tab's strip) shows for one
+ * profile now, from what main holds alone: never a request, never a token
+ * renewal, and never a background check started (#509). Off, parked, in use
+ * (inSessionUsage) or idle (idleUsage).
+ */
+export async function accountUsageNow(profileId: string, queue?: ReadonlyMap<string, CheckSchedule>): Promise<AccountUsage> {
+  const profile = listProfiles().find((p) => p.id === profileId)
+  if (!claudeAccountDataAllowed()) return offUsage(profile, profileId)
+  hydrateSnapshots()
+  const isPrimary = !!profile?.isPrimary
+  const active = profile ? isAccountActive(profile) : true
+  const base: AccountUsage = {
+    profileId,
+    email: profile?.accountEmail || readProfileAccountEmail(profileId),
+    name: profile?.name || 'Account',
+    isPrimary,
+    active,
+    status: 'error',
+    buckets: [],
+    fetchedAt: Date.now(),
+  }
+  if (!profile) return { ...base, detail: 'unknown profile' }
+  if (!active) return { ...base, status: 'inactive' }
+  if (hasRunningSession(profileId)) return inSessionUsage(base, profileId, isPrimary)
+  return idleUsage(base, profileId, isPrimary, queue ?? accountUsageQueue())
+}
+
+/** Every profile's usage now, in listProfiles order (accountUsageNow). */
+export async function allAccountsUsageNow(): Promise<AccountUsage[]> {
   const out: AccountUsage[] = []
-  await fetchAllAccountsUsageStreaming((usage) => out.push(usage))
+  await streamAccountsUsageNow((usage) => out.push(usage))
   return out
 }
 
 /**
- * Fetch every account's usage in the same order and pacing as fetchAllAccountsUsage,
- * but deliver each result to `onResult` AS IT RESOLVES rather than collecting them
- * into one array (plan P3): the usage page shows a skeleton per account up front and
- * fills each row when its result lands -- open accounts resolve instantly (no call),
- * closed ones as their staggered calls arrive. `onResult` is called once per account,
- * in listProfiles order; a throw in it is the caller's problem, not this loop's.
- * `shouldContinue`, when given, is asked before each account's stagger and
- * again before its call: a caller that no longer wants the rest (its window
- * closed, or it opened a newer stream) stops the loop there rather than after a
- * fan-out nobody will read (adversarial pass on #598). Accounts already
- * delivered are not affected; the promise still resolves.
+ * Every profile's usage now, each handed to `onResult` in listProfiles order
+ * as it is read (the page's stream, plan P3). Nothing goes on the network,
+ * so nothing is paced. `shouldContinue`, when given, is asked before each
+ * account: a caller that no longer wants the rest stops the loop there.
  */
-export async function fetchAllAccountsUsageStreaming(
+export async function streamAccountsUsageNow(
   onResult: (usage: AccountUsage) => void,
   opts: { shouldContinue?: () => boolean } = {},
 ): Promise<void> {
-  // Hydrate once, before the first account (fetchAccountUsage would on its
-  // first call): an account a running session uses shows the last fetched
-  // figure and credits from it.
   hydrateSnapshots()
-  const profiles = listProfiles()
-  const wanted = () => !opts.shouldContinue || opts.shouldContinue()
-  let networkedCount = 0
-  for (const p of profiles) {
-    if (!wanted()) return
-    // An account a running session uses (plan P2) makes no request, so --
-    // like a parked account -- it must not consume a stagger slot, or N open
-    // accounts would add N*STAGGER_MS of dead wait before a closed one loads.
-    // D5: with Claude Code switched off an account makes none either (it
-    // comes back `off` from fetchAccountUsage, which asks the rule itself, so
-    // a switch-off during the stream holds for the rest of it).
-    const willNetwork = claudeAccountDataAllowed() && accountUsageWillNetwork(p)
-    if (willNetwork && networkedCount > 0) await sleep(STAGGER_MS)
-    if (!wanted()) return
-    onResult(await fetchAccountUsage(p.id))
-    if (willNetwork) networkedCount++
+  const queue = accountUsageQueue()
+  for (const p of listProfiles()) {
+    if (opts.shouldContinue && !opts.shouldContinue()) return
+    onResult(await accountUsageNow(p.id, queue))
   }
 }
+
+// -- The background checker (#509) --
+
+/** The profiles the checker may read now: Claude Code on, active, and no
+ *  session open on them. */
+function checkCandidates(): string[] {
+  if (!claudeAccountDataAllowed()) return []
+  hydrateSnapshots()
+  return listProfiles().filter((p) => isAccountActive(p) && !hasRunningSession(p.id)).map((p) => p.id)
+}
+
+/** One check, as the checker counts it: a fresh reading is `ok`; a check that
+ *  ran into a rate limit pause is the host's, not the account's; anything
+ *  else failed (the account's own back-off). An account that took a session
+ *  meanwhile is not read and counts as `ok` until its next turn. */
+async function checkOne(profileId: string): Promise<CheckOutcome> {
+  if (hasRunningSession(profileId)) return 'ok'
+  const r = await fetchAccountUsage(profileId)
+  if (r.status === 'ok' && !r.stale) return 'ok'
+  if (r.status === 'off' || r.status === 'inactive' || r.inSession) return 'ok'
+  if (usageHostPauses.anyPausedUntil() !== null) return 'rate-limited'
+  return 'failed'
+}
+
+let checker: UsageChecker | null = null
+
+function checkerOf(): UsageChecker {
+  if (!checker) {
+    checker = new UsageChecker({
+      candidates: checkCandidates,
+      lastReadingAt: (id) => newestFigure(id)?.fetchedAt ?? null,
+      signInChangedSince,
+      check: checkOne,
+      pausedUntil: () => usageHostPauses.anyPausedUntil(),
+    })
+  }
+  return checker
+}
+
+/** Start the background checker (main, once the status line sink is wired). */
+export function startAccountUsageChecker(): void {
+  checkerOf().start()
+}
+
+/** Stop it and its timer (main, on quit). */
+export function stopAccountUsageChecker(): void {
+  checker?.stop()
+}
+
+/** Each idle profile's place in the checker's queue now (none before it starts). */
+function accountUsageQueue(): ReadonlyMap<string, CheckSchedule> {
+  try { return checker ? checker.queueNow() : new Map() } catch { return new Map() }
+}
+
+/** Test seam: the checker main would start, with its state. */
+export function _usageCheckerForTest(): UsageChecker { return checkerOf() }
+/** Test seam: drop the checker and every host pause. */
+export function _resetUsageCheckerForTest(): void { checker?.stop(); checker = null; usageHostPauses.reset() }

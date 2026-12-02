@@ -237,12 +237,13 @@ export function claudeSignInArgs(email: string | undefined, method?: string): st
 /** 2.1.3-beta.19 section 3: the weekly bars and extra usage of a tab whose
  *  account field named an account this computer holds: its Claude Code
  *  account profiles (account-profiles.ts listProfiles) and the Account usage
- *  page's read of one (usage/account-usage.ts fetchAccountUsage). Both load
+ *  page's figure for one (usage/account-usage.ts accountUsageNow: what main
+ *  holds, never a request or a token renewal; nubbymong/aicc_planning#509). Both load
  *  when first asked, so this file still loads in plain Node. One object for
  *  every start, so one reading serves every tab on an account. */
 const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   profiles: async () => (await import('../../account-profiles')).listProfiles(),
-  usage: async (profileId: string) => (await import('../../usage/account-usage')).fetchAccountUsage(profileId),
+  usage: async (profileId: string) => (await import('../../usage/account-usage')).accountUsageNow(profileId),
 })
 
 /** One settings file's text as an object; null for a file not read, not

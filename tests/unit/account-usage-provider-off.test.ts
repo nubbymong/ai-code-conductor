@@ -36,6 +36,9 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   isProfileInUseByLiveSession: () => false,
   sessionsOnProfile: () => [], // no Claude Code session runs on any profile here
   getClaudeProfileId: (sessionId: string) => profileBySession.get(sessionId),
+  // nubbymong/aicc_planning#509: no session on another machine here.
+  remoteSessionsOnProfile: () => [],
+  noteRemoteSessionProfile: () => {},
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({
   loadSnapshots: () => new Map(Object.entries(seededSnapshots)),
@@ -64,8 +67,9 @@ vi.mock('https', () => {
 })
 
 const {
-  fetchAccountUsage, fetchAllAccountsUsageStreaming, setClaudeAccountDataAllowed, claudeAccountDataAllowed, knownUsageLabels,
+  fetchAccountUsage, streamAccountsUsageNow, setClaudeAccountDataAllowed, claudeAccountDataAllowed, knownUsageLabels,
   recordLiveUsageForSession, setLiveUsageTranscriptProfile, _resetLiveUsageForTest, _resetSnapshotsForTest,
+  _usageCheckerForTest, _resetUsageCheckerForTest,
 } = await import('../../src/main/usage/account-usage')
 
 // P3.2: the recorder files a figure under a profile only when the session's
@@ -132,8 +136,8 @@ describe('Claude Code off: the usage page makes no Claude call (D5)', () => {
     setClaudeAccountDataAllowed(() => false)
     const got: string[] = []
     const started = Date.now()
-    await fetchAllAccountsUsageStreaming((u) => got.push(`${u.profileId}:${u.status}`))
-    expect(Date.now() - started).toBeLessThan(600) // five paced accounts would wait 1200 ms
+    await streamAccountsUsageNow((u) => got.push(`${u.profileId}:${u.status}`))
+    expect(Date.now() - started).toBeLessThan(600) // nothing is paced: no account goes on the network
     expect(got).toEqual(profiles.map((p) => `${p.id}:off`))
     expect(configDirAsked).toEqual([])
     expect(requestedHosts).toEqual([])
@@ -144,9 +148,20 @@ describe('Claude Code off: the usage page makes no Claude call (D5)', () => {
     setClaudeAccountDataAllowed(() => on)
     profiles = [profile('profile-a-1'), profile('profile-b-1')]
     const got: string[] = []
-    await fetchAllAccountsUsageStreaming((u) => { got.push(u.status); on = false })
+    await streamAccountsUsageNow((u) => { got.push(u.status); on = false })
     expect(got[1]).toBe('off')
     expect(configDirAsked).toEqual(['profile-a-1'])
+  })
+
+  it('the background checker (nubbymong/aicc_planning#509) has no account to check while Claude Code is off', () => {
+    _resetUsageCheckerForTest()
+    setClaudeAccountDataAllowed(() => false)
+    expect(_usageCheckerForTest().queueNow().size).toBe(0)
+    setClaudeAccountDataAllowed(() => true)
+    expect(_usageCheckerForTest().queueNow().size).toBe(profiles.length)
+    _resetUsageCheckerForTest()
+    expect(configDirAsked).toEqual([])
+    expect(requestedHosts).toEqual([])
   })
 
   it('with Claude Code on, the same account is fetched (the observables can fail)', async () => {

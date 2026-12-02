@@ -28,6 +28,9 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   sessionsOnProfile: () => [], // no Claude Code session runs on any profile here
   getClaudeProfileId: () => undefined,
   getDefaultAccountEmail: () => null,
+  // nubbymong/aicc_planning#509: no session on another machine here.
+  remoteSessionsOnProfile: () => [],
+  noteRemoteSessionProfile: () => {},
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(), saveSnapshots: () => {} }))
 

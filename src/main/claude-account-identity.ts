@@ -59,7 +59,34 @@ export function getClaudeAccount(sessionId: string): string | null { return bySe
 /** The profileId a session spawned under (undefined => default/single-account). */
 export function getClaudeProfileId(sessionId: string): string | undefined { return profileBySession.get(sessionId) }
 export function getClaudeAccountMap(): ReadonlyMap<string, string> { return bySession }
-export function clearClaudeAccount(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId) }
+export function clearClaudeAccount(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId); remoteProfileBySession.delete(sessionId) }
+
+// nubbymong/aicc_planning#509: a session on another machine (an SSH tab) runs
+// on that machine's own sign-in, so it never enters the maps above. Its status
+// line names the account it is signed in as, and when this computer holds an
+// account profile with that email the Account usage page counts the account
+// in use by it and reads its figure live from that status line
+// (usage/account-usage.ts recordLiveUsageForSession). Display only: nothing of
+// the profile's own sign-in is used by such a session, so the guards that keep
+// a renewal off a profile in use (isProfileInUseByLiveSession) do not read
+// this. Cleared with the rest when the session ends (clearClaudeAccount).
+const remoteProfileBySession = new Map<string, string>()
+
+/** Note that the session on another machine reports as the account of
+ *  `profileId` here (the latest report wins); an empty `profileId` (it now
+ *  reports an account this computer does not hold) forgets it. */
+export function noteRemoteSessionProfile(sessionId: string, profileId: string): void {
+  if (!sessionId) return
+  if (profileId) remoteProfileBySession.set(sessionId, profileId)
+  else remoteProfileBySession.delete(sessionId)
+}
+
+/** The sessions on other machines that report as `profileId`'s account. */
+export function remoteSessionsOnProfile(profileId: string): string[] {
+  const out: string[] = []
+  for (const [sid, pid] of remoteProfileBySession) if (pid === profileId) out.push(sid)
+  return out
+}
 
 export function getAccountIdentity(sessionId: string): { email: string; colourKey: IdentityColorKey } | null {
   const email = bySession.get(sessionId)
@@ -401,6 +428,7 @@ export function classifyIdentityChange(
 export function _resetClaudeAccounts(): void {
   bySession.clear()
   profileBySession.clear()
+  remoteProfileBySession.clear()
   watched.clear()
   lastMtimeMs.clear()
   rotationStampByProfile.clear()
