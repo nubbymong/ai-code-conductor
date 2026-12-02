@@ -327,6 +327,12 @@ export class FakeHolder {
   noHalfClose = false
   /** B1f: answers term.detach; false leaves it unanswered. */
   answerDetach = true
+  /** 2.1.3-beta.25 plan phase 5 (`wayland`, a holder on Linux): what its
+   *  `term.launched` says of the data-control socket a launch asked for. A
+   *  holder whose `caps` do not offer `wayland` refuses the field as one from
+   *  before it does (`bad-field`), and so does one asked while the launch's
+   *  env names a variable it sets. */
+  waylandAnswer: string | null = 'ok'
   /** 2.1.3-beta.21 (section 15, `paste`): each picture stored, in order. */
   readonly pictures: Array<{ name: string; bytes: Buffer; sha256: string }> = []
   /** Each raw frame that came on a channel other than the terminal's, in order. */
@@ -543,14 +549,19 @@ export class FakeHolder {
         else pong()
         return
       }
-      case 'term.launch':
+      case 'term.launch': {
         if (this.launch) return err('busy', 'this holder has launched its session already')
+        const asked = 'wayland' in m
+        if (asked && (m.wayland !== true || !this.caps.includes('wayland'))) return err('bad-field', 'wayland')
+        const env = (m.env && typeof m.env === 'object' ? m.env : {}) as Record<string, unknown>
+        if (asked && Object.keys(env).some((k) => /^(WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$/i.test(k))) return err('bad-field', 'with wayland, env names neither variable the holder sets')
         this.launch = m
         this.child = 'running'
         this.writeRecord()
         this.onLaunch?.()
-        conn.sendJson({ t: 'term.launched', re, pid: 4242 })
+        conn.sendJson({ t: 'term.launched', re, pid: 4242, ...(asked && this.waylandAnswer !== null ? { wayland: this.waylandAnswer } : {}) })
         return
+      }
       case 'term.attach': {
         if (!this.launch) return err('not-found', 'nothing launched')
         if (this.endingNow) return err('not-found', 'the session is ending')

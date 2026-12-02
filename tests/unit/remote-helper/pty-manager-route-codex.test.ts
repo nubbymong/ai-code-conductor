@@ -231,8 +231,12 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(launch.env[HOOK_MODE_ENV.store]).toBe(helper.store)
     expect(launch.env[HOOK_MODE_ENV.session]).toBe(sid)
     expect(launch.argv.join(' ')).not.toMatch(/localhost|127\.0\.0\.1|CONDUCTOR_MCP_TOKEN|--settings|--mcp-config/)
-    // No host file is read for a Codex tab; its one session file goes before the launch.
-    expect(ssh.scripts()).toEqual(['hold', 'files', 'bridge'])
+    // No host file is read for a Codex tab; its one session file goes before
+    // the launch. Plan phase 5: the account it is signed in as is read for its
+    // label, by the helper's field mode: the email claim of the machine's own
+    // Codex sign-in, the tab having no account of its own.
+    expect(ssh.scripts()).toEqual(['field', 'hold', 'files', 'bridge'])
+    expect(ssh.calls[0].values.slice(5)).toEqual(['.codex/auth.json', 'tokens.id_token.email'])
     expect(remoteTabConversation(id)).toBeUndefined()
     // Its hook event names its conversation: kept for the tab.
     holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ID, transcript_path: '/home/ops/.codex/sessions/x.jsonl', prompt: 'never kept' })

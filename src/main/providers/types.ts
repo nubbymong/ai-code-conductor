@@ -295,6 +295,13 @@ export interface RemoteHostField {
  *  as its account field is: core looks nothing up for a provider that gives
  *  none (statusline-watcher.ts setHelperAccount). */
 export interface RemoteAccountUsage {
+  /** 2.1.3-beta.25 plan phase 5: the account this source reads for the tab,
+   *  by its id on this computer, for a provider whose accounts here carry no
+   *  email (Codex: the app never reads its sign-in here). The tab runs in that
+   *  account's own folder on its machine, so it is that account whatever
+   *  email the host's read names; the read names the label only. It is read
+   *  only while `profiles` lists it. Absent: the profile with the read's email. */
+  readonly account?: string
   /** The provider's account profiles on this computer, with the email each is signed in as. */
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string }>>
   /** One usage read of one of those profiles. */
@@ -340,6 +347,12 @@ export interface RemoteAccounts {
    *  now (Codex: made inactive, or blocked until its sign-in here is
    *  confirmed); it is still listed, and a tab on it starts nothing there. */
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true }>>
+  /** 2.1.3-beta.25 plan phase 5: the provider's archived accounts on this
+   *  computer, each with its name. They are on no machine list (profiles
+   *  leaves them out), but they are still on this computer, so a tab on one
+   *  starts nothing and says the account needs attention, as for a `stopped`
+   *  one, never that it is no longer on this computer. Absent: none. */
+  archived?(): Promise<ReadonlyArray<{ id: string; name?: string }>>
   /** A sign-in's files: the host's own, and an account folder's. */
   readonly files: { readonly own: RemoteSignInFiles; readonly folder: RemoteSignInFiles }
   /** The keys of a sign-in's fields: the account its identity file names,
@@ -435,6 +448,14 @@ export interface RemoteLaunch {
    *  picks at most a chord from that table, never raw bytes). Absent: the
    *  session takes no image paste (a sign-in). */
   readonly imagePasteKey?: PasteKey
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4; aicc_planning#481): the CLI
+   *  reads a picture from a Wayland compositor's data-control protocol
+   *  (Codex, through arboard), so the launch asks its holder, on a Linux host
+   *  whose holder offers `wayland`, for the session's private data-control
+   *  socket, which serves the picture the app sent by file.put (a PNG). The
+   *  holder then sets WAYLAND_DISPLAY and DBUS_SESSION_BUS_ADDRESS for the
+   *  program, so the launch's own `env` names neither. Absent: none asked. */
+  readonly wayland?: true
   /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
    *  commands the app types at the CLI's first ready prompt after this
    *  launch, through the run screen of the tab's provider (a Codex Plan mode
@@ -496,8 +517,12 @@ export interface ProviderRemoteLaunch {
    *  this computer's own reading of that account, when it holds it. Handed
    *  with each start's account read; the same source each time, so one
    *  reading serves every tab on an account. Absent: the tab shows no bars
-   *  of its own and says they are not available. */
-  accountUsage?(): RemoteAccountUsage
+   *  of its own and says they are not available. 2.1.3-beta.25 plan phase 5:
+   *  given the start's launch options, so a provider whose accounts here
+   *  carry no email names the tab's account by the folder its CLI runs in
+   *  (RemoteAccountUsage.account); undefined for a start it reads none for
+   *  (Codex on the machine's own sign-in). */
+  accountUsage?(options?: RemoteLaunchOptions): RemoteAccountUsage | undefined
   /** 2.1.3-beta.20 section 3 (Sign in on this machine): the provider's
    *  accounts as they sign in on a host, each in a folder of its own there
    *  (RemoteAccounts). Absent: its accounts are not signed in on hosts, and

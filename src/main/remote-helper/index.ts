@@ -213,10 +213,15 @@ export function isRemoteHelperTab(sessionId: string): boolean {
  *  (src/main/paste/helper-route.ts) needs of an open tab through the helper:
  *  whether the clipboard stand-in serves its CLI, the key its launch gave
  *  for the CLI's image paste, and its picture to its session's folder on the
- *  machine by file.put (the name it took and its hash back, never a path). */
+ *  machine by file.put (the name it took and its hash back, never a path).
+ *  2.1.3-beta.25 plan phase 5: `standIn` is true too while the session's
+ *  data-control socket serves its CLI (Codex: `dataControl`), and
+ *  `notAvailable` says why it does not, when its launch asked for one. */
 export interface RemoteTabPaste {
   readonly standIn: boolean
   readonly key: PasteKey | undefined
+  readonly dataControl?: boolean
+  readonly notAvailable?: string
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string }>
 }
 
@@ -225,7 +230,12 @@ export interface RemoteTabPaste {
 export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = openTabs.get(sessionId)
   if (!pty) return null
-  return { standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind) }
+  const notAvailable = pty.pasteNotAvailable
+  return {
+    standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
+    ...(pty.pasteByDataControl ? { dataControl: true } : {}),
+    ...(notAvailable !== undefined ? { notAvailable } : {}),
+  }
 }
 
 /** 2.1.3-beta.21 (ADR-032): the holder's screen read of this app session's

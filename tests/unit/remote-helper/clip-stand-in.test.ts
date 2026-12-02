@@ -196,6 +196,35 @@ describe('the standin script reads a kept session\'s stand-in, and writes nothin
   })
 })
 
+// 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): an attach to
+// a kept Codex session reads whether that session's data-control socket is
+// there. The real sh runs are clip-stand-in-sh.test.ts's (CI only).
+describe('the wlsock script reads whether a kept session\'s data-control socket is there, and writes nothing', () => {
+  const t = scriptText('wlsock')
+  it('takes the session id only, after the checks every script makes and the device folder\'s', () => {
+    const n = '0'.repeat(32)
+    expect(scriptCommand('wlsock', [n, MACHINE.did, 'f'.repeat(32), SID])).toContain(` aicc ${n} ${MACHINE.did} ${'f'.repeat(32)} ${SID}`)
+    expect(() => scriptCommand('wlsock', [n, MACHINE.did, 'f'.repeat(32), '../x'])).toThrow(/session id/)
+    expect(() => scriptCommand('wlsock', [n, MACHINE.did, 'f'.repeat(32)])).toThrow(/takes 4 values/)
+    expect(t.startsWith('N=$1; D=$2; I=$3; X=$4; set -f; ')).toBe(true)
+    expect(t).toContain('; pv "$HOME/.aicc" || no aicc-folder-not-private; pv "$A" || no device-folder-not-private; mk || no not-this-install; ')
+  })
+
+  it('says wl ok only when the session folder is a private real folder and its wl is a socket, no link, private to the account and its own', () => {
+    expect(t).toContain('; Q=$A/sessions/$X; W=$Q/wl; ')
+    expect(t).toContain('; pv "$Q" || sn no-session-folder; ')
+    expect(t).toContain('; set -- $(ls -ldn "$W" 2>/dev/null); case "$1" in srw-------|srw-------.) ;; s*) sn not-private;; l*) sn link;; "") sn no-socket;; *) sn not-a-socket;; esac; [ "$3" = "$u" ] || sn other-user; r wl ok; r end ok')
+    // A socket that is not there is said, and the script still ends ok: it fails nothing.
+    expect(t).toContain('sn() { r wl "$1"; r end ok; exit 0; }')
+  })
+
+  it('writes, moves, sets and removes nothing, connects to nothing, and runs no helper', () => {
+    expect(t).not.toMatch(/\b(mkdir|rm|rmdir|mv|chmod|cp|ln|touch|nc|socat|wl-paste|python3?)\b/)
+    expect(t).not.toMatch(/>\s*"/)
+    expect(t).not.toContain('aicc-helper')
+  })
+})
+
 // ── the driver: the files exec, the launch, and what the script said ────────
 
 let store = ''

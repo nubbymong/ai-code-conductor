@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "067f48f937335e74411b63d3d947ca3351ab357b13668163d023df55a00678d2",
-  "manifestHead": "da192cd83a002daa5350443b113c8d0602539684",
+  "manifestPathDigest": "486fadca4620fa13756aec6ddc2b3e909f34a4f9bceadd5377a00115cd79257c",
+  "manifestHead": "1c48f430cfd31d7ecd9bf456ef5d7cf04124b221",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3061,6 +3061,16 @@
       "note": "re-dispositioned in 2.1.3-beta.14 section C9 (was retain: comment-level mention only, no Codex code path)"
     },
     {
+      "path": "src/main/paste/helper-route.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): the helper paste route serves a tab whose CLI reads the picture from the session's data-control socket (HelperTabPaste.dataControl: a PNG only, and its own timeout note naming Codex) and says why paste is not available there (notAvailable); no provider name is compared, the tab's own fields decide (WP1.68); tests/unit/remote-helper/remote-codex-paste.test.ts, tests/unit/main/paste-helper-route.test.ts",
+      "note": "P14: the timeout note and comments name Codex as the CLI the data-control socket serves"
+    },
+    {
       "path": "src/main/path-utils.ts",
       "predicates": [
         "P14"
@@ -3870,6 +3880,16 @@
       "note": "P14: comments naming Codex as the provider with its own hook kinds"
     },
     {
+      "path": "src/main/remote-helper/signals.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4), the phase 4 leftover: a tab's account read hands its provider the start's launch options for its usage source (ProviderRemoteLaunch.accountUsage(options)), so a Codex tab's weekly bars are its own account's; no provider name is compared (WP1.68); tests/unit/main/statusline-helper-account.test.ts",
+      "note": "P14: a comment naming Codex as a provider whose usage source names the account"
+    },
+    {
       "path": "src/main/review-request.ts",
       "predicates": [
         "P14"
@@ -4026,6 +4046,16 @@
       "note": "comment and log text only"
     },
     {
+      "path": "src/main/session-helper/protocol.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): the `wayland` capability, the term.launch field and the term.launched answer words (WAYLAND_CAP, WAYLAND_ANSWERS, readWaylandAnswer, WAYLAND_SET_ENV_RE), as docs/remote/helper-protocol.md section 15 sets them; no provider name is compared (WP1.68); tests/unit/remote-helper/remote-codex-paste.test.ts",
+      "note": "P14: comments naming Codex as the CLI that reads pictures through the socket"
+    },
+    {
       "path": "src/main/session-input/enter-delay.ts",
       "predicates": [
         "P14"
@@ -4085,6 +4115,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 round 1 module (src/main/stale-folder-sweep.ts): folders a run makes for itself and removes after it (the Codex model list read's empty home, Sentinel's analysis folder) that a crash or a quit left behind are swept by the next run: only direct children of the one parent, only the run's own prefix, only real folders (a link is never followed or removed), on POSIX only this user's, only past an age no live run reaches; never throws (WP1.68); tests/unit/main/stale-folder-sweep.test.ts, tests/unit/providers/codex/models-scratch-home.test.ts, tests/unit/main/sentinel-codex-service.test.ts",
       "note": "created by WP2 PR 3 P3.9 round 1; the P14 hit is a comment naming the Codex model list read"
+    },
+    {
+      "path": "src/main/statusline-watcher.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "replace",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4), the phase 4 leftover: a usage source that names the tab's account (RemoteAccountUsage.account, Codex's, whose accounts here carry no email) is matched by that id while this computer lists it; the email match is unchanged for every other source (WP1.68); tests/unit/main/statusline-helper-account.test.ts",
+      "note": "matched since 2.1.3-beta.25 plan phase 5 (was not matched); P14: a comment naming Codex as the provider whose accounts here carry no email"
     },
     {
       "path": "src/main/terminal-query-responder.ts",
@@ -7527,6 +7567,18 @@
       "note": "never part of the unit suite: the default vitest config takes no live file"
     },
     {
+      "path": "tests/live/remote-paste.live.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): the live paste check gains a real Codex 0.157.1 tab through the helper (REMOTE_PASTE_CODEX), its launch asking for the data-control socket, Alt+V through the app's route and Codex's own clipboard member, and the picture on /v1/responses compared by its decoded RGBA; CI only (ci.yml remote-helper-e2e) (WP1.68); tests/live/remote-paste.live.ts",
+      "note": ""
+    },
+    {
       "path": "tests/live/remote-review.live.ts",
       "predicates": [
         "P04",
@@ -9173,6 +9225,16 @@
       "note": "host-safe: ipcMain and Claude's scanner mocked"
     },
     {
+      "path": "tests/unit/main/paste-helper-route.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): the route's data-control cases (PNG only, the Codex timeout note, the tab's reason paste is not available) beside the unchanged Claude Code ones (WP1.68); tests/unit/main/paste-helper-route.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/paste-linux-clipboard-tool.test.ts",
       "predicates": [
         "P13"
@@ -10002,6 +10064,16 @@
       "disposition": "added",
       "evidence": "new 2.1.1-beta.3 test (tests/unit/main/startup-script-deploys.test.ts): the start's three script deploy steps, cut from index.ts, each have their own catch, so a failing statusline or Claude resume picker deploy no longer skips the Codex resume picker and hook script deploys (WP1.68)",
       "note": "created for the 2.1.1-beta.3 start's script deploy steps; index.ts cut out and run against fakes"
+    },
+    {
+      "path": "tests/unit/main/statusline-helper-account.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4), the phase 4 leftover: a usage source that names the tab's account (Codex's) gets that account's bars with no email match, an unlisted one none, and each start hands the provider its launch options (WP1.68); tests/unit/main/statusline-helper-account.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/terminal-query-responder-xterm.test.ts",
@@ -11240,6 +11312,26 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): the wlsock fixed script on a real sh (CI only): wl ok over a private socket of the account's in a kept Codex session's folder, each other case said, nothing changed (WP1.68); tests/unit/remote-helper/clip-stand-in-sh.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/clip-stand-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): the wlsock fixed script's text (its values, checks, the socket's mode and owner, and that it writes and connects to nothing), which an attach to a kept Codex session runs (WP1.68); tests/unit/remote-helper/clip-stand-in.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",
@@ -11313,6 +11405,20 @@
       "note": "P05: the source check names the Codex stop line"
     },
     {
+      "path": "tests/unit/remote-helper/remote-codex-paste.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4) test: a Codex tab through the real remote driver, the real paste route and Codex's real run screen against a fake holder: the launch asks for the data-control socket, an ok answer serves Alt+V (file.put, then only Ctrl+V, the sentence and Enter once [Image #1] shows), a not-private answer, an older holder and a launch env naming a holder variable each start the session and say why paste is not available, a held socket gives the timeout note, and an attach to a kept session reads wlsock (WP1.68); tests/unit/remote-helper/remote-codex-paste.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
       "predicates": [
         "P01",
@@ -11348,6 +11454,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 2, review fix round 1 (nubbymong/aicc_planning#481): Claude Code's remote launch refuses a machine whose Check found no Claude Code (a session and a sign-in), now that a Check passes with Codex alone (WP1.38, WP1.68); tests/unit/remote-helper/remote-launch.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-paste-tab.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 (nubbymong/aicc_planning#481; ADR-032 R4): a Claude Code tab never asks for the data-control socket, even from a holder that offers it, and its paste stays the stand-in's (WP1.68); tests/unit/remote-helper/remote-paste-tab.test.ts",
       "note": ""
     },
     {

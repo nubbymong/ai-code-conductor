@@ -307,6 +307,52 @@ describe('the bars\' source is the provider package\'s', () => {
   })
 })
 
+// 2.1.3-beta.25 plan phase 5 (the phase 4 leftover): a provider whose
+// accounts on this computer carry no email (Codex) names the tab's account
+// by the folder its CLI runs in on the machine (RemoteAccountUsage.account).
+describe('a usage source that names the tab\'s account (Codex)', () => {
+  const codexProfiles = [{ id: 'acct-00000000000000a1' }, { id: 'acct-00000000000000a2' }]
+  const named = (account: string): RemoteAccountUsage => ({ account, profiles: async () => codexProfiles, usage: (id) => { reads.push(id); return answer(id) } })
+
+  it('bars for that account, though no account here has an email: the label is the host\'s read, the reading this computer\'s of that account', async () => {
+    setHelperAccount('tab-codex', { account: 'work@example.com' }, named('acct-00000000000000a2'))
+    await settle()
+    expect(reads).toEqual(['acct-00000000000000a2'])
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', usageBuckets: BUCKETS })
+    expect(last().remoteUsageNotShown).toBeUndefined()
+  })
+
+  it('an account this computer no longer lists: "not available", and nothing is read', async () => {
+    setHelperAccount('tab-codex', { account: 'work@example.com' }, named('acct-00000000000000ff'))
+    await settle()
+    expect(reads).toEqual([])
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', remoteUsageNotShown: 'own-sign-in', usageBuckets: [] })
+  })
+
+  it('end to end: each start\'s read hands the provider the start\'s launch options, and the source it gives for them is the one read', async () => {
+    const SHA = 'a'.repeat(64)
+    const machine = {
+      did: '0123456789abcdef0123456789abcdef', host: 'linux-box.lan', port: 22, user: 'dev', label: 'Linux box', addedAt: 1,
+      os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null,
+      path: '/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+    } as unknown as RemoteMachineRecord
+    const ssh = new FakeSsh({ answer: (c) => (c.script === 'field' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nwork@example.com\n`, code: 0 } : { code: 1 }) })
+    const given: unknown[] = []
+    const options = { reconnect: false, cwd: '/home/dev', settings: null, tools: false, configDir: '/home/dev/.aicc/accounts/acct-00000000000000a1' }
+    const via = { ...claudeRemoteLaunch, accountField: () => ({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' }), accountUsage: (o?: unknown) => { given.push(o); return named('acct-00000000000000a1') } }
+    const tab = new RemoteSignals({
+      appPtyId: 'tab-codex', provider: 'codex', via, launch: { statusKeep: [], hookKeep: [] }, tools: false, log: () => {},
+      deps: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, account: (id, read, usage) => setHelperAccount(id, read, usage) },
+    })
+    const plan = { via, options, reads: [] } as unknown as RemoteLaunchPlan
+    await readHostForStart({ runner: ssh, machine, installId: 'f'.repeat(32), log: () => {}, signals: tab }, plan, 'rs-tab-codex')
+    await settle()
+    expect(given).toEqual([options])
+    expect(reads).toEqual(['acct-00000000000000a1'])
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', usageBuckets: BUCKETS })
+  })
+})
+
 describe('a host frame gives none of them', () => {
   it('a host frame\'s usage buckets, extra usage, account label and not-shown reasons are dropped', async () => {
     dispatchHelperStatus('tab-plain', {

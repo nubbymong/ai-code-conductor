@@ -115,7 +115,7 @@ import { createHash } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { HOOK_KINDS_OFFERED_WITH, checkLaunch, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows } from '../session-helper/protocol'
+import { HOOK_KINDS_OFFERED_WITH, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
@@ -158,6 +158,15 @@ export function remoteCwd(remotePath: string | undefined, home: string): string 
 const hostAccountEnv = (m: RemoteMachineRecord): Record<string, string> => ({
   HOME: m.home, USER: m.user, LOGNAME: m.user, SHELL: m.shell, PATH: m.path,
 })
+
+/** 2.1.3-beta.25 plan phase 5: why the holder made no data-control socket
+ *  (its `term.launched` `wayland` answer), in the paste hint's words. */
+const WAYLAND_WHY: Readonly<Record<Exclude<WaylandAnswer, 'ok'>, string>> = {
+  'path-too-long': 'the session\'s folder on that machine has a path too long for the socket Codex reads pictures from',
+  'not-private': 'the session\'s folder on that machine, or its run folder, is a link or open to other users, so the socket Codex reads pictures from was not made there',
+  'in-the-way': 'something else is where the socket Codex reads pictures from goes on that machine',
+  io: 'the socket Codex reads pictures from could not be made on that machine',
+}
 
 /** The login shell's `-c` text that starts the CLI (ADR-030 D8): the program
  *  is `$0`, its arguments follow. */
@@ -455,6 +464,17 @@ export class RemoteDriver implements HelperPtyDriver {
    *  for a start that made no host read (an attach its account's read
    *  stopped from launching), never Ctrl+V unread. */
   imagePasteKey: PasteKey | undefined
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): true exactly when the CLI this
+   *  start runs reads its pictures from the session's private data-control
+   *  socket on the machine (Codex): its launch asked for it and the holder
+   *  answered `ok` (waylandLaunched), or, for an attach to a kept session,
+   *  the `wlsock` read found that session's socket (readKeptWayland). The
+   *  app's paste route reads this as it reads clipStandInReady. */
+  waylandReady = false
+  /** Why that socket does not serve this tab, in the paste hint's words
+   *  (after "Image paste is not available in this tab: "), when its launch
+   *  asked for one; undefined otherwise. */
+  waylandWhy: string | undefined
   /** 2.1.3-beta.21: a take-over of a kept session reads no holder size first
    *  (HelperPtyDriver): the tab's connection acks `screen` only for its
    *  paste's placeholder read, and its replay is shown as before. */
@@ -575,6 +595,8 @@ export class RemoteDriver implements HelperPtyDriver {
         this.filesSent = launch.files.length > 0
         // 2.1.3-beta.25 (aicc_planning#484): the stand-in its own launch wrote.
         await this.readKeptStandIn(sid, launch)
+        // Plan phase 5: the data-control socket its own launch was given.
+        await this.readKeptWayland(sid, launch)
       } else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
     }
     return held
@@ -640,6 +662,7 @@ export class RemoteDriver implements HelperPtyDriver {
     if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host')
     // 2.1.3-beta.21: the spec's PATH was built with the first launch's stand-in.
     if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host')
+    if ((launch.wayland === true) !== (plan.first.wayland === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the data-control socket with what was read on the host')
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host')
     return { launch, files }
@@ -663,6 +686,90 @@ export class RemoteDriver implements HelperPtyDriver {
       return undefined
     }
     return { env: { ...env }, hookKinds: [...kinds] }
+  }
+
+  /** 2.1.3-beta.25 plan phase 5: a launch whose CLI reads pictures through
+   *  the data-control socket (RemoteLaunch.wayland), on a Linux host. */
+  private asksWayland(): boolean {
+    return this.current.plan?.first.wayland === true && this.o.machine.os === 'Linux'
+  }
+
+  /** Image paste in this tab is not available, and why (the paste hint's
+   *  words, `why`), with one log line naming `logged`. */
+  private waylandNotReady(sid: string, why: string, logged: string): void {
+    this.waylandReady = false
+    this.waylandWhy = why
+    this.o.log(`[remote-helper] ${sid}: no data-control socket for this tab on ${this.o.machine.host} (${logged}); image paste in this tab is not available`)
+  }
+
+  /**
+   * 2.1.3-beta.25 plan phase 5 (ADR-032 R4; HelperPtyDriver launchWayland):
+   * the launch on `conn` asks for the session's private data-control socket
+   * when its CLI reads pictures through it on a Linux host, the holder offers
+   * `wayland` (an older one would refuse the launch for the field), and the
+   * launch's `env` names neither variable the holder sets (it would refuse
+   * that too). Otherwise the launch goes as before, with no socket, and image
+   * paste in the tab is not available, saying why.
+   */
+  launchWayland(conn: HolderConnection, env: Readonly<Record<string, string>>): boolean {
+    if (!this.asksWayland()) return false
+    const sid = this.o.appPtyId
+    if (!conn.hello.caps.includes(WAYLAND_CAP)) {
+      this.waylandNotReady(sid, 'the session helper on that machine is from an earlier version of the app. Press Check on the Machines page to update it, then Restart this tab', 'its holder does not offer wayland')
+      return false
+    }
+    if (Object.keys(env).some((k) => WAYLAND_SET_ENV_RE.test(k))) {
+      this.waylandNotReady(sid, 'its launch could not ask for it', 'the launch names a variable the holder sets')
+      return false
+    }
+    return true
+  }
+
+  /** The holder's answer for the socket this start's launch asked for
+   *  (HelperPtyDriver waylandLaunched): `ok`, or why there is none, which the
+   *  paste hint then says. The program started either way. */
+  waylandLaunched(answer: unknown): void {
+    const sid = this.o.appPtyId
+    const word = readWaylandAnswer(answer)
+    if (word === 'ok') {
+      this.waylandReady = true
+      this.waylandWhy = undefined
+      return
+    }
+    this.waylandNotReady(sid, word === null ? 'the session helper on that machine did not say whether it made the socket Codex reads pictures from' : WAYLAND_WHY[word], word ?? 'no answer')
+  }
+
+  /** 2.1.3-beta.25 plan phase 5: an attach to a session kept for this tab
+   *  sends no launch, so it reads whether the data-control socket that
+   *  session's own launch was given is still there (the `wlsock` exec, which
+   *  writes nothing): the holder makes it only for a launch that asked, and
+   *  only when it then named it in that CLI's WAYLAND_DISPLAY. Asked only when
+   *  this start's launch asks for it on a Linux host, as that launch did. A
+   *  socket that is not there (a session kept since before 2.1.3-beta.25, or
+   *  one whose launch got none), or a host that does not answer, leaves image
+   *  paste not available, saying why. Never fails the attach; bounded as the
+   *  stand-in's read is (STANDIN_READ_MS). */
+  private async readKeptWayland(sid: string, launch: RemoteLaunch): Promise<void> {
+    if (launch.wayland !== true || this.o.machine.os !== 'Linux') return
+    let said: string | undefined
+    try {
+      const nonce = newNonce()
+      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
+      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      said = result?.ok ? result.values.get('wl') : undefined
+    } catch {
+      said = undefined
+    }
+    if (said === 'ok') {
+      this.waylandReady = true
+      this.waylandWhy = undefined
+      return
+    }
+    const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
+    this.waylandNotReady(sid, why === 'no answer'
+      ? 'the session kept for this tab on that machine could not be read for the socket Codex reads pictures from'
+      : 'the session kept for this tab on that machine was started without the socket Codex reads pictures from. End it and start this tab again to paste pictures into it', `kept: ${why}`)
   }
 
   /**
@@ -714,7 +821,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // tab still goes on (prepare), as for any refusal here.
     let profiles: readonly HostProfile[] | null
     try { profiles = await a.via.profiles() } catch { profiles = null }
-    const stopped = stoppedAccountText(profiles, a.profileId, a.aliases)
+    const stopped = stoppedAccountText(profiles, a.profileId, a.aliases) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
     const accounts = await readMachineAccounts(ctx, m, a.via)
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases)
@@ -729,6 +836,20 @@ export class RemoteDriver implements HelperPtyDriver {
 
   /** The tab starts nothing for its account: its note, and the renderer's
    *  notice, say why (an account stopped on this computer: its note only). */
+  /** 2.1.3-beta.25 plan phase 5: an account the provider's list leaves out
+   *  because it is archived here (RemoteAccounts.archived) is still on this
+   *  computer, so the tab says it needs attention, as for a `stopped` one
+   *  (no notice, the machine not read), never that it is no longer here.
+   *  Null for any other account, and while the list or the archive does not
+   *  read (the machine's read then says what it can). */
+  private async archivedAccountText(a: RemoteTabAccount, profiles: readonly HostProfile[] | null): Promise<string | null> {
+    if (!profiles || profiles.some((p) => p.id === a.profileId) || !a.via.archived) return null
+    let archived: ReadonlyArray<{ id: string; name?: string }>
+    try { archived = await a.via.archived() } catch { return null }
+    const it = archived.find((p) => p.id === a.profileId)
+    return it ? stoppedAccountText([...profiles, { ...it, stopped: true }], a.profileId, a.aliases) : null
+  }
+
   private refuseForAccount(a: RemoteTabAccount, refused: AccountRefusal): never {
     this.accountRefused = refused
     this.o.log('stopped' in refused
@@ -1302,7 +1423,16 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  the app's paste route takes it (clipStandInReady): written by this
    *  start's launch, or, for an attach to a kept session (2.1.3-beta.25,
    *  aicc_planning#484), still there from that session's own launch. */
-  get pasteStandIn(): boolean { return this.driver.clipStandInReady }
+  get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady }
+  /** 2.1.3-beta.25 plan phase 5: the tab's CLI reads its pictures from the
+   *  session's data-control socket (Codex), which serves a PNG only. */
+  get pasteByDataControl(): boolean { return this.driver.waylandReady }
+  /** 2.1.3-beta.25 plan phase 5: why image paste is not available in this
+   *  tab, when its launch asked for the data-control socket and got none
+   *  (the paste hint's line); undefined otherwise. */
+  get pasteNotAvailable(): string | undefined {
+    return this.driver.waylandReady || this.driver.waylandWhy === undefined ? undefined : `Image paste is not available in this tab: ${this.driver.waylandWhy}.`
+  }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined
    *  before the start read it, and for a launch that takes no image paste. */

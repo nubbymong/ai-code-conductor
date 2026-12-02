@@ -49,7 +49,9 @@ const FRESH = 'acct-00000000000000a3'
 const CODEX_PROFILES: HostProfile[] = [{ id: WORK, name: 'Work' }, { id: SPARE, name: 'Spare' }, { id: FRESH, name: 'Fresh' }]
 const CLAUDE_PROFILES: HostProfile[] = [{ id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' }]
 let codexHeld: HostProfile[]
-const CODEX_VIA: RemoteAccounts = { ...CODEX_REMOTE_ACCOUNTS, profiles: async () => codexHeld }
+/** This computer's archived Codex accounts (off the machine lists, still on this computer). */
+let codexArchived: Array<{ id: string; name?: string }>
+const CODEX_VIA: RemoteAccounts = { ...CODEX_REMOTE_ACCOUNTS, profiles: async () => codexHeld, archived: async () => codexArchived }
 const CLAUDE_VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => CLAUDE_PROFILES }
 
 const base = {
@@ -175,6 +177,7 @@ beforeEach(() => {
   own = [claudeSignIn('personal@example.com'), codexSignIn('machine@example.com')]
   folders = new Map<string, Sign>([[WORK, codexSignIn('work@example.com')], ['profile-personal', claudeSignIn('personal@example.com')]])
   codexHeld = CODEX_PROFILES
+  codexArchived = []
   kept = []
   sent = []
   plugIn()
@@ -198,9 +201,13 @@ describe('a Codex tab\'s account on its machine', () => {
     const id = 'codex-on-work'
     const pty = start(id, { providerAccountId: WORK })
     await until(() => launchOf() !== null)
-    expect(ssh.scripts()).toEqual(['accounts', 'account', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['accounts', 'field', 'account', 'hold', 'files', 'bridge'])
     // The read is the Codex package's: its files and the claims of auth.json.
     expect(ssh.calls[0].values.slice(5)).toEqual(['.codex/auth.json', '.codex/auth.json', 'auth.json', 'auth.json', 'tokens.id_token.email', 'tokens.id_token.chatgpt_plan_type,tokens.id_token.exp'])
+    // Plan phase 5: the tab's label is the email claim of the sign-in in the
+    // account's own folder there, read by the helper's field mode.
+    const field = ssh.calls.find((c) => c.script === 'field') as ExecCall
+    expect(field.values.slice(5)).toEqual([`.aicc/accounts/${WORK}/auth.json`, 'tokens.id_token.email'])
     const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
     expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep'])
     expect(refresh.stdin.length).toBe(0)
@@ -255,6 +262,46 @@ describe('a Codex tab\'s account on its machine', () => {
     plugIn({ findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines)
     codexHeld = CODEX_PROFILES.map((p) => (p.id === WORK ? { ...p, stopped: true as const } : p))
     const id = 'codex-kept-parked'
+    holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launch = { t: 'term.launch' }
+    holder.child = 'running'
+    kept = [{ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }]
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, ...CODEX_TAB, providerAccountId: WORK }, 100, 30) as IPty
+    expect(pty).not.toBeNull()
+    await until(() => holder.attaches > 0)
+    expect(ssh.scripts()).toEqual(['list', 'bridge'])
+    expect(notices()).toEqual([])
+    expect(holder.launch).toEqual({ t: 'term.launch' })
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // 2.1.3-beta.25 plan phase 5 (the phase 4 follow-up's MINOR): an archived
+  // account is off the machine lists, but it is still on this computer, so a
+  // tab on it says it needs attention, never "no longer on this computer".
+  it('an SSH Persistent tab on an archived account with no session kept there: nothing starts, the tab says the account needs attention, and no notice', async () => {
+    const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+    plugIn({ findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines)
+    codexHeld = CODEX_PROFILES.filter((p) => p.id !== WORK)
+    codexArchived = [{ id: WORK, name: 'Work' }]
+    const id = 'codex-on-archived-work'
+    start(id, { providerAccountId: WORK, ssh: { ...SSH_TAB, detachable: true } })
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    await until(() => shown(id).includes(note))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(shown(id)).not.toContain('no longer on this computer')
+    expect(ssh.scripts()).not.toContain('accounts')
+    expect(launchOf()).toBeNull()
+    expect(notices()).toEqual([])
+    forgetRemoteHelperTab(id)
+  })
+
+  it('an SSH Persistent tab on an archived account with a session kept there: it attaches, and nothing is launched', async () => {
+    const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+    plugIn({ findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines)
+    codexHeld = CODEX_PROFILES.filter((p) => p.id !== WORK)
+    codexArchived = [{ id: WORK, name: 'Work' }]
+    const id = 'codex-kept-archived'
     holder = new FakeHolder(remoteSessionId(id), id, store)
     holder.launch = { t: 'term.launch' }
     holder.child = 'running'

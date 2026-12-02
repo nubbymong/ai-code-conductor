@@ -25,6 +25,8 @@
  *   REMOTE_HELPER_HOSTS, REMOTE_HELPER_BIN, REMOTE_HELPER_MANIFEST
  *                        as the device check takes them
  *   REMOTE_PASTE_CLAUDE  the absolute path of the real Claude Code on the host
+ *   REMOTE_PASTE_CODEX   the absolute path of the real Codex 0.157.1 on the host
+ *                        (2.1.3-beta.25 plan phase 5)
  *   REMOTE_HELPER_NEVER  hosts to refuse, beside the hosts file's "never"
  *                        (./never-hosts.ts; not needed on a GitHub-hosted runner
  *                        checking its own sshd)
@@ -44,7 +46,21 @@
  *      lists the picture's type to the session's own xclip; the model gets
  *      picture A, pixel for pixel.
  *   4. Snap: picture B the same way, with Snap's sentence; the model gets B.
- * Then: the tab ends, the run's folder on the host and the machine's device
+ *   5. (2.1.3-beta.25 plan phase 5, aicc_planning#481; ADR-032 R4) a Codex
+ *      0.157.1 tab on the machine, on a CODEX_HOME of the run's own (the model
+ *      stand-in named as its provider, the project trusted, signed in with a
+ *      made-up key as the paste e2e signs in), launched as the app launches
+ *      it: it asked for the session's data-control socket and the holder made
+ *      it (`wl`, a socket private to the account, in the session's folder),
+ *      Codex runs with WAYLAND_DISPLAY set and the bus address at /dev/null,
+ *      Ctrl+V is its key, and its composer reads on the holder's screen by
+ *      Codex's own run screen (the stricter check: the footer names the tab's
+ *      model).
+ *   6. Alt+V from outside the terminal: picture C by file.put, only Ctrl+V,
+ *      the sentence and Enter typed (the sentence once [Image #1] showed on
+ *      the holder's screen); Codex read the picture through the socket, and
+ *      the model gets C, pixel for pixel, on /v1/responses.
+ * Then: the tabs end, the run's folder on the host and the machine's device
  * folder go, the env file the rc step reads goes.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -64,6 +80,9 @@ import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/
 import { helperPasteRoute, type RoutePicture } from '../../src/main/paste/helper-route'
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
 import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
+import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
+import { openCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
+import { readCodexScreen } from '../../src/shared/codex-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { checkTarget } from './never-hosts'
 
@@ -91,6 +110,10 @@ const FAKE_KEY = 'sk-ant-e2e-fake-key-not-real-0000000000'
 const ENV_FILE = '.aicc-e2e-paste-env'
 /** The door's own waits (session-input: CLIPBOARD_READY_WAIT_MS, CLIPBOARD_PLACEHOLDER_WAIT_MS, CLIPBOARD_ENTER_DELAY_MS). */
 const WAITS = { readyWaitMs: 5_000, placeholderWaitMs: 10_000, enterDelayMs: 700 }
+/** The Codex this check runs, the model its tab names, and the made-up key it signs in with (no secret: the stand-in takes any). */
+const CODEX_VERSION = '0.157.1'
+const CODEX_MODEL = 'gpt-5.5'
+const CODEX_FAKE_KEY = 'sk-e2e-fake-key-not-real'
 
 let target: SshTarget
 let helper: BundledLinuxHelper
@@ -106,6 +129,13 @@ let exited = false
 let folder = ''
 /** Every write the route's door typed into the tab. */
 const typed: string[] = []
+/** 2.1.3-beta.25 plan phase 5: the Codex tab, and what its door typed. */
+let codex = ''
+let codexPty: RemoteHelperPty | undefined
+let codexExited = false
+let codexFolder = ''
+const codexTyped: string[] = []
+const CODEX_TAB = 'paste-codex-tab'
 const runner = nodeSshRunner(() => 'ssh')
 
 function memoryStore(): MachineStore {
@@ -159,12 +189,13 @@ function png(width: number, height: number, px: (x: number, y: number) => [numbe
 }
 const PICTURE_A = png(64, 48, (x, y) => [x * 4, y * 5, 200])
 const PICTURE_B = png(48, 40, (x, y) => [(x * y) & 0xff, 30, 255 - x * 5])
+const PICTURE_C = png(56, 44, (x, y) => [255 - y * 4, (x + y) * 2, x * 3])
 /** What the route takes from this computer's clipboard: the few calls of a NativeImage it makes. */
 const asPicture = (bytes: Buffer): RoutePicture => ({ isEmpty: () => false, toPNG: () => bytes, toJPEG: () => Buffer.alloc(0) }) as unknown as RoutePicture
 const rgba = (b: Buffer): string => { const h = pngPixelHashes(b); if (!h.rgbaSha256) throw new Error(`the test's own picture does not read: ${h.unread}`); return h.rgbaSha256 }
 
-/** The model requests that carried picture `ref` (by its pixels) since `from`. */
-const carrying = (from: number, ref: string) => events.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/messages' && (e.images ?? []).some((i) => i.rgbaSha256 === ref))
+/** The model requests on `api` (Claude Code's, or Codex's /v1/responses) that carried picture `ref` (by its pixels) since `from`. */
+const carrying = (from: number, ref: string, api = '/v1/messages') => events.slice(from).filter((e) => e.ev === 'request' && e.path === api && (e.images ?? []).some((i) => i.rgbaSha256 === ref))
 
 /** The holder's screen now, as rows of text (for a cause). */
 async function screenText(): Promise<string> {
@@ -207,6 +238,38 @@ function route(onClipboard: Buffer) {
   })
 }
 
+/** The Codex tab's holder screen now, as rows of text (for a cause). */
+async function codexScreenText(): Promise<string> {
+  try { return (await codexPty!.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` }
+}
+
+/**
+ * 2.1.3-beta.25 plan phase 5: the app's paste route for the Codex tab, as
+ * route() for the Claude Code one, with the tab as remoteTabPaste builds it
+ * from the tab's RemoteHelperPty (its data-control socket and the reason
+ * paste is not available, beside the stand-in and the key), and Codex's own
+ * clipboard member as the door (submitCodexClipboard, on the Codex run
+ * screen this check opened as the remote helper opens it: the holder's
+ * screen, the tab's model for the stricter check).
+ */
+function codexRoute(onClipboard: Buffer) {
+  return helperPasteRoute({
+    platform: 'win32',
+    tab: () => ({
+      standIn: codexPty!.pasteStandIn,
+      key: codexPty!.imagePasteKey,
+      put: (bytes, kind) => codexPty!.putPicture(bytes, kind),
+      ...(codexPty!.pasteByDataControl ? { dataControl: true } : {}),
+      ...(codexPty!.pasteNotAvailable !== undefined ? { notAvailable: codexPty!.pasteNotAvailable } : {}),
+    }),
+    readPicture: async () => asPicture(onClipboard),
+    readCopiedImage: async () => ({ error: 'no-image' }),
+    write: async () => 'written',
+    door: (sessionId, key, sentence) => submitCodexClipboard(sessionId, key, sentence, { readyWaitMs: WAITS.readyWaitMs, placeholderWaitMs: WAITS.placeholderWaitMs }),
+    log: (l) => { logs.push(l) },
+  })
+}
+
 beforeAll(async () => {
   const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown; never?: unknown }
   target = { host: String(hosts.host), user: String(hosts.user), port: Number(hosts.port ?? 22) }
@@ -215,6 +278,8 @@ beforeAll(async () => {
   if (target.host !== '127.0.0.1' && target.host !== 'localhost') throw new Error('this check runs against this computer\'s own sshd only: the model stand-in listens on its loopback (the host lines are plan block 5.3\'s, after probe PR1)')
   claude = need('REMOTE_PASTE_CLAUDE')
   if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_PASTE_CLAUDE is the absolute path of Claude Code on the host')
+  codex = need('REMOTE_PASTE_CODEX')
+  if (!path.posix.isAbsolute(codex)) throw new Error('REMOTE_PASTE_CODEX is the absolute path of Codex on the host')
   const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
@@ -222,7 +287,7 @@ beforeAll(async () => {
   machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => (pty && !exited ? 1 : 0), log: (l) => { logs.push(l) } })
   standIn = createModelStandIn({ onEvent: (e) => { events.push(e) } })
   port = await standIn.listen()
-  const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-paste.XXXXXXXX") && mkdir "$d/config" "$d/project" && cd "$d/project" && echo "$d $(pwd -P)"')
+  const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-paste.XXXXXXXX") && mkdir "$d/config" "$d/project" "$d/codex" && cd "$d/project" && echo "$d $(pwd -P)"')
   const [dir, real] = up.out.trim().split('\n').pop()?.split(' ') ?? []
   if (!/^\/[A-Za-z0-9._/-]+\/aicc-paste\.[A-Za-z0-9]+$/.test(dir ?? '')) throw new Error(`the host folder was not made: ${up.err}`)
   hostDir = dir
@@ -248,11 +313,38 @@ beforeAll(async () => {
   const version = sshRun(`${q(claude)} --version`)
   note('claude-version', version.out.trim())
   if (!version.out.includes(CLAUDE_VERSION)) throw new Error(`REMOTE_PASTE_CLAUDE is not Claude Code ${CLAUDE_VERSION}: ${version.out} ${version.err}`)
+  // 2.1.3-beta.25 plan phase 5: the Codex tab's own CODEX_HOME: the model
+  // stand-in as its provider, no retries, the project trusted (every
+  // spelling of it), signed in with a made-up key, as the paste e2e seeds it.
+  const projects = [...new Set([`${hostDir}/project`, real ?? `${hostDir}/project`])]
+  put(`${hostDir}/codex/config.toml`, [
+    '# remote paste check (2.1.3-beta.25 plan phase 5): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
+    'model_provider = "aiccpaste"',
+    'check_for_update_on_startup = false',
+    '',
+    '[model_providers.aiccpaste]',
+    'name = "remote paste check model stand-in (loopback test harness)"',
+    `base_url = "http://127.0.0.1:${port}/v1"`,
+    'wire_api = "responses"',
+    'request_max_retries = 0',
+    'stream_max_retries = 0',
+    '',
+    ...projects.flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
+  ].join('\n'))
+  const codexVersion = sshRun(`${q(codex)} --version`)
+  note('codex-version', codexVersion.out.trim())
+  if (!codexVersion.out.includes(CODEX_VERSION)) throw new Error(`REMOTE_PASTE_CODEX is not Codex ${CODEX_VERSION}: ${codexVersion.out} ${codexVersion.err}`)
+  const login = sshRun(`CODEX_HOME=${q(`${hostDir}/codex`)} ${q(codex)} login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`${CODEX_FAKE_KEY}\n`))
+  if (login.out.trim() !== 'login=0') throw new Error(`the made-up key's Codex sign-in failed on the host: ${login.out} ${login.err}`)
 }, 180_000)
 
 afterAll(async () => {
   if (pty && !exited) {
     try { pty.kill(); await Promise.race([pty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
+  }
+  closeCodexScreen(CODEX_TAB)
+  if (codexPty && !codexExited) {
+    try { codexPty.kill(); await Promise.race([codexPty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
   }
   if (machine) {
     try { await machines.remove(machine.did) } catch { /* the readings say what is left */ }
@@ -262,6 +354,7 @@ afterAll(async () => {
   await standIn?.close()
   note('logs', logs)
   note('typed', typed)
+  note('codex-typed', codexTyped)
   note('model-requests', events.filter((e) => e.ev === 'request').map(({ t, path: p, kind, images }) => ({ t, path: p, kind, images })))
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
@@ -363,4 +456,83 @@ describe('a picture into a Claude Code tab through the session helper, by the CL
     }
     note('snap-model', carrying(from, ref).map((e) => e.images))
   }, 300_000)
+})
+
+// 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): Codex reads a
+// picture from the session's private data-control socket, which its holder
+// makes when the launch asks (helper-protocol.md, `wayland`).
+describe('a picture into a Codex tab through the session helper, read from the session\'s data-control socket', () => {
+  it('5. a Codex 0.157.1 tab there: the socket asked for and made, Codex runs with it, Ctrl+V its key, and its composer read on the holder\'s screen', async () => {
+    expect(machine).toBeDefined()
+    // The Claude Code tab is done with: one tab at a time on the machine.
+    if (pty && !exited) { pty.kill(); await Promise.race([pty.ended, sleep(15_000)]) }
+    const m: RemoteMachineRecord = { ...machine!, codex: { path: codex, version: CODEX_VERSION }, check: { at: Date.now(), ok: true } }
+    const plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: CODEX_MODEL, permissionsPreset: 'standard' }, ssh: { host: target.host, port: target.port, username: target.user, remotePath: `${hostDir}/project` } }, null, () => true, remoteSessionId(CODEX_TAB), 120, 40, false, false, { configDir: `${hostDir}/codex` })
+    codexFolder = plan.helper.folder
+    expect(plan.first.wayland).toBe(true)
+    expect(plan.first.imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
+    codexPty = new RemoteHelperPty({ appPtyId: CODEX_TAB, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, log: (l) => { logs.push(l) } })
+    const tab = codexPty
+    let out = ''
+    tab.onData((d) => { out += d })
+    tab.onExit((e) => { codexExited = true; note('codex-exit', e) })
+    // Codex's run screen, opened as the remote helper opens it (openRemoteRunScreen): the holder's screen, the tab's model.
+    openCodexScreen(CODEX_TAB, {
+      cols: 120,
+      rows: 40,
+      write: (data) => { codexTyped.push(data); tab.write(data) },
+      current: () => !codexExited,
+      clamp: (data) => data,
+      remote: { read: () => { const read = tab.screenRead; return read ? read() : Promise.reject(new Error('the tab reads no screen now')) }, models: () => [CODEX_MODEL] },
+    })
+    try {
+      await until('the Codex tab to read its holder\'s screen', () => !!tab.screenRead, 60_000)
+      await until('Codex\'s ready composer on the holder\'s screen', async () => {
+        const read = tab.screenRead
+        if (!read) return false
+        try { const rows = await read(); return readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen === 'ready' } catch { return false }
+      }, 120_000)
+    } catch (err) {
+      note('codex-start-screen', await codexScreenText())
+      note('codex-start-output-tail', out.slice(-4000))
+      throw err
+    }
+    note('codex-start-screen', await codexScreenText())
+    // The holder answered ok: the socket is the session's, and the paste is served through it.
+    expect(tab.pasteByDataControl, logs.filter((l) => l.includes('data-control')).join('\n')).toBe(true)
+    expect(tab.pasteStandIn).toBe(true)
+    expect(tab.pasteNotAvailable).toBeUndefined()
+    expect(tab.imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
+    const wl = sshRun(`ls -ldn ${q(`${codexFolder}/wl`)} | cut -c1-10; id -u; ls -ldn ${q(`${codexFolder}/wl`)} | awk '{print $3}'`)
+    note('codex-socket', wl.out.trim())
+    const [kind, uid, owner] = wl.out.trim().split('\n')
+    expect(kind).toBe('srw-------')
+    expect(owner).toBe(uid)
+    // Codex's own process (the native one the npm wrapper starts, which it hands its environment) has the
+    // socket's display and the bus at /dev/null, as the holder sets them.
+    const env = sshRun('for p in $(pgrep -x codex); do tr "\\0" "\\n" < /proc/$p/environ 2>/dev/null | grep -E "^(WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|CODEX_HOME)="; done | sort -u')
+    note('codex-env', env.out.trim().split('\n'))
+    expect(env.out).toContain(`CODEX_HOME=${hostDir}/codex`)
+    expect(env.out.split('\n').some((l) => l.startsWith('WAYLAND_DISPLAY='))).toBe(true)
+    expect(env.out).toContain('DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null')
+  }, 300_000)
+
+  it('6. Alt+V from outside the terminal: picture C by file.put, only Ctrl+V, the sentence and Enter typed, and the model gets C pixel for pixel on /v1/responses', async () => {
+    expect(codexPty && !codexExited).toBe(true)
+    const ref = rgba(PICTURE_C)
+    const from = events.length
+    codexTyped.length = 0
+    const result = await codexRoute(PICTURE_C).paste(CODEX_TAB, { press: { sessionId: CODEX_TAB, chord: 'image', focused: false } })
+    note('codex-press-result', result)
+    if (result.outcome !== 'sent') note('codex-press-screen', await codexScreenText())
+    expect(result).toEqual({ outcome: 'sent' })
+    expect(codexTyped).toEqual(['\u0016', ` ${PASTE_SENTENCE}`, '\r'])
+    try {
+      await until('the model to get picture C', () => carrying(from, ref, '/v1/responses').length > 0, 90_000)
+    } catch (err) {
+      note('codex-press-screen', await codexScreenText())
+      throw err
+    }
+    note('codex-press-model', carrying(from, ref, '/v1/responses').map((e) => e.images))
+  }, 180_000)
 })

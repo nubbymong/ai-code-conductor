@@ -75,6 +75,11 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.25 plan phase 3, fix round 1: Codex's composer rule, which
       // the live file types a prompt by into the screen the holder drew.
       import('../../../src/main/providers/codex/composer-submit'),
+      // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): Codex's run screen and
+      // its screen reader, by which the paste check's Codex case pastes into
+      // the composer the holder drew.
+      import('../../../src/main/providers/codex/session-screen'),
+      import('../../../src/shared/codex-screen'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')
@@ -93,6 +98,8 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[18].codexRemoteLaunch.launch).toBe('function')
     expect(typeof modules[19].codexLeadingFlags).toBe('function')
     expect(typeof modules[20].submitToCodexComposer).toBe('function')
+    expect(typeof modules[21].submitCodexClipboard).toBe('function')
+    expect(typeof modules[22].readCodexScreen).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -104,6 +111,9 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/paste/helper-route',
       '../../src/main/providers/claude/remote-launch',
       '../../src/main/providers/claude/run-screen',
+      // 2.1.3-beta.25 plan phase 5: the Codex case's launch, run screen and screen reader.
+      '../../src/main/providers/codex/remote-launch',
+      '../../src/main/providers/codex/session-screen',
       '../../src/main/providers/types',
       '../../src/main/remote-helper',
       '../../src/main/remote-helper/machines',
@@ -112,6 +122,7 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/remote-helper/ssh-exec',
       '../../src/shared/claude-screen',
       '../../src/shared/clipboard-paste',
+      '../../src/shared/codex-screen',
     ])
   })
 

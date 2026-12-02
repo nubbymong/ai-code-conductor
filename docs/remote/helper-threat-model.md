@@ -278,9 +278,16 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   and is then closed unread, so a paste then finds no picture (refused, not
   delayed). A quiet connection (such as `wl-paste --watch`) is closed after
   10 s with no request, one that keeps sending requests after 60 s. That is
-  a nuisance the session's own commands can cause, not a way in; Codex's
-  `shell_environment_policy` can take `WAYLAND_DISPLAY` from its commands
-  alone, which the app side decides.
+  a nuisance the session's own commands can cause, not a way in. The app
+  leaves Codex's `shell_environment_policy` as the user's Codex config there
+  sets it (2.1.3-beta.25 plan phase 5): overriding it from the command line
+  would replace the user's own exclusions, and what it would keep from the
+  commands is the picture they can already read as Claude Code's commands
+  read it through the stand-in; a paste that a command blocks says so, and
+  types nothing more (`docs/remote/helper-protocol.md` section 15). An
+  attach to a kept session reads only whether the session folder's `wl` is
+  a 0600 socket of the user's own, never a link, and connects to nothing
+  (the `wlsock` fixed script).
 
 ### 3.4 Other users, shared homes and containers
 
