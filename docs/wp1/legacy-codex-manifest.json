@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T11:46:26.298Z",
-  "head": "5dffad4aaa77026e56185af72aad4880b6a1f909",
-  "tree": "d53b7e7f534cda3f71bf7d7d1962a232b19b7f40",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-02T16:49:36.513Z",
+  "head": "5d4af09b25f2df4f3f8832fabb64eed6a41a0cae",
+  "tree": "7c39c1e7de4b683b02de10396ce6e14eea2bde09",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4234,
-  "excludedFileCount": 699,
-  "scannedFileCount": 3535,
+  "trackedFileCount": 4236,
+  "excludedFileCount": 700,
+  "scannedFileCount": 3536,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -2629,7 +2629,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 23
+      "lineCount": 29
     },
     {
       "path": "src/main/remote-helper/machines.ts",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 208
+      "lineCount": 206
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -8022,7 +8022,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 73
+      "lineCount": 89
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
@@ -8033,7 +8033,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 47
+      "lineCount": 100
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-typing.test.ts",
@@ -8044,7 +8044,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 38
     },
     {
       "path": "tests/unit/remote-helper/remote-launch.test.ts",
@@ -9785,7 +9785,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 578,
+      "lineCount": 572,
       "truncated": true
     },
     {
