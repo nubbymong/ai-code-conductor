@@ -12,11 +12,14 @@
  * machine another config keeps a password for. An askpass that gives no
  * saved password (what the user types: the recheck of planning #487, F3)
  * keeps the user's own sign-in methods and turns off only
- * keyboard-interactive.
+ * keyboard-interactive, and, where no password answer can come to it (the
+ * recheck, F1), password sign-in too, so it never reaches a prompt nothing
+ * answers. A password question the user cancels ends that ssh before its
+ * askpass answers (the second recheck, F3), in an exec and in a bridge.
  */
 import { describe, it, expect } from 'vitest'
-import { KEY_SIGN_IN_REFUSED, PASSWORD_OPTIONS, USER_ONLY_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
-import { ASKPASS_TEXT, AskpassBroker, savedPasswordFor, type LeaseOptions, type SignInAnswer, type SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { KEY_SIGN_IN_REFUSED, NO_PASSWORD_OPTION, PASSWORD_OPTIONS, USER_ONLY_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, savedPasswordFor, type LeaseOptions, type SignInAnswer, type SignInLease, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ChildProcess } from 'child_process'
 import { FakeChild, FakeSsh } from './fake-ssh'
 
@@ -30,8 +33,9 @@ const SID = `rm${'3'.repeat(30)}`
 const ASKPASS_ENV = { SSH_ASKPASS: 'C:\\aicc\\aicc-helper.exe', SSH_ASKPASS_REQUIRE: 'force', AICC_ASKPASS_ENDPOINT: '\\\\.\\pipe\\aicc-askpass-x', AICC_ASKPASS_TOKEN: 'f'.repeat(64) }
 
 /** A sign-in that answers `answer` for every target (`user`: a lease that
- *  gives no saved password, only what the user types), and keeps each lease's end. */
-function signIn(answer: 'lease' | 'user' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
+ *  gives no saved password, only what the user types; `no-password`: the same
+ *  where no password answer can come), and keeps each lease's end. */
+function signIn(answer: 'lease' | 'user' | 'no-password' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
   const ends: Array<{ code: number | null; stderr: string }> = []
   const asked: Array<[SshTarget, [number, number] | null]> = []
   const options: LeaseOptions[] = []
@@ -42,8 +46,8 @@ function signIn(answer: 'lease' | 'user' | 'none' | { keyOnly: string }, note: s
       asked.push([t, v])
       options.push(o ?? {})
       if (answer === 'none') return null
-      if (answer !== 'lease' && answer !== 'user') return answer
-      return { env: { ...ASKPASS_ENV }, ...(answer === 'user' ? { userOnly: true } : {}), end: (r) => { ends.push(r); return note } }
+      if (answer !== 'lease' && answer !== 'user' && answer !== 'no-password') return answer
+      return { env: { ...ASKPASS_ENV }, ...(answer !== 'lease' ? { userOnly: true } : {}), ...(answer === 'no-password' ? { noPassword: true } : {}), end: (r) => { ends.push(r); return note } }
     },
     retry: () => {},
     close: async () => {},
@@ -90,6 +94,22 @@ describe('the argv of a password sign-in', () => {
     expect(opt(execArgv(T, { version: [9, 5], password: true }, 'CMD'), 'PreferredAuthentications=publickey,password')).toBe(true)
     expect(execArgv(T, { version: [9, 5], password: true }, 'CMD')).not.toContain('KbdInteractiveAuthentication=no')
   })
+
+  // The recheck of planning #487, F1.
+  it('no password answer can come: password sign-in off, BatchMode still no (a held passphrase answers), and only then', () => {
+    expect(NO_PASSWORD_OPTION).toBe('PasswordAuthentication=no')
+    const a = execArgv(T, { version: [9, 5], password: true, userOnly: true, noPassword: true }, 'CMD')
+    expect(opt(a, NO_PASSWORD_OPTION)).toBe(true)
+    for (const o of USER_ONLY_OPTIONS) expect(opt(a, o), o).toBe(true)
+    expect(a).not.toContain('BatchMode=yes')
+    expect(a.slice(-7)).toEqual(['-p', '2222', '-l', 'dev', '--', 'rocky.lan', 'CMD'])
+    // An askpass the user can answer, a saved password's ssh, and a key-only ssh: password sign-in is theirs as before.
+    expect(execArgv(T, { version: [9, 5], password: true, userOnly: true }, 'CMD')).not.toContain(NO_PASSWORD_OPTION)
+    expect(execArgv(T, { version: [9, 5], password: true }, 'CMD')).not.toContain(NO_PASSWORD_OPTION)
+    expect(execArgv(T, { version: [9, 5], password: true, noPassword: true }, 'CMD')).not.toContain(NO_PASSWORD_OPTION)
+    expect(execArgv(T, { version: [9, 5], userOnly: true, noPassword: true }, 'CMD')).toEqual(execArgv(T, { version: [9, 5] }, 'CMD'))
+    expect(execArgv(T, { version: [9, 5] }, 'CMD')).not.toContain(NO_PASSWORD_OPTION)
+  })
 })
 
 describe('an exec to a machine whose saved config keeps a password', () => {
@@ -116,6 +136,16 @@ describe('an exec to a machine whose saved config keeps a password', () => {
     const a = ssh.calls[0].args
     expect(ssh.calls[0].env).toEqual({ PATH: 'C:\\Windows', ...ASKPASS_ENV })
     for (const o of USER_ONLY_OPTIONS) expect(opt(a, o), o).toBe(true)
+    expect(a.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
+    expect(a).not.toContain(NO_PASSWORD_OPTION)
+  })
+
+  it('a lease whose password nothing can answer: the argv has password sign-in off', async () => {
+    const ssh = new FakeSsh({ answer: ok })
+    ssh.signIn = signIn('no-password')
+    await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    const a = ssh.calls[0].args
+    for (const o of [...USER_ONLY_OPTIONS, NO_PASSWORD_OPTION]) expect(opt(a, o), o).toBe(true)
     expect(a.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
   })
 
@@ -284,6 +314,12 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
     await openScriptStream(user, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then((o) => o.result)
     for (const o of USER_ONLY_OPTIONS) expect(opt(user.calls[0].args, o), o).toBe(true)
     expect(user.calls[0].args.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
+    expect(user.calls[0].args).not.toContain(NO_PASSWORD_OPTION)
+    // And where nothing can answer a password: password sign-in off, the session's bridge included.
+    const none = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
+    none.signIn = signIn('no-password')
+    await openScriptStream(none, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then((o) => o.result)
+    for (const o of [...USER_ONLY_OPTIONS, NO_PASSWORD_OPTION]) expect(opt(none.calls[0].args, o), o).toBe(true)
   })
 
   it('a saved password it cannot use now: the bridge signs in by key as before, and a Permission denied is final and says why', async () => {
@@ -332,5 +368,192 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
     cutLink.signIn = signIn('lease', null)
     const cut = await openScriptStream(cutLink, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then(() => null, (e: Error & { final?: boolean }) => e)
     expect(cut?.message).toBe('ssh could not connect to it')
+  })
+})
+
+// The recheck of planning #487, F1: once the user ticks Keep on one key's
+// passphrase, every automatic ssh to any machine got an askpass with BatchMode
+// off. At a password prompt nothing could answer, the askpass's refusal makes
+// ssh send an empty password: a failed try on the account (fail2ban), once per
+// automatic step, and the machine then needed the user, so it kept doing it.
+describe('an automatic ssh to a machine nothing can answer a password for (the real askpass server)', () => {
+  const A: SshTarget = { host: 'pi.lan', port: 22, user: 'dev' }
+  const PROGRAM = 'C:\\aicc\\aicc-helper.exe'
+  const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+  const denied = () => ({ code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey,password).\r\n' })
+
+  /** A broker for key configs (no saved password) whose dialog keeps what the user types, and the clock it reads. */
+  function made(over: { ask?: boolean } = {}) {
+    let clock = 1_000_000
+    const broker = new AskpassBroker({
+      platform: process.platform, program: () => PROGRAM, exists: () => true, password: () => ({ none: true }), log: () => {}, now: () => clock,
+      ...(over.ask === false ? {} : { ask: async () => ({ answer: 'kept answer', keep: true }) }),
+    })
+    return { broker, later: (ms: number) => { clock += ms } }
+  }
+  /** What the user typed and ticked Keep for, on `target`, the way the app asks it. */
+  async function keep(broker: AskpassBroker, target: SshTarget, prompt: string, end: { code: number | null; stderr: string } = { code: 0, stderr: '' }): Promise<string> {
+    broker.retry(target)
+    const l = await broker.lease(target, [9, 5]) as SignInLease
+    const reply = await broker.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${hex(prompt)}`)
+    l.end(end)
+    return reply
+  }
+  async function exec(broker: AskpassBroker, target: SshTarget = T, answer: () => { code: number; stderr?: string } = denied) {
+    const ssh = new FakeSsh({ answer })
+    ssh.signIn = broker
+    const r = await runScript(ssh, target, 'version', [N, D, I, FOLDER, SHA])
+    return { args: ssh.calls[0].args, r }
+  }
+  const PASSPHRASE = "Enter passphrase for key 'C:\\Users\\dev/.ssh/id_ed25519': "
+  const ok = (s: string) => `ok ${hex(s)}\n`
+
+  it('a passphrase kept on machine A: an automatic ssh to key machine B has password sign-in off, so it never reaches a password prompt, and says sign-in is needed', async () => {
+    const { broker, later } = made()
+    expect(await keep(broker, A, PASSPHRASE)).toBe(ok('kept answer'))
+    later(ASKING_WINDOW_MS + 1)
+    const b = await exec(broker)
+    expect(opt(b.args, NO_PASSWORD_OPTION)).toBe(true)
+    for (const o of USER_ONLY_OPTIONS) expect(opt(b.args, o), o).toBe(true)
+    expect(sshFailure(b.r)).toBe(ASKPASS_TEXT.needed)
+    await broker.close()
+  })
+
+  it('a machine that needed the user: its automatic ssh likewise, until one signs in', async () => {
+    const { broker, later } = made()
+    await keep(broker, A, PASSPHRASE)
+    later(ASKING_WINDOW_MS + 1)
+    expect(sshFailure((await exec(broker)).r)).toBe(ASKPASS_TEXT.needed)
+    // The passphrase kept for A is refused there, and dropped: nothing is held any more.
+    const l = await broker.lease(A, [9, 5]) as SignInLease
+    await broker.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${hex(PASSPHRASE)}`)
+    l.end({ code: 255, stderr: 'dev@pi.lan: Permission denied (publickey).' })
+    const needed = await exec(broker)
+    expect(opt(needed.args, NO_PASSWORD_OPTION)).toBe(true)
+    expect(opt(needed.args, 'BatchMode=no')).toBe(true)
+    expect(sshFailure(needed.r)).toBe(ASKPASS_TEXT.needed)
+    // One that signs in ends the need: key sign-in as before.
+    const signs = await exec(broker, T, () => ({ code: 0 }))
+    expect(signs.r.code).toBe(0)
+    const after = await exec(broker)
+    expect(after.args).toContain('BatchMode=yes')
+    expect(after.args).not.toContain(NO_PASSWORD_OPTION)
+    await broker.close()
+  })
+
+  it('inside the asking window of a press, a password can be asked: not turned off', async () => {
+    const { broker, later } = made()
+    await keep(broker, A, PASSPHRASE)
+    later(ASKING_WINDOW_MS + 1)
+    broker.retry(T)
+    const pressed = await exec(broker)
+    expect(opt(pressed.args, 'BatchMode=no')).toBe(true)
+    expect(pressed.args).not.toContain(NO_PASSWORD_OPTION)
+    // Past the window it is turned off again.
+    later(ASKING_WINDOW_MS + 1)
+    expect(opt((await exec(broker)).args, NO_PASSWORD_OPTION)).toBe(true)
+    await broker.close()
+  })
+
+  it('a password the user typed and ticked Keep for, held for that machine: not turned off', async () => {
+    const { broker, later } = made()
+    expect(await keep(broker, T, "dev@rocky.lan's password: ")).toBe(ok('kept answer'))
+    later(ASKING_WINDOW_MS + 1)
+    const held = await exec(broker)
+    expect(opt(held.args, 'BatchMode=no')).toBe(true)
+    expect(held.args).not.toContain(NO_PASSWORD_OPTION)
+    await broker.close()
+  })
+
+  it('with no dialog to show even at a press (a build with none), turned off', async () => {
+    const { broker } = made({ ask: false })
+    broker.retry(T)
+    const pressed = await exec(broker)
+    expect(opt(pressed.args, NO_PASSWORD_OPTION)).toBe(true)
+    await broker.close()
+  })
+})
+
+// The second recheck of planning #487, F3: a password question the user
+// cancelled, or let time out, at their own press still ended in one empty
+// password: the askpass said no, OpenSSH's read_passphrase gave an empty
+// string, and ssh sent it (sshd logs a failed password; fail2ban counts it).
+// ssh is blocked on the askpass until it replies, so the app ends it first.
+describe('a password question the user cancels (the real askpass server, an ssh that sends an empty password if it is given no answer)', () => {
+  const PROGRAM = 'C:\\aicc\\aicc-helper.exe'
+  const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+  const PASSWORD = "dev@rocky.lan's password: "
+  const PASSPHRASE = "Enter passphrase for key 'C:\\Users\\dev/.ssh/id_ed25519': "
+  const refusedText = 'dev@rocky.lan: Permission denied (publickey,password).\r\n'
+
+  /** An ssh that asks `prompt` of the askpass once it starts and, given no answer, sends an empty password, which the machine refuses. */
+  function host(prompt: string) {
+    const broker = new AskpassBroker({
+      platform: process.platform, program: () => PROGRAM, exists: () => true, password: () => ({ none: true }), log: () => {}, now: () => 1_000_000,
+      ask: async () => null,
+    })
+    const seen: string[] = []
+    const ssh = new FakeSsh({ answer: () => ({ code: 0 }) })
+    ssh.signIn = broker
+    ssh.spawn = ((_file: string, _args: readonly string[], opts?: { env?: Record<string, string> }) => {
+      const c = new FakeChild(43000)
+      setImmediate(() => {
+        void broker.answer(`AICC-ASKPASS 1 ${opts?.env?.[ASKPASS_TOKEN_ENV]} ${hex(prompt)}`).then((reply) => {
+          // Whether ssh was already ended on this computer when the askpass's reply reached it.
+          seen.push(`reply ${reply.trim()}, ssh ended ${c.killed}`)
+          if (c.killed) return
+          c.stderr.write(refusedText)
+          setImmediate(() => c.finish(255))
+        })
+      })
+      return c as unknown as ChildProcess
+    }) as unknown as FakeSsh['spawn']
+    return { broker, ssh, seen }
+  }
+
+  it('an exec: ssh is ended before the reply, nothing is sent, and its failure is final and says the sign-in was cancelled', async () => {
+    const { broker, ssh, seen } = host(PASSWORD)
+    broker.retry(T)
+    const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(seen).toEqual(['reply no, ssh ended true'])
+    expect(r.signInCancelled).toBe(true)
+    expect(r.code).toBeNull()
+    expect(r.stderr).not.toMatch(/Permission denied/)
+    expect(sshFailure(r)).toBe(ASKPASS_TEXT.cancelled)
+    expect(isFinalSshFailure(r)).toBe(true)
+    await broker.close()
+  })
+
+  it('a bridge: the same, and its error is final with those words', async () => {
+    const { broker, ssh, seen } = host(PASSWORD)
+    broker.retry(T)
+    const err = await openScriptStream(ssh, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then(() => null, (e: Error & { final?: boolean }) => e)
+    expect(seen).toEqual(['reply no, ssh ended true'])
+    expect(err?.message).toBe(ASKPASS_TEXT.cancelled)
+    expect(err?.final).toBe(true)
+    await broker.close()
+  })
+
+  it('a passphrase question that is cancelled ends nothing: ssh goes on, and a Permission denied says it was cancelled', async () => {
+    const { broker, ssh, seen } = host(PASSPHRASE)
+    broker.retry(T)
+    const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(seen).toEqual(['reply no, ssh ended false'])
+    expect(r.signInCancelled).toBeUndefined()
+    expect(r.code).toBe(255)
+    expect(sshFailure(r)).toBe(ASKPASS_TEXT.cancelled)
+    expect(isFinalSshFailure(r)).toBe(true)
+    await broker.close()
+  })
+
+  it('an ssh ended by the app is a failure of its own kind: the cancelled words, final, and nothing else reads it as a remote command\'s exit', () => {
+    const cut: ExecResult = { code: null, signal: 'SIGTERM', stdout: '', stderr: '', timedOut: false, signInCancelled: true, signInNote: ASKPASS_TEXT.cancelled }
+    expect(sshFailure(cut)).toBe(ASKPASS_TEXT.cancelled)
+    expect(isFinalSshFailure(cut)).toBe(true)
+    // Without the mark the same end is not a failure of ssh's sign-in.
+    expect(sshFailure({ ...cut, signInCancelled: undefined })).toBeNull()
+    expect(isFinalSshFailure({ ...cut, signInCancelled: undefined })).toBe(false)
+    // Without words, a refused sign-in's own.
+    expect(sshFailure({ ...cut, signInNote: undefined })).toBe(KEY_SIGN_IN_REFUSED)
   })
 })

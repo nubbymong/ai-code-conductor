@@ -28,10 +28,14 @@
  *     reconnect, then the next) send a refused password once in all, not
  *     once each. ssh started at the same moment (several tabs re-attaching at
  *     start-up, the start-up list) can each send it once before the first
- *     refusal is known.
+ *     refusal is known. While it is held back, every ssh to that machine
+ *     signs in by key exactly as before (no askpass, BatchMode on), within
+ *     an asking window or past it: nothing is asked for it, and no step
+ *     reaches its password prompt (the live check of planning #487).
  *   - What the user types (planning #487's prompts): a key's passphrase, at
  *     ssh's own `Enter passphrase for key '<file>': `, and a password for a
- *     machine none of whose configs keeps one, at the password prompt above.
+ *     machine none of whose configs keeps one the app can use (none saved, or
+ *     ones it cannot use, below), at the password prompt above.
  *     The app asks in a dialog (deps.ask: sign-in-dialog.ts and the
  *     renderer's RemoteSignInDialog) only for an ssh started while the user
  *     is at that machine: within ASKING_WINDOW_MS of pressing Add or Check
@@ -44,10 +48,22 @@
  *     held answer the machine refused is dropped at once. An automatic step (a
  *     reconnect, the start-up list, a restored tab) shows no dialog: it
  *     answers from what is held, or refuses, and its failure says that
- *     sign-in is needed (ASKPASS_TEXT.needed). A typed password on a
- *     machine's first connection (an Add) goes after ssh's accept-new, as a
- *     plain SSH tab's goes after its yes; the dialog says so. A saved
- *     password never does.
+ *     sign-in is needed (ASKPASS_TEXT.needed). Where no password answer can
+ *     come to an ssh that is given no saved password (the user is not at that
+ *     machine with a dialog to show, and no typed password is held for it),
+ *     it also turns password sign-in off (SignInLease.noPassword,
+ *     PasswordAuthentication=no), so it never reaches a password prompt it
+ *     cannot answer: an askpass that fails there leaves ssh to send an empty
+ *     password, a failed try the machine counts against the account (the
+ *     recheck of planning #487, F1). A password question the user cancels, or
+ *     lets time out, ends that ssh before the askpass answers (SignInLease.
+ *     setAbort), for the same reason: the askpass's own refusal would be sent
+ *     as one empty password, a failed try the user's cancel must not make (the
+ *     second recheck, F3). A passphrase question that is cancelled does not
+ *     end it: a key that does not load sends nothing to the machine. A typed
+ *     password on a machine's first connection (an Add) goes after ssh's
+ *     accept-new, as a plain SSH tab's goes after its yes; the dialog says
+ *     so. A saved password never does.
  *   - Nothing else: a host key question, a one-time code and a
  *     keyboard-interactive prompt are refused (ssh-exec.ts also asks ssh
  *     for key and password sign-in only); at most ASKPASS_PROMPTS_MAX
@@ -56,7 +72,9 @@
  * Which ssh gets the askpass: one to a machine whose configs keep a password
  * the app can use now, one started while the user is at that machine (above),
  * and one to a machine whose sign-in needed the user this run or for which an
- * answer is held. Every other ssh signs in by key exactly as before
+ * answer is held; never one to a machine whose saved password it refused and
+ * holds back (above), nor, when the app has a problem of its own (below), one
+ * to any machine. Every other ssh signs in by key exactly as before
  * (BatchMode, accept-new on a first connection), and so does one to a machine
  * its ssh configuration reaches through a jump host or a proxy command, or
  * whose configuration `ssh -G` did not read (deps.jump; protocol section 3).
@@ -64,13 +82,18 @@
  * from a config that keeps no password (an Add from a key config) never takes
  * a saved password, whatever another config of that machine keeps. Where a
  * saved password cannot be used now (no askpass program, one in a folder whose
- * name has a letter outside ASCII and no short name, an ssh older than 8.4,
- * configs that keep different passwords, one that does not read or is too
- * long, one the machine refused this run), that ssh signs in by key (or with
- * what the user types, as above) and the reason is the note a Permission
- * denied shows (SignInAnswer `keyOnly`). The route keeps a tab whose own
- * config keeps such a password on the usual SSH path, and says why (problem
- * with a target).
+ * name has a letter outside ASCII and no short name, an ssh older than 8.4:
+ * the app's own problem, which asks nothing of the user either; configs that
+ * keep different passwords, one that does not read or is too long: that
+ * machine's problem), no saved password goes to that ssh and the reason is the
+ * note a Permission denied shows (SignInAnswer `keyOnly`). Where the machine's
+ * problem is the only one, an ssh started while the user is at that machine
+ * still gets the user's own dialogs, a key's passphrase and a password typed
+ * for it, exactly as for a machine that keeps none (the second recheck, F1: a
+ * passphrase asked for in an Add is not refused at its next step); one the
+ * user did not start signs in by key exactly as before. The route keeps a tab
+ * whose own config keeps such a password on the usual SSH path, and says why
+ * (problem with a target).
  *
  * The askpass program is this computer's session helper. Probe P2: the
  * Windows ssh client never starts an askpass in a folder whose name has a
@@ -126,9 +149,21 @@ export interface SignInLease {
    *  passphrase, a typed password): ssh keeps the user's own sign-in methods
    *  and turns off only keyboard-interactive (ssh-exec.ts execArgv). */
   userOnly?: boolean
+  /** With userOnly: no password answer can come to that ssh (the user is not at
+   *  that machine with a dialog to show, and no typed password is held for it),
+   *  so it turns password sign-in off (ssh-exec.ts execArgv) and never reaches
+   *  a prompt it cannot answer (the recheck of planning #487, F1). */
+  noPassword?: boolean
   /** The askpass is waiting on the user now (a dialog): the exec's own timer
    *  waits too (ssh-exec.ts). */
   waiting?(): boolean
+  /** ssh-exec gives it, once that ssh is started, a function that ends that
+   *  ssh. A password question the user cancels (or lets time out) calls it
+   *  before the askpass answers: ssh is blocked on that answer, and given none
+   *  it sends an empty password, a failed try the machine counts against the
+   *  account (the second recheck of planning #487, F3). Its end then says the
+   *  sign-in was cancelled (ASKPASS_TEXT.cancelled). */
+  setAbort?(abort: () => void): void
   /** That ssh ended: what it ended with. Answers the words its failure
    *  should say when the sign-in was the cause (null: ssh's own). */
   end(r: { code: number | null; stderr: string }): string | null
@@ -161,7 +196,12 @@ export interface SshSignIn {
    *  tried again, and its ssh may ask the user (asking). */
   retry(target: SshTarget): void
   /** The user opened a tab on `target`: for ASKING_WINDOW_MS its ssh may ask
-   *  them for a passphrase or a password. */
+   *  them for a passphrase or a password (not while a saved password it
+   *  refused is held back, which clears only on retry or a new password: that
+   *  machine's ssh signs in by key and asks nothing; nor where the app has a
+   *  problem of its own, problem()). A saved password the app cannot use
+   *  (different ones, one unreadable, one too long) holds nothing back: the
+   *  user's own dialogs still open (the second recheck, F1). */
   asking?(target: SshTarget): void
   /** Stop the server (tests; the app's lasts its run). */
   close(): Promise<void>
@@ -243,6 +283,13 @@ export function passphrasePromptFile(prompt: string): string | null {
   return m ? m[1] : null
 }
 
+/** The sign-in methods a `Permission denied (publickey,password).` line lists
+ *  (the ones the machine takes), lower-case; [] when it lists none. */
+export function permissionDeniedMethods(stderr: string): string[] {
+  const m = /Permission denied \(([^)\r\n]*)\)/i.exec(stderr)
+  return m ? m[1].split(',').map((x) => x.trim().toLowerCase()).filter((x) => x !== '') : []
+}
+
 /** A key for a target, as the configs and the machines name one. */
 const targetKey = (t: SshTarget): string => `${t.user}@${t.host}:${t.port}`
 const plainAscii = (s: string): boolean => /^[\x20-\x7e]+$/.test(s)
@@ -273,6 +320,10 @@ interface Lease {
   needed: boolean
   /** The user's dialog gave no answer. */
   cancelled: boolean
+  /** Ends that ssh (SignInLease.setAbort); null until given, and once it ended. */
+  abort: (() => void) | null
+  /** A password question's cancel ended that ssh (abort was called). */
+  aborted: boolean
   /** Why a saved password of its machine was not given to it. */
   keyNote: string | null
 }
@@ -375,6 +426,16 @@ export class AskpassBroker implements SshSignIn {
     return { ask, any: ask || heldAny || this.needsUser.has(key) }
   }
 
+  /** Whether a password can be answered to an ssh to `key` that is given no
+   *  saved password: one the user typed is held for the run, or they are at
+   *  that machine (`ask`) and a dialog can be shown (what they typed for what
+   *  they started there is held only to the end of that window, so it needs
+   *  no term of its own). Otherwise its password prompt would go unanswered
+   *  (the recheck of planning #487, F1). */
+  private passwordMay(key: string, ask: boolean): boolean {
+    return this.held.has(`password ${key}`) || (ask && this.d.ask !== undefined)
+  }
+
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
     if (version) this.version = version
     if (this.shortLookup) await this.shortLookup
@@ -388,19 +449,34 @@ export class AskpassBroker implements SshSignIn {
     let password = ''
     let print = ''
     let keyNote: string | null = null
+    let heldBack = false
     if ('password' in saved) {
       print = createHash('sha256').update(this.salt).update(key).update('\0').update(saved.password, 'utf8').digest('hex')
       if (appProblem) keyNote = appProblem
-      else if (this.failed.get(key)?.has(print)) keyNote = ASKPASS_TEXT.refusedBefore
+      else if (this.failed.get(key)?.has(print)) { keyNote = ASKPASS_TEXT.refusedBefore; heldBack = true }
       else password = saved.password
     } else if ('problem' in saved) {
       keyNote = appProblem ?? saved.problem
     }
-    const user = appProblem ? { ask: false, any: false } : this.userMay(key)
     // No saved password to give, and nothing of the user's: key sign-in
     // exactly as before (BatchMode, accept-new on a first connection); the
     // reason a saved one was not given is only the note a Permission denied shows.
     const keyOnly = (why: string | null): SignInAnswer => (why === null ? null : { keyOnly: ASKPASS_TEXT.notSent(why) })
+    // A saved password the machine refused is held back until the user
+    // presses Check or Add, or saves another password. Until then every ssh
+    // to that machine signs in by key exactly as before, inside an asking
+    // window or past it, whatever is held or needed: no askpass and
+    // BatchMode on, so no step reaches the machine's password prompt (one
+    // the askpass leaves unanswered still ends in a password try ssh sends
+    // empty, which the machine can count against the account), and nothing
+    // is asked for that machine (the live check of planning #487). A saved
+    // password the app cannot use (configs that keep different passwords, one
+    // that does not read or is too long) is not held back: an ssh to such a
+    // machine at the user's press (Add, Check, a tab) still gets the user's
+    // own dialogs, a key's passphrase included (the second recheck, F1); what
+    // it keeps is only the note a Permission denied shows.
+    if (heldBack) return keyOnly(keyNote)
+    const user = appProblem ? { ask: false, any: false } : this.userMay(key)
     if (password === '' && !user.any) return keyOnly(keyNote)
     // Protocol section 3: a machine its ssh configuration reaches through a
     // jump host or a proxy command gets no askpass, and nor does one whose
@@ -419,20 +495,36 @@ export class AskpassBroker implements SshSignIn {
     }
     const program = this.askpassProgram(this.d.program() as string) as string
     const token = randomBytes(32).toString('hex')
-    const l: Lease = { target, password, ask: user.ask, firstConnection: first, released: false, typed: null, passphrases: new Set(), prompts: 0, refusedPrompts: 0, ended: false, print, names: null, waiting: 0, needed: false, cancelled: false, keyNote }
+    // No saved password to give, and no password answer can come (the user is
+    // not at that machine with a dialog to show, nothing typed is held for
+    // it): ssh must not reach its password prompt, or the askpass's refusal
+    // would be sent as an empty password, a failed try the machine counts
+    // against the account (the recheck, F1). BatchMode stays off for a held
+    // passphrase.
+    const noPassword = password === '' && !this.passwordMay(key, user.ask)
+    const l: Lease = { target, password, ask: user.ask, firstConnection: first, released: false, typed: null, passphrases: new Set(), prompts: 0, refusedPrompts: 0, ended: false, print, names: null, waiting: 0, needed: false, cancelled: false, abort: null, aborted: false, keyNote }
     this.leases.set(token, l)
     return {
       env: { SSH_ASKPASS: program, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token },
       ...(first && password === '' ? { acceptNew: true } : {}),
       ...(password === '' ? { userOnly: true } : {}),
+      ...(noPassword ? { noPassword: true } : {}),
       waiting: () => l.waiting > 0,
+      setAbort: (abort) => { if (!l.ended) l.abort = abort },
       end: (r) => {
         if (l.ended) return null
         l.ended = true
         this.leases.delete(token)
         l.password = ''
+        l.abort = null
         const denied = r.code === 255 && /Permission denied/i.test(r.stderr)
         const failed = denied && l.released && l.typed === null
+        // An ssh with password sign-in off never reached the machine's password
+        // prompt, so its askpass was not asked: when the machine's list of what
+        // it takes names password, its sign-in needed the user all the same (as
+        // an unanswered prompt said before). Not where a passphrase went to it
+        // and was refused: that failure is the passphrase's, and it is dropped.
+        if (denied && noPassword && l.passphrases.size === 0 && permissionDeniedMethods(r.stderr).includes('password')) { l.needed = true; this.needsUser.add(key) }
         if (failed) {
           const set = this.failed.get(key) ?? new Set<string>()
           set.add(print)
@@ -442,8 +534,10 @@ export class AskpassBroker implements SshSignIn {
         // A held answer the machine refused is dropped at once: for the run and for the action.
         if (denied && l.typed !== null) this.drop(key, l.typed)
         if (denied && !l.released) for (const k of l.passphrases) this.drop(key, k)
-        if (r.code !== null && r.code !== 255) this.needsUser.delete(key)
+        // An ssh the app ended itself (a cancelled password question) says nothing of whether the machine takes it.
+        if (!l.aborted && r.code !== null && r.code !== 255) this.needsUser.delete(key)
         try { this.d.observe?.({ target, released: l.released, refusedPrompts: l.refusedPrompts, failed }) } catch { /* a test's */ }
+        if (l.aborted) return ASKPASS_TEXT.cancelled
         if (!denied) return null
         if (failed) return ASKPASS_TEXT.passwordRefused
         if (l.typed !== null) return ASKPASS_TEXT.typedRefused
@@ -585,7 +679,18 @@ export class AskpassBroker implements SshSignIn {
         return 'no\n'
       }
       answer = await this.askUser(l, { kind, machine: target, subject, firstConnection: l.firstConnection }, heldKey)
-      if (answer === null) { l.cancelled = true; return 'no\n' }
+      if (answer === null) {
+        l.cancelled = true
+        // ssh waits on this reply, and given no password it sends an empty one:
+        // end it first, so it is gone before it can (the second recheck, F3).
+        // A passphrase that is not given only fails the key's load: nothing
+        // goes to the machine, so that ssh is left to say so.
+        if (kind === 'password' && l.abort) {
+          l.aborted = true
+          try { l.abort() } catch { /* gone */ }
+        }
+        return 'no\n'
+      }
       // The next steps of what the user started there (each its own ssh) take it without asking again.
       if (!l.ended) this.holdForAction(target, heldKey, answer)
     }

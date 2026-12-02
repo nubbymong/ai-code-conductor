@@ -36,21 +36,27 @@
  * prompt, with BatchMode off, one password prompt and a known host key
  * only; Check; a Terminal only tab held by the helper, typed into and
  * answered, its bridge's ssh signed in the same way; a wrong password:
- * Check says the machine did not take it, the next automatic ssh signs in by
- * key only (no askpass, so no password goes) and says why, the next Check
- * tries it again, and the right one signs in; a name of the machine whose host key is not known here: no
+ * Check says the machine did not take it, and an automatic ssh, within the
+ * asking window that Check opened and again past it, signs in by key only
+ * (BatchMode on, no askpass, so nothing is asked and no password goes) and
+ * says why; the next Check tries it again, and the right one signs in; a
+ * name of the machine whose host key is not known here: no
  * password released and known_hosts unchanged; a password the user types
  * for a config that keeps none (the dialog stood in for): an automatic step
  * asks nothing; Check asks once for all its ssh with Keep unticked, each of
  * them keeping the user's own sign-in methods with keyboard-interactive off,
  * and past that window an automatic step asks nothing again; with Keep a
- * later automatic step signs in with it and asks nothing (the recheck of
- * planning #487, F2 and F3); a key with a passphrase: an automatic step
+ * later automatic step signs in with it and asks nothing, its password
+ * sign-in left on (the recheck of planning #487, F1, F2 and F3); a key with a passphrase: an automatic step
  * asks nothing and its key sign-in fails, the user's press asks for that
  * key's passphrase and the ssh signs in with it, and without Keep the next
  * automatic step asks nothing again; Remove. The password and the passphrase
  * are in no argument and no environment variable of any ssh started, and in
- * no log line.
+ * no log line. Each step, passed or failed, leaves the next the state it
+ * expects (afterEach): the right password saved, no typed one, no answer
+ * for the dialog, no tab, nothing held back for the machine and no asking
+ * window open, so one red step cannot turn the next red (the first
+ * dispatch's Remove failed on the wrong password a red step left saved).
  *
  * What it cannot reach (each named in the job's comment): the Windows ssh
  * client and the app's named pipe (the CI runner is Linux: the unit tests
@@ -68,7 +74,7 @@
  * run those tabs over the key sshd; what differs per tab kind is above the
  * ssh, not in its sign-in.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { execFile, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -193,6 +199,19 @@ afterAll(async () => {
   if (leaked) throw new Error('the password or the passphrase was found in an argv, an environment, a log line or a reading')
 })
 
+// What each step leaves the next, passed or failed: the right password
+// saved, no typed one, no answer for the dialog, no tab; the user's press
+// (retry) so nothing of the machine is held back, then the clock past the
+// asking window that press opened, so no step starts with the user at it.
+afterEach(() => {
+  saved = password
+  typed = false
+  reply = () => null
+  inUse = 0
+  if (target) broker?.retry(target)
+  skew += ASKING_WINDOW_MS + 1
+})
+
 describe('password sign-in through the session helper (planning #487)', () => {
   it('the control: that port refuses a key-only ssh, so what follows signs in by password', () => {
     const r = spawnSync('ssh', execArgv(target, { version: null }, 'echo AICC-KEY-ONLY'), { env: sshEnv(process.env), timeout: 30_000, input: Buffer.alloc(0) })
@@ -258,7 +277,8 @@ describe('password sign-in through the session helper (planning #487)', () => {
     for (const e of ends.slice(before)) expect(e.released && !e.failed).toBe(true)
   })
 
-  it('a wrong password: Check says the machine did not take it, the next automatic ssh signs in by key only and says why, the next Check tries it again, and the right one signs in', async () => {
+  it('a wrong password: Check says the machine did not take it; an automatic ssh, within the asking window that Check opened and past it, signs in by key only, asks nothing and says why; the next Check tries it again, and the right one signs in', async () => {
+    asked.length = 0
     saved = `${password}-wrong`
     const first = await machines.check(machine.did)
     note('wrong-check', first)
@@ -266,26 +286,41 @@ describe('password sign-in through the session helper (planning #487)', () => {
     expect(String((first as { message?: string }).message)).toContain(ASKPASS_TEXT.passwordRefused)
     expect(ends[ends.length - 1]).toEqual({ host: target.host, released: true, refusedPrompts: 0, failed: true })
     // An automatic step (here an exec of the helper's version): its ssh signs
-    // in by key only, as before planning #487 (no askpass, BatchMode on), so
-    // no password goes; this sshd takes no key, and the words say why.
-    const count = started.length
-    const releasedBefore = ends.filter((e) => e.released).length
-    const auto = await runScript(runner, target, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256])
-    expect(started.length).toBe(count + 1)
-    const keyOnly = started[started.length - 1]
-    expect(keyOnly.args).toContain('BatchMode=yes')
-    expect(keyOnly.env.SSH_ASKPASS).toBeUndefined()
-    expect(ends.filter((e) => e.released).length).toBe(releasedBefore)
-    expect(auto.code).toBe(255)
-    expect(sshFailure(auto)).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.refusedBefore))
-    // The user's own press tries it again.
+    // in by key only, as before planning #487 (BatchMode on, no askpass), so
+    // nothing is asked and no password try is made; this sshd takes no key,
+    // and the words say why.
+    const keyOnlyStep = async (id: string, when: string) => {
+      const count = started.length
+      const endsBefore = ends.length
+      const auto = await versionOn(target)
+      note(`wrong-automatic-${id}`, { code: auto.code, failure: sshFailure(auto) })
+      expect(started.length, when).toBe(count + 1)
+      const s = started[started.length - 1]
+      expect(s.args, when).toContain('BatchMode=yes')
+      expect(s.args, when).not.toContain('BatchMode=no')
+      expect(s.env.SSH_ASKPASS, when).toBeUndefined()
+      expect(s.env.SSH_ASKPASS_REQUIRE, when).toBeUndefined()
+      // No askpass at all: the server saw no ssh of it end.
+      expect(ends.length, when).toBe(endsBefore)
+      expect(asked, when).toEqual([])
+      expect(auto.code, when).toBe(255)
+      expect(sshFailure(auto), when).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.refusedBefore))
+    }
+    // Within the asking window the Check opened (the first dispatch's red step), then past it.
+    await keyOnlyStep('within', 'within the asking window the Check opened')
+    skew += ASKING_WINDOW_MS + 1
+    await keyOnlyStep('past', 'past that window')
+    // The user's own press tries it again: sent once more, and refused.
     const again = await machines.check(machine.did)
+    note('wrong-check-again', again)
     expect(again.ok).toBe(false)
-    expect(started.length).toBeGreaterThan(count)
+    expect(String((again as { message?: string }).message)).toContain(ASKPASS_TEXT.passwordRefused)
+    expect(ends[ends.length - 1]).toEqual({ host: target.host, released: true, refusedPrompts: 0, failed: true })
     saved = password
     const right = await machines.check(machine.did)
     note('right-check', right)
     expect(right.ok, JSON.stringify(right)).toBe(true)
+    expect(asked).toEqual([])
   })
 
   it('a name of the machine whose host key is not known here: refused before sign-in, no password released, known_hosts unchanged', async () => {
@@ -343,6 +378,12 @@ describe('password sign-in through the session helper (planning #487)', () => {
       note('typed-later', { code: later.code, failure: sshFailure(later) })
       expect(later.code).not.toBe(255)
       expect(asked).toHaveLength(2)
+      // The held answer can answer its password prompt, so that ssh keeps
+      // password sign-in on (an ssh no password answer can come to turns it
+      // off: the recheck of planning #487, F1; unit tested).
+      const last = started[started.length - 1]
+      expect(last.args).toContain('BatchMode=no')
+      expect(last.args).not.toContain('PasswordAuthentication=no')
     } finally {
       typed = false
       reply = () => null

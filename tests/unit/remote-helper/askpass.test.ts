@@ -19,7 +19,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
+  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -300,6 +300,46 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await broker({}, { password: 'a\nb' }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.tooLong))
     expect(await broker({}, { password: 'x'.repeat(1024) }).b.lease(T, [9, 5])).toHaveProperty('env')
   })
+
+  // The second recheck of planning #487, F1: holding a machine whose configs
+  // keep a password the app cannot use (the configs keep different ones, one
+  // does not read or is too long) to key sign-in with nothing asked also
+  // turned off the key passphrase's dialog at the user's own press, so an Add
+  // from a key config with a passphrase asked for it at its probe and then
+  // failed at its install. Only a password the machine refused is held back.
+  it('a machine whose configs keep a password the app cannot use is not held back: at a press its ssh gets the passphrase dialog and a typed password\'s, an automatic one has password sign-in off, and a Permission denied says why', async () => {
+    const denied = { code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey).\r\n' }
+    const cases: Array<[string, Partial<AskpassDeps>]> = [
+      [ASKPASS_TEXT.differ, { password: (t) => (t.host === T.host ? { problem: ASKPASS_TEXT.differ } : { none: true }) }],
+      [ASKPASS_TEXT.unreadable, { password: (t) => { if (t.host === T.host) throw new Error('the store broke'); return { none: true } } }],
+      [ASKPASS_TEXT.tooLong, { password: (t) => (t.host === T.host ? { password: 'x'.repeat(1025) } : { none: true }) }],
+    ]
+    for (const [why, over] of cases) {
+      const asked: string[] = []
+      let clock = 1_000_000
+      const { b } = broker({ ...over, now: () => clock, ask: async (q) => { asked.push(q.kind); return { answer: 'typed', keep: q.kind === 'passphrase' } } })
+      // Nothing of the user's: key sign-in as before, and why is the note a Permission denied shows.
+      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
+      // The user's Check: a lease of the user's own, with no saved password given, that asks the key's passphrase and a password.
+      b.retry(T)
+      const press = await b.lease(T, [9, 5]) as SignInLease
+      expect(press, why).toMatchObject({ userOnly: true })
+      expect(press, why).not.toHaveProperty('noPassword')
+      expect(await ask(b, press, "Enter passphrase for key 'id_ed25519': "), why).toBe(released('typed'))
+      expect(await ask(b, press, PROMPT), why).toBe(released('typed'))
+      expect(asked, why).toEqual(['passphrase', 'password'])
+      expect(press.end({ code: 0, stderr: '' }), why).toBeNull()
+      // A tab opened there asks too.
+      b.asking(T)
+      expect(await b.lease(T, [9, 5]), why).toHaveProperty('userOnly', true)
+      // Past the window, with that passphrase held for the run: an automatic ssh keeps an askpass, but no password can be answered.
+      clock += ASKING_WINDOW_MS + 1
+      const auto = await b.lease(T, [9, 5]) as SignInLease
+      expect(auto, why).toMatchObject({ userOnly: true, noPassword: true })
+      expect(auto.end(denied), why).toBe(ASKPASS_TEXT.notSent(why))
+      expect(asked, why).toEqual(['passphrase', 'password'])
+    }
+  })
 })
 
 describe('a password the machine refused', () => {
@@ -329,6 +369,38 @@ describe('a password the machine refused', () => {
     expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
     b.retry(T)
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
+  })
+
+  // The live check of planning #487 (its first dispatch): the machine
+  // refused the saved password at the user's Check, and the next automatic
+  // ssh, still within the asking window that Check opened, got an askpass
+  // and a dialog for a password instead of the key argv.
+  it('is held back within the asking window the user\'s press opened and past it, whatever else is held, and on a tab opened there: key sign-in as before, nothing asked, until the next press', async () => {
+    let clock = 1_000_000
+    const { b } = broker({ now: () => clock, ask: async () => ({ answer: 'a kept passphrase', keep: true }) })
+    // A key passphrase the user kept for the run, on another machine.
+    const OTHER: SshTarget = { ...T, host: 'pi.lan' }
+    b.retry(OTHER)
+    const other = await leaseOf(b, OTHER)
+    expect(await ask(b, other, "Enter passphrase for key 'id_ed25519': ")).toBe(released('a kept passphrase'))
+    other.end({ code: 0, stderr: '' })
+    // The user's Check: the saved password goes once, and the machine refuses it.
+    b.retry(T)
+    const pressed = await leaseOf(b)
+    expect(await ask(b, pressed, PROMPT)).toBe(released(SECRET))
+    expect(pressed.end(denied)).toBe(ASKPASS_TEXT.passwordRefused)
+    // Within the window that Check opened: key sign-in as before.
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    // Past it, with that passphrase kept for the run: the same.
+    clock += ASKING_WINDOW_MS + 1
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    // A tab the user opens there: the same.
+    b.asking(T)
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    // The next press tries the saved password again.
+    b.retry(T)
+    const again = await leaseOf(b)
+    expect(await ask(b, again, PROMPT)).toBe(released(SECRET))
   })
 
   it('a Permission denied with nothing released is not that: the words say which prompt it did not answer, and nothing is held back', async () => {

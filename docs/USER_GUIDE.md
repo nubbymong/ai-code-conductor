@@ -129,14 +129,15 @@ instance of it. You can run many sessions from the same config.
   already knows: open an SSH tab to the machine once with the setting off,
   to accept its key before you add it. The password is never put on a
   command line, in a variable or in a file. A password the machine refused
-  is not sent again until you correct it in the config or press Check. Such
+  is not sent again, and nothing is asked for that machine, until you
+  correct it in the config or press Check. Such
   a config keeps the usual SSH path (a Codex config starts nothing) when the
   app is installed in a folder whose name has a letter outside plain ASCII
   and Windows keeps no plain short (8.3) name for it, or when this
   computer's ssh is older than OpenSSH 8.4. A key with a passphrase, or a
-  password no config of that machine keeps, is asked for in a dialog when
-  you press Add or Check on the Machines page or open (or re-attach) a tab
-  there. Tick **Keep** to have the app hold it in memory for the rest of the
+  password for a machine none of whose configs keeps a saved password the
+  app can use, is asked for in a dialog when you press Add or Check on the
+  Machines page or open (or re-attach) a tab there. Tick **Keep** to have the app hold it in memory for the rest of the
   run, so a reconnect can use it; nothing is written to disk, and an answer
   the machine refuses is dropped at once. Without Keep, one answer still
   serves every step of what you started (an Add, a Check, or a tab's start,
