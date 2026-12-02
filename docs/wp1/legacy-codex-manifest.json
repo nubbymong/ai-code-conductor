@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T23:32:32.097Z",
-  "head": "9e57e32def3239e6b9fa7bb23d0027869004d511",
-  "tree": "bf173b8cd46b9197396f5f8ae928c0e72296e46d",
+  "generatedAt": "2026-12-01T23:58:42.995Z",
+  "head": "c431096d78eac8ab3b131973208ed6ccee8c197a",
+  "tree": "adbfd56a7dc6f4ac1d10b6e0a0bff3b1f82880eb",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -2307,7 +2307,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 74
+      "lineCount": 76
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2991,7 +2991,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 25
+      "lineCount": 26
     },
     {
       "path": "src/renderer/components/SessionStatusStrip.tsx",
@@ -3374,7 +3374,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "src/renderer/hooks/useSwitchAccount.ts",
@@ -4985,7 +4985,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 18
+      "lineCount": 19
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -7263,7 +7263,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 91
+      "lineCount": 98
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
@@ -7633,7 +7633,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 64
+      "lineCount": 80
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -8691,7 +8691,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 28
     },
     {
       "path": "tests/unit/renderer/session-header.test.tsx",
@@ -9313,7 +9313,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 508,
+      "lineCount": 516,
       "truncated": true
     },
     {

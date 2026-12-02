@@ -353,6 +353,86 @@ describe('a Codex SSH tab through the session helper', () => {
     forgetRemoteHelperTab(id)
   })
 
+  // Review round 2 (finding 2): the renderer hands the saved conversation on
+  // once, with the first start; a start that starts nothing still keeps it,
+  // so the next save writes it again and the Restart that follows a fix
+  // carries on with it.
+  it('a restored tab whose first start starts nothing (the switch off) keeps its saved conversation for the next save, and its Restart once the switch is on launches `codex resume <id>`', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-restored-off-'))
+    const id = 'cx-restored-off'
+    const sid = remoteSessionId(id)
+    forgetRemoteHelperTab(id)
+    plugIn(false)
+    noteRestoredRemoteTabs([{ id }])
+    const first = await startCodex(id, SSH_TAB, { resume: { uuid: ID, cwd: '/home/ops' } })
+    expect(first.reachedNodePty).toBe(false)
+    expect(first.shown).toContain(`cannot start now: ${HELPER_ONLY_WHY.off ?? ROUTE_WHY.off}`)
+    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ID, cwd: '/home/ops' })
+    // Restart with the switch turned on: the spawn carries no `resume` now.
+    killPty(id)
+    forgetRemoteHelperTab(id, true)
+    plugIn(true)
+    const holder = new FakeHolder(sid, id, store)
+    hostFor(holder, false)
+    spawnPty(tabWin, id, { ssh: SSH_TAB, cols: 100, rows: 30, ...CODEX })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
+    killPty(id)
+    forgetRemoteHelperTab(id)
+    await until(() => holder.ended)
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+  })
+
+  it('a restored tab whose first start finds the session helper not plugged in keeps its saved conversation too', async () => {
+    const id = 'cx-restored-nodeps'
+    forgetRemoteHelperTab(id)
+    setRemoteHelperDeps(null)
+    const first = await startCodex(id, SSH_TAB, { resume: { uuid: ID, cwd: '/home/ops' } })
+    expect(first.reachedNodePty).toBe(false)
+    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ID, cwd: '/home/ops' })
+    killPty(id)
+    forgetRemoteHelperTab(id)
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+  })
+
+  // Review round 2 (finding 1): Restart and pick a conversation opens Codex's
+  // own list there, never the conversation the tab was on; the one picked is
+  // the tab's once its hook event names it.
+  it('a Restart that asks to pick launches `codex resume` alone; a plain Restart after it carries on with the one picked there', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-pick-'))
+    const id = 'cx-pick'
+    const sid = remoteSessionId(id)
+    let holder = new FakeHolder(sid, id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true)
+    hostFor(holder, false)
+    spawnPty(tabWin, id, { ssh: SSH_TAB, cols: 100, rows: 30, ...CODEX })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ID })
+    await until(() => remoteTabConversation(id) === ID)
+    // Restart and pick a conversation (the renderer marks the resume picker for it).
+    const restartWith = async (extra: Record<string, unknown>): Promise<string[]> => {
+      killPty(id)
+      forgetRemoteHelperTab(id, true)
+      await until(() => holder.ended)
+      holder = new FakeHolder(sid, id, store)
+      hostFor(holder, false)
+      spawnPty(tabWin, id, { ssh: SSH_TAB, cols: 100, rows: 30, ...CODEX, ...extra })
+      await until(() => holder.attached !== null && holder.launch !== null)
+      return (holder.launch as { argv: string[] }).argv
+    }
+    const picked = await restartWith({ useResumePicker: true })
+    expect(picked.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '-m'])
+    expect(picked).not.toContain(ID)
+    const PICKED = '019dd000-0001-7000-8000-0000000000c3'
+    holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: PICKED })
+    await until(() => remoteTabConversation(id) === PICKED)
+    expect((await restartWith({})).slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', PICKED])
+    killPty(id)
+    forgetRemoteHelperTab(id)
+    await until(() => holder.ended)
+  })
+
   // Fix round 1: a Codex tab reaches the driver's own note (a launch its
   // holder refuses), which used to name Claude Code and the usual SSH path.
   it('a launch its holder refuses: the note names Codex and its folder there, and no usual SSH path', async () => {

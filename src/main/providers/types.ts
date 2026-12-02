@@ -215,6 +215,12 @@ export interface RemoteLaunchOptions {
    *  closed. Untrusted text from the host: the provider checks it before an
    *  argument carries it. Absent: none is known. */
   readonly conversation?: string
+  /** 2.1.3-beta.25 phase 2 (review round 2): the user asked to pick the
+   *  conversation (Restart and pick a conversation): the provider opens its
+   *  CLI's own list of conversations there, never the one `conversation`
+   *  names. Only for a provider that resumes by its hook events (its
+   *  conversationOf). */
+  readonly pickConversation?: boolean
   /** The folder the session starts in on the host, absolute. */
   readonly cwd: string
   /** The app's saved settings as this start read them; null when they do not read. */

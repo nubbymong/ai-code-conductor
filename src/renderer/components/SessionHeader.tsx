@@ -83,9 +83,17 @@ function AskHeaderLead({ session }: { session: Session }) {
  * cluster in the status strip -- those write Claude slash commands -- so its
  * Restart lives here, where the canvas puts it. A launch on an unverified
  * sign-in asks for its confirmation again on the way back up (TerminalView).
+ *
+ * 2.1.3-beta.25 phase 2 (review round 2): on another machine, "Restart and
+ * pick a conversation" opens Codex's own list there (main: `codex resume`).
+ * A tab the session helper keeps there (SSH Persistent, as main counts it:
+ * remote-helper/index.ts `persistent`) has no such item: its Restart opens
+ * again the session its machine keeps, so nothing new starts and there is
+ * nothing to pick.
  */
 function CodexRestartMenu({ session }: { session: Session }) {
   const { restart } = useRestartSession(session)
+  const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
   return (
     <RowMenu
       label="Restart this session"
@@ -94,7 +102,7 @@ function CodexRestartMenu({ session }: { session: Session }) {
       trigger={<>Restart<span aria-hidden className="inline-block w-0 h-0" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
       items={[
         { key: 'fresh', label: 'Restart', onSelect: () => restart(undefined, { pickConversation: false }) },
-        { key: 'pick', label: 'Restart and pick a conversation', onSelect: () => restart(undefined, { pickConversation: true }) },
+        ...(keptOnMachine ? [] : [{ key: 'pick', label: 'Restart and pick a conversation', onSelect: () => restart(undefined, { pickConversation: true }) }]),
       ]}
     />
   )

@@ -66,3 +66,25 @@ helper). Owner approved the plan's scope on 2026-12-01.
   on no launch confirmation for a Codex config on another machine; `remoteLaunchOf`'s last
   parameter is `launchAs`; the built-in tools' group switch rule is one pure module
   (`conductor-tools-groups.ts`) read here and by the remote launch.
+
+### Review fix round 2
+
+- **Restart and pick a conversation on another machine.** It is honoured: the renderer marks the
+  pick for an SSH session when it is asked for outright, and core hands it to the provider
+  (`RemoteLaunchOptions.pickConversation`), so Codex starts as `codex resume` alone and shows its
+  own list there, never the conversation the tab was on. A Codex tab the session helper keeps
+  (SSH Persistent) has no pick item: its Restart opens again the session its machine keeps, and
+  nothing new starts. Claude Code tabs over SSH are still never marked.
+- **A restored tab whose first start starts nothing.** Core keeps the conversation a restored tab
+  was saved on from that first start, before routing (the switch off, a machine not checked, the
+  helper not plugged in, and the rest), so the next save writes it again and the Restart that
+  follows a fix carries on with it.
+- **Text.** app-knowledge says the first Codex session on a machine, and the first after an app
+  update brings a new session helper there, opens on Codex's own Hooks need review screen (the
+  hook command names the helper's per-build folder, and Codex trusts a hook by its exact command),
+  what is lost without that trust, and that the pick opens Codex's own list there. The sentence
+  about a Claude Code tab on a Codex-only machine now says what happens: the usual SSH path, or,
+  for a tab the helper keeps, nothing starts and it says to install Claude Code there.
+- **For phase 3.** Whether the Codex hook command should name a helper path that does not change
+  with each helper build, so the hooks review on a machine survives app updates.
+- **Live check.** The device check's manual branch matches the Check's new failure wording.

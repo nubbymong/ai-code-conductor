@@ -229,6 +229,16 @@ describe('the conversation: resumed by the id its hook events named', () => {
     expect(codexRemoteArgs(opts(co, { conversation: '../x', reconnect: true }), HELPER)).toEqual(['resume', '--last', ...fresh])
   })
 
+  // Review round 2 (finding 1): Restart and pick a conversation is honoured
+  // there: Codex's own list, never the conversation the tab was on.
+  it('a pick asked for opens Codex\'s own list there (`resume` alone), over a known id and over a reconnect', () => {
+    const fresh = codexRemoteArgs(opts(co), HELPER)
+    expect(codexRemoteArgs(opts(co, { pickConversation: true }), HELPER)).toEqual(['resume', ...fresh])
+    expect(codexRemoteArgs(opts(co, { pickConversation: true, conversation: ID }), HELPER)).toEqual(['resume', ...fresh])
+    expect(codexRemoteArgs(opts(co, { pickConversation: true, conversation: ID, reconnect: true }), HELPER)).toEqual(['resume', ...fresh])
+    expect(codexRemoteArgs(opts(co, { pickConversation: false, conversation: ID }), HELPER)).toEqual(['resume', ID, ...fresh])
+  })
+
   it('a hook event names its conversation by Codex\'s session_id, of Codex\'s id shape only', () => {
     expect(codexRemoteConversation({ hook_event_name: 'SessionStart', session_id: ID })).toBe(ID)
     for (const bad of ['', 'not-an-id', `${ID} `, `${ID}\n`, 7, null, undefined, { id: ID }]) {

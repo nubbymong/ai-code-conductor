@@ -20,7 +20,10 @@
 //   `resume <id>` first, for the conversation the tab's own hook events
 //   named (core keeps it across a Restart: RemoteLaunchOptions.conversation);
 //   a reconnect with none known continues the newest one there (`resume
-//   --last`, as Claude Code's launch there takes `--continue`).
+//   --last`, as Claude Code's launch there takes `--continue`). A Restart
+//   and pick a conversation opens Codex's own list there (`resume` alone),
+//   never the conversation the tab was on: the list the resume picker shows
+//   here is a program of this computer's, which does not run there.
 // - The hooks: Codex runs the helper's hook mode for its six events, by the
 //   helper's path alone, its store and session in the CLI's environment
 //   (helperHookCommandFromEnv), so the command is the same for every tab on
@@ -89,10 +92,12 @@ function toolSwitchesOf(settings: RemoteLaunchOptions['settings']): ConductorToo
   return { conductorToolsEnabled: true, conductorTools: conductorToolGroupSwitches(settings?.conductorTools) }
 }
 
-/** Where the launch starts in the conversation: `resume <id>` for the one the
- *  tab's hook events named (an id of Codex's own shape only), `resume
- *  --last` for a reconnect with none known, nothing for a new one. */
-export function codexRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect'>): string[] {
+/** Where the launch starts in the conversation: `resume` alone (Codex's own
+ *  list of conversations) when the user asked to pick one, `resume <id>` for
+ *  the one the tab's hook events named (an id of Codex's own shape only),
+ *  `resume --last` for a reconnect with none known, nothing for a new one. */
+export function codexRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): string[] {
+  if (o.pickConversation === true) return ['resume']
   if (typeof o.conversation === 'string' && CODEX_CONVERSATION_ID_RE.test(o.conversation)) return ['resume', o.conversation]
   return o.reconnect ? ['resume', '--last'] : []
 }

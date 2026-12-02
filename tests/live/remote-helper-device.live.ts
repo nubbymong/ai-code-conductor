@@ -467,7 +467,8 @@ describe('remote helper on a real Linux host', () => {
       expect(machine.claudePath).toMatch(/\/aicc-e2e-bin\/claude$/)
       expect(machine.check.ok, machine.check.detail).toBe(true)
     } else {
-      expect(machine.check.ok || /Claude Code was not found/.test(machine.check.detail ?? '')).toBe(true)
+      // A Check fails for a missing CLI only when neither assistant is there (2.1.3-beta.25).
+      expect(machine.check.ok || /Neither Claude Code nor Codex was found/.test(machine.check.detail ?? '')).toBe(true)
     }
     // The file there is the installer's, by its hash, in its folder, owner-only.
     const there = sshRun(`sha256sum "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"; stat -c %a "$HOME/.aicc" "$HOME/.aicc/${machine.did}" "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"`)

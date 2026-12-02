@@ -2867,13 +2867,26 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(issue('Codex does not run over SSH in this release.')).toBeUndefined()
     // Fix round 1: a Codex-only machine passes its Check (finding 5), and a
     // restored tab carries on with its conversation (finding 6).
-    expect(body('remote-sessions')).toContain('A machine with Codex and no Claude Code passes its Check too; a Claude Code tab on it says to install Claude Code there.')
-    expect(body('remote-sessions')).toContain('and a tab the app brings back when it starts again carry on with the conversation it was on')
+    // Review round 2 (finding 4): only a tab the session helper keeps says to
+    // install Claude Code there; any other takes the usual SSH path.
+    expect(body('remote-sessions')).toContain('A machine with Codex and no Claude Code passes its Check too: a Claude Code tab for it takes the usual SSH path, and one whose session the session helper keeps starts nothing and says to install Claude Code there.')
+    expect(body('remote-sessions')).not.toContain('a Claude Code tab on it says to install Claude Code there')
+    expect(body('remote-sessions')).toContain('With its hooks trusted, Restart, an SSH Persistent session started again after its machine lost it, and a tab the app brings back when it starts again carry on with the conversation it was on.')
+    // Review round 2 (finding 3): Codex's own review of the hooks on each
+    // machine, again after a new session helper there, and what is lost without it.
+    expect(body('remote-sessions')).toContain("The first Codex session on a machine, and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, and Restart and a restart of the app may not carry on with the conversation it was on.")
+    // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
+    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
+    expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
     const k = issue('Codex on another machine (preview): ')!
     expect(k).toContain("runs through the session helper only, on that machine's own Codex sign-in")
     // Fix round 1: what it has now (findings 3 and 6).
     expect(k).toContain('its conversation across Restart and across a restart of the app')
     expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them)')
+    // Review round 2 (finding 3): the hooks review that comes back with a new session helper.
+    expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine, and again for the first after an app update brings a new session helper there")
+    expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     for (const notYet of ['its status line, account and limits', 'the Watchdog', 'prompt buttons, broadcast', 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
     expect(k).toContain('Workaround: ')
     expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
