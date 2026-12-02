@@ -57,9 +57,10 @@
  *      Codex's own run screen (the stricter check: the footer names the tab's
  *      model). The run's CODEX_HOME is new to Codex, so, as on a user's first
  *      Codex session on a machine, Codex first asks to review the app's six
- *      hooks ("Hooks need review"): the app reads that screen as blocked, and
- *      the check answers it once as the user is told to (Trust all and
- *      continue), then waits for the composer.
+ *      hooks ("Hooks need review"; the app reads that screen as blocked), then
+ *      offers a newer model than the tab's: the check answers each once as
+ *      the user does (Trust all and continue; Use existing model, so the tab
+ *      keeps its model), then waits for the composer.
  *   6. Alt+V from outside the terminal: picture C by file.put, only Ctrl+V,
  *      the sentence and Enter typed (the sentence once [Image #1] showed on
  *      the holder's screen); Codex read the picture through the socket, and
@@ -119,6 +120,25 @@ const WAITS = { readyWaitMs: 5_000, placeholderWaitMs: 10_000, enterDelayMs: 700
 const CODEX_VERSION = '0.157.1'
 const CODEX_MODEL = 'gpt-5.5'
 const CODEX_FAKE_KEY = 'sk-e2e-fake-key-not-real'
+/**
+ * The screens Codex 0.157.1 shows before its composer in an account's first
+ * session on a machine, and the option a user picks on each, once (the CI
+ * runs of this check; probes P11, P20 and b25-PR2 answer them the same way).
+ * Each is found by its title, and answered by its marked option: Down or Up to
+ * the option, then Enter.
+ *  - its review of the app's hooks, new to the account: Trust all and
+ *    continue, as Hello Codex tells the user;
+ *  - its offer of a newer model than the tab's: Use existing model, so the
+ *    tab keeps the model it was started with (the stricter ready check reads
+ *    that model in the footer).
+ */
+const CODEX_FIRST_SCREENS = [
+  { kind: 'hooks review', title: /Hooks need review/i, option: 'Trust all and continue' },
+  { kind: 'new model offer', title: /Use existing model/i, option: 'Use existing model' },
+] as const
+/** The mark Codex draws on a menu's chosen option (U+203A; > and U+276F as the probes allow). */
+const MENU_MARK = `[${String.fromCodePoint(0x203a)}>${String.fromCodePoint(0x276f)}]`
+const ESC = String.fromCharCode(27)
 
 let target: SshTarget
 let helper: BundledLinuxHelper
@@ -490,17 +510,15 @@ describe('a picture into a Codex tab through the session helper, read from the s
       clamp: (data) => data,
       remote: { read: () => { const read = tab.screenRead; return read ? read() : Promise.reject(new Error('the tab reads no screen now')) }, models: () => [CODEX_MODEL] },
     })
-    // The run's CODEX_HOME is a new account to Codex, so this is that account's
-    // first session there: Codex opens on its own review of the app's hooks,
-    // new to it ("Hooks need review"), as a user's first Codex session on a
-    // machine does. The app types nothing into that screen (it reads as
-    // blocked), and the user answers it once, as Hello Codex tells them
-    // ("Trust the hooks once ... choose Trust all and continue"). The check
-    // answers it the same way, by the marked option (probe P20's rule on
-    // 0.157.1): Down to "2. Trust all and continue" (Up from 3), then Enter,
-    // once; then Codex's composer.
-    let hooksReview: { screen: string; read: string } | undefined
-    const trustKeys: string[] = []
+    // The run's CODEX_HOME is a new account to Codex, so this is that
+    // account's first session there, and Codex shows what it shows a user
+    // then (CODEX_FIRST_SCREENS): its review of the app's hooks, new to it,
+    // then its offer of a newer model. The app types nothing into either (its
+    // composer rule does not read them as ready; the review reads as
+    // blocked). The check answers each once, as the user does, then waits for
+    // Codex's composer.
+    const firstScreens: Array<{ kind: string; screen: string; read: string; keys: string[] }> = []
+    const markedRe = new RegExp(`^\\s*${MENU_MARK}\\s*(\\d)[.)]\\s`)
     try {
       await until('the Codex tab to read its holder\'s screen', () => !!tab.screenRead, 60_000)
       await until('Codex\'s ready composer on the holder\'s screen', async () => {
@@ -511,36 +529,48 @@ describe('a picture into a Codex tab through the session helper, read from the s
         const seen = readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen
         if (seen === 'ready') return true
         const text = rows.lines.map((l) => l.text)
-        if (!text.some((t) => /Hooks need review/i.test(t)) || trustKeys.includes('\r')) return false
-        // The first look that shows the review whole (its count line drawn).
-        if (!hooksReview || !/hooks? (?:is|are) new or changed/i.test(hooksReview.screen)) hooksReview = { screen: text.join('\n'), read: seen }
-        // The marked option's number (Codex marks it with U+203A; > and U+276F as probe P20 allows).
-        const marked = text.map((t) => /^\s*[\u203A>\u276F]\s*(\d)[.)]\s/.exec(t)?.[1]).find((n) => n !== undefined)
-        const key = marked === '2' && text.some((t) => /^\s*[\u203A>\u276F]\s*2[.)]\s*Trust all and continue\b/.test(t)) ? '\r' : marked === '3' ? '\u001b[A' : '\u001b[B'
-        if (trustKeys.length >= 6) throw new Error(`Codex's hooks review did not take its answer (keys ${JSON.stringify(trustKeys)})`)
-        trustKeys.push(key)
+        const answered = (kind: string) => firstScreens.some((f) => f.kind === kind && f.keys.includes('\r'))
+        const present = CODEX_FIRST_SCREENS.filter((s) => text.some((t) => s.title.test(t)))
+        // One not answered yet; an answered one still on screen is waiting for its redraw.
+        const first = present.find((s) => !answered(s.kind))
+        if (!first) return false
+        // The menu's marked option and the user's, by their numbers; either missing: not drawn whole yet.
+        const marked = text.map((t) => markedRe.exec(t)?.[1]).find((n) => n !== undefined)
+        const wantedRe = new RegExp(`^\\s*(?:${MENU_MARK}\\s*)?(\\d)[.)]\\s*${first.option}\\b`)
+        const wanted = text.map((t) => wantedRe.exec(t)?.[1]).find((n) => n !== undefined)
+        if (marked === undefined || wanted === undefined) return false
+        let met = firstScreens.find((f) => f.kind === first.kind)
+        if (!met) { met = { kind: first.kind, screen: '', read: seen, keys: [] }; firstScreens.push(met) }
+        met.screen = text.join('\n')
+        met.read = seen
+        if (met.keys.length >= 6) throw new Error(`Codex's ${first.kind} did not take its answer (keys ${JSON.stringify(met.keys)})`)
+        const key = marked === wanted ? '\r' : Number(marked) < Number(wanted) ? `${ESC}[B` : `${ESC}[A`
+        met.keys.push(key)
         tab.write(key)
         // The screen redraws before the next look.
         await sleep(600)
         return false
       }, 120_000)
     } catch (err) {
-      note('codex-hooks-review', hooksReview ?? null)
-      note('codex-trust-keys', trustKeys)
+      note('codex-first-screens', firstScreens)
       note('codex-start-screen', await codexScreenText())
       note('codex-start-output-tail', out.slice(-4000))
       throw err
     }
-    note('codex-hooks-review', hooksReview ?? null)
-    note('codex-trust-keys', trustKeys)
-    // The first session on the account showed the review of the app's six
-    // hooks, the app read it as blocked (so it typed nothing into it), and
-    // the user's one answer, Trust all and continue, took it to the composer.
-    expect(hooksReview, 'Codex did not ask to review the app\'s hooks on a new account').toBeDefined()
-    expect(hooksReview!.read).toBe('blocked')
-    expect(hooksReview!.screen).toContain(`${CODEX_HOOK_EVENTS.length} hooks are new or changed`)
-    expect(trustKeys.at(-1)).toBe('\r')
-    expect(trustKeys.filter((k) => k === '\r')).toHaveLength(1)
+    note('codex-first-screens', firstScreens)
+    // The account's first session showed the review of the app's six hooks,
+    // read as blocked (so the app typed nothing into it) ...
+    const hooks = firstScreens.find((f) => f.kind === 'hooks review')
+    expect(hooks, 'Codex did not ask to review the app\'s hooks on a new account').toBeDefined()
+    expect(hooks!.read).toBe('blocked')
+    expect(hooks!.screen).toContain(`${CODEX_HOOK_EVENTS.length} hooks are new or changed`)
+    // ... and each first screen was one the app does not read as ready,
+    // answered by one Enter on the user's option.
+    for (const f of firstScreens) {
+      expect(f.read, f.kind).not.toBe('ready')
+      expect(f.keys.filter((k) => k === '\r'), f.kind).toHaveLength(1)
+      expect(f.keys.at(-1), f.kind).toBe('\r')
+    }
     note('codex-start-screen', await codexScreenText())
     // The holder answered ok: the socket is the session's, and the paste is served through it.
     expect(tab.pasteByDataControl, logs.filter((l) => l.includes('data-control')).join('\n')).toBe(true)

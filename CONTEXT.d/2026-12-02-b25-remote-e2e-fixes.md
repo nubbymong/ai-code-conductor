@@ -27,7 +27,11 @@ failed four cases. Two causes.
   it, which is right. The step now answers it as the user does (Down to "2. Trust all and continue",
   Enter, once, by the marked option, as probe P20 does on 0.157.1) and asserts what the user saw:
   the review of the app's six hooks, read as blocked, then the composer. Step 6's `busy` was the
-  same screen.
+  same screen. The second dispatch showed the next first-session screen: Codex's offer of a newer
+  model than the tab's gpt-5.5 ("1. Try new model / 2. Use existing model"). The step answers it
+  as probes P11 and b25-PR2 do on 0.157.1 (Use existing model, so the tab keeps the model the
+  stricter ready check reads in the footer), from one table of first screens, each answered once
+  and each read as not ready by the app.
 
 Tests: `tests/unit/remote-helper/end-folder-held.test.ts` (End after `held`: a gone holder, a
 holder that drops its record late, a record that stays, other refusals not retried; the three
