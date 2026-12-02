@@ -17,7 +17,7 @@
  * never by an argument, and nothing of any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
@@ -96,6 +96,39 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
     expect(Object.keys(PLAIN_WHY)).toEqual([])
+  })
+
+  // planning #488's review (MAJOR): the helper answers only a sudo the tab's
+  // command (its own, then its container's entry) calls by that name; the
+  // usual path types the saved password at any sudo prompt after it.
+  it('a saved sudo password with a command that calls no sudo by that name keeps the usual path, saying why; by name, its own or its container entry\'s, it goes through', () => {
+    const notByName = { via: 'today', why: ROUTE_WHY.sudoNotByName }
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(notByName)
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '/usr/bin/sudo -v', sudoPassword: 'pw' } })).toEqual(notByName)
+    // A container entered with no sudo, and a sudo only in the script before it.
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(notByName)
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(notByName)
+    // The container's own sudo calls it by name.
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
+    // A partner terminal never enters the container: its entry's sudo is not its.
+    expect(shellTab({ partner: true, ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(notByName)
+    expect(shellTab({ partner: true, ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
+    // No saved sudo password, or no command: nothing to type on either path.
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh' } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '  ', sudoPassword: 'pw' } })).toEqual(AWAY)
+    // A helper-only (Codex) config's plain terminal goes through all the same.
+    expect(shellTab({ helperOnly: true, ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(AWAY)
+  })
+
+  it('helperPostConnect: the command, then a Terminal only tab\'s container entry, joined by &&; none for spaces only', () => {
+    const runtime = { type: 'container' as const, container: 'dev', sudo: true }
+    expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, true)).toBe('cd /srv && sudo docker exec -it dev bash')
+    expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, false)).toBe('cd /srv')
+    expect(helperPostConnect({ runtime }, true)).toBe('sudo docker exec -it dev bash')
+    expect(helperPostConnect({ runtime }, false)).toBeUndefined()
+    expect(helperPostConnect({ postCommand: ' \t ' }, true)).toBeUndefined()
+    expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
   })
 
   it('a Runtime the app does not compose keeps the usual path, which refuses it and says why', () => {

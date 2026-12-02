@@ -350,3 +350,23 @@ export function opensShell(input: readonly string[]): boolean {
 export function postCommandOpensShell(command: string): boolean {
   return simpleCommands(command).some(opensShell)
 }
+
+/**
+ * 2.1.3-beta.26 (planning #488 review): whether a post-connect command calls
+ * `sudo` by that name, as one of its own simple commands: one whose first
+ * word, past assignments and reserved words (`if`, `then`, `do`, `!`, `{`
+ * and the like), is `sudo`, quotes and backslashes removed. That is the only
+ * sudo the post-connect wrappers' `sudo` function answers through the
+ * session helper with a config's saved sudo password
+ * (remote-helper/session.ts SUDO_STEP): a sudo inside a script the command
+ * runs, one called by its folder (`/usr/bin/sudo`), and one another program
+ * runs (`env`, `exec`, `command`, `xargs`, `nohup`, `time`, a `sh -c` text)
+ * are not it. A reading of the text, not a shell, as postCommandOpensShell's.
+ */
+export function callsSudoByName(command: string): boolean {
+  return simpleCommands(command).some((input) => {
+    let i = 0
+    while (i < input.length && (RESERVED.has(input[i]) || ASSIGNMENT.test(input[i]))) i++
+    return input[i] === 'sudo'
+  })
+}

@@ -169,6 +169,9 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // through the helper (below), and from planning #488 one with a sudo
     // password saved for it too; this one keeps the usual path.
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
+    // planning #488's review (MAJOR): a saved sudo password whose command
+    // calls no sudo by that name, which the usual path types it for.
+    ['a saved sudo password and a post-connect command whose sudo is in a script', { ...SSH_TAB, postCommand: './bring-up.sh', sudoPassword: 'pw' }, true, MACHINE, ROUTE_WHY.sudoNotByName],
     // 2.1.3-beta.26 (planning #487): here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, ROUTE_WHY.windowsHost],
@@ -213,6 +216,8 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['whose Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, MACHINE, ROUTE_WHY.containerUnread],
     ['in a container, on a login shell outside the sh family', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
+    // planning #488's review (MAJOR): a saved sudo password, a container entered with no sudo, and a sudo only in a script.
+    ['whose saved sudo password is for a sudo in a script, before its container', { ...SSH_TAB, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' }, MACHINE, ROUTE_WHY.sudoNotByName],
     ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {
@@ -228,6 +233,23 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
       expect(isRemoteHelperTab('route-shell')).toBe(false)
     })
   }
+
+  // planning #488's review: a partner terminal never enters its config's
+  // container, so its container's sudo is not its command's (route.ts
+  // RouteInput.partner, from its PTY id).
+  it('a partner terminal whose saved sudo password is for a sudo in a script (its config\'s container entered with sudo, which a partner never runs): the usual path, saying why', () => {
+    const id = 'route-shell-s1-partner'
+    const tab: SSHOptions = { ...SSH_TAB, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' }
+    forgetRemoteHelperTab(id)
+    setRemoteHelperDeps(null)
+    const before = spawnSsh(id, tab, { shellOnly: true })
+    expect(before, 'the usual path reached node-pty').not.toBeNull()
+    plugIn(true, MACHINE)
+    expect(spawnSsh(id, tab, { shellOnly: true })).toEqual(before)
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.sudoNotByName}`)
+    forgetRemoteHelperTab(id)
+  })
 
   // Off by default: only a switch saved exactly true turns it on.
   const offBy: Array<[string, Record<string, unknown> | null]> = [

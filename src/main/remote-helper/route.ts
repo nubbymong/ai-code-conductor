@@ -86,12 +86,23 @@
  * (`container`): its CLI would run inside the container, where the session
  * helper (its status line, hook events, tools and image paste) is not.
  *
+ * planning #488's review (MAJOR): the helper answers only a sudo the command
+ * calls by that name (SUDO_STEP's function); the usual path types the saved
+ * password at the first sudo prompt after the command, whatever ran that
+ * sudo (a script, `/usr/bin/sudo`, `env X=1 sudo`, a Makefile). So a config
+ * that saves a sudo password, whose command (its own, and a Terminal only
+ * tab's container entry after it: helperPostConnect) calls no sudo by that
+ * name, keeps the usual path (`sudoNotByName`), where the user would
+ * otherwise type the password the config saves (D14). A helper-only tab
+ * (Codex) and a tab whose session the helper keeps (marked) have no usual
+ * path, so they go through the helper all the same.
+ *
  * This file imports nothing of Electron.
  */
 import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
-import { postCommandOpensShell } from '../../shared/post-connect-shape'
+import { callsSudoByName, postCommandOpensShell } from '../../shared/post-connect-shape'
 import type { HolderKind } from './scripts'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 
@@ -141,6 +152,10 @@ export interface RouteInput {
    *  or null when it can. Absent: no password sign-in is plugged in, so such
    *  a tab keeps the usual path. */
   passwordSignIn?: string | null
+  /** 2.1.3-beta.26 (planning #488 review): with `shellOnly`, a partner
+   *  terminal, which never enters its config's container (helperPostConnect;
+   *  index.ts plainTerminalOf). Absent or false: a Terminal only tab. */
+  partner?: boolean
 }
 
 /** Why each tab takes the usual path, as the log line says it. */
@@ -172,6 +187,12 @@ export const ROUTE_WHY = {
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
    *  where the usual path starts the CLI inside it. */
   postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends',
+  /** 2.1.3-beta.26 (planning #488 review): a config that saves a sudo
+   *  password, whose command calls no sudo by that name
+   *  (post-connect-shape.ts callsSudoByName): a sudo in a script it runs, or
+   *  by its folder, which the usual path types the saved password for, and
+   *  the session helper does not answer (session.ts SUDO_STEP). */
+  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (the usual SSH path types the saved password at any sudo prompt after the command)',
   /** 2.1.3-beta.26 (planning #487): a config that keeps a password, where
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
@@ -191,6 +212,9 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
   containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
   postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it',
+  /** planning #488's review: never given to a helper-only tab (it goes
+   *  through the helper all the same), worded for one all the same. */
+  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview',
 }
 
 /** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
@@ -215,6 +239,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   containerUnread: 'mend its config\'s Runtime settings (the container name or folder), then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
+  sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsHost: 'point its config at a Linux machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -290,6 +315,13 @@ export function routeSshTab(i: RouteInput): Route {
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.
   if (postCommand && !i.shellOnly && postCommandOpensShell(ssh.postCommand ?? '')) return today('postCommandOpens')
+  // planning #488's review: the helper answers only a sudo its command calls
+  // by that name (SUDO_STEP), where the usual path types the saved password
+  // at any sudo prompt after the command. A tab with no usual path (Codex,
+  // or one whose session the helper keeps) goes through the helper all the
+  // same: that beats starting nothing, and such a sudo asks in its terminal.
+  const command = helperPostConnect(ssh, i.shellOnly && i.partner !== true)
+  if (!helperOnly && !marked && !!ssh.sudoPassword && command !== undefined && !callsSudoByName(command)) return today('sudoNotByName')
   // A new SSH Persistent session needs a machine that keeps it past a logout;
   // a marked one is held there already, and its holder answers for itself.
   if (persistent && !marked) {
@@ -307,6 +339,25 @@ export function routeSshTab(i: RouteInput): Route {
  *  ends with its tab, as its plain connection does on the usual path). */
 export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: boolean): boolean {
   return ssh.detachable !== false && !shellOnly
+}
+
+/**
+ * 2.1.3-beta.26 (planning #488): the text a tab's login shell runs through
+ * the helper before its shell or its CLI (the post-connect wrappers'
+ * AICC_POST_CONNECT): its config's own post-connect command and, when
+ * `entersContainer` (a Terminal only tab, never a partner terminal or a CLI
+ * tab), its container's entry after it, joined by `&&`, as the usual path
+ * types the two (pty-manager.ts: the command, then the container's entry).
+ * The entry is composeRuntimeCommand's, which throws for container settings
+ * it does not accept (the route keeps such a tab on the usual path, which
+ * says so). Undefined when there is none (a command of spaces only is none).
+ * A legacy docker post-connect command is the command, as it is written.
+ */
+export function helperPostConnect(ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>, entersContainer: boolean): string | undefined {
+  const own = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
+  const entry = entersContainer ? composeRuntimeCommand(ssh.runtime) : undefined
+  const parts = [own, entry].filter((c): c is string => c !== undefined)
+  return parts.length > 0 ? parts.join(' && ') : undefined
 }
 
 /** 2.1.3-beta.26 (planning #488): whether a config's container settings

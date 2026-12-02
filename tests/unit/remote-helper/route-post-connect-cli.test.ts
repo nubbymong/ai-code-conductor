@@ -75,6 +75,34 @@ describe('route: a CLI tab with a post-connect command goes through the session 
     expect(codexTab({ ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(AWAY)
   })
 
+  // planning #488's review (MAJOR): the helper answers only a sudo the command
+  // calls by that name; the usual path types the saved password at any sudo
+  // prompt after the command (a script's, /usr/bin/sudo's), so such a config
+  // keeps it there. Codex has no usual path: it goes through all the same.
+  it('a saved sudo password with a command that calls no sudo by that name: the usual path for Claude Code, saying why; Codex and a kept tab through the helper; by name, both through', () => {
+    for (const postCommand of ['./bring-up.sh', 'cd /srv && /usr/bin/sudo -v', 'env X=1 sudo -v', 'make install']) {
+      const ssh = { ...PLAIN, postCommand, sudoPassword: 'pw' }
+      expect(claudeTab({ ssh })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
+      expect(claudeTab({ ssh: { ...ssh, detachable: undefined } })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
+      expect(codexTab({ ssh })).toEqual(AWAY)
+      // A kept tab has no usual path either: through the helper, which beats starting nothing.
+      expect(claudeTab({ ssh: { ...ssh, detachable: undefined }, standing: { ...NEW, marked: true } })).toEqual(KEPT)
+      // With no saved sudo password, nothing is typed on either path: through the helper.
+      expect(claudeTab({ ssh: { ...ssh, sudoPassword: undefined } })).toEqual(AWAY)
+      expect(claudeTab({ ssh: { ...ssh, sudoPassword: '' } })).toEqual(AWAY)
+    }
+    for (const postCommand of ['sudo -v && ./bring-up.sh', 'cd /srv && sudo systemctl restart app']) {
+      expect(claudeTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
+      expect(codexTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
+    }
+    // A CLI tab never enters its container: a Runtime's sudo is not its command's (and a container keeps the usual path anyway).
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
+    expect(ROUTE_WHY.sudoNotByName).toBe('its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (the usual SSH path types the saved password at any sudo prompt after the command)')
+    expect(HELPER_ONLY_STEP.sudoNotByName).toBe('have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart')
+    expect(ROUTE_WHY.sudoNotByName).not.toMatch(/Claude Code/)
+    expect(ROUTE_WHY.sudoNotByName).not.toContain(String.fromCharCode(0x2014))
+  })
+
   it('a login shell outside the sh family: the usual path for Claude Code, nothing and its step for Codex; a command of spaces only is none', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
     expect(codexTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'nothing', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })

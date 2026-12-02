@@ -66,10 +66,10 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits } from '../session-helper/protocol'
-import { composeRuntimeCommand, isContainerRuntime } from '../../shared/container-command'
+import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
@@ -618,6 +618,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       switchOn: true,
       ssh,
       shellOnly: options.shellOnly === true,
+      // planning #488's review: a partner terminal never enters its config's container.
+      partner: isPartnerPtyId(sessionId),
       machine: d.machines.findByTarget(ssh),
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
@@ -790,13 +792,13 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
  *  tab on the usual path, which says so). Leaving the container leaves the
  *  tab at its login shell on the machine, as on the usual path. A legacy
  *  docker post-connect command is run as it is written. A partner terminal
- *  never enters one (its config's Runtime is not its). */
+ *  never enters one (its config's Runtime is not its). The text is the
+ *  route's own (route.ts helperPostConnect), so the route reads the sudo it
+ *  calls from what the tab runs (planning #488's review). */
 export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>): PlainTerminal {
   const partner = isPartnerPtyId(sessionId)
-  const own = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
-  const entry = partner ? undefined : composeRuntimeCommand(ssh.runtime)
-  const postCommand = [own, entry].filter((c): c is string => c !== undefined).join(' && ')
-  return { partner, ...(postCommand !== '' ? { postCommand } : {}) }
+  const postCommand = helperPostConnect(ssh, !partner)
+  return { partner, ...(postCommand !== undefined ? { postCommand } : {}) }
 }
 
 /**
@@ -1074,7 +1076,12 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   let route: Route
   try {
     // As a plain SSH tab: the sign-in ends with its tab, and no tmux question applies.
-    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
+    // It never runs the config's post-connect command (below), so none of
+    // that command's reasons (its login shell, a shell it opens, a sudo it
+    // does not call by name: planning #488's review) holds it back; a legacy
+    // docker command is still read as the container it names.
+    const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
+    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
   }

@@ -5,9 +5,12 @@
  * SSH path, which starts the CLI inside that shell; through the session
  * helper the CLI would start only after that shell ends. Every other command
  * is a step before the CLI, through the helper.
+ *
+ * planning #488's review: which commands call sudo by that name
+ * (callsSudoByName), the only sudo the session helper answers.
  */
 import { describe, it, expect } from 'vitest'
-import { postCommandOpensShell, simpleCommands } from '../../../src/shared/post-connect-shape'
+import { callsSudoByName, postCommandOpensShell, simpleCommands } from '../../../src/shared/post-connect-shape'
 
 const OPENS: Array<[string, string]> = [
   ['a login shell as root', 'sudo -i'],
@@ -149,5 +152,55 @@ describe('simpleCommands: the words of each simple command', () => {
 
   it('drops a comment, and a line joined by a backslash is one line', () => {
     expect(simpleCommands('# note\ncd /x \\\n  && bash # tail')).toEqual([['cd', '/x'], ['bash']])
+  })
+})
+
+// planning #488's review (MAJOR): the helper answers only a sudo the command
+// calls by that name (remote-helper/session.ts SUDO_STEP's function); a config
+// whose command calls none that way, and saves a sudo password, keeps the
+// usual SSH path (route.ts sudoNotByName), which types it at any sudo prompt.
+const BY_NAME: Array<[string, string]> = [
+  ['at the start', 'sudo -v'],
+  ['after &&', 'cd /srv && sudo systemctl restart app'],
+  ['after ;', 'cd /srv; sudo -v'],
+  ['after ||', 'test -e /run/app || sudo systemctl start app'],
+  ['in a pipe', 'echo on | sudo tee /sys/x'],
+  ['in a subshell', '(sudo -v)'],
+  ['in a group', '{ sudo -v; }'],
+  ['after !', '! sudo -n true'],
+  ['after then', 'if test -e x; then sudo -v; fi'],
+  ['after do', 'for i in 1; do sudo -v; done'],
+  ['after else', 'if false; then :; else sudo -v; fi'],
+  ['after if', 'if sudo -n true; then :; fi'],
+  ['after an assignment (the function still runs)', 'LANG=C sudo -v'],
+  ['on its own line', 'cd /srv\nsudo -v'],
+  ['in a command substitution', 'echo $(sudo cat /etc/x)'],
+  ['in backquotes', 'echo `sudo cat /etc/x`'],
+  ['quoted (a function is still found by its name)', "'sudo' -v"],
+  ['a container entry the app composes', 'cd /srv && sudo docker exec -it dev bash'],
+]
+const NOT_BY_NAME: Array<[string, string]> = [
+  ['a script', './bring-up.sh'],
+  ['by its folder', '/usr/bin/sudo -v'],
+  ['run by env', 'env X=1 sudo -v'],
+  ['run by exec', 'exec sudo -i'],
+  ['run by command', 'command sudo -v'],
+  ['run by xargs', 'echo x | xargs sudo rm'],
+  ['run by nohup', 'nohup sudo x'],
+  ['run by time', 'time sudo -v'],
+  ['in a sh -c text', "sh -c 'sudo -v'"],
+  ['a word that starts with sudo', 'sudoedit /etc/x'],
+  ['an argument', 'echo sudo'],
+  ['a comment', 'cd /srv # sudo -v'],
+  ['make', 'make install'],
+  ['nothing', '   '],
+]
+
+describe('callsSudoByName: a post-connect command that calls sudo by that name (planning #488 review)', () => {
+  for (const [what, command] of BY_NAME) it(`calls it: ${what} (${JSON.stringify(command)})`, () => {
+    expect(callsSudoByName(command)).toBe(true)
+  })
+  for (const [what, command] of NOT_BY_NAME) it(`does not: ${what} (${JSON.stringify(command)})`, () => {
+    expect(callsSudoByName(command)).toBe(false)
   })
 })

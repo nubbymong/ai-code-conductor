@@ -358,6 +358,31 @@ describe('a sign-in tab (3.1.4)', () => {
     }
   })
 
+  // planning #488's review: the sign-in never runs the config's command, so
+  // none of that command's reasons holds it back: a saved sudo password whose
+  // sudo is in a script (sudoNotByName), and a command that opens a shell of
+  // its own (postCommandOpens), each of which keeps a CLI tab off the helper.
+  for (const [i, [name, more]] of ([
+    ['a saved sudo password whose sudo is in a script', { postCommand: './bring-up.sh', sudoPassword: 'pw' }],
+    ['a command that opens a shell of its own', { postCommand: 'tmux attach -t main' }],
+  ] as Array<[string, Partial<SSHOptions>]>).entries()) {
+    it(`whose config has ${name} starts the CLI's sign-in all the same`, async () => {
+      folders.delete('profile-personal')
+      const id = `signin-shape-${i}`
+      start(id, { profileId: 'profile-personal', remoteAccountSignIn: true, ssh: { ...SSH_TAB, ...more } })
+      await until(() => launchOf() !== null || shown(id).includes('Sign in on this machine did not start'))
+      try {
+        expect(shown(id)).not.toContain('Sign in on this machine did not start')
+        expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
+        expect(launchOf()?.env).not.toHaveProperty(POST_CONNECT_ENV)
+      } finally {
+        holder.exitChild(0)
+        await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+        forgetRemoteHelperTab(id)
+      }
+    })
+  }
+
   it('never takes the usual path: with the switch off, or no account named, it starts nothing and says why', async () => {
     switchOn = false
     const off = start('signin-off', { profileId: 'profile-personal', remoteAccountSignIn: true })
