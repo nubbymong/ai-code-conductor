@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "21271d674a76233b2c2d3eaa7c89226be906468ab8b08ab3036b5a76de5357d7",
-  "manifestHead": "a0d14251feae55f96a054ef7fa2db51043873852",
+  "manifestPathDigest": "97454a8c5dce2ca6e911f0686992d8cc56668b9a4d91d253161a9ec968b5b9b4",
+  "manifestHead": "5e4a15865f7860964fa81e19be366cca2686b068",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7598,6 +7598,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 (nubbymong/aicc_planning#446) live file (tests/live/remote-review.live.ts): probes PV1 and PV2 through the app's own code against a Linux host (the run mode with no terminal, the review argv with the prompt on stdin and JSON events out, the host read byte for byte equal to review-diff.ts here), the gate they decide (the app build's REMOTE_REVIEW_PROVEN entry by architecture, which a host line's PASS prints), and one codex_review from a Claude Code tab through the relay, run on the machine; dispatch-only remote-helper-e2e job and host lines (WP1.38, WP1.68)",
       "note": "never part of the unit suite: the default vitest config takes no live file"
+    },
+    {
+      "path": "tests/live/remote-sudo.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #488) live file (tests/live/remote-sudo.live.ts): sudo in a post-connect command answered through the session helper with the config's saved sudo password, and a Terminal only tab's container entered through it, in the dispatch-only remote_helper_e2e job; it names Codex only in its header, among the shapes it cannot reach (a real Claude Code or Codex after the command: a stand-in CLI runs there). No legacy Codex surface (WP1.68); tests/live/remote-sudo.live.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",

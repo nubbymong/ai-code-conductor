@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T21:05:45.057Z",
-  "head": "a0d14251feae55f96a054ef7fa2db51043873852",
-  "tree": "9815bcff19d43536de328974739d30ad4a63eb53",
+  "generatedAt": "2026-12-02T22:23:58.768Z",
+  "head": "5e4a15865f7860964fa81e19be366cca2686b068",
+  "tree": "c57818fb1e253b32f0405f6260616471059686da",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4260,
-  "excludedFileCount": 704,
-  "scannedFileCount": 3556,
+  "trackedFileCount": 4266,
+  "excludedFileCount": 705,
+  "scannedFileCount": 3561,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1253,
-  "pathDigest": "21271d674a76233b2c2d3eaa7c89226be906468ab8b08ab3036b5a76de5357d7",
+  "matchedPathCount": 1254,
+  "pathDigest": "97454a8c5dce2ca6e911f0686992d8cc56668b9a4d91d253161a9ec968b5b9b4",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -148,7 +148,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 112
+      "lineCount": 113
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 201
+      "lineCount": 202
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -219,7 +219,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 43
+      "lineCount": 44
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -3998,7 +3998,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 290
+      "lineCount": 292
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -5259,6 +5259,13 @@
         "P13"
       ],
       "lineCount": 96
+    },
+    {
+      "path": "tests/live/remote-sudo.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",
@@ -8082,7 +8089,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 15
+      "lineCount": 16
     },
     {
       "path": "tests/unit/remote-helper/route-password.test.ts",
@@ -8097,7 +8104,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 9
     },
     {
       "path": "tests/unit/remote-helper/route-post-connect-cli.test.ts",
@@ -8106,7 +8113,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 20
+      "lineCount": 19
     },
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",
@@ -9815,7 +9822,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
