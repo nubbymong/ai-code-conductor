@@ -77,11 +77,13 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
   setReviewerDefault: z.object({ providerId, accountId: accountId.nullable() }).strict(),
   // Usage track MP3: the reply channel is the preload's exact private shape,
   // so a stream can address no other listener in the caller's renderer.
-  // MP8 round 2 (ADR-022 bound 7): `read` is true only for the page's own
-  // asks (opening it, Refresh, a card's Retry); absent, nothing is read
-  // afresh.
-  usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE), read: z.boolean().optional() }).strict(),
-  usageOne: z.object({ accountId, read: z.boolean().optional() }).strict(),
+  // nubbymong/aicc_planning#509: the page never reads. There is no `read`
+  // key (it once let the page's own asks start a fresh read): a request that
+  // carries one is not valid, so nothing in a renderer can start a read that
+  // would bypass the background check's spacing and pause. An idle account is
+  // read by main alone (accounts-service.ts backgroundUsageRead).
+  usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE) }).strict(),
+  usageOne: z.object({ accountId }).strict(),
 } as const
 
 const refusal = (code: AccountsFailure['code'], message: string): AccountsFailure => ({ ok: false, code, message })
@@ -262,7 +264,7 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
     usageOnes.set(sender.id, mine)
     const unsubscribe = stopOnLeave(sender, stop)
     try {
-      return await svc.readAccountUsage({ accountId: i.accountId }, { read: i.read === true, signal: stop.signal })
+      return await svc.readAccountUsage({ accountId: i.accountId }, { signal: stop.signal })
     } finally {
       unsubscribe()
       mine.delete(stop)
@@ -282,7 +284,7 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
       return await svc.streamAccountUsage({ providerId: i.providerId }, (view) => {
         if (!live()) return
         try { sender.send(i.channel, view) } catch { /* a renderer going away never breaks the stream */ }
-      }, { shouldContinue: live, signal: stop.signal, read: i.read === true })
+      }, { shouldContinue: live, signal: stop.signal })
     } finally {
       unsubscribe()
       if (usageStreams.get(key)?.gen === gen) usageStreams.delete(key)

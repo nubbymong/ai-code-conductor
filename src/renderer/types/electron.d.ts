@@ -1122,14 +1122,14 @@ export interface ElectronAPI {
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<ProviderAccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off. */
-    /** `read` (MP8 round 2, ADR-022 bound 7): only for the page's own asks
-     *  (opening it, Refresh); otherwise nothing is read afresh. */
-    usageStream: (providerId: ProviderAccountsProviderId, onResult: (view: ProviderAccountUsageView) => void, opts?: { read?: boolean }) => Promise<ProviderUsageStreamResult>
+    /** The page never starts a read (aicc_planning#509): what it shows is
+     *  what main holds, and an idle account is read by main's background
+     *  check. */
+    usageStream: (providerId: ProviderAccountsProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     /** Usage track MP8: the page closed; its stream for the provider stops,
      *  a fresh read under way included. */
     usageStreamStop?: (providerId: ProviderAccountsProviderId) => Promise<ProviderAccountsResult>
-    /** `read`: only for a card's Retry. */
-    usageOne: (accountId: string, opts?: { read?: boolean }) => Promise<ProviderAccountsResult<{ usage: ProviderAccountUsageView }>>
+    usageOne: (accountId: string) => Promise<ProviderAccountsResult<{ usage: ProviderAccountUsageView }>>
   }
 }
 

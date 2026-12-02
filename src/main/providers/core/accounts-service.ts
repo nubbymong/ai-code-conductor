@@ -2827,11 +2827,13 @@ export class AccountsService {
     return p as ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> }
   }
 
-  /** One account's allowance view (plan section 3): a card's Retry, or an
-   *  account the page saw change. A closed account may be read afresh
-   *  (usage track MP8), never from a kept reading. A provider that is off,
-   *  not set up, or whose setting cannot be read reads nothing at all (D5).
-   *  An archived account is not served. */
+  /** One account's allowance view (plan section 3): an account the page saw
+   *  change. With `read` a closed account is read afresh (usage track MP8),
+   *  never from a kept reading; `read` is in-process only: the IPC carries no
+   *  such key (aicc_planning#509: the page never reads), and main's own
+   *  background read is backgroundUsageRead. A provider that is off, not set
+   *  up, or whose setting cannot be read reads nothing at all (D5). An
+   *  archived account is not served. */
   async readAccountUsage(input: { accountId: string }, opts: { read?: boolean; signal?: AbortSignal } = {}): Promise<AccountsResult<{ usage: ProviderAccountUsageView }>> {
     const id = input && typeof input === 'object' ? (input as { accountId?: unknown }).accountId : undefined
     if (typeof id !== 'string' || !id) return failure('not-found')

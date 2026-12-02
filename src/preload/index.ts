@@ -769,10 +769,12 @@ export interface ElectronAPI {
     resolveConflict: (req: ResolveConflictRequest) => Promise<AccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
-     *  on a private per-call channel; nothing for a provider that is off. */
-    usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void, opts?: { read?: boolean }) => Promise<ProviderUsageStreamResult>
+     *  on a private per-call channel; nothing for a provider that is off.
+     *  The page never starts a read (aicc_planning#509): what it shows is what
+     *  main holds, and an idle account is read by main's background check. */
+    usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
-    usageOne: (accountId: string, opts?: { read?: boolean }) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
+    usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
   }
   github: GitHubBridge
   hooks: HooksBridge
@@ -1618,18 +1620,18 @@ const electronAPI: ElectronAPI = {
     // PROVIDER_USAGE_RESULT_RE), subscribed before the invoke and removed when
     // the stream ends, so overlapping streams never cross.
     // MP8 round 2: every view main sent arrives before the stream is done
-    // (streamOnChannel). `read` only for the page's own asks (ADR-022 bound 7).
-    usageStream: (providerId, onResult, opts) => {
+    // (streamOnChannel). Nothing here asks main to read afresh (#509).
+    usageStream: (providerId, onResult) => {
       const channel = `providerAccounts:usageResult:${randomId()}`
       return streamOnChannel<ProviderAccountUsageView, ProviderUsageStreamResult>(
         channel,
-        () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId, channel, ...(opts?.read === true ? { read: true } : {}) }),
+        () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId, channel }),
         onResult,
         (reply) => !!reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true,
       )
     },
     usageStreamStop: (providerId) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM_STOP, { providerId }),
-    usageOne: (accountId, opts) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId, ...(opts?.read === true ? { read: true } : {}) }),
+    usageOne: (accountId) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId }),
   },
   github: {
     // Asked with `readState`, so the answer says whether the file read: the
