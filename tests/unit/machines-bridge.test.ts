@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
 await import('../../src/preload/index')
 const api = el.exposed.electronAPI as any
 
-beforeEach(() => { el.ipcRenderer.invoke.mockClear() })
+beforeEach(() => { el.ipcRenderer.invoke.mockClear(); el.ipcRenderer.on.mockClear(); el.ipcRenderer.removeListener.mockClear() })
 
 describe('Machines channel names', () => {
   it('pins each channel string', () => {
@@ -73,12 +73,33 @@ describe('Machines preload bridge', () => {
     expect(await api.machines.endSession('x')).toBe(answer)
   })
 
-  it('offers no push but the two of the machines\' accounts: the page reads on open, on Refresh and after each action', () => {
+  it('offers no push but the two of the machines\' accounts and the sign-in question: the page reads on open, on Refresh and after each action', () => {
     expect(Object.keys(api.machines).sort()).toEqual(['endSession', 'reattach', 'remote', 'runSelfTest', 'status'])
     // 2.1.3-beta.19 section 1.2: the kept sessions (asked, never pushed), End of one, End of a tab's own.
     // 2.1.3-beta.20 section 3: the machines' accounts (asked), a sign-out, and two pushes: a machine's
     // accounts after each read, and a helper tab's account notice.
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'prepare', 'remove', 'sessions', 'state'])
+    // 2.1.3-beta.26 (planning #487): the sign-in dialog's question (a push) and its answer.
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'prepare', 'remove', 'sessions', 'signInAnswer', 'state'])
+  })
+
+  it('2.1.3-beta.26 (planning #487): the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {
+    const ipc = IPC as unknown as Record<string, string>
+    expect(ipc.REMOTE_SIGN_IN_ASK).toBe('machines:remote:signInAsk')
+    expect(ipc.REMOTE_SIGN_IN_ANSWER).toBe('machines:remote:signInAnswer')
+    el.ipcRenderer.on.mockClear()
+    el.ipcRenderer.removeListener.mockClear()
+    const off = api.machines.remote.onSignInAsk(() => {})
+    expect(el.ipcRenderer.on.mock.calls.map((c: unknown[]) => c[0])).toEqual([IPC.REMOTE_SIGN_IN_ASK])
+    off()
+    expect(el.ipcRenderer.removeListener.mock.calls.map((c: unknown[]) => c[0])).toEqual([IPC.REMOTE_SIGN_IN_ASK])
+    el.ipcRenderer.invoke.mockClear()
+    el.ipcRenderer.invoke.mockResolvedValueOnce(true)
+    const a = { id: 'a'.repeat(32), answer: 'typed', keep: false }
+    expect(await api.machines.remote.signInAnswer(a)).toBe(true)
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledWith(IPC.REMOTE_SIGN_IN_ANSWER, a)
+    // Unchanged: the very object it was given.
+    expect(el.ipcRenderer.invoke.mock.calls[0][1]).toBe(a)
   })
 
   it('2.1.3-beta.20: the accounts and a sign-out go to their own channels with what they are given; Remove passes its options only when given; the pushes listen on their own channels', async () => {
