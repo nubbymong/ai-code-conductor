@@ -40,6 +40,11 @@
  * button that opened it, the card takes focus on its own button without
  * passing through that one, and a card that comes up in a hidden tab takes no
  * focus from the terminal in front.
+ *
+ * Follow-up 6: the card keeps Tab inside it while it is on screen (it used to
+ * walk out to the controls behind the scrim, and to the opener), holds no Tab
+ * from a hidden tab, and closing its Settings tab mid sign-in cancels the
+ * sign-in.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -704,6 +709,56 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
       expect(signInButton(), 'the dialog stays drawn over the session').toBeTruthy()
       pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
       expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    // Follow-up 6: Tab stays in the code card while it shows, and only while
+    // it is on screen, as its Escape does; and the card going mid sign-in
+    // cancels the sign-in.
+    /** Press Tab (or Shift+Tab) where focus is, as the browser delivers it. Returns whether it was taken. */
+    const tabFrom = (shift = false): boolean => {
+      const target = (document.activeElement as HTMLElement | null) ?? document.body
+      const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: shift, bubbles: true, cancelable: true })
+      act(() => { target.dispatchEvent(e) })
+      return e.defaultPrevented
+    }
+
+    it('with the code card showing, Tab goes round inside it (Open GitHub to Copy, Shift+Tab from Copy to Open GitHub), never to the Add account button behind it', async () => {
+      const opener = await openFromItsButton()
+      await startSignIn()
+      expect(document.activeElement?.textContent).toBe('Open GitHub')
+      expect(tabFrom(), 'the card takes Tab on its last control').toBe(true)
+      expect(document.activeElement?.textContent, 'round to its first control').toBe('Copy')
+      expect(tabFrom(true), 'the card takes Shift+Tab on its first control').toBe(true)
+      expect(document.activeElement?.textContent, 'round to its last control').toBe('Open GitHub')
+      expect(document.activeElement, 'never the button behind the card').not.toBe(opener)
+    })
+
+    it('a code card left on the hidden Settings page holds no Tab: Tab and Shift+Tab in the terminal in front are the browser\'s own; back on Settings it holds Tab again', async () => {
+      await openFromItsButton()
+      await startSignIn()
+      await act(async () => { root.render(settingsAt('sessions')) })
+      const terminal = container.querySelector<HTMLTextAreaElement>('[data-testid="terminal"]')!
+      await act(async () => { terminal.focus() })
+      expect(tabFrom(), 'Tab is not taken').toBe(false)
+      expect(tabFrom(true), 'nor is Shift+Tab').toBe(false)
+      expect(document.activeElement, 'the terminal in front keeps focus').toBe(terminal)
+
+      await act(async () => { root.render(settingsAt('memory')) })
+      act(() => { buttonNamed('Open GitHub').focus() })
+      expect(tabFrom()).toBe(true)
+      expect(document.activeElement?.textContent).toBe('Copy')
+    })
+
+    it('closing the Settings tab while the code card shows cancels the sign-in, once', async () => {
+      await openFromItsButton()
+      await startSignIn()
+      expect(github.oauthCancel, 'nothing is cancelled while the card shows').not.toHaveBeenCalled()
+      // The Settings tab closes: App unmounts the page, and the card with it.
+      await act(async () => { root.render(<Shell view="sessions" page={null} session={<TerminalStandIn onKey={noop} />} />) })
+      await settle()
+      expect(codeCard(), 'the card has gone').toBeNull()
+      expect(github.oauthCancel, 'the sign-in nobody can finish is released').toHaveBeenCalledTimes(1)
+      expect(github.oauthCancel).toHaveBeenCalledWith('flow-1')
     })
   })
 })

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import AccountPanel from '../../../src/renderer/components/github/config/AccountPanel'
 import AccountsSection from '../../../src/renderer/components/github/config/AccountsSection'
+import AddProfileModal from '../../../src/renderer/components/github/config/AddProfileModal'
 import { useGitHubStore } from '../../../src/renderer/stores/githubStore'
 import { useSessionStore, type Session } from '../../../src/renderer/stores/sessionStore'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
@@ -21,7 +22,10 @@ import type {
 // electronAPI surface used by the panel: Test button (testProfile), the
 // kind-aware re-auth (reauthProfile), the device-flow poll (oauthPoll), the
 // cancel path (oauthCancel), and the external-link opener (shell.openExternal).
+// The Renew dialog (AddProfileModal) looks for gh accounts as it opens
+// (ghcliDetect).
 const testProfileMock = vi.fn().mockResolvedValue({ ok: true, username: 'work-user' })
+const ghcliDetectMock = vi.fn().mockResolvedValue({ ok: true, users: [] })
 const reauthProfileMock = vi.fn<(id: string) => Promise<ReauthResult>>()
 // Never-resolving by default so the device-flow modal stays mounted on "Waiting".
 const oauthPollMock = vi.fn(() => new Promise<{ ok: boolean }>(() => {}))
@@ -36,6 +40,7 @@ const openExternalMock = vi.fn().mockResolvedValue(undefined)
     reauthProfile: reauthProfileMock,
     oauthPoll: oauthPollMock,
     oauthCancel: oauthCancelMock,
+    ghcliDetect: ghcliDetectMock,
   },
   shell: {
     ...((globalThis as any).window?.electronAPI?.shell ?? {}),
@@ -169,6 +174,29 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement |
   ) as HTMLButtonElement | undefined
 }
 
+function buttonContaining(root: ParentNode, text: string): HTMLButtonElement {
+  const found = Array.from(root.querySelectorAll('button')).find((b) => (b.textContent ?? '').includes(text))
+  if (!found) throw new Error(`no button containing "${text}"`)
+  return found as HTMLButtonElement
+}
+
+/** Press a key where focus is, as the browser delivers it: bubbling and cancelable. Returns whether it was taken. */
+function press(key: string, shiftKey = false): boolean {
+  const target = (document.activeElement as HTMLElement | null) ?? document.body
+  const e = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
+  act(() => { target.dispatchEvent(e) })
+  return e.defaultPrevented
+}
+
+/** Type into a field as React sees typing: the value, then an input event. */
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  act(() => {
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 beforeEach(() => {
   useGitHubStore.setState({ config: null, profiles: [] } as never)
   useSessionStore.setState({ sessions: [] } as never)
@@ -178,6 +206,7 @@ beforeEach(() => {
   oauthPollMock.mockClear().mockImplementation(() => new Promise<{ ok: boolean }>(() => {}))
   oauthCancelMock.mockClear().mockResolvedValue({ ok: true })
   openExternalMock.mockClear().mockResolvedValue(undefined)
+  ghcliDetectMock.mockClear().mockResolvedValue({ ok: true, users: [] })
 })
 
 describe('AccountPanel', () => {
@@ -361,6 +390,21 @@ describe('AccountPanel', () => {
       expect(document.activeElement?.textContent, 'the card has focus on its own button').toBe('Open GitHub')
       r.unmount()
     })
+
+    it('Tab stays in the card: from Open GitHub round to Copy, and Shift+Tab from Copy round to Open GitHub, never to the button behind it', async () => {
+      const b = makeProfile('b', CAPS_NO_PLAN, allOn)
+      seedGitHub(makeConfig([b]))
+      reauthProfileMock.mockResolvedValue(oauthPlan())
+      const r = render(<AccountPanel profile={b} index={0} />)
+      const reauth = await startFromItsButton(r.container)
+      expect(document.activeElement?.textContent).toBe('Open GitHub')
+      expect(press('Tab'), 'the card takes the key').toBe(true)
+      expect(document.activeElement?.textContent, 'round to the card\'s first control').toBe('Copy')
+      expect(press('Tab', true), 'the card takes the key').toBe(true)
+      expect(document.activeElement?.textContent, 'Shift+Tab round to its last control').toBe('Open GitHub')
+      expect(document.activeElement, 'never the button behind the card').not.toBe(reauth)
+      r.unmount()
+    })
   })
 
   it('pat-classic re-auth shows inline instructions and NO device flow', async () => {
@@ -505,6 +549,65 @@ describe('AccountPanel', () => {
       removeBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(removeProfile).not.toHaveBeenCalled()
+    r.unmount()
+  })
+})
+
+// The add-account dialog's focus trap used to re-arm whenever it was handed a
+// new onClose, and every caller passes an inline arrow: each re-render of the
+// panel (its session list changes on every statusline update while a session
+// works) took focus out of the field being typed in and put it on the dialog's
+// Close button, where the next Enter or Space threw the typed token away.
+describe('the Renew dialog keeps focus where the user put it while the panel re-renders', () => {
+  const DAY_MS = 86_400_000
+
+  /** The panel of a token that runs out in two days, with Renew pressed and a token being typed. */
+  async function renewWithATokenTyped() {
+    const b: AuthProfile = { ...makeProfile('b', FULL_CAPS, allOn, 'pat-fine-grained'), expiryObservable: true, expiresAt: Date.now() + 2 * DAY_MS }
+    seedGitHub(makeConfig([b]))
+    seedSessions([makeSession('s1', 'fix the parser', 'b')])
+    const r = render(<AccountPanel profile={b} index={0} />)
+    act(() => { buttonByText(r.container, 'Renew')!.click() })
+    await flush()
+    act(() => { buttonContaining(document.body, 'advanced auth options').click() })
+    const token = document.body.querySelector<HTMLInputElement>('input[type="password"]')!
+    act(() => { token.focus() })
+    typeInto(token, 'typed-token-text')
+    expect(document.activeElement, 'the user is in the token field').toBe(token)
+    return { r, token }
+  }
+
+  it('statusline updates re-render the panel while a token is typed: focus stays in the token field and the token is kept', async () => {
+    const { r, token } = await renewWithATokenTyped()
+    // Two statusline updates: each gives the session list a new array, the
+    // panel re-renders and hands the dialog a new onClose.
+    act(() => { useSessionStore.setState({ sessions: [makeSession('s1', 'fix the parser', 'b')] } as never) })
+    act(() => { useSessionStore.setState({ sessions: [makeSession('s1', 'fix the parser', 'b'), makeSession('s2', 'write the docs', 'b')] } as never) })
+    expect(r.container.textContent, 'the panel did re-render with the new list').toContain('write the docs')
+    expect(document.activeElement, 'focus stays in the token field, not on the dialog\'s Close button').toBe(token)
+    expect(token.value, 'the typed token is kept').toBe('typed-token-text')
+
+    expect(press('Escape'), 'Escape is taken').toBe(true)
+    expect(document.body.querySelector('input[type="password"]'), 'and it still closes the dialog').toBeNull()
+    r.unmount()
+  })
+
+  it('a parent that passes a new inline onClose: a re-render moves no focus off a later control, and Escape calls the onClose passed last', async () => {
+    const closedWith = vi.fn()
+    function Parent({ tick }: { tick: number }) {
+      const [open, setOpen] = React.useState(true)
+      return open ? <AddProfileModal onClose={() => { closedWith(tick); setOpen(false) }} /> : null
+    }
+    const r = render(<Parent tick={0} />)
+    await flush()
+    const later = buttonContaining(document.body, 'Include private repos')
+    act(() => { later.focus() })
+    r.rerender(<Parent tick={1} />)
+    expect(document.activeElement, 'focus stays on the control the user is on').toBe(later)
+
+    press('Escape')
+    expect(closedWith, 'Escape closes the dialog once').toHaveBeenCalledTimes(1)
+    expect(closedWith, 'through the onClose of the last render').toHaveBeenCalledWith(1)
     r.unmount()
   })
 })

@@ -195,7 +195,7 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': { listeners: 1, why:
     'a window-level onboarding page App draws outside every tab' },
   'src/renderer/onboarding/contain-focus.ts#useContainFocus': { listeners: 1, why:
-    'Tab containment for the window-level dialogs and onboarding pages (CloseDialog, SshCloseDialog, the End notice, OnboardingShell); a surface that is not on screen has no tab stops and traps nothing' },
+    'Tab containment for the window-level dialogs and onboarding pages (CloseDialog, SshCloseDialog, the End notice, OnboardingShell), and for the GitHub sign-in card (OAuthDeviceFlow, drawn in the Settings tab, which also passes its own on-screen check); a surface that is not on screen has no tab stops and traps nothing' },
   'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings': { listeners: 1, why:
     "the terminal's copy and paste chords: each terminal acts only while it is the active, shown one (opts.isActive) and no modal is open" },
   'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage': { listeners: 1, why:

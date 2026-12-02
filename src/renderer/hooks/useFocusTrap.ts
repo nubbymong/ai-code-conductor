@@ -28,7 +28,8 @@ const FOCUSABLE =
  * auto-focuses the first focusable element on mount, and restores focus to
  * the previously-focused element when the trap releases. Optional
  * `onEscape` fires on Escape keypress — callers typically use it to close
- * their dialog.
+ * their dialog. A new `onEscape` on a re-render does not re-arm the trap,
+ * so it moves no focus; Escape calls the one passed last.
  *
  * Only focusable elements inside the container are considered
  * (enabled button, input, select and textarea; a[href]; [tabindex]:not([tabindex="-1"])).
@@ -58,6 +59,15 @@ export function useFocusTrap(
   const onScreen = useSurfaceOnScreen(opts)
   const onScreenRef = useRef(onScreen)
   onScreenRef.current = onScreen
+  // The latest onEscape, read at the key. Callers pass a new inline arrow on
+  // every render (`onClose={() => setAdding(false)}`), and the trap used to
+  // re-arm on each one: a parent re-render (the session list changing on a
+  // statusline update) took focus out of the field the user was typing in and
+  // put it on the dialog's first control, its Close button. So the trap arms
+  // only when `active` or the container changes, and Escape calls whatever
+  // was passed last.
+  const onEscapeRef = useRef(onEscape)
+  onEscapeRef.current = onEscape
   const returnOnUnmount = opts?.returnFocusOnUnmount === true
 
   useEffect(() => {
@@ -78,9 +88,10 @@ export function useFocusTrap(
     const onKey = (e: KeyboardEvent) => {
       if (!onScreenRef.current) return
       if (e.key === 'Escape') {
-        if (onEscape) {
+        const close = onEscapeRef.current
+        if (close) {
           e.preventDefault()
-          onEscape()
+          close()
         }
         return
       }
@@ -104,7 +115,7 @@ export function useFocusTrap(
       document.removeEventListener('keydown', onKey)
       if (!returnOnUnmount) giveFocusBack(previouslyFocused.current)
     }
-  }, [active, containerRef, onEscape, returnOnUnmount])
+  }, [active, containerRef, returnOnUnmount])
 
   useEffect(() => {
     if (!returnOnUnmount) return

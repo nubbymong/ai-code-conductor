@@ -9,6 +9,27 @@ import {
   useDialogEscape,
 } from '../../ui/Dialog'
 import { useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
+import { useContainFocus } from '../../../onboarding/contain-focus'
+
+/** Main's answer to a sign-in poll. */
+type PollAnswer = { ok: boolean; profileId?: string; error?: string }
+
+/** Ask main for the flow's outcome. Async, so a bridge that throws at once
+ *  gives a rejected answer the card shows, as a failed poll does. */
+async function askOnce(flowId: string): Promise<PollAnswer> {
+  return window.electronAPI.github.oauthPoll(flowId)
+}
+
+/** Tell main to drop a sign-in nobody can finish here any more. The answer
+ *  does not matter, and a bridge already torn down (the window closing) is
+ *  no error. */
+function releaseFlow(github: { oauthCancel?: (flowId: string) => Promise<unknown> } | undefined, flowId: string): void {
+  try {
+    void Promise.resolve(github?.oauthCancel?.(flowId)).catch(() => {})
+  } catch {
+    // ignore: there is nothing left to release it in
+  }
+}
 
 interface Props {
   flow: {
@@ -25,8 +46,8 @@ interface Props {
 export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const pollingRef = useRef(true)
   const openRef = useRef<HTMLButtonElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
 
   // The card takes focus on its primary button the first time it can be seen,
   // and when it goes it gives focus back to whatever had it at that moment:
@@ -65,6 +86,15 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
     to.focus()
   }, [])
 
+  // Tab stays in the card while it shows: Copy, Cancel and Open GitHub, round
+  // from the last to the first, and Shift+Tab from the first to the last. The
+  // card covers the window and is the only way on, but Tab used to walk out of
+  // it to the Settings controls behind the scrim, or to the button that opened
+  // it. On screen only, like its Escape: a card left in a hidden tab holds no
+  // keys. On the setup step the card is drawn inside the onboarding shell,
+  // whose own Tab containment gives way to it (contain-focus.ts).
+  useContainFocus(panelRef, onScreen)
+
   // Hold onDone in a ref so the polling effect can invoke it without listing
   // it as a dep. Inline-arrow props get a fresh identity on every parent
   // re-render, which would otherwise tear down and restart the poll mid-
@@ -77,18 +107,43 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
     onDoneRef.current = onDone
   }, [onDone])
 
+  // The flow this card has finished with: signed in, or cancelled by the
+  // user. Nothing more is sent for it after that: no second cancel, and no
+  // cancel after a sign-in that succeeded.
+  const endedFlow = useRef<string | null>(null)
+  // The one poll for the flow. Main's oauthPoll runs its own long-lived loop
+  // inside pollForAccessToken: it waits interval seconds between GitHub calls
+  // and only returns once a token arrives, the flow is cancelled, or the
+  // endpoint errors. So the card asks once per flow and awaits that one
+  // answer, however many times the effect below runs for the flow.
+  const poll = useRef<{ flowId: string; answer: Promise<PollAnswer> } | null>(null)
+  // A cancel the effect's cleanup has put off by one turn of the event loop.
+  // React StrictMode (every development run) unmounts and remounts the card
+  // once as a rehearsal, at once and in place: the run that follows for the
+  // same flow takes the cancel back. A real unmount has no such run, and the
+  // cancel goes.
+  const pendingCancel = useRef<{ flowId: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+
   useEffect(() => {
-    // Main's oauthPoll runs its own long-lived polling loop inside
-    // pollForAccessToken: it waits interval seconds between GitHub calls and
-    // only returns once a token arrives, the flow is cancelled, or the
-    // endpoint errors. So the renderer calls oauthPoll exactly once and
-    // awaits.
-    let cancelled = false
-    async function start() {
+    const flowId = flow.flowId
+    const held = pendingCancel.current
+    if (held && held.flowId === flowId) {
+      clearTimeout(held.timer)
+      pendingCancel.current = null
+    }
+    // The rehearsal's run reuses the poll the first run started. Starting a
+    // second one raced the first for the single-use device code, and the old
+    // cleanup left the card ignoring the answer: a sign-in that succeeded
+    // stayed on Waiting.
+    if (poll.current?.flowId !== flowId) poll.current = { flowId, answer: askOnce(flowId) }
+    const answer = poll.current.answer
+    let live = true
+    void (async () => {
       try {
-        const r = await window.electronAPI.github.oauthPoll(flow.flowId)
-        if (cancelled || !pollingRef.current) return
+        const r = await answer
+        if (!live || endedFlow.current === flowId) return
         if (r.ok && r.profileId) {
+          endedFlow.current = flowId
           onDoneRef.current()
           return
         }
@@ -96,14 +151,25 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
           setError(r.error)
         }
       } catch (e) {
-        if (cancelled || !pollingRef.current) return
+        if (!live || endedFlow.current === flowId) return
         setError(e instanceof Error ? e.message : String(e))
       }
-    }
-    void start()
+    })()
     return () => {
-      cancelled = true
-      pollingRef.current = false
+      live = false
+      if (endedFlow.current === flowId) return
+      // The card is going mid sign-in (its Settings tab closed, the setup step
+      // left): cancel the flow, as Cancel would. Otherwise main kept polling
+      // GitHub for the code until it expired, and a sign-in finished in the
+      // browser saved, or replaced, an account with nothing on screen to say so.
+      const github = window.electronAPI?.github
+      const timer = setTimeout(() => {
+        if (pendingCancel.current?.timer === timer) pendingCancel.current = null
+        if (endedFlow.current === flowId) return
+        endedFlow.current = flowId
+        releaseFlow(github, flowId)
+      }, 0)
+      pendingCancel.current = { flowId, timer }
     }
   }, [flow.flowId])
 
@@ -126,12 +192,15 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
   }
 
   const cancel = async () => {
-    pollingRef.current = false
+    // Sent once: a second press, or the unmount that follows, sends nothing
+    // more, and the poll's answer is no longer acted on.
+    const first = endedFlow.current !== flow.flowId
+    endedFlow.current = flow.flowId
     // Run oauthCancel in a try/finally so a rejected IPC (main crash, channel
     // torn down during shutdown) can't leave the modal open. The user clicked
     // Cancel, so always tear down the modal.
     try {
-      await window.electronAPI.github.oauthCancel(flow.flowId)
+      if (first) await window.electronAPI.github.oauthCancel(flow.flowId)
     } catch {
       // ignore — we're cancelling anyway
     } finally {
@@ -145,7 +214,7 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
 
   return (
     <DialogOverlay>
-      <DialogPanel labelledBy="gh-device-flow-title" width="w-full" style={{ maxWidth: '28rem' }}>
+      <DialogPanel panelRef={panelRef} labelledBy="gh-device-flow-title" width="w-full" style={{ maxWidth: '28rem' }}>
         <DialogHeader titleId="gh-device-flow-title" title="Sign in with GitHub" />
 
         <DialogBody>
