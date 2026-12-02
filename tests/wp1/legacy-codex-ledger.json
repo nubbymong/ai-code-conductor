@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d30a8dd2848dff887f6d0301234aeec61f255253c37aa2dfa980184b19614795",
-  "manifestHead": "e2da7bc3ef4e750b8d4251332cc983f3e23b7865",
+  "manifestPathDigest": "e7953a0407e5b28e8c5c7cd9b8d547f93e23c8275293b9e64bf7f138d68524cc",
+  "manifestHead": "41358bc8dbfe5570063400cbba8a9343e30a8747",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -12137,6 +12137,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP1.33 mapping: one assertion adapted for WP2 P3.8 (row 39): the Codex model dropdown offers the registry's models by id with their catalogue names; no case renamed; tests/unit/renderer/commandbar-quickactions.test.ts; WP1.33 mapping: WP2 PR 3 P3.8 round 1 (row 41): the Codex dropdown case uses a stopped session (a live one has the model pill); tests/unit/renderer/commandbar-quickactions.test.ts",
       "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)"
+    },
+    {
+      "path": "tests/unit/renderer/commandbar-ssh-partner-connecting.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (nubbymong/aicc_planning#485) review fix round: the command bar partner test first names Codex, in a comment: a partner start through the helper that started nothing (a Codex config's partner on password sign-in, for example) is not counted as at its shell; comment-level mention only, no Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/conductor-mcp-canvas-card.test.tsx",

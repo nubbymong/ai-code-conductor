@@ -45,7 +45,8 @@ import { join } from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, remoteHelperFlowState, remoteHelperPty, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
@@ -188,6 +189,52 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     plugIn(false)
     const { shown } = await startCodex('cx-marked', { ...SSH_TAB, detachable: true }, { remoteVia: 'helper' })
     expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.off}. Next: ${MARKED_STEP.switchOff}.`)
+  })
+
+  // 2.1.3-beta.26 (planning #485, review fix round): a start that starts
+  // nothing tells the renderer so (`nothing`), pushed and caught up, so the
+  // command bar never counts such a partner terminal as at its shell and types
+  // into its note; a start through the helper that starts its terminal does not.
+  it('a start that starts nothing says so in its flow state (`nothing`), pushed and caught up: a Codex config\'s partner on password sign-in, the helper not plugged in, a sign-in tab that cannot start', async () => {
+    const flowsOf = (id: string) => {
+      const flows: unknown[] = []
+      const shown: string[] = []
+      const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `ssh:flowState:${id}`) flows.push(d); if (ch === `pty:data:${id}`) shown.push(String(d)) } }, isDestroyed: () => false } as never
+      return { flows, shown, tabWin }
+    }
+    const NOTHING = { state: SSH_THROUGH_HELPER, nothing: true }
+    // The route's own (startsNothing).
+    const partner = flowsOf('cx-nothing-s1-partner')
+    forgetRemoteHelperTab('cx-nothing-s1-partner')
+    plugIn(true)
+    captured = null
+    spawnPty(partner.tabWin, 'cx-nothing-s1-partner', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30, ...CODEX, shellOnly: true })
+    await until(() => partner.shown.length > 0)
+    expect(captured).toBeNull()
+    expect(partner.shown.join('')).toContain(`cannot start now: ${ROUTE_WHY.password}`)
+    expect(partner.flows).toEqual([NOTHING])
+    expect(remoteHelperFlowState('cx-nothing-s1-partner')).toEqual(NOTHING)
+    // The helper not plugged in (helperOnlyNotStarted), and a sign-in tab (signInNotStarted).
+    setRemoteHelperDeps(null)
+    const nodeps = flowsOf('cx-nothing-nodeps')
+    forgetRemoteHelperTab('cx-nothing-nodeps')
+    expect(remoteHelperPty(nodeps.tabWin, 'cx-nothing-nodeps', { ssh: SSH_TAB, ...CODEX }, 80, 24)).not.toBeNull()
+    expect(nodeps.flows).toEqual([NOTHING])
+    expect(remoteHelperFlowState('cx-nothing-nodeps')).toEqual(NOTHING)
+    const signIn = flowsOf('cx-nothing-signin')
+    forgetRemoteHelperTab('cx-nothing-signin')
+    expect(remoteHelperPty(signIn.tabWin, 'cx-nothing-signin', { ssh: SSH_TAB, profileId: 'profile-x', remoteAccountSignIn: true }, 80, 24)).not.toBeNull()
+    expect(signIn.flows).toEqual([NOTHING])
+    expect(remoteHelperFlowState('cx-nothing-signin')).toEqual(NOTHING)
+    // A Codex config's partner the helper takes: through the helper, with no `nothing`.
+    const through = flowsOf('cx-through-s1-partner')
+    forgetRemoteHelperTab('cx-through-s1-partner')
+    plugIn(true)
+    spawnPty(through.tabWin, 'cx-through-s1-partner', { ssh: SSH_TAB, cols: 100, rows: 30, ...CODEX, shellOnly: true })
+    expect(through.flows).toEqual([{ state: SSH_THROUGH_HELPER }])
+    expect(remoteHelperFlowState('cx-through-s1-partner')).toEqual({ state: SSH_THROUGH_HELPER })
+    killPty('cx-through-s1-partner')
+    for (const id of ['cx-nothing-s1-partner', 'cx-nothing-nodeps', 'cx-nothing-signin', 'cx-through-s1-partner']) forgetRemoteHelperTab(id)
   })
 
   it('a Claude Code tab in the same case still takes the usual path (its route is unchanged)', () => {

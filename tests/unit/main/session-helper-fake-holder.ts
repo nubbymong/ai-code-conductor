@@ -282,6 +282,10 @@ export class FakeHolder {
   pongDelayMs = 0
   /** Runs when a launch arrives, before its answer. */
   onLaunch: (() => void) | null = null
+  /** 2.1.3-beta.26 (planning #485, review fix round): each launch is refused
+   *  with the next of these first, as a holder whose program could not start
+   *  answers one (`io`, and a later launch may try again, section 15). */
+  readonly launchRefusals: Array<{ code: string; text: string }> = []
   /** Set: a term.end is carried out (and answered) only once this settles. */
   endGate: Promise<void> | null = null
   /** term.end requests that arrived, carried out or not yet. */
@@ -551,6 +555,8 @@ export class FakeHolder {
       }
       case 'term.launch': {
         if (this.launch) return err('busy', 'this holder has launched its session already')
+        const refusal = this.launchRefusals.shift()
+        if (refusal) return err(refusal.code, refusal.text)
         const asked = 'wayland' in m
         if (asked && (m.wayland !== true || !this.caps.includes('wayland'))) return err('bad-field', 'wayland')
         const env = (m.env && typeof m.env === 'object' ? m.env : {}) as Record<string, unknown>

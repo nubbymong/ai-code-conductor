@@ -194,9 +194,13 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
     expect(remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: '  ' }, env, '~', 100, 30).env).not.toHaveProperty(POST_CONNECT_ENV)
   })
 
-  it('the wrapper takes the command from its variable, unsets that before running it, then starts the shell again, interactive, in its place', () => {
+  // Review fix round: Ctrl-C in the command (a tail -f, a watch) leaves the
+  // tab at an interactive shell, as the usual path's typed line does: the
+  // shell's own trap on INT, set only while the command runs, and from it the
+  // interactive shell (the live job's Ctrl-C step reads it on a real host).
+  it('the wrapper takes the command from its variable, unsets that before running it, traps INT only while it runs, then starts the shell again, interactive, in its place', () => {
     expect(POST_CONNECT_ENV).toBe('AICC_POST_CONNECT')
-    expect(POST_CONNECT_WRAPPER).toBe('aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; eval "$aicc_post_connect"; unset aicc_post_connect; exec "$0" -i')
+    expect(POST_CONNECT_WRAPPER).toBe(`aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; trap 'unset aicc_post_connect; exec "$0" -i' INT; eval "$aicc_post_connect"; trap - INT; unset aicc_post_connect; exec "$0" -i`)
   })
 
   it('a post-connect command on a login shell outside the sh family is refused (the route never sends one)', () => {

@@ -47,7 +47,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty, writePty, getSshFlow } from '../../../src/main/pty-manager'
 import { submitPrompt } from '../../../src/main/session-input'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { result } from './fake-ssh'
@@ -402,11 +402,13 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
   afterEach(() => { expect(signalCalls).toEqual([]) })
 
   /** A plain terminal's start against a holder that takes it: what the holder
-   *  got, what the tab was sent, and what node-pty got (nothing). */
-  async function startPlain(id: string, tab: SSHOptions) {
+   *  got, what the tab was sent, and what node-pty got (nothing). `over`: deps
+   *  of the test's own; `prep`: the holder set up before it is reached. */
+  async function startPlain(id: string, tab: SSHOptions, o: { over?: DepsOver; prep?: (h: FakeHolder) => void } = {}) {
     store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
-    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }) })
+    o.prep?.(holder)
+    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }), ...o.over })
     ssh.host = {
       answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
       bridge: () => holder.connect(),
@@ -492,6 +494,73 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     await until(() => holder.ended)
   })
 
+  // Review fix round (planning #485): what reaches the tab, as for every tab
+  // through the helper.
+  const shownTo = (sent: Array<[string, unknown]>, id: string): string => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+
+  it('what its terminal shows is counted for the Services page, as every tab\'s output is', async () => {
+    const id = 'route-plain-count'
+    const counted: Array<[string, number]> = []
+    const { holder, sent } = await startPlain(id, SSH_TAB, { over: { onOutput: (sid, n) => { counted.push([sid, n]) } } })
+    holder.output('hello from the login shell\r\n')
+    await until(() => shownTo(sent, id).includes('hello from the login shell'))
+    const shown = shownTo(sent, id).length
+    expect(shown).toBeGreaterThan(0)
+    expect(counted.every(([sid]) => sid === id)).toBe(true)
+    expect(counted.reduce((n, [, len]) => n + len, 0)).toBe(shown)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a close (or a Restart): output its holder sends after it never reaches the tab', async () => {
+    const id = 'route-plain-late'
+    const { holder, sent } = await startPlain(id, SSH_TAB)
+    holder.output('before the close\r\n')
+    await until(() => shownTo(sent, id).includes('before the close'))
+    killPty(id)
+    holder.output('after the close\r\n')
+    await until(() => holder.ended)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(shownTo(sent, id)).not.toContain('after the close')
+  })
+
+  it('a partner whose folder is not on the machine: its launch is made again in the home folder, and the tab says so in one line, as the usual path\'s failed cd left it at home', async () => {
+    const id = 'route-plain-gone-s1-partner'
+    const why = 'could not start the program: No such file or directory (os error 2)'
+    const { holder, sent, launch } = await startPlain(id, { ...SSH_TAB, remotePath: '/srv/gone' }, { prep: (h) => { h.launchRefusals.push({ code: 'io', text: why }) } })
+    expect(holder.requests.filter((r) => r.t === 'term.launch').map((r) => r.cwd)).toEqual(['/srv/gone', '/home/ops'])
+    expect(launch.cwd).toBe('/home/ops')
+    expect(launch.argv).toEqual(['/bin/bash', '-il'])
+    await until(() => shownTo(sent, id).includes('home folder'))
+    expect(shownTo(sent, id)).toContain(`[/srv/gone could not be opened on ${MACHINE.host} (${why}), so this terminal opened in your home folder there.]`)
+    expect(logs).toContain(`[remote-helper] ${remoteSessionId(id)}: its folder there could not be opened; it is launched again in the home folder`)
+    // The folder is the tab's to show, not the log's.
+    expect(logs.join('\n')).not.toContain('/srv/gone')
+    writePty(id, 'pwd\r')
+    await until(() => Buffer.concat(holder.input).toString() === 'pwd\r')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a Terminal only tab whose login shell cannot start in the home folder is not launched again: one launch, and the tab says why', async () => {
+    const id = 'route-plain-gone-shell'
+    store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launchRefusals.push({ code: 'io', text: 'could not start the program: No such file or directory (os error 2)' })
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
+      bridge: () => holder.connect(),
+    }
+    let shown = ''
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) shown += String(d) } }, isDestroyed: () => false } as never
+    spawnPty(tabWin, id, { ssh: SSH_TAB, cols: 100, rows: 30, shellOnly: true })
+    await until(() => shown.includes('could not be started'))
+    expect(shown).toContain(`its login shell could not be started in /home/ops on ${MACHINE.host}`)
+    expect(holder.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+    await until(() => holder.ended)
+  })
+
   it('the switch off: a Terminal only tab gets the usual path exactly as before', () => {
     forgetRemoteHelperTab('route-plain-off')
     setRemoteHelperDeps(null)
@@ -500,6 +569,61 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     expect(spawnSsh('route-plain-off', SSH_TAB, { shellOnly: true })).toEqual(before)
     expect(ssh.calls).toHaveLength(0)
     expect(logs).toContain(`[remote-helper] route-plain-off: the usual SSH path, because ${ROUTE_WHY.off}`)
+  })
+})
+
+// Review fix round (planning #485): a plain terminal is never under tmux, on
+// either path, so it never holds its config there (D13: one config, one
+// path): a new Claude Code tab of an SSH Persistent config beside it still
+// goes through the helper on a machine that keeps it.
+describe('2.1.3-beta.26 (planning #485): a plain terminal holds no config under tmux', () => {
+  const KEEPS: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
+  const PERSISTENT: SSHOptions = { ...SSH_TAB, detachable: undefined }
+  let store = ''
+  afterEach(() => { if (store) rmSync(store, { recursive: true, force: true }); store = '' })
+
+  /** A new Claude Code tab of config `configId`, SSH Persistent: does it go
+   *  through the helper (no node-pty), and does the log name tmux? */
+  function claudeTabOf(configId: string, id: string) {
+    forgetRemoteHelperTab(id)
+    plugIn(true, KEEPS)
+    logs = []
+    const nodePty = spawnSsh(id, PERSISTENT, { configId })
+    const underTmux = logs.some((l) => l.includes(ROUTE_WHY.configUnderTmux))
+    forgetRemoteHelperTab(id)
+    return { nodePty, underTmux }
+  }
+
+  it('a Terminal only tab of an SSH Persistent config on the usual path (the switch off) puts its config under tmux for no other tab', () => {
+    const id = 'route-plain-usual'
+    forgetRemoteHelperTab(id)
+    plugIn(false, KEEPS)
+    expect(spawnSsh(id, PERSISTENT, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a restored plain tab the restore named under tmux (noteRestoredRemoteTabs) holds its config there no more once it starts through the helper', async () => {
+    const id = 'route-plain-restored'
+    forgetRemoteHelperTab(id)
+    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-plain-restored' }])
+    // Before its start, the restore's word holds the config on the usual path.
+    expect(claudeTabOf('cfg-plain-restored', 'route-plain-restored-before').underTmux).toBe(true)
+    store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    plugIn(true, KEEPS)
+    ssh.host = {
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
+      bridge: () => holder.connect(),
+    }
+    captured = null
+    spawnPty(win, id, { ssh: PERSISTENT, cols: 100, rows: 30, shellOnly: true, configId: 'cfg-plain-restored' })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(claudeTabOf('cfg-plain-restored', 'route-plain-restored-cc')).toEqual({ nodePty: null, underTmux: false })
+    killPty(id)
+    await until(() => holder.ended)
+    forgetRemoteHelperTab(id)
   })
 })
 

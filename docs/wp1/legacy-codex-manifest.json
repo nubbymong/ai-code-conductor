@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T15:12:27.160Z",
-  "head": "e2da7bc3ef4e750b8d4251332cc983f3e23b7865",
-  "tree": "1209e45779e7d095c0065154ee651bac4af62925",
+  "generatedAt": "2026-12-02T16:00:53.095Z",
+  "head": "41358bc8dbfe5570063400cbba8a9343e30a8747",
+  "tree": "2f3b071d9805ec1448aeda51a5ac4fc4d195520c",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1248,
-  "pathDigest": "d30a8dd2848dff887f6d0301234aeec61f255253c37aa2dfa980184b19614795",
+  "matchedPathCount": 1249,
+  "pathDigest": "e7953a0407e5b28e8c5c7cd9b8d547f93e23c8275293b9e64bf7f138d68524cc",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3039,7 +3039,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 68
+      "lineCount": 69
     },
     {
       "path": "src/renderer/components/ConductorMcpPage.tsx",
@@ -8003,7 +8003,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 83
+      "lineCount": 88
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -8534,6 +8534,13 @@
         "P13"
       ],
       "lineCount": 11
+    },
+    {
+      "path": "tests/unit/renderer/commandbar-ssh-partner-connecting.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/conductor-mcp-canvas-card.test.tsx",

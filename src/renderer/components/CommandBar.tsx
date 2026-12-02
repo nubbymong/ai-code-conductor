@@ -117,6 +117,11 @@ function promptButtonNote(result: PromptButtonResult): string | null {
  *  partner id, overwritten by its next connection. */
 const partnersAtShell = new Map<string, string>()
 
+/** 2.1.3-beta.26 (planning #485, review fix round): the bar's own word for a
+ *  partner whose start through the session helper started nothing (main's
+ *  flow state SSH_THROUGH_HELPER with `nothing`): not at its shell. */
+const PARTNER_NOTHING_STARTED = 'through-helper-nothing'
+
 /**
  * P3.8 round 1 (L1, row 41; the default pending the owner's decision): on a
  * live session the model pill opens Codex's own model-and-effort picker. Codex
@@ -454,7 +459,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // a sign-in prompt: the helper signs in by key with no prompt in the
   // terminal, and its terminal is the login shell itself, which takes a line
   // typed before its prompt shows once its rc files are read. So that state
-  // is its shell, as 'shell-only' is.
+  // is its shell, as 'shell-only' is. Review fix round: not when main says
+  // the start started nothing there (`nothing`: its view holds only a note
+  // that says why, a Codex config's partner on password sign-in, say); that
+  // one is no shell, and a press says so (PARTNER_NOTHING_STARTED).
   const partnerRemote = caps.partnerRunsOn === 'remote'
   const partnerFlowState = useRef<string>('connecting')
   const sessionCreatedAt = session?.createdAt
@@ -464,17 +472,18 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     const ssh = window.electronAPI?.ssh
     if (!partnerRemote || !partnerSessionId || typeof ssh?.onFlowState !== 'function') return
     if (partnersAtShell.get(partnerSessionId) !== partnerConnection) partnersAtShell.delete(partnerSessionId)
-    const note = (state: string) => {
+    const note = (flow: string, nothing: boolean) => {
+      const state = flow === SSH_THROUGH_HELPER && nothing ? PARTNER_NOTHING_STARTED : flow
       partnerFlowState.current = state
       if (state === 'shell-only' || state === SSH_THROUGH_HELPER) partnersAtShell.set(partnerSessionId, partnerConnection)
       else if (state !== 'claude-running') partnersAtShell.delete(partnerSessionId)
     }
     let cancelled = false
     let pushed = false
-    const off = ssh.onFlowState(partnerSessionId, (msg) => { pushed = true; note(msg.state) })
+    const off = ssh.onFlowState(partnerSessionId, (msg) => { pushed = true; note(msg.state, msg.nothing === true) })
     if (typeof ssh.getState === 'function') {
       ssh.getState(partnerSessionId)
-        .then((cur) => { if (!cancelled && !pushed && cur?.state) note(cur.state) })
+        .then((cur) => { if (!cancelled && !pushed && cur?.state) note(cur.state, cur.nothing === true) })
         .catch(() => { /* not known: stays not at its shell */ })
     }
     return () => { cancelled = true; off() }
@@ -542,7 +551,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           ? `The partner shell on ${host} skipped its setup, so nothing was typed. Press Restart in the partner view to open it again.`
           : state === 'claude-running'
             ? `The partner shell on ${host} has not reported its shell prompt, so nothing was typed. Type the command in the partner view, or press Restart there and try again.`
-            : `The partner shell is connecting to ${host}. Sign in there if it asks, then press the button again once its shell prompt shows.`,
+            : state === PARTNER_NOTHING_STARTED
+              ? `The partner shell on ${host} did not start through the session helper, so nothing was typed. The partner view says why and what to do.`
+              : `The partner shell is connecting to ${host}. Sign in there if it asks, then press the button again once its shell prompt shows.`,
       PARTNER_NOTE_MS)
       return
     }

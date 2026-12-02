@@ -136,8 +136,12 @@ describe('a Claude Code tab through the helper registers its folder there at its
     expect(logs.some((l) => l.includes('rr-tab-home: a review on its machine is NOT registered'))).toBe(true)
   })
 
-  it('a shell-only tab (the usual path) is not registered', () => {
-    expect(start('rr-tab-shell', 'proj', { shellOnly: true })).toEqual({ through: false, target: null })
+  // 2.1.3-beta.26 (planning #485): a plain terminal goes through the helper
+  // too, as its machine's login shell, and is still never registered for a
+  // review (it has no provider's launch).
+  it('a plain terminal (through the helper, planning #485) is not registered', () => {
+    expect(start('rr-tab-shell', 'proj', { shellOnly: true })).toEqual({ through: true, target: null })
+    expect(start('rr-tab-shell-partner', 'proj', { shellOnly: true })).toEqual({ through: true, target: null })
   })
 })
 

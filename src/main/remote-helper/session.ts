@@ -302,8 +302,22 @@ export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
  * carry over and the tab is a terminal after the command, as it is on the
  * usual path (an attach that is detached from comes back to a shell). The
  * command is the user's own saved text; this text is fixed.
+ *
+ * Ctrl-C while the command runs (review fix round, planning #485): an
+ * interactive shell running a command list gives up the rest of the list
+ * when its foreground job dies of SIGINT (bash's jobs.c: `executing_list`),
+ * so with no trap the `-c` shell would exit and the tab end, where the usual
+ * path's typed line leaves a prompt. A trap on INT stops that: bash then goes
+ * on to the `exec` after the command, and a shell that runs the trap (dash,
+ * zsh, any SIGINT the shell takes itself) starts the interactive shell from
+ * the trap at once, so a loop in the command is not kept going either. The
+ * trap is the shell's own, so the command's programs get SIGINT as usual
+ * (a trapped signal is reset in a child), and the interactive shell after it
+ * has none (exec resets it). Left: Ctrl-C inside a loop in the command on a
+ * bash login shell still ends the tab (bash ends a loop's list at once, with
+ * no trap run, when SIGINT is trapped: app-knowledge's known issue).
  */
-export const POST_CONNECT_WRAPPER = `aicc_post_connect=$${POST_CONNECT_ENV}; unset ${POST_CONNECT_ENV}; eval "$aicc_post_connect"; unset aicc_post_connect; exec "$0" -i`
+export const POST_CONNECT_WRAPPER = `aicc_post_connect=$${POST_CONNECT_ENV}; unset ${POST_CONNECT_ENV}; trap 'unset aicc_post_connect; exec "$0" -i' INT; eval "$aicc_post_connect"; trap - INT; unset aicc_post_connect; exec "$0" -i`
 
 /** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
 export interface PlainTerminal {
@@ -479,6 +493,12 @@ export interface RemoteSessionOptions {
    *  its notes when it has no plan (a plain terminal's login shell). Absent:
    *  its plan's name, else Claude Code. */
   programName?: string
+  /** 2.1.3-beta.26 (planning #485, review fix round): the folder its launch
+   *  is made in once more when the holder could not start it in `spec.cwd`
+   *  (`io`; a later launch may try again): a partner terminal's home folder
+   *  there, as the usual path's `cd` line that failed left it at home. The
+   *  tab is told in one line. Absent: a launch that fails is the tab's end. */
+  cwdFallback?: string
   /** Where the tab's status line, hook events and tool streams go. Absent:
    *  its connections ask for none of them. */
   signals?: RemoteSignalDeps
@@ -1220,6 +1240,23 @@ export class RemoteDriver implements HelperPtyDriver {
         return await request(msg, onReply)
       } catch (err) {
         if (msg.t === 'term.launch') {
+          // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
+          // folder to fall back on (a partner terminal's) is made once more
+          // there, as the usual path's failed cd left the partner at home.
+          const home = this.o.cwdFallback
+          if (home !== undefined && err instanceof HolderError && err.code === 'io' && msg.cwd !== home) {
+            const folder = typeof msg.cwd === 'string' ? msg.cwd : this.o.spec.cwd
+            const why = stripSpoofableText(err.message, 200)
+            this.o.log(`[remote-helper] ${record.session}: its folder there could not be opened; it is launched again in the home folder`)
+            try {
+              const launched = await request({ ...msg, cwd: home }, onReply)
+              try { this.onNote?.(`[${stripSpoofableText(folder, 300)} could not be opened on ${this.o.machine.host} (${why}), so this terminal opened in your home folder there.]\r\n`) } catch { /* the app's own */ }
+              return launched
+            } catch (again) {
+              this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${home} on ${this.o.machine.host}: ${stripSpoofableText((again as Error).message, 200)}`
+              throw again
+            }
+          }
           this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
         }
         if (msg.t !== 'term.end' || !this.closed || !(err instanceof HolderError) || err.code !== 'io') throw err
@@ -1343,6 +1380,11 @@ export class RemoteDriver implements HelperPtyDriver {
    *  then (2.1.3-beta.19 fix round). */
   onFirstAttach: (() => void) | undefined
 
+  /** 2.1.3-beta.26 (planning #485, review fix round): a line of the app's own
+   *  for the tab, before its program's output (a launch made again in the
+   *  home folder, cwdFallback). */
+  onNote: ((text: string) => void) | undefined
+
   attachedChanged(_sid: string, attached: boolean): void {
     // The Machines page reads tabs and list mode, not attaches; a kept
     // session shown once may be ended from here only by End.
@@ -1408,6 +1450,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.machineDid = o.machine.did
     this.driver = new RemoteDriver(o)
     this.driver.onFirstAttach = () => this.running.fire()
+    this.driver.onNote = (text) => this.data.fire(text)
     // Both launches a tab on an account may run are checked before anything starts.
     for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : [])]) {
       const problem = checkLaunch(spec, 'unix')

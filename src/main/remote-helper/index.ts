@@ -279,12 +279,21 @@ export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxCon
 }
 
 /** The flow state main answers for a tab through the helper (its catch-up):
- *  with the machine that keeps it, for a kept tab. */
-export function remoteHelperFlowState(sessionId: string): { state: string; kept?: { did: string } } | null {
-  if (!startedThroughHelper.has(sessionId)) return null
+ *  with the machine that keeps it, for a kept tab, and `nothing` for one
+ *  whose start started nothing (a note, NOTHING_STARTED_FLOW). */
+export function remoteHelperFlowState(sessionId: string): { state: string; kept?: { did: string }; nothing?: true } | null {
+  const started = startedThroughHelper.get(sessionId)
+  if (!started) return null
   const did = keptOn.get(sessionId)
-  return did ? { state: SSH_THROUGH_HELPER, kept: { did } } : { state: SSH_THROUGH_HELPER }
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...(started instanceof NoticePty ? { nothing: true as const } : {}) }
 }
+
+/** 2.1.3-beta.26 (planning #485, review fix round): the flow state of a tab
+ *  through the helper that started nothing (a note that says why and the
+ *  step): through the helper, as every such tab is, and `nothing`, so the
+ *  command bar does not count a partner terminal of that kind as at its shell
+ *  and type into its note. */
+const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as const
 
 /** The left-running entries that hold a config under tmux: a tmux one (or
  *  one from before the field had another value) for this config, by its id,
@@ -527,7 +536,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       d.onOutput(sessionId, data.length)
       win.webContents.send(`pty:data:${sessionId}`, data)
     })
-    if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+    if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
   const usualPath = (why: string): null => {
@@ -736,7 +745,9 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   let pty: RemoteHelperPty
   try {
     const spec = remotePlainLaunchSpec(m, plain, remoteTerminalEnv(settings, d.systemPrefersDark), ssh.remotePath, cols, rows)
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', log: d.log })
+    // A partner whose folder there cannot be opened opens in the home folder,
+    // as the usual path's failed cd line left it (review fix round).
+    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
@@ -927,7 +938,7 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
   note.onData((data) => {
     if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
   })
-  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
 
@@ -953,7 +964,7 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
     d?.onOutput(sessionId, data.length)
     win.webContents.send(`pty:data:${sessionId}`, data)
   })
-  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
 
