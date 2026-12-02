@@ -13,13 +13,13 @@
  * one (a named pipe on Windows, a socket in a private folder elsewhere),
  * reached as the askpass reaches it; no ssh and no host.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshNames, savedPasswordFor,
+  ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -179,18 +179,40 @@ describe('the askpass server: what it releases', () => {
     expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
   })
 
-  it('two prompts on one ssh while its names are read: the password goes once', async () => {
-    let read!: (names: string[]) => void
-    const { b } = broker({ names: () => new Promise<string[]>((r) => { read = r }) })
-    const l = await leaseOf(b)
+  it('two prompts on one ssh while its names are read: the password goes once, and the second is refused outright (no dialog, no sign-in needed)', async () => {
     const prompt = "dev@10.0.0.5's password: "
-    const first = ask(b, l, prompt)
-    const second = ask(b, l, prompt)
-    await new Promise((r) => setImmediate(r))
-    read(['10.0.0.5'])
-    const replies = await Promise.all([first, second])
+    /** Two prompts at once on one ssh, the names read after both asked: the replies. */
+    const twice = async (b: AskpassBroker, l: SignInLease, read: () => (names: string[]) => void): Promise<string[]> => {
+      const first = ask(b, l, prompt)
+      const second = ask(b, l, prompt)
+      await new Promise((r) => setImmediate(r))
+      read()(['10.0.0.5'])
+      return Promise.all([first, second])
+    }
+    // An automatic step's ssh.
+    let read!: (names: string[]) => void
+    let saved: SavedPassword = { password: SECRET }
+    const { b } = broker({ names: () => new Promise<string[]>((r) => { read = r }), password: () => saved })
+    const l = await leaseOf(b)
+    const replies = await twice(b, l, () => read)
     expect(replies.filter((x) => x === released(SECRET))).toHaveLength(1)
     expect(replies.filter((x) => x === 'no\n')).toHaveLength(1)
+    // Its end words are ssh's own, not ASKPASS_TEXT.needed (the recheck of planning #487, F4)...
+    expect(l.end({ code: 255, stderr: 'ssh: connect to host 10.0.0.5 port 2222: Connection reset by peer' })).toBeNull()
+    // ...and the machine is not marked as needing the user: once its configs
+    // keep no password, its next automatic ssh signs in by key as before.
+    saved = { none: true }
+    expect(await b.lease(T, [9, 5])).toBeNull()
+    // While the user is at that machine (a Check pressed): the second prompt opens no dialog either.
+    const asked: unknown[] = []
+    let read2!: (names: string[]) => void
+    const pressed = broker({ names: () => new Promise<string[]>((r) => { read2 = r }), ask: async (q) => { asked.push(q); return { answer: 'typed', keep: false } } })
+    pressed.b.retry(T)
+    const p = await leaseOf(pressed.b)
+    const replies2 = await twice(pressed.b, p, () => read2)
+    expect(replies2.filter((x) => x === released(SECRET))).toHaveLength(1)
+    expect(replies2.filter((x) => x === 'no\n')).toHaveLength(1)
+    expect(asked).toEqual([])
   })
 
   it('nothing for a token it did not give, a line it does not take, or an ssh that ended', async () => {
@@ -333,5 +355,59 @@ describe('ssh -G\'s names', () => {
     expect(readSshNames('user dev\nhostname Rocky.LAN\nport 2222\nhostkeyalias none\n')).toEqual(['rocky.lan'])
     expect(readSshNames('hostname 10.0.0.5\r\nhostkeyalias rocky-key\r\n')).toEqual(['10.0.0.5', 'rocky-key'])
     expect(readSshNames('hostname a b\n')).toEqual([])
+  })
+})
+
+// The recheck of planning #487, F7: protocol section 3 releases nothing for
+// a machine reached through a jump host; the same `ssh -G` reads it.
+describe('a machine its ssh configuration reaches through a jump host', () => {
+  it('ssh -G\'s text: a proxyjump or proxycommand line whose value is not none, and nothing else', () => {
+    expect(readSshJump('user dev\nhostname rocky.lan\nproxyjump j@jump.lan:2200\n')).toBe(true)
+    expect(readSshJump('hostname rocky.lan\r\nproxycommand nc %h %p\r\n')).toBe(true)
+    for (const t of ['hostname rocky.lan\nproxyusefdpass no\n', 'proxyjump none\nproxycommand none\n', 'proxycommand NONE\n', '', '# proxyjump x\n', 'xproxyjump j\n']) expect(readSshJump(t), JSON.stringify(t)).toBe(false)
+  })
+
+  it('gets no askpass: key sign-in as before, with why as its note; one whose configuration was not read likewise', async () => {
+    for (const [jump, note] of [[async () => true, ASKPASS_TEXT.viaJump], [async () => null, ASKPASS_TEXT.configUnread], [async () => { throw new Error('gone') }, ASKPASS_TEXT.configUnread]] as Array<[() => Promise<boolean | null>, string]>) {
+      const { b } = broker({ jump })
+      expect(await b.lease(T, [9, 5])).toEqual({ keyOnly: note })
+      // Nor for what the user types, while they are at it.
+      const user = broker({ jump, ask: async () => ({ answer: 'x', keep: true }) }, { none: true })
+      user.b.retry(T)
+      expect(await user.b.lease(T, [9, 5])).toEqual({ keyOnly: note })
+    }
+    const asked: SshTarget[] = []
+    const { b } = broker({ jump: async (t) => { asked.push(t); return false } })
+    const l = await leaseOf(b)
+    expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
+    expect(asked).toEqual([T])
+  })
+
+  it('is not read for an ssh that would get no askpass anyway (a key config, the user not there)', async () => {
+    const jump = vi.fn(async () => false)
+    const { b } = broker({ jump }, { none: true })
+    expect(await b.lease(T, [9, 5])).toBeNull()
+    expect(jump).not.toHaveBeenCalled()
+  })
+
+  it('sshConfigReader: one ssh -G per target gives both its names and its jump, kept for the run; one that failed is read again', async () => {
+    const calls: Array<{ file: string; args: readonly string[] }> = []
+    let out: { err: Error | null; stdout: string } = { err: new Error('exit 255'), stdout: '' }
+    const r = sshConfigReader((file, args, _o, cb) => { calls.push({ file, args }); setImmediate(() => cb(out.err, out.stdout)) }, () => 'C:\\ssh.exe', () => ({ PATH: 'x' }))
+    expect(await r.jump(T)).toBeNull()
+    expect(await r.names(T)).toEqual([])
+    expect(calls).toHaveLength(2)
+    out = { err: null, stdout: 'hostname 10.0.0.5\nproxyjump j@jump.lan\n' }
+    const [jump, names] = await Promise.all([r.jump(T), r.names(T)])
+    expect(jump).toBe(true)
+    expect(names).toEqual(['10.0.0.5'])
+    expect(calls).toHaveLength(3)
+    expect(calls[2]).toEqual({ file: 'C:\\ssh.exe', args: ['-G', '-p', '2222', '-l', 'dev', '--', 'rocky.lan'] })
+    out = { err: null, stdout: 'hostname elsewhere\n' }
+    expect(await r.jump(T)).toBe(true)
+    expect(calls).toHaveLength(3)
+    // Another target is its own reading.
+    expect(await r.jump({ ...T, port: 22 })).toBe(false)
+    expect(calls).toHaveLength(4)
   })
 })

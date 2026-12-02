@@ -140,7 +140,7 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(await b.lease(T, [9, 5])).toBeNull()
   })
 
-  it('without Keep nothing is held: a later automatic ssh signs in by key as before', async () => {
+  it('without Keep nothing is held past what the user started: a later automatic ssh signs in by key as before', async () => {
     const { b, later } = broker(() => ({ answer: 'once', keep: false }))
     b.retry(T)
     const l = await leaseOf(b)
@@ -148,6 +148,89 @@ describe('a key config\'s ssh, and what the user types', () => {
     l.end({ code: 0, stderr: '' })
     later(ASKING_WINDOW_MS + 1)
     expect(await b.lease(T, [9, 5])).toBeNull()
+  })
+
+  // The recheck of planning #487, F2: one press runs several ssh one after
+  // another (an Add's probe, install, commit, version and self-test; a
+  // Check's; a tab's accounts, files, hold and bridge), each asking anew.
+  it('without Keep, the answer serves the next ssh of what the user started on that machine, with no dialog, until its window is over; not another machine\'s', async () => {
+    const { b, asked, later } = broker(() => ({ answer: 'for this press', keep: false }))
+    b.retry(T)
+    const first = await leaseOf(b)
+    expect(await ask(b, first, PASSPHRASE_PROMPT)).toBe(ok('for this press'))
+    first.end({ code: 0, stderr: '' })
+    later(ASKING_WINDOW_MS - 10)
+    for (let i = 0; i < 4; i++) {
+      const next = await leaseOf(b)
+      expect(await ask(b, next, PASSPHRASE_PROMPT)).toBe(ok('for this press'))
+      next.end({ code: 0, stderr: '' })
+    }
+    expect(asked).toHaveLength(1)
+    // Another machine the user is at too: the same key file is asked for there, as its own.
+    const OTHER: SshTarget = { ...T, host: 'pi.lan' }
+    b.asking(OTHER)
+    const other = await b.lease(OTHER, [9, 5]) as SignInLease
+    expect(await ask(b, other, PASSPHRASE_PROMPT)).toBe(ok('for this press'))
+    expect(asked).toHaveLength(2)
+    other.end({ code: 0, stderr: '' })
+    // Its window over: nothing of it is held; a new press asks again.
+    later(11)
+    expect(await b.lease(T, [9, 5])).toBeNull()
+    b.retry(T)
+    const again = await leaseOf(b)
+    expect(await ask(b, again, PASSPHRASE_PROMPT)).toBe(ok('for this press'))
+    expect(asked).toHaveLength(3)
+  })
+
+  it('a typed password is held for what the user started on that machine the same way, once per ssh', async () => {
+    const { b, asked } = broker(() => ({ answer: 'typed', keep: false }))
+    b.retry(T)
+    for (let i = 0; i < 3; i++) {
+      const l = await leaseOf(b)
+      expect(await ask(b, l, PROMPT)).toBe(ok('typed'))
+      // Still once per ssh.
+      expect(await ask(b, l, PROMPT)).toBe('no\n')
+      l.end({ code: 0, stderr: '' })
+    }
+    expect(asked).toHaveLength(1)
+  })
+
+  it('an answer held for what the user started that the machine refuses is dropped at once: its next ssh asks again', async () => {
+    const answers = ['wrong', 'right']
+    const { b, asked } = broker(() => ({ answer: answers.shift() as string, keep: false }))
+    b.retry(T)
+    const one = await leaseOf(b)
+    expect(await ask(b, one, PASSPHRASE_PROMPT)).toBe(ok('wrong'))
+    expect(one.end(denied)).toBe(ASKPASS_TEXT.passphraseRefused)
+    const two = await leaseOf(b)
+    expect(await ask(b, two, PASSPHRASE_PROMPT)).toBe(ok('right'))
+    expect(asked).toHaveLength(2)
+    two.end({ code: 0, stderr: '' })
+    // A typed password likewise.
+    const typed = broker(() => ({ answer: 'bad', keep: false }))
+    typed.b.retry(T)
+    const t1 = await leaseOf(typed.b)
+    expect(await ask(typed.b, t1, PROMPT)).toBe(ok('bad'))
+    expect(t1.end(denied)).toBe(ASKPASS_TEXT.typedRefused)
+    const t2 = await leaseOf(typed.b)
+    expect(await ask(typed.b, t2, PROMPT)).toBe(ok('bad'))
+    expect(typed.asked).toHaveLength(2)
+  })
+
+  it('an answer is not held for an ssh that ended while the dialog was open', async () => {
+    let release: (r: RemoteSignInReply) => void = () => {}
+    const replies: Array<Promise<RemoteSignInReply> | RemoteSignInReply> = [new Promise<RemoteSignInReply>((r) => { release = r }), { answer: 'second', keep: false }]
+    const { b, asked } = broker(() => replies.shift() as RemoteSignInReply)
+    b.retry(T)
+    const l = await leaseOf(b)
+    const reply = ask(b, l, PASSPHRASE_PROMPT)
+    await new Promise((r) => setImmediate(r))
+    l.end({ code: 255, stderr: 'Connection closed' })
+    release({ answer: 'late', keep: false })
+    expect(await reply).toBe('no\n')
+    const next = await leaseOf(b)
+    expect(await ask(b, next, PASSPHRASE_PROMPT)).toBe(ok('second'))
+    expect(asked).toHaveLength(2)
   })
 
   it('a typed password the machine refuses: its words, and it is not held', async () => {

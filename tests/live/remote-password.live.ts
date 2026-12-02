@@ -41,8 +41,11 @@
  * tries it again, and the right one signs in; a name of the machine whose host key is not known here: no
  * password released and known_hosts unchanged; a password the user types
  * for a config that keeps none (the dialog stood in for): an automatic step
- * asks nothing, Check asks once, and with Keep a later automatic step signs
- * in with it and asks nothing; a key with a passphrase: an automatic step
+ * asks nothing; Check asks once for all its ssh with Keep unticked, each of
+ * them keeping the user's own sign-in methods with keyboard-interactive off,
+ * and past that window an automatic step asks nothing again; with Keep a
+ * later automatic step signs in with it and asks nothing (the recheck of
+ * planning #487, F2 and F3); a key with a passphrase: an automatic step
  * asks nothing and its key sign-in fails, the user's press asks for that
  * key's passphrase and the ssh signs in with it, and without Keep the next
  * automatic step asks nothing again; Remove. The password and the passphrase
@@ -70,7 +73,7 @@ import { execFile, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { AskpassBroker, ASKING_WINDOW_MS, ASKPASS_TEXT, sshNames } from '../../src/main/remote-helper/askpass'
+import { AskpassBroker, ASKING_WINDOW_MS, ASKPASS_TEXT, sshConfigReader } from '../../src/main/remote-helper/askpass'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { execArgv, newNonce, nodeSshRunner, runScript, sshEnv, sshFailure, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remotePlainLaunchSpec } from '../../src/main/remote-helper/session'
@@ -152,6 +155,8 @@ beforeAll(async () => {
   const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
+  // As the app wires it: one `ssh -G` per machine for its names and whether a jump host reaches it (none here).
+  const sshG = sshConfigReader(execFile as never, ssh, () => sshEnv(process.env))
   broker = new AskpassBroker({
     platform: process.platform,
     program: () => path.resolve(need('REMOTE_HELPER_BIN')),
@@ -159,7 +164,8 @@ beforeAll(async () => {
     password: (t) => (!typed && (t.host === target.host || t.host === 'localhost') && t.port === target.port && t.user === target.user ? { password: saved } : { none: true }),
     ask: async (q) => { asked.push({ kind: q.kind, subject: q.subject, firstConnection: q.firstConnection }); return reply() },
     now: () => Date.now() + skew,
-    names: sshNames(execFile as never, ssh, () => sshEnv(process.env)),
+    names: sshG.names,
+    jump: sshG.jump,
     log,
     observe: (e) => { ends.push({ host: e.target.host, released: e.released, refusedPrompts: e.refusedPrompts, failed: e.failed }) },
   })
@@ -296,7 +302,7 @@ describe('password sign-in through the session helper (planning #487)', () => {
     expect(fs.readFileSync(KNOWN_HOSTS).equals(known)).toBe(true)
   })
 
-  it('a password the user types, for a config that keeps none: an automatic step asks nothing, Check asks once, and with Keep a later automatic step signs in with it', async () => {
+  it('a password the user types, for a config that keeps none: an automatic step asks nothing; Check asks once for all its ssh without Keep; with Keep a later automatic step signs in with it', async () => {
     typed = true
     try {
       asked.length = 0
@@ -305,16 +311,38 @@ describe('password sign-in through the session helper (planning #487)', () => {
       note('typed-automatic', { code: before.code, failure: sshFailure(before) })
       expect(asked).toEqual([])
       expect(before.code).toBe(255)
+      // Keep unticked: every ssh of the Check (probe, version, self-test,
+      // sweep) takes the one answer (the recheck of planning #487, F2), each
+      // keeping the user's own sign-in methods, keyboard-interactive off (F3).
+      reply = () => ({ answer: password, keep: false })
+      const from = started.length
+      const once = await machines.check(machine.did)
+      const ofCheck = started.slice(from)
+      note('typed-check-unkept', { ok: once.ok, asked, ssh: ofCheck.length })
+      expect(once.ok).toBe(true)
+      expect(ofCheck.length).toBeGreaterThan(2)
+      expect(asked).toEqual([{ kind: 'password', subject: `${target.user}@${target.host}`, firstConnection: false }])
+      for (const s of ofCheck) {
+        expect(s.args).toContain('KbdInteractiveAuthentication=no')
+        expect(s.args.some((a) => a.startsWith('PreferredAuthentications='))).toBe(false)
+      }
+      // Past its window nothing of it is held: an automatic step asks nothing and is refused.
+      skew += ASKING_WINDOW_MS + 1
+      const gone = await versionOn(target)
+      note('typed-after-window', { code: gone.code, failure: sshFailure(gone) })
+      expect(gone.code).toBe(255)
+      expect(asked).toHaveLength(1)
       reply = () => ({ answer: password, keep: true })
       const check = await machines.check(machine.did)
       note('typed-check', { ok: check.ok, asked })
       expect(check.ok).toBe(true)
-      expect(asked).toEqual([{ kind: 'password', subject: `${target.user}@${target.host}`, firstConnection: false }])
+      expect(asked).toHaveLength(2)
+      expect(asked[1]).toEqual({ kind: 'password', subject: `${target.user}@${target.host}`, firstConnection: false })
       skew += ASKING_WINDOW_MS + 1
       const later = await versionOn(target)
       note('typed-later', { code: later.code, failure: sshFailure(later) })
       expect(later.code).not.toBe(255)
-      expect(asked).toHaveLength(1)
+      expect(asked).toHaveLength(2)
     } finally {
       typed = false
       reply = () => null

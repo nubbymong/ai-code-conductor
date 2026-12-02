@@ -36,9 +36,12 @@
  *     renderer's RemoteSignInDialog) only for an ssh started while the user
  *     is at that machine: within ASKING_WINDOW_MS of pressing Add or Check
  *     (retry) or opening its tab (asking). Several ssh asking the same thing
- *     at once share one dialog. The answer goes to that ssh, and is held in
- *     memory for the rest of the run only when the user ticks Keep; a held
- *     answer the machine refused is dropped at once. An automatic step (a
+ *     at once share one dialog. The answer is held in memory for what the
+ *     user started on that machine: the rest of its asking window as it
+ *     stood when they answered, so the next steps of an Add, a Check or a
+ *     tab's start (each its own ssh) do not ask again (the recheck of
+ *     planning #487, F2); and for the rest of the run when they tick Keep. A
+ *     held answer the machine refused is dropped at once. An automatic step (a
  *     reconnect, the start-up list, a restored tab) shows no dialog: it
  *     answers from what is held, or refuses, and its failure says that
  *     sign-in is needed (ASKPASS_TEXT.needed). A typed password on a
@@ -54,7 +57,10 @@
  * the app can use now, one started while the user is at that machine (above),
  * and one to a machine whose sign-in needed the user this run or for which an
  * answer is held. Every other ssh signs in by key exactly as before
- * (BatchMode, accept-new on a first connection). A machine's first connection
+ * (BatchMode, accept-new on a first connection), and so does one to a machine
+ * its ssh configuration reaches through a jump host or a proxy command, or
+ * whose configuration `ssh -G` did not read (deps.jump; protocol section 3).
+ * A machine's first connection
  * from a config that keeps no password (an Add from a key config) never takes
  * a saved password, whatever another config of that machine keeps. Where a
  * saved password cannot be used now (no askpass program, one in a folder whose
@@ -116,6 +122,10 @@ export interface SignInLease {
   /** A first connection's ssh that gives no saved password: ssh keeps its
    *  accept-new (ssh-exec.ts execArgv). */
   acceptNew?: boolean
+  /** It gives no saved password, only what the user types or holds (a key's
+   *  passphrase, a typed password): ssh keeps the user's own sign-in methods
+   *  and turns off only keyboard-interactive (ssh-exec.ts execArgv). */
+  userOnly?: boolean
   /** The askpass is waiting on the user now (a dialog): the exec's own timer
    *  waits too (ssh-exec.ts). */
   waiting?(): boolean
@@ -165,6 +175,11 @@ export interface AskpassDeps {
   password: (target: SshTarget) => SavedPassword
   /** `ssh -G`'s host name and host key alias for a target, lower-case; [] when not read. */
   names?: (target: SshTarget) => Promise<string[]>
+  /** Whether `ssh -G` gives a target a jump host or a proxy command (true),
+   *  neither (false), or did not read (null): read by the same `ssh -G` as
+   *  `names` (sshConfigReader). Such a target, and one not read, gets no
+   *  askpass: key sign-in as before (protocol section 3). */
+  jump?: (target: SshTarget) => Promise<boolean | null>
   /** Ask the user (a dialog): their answer and whether to keep it for the
    *  run, or null (cancelled, closed, no window, or no answer in time). */
   ask?: (q: RemoteSignInQuestion) => Promise<RemoteSignInReply | null>
@@ -204,6 +219,10 @@ export const ASKPASS_TEXT = {
   typedRefused: 'it did not take the password typed for it (nothing of it is kept; press Check on the Machines page to type it again)',
   passphraseRefused: 'it did not take a key sign-in with the passphrase typed for it (a wrong passphrase, or a key the machine does not know; nothing of it is kept)',
   noEndpoint: (why: string) => `the app could not open its password sign-in for ssh (${why})`,
+  /** A Permission denied on an ssh to a machine reached through a jump host: key sign-in as before. */
+  viaJump: 'it did not take a key sign-in, and a machine your ssh configuration reaches through a jump host signs in by key as before, so no saved password was sent and nothing was asked (sign in to it with a key that has no passphrase, or one ssh-agent holds)',
+  /** The same where this computer's ssh configuration for that machine could not be read. */
+  configUnread: 'it did not take a key sign-in, and this computer\'s ssh configuration for that machine could not be read, so it signed in by key as before: no saved password was sent and nothing was asked (try again in a moment)',
 } as const
 
 /** The host a prompt is ssh's own password prompt for, lower-case, when it is
@@ -271,6 +290,10 @@ export class AskpassBroker implements SshSignIn {
   private version: [number, number] | null = null
   /** Answers the user typed and asked to keep for this run, by `passphrase <file>` or `password <target>`. */
   private readonly held = new Map<string, string>()
+  /** Answers the user typed, held for what they started on one machine, by
+   *  `<target> <held key>`: until the end of that target's asking window as
+   *  it stood when they answered, when a timer drops it (Keep or not). */
+  private readonly forAction = new Map<string, { answer: string; until: number; timer: ReturnType<typeof setTimeout> }>()
   /** A dialog in flight, by the same keys: ssh asking the same thing at once share it. */
   private readonly pending = new Map<string, Promise<string | null>>()
   /** Targets whose ssh asked for something only the user answers, this run. */
@@ -379,6 +402,15 @@ export class AskpassBroker implements SshSignIn {
     // reason a saved one was not given is only the note a Permission denied shows.
     const keyOnly = (why: string | null): SignInAnswer => (why === null ? null : { keyOnly: ASKPASS_TEXT.notSent(why) })
     if (password === '' && !user.any) return keyOnly(keyNote)
+    // Protocol section 3: a machine its ssh configuration reaches through a
+    // jump host or a proxy command gets no askpass, and nor does one whose
+    // configuration was not read: key sign-in as before, with why as the
+    // note a Permission denied shows.
+    if (this.d.jump) {
+      let jump: boolean | null
+      try { jump = await this.d.jump(target) } catch { jump = null }
+      if (jump !== false) return { keyOnly: jump === true ? ASKPASS_TEXT.viaJump : ASKPASS_TEXT.configUnread }
+    }
     let endpoint: string
     try {
       endpoint = await this.endpoint()
@@ -392,6 +424,7 @@ export class AskpassBroker implements SshSignIn {
     return {
       env: { SSH_ASKPASS: program, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token },
       ...(first && password === '' ? { acceptNew: true } : {}),
+      ...(password === '' ? { userOnly: true } : {}),
       waiting: () => l.waiting > 0,
       end: (r) => {
         if (l.ended) return null
@@ -406,9 +439,9 @@ export class AskpassBroker implements SshSignIn {
           this.failed.set(key, set)
           this.d.log(`[remote-helper] ${key}: it refused the saved password; the app sends it there again only after Check, Add or a change to the password`)
         }
-        // A held answer the machine refused is dropped at once.
-        if (denied && l.typed !== null) this.held.delete(l.typed)
-        if (denied && !l.released) for (const k of l.passphrases) this.held.delete(k)
+        // A held answer the machine refused is dropped at once: for the run and for the action.
+        if (denied && l.typed !== null) this.drop(key, l.typed)
+        if (denied && !l.released) for (const k of l.passphrases) this.drop(key, k)
         if (r.code !== null && r.code !== 255) this.needsUser.delete(key)
         try { this.d.observe?.({ target, released: l.released, refusedPrompts: l.refusedPrompts, failed }) } catch { /* a test's */ }
         if (!denied) return null
@@ -444,6 +477,7 @@ export class AskpassBroker implements SshSignIn {
     for (const l of this.leases.values()) { l.ended = true; l.password = '' }
     this.leases.clear()
     this.held.clear()
+    for (const k of [...this.forAction.keys()]) this.forget(k)
     if (s) await new Promise<void>((resolve) => s.close(() => resolve()))
     if (this.dir) { try { fs.rmSync(this.dir, { recursive: true, force: true }) } catch { /* gone */ } this.dir = null }
   }
@@ -537,19 +571,23 @@ export class AskpassBroker implements SshSignIn {
     return reply
   }
 
-  /** A prompt only the user answers: what is held for it, else a dialog for
-   *  an ssh they started, else nothing (sign-in needed). */
+  /** A prompt only the user answers: what is held for it (for the run, or
+   *  for what the user started on that machine), else a dialog for an ssh
+   *  they started, else nothing (sign-in needed). */
   private async userReply(l: Lease, kind: RemoteSignInQuestion['kind'], subject: string, heldKey: string): Promise<string> {
     if (kind === 'passphrase' && l.passphrases.has(heldKey)) { l.refusedPrompts++; return 'no\n' }
-    let answer = this.held.get(heldKey) ?? null
+    const target = targetKey(l.target)
+    let answer = this.held.get(heldKey) ?? this.actionAnswer(target, heldKey)
     if (answer === null) {
       if (!l.ask || !this.d.ask) {
         l.needed = true
-        this.needsUser.add(targetKey(l.target))
+        this.needsUser.add(target)
         return 'no\n'
       }
-      answer = await this.askUser(l, { kind, machine: targetKey(l.target), subject, firstConnection: l.firstConnection }, heldKey)
+      answer = await this.askUser(l, { kind, machine: target, subject, firstConnection: l.firstConnection }, heldKey)
       if (answer === null) { l.cancelled = true; return 'no\n' }
+      // The next steps of what the user started there (each its own ssh) take it without asking again.
+      if (!l.ended) this.holdForAction(target, heldKey, answer)
     }
     if (l.ended) return 'no\n'
     if (kind === 'password') {
@@ -582,6 +620,44 @@ export class AskpassBroker implements SshSignIn {
     }
     l.waiting++
     try { return await p } finally { l.waiting-- }
+  }
+
+  /** What the user answered for `heldKey` in what they started on `target`,
+   *  while its window lasts; else null (and it is dropped once over). */
+  private actionAnswer(target: string, heldKey: string): string | null {
+    const k = `${target} ${heldKey}`
+    const h = this.forAction.get(k)
+    if (!h) return null
+    if (h.until > this.now()) return h.answer
+    this.forget(k)
+    return null
+  }
+
+  /** Hold an answer for what the user started on `target`: to the end of its
+   *  asking window as it stands now (nothing past it), with a timer that
+   *  drops it then. */
+  private holdForAction(target: string, heldKey: string, answer: string): void {
+    const k = `${target} ${heldKey}`
+    this.forget(k)
+    const until = this.askingUntil.get(target) ?? 0
+    const ms = until - this.now()
+    if (ms <= 0) return
+    const timer = setTimeout(() => { if (this.forAction.get(k)?.timer === timer) this.forAction.delete(k) }, ms)
+    timer.unref?.()
+    this.forAction.set(k, { answer, until, timer })
+  }
+
+  private forget(k: string): void {
+    const h = this.forAction.get(k)
+    if (!h) return
+    clearTimeout(h.timer)
+    this.forAction.delete(k)
+  }
+
+  /** An answer the machine at `target` refused: dropped for the run and for the action. */
+  private drop(target: string, heldKey: string): void {
+    this.held.delete(heldKey)
+    this.forget(`${target} ${heldKey}`)
   }
 
   /** Whether a prompt's host is the target's: its own name, or the host name
@@ -629,26 +705,58 @@ export function readSshNames(text: string): string[] {
   return out
 }
 
-/** `ssh -G`'s names for a target, by the ssh at `sshPath` with `env`
- *  (ssh-exec.ts sshEnv): its own configuration's answer, nothing reached. */
-export function sshNames(execFileFn: (file: string, args: readonly string[], opts: { env: Record<string, string>; timeout: number; windowsHide: boolean }, cb: (err: Error | null, stdout: string) => void) => void, sshPath: () => string, env: () => Record<string, string>): (target: SshTarget) => Promise<string[]> {
-  const kept = new Map<string, string[]>()
-  return (t) => {
+/** Whether `ssh -G`'s text gives the target a jump host or a proxy command
+ *  (a `proxyjump` or `proxycommand` line whose value is not `none`). */
+export function readSshJump(text: string): boolean {
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(proxyjump|proxycommand) (.+)$/.exec(line.trim())
+    if (m && m[2].trim().toLowerCase() !== 'none') return true
+  }
+  return false
+}
+
+type SshGExec = (file: string, args: readonly string[], opts: { env: Record<string, string>; timeout: number; windowsHide: boolean }, cb: (err: Error | null, stdout: string) => void) => void
+
+/** `ssh -G` for a target, by the ssh at `sshPath` with `env` (ssh-exec.ts
+ *  sshEnv): its own configuration's answer, nothing reached. One `ssh -G`
+ *  per target gives both its names (AskpassDeps.names) and whether it has a
+ *  jump host or a proxy command (AskpassDeps.jump); a reading is kept for
+ *  the run, and one that failed is not (null for jump, [] for names), so the
+ *  next ssh reads again. */
+export function sshConfigReader(execFileFn: SshGExec, sshPath: () => string, env: () => Record<string, string>): { names: (target: SshTarget) => Promise<string[]>; jump: (target: SshTarget) => Promise<boolean | null> } {
+  const kept = new Map<string, { names: string[]; jump: boolean }>()
+  const reading = new Map<string, Promise<{ names: string[]; jump: boolean } | null>>()
+  const read = (t: SshTarget): Promise<{ names: string[]; jump: boolean } | null> => {
     const key = targetKey(t)
     const have = kept.get(key)
     if (have) return Promise.resolve(have)
-    return new Promise<string[]>((resolve) => {
+    const now = reading.get(key)
+    if (now) return now
+    const p = new Promise<{ names: string[]; jump: boolean } | null>((resolve) => {
       try {
         execFileFn(sshPath(), ['-G', '-p', String(t.port), '-l', t.user, '--', t.host], { env: env(), timeout: NAMES_WAIT_MS, windowsHide: true }, (err, stdout) => {
-          const names = err ? [] : readSshNames(String(stdout ?? ''))
-          if (!err) kept.set(key, names)
-          resolve(names)
+          if (err) { resolve(null); return }
+          const text = String(stdout ?? '')
+          const r = { names: readSshNames(text), jump: readSshJump(text) }
+          kept.set(key, r)
+          resolve(r)
         })
       } catch {
-        resolve([])
+        resolve(null)
       }
-    })
+    }).finally(() => { reading.delete(key) })
+    reading.set(key, p)
+    return p
   }
+  return {
+    names: (t) => read(t).then((r) => r?.names ?? []),
+    jump: (t) => read(t).then((r) => (r ? r.jump : null)),
+  }
+}
+
+/** `ssh -G`'s names for a target (sshConfigReader's). */
+export function sshNames(execFileFn: SshGExec, sshPath: () => string, env: () => Record<string, string>): (target: SshTarget) => Promise<string[]> {
+  return sshConfigReader(execFileFn, sshPath, env).names
 }
 
 /** The configs' saved password for a target: each SSH config whose host,

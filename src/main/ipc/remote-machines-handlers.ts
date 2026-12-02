@@ -35,7 +35,7 @@ import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { RemoteMachines, fileStore } from '../remote-helper/machines'
 import { bundledHelperPaths, manifestSha256For, readBundledLinuxHelpers } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
-import { AskpassBroker, savedPasswordFor, sshNames, windowsShortPath } from '../remote-helper/askpass'
+import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { loadCredential } from '../credential-store'
@@ -164,11 +164,14 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // askpass server (remote-helper/askpass.ts). The password is read from
     // the credential store at each ssh and never put on a command line, in a
     // variable or in a file.
+    // One `ssh -G` per machine gives its names and whether it is reached through a jump host (no askpass then).
+    const sshG = sshConfigReader((file, args, o, cb) => { execFile(file, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => sshProgram(), () => sshEnv(process.env))
     const signIn = new AskpassBroker({
       platform,
       program: () => bundledHelperPath(where),
       password: (t) => savedPasswordFor(readConfig('configs'), t, loadCredential),
-      names: sshNames((file, args, o, cb) => { execFile(file, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => sshProgram(), () => sshEnv(process.env)),
+      names: sshG.names,
+      jump: sshG.jump,
       // Probe P2: an app folder whose name has a letter outside ASCII is given to ssh by its short (8.3) name.
       shortPath: windowsShortPath((shell, args, o, cb) => { execFile(shell, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => {
         const root = process.env.SystemRoot

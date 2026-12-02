@@ -157,6 +157,26 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pibox'] }])
   })
 
+  it('a machine its ssh configuration reaches through a jump host or a proxy command gets no askpass: key sign-in as before, read by the same one ssh -G (the recheck of planning #487, F7)', async () => {
+    for (const line of ['proxyjump j@jump.lan:22', 'proxycommand nc %h %p']) {
+      h.named = []
+      h.sshG = `user pi\nhostname pi.lan\nport 22\n${line}\n`
+      registerRemoteMachinesHandlers(() => win, 'win32')
+      const signIn = signInOf()
+      expect(await signIn.lease(PI, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+      expect(await signIn.lease(PI, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+      expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pi.lan'] }])
+    }
+    // With neither: the askpass, and the names read by that same ssh -G.
+    h.named = []
+    h.sshG = 'user pi\nhostname pi.lan\nport 22\nproxyusefdpass no\n'
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const l = (await signInOf().lease(PI, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    l.end({ code: 0, stderr: '' })
+    expect(h.named).toHaveLength(1)
+  })
+
   it('the local ssh\'s version is read for it while the switch is on, and not while it is off', async () => {
     ssh.version = async () => [8, 1]
     registerRemoteMachinesHandlers(() => win, 'win32')

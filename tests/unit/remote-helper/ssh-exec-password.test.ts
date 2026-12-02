@@ -9,10 +9,13 @@
  * password cannot be used now, that ssh (an exec or a bridge) signs in by
  * key exactly as before and a Permission denied says why. A machine with no
  * saved password is exactly as before, and so is a key config's Add whose
- * machine another config keeps a password for.
+ * machine another config keeps a password for. An askpass that gives no
+ * saved password (what the user types: the recheck of planning #487, F3)
+ * keeps the user's own sign-in methods and turns off only
+ * keyboard-interactive.
  */
 import { describe, it, expect } from 'vitest'
-import { KEY_SIGN_IN_REFUSED, PASSWORD_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { KEY_SIGN_IN_REFUSED, PASSWORD_OPTIONS, USER_ONLY_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import { ASKPASS_TEXT, AskpassBroker, savedPasswordFor, type LeaseOptions, type SignInAnswer, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ChildProcess } from 'child_process'
 import { FakeChild, FakeSsh } from './fake-ssh'
@@ -26,8 +29,9 @@ const FOLDER = `0.1.0-${SHA.slice(0, 12)}`
 const SID = `rm${'3'.repeat(30)}`
 const ASKPASS_ENV = { SSH_ASKPASS: 'C:\\aicc\\aicc-helper.exe', SSH_ASKPASS_REQUIRE: 'force', AICC_ASKPASS_ENDPOINT: '\\\\.\\pipe\\aicc-askpass-x', AICC_ASKPASS_TOKEN: 'f'.repeat(64) }
 
-/** A sign-in that answers `answer` for every target, and keeps each lease's end. */
-function signIn(answer: 'lease' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
+/** A sign-in that answers `answer` for every target (`user`: a lease that
+ *  gives no saved password, only what the user types), and keeps each lease's end. */
+function signIn(answer: 'lease' | 'user' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
   const ends: Array<{ code: number | null; stderr: string }> = []
   const asked: Array<[SshTarget, [number, number] | null]> = []
   const options: LeaseOptions[] = []
@@ -38,8 +42,8 @@ function signIn(answer: 'lease' | 'none' | { keyOnly: string }, note: string | n
       asked.push([t, v])
       options.push(o ?? {})
       if (answer === 'none') return null
-      if (answer !== 'lease') return answer
-      return { env: { ...ASKPASS_ENV }, end: (r) => { ends.push(r); return note } }
+      if (answer !== 'lease' && answer !== 'user') return answer
+      return { env: { ...ASKPASS_ENV }, ...(answer === 'user' ? { userOnly: true } : {}), end: (r) => { ends.push(r); return note } }
     },
     retry: () => {},
     close: async () => {},
@@ -69,6 +73,22 @@ describe('the argv of a password sign-in', () => {
     const a = execArgv(T, { version: [9, 5] }, 'CMD')
     expect(a).toContain('BatchMode=yes')
     for (const o of PASSWORD_OPTIONS) expect(a).not.toContain(o)
+    expect(a).not.toContain('KbdInteractiveAuthentication=no')
+  })
+
+  it('an askpass that gives no saved password: BatchMode off and one password prompt, the user\'s own sign-in methods kept (GSSAPI, host-based), only keyboard-interactive off', () => {
+    expect(USER_ONLY_OPTIONS).toEqual(['BatchMode=no', 'NumberOfPasswordPrompts=1', 'KbdInteractiveAuthentication=no'])
+    const a = execArgv(T, { version: [9, 5], password: true, userOnly: true }, 'CMD')
+    for (const o of USER_ONLY_OPTIONS) expect(opt(a, o), o).toBe(true)
+    expect(a.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
+    expect(a).not.toContain('BatchMode=yes')
+    expect(a).toContain('StrictHostKeyChecking=yes')
+    expect(execArgv(T, { version: [9, 5], password: true, userOnly: true, firstConnection: true, acceptNew: true }, 'C')).toContain('StrictHostKeyChecking=accept-new')
+    // userOnly alone (no askpass) changes nothing of a key-only host's argv.
+    expect(execArgv(T, { version: [9, 5], userOnly: true }, 'CMD')).toEqual(execArgv(T, { version: [9, 5] }, 'CMD'))
+    // A saved password's ssh keeps key and password only.
+    expect(opt(execArgv(T, { version: [9, 5], password: true }, 'CMD'), 'PreferredAuthentications=publickey,password')).toBe(true)
+    expect(execArgv(T, { version: [9, 5], password: true }, 'CMD')).not.toContain('KbdInteractiveAuthentication=no')
   })
 })
 
@@ -87,6 +107,16 @@ describe('an exec to a machine whose saved config keeps a password', () => {
     expect(call.args).toContain('BatchMode=no')
     expect(call.args).toContain('StrictHostKeyChecking=yes')
     expect(s.ends).toEqual([{ code: 0, stderr: '' }])
+  })
+
+  it('a lease that gives no saved password: the askpass variables, and the argv that keeps the user\'s own sign-in methods', async () => {
+    const ssh = new FakeSsh({ answer: ok })
+    ssh.signIn = signIn('user')
+    await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    const a = ssh.calls[0].args
+    expect(ssh.calls[0].env).toEqual({ PATH: 'C:\\Windows', ...ASKPASS_ENV })
+    for (const o of USER_ONLY_OPTIONS) expect(opt(a, o), o).toBe(true)
+    expect(a.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
   })
 
   it('no saved password: the argv and the environment are exactly as before', async () => {
@@ -178,11 +208,12 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA], o)
     return { args: plain.calls[0].args, env: plain.calls[0].env }
   }
-  async function withBroker(program: string, version: [number, number], o: { firstConnection?: boolean; ownPassword?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = ok) {
+  async function withBroker(program: string, version: [number, number], o: { firstConnection?: boolean; ownPassword?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = ok, before: (b: AskpassBroker) => void = () => {}) {
     const broker = new AskpassBroker({ platform: process.platform, program: () => program, exists: () => true, password: (t) => savedPasswordFor([KEY, PASSWORD], t, () => 'the sibling password'), log: () => {} })
     const ssh = new FakeSsh({ answer })
     ssh.version = async () => version
     ssh.signIn = broker
+    before(broker)
     try {
       const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA], o)
       return { r, call: ssh.calls[0] }
@@ -208,7 +239,7 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     expect(sshFailure(c.r)).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.nonAscii))
   })
 
-  it('with no problem at all, its Add keeps accept-new and BatchMode on: a first connection from a key config takes no saved password', async () => {
+  it('a first connection from a key config takes no saved password: with the user not at the machine, the key argv exactly as before', async () => {
     const before = await keyArgv({ firstConnection: true })
     const a = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true })
     expect(a.call.args).toEqual(before.args)
@@ -218,6 +249,18 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     const own = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true, ownPassword: true })
     expect(own.call.args).toContain('StrictHostKeyChecking=yes')
     expect(own.call.args).toContain('BatchMode=no')
+    expect(opt(own.call.args, 'PreferredAuthentications=publickey,password')).toBe(true)
+  })
+
+  // The recheck of planning #487, F3: the app's Add always presses retry() first.
+  it('the app\'s Add of a key config (its retry first): still no saved password, accept-new kept, and an askpass for what the user types that keeps their own sign-in methods', async () => {
+    const pressed = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true }, ok, (b) => b.retry(T))
+    const a = pressed.call.args
+    expect(pressed.call.env?.SSH_ASKPASS).toBe('C:\\aicc\\aicc-helper.exe')
+    expect(a).toContain('StrictHostKeyChecking=accept-new')
+    for (const o of USER_ONLY_OPTIONS) expect(opt(a, o), o).toBe(true)
+    expect(a.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
+    expect(pressed.r.code).toBe(0)
   })
 })
 
@@ -235,6 +278,12 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
     const r = await opened.result
     expect(r.code).toBe(3)
     expect(s.ends).toEqual([{ code: 3, stderr: '' }])
+    // A lease that gives no saved password: the user's own sign-in methods, keyboard-interactive off.
+    const user = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
+    user.signIn = signIn('user')
+    await openScriptStream(user, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then((o) => o.result)
+    for (const o of USER_ONLY_OPTIONS) expect(opt(user.calls[0].args, o), o).toBe(true)
+    expect(user.calls[0].args.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
   })
 
   it('a saved password it cannot use now: the bridge signs in by key as before, and a Permission denied is final and says why', async () => {

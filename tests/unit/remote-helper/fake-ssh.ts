@@ -97,6 +97,11 @@ export interface FakeHost {
   /** A one-shot exec the host never answers: its ssh runs on until it is
    *  ended on this computer (the exec's own time out kills it). */
   hang?: (call: ExecCall) => boolean
+  /** 2.1.3-beta.26 (the recheck of planning #487): ssh's sign-in before the
+   *  host answers a one-shot exec, given the call (its environment carries
+   *  the askpass's variables): an answer ends that ssh there (a Permission
+   *  denied), null lets the host answer as `answer` says. */
+  signIn?: (call: ExecCall) => Promise<FakeAnswer | null>
 }
 
 export class FakeSsh implements SshRunner {
@@ -144,10 +149,14 @@ export class FakeSsh implements SshRunner {
       call.stdin = Buffer.concat(chunks)
       setImmediate(() => {
         if (this.host.hang?.(call)) return
-        const a = this.host.answer(call)
-        if (a.stdout) child.stdout.write(a.stdout)
-        if (a.stderr) child.stderr.write(a.stderr)
-        child.finish(a.code ?? 0)
+        const finish = (a: FakeAnswer) => {
+          if (a.stdout) child.stdout.write(a.stdout)
+          if (a.stderr) child.stderr.write(a.stderr)
+          child.finish(a.code ?? 0)
+        }
+        const signIn = this.host.signIn
+        if (signIn) { void signIn(call).then((refused) => finish(refused ?? this.host.answer(call))); return }
+        finish(this.host.answer(call))
       })
     })
     return child as unknown as ChildProcess
