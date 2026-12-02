@@ -387,12 +387,41 @@ export const POST_CONNECT_WRAPPER = [
 ].join('; ')
 
 /**
+ * 2.1.3-beta.26 (planning #486, its review fix round): the `-c` text that
+ * keeps the CLI's program and arguments (the wrapper's `"$@"` once its own
+ * three are shifted off) in `aicc_exec`, each in single quotes with a `'`
+ * inside one written `'\''`, so `eval "set -- $aicc_exec"` gives each back
+ * whole (spaces, quotes, newlines and an empty one included) after the
+ * post-connect command has run with no positional parameters. Parameter
+ * expansion and builtins only, as every sh-family shell has them (no sed, and
+ * no command substitution, which drops a trailing newline); a `''` it writes
+ * is always an empty word, so zsh's RC_QUOTES reads it the same.
+ */
+const KEEP_CLI_ARGS = `aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\\'*) aicc_q=$aicc_q\${aicc_a%%\\'*}"'\\''"; aicc_a=\${aicc_a#*\\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q`
+
+/** POST_CONNECT_CLI_WRAPPER's own variables, unset on every way out (an rc
+ *  file's `set -a` would export them to the CLI or the shell after). */
+const WRAPPER_VARIABLES = 'aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec'
+
+/** planning #486's review fix round: what a failed post-connect command's
+ *  line adds, since Restart runs the same command again (`$aicc_cli` is the
+ *  CLI's name). */
+const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway.'
+
+/**
  * 2.1.3-beta.26 (planning #486; ADR-030 D8): the login shell's `-c` text for
  * a CLI tab (Claude Code, Codex) whose config has a post-connect command,
  * run as a step before the CLI starts. Its arguments: `$0` the login shell's
  * path, `$1` the session's folder, `$2` the clipboard stand-in's folder or
  * empty (CLIP_STAND_IN_WRAPPER's), `$3` the CLI's name for the tab, then the
  * CLI's program and its arguments.
+ *
+ * It keeps those in variables of its own (the CLI's program and arguments in
+ * `aicc_exec`, KEEP_CLI_ARGS) and clears them (`set --`) before the command
+ * runs, so the command, and a script it sources with no arguments of its own
+ * (an environment's setup script that reads `$1` as its folder, or one that
+ * shifts its arguments away), sees no positional parameters, as at the usual
+ * path's prompt (planning #486's review fix round).
  *
  * After the rc files it takes the command from POST_CONNECT_ENV, unsets that
  * and runs the command (`eval`) in the home folder, where the usual path
@@ -401,15 +430,18 @@ export const POST_CONNECT_WRAPPER = [
  * setup line does after the command (`cd -- <remote folder>`), so the CLI,
  * its settings and its conversation are the folder's whatever the command
  * did; puts the stand-in first on PATH, after anything the command put
- * there; and starts the CLI in its place (`exec`), with the variables the
- * command exported. Every variable of the wrapper's own is unset first, and
- * on bash its functions are forgotten (forgetOnBash), on this way out and
- * the other.
+ * there; and starts the CLI in its place (`exec`), with its program and
+ * arguments whole and the variables the command exported. Every variable of
+ * the wrapper's own is unset first, and on bash its functions are forgotten
+ * (forgetOnBash), on this way out and the other.
  *
  * Where the CLI cannot be started after it (the command failed, Ctrl-C
  * stopped it, the folder could not be opened) the tab says why in one line
  * and starts the user's shell, interactive, in its place, where the usual
- * path leaves a prompt and asks before any launch. D8 has the tab show the
+ * path leaves a prompt and asks before any launch. A failed command's line
+ * also says how to have the CLI start after a harmless failure (end the
+ * command with `; true`), since Restart runs the command again, where the
+ * usual path would ask whether to launch anyway. D8 has the tab show the
  * error and offer "Open a plain shell"; the shell is opened at once instead,
  * with no button to press, as the usual path's prompt is there at once (the
  * ADR's D8 note of 2026-12-02). `exit` or `logout` in the command ends the
@@ -423,18 +455,24 @@ export const POST_CONNECT_CLI_WRAPPER = [
   `unset ${POST_CONNECT_ENV}`,
   // `$0` is a function's name inside one in zsh (FUNCTION_ARGZERO): read here.
   'aicc_sh=$0',
+  'aicc_dir=$1',
+  'aicc_bin=$2',
   'aicc_cli=$3',
-  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\\r\\n' "$1" "$aicc_cli"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_cli; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
+  'shift 3',
+  KEEP_CLI_ARGS,
+  // The command sees no positional parameters of the wrapper's.
+  'set --',
+  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
   postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
   'eval "$aicc_post_connect"',
   'aicc_status=$?',
   'trap - INT EXIT HUP',
-  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" ;; esac`,
-  `cd -- "$1" || aicc_plain "The session's folder could not be opened"`,
-  `case $2 in '') ;; *) PATH="$2\${PATH:+:$PATH}"; export PATH ;; esac`,
-  'unset aicc_post_connect aicc_status aicc_sh aicc_cli',
+  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
+  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
+  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  'eval "set -- $aicc_exec"',
+  `unset ${WRAPPER_VARIABLES}`,
   forgetOnBash('exit logout aicc_plain'),
-  'shift 3',
   'exec "$@"',
 ].join('; ')
 

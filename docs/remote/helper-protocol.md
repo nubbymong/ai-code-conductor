@@ -604,22 +604,30 @@ program and its arguments are the CLI's launch exactly as without the
 command, and the wrapper is the app's fixed text (`POST_CONNECT_CLI_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; aicc_sh=$0; aicc_cli=$3; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\r\n' "$1" "$aicc_cli"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_cli; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" ;; esac; cd -- "$1" || aicc_plain "The session's folder could not be opened"; case $2 in '') ;; *) PATH="$2${PATH:+:$PATH}"; export PATH ;; esac; unset aicc_post_connect aicc_status aicc_sh aicc_cli; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; shift 3; exec "$@"
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
 ```
 
 Its `cwd` is the home folder, where the usual path types the command at the
 login shell's first prompt; its `env` is the CLI's, with the command as
 `AICC_POST_CONNECT` (never in `argv`, never in a log line), unset before the
-command runs. After the command it goes to the session's folder, as the
-usual path's setup line does after the command, so the CLI starts there with
-what the command exported, the clipboard stand-in's folder first on `PATH`
-after anything the command put there, and none of the wrapper's variables
-(nor, on bash, its functions). Where the CLI cannot start after it (the
-command failed, Ctrl-C stopped it, by the same stop guard as above, or the
-folder could not be opened), the tab says why in one line and the user's
-shell, interactive, takes its place at once (D8 offers "Open a plain
-shell" after the error; there is no button to press); `exit` in the command
-ends the tab with its status. A command with a sudo password saved for it,
+command runs. The wrapper keeps its own arguments in variables of its own (the
+CLI's program and arguments as one string of single-quoted words, a `'` in one
+written `'\''`) and clears them (`set --`) before the command runs, so the
+command, and a script it sources with no arguments of its own, sees no
+positional parameters, as at the usual path's prompt; the CLI's are given back
+(`eval "set -- $aicc_exec"`) only after it. After the command it goes to the
+session's folder, as the usual path's setup line does after the command, so
+the CLI starts there with what the command exported, the clipboard stand-in's
+folder first on `PATH` after anything the command put there, and none of the
+wrapper's variables (nor, on bash, its functions). Where the CLI cannot start
+after it (the command failed, Ctrl-C stopped it, by the same stop guard as
+above, or the folder could not be opened), the tab says why in one line and
+the user's shell, interactive, takes its place at once (D8 offers "Open a
+plain shell" after the error; there is no button to press). A failed
+command's line also says to end the command with `; true` when it can fail
+for a harmless reason, because Restart runs it again, where the usual path
+asks whether to launch anyway. `exit` in the command ends the tab with its
+status. A command with a sudo password saved for it,
 one on a login shell outside the sh family, and one the app reads as opening
 a shell or a session of its own (`src/shared/post-connect-shape.ts`: su,
 sudo -i, ssh on, a tmux attach, a container's or a development environment's

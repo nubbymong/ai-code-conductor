@@ -15,8 +15,12 @@
  *   its arguments whole, and none of the wrapper's variables (the command's
  *   variable, and the wrapper's own under an rc file's `set -a`); a failed
  *   command, a status of 130 or a folder not there starts no CLI, says why
- *   in one line and starts the user's shell, which reads what is typed next;
- *   `exit` in the command ends it with its status.
+ *   in one line and starts the user's shell, which reads what is typed next
+ *   (a failed command's line says how to have the CLI start after a harmless
+ *   failure); `exit` in the command ends it with its status. The command
+ *   sees none of the wrapper's arguments: a script it sources reads `$#` as
+ *   0, and one that sets or shifts its own leaves the CLI's whole (planning
+ *   #486's review fix round).
  * - POST_CONNECT_WRAPPER: the shell after the command has what it exported
  *   and its folder, and not the command's variable; `exit` ends it.
  * - Both, on bash under an rc file's `set -a` (BASH_ENV here): none of the
@@ -41,7 +45,14 @@ const isZsh = (sh: string): boolean => /zsh$/.test(sh)
 
 /** What the CLI prints: its folder, the command's export, the command's
  *  variable and the wrapper's, the first PATH entry and its argument. */
-const CLI = 'printf "CLI:%s:%s:%s:%s:%s:%s\\n" "$(pwd)" "${AICC_E2E_MARK-unset}" "${AICC_POST_CONNECT-unset}" "${aicc_post_connect-unset}${aicc_status-}${aicc_sh-}${aicc_cli-}" "${PATH%%:*}" "$1"'
+const CLI = 'printf "CLI:%s:%s:%s:%s:%s:%s\\n" "$(pwd)" "${AICC_E2E_MARK-unset}" "${AICC_POST_CONNECT-unset}" "${aicc_post_connect-unset}${aicc_status-}${aicc_sh-}${aicc_dir-}${aicc_bin-}${aicc_cli-}${aicc_exec-}" "${PATH%%:*}" "$1"'
+
+/** A CLI that prints each of its arguments in <>. */
+const ALL = 'printf "<%s>" "$@"; echo'
+/** Arguments a quoting slip would change (planning #486's review fix round):
+ *  a quote, an empty one, a double quote, a dollar and a star, a backslash,
+ *  a newline, quotes alone and at either end. */
+const AWKWARD = ['one arg', 'it\'s', '', 'a"b', '$HOME *', 'back\\slash', 'new\nline', '\'\'', '\'', 'trail\'', 'x\'y\'z']
 
 let home = ''
 let folder = ''
@@ -55,6 +66,10 @@ beforeAll(() => {
   bin = path.join(home, 'sessions', 'bin')
   fs.mkdirSync(folder)
   fs.mkdirSync(bin, { recursive: true })
+  // An environment's setup script, sourced with no arguments of its own: it
+  // reads `$1` as its folder (as Yocto's oe-init-build-env does), then
+  // shifts its arguments away.
+  fs.writeFileSync(path.join(home, 'setup.sh'), 'printf "ARGS:%s:%s\\n" "$#" "${1-none}"\nwhile [ $# -gt 0 ]; do shift; done\n')
 })
 afterAll(() => { if (home) fs.rmSync(home, { recursive: true, force: true }) })
 
@@ -90,6 +105,22 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.out, r.err).toBe(`CLI:${folder}:exported-by-set-a:unset:unset:/usr/bin:one arg\n`)
       })
 
+      // planning #486's review fix round (MAJOR): the wrapper's own arguments
+      // are not the command's. Before it, a sourced script saw them, read the
+      // session's folder as its own `$1`, and by shifting them away left the
+      // CLI unstarted with no line.
+      it('CLI: a script the command sources sees no positional parameters, and its shifting takes none of the CLI\'s', () => {
+        const r = cli(sh, '. ./setup.sh')
+        expect(r.out, r.err).toBe(`ARGS:0:none\nCLI:${folder}:unset:unset:unset:/usr/bin:one arg\n`)
+        expect(r.code).toBe(0)
+      })
+
+      it('CLI: a command that sets and shifts positional parameters leaves the CLI\'s arguments whole, each as it was given', () => {
+        const r = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/bin/sh', '-c', ALL, 'cli', ...AWKWARD], 'set -- x y z; shift; printf "IN:%s\\n" "$#"')
+        expect(r.out, r.err).toBe(`IN:2\n${AWKWARD.map((a) => `<${a}>`).join('')}\n`)
+        expect(r.code).toBe(0)
+      })
+
       it('CLI: `exit` in the command ends it with its status, the CLI not started and no line', () => {
         const r = cli(sh, 'printf "RUN\\n"; exit 4')
         expect(r.out, r.err).toBe('RUN\n')
@@ -99,7 +130,8 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
       it.skipIf(isZsh(sh))('CLI: a command that fails starts no CLI, says why in one line, and the user\'s shell reads what is typed next, in the home folder, the command\'s variable gone', () => {
         const r = cli(sh, 'printf "RUN\\n"; false', { input: 'echo "AFTER:$(pwd):${AICC_POST_CONNECT-unset}"\nexit 0\n' })
         expect(r.out, r.err).toContain('RUN\n')
-        expect(r.out).toContain('[The post-connect command failed (exit status 1), so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]')
+        // planning #486's review fix round (MINOR): with how to have Claude Code start after a harmless failure.
+        expect(r.out).toContain('[The post-connect command failed (exit status 1), so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again. If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and Claude Code starts anyway.]')
         expect(r.out).toContain(`AFTER:${home}:unset`)
         expect(r.out).not.toContain('CLI:')
       })

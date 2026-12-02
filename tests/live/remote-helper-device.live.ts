@@ -474,7 +474,7 @@ afterAll(() => {
     // after its undo: a folder still holding what it moved aside stays.
     sshRun(`sudo -n rm -f -- '${remoteFakeDir}/proj/other/.claude/settings.json' 2>/dev/null; rm -rf -- '${remoteFakeDir}/proj'`)
     sshRun(`rm -f -- '${remoteFakeDir}/home/hooks.json' '${remoteFakeDir}/home/local.json'; rmdir -- '${remoteFakeDir}/home/saved' '${remoteFakeDir}/home' 2>/dev/null; true`)
-    sshRun(`rm -f -- ${remoteFakeDir}/aicc-fake-cli ${remoteFakeDir}/ready ${remoteFakeDir}/go ${remoteFakeDir}/printed; rmdir -- ${remoteFakeDir}`)
+    sshRun(`rm -f -- ${remoteFakeDir}/aicc-fake-cli ${remoteFakeDir}/ready ${remoteFakeDir}/go ${remoteFakeDir}/printed ${remoteFakeDir}/d8-setup.sh; rmdir -- ${remoteFakeDir}`)
   }
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
@@ -989,6 +989,48 @@ describe('remote helper on a real Linux host', () => {
     }
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  // planning #486's review fix round (MAJOR): the post-connect command runs
+  // with none of the wrapper's positional parameters. A setup script it
+  // sources with no arguments of its own, one that reads `$1` as its folder
+  // (as Yocto's oe-init-build-env does) and then shifts its arguments away,
+  // sees `$#` as 0, and the CLI still starts with its program and arguments
+  // exactly as the launch gave them (before the fix it saw the wrapper's,
+  // and its shifting left the CLI unstarted, with no line).
+  it('a Claude Code tab whose post-connect command sources a setup script (D8): the script sees no arguments, and the CLI starts with its own whole (planning #486)', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const id = 'e2e-d8-4'
+    expect(sshRun(`printf '%s\\n' 'echo "D8A:$#:\${1-none}"' 'while [ $# -gt 0 ]; do shift; done' > "${d}/d8-setup.sh" && echo made`).out.trim()).toBe('made')
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    inUse = 1
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { host: target.host, port: target.port, username: target.user, remotePath: d, postCommand: `. "${d}/d8-setup.sh"` } }, null, () => true, remoteSessionId(id), 100, 30)
+    note('d8-4-argv', plan.spec.argv)
+    expect(plan.spec.argv[3]).toBe(POST_CONNECT_CLI_WRAPPER)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, log: sessionLog })
+    let out = ''
+    pty.onData((x) => { out += x })
+    try {
+      await until('the setup script', () => out.includes('D8A:'))
+      await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      expect(out).toContain('D8A:0:none')
+      // Its program and arguments, read from the fake CLI's own command line there (NUL between them).
+      const line = sshRun(`p=$(pgrep -n -u "$(id -u)" -f -- "^${d}/aicc-fake-cli( |$)") && base64 < /proc/$p/cmdline | tr -d '\\n'`).out.trim()
+      const argv = Buffer.from(line, 'base64').toString('utf8').split('\0').slice(0, -1)
+      note('d8-4-cli-argv', argv)
+      expect(argv).toEqual(plan.spec.argv.slice(8))
+      const physical = sshRun(`cd -- "${d}" && pwd -P`).out.trim()
+      pty.write('pwd\r')
+      await until('its folder', () => out.includes(`cwd: ${physical}`))
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      sshRun(`rm -f -- "${d}/d8-setup.sh"`)
+      if (OUT) fs.writeFileSync(path.join(OUT, 'd8-4.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
   // D8: on failure the tab shows the error and a plain shell (opened at

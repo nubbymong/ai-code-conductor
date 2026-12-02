@@ -150,25 +150,50 @@ describe('the launch of a CLI tab with a post-connect command (remoteLaunchSpec)
     expect(() => remoteLaunchSpec(MACHINE, { ...cli, env: { [POST_CONNECT_ENV]: 'x' } }, env, '~', 100, 30, undefined, preLaunch)).toThrow(/sets AICC_POST_CONNECT/)
   })
 
-  it('the wrapper: the command from its variable, unset first; the stop guard while it runs; on success the session\'s folder, the stand-in on PATH, its own variables unset (and on bash its functions forgotten) and the CLI in its place; otherwise one line and the user\'s shell', () => {
+  it('the wrapper: the command from its variable, unset first; its own arguments kept and cleared before the command; the stop guard while it runs; on success the session\'s folder, the stand-in on PATH, the CLI\'s arguments back, its own variables unset (and on bash its functions forgotten) and the CLI in its place; otherwise one line and the user\'s shell', () => {
+    const own = 'aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec'
     expect(POST_CONNECT_CLI_WRAPPER).toBe([
       'aicc_post_connect=$AICC_POST_CONNECT',
       'unset AICC_POST_CONNECT',
       'aicc_sh=$0',
+      'aicc_dir=$1',
+      'aicc_bin=$2',
       'aicc_cli=$3',
-      'aicc_plain() { printf \'\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\\r\\n\' "$1" "$aicc_cli"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_cli; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }',
+      'shift 3',
+      // planning #486's review fix round: the CLI's program and arguments, each single-quoted, then none left for the command.
+      'aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\\\'*) aicc_q=$aicc_q${aicc_a%%\\\'*}"\'\\\'\'"; aicc_a=${aicc_a#*\\\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec \'$aicc_q\'"; done; unset aicc_a aicc_q',
+      'set --',
+      `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; unset ${own}; if [ -n "\${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }`,
       postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
       'eval "$aicc_post_connect"',
       'aicc_status=$?',
       'trap - INT EXIT HUP',
-      'case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" ;; esac',
-      'cd -- "$1" || aicc_plain "The session\'s folder could not be opened"',
-      'case $2 in \'\') ;; *) PATH="$2${PATH:+:$PATH}"; export PATH ;; esac',
-      'unset aicc_post_connect aicc_status aicc_sh aicc_cli',
+      'case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway." ;; esac',
+      'cd -- "$aicc_dir" || aicc_plain "The session\'s folder could not be opened"',
+      'case $aicc_bin in \'\') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac',
+      'eval "set -- $aicc_exec"',
+      `unset ${own}`,
       'if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi',
-      'shift 3',
       'exec "$@"',
     ].join('; '))
+  })
+
+  // planning #486's review fix round (MAJOR): the command runs with no
+  // positional parameter of the wrapper's, so a sourced setup script that
+  // reads `$1` or shifts its arguments away sees none and takes none from
+  // the CLI (post-connect-sh.test.ts runs it on the real shells).
+  it('the wrapper clears its own arguments before the command runs, and gives the CLI\'s back only after it', () => {
+    const at = (s: string): number => {
+      const i = POST_CONNECT_CLI_WRAPPER.indexOf(s)
+      expect(i, s).toBeGreaterThanOrEqual(0)
+      return i
+    }
+    const run = at('eval "$aicc_post_connect"')
+    expect(at('shift 3')).toBeLessThan(at('; set --; '))
+    expect(at('; set --; ')).toBeLessThan(run)
+    expect(at('eval "set -- $aicc_exec"')).toBeGreaterThan(run)
+    // After the command nothing reads a positional parameter of the wrapper's.
+    expect(POST_CONNECT_CLI_WRAPPER.slice(run)).not.toMatch(/\$\{?[1-9]/)
   })
 
   it('the protocol document carries both wrappers as the app sends them (docs/remote/helper-protocol.md, section 15)', () => {
