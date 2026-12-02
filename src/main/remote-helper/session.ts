@@ -893,8 +893,10 @@ export class RemoteDriver implements HelperPtyDriver {
    * with the saved sudo password once: the first ask that carries this
    * launch's token (compared in constant time), before its CLI's first hook
    * event or status line and within SUDO_ANSWER_WINDOW_MS of the start.
-   * Every other ask is declined (sudo then fails, or asks again and is
-   * declined). The password, the token and sudo's prompt are never logged.
+   * Every other ask is declined, and the asker then asks in the terminal
+   * (planning #488's review; helper/src/sudo.rs tty::ask), so a wrong saved
+   * password or a second sudo is typed in the tab, as on the usual SSH path.
+   * The password, the token and sudo's prompt are never logged.
    */
   answerSudo(conn: Pick<HolderConnection, 'answerSudo'>, a: SudoAskFrame): void {
     const left = this.sudoLeft

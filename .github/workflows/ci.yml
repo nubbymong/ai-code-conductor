@@ -2266,9 +2266,12 @@ jobs:
       # bash (post-connect-sh.test.ts runs the wrappers on sh, dash and zsh),
       # a real Claude Code or Codex after the command (a stand-in CLI; a CLI
       # tab's window closing at its first hook event or status line is unit
-      # tested), a sudo whose sudo.conf names its own askpass, and the shapes
-      # that ask in the terminal by design (a sudo inside a script or called
-      # by its full path, su, doas).
+      # tested), a sudo whose sudo.conf names its own askpass, the shapes that
+      # ask in the terminal by design (a sudo inside a script or called by its
+      # full path beside one called by name, su, doas), and a config whose
+      # command calls no sudo by name, which keeps the usual SSH path (its
+      # route is unit tested). A wrong saved password and a second sudo are
+      # asked in the terminal, where the check types the password.
       - name: Provision a sudo that asks for a password, and a container (planning #488)
         if: ${{ !cancelled() }}
         shell: bash

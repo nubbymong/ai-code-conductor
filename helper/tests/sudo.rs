@@ -4,6 +4,11 @@
 //! launch's `AICC_SUDO_TOKEN`, `AICC_SUDO_STORE` and `AICC_SUDO_SESSION`
 //! set), a holder started with `hold --detach`, and a test connection
 //! standing in for the app, which acks `sudo` beside `local` and answers.
+//!
+//! planning #488's review: an ask the app gives no password for is asked in
+//! the terminal (`sudo.rs` `tty::ask`). An asker this file starts itself is
+//! in a process group of its own, so it never asks in the terminal `cargo
+//! test` runs in; the one that asks in a terminal runs in a launch's.
 
 use aicc_helper::client::Client;
 use aicc_helper::frame::{Body, Frame};
@@ -183,8 +188,13 @@ impl App {
 /// What a launch hands the fake CLI: this test's environment, as much of it
 /// as a launch allows (as in hooks.rs).
 fn launch_env() -> Value {
-    let mut seen: Vec<String> = Vec::new();
-    let mut env: Vec<(String, Value)> = Vec::new();
+    launch_env_with(&[])
+}
+
+/// `launch_env`, with `extra` first (planning #488's review).
+fn launch_env_with(extra: &[(&str, &str)]) -> Value {
+    let mut seen: Vec<String> = extra.iter().map(|(k, _)| k.to_uppercase()).collect();
+    let mut env: Vec<(String, Value)> = extra.iter().map(|(k, v)| ((*k).to_string(), Value::str(v))).collect();
     for (k, v) in std::env::vars() {
         let folded = k.to_uppercase();
         if k.is_empty() || k.contains('=') || k.chars().count() > 255 || v.chars().count() > 32767 || seen.contains(&folded) {
@@ -214,19 +224,26 @@ fn attach(app: &mut App) {
     assert!(app.got.is_empty(), "before term.attached came {:?}", app.got.iter().map(Value::to_json).collect::<Vec<_>>());
 }
 
-/// Start the asker mode as sudo starts an askpass.
+/// Start the asker mode as sudo starts an askpass. In a process group of its
+/// own (planning #488's review): never in the foreground of the terminal
+/// `cargo test` runs in, so an ask the app gives no password for is never
+/// asked there.
 fn asker(store_dir: &Folder, sid: &str) -> Child {
-    Command::new(HELPER)
-        .arg(PROMPT)
+    let mut cmd = Command::new(HELPER);
+    cmd.arg(PROMPT)
         .env(TOKEN_ENV, TOKEN)
         .env(STORE_ENV, store_dir.arg())
         .env(SESSION_ENV, sid)
         .env_remove("AICC_ASKPASS_TOKEN")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("start the asker mode")
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn().expect("start the asker mode")
 }
 
 /// The next message on `app`, which must be a `sudo.ask` carrying the
@@ -268,8 +285,10 @@ fn an_ask_before_the_app_attaches_is_asked_again_and_answered_once() {
     assert_eq!(text_of(&again, "code"), Some("not-found"));
 }
 
+/// With no terminal to ask in (none, or not in its foreground: `asker`), a
+/// declined ask prints nothing and exits 1, and sudo counts a failed try.
 #[test]
-fn a_declined_ask_prints_nothing_and_exits_1() {
+fn a_declined_ask_with_no_terminal_to_ask_in_prints_nothing_and_exits_1() {
     let _one = one_at_a_time();
     let store_dir = Folder::new("declined-store");
     let cwd = Folder::new("declined-cwd");
@@ -287,6 +306,77 @@ fn a_declined_ask_prints_nothing_and_exits_1() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty(), "printed {:?}", String::from_utf8_lossy(&out.stdout));
     assert!(out.stderr.is_empty());
+}
+
+/// Read `app`'s stream until `shown` (the terminal's bytes) holds `want` or
+/// `until` passes: its JSON messages kept for `app.next`. Whether it came.
+#[cfg(unix)]
+fn screen_until(app: &mut App, shown: &mut Vec<u8>, want: &[u8], until: Instant) -> bool {
+    loop {
+        if shown.windows(want.len()).any(|w| w == want) {
+            return true;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        match app.client.recv(left) {
+            Ok(Some(Frame { channel: 1, body: Body::Raw(b) })) => shown.extend_from_slice(&b),
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => app.got.push(v),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return shown.windows(want.len()).any(|w| w == want),
+        }
+    }
+}
+
+/// planning #488's review (MINOR): the app gives no password (it declines,
+/// as it does every ask after its one answer), so the asker asks in the
+/// terminal, as an askpass on a terminal does: sudo's prompt shown there,
+/// the line typed read with echo off and printed for sudo, so a wrong saved
+/// password or a second sudo is typed in the tab, as on the usual SSH path.
+/// The asker runs as sudo runs it from a tab's command: in a launch's
+/// terminal, in its foreground, its output to sudo (here a file).
+#[cfg(unix)]
+#[test]
+fn a_declined_ask_in_a_terminal_asks_there_with_echo_off_and_prints_the_line_typed() {
+    let _one = one_at_a_time();
+    let store_dir = Folder::new("tty-store");
+    let cwd = Folder::new("tty-cwd");
+    let sid = "sudo-tty-1";
+    let printed = cwd.0.join("printed");
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &["core", "local", SUDO_CAP]);
+    let store_arg = store_dir.arg();
+    let printed_arg = printed.to_string_lossy().into_owned();
+    let env = launch_env_with(&[
+        (TOKEN_ENV, TOKEN),
+        (STORE_ENV, store_arg.as_str()),
+        (SESSION_ENV, sid),
+        ("AICC_SUDO_TEST_HELPER", HELPER),
+        ("AICC_SUDO_TEST_PROMPT", PROMPT),
+        ("AICC_SUDO_TEST_PRINTED", printed_arg.as_str()),
+    ]);
+    let script = "unset AICC_ASKPASS_TOKEN; \"$AICC_SUDO_TEST_HELPER\" \"$AICC_SUDO_TEST_PROMPT\" > \"$AICC_SUDO_TEST_PRINTED\"; echo \"ASKER-EXIT-$?\"; sleep 30";
+    let id = app.id();
+    let fields = vec![("argv", Value::strs(&["/bin/sh", "-c", script])), ("cwd", Value::Str(cwd.arg())), ("env", env), ("cols", Value::uint(120)), ("rows", Value::uint(30))];
+    let launched = app.call(msg("term.launch", id, fields));
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    attach(&mut app);
+    let num = the_ask(&mut app);
+    // Declined: no secret. Sent as it is, so the terminal's bytes after it are kept.
+    let id = app.id();
+    app.client.send(msg("sudo.answer", id, vec![("ask", Value::uint(num))])).expect("decline the ask");
+    let mut shown: Vec<u8> = Vec::new();
+    assert!(screen_until(&mut app, &mut shown, PROMPT.as_bytes(), Instant::now() + WAIT), "sudo's prompt never showed in the terminal: {:?}", String::from_utf8_lossy(&shown));
+    assert!(app.got.iter().any(|m| t_of(m) == "sudo.passed" && m.get("re").and_then(Value::as_u64) == Some(id)), "the decline was not passed on: {:?}", app.got.iter().map(Value::to_json).collect::<Vec<_>>());
+    app.client.send_raw(1, b"typed pass\r").expect("type into the terminal");
+    assert!(screen_until(&mut app, &mut shown, b"ASKER-EXIT-0", Instant::now() + WAIT), "the asker did not exit 0: {:?}", String::from_utf8_lossy(&shown));
+    assert_eq!(fs::read(&printed).expect("what it printed for sudo"), b"typed pass\n".to_vec());
+    let text = String::from_utf8_lossy(&shown);
+    assert!(!text.contains("typed pass"), "the line typed was echoed: {text:?}");
+    // The asker sent nothing else: no second ask, nothing of the line typed.
+    assert!(app.got.iter().all(|m| t_of(m) != "sudo.ask"), "{:?}", app.got.iter().map(Value::to_json).collect::<Vec<_>>());
+    assert!(app.got.iter().all(|m| !m.to_json().contains("typed pass")));
 }
 
 #[test]

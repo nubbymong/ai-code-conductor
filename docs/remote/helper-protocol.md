@@ -714,9 +714,17 @@ the session's record from the store, connects to its holder, acks
 prompt (control characters dropped, cut to 256 bytes). It asks again every
 250 ms while the holder answers `not-connected` (the app attaches after the
 launch), for at most 30 s. On `sudo.answered` it writes the password and a
-line end to sudo and exits 0; on a decline, any other answer, a holder that
-does not offer `sudo`, or the 30 s, it writes nothing and exits 1, and sudo
-counts a failed try. The holder's side is section 15's sudo asks.
+line end to sudo and exits 0. On a decline, any other answer, a holder that
+does not offer `sudo`, or the 30 s, it asks in the terminal, as an askpass on
+a terminal does (planning #488's review): it opens `/dev/tty`, and when it is
+in that terminal's foreground process group it writes sudo's prompt there,
+reads one line with echo off (input typed before the prompt dropped), puts
+the terminal's settings back, and writes the line and a line end to sudo
+(exit 0). A signal while it reads (Ctrl-C, a hangup, Ctrl-Z) puts the
+terminal back and is raised again. With no terminal to ask in it writes
+nothing and exits 1, and sudo counts a failed try. What is typed goes to sudo
+only: never echoed, logged or sent to the holder. The holder's side is
+section 15's sudo asks.
 
 The app's side (`RemoteDriver.answerSudo`): a tab's connection acks `sudo`
 only when its start made a sudo answer. It answers the first ask that carries
@@ -740,11 +748,23 @@ and image paste, is not. A Runtime the app does not compose (a container name
 or folder it refuses, a Runtime of a kind it does not know) keeps the usual
 path for any tab, which refuses it and says why.
 
+A config that saves a sudo password, whose command (with a Terminal only
+tab's container entry after it) calls no sudo by that name
+(`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
+whose first word, past assignments and reserved words, is `sudo`), keeps the
+usual SSH path, which types the saved password at the first sudo prompt
+whatever ran it (`ROUTE_WHY.sudoNotByName`). A Codex tab, and a tab whose
+session the helper keeps, have no usual path and go through the helper all
+the same; their sudo asks in the terminal. A sign-in tab never runs the
+config's command, so its route does not read it.
+
 Not answered through the helper, so these ask in the terminal as typed: a
-sudo the command does not call by that name (one inside a script, or
-`/usr/bin/sudo`), `su`, `doas`, and sudo typed later in the shell or the
-CLI. A wrong saved password fails the command's sudo (it is answered once;
-sudo's next try is declined); mend the saved password and Restart.
+sudo the command does not call by that name in a command that also calls
+one by name (one inside a script, or `/usr/bin/sudo`), `su`, `doas`, and
+sudo typed later in the shell or the CLI. The ask after the one answer (a
+wrong saved password, or a second sudo on a machine that asks again for
+every one) is declined, and the asker asks in the terminal: type the
+password there, as on the usual path.
 
 - `probe.report`: OS, kernel, architecture, userland bitness and ARM version,
   login shell, home (section 1) and its filesystem type, the device and inode

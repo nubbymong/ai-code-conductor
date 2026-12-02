@@ -15,11 +15,21 @@
 //! holder with the client list mode uses (the endpoint's checks, then the
 //! hello's nonce and session), acks `core` and `sudo` (never `local`), sends
 //! one `sudo.ask` {id, token, prompt} and waits for its answer: the password
-//! (`sudo.answered`), printed with a line end for sudo, or anything else,
-//! and it exits 1 with nothing printed. A holder that has no app attached
-//! that takes asks answers `not-connected`, and the asker asks again every
-//! quarter second until `WAIT` has passed (sudo may ask before the app has
-//! attached after its launch).
+//! (`sudo.answered`), printed with a line end for sudo. A holder that has no
+//! app attached that takes asks answers `not-connected`, and the asker asks
+//! again every quarter second until `WAIT` has passed (sudo may ask before
+//! the app has attached after its launch).
+//!
+//! When the app gives no password (it declined, as it does every ask after
+//! its one answer, an answer that does not fit, a holder that does not offer
+//! `sudo`, or `WAIT` passed), the asker asks in the terminal, as an ordinary
+//! askpass on a terminal does (planning #488's review): sudo's prompt on the
+//! controlling terminal, one line read there with echo off, printed for
+//! sudo (`tty::ask`). So a wrong saved password, or a second sudo on a
+//! machine that asks again for every one, is typed in the tab as on the
+//! usual SSH path, where sudo asks again in the terminal. With no terminal
+//! to ask in (none, or the asker not in its foreground process group) it
+//! exits 1 with nothing printed, as before.
 //!
 //! The holder passes an ask to the connection attached to the terminal when
 //! that connection acked `sudo` beside `local` (the app's), as `sudo.ask`
@@ -31,6 +41,8 @@
 //!
 //! The mode writes no file and starts no process. It never writes to
 //! standard error: sudo shows the terminal what an askpass prints there.
+//! What the user types in the terminal goes to sudo only, as the app's
+//! answer does: never echoed, logged or sent to the holder.
 
 use crate::client::Client;
 use crate::frame::{Body, Frame};
@@ -205,33 +217,175 @@ enum Got {
 }
 
 /// The asker mode: sudo's prompt sent with the launch's token; the password
-/// printed with a line end. Exit 0 only when the app gave one.
+/// printed with a line end. Exit 0 when the app gave one, or (planning #488's
+/// review) when it gave none and a line was typed in the terminal instead.
 pub fn command(args: &[OsString]) -> ExitCode {
     let prompt = prompt_of(args);
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let (Some(token), Some(store_dir), Some(sid)) = (env(TOKEN_ENV), env(STORE_ENV), env(SESSION_ENV)) else {
-        return ExitCode::from(1);
+        return from_the_terminal(&prompt);
     };
     if !crate::askpass::valid_token(&token) || !valid_sid(&sid) {
-        return ExitCode::from(1);
+        return from_the_terminal(&prompt);
     }
     let deadline = Instant::now() + WAIT;
     loop {
         match ask_once(Path::new(&store_dir), &sid, &token, &prompt, deadline) {
-            Got::Secret(mut secret) => {
-                secret.push(b'\n');
-                let mut out = io::stdout().lock();
-                let written = out.write_all(&secret).and_then(|()| out.flush());
-                secret.fill(0);
-                return if written.is_ok() { ExitCode::SUCCESS } else { ExitCode::from(1) };
-            }
-            Got::No => return ExitCode::from(1),
+            Got::Secret(secret) => return print_for_sudo(secret),
+            Got::No => return from_the_terminal(&prompt),
             Got::Again => {}
         }
         match crate::hook::left(deadline) {
             Some(left) => std::thread::sleep(left.min(AGAIN_AFTER)),
-            None => return ExitCode::from(1),
+            None => return from_the_terminal(&prompt),
         }
+    }
+}
+
+/// A password printed for sudo, with a line end; its bytes cleared after.
+fn print_for_sudo(mut secret: Vec<u8>) -> ExitCode {
+    secret.push(b'\n');
+    let mut out = io::stdout().lock();
+    let written = out.write_all(&secret).and_then(|()| out.flush());
+    secret.fill(0);
+    if written.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// planning #488's review: the app gave no password, so the asker asks in
+/// the terminal, as an ordinary askpass on a terminal does (`tty::ask`); with
+/// none to ask in, it exits 1 with nothing printed, and sudo counts a failed
+/// try.
+fn from_the_terminal(prompt: &str) -> ExitCode {
+    match ask_the_terminal(prompt) {
+        Some(line) => print_for_sudo(line),
+        None => ExitCode::from(1),
+    }
+}
+
+#[cfg(unix)]
+fn ask_the_terminal(prompt: &str) -> Option<Vec<u8>> {
+    tty::ask(prompt, SECRET_MAX)
+}
+
+/// sudo runs on macOS and Linux only: elsewhere there is no terminal to ask in.
+#[cfg(not(unix))]
+fn ask_the_terminal(_prompt: &str) -> Option<Vec<u8>> {
+    None
+}
+
+/// The asker's terminal (planning #488's review): sudo's prompt on the
+/// controlling terminal (`/dev/tty`), one line read there with echo off, as
+/// sudo itself and OpenSSH's readpassphrase read one. Only from the
+/// terminal's foreground process group (an asker in the background asks
+/// nothing). The terminal's settings are put back on every way out, and a
+/// signal that came while it read (Ctrl-C, a hangup, Ctrl-Z) is raised again
+/// once they are, so it does to the asker what it would have done.
+///
+/// Unsafe code calls the C library's terminal and signal functions, which
+/// `std` has no safe form of; the library denies it elsewhere.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+mod tty {
+    use std::fs::OpenOptions;
+    use std::io::{self, Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    /// The signals caught while it reads: each stops the read (no
+    /// SA_RESTART), and is raised again once the terminal is put back.
+    const SIGNALS: [libc::c_int; 7] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP, libc::SIGTSTP, libc::SIGTTIN, libc::SIGTTOU];
+
+    /// The last signal caught while it read; 0 for none.
+    static CAUGHT: AtomicI32 = AtomicI32::new(0);
+
+    /// The handler: an atomic store only, which is safe in a handler.
+    extern "C" fn caught(sig: libc::c_int) {
+        CAUGHT.store(sig, Ordering::SeqCst);
+    }
+
+    /// The line typed after `prompt`, at most `max` bytes of it kept, with
+    /// no line end; None with no terminal, not in its foreground, at its end,
+    /// on an error, or when a signal came.
+    pub fn ask(prompt: &str, max: usize) -> Option<Vec<u8>> {
+        let mut tty = OpenOptions::new().read(true).write(true).open("/dev/tty").ok()?;
+        let fd = tty.as_raw_fd();
+        // SAFETY: plain calls on a descriptor this function holds open.
+        if unsafe { libc::tcgetpgrp(fd) } != unsafe { libc::getpgrp() } {
+            return None;
+        }
+        // SAFETY: termios is plain data; tcgetattr fills it.
+        let mut saved: libc::termios = unsafe { std::mem::zeroed() };
+        if unsafe { libc::tcgetattr(fd, &mut saved) } != 0 {
+            return None;
+        }
+        CAUGHT.store(0, Ordering::SeqCst);
+        let mut before: Vec<(libc::c_int, libc::sigaction)> = Vec::with_capacity(SIGNALS.len());
+        for &sig in SIGNALS.iter() {
+            // SAFETY: sigaction is plain data; the handler only stores to an atomic.
+            let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+            act.sa_sigaction = caught as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            act.sa_flags = 0;
+            let mut old: libc::sigaction = unsafe { std::mem::zeroed() };
+            unsafe { libc::sigemptyset(&mut act.sa_mask) };
+            if unsafe { libc::sigaction(sig, &act, &mut old) } == 0 {
+                before.push((sig, old));
+            }
+        }
+        // Echo off, a line at a time, Enter ending it; input typed before
+        // the prompt is dropped (TCSAFLUSH), as sudo's own prompt drops it.
+        let mut quiet = saved;
+        quiet.c_lflag &= !(libc::ECHO | libc::ECHOE | libc::ECHOK | libc::ECHONL);
+        quiet.c_lflag |= libc::ICANON;
+        quiet.c_iflag |= libc::ICRNL;
+        let mut line: Vec<u8> = Vec::new();
+        let mut ended = false;
+        // SAFETY: a plain call with a termios read from this terminal.
+        let set = unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &quiet) } == 0;
+        if set && tty.write_all(prompt.as_bytes()).and_then(|()| tty.flush()).is_ok() {
+            let mut byte = [0u8; 1];
+            while CAUGHT.load(Ordering::SeqCst) == 0 {
+                match tty.read(&mut byte) {
+                    Ok(0) => break,
+                    Ok(_) if byte[0] == b'\n' || byte[0] == b'\r' => {
+                        ended = true;
+                        break;
+                    }
+                    Ok(_) => {
+                        if line.len() < max {
+                            line.push(byte[0]);
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+            byte[0] = 0;
+        }
+        // Put the terminal back (what was typed after the line is kept), and
+        // the line end its echo did not show.
+        // SAFETY: a plain call with the termios read from this terminal above.
+        unsafe { libc::tcsetattr(fd, libc::TCSADRAIN, &saved) };
+        if set {
+            let _ = tty.write_all(b"\n").and_then(|()| tty.flush());
+        }
+        for (sig, old) in before.iter() {
+            // SAFETY: each action as it was before this function set its own.
+            unsafe { libc::sigaction(*sig, old, std::ptr::null_mut()) };
+        }
+        let sig = CAUGHT.swap(0, Ordering::SeqCst);
+        if sig != 0 || !ended {
+            line.fill(0);
+            if sig != 0 {
+                // SAFETY: the signal it caught, to itself, with its own action back.
+                unsafe { libc::kill(libc::getpid(), sig) };
+            }
+            return None;
+        }
+        Some(line)
     }
 }
 
