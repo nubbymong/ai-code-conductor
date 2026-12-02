@@ -100,7 +100,8 @@ beforeEach(() => {
   _resetLiveUsageForTest()
   _resetSnapshotsForTest()
   setClaudeAccountDataAllowed(() => true)
-  // A lapsed token: the closed-account path would refresh it if it ran.
+  // A lapsed token: nothing is sent for it (#509); the control case below
+  // writes a valid one so its read can be seen.
   writeCreds(Date.now() - 60_000)
 })
 afterEach(() => { try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch { /* ignore */ } })
@@ -165,6 +166,7 @@ describe('Claude Code off: the usage page makes no Claude call (D5)', () => {
   })
 
   it('with Claude Code on, the same account is fetched (the observables can fail)', async () => {
+    writeCreds(Date.now() + 3_600_000)
     const r = await fetchAccountUsage('profile-a-1')
     expect(r.status).not.toBe('off')
     expect(configDirAsked).toContain('profile-a-1')

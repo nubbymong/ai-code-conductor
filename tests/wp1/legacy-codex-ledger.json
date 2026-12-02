@@ -311,6 +311,21 @@
       "path": "tests/unit/account-usage-retry.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.25 (nubbymong/aicc_planning#509) removed the page-driven retry of a usage read on a 429 (fetchWithRetry in src/main/usage/account-usage.ts), which only this test used: a 429 now pauses every background read and renewal to that host until its Retry-After or a back-off, and the background checker reads one idle account at a time; that is covered by tests/unit/main/usage-rate-limit.test.ts, tests/unit/main/usage-checker.test.ts and tests/unit/account-usage-rate-limit.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-refresh-inflight.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), which only this test drove (the renewal publishing its in-flight promise); the usage path renewing nothing is covered by tests/unit/account-usage-no-renewal.test.ts and tests/unit/main/usage-path-no-sign-in-write.test.ts, and a spawn waiting out a refresh in flight by tests/unit/main/pty-spawn-waits-for-refresh.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-norefresh.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), so its noRefresh option is gone with it and only this test used it; a lapsed token sending nothing is covered by tests/unit/account-usage-no-renewal.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-consumer-guard.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), whose live-session guard only this test pinned; nothing is renewed for any account now, covered by tests/unit/account-usage-no-renewal.test.ts and tests/unit/main/usage-path-no-sign-in-write.test.ts"
     }
   ],
   "entries": [

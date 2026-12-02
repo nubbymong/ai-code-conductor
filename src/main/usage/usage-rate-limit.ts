@@ -1,10 +1,9 @@
 // src/main/usage/usage-rate-limit.ts
 //
 // nubbymong/aicc_planning#509: what the app's own usage reads do when
-// Anthropic rate-limits them. One answer for both of the addresses those reads
-// use, the usage read (USAGE_HOST) and the sign-in renewal (TOKEN_HOST): an
-// HTTP 429 from either pauses EVERY call to that host, from every caller,
-// until the time it gives (its Retry-After header, in seconds or as an HTTP
+// Anthropic rate-limits them (USAGE_HOST; the app sends nothing else there:
+// it renews no sign-in). An HTTP 429 pauses EVERY call to that host, from
+// every caller, until the time it gives (its Retry-After header, in seconds or as an HTTP
 // date) or, with none, a back-off that starts at about two minutes and doubles
 // up to thirty, with a little jitter so the next call does not land on the
 // limit's own boundary. A success resets the back-off. The log gets one line
@@ -17,8 +16,6 @@ import { logInfo, logWarn } from '../debug-logger'
 
 /** Where the usage read goes (account-usage.ts fetchUsageRaw). */
 export const USAGE_HOST = 'api.anthropic.com'
-/** Where the sign-in renewal goes (account-usage.ts postTokenRefresh). */
-export const TOKEN_HOST = 'platform.claude.com'
 
 /** The first back-off with no Retry-After: about two minutes. */
 export const BACKOFF_START_MS = 2 * 60_000
@@ -156,5 +153,5 @@ export class HostPauses {
   reset(): void { this.hosts.clear() }
 }
 
-/** The one set of pauses every usage read and renewal in main shares. */
+/** The one set of pauses every usage read in main shares. */
 export const usageHostPauses = new HostPauses()

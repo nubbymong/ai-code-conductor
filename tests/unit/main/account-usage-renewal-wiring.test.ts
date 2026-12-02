@@ -1,13 +1,13 @@
-// The Account usage page's renewal routes are wired into the app
-// (nubbymong/aicc_planning#444): main sets the primary's and a not-yet-checked
-// folder's renewal to Claude Code's own `claude auth status`
-// (readClaudeCliAuth), and the duplicate / wrong-account check to the same
-// cross-check the page's banners read. Nothing on that path runs `claude -p`,
-// which would bill a model call.
+// The Account usage page's start seams are wired into the app
+// (nubbymong/aicc_planning#444): main sets the duplicate / wrong-account check
+// to the same cross-check the page's banners read. Since #509 the usage path
+// renews no sign-in: no renewal route is wired at all, and Claude Code's
+// `claude auth status` (readClaudeCliAuth) is not run for the usage page.
+// Nothing there runs `claude -p`, which would bill a model call.
 //
 // Read from the source: the start sequence runs inside Electron's ready
 // handler, which no unit test here starts; the behaviour itself is pinned in
-// tests/unit/account-usage-renewal.test.ts and the probe's own arguments in
+// tests/unit/account-usage-no-renewal.test.ts and the probe's own arguments in
 // tests/unit/claude-cli-auth-read.test.ts.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -37,10 +37,13 @@ function argsOf(src: string, name: string): string {
 
 const index = code('src/main/index.ts')
 
-describe('the usage page renewal routes are wired at start', () => {
-  it('the CLI renewal is readClaudeCliAuth, for the profile id alone', () => {
-    const arg = argsOf(index, 'setClaudeCliRenewal')
-    expect(arg.replace(/\s+/g, '')).toBe('(profileId)=>readClaudeCliAuth(profileId)')
+describe('the usage page start seams are wired at start', () => {
+  // #509: the app renews no sign-in, so main wires no renewal route and the
+  // usage module offers none.
+  it('no renewal route is wired, and main does not import the status probe for the usage page', () => {
+    expect(index).not.toMatch(/setClaudeCliRenewal/)
+    expect(index).not.toMatch(/readClaudeCliAuth/)
+    expect(code('src/main/usage/account-usage.ts')).not.toMatch(/setClaudeCliRenewal|readClaudeCliAuth|claude-cli-auth/)
   })
 
   it('the sign-in problem check is the blocking one (active, signed-in twins only), from the panel\'s own cross-check', () => {
@@ -58,18 +61,16 @@ describe('the usage page renewal routes are wired at start', () => {
   it('all are set beside the usage page\'s other start seam, before the usage handlers', () => {
     const allowed = index.indexOf('setClaudeAccountDataAllowed(')
     expect(allowed).toBeGreaterThan(0)
-    expect(index.indexOf('setClaudeCliRenewal(')).toBeGreaterThan(allowed)
     expect(index.indexOf('setClaudeSignInProblem(')).toBeGreaterThan(allowed)
     expect(index.indexOf('setClaudeSignInProblems(')).toBeGreaterThan(allowed)
     const handlers = index.indexOf('registerUsageHandlers(')
     expect(handlers).toBeGreaterThan(0)
-    expect(index.indexOf('setClaudeCliRenewal(')).toBeLessThan(handlers)
     expect(index.indexOf('setClaudeSignInProblem(')).toBeLessThan(handlers)
     expect(index.indexOf('setClaudeSignInProblems(')).toBeLessThan(handlers)
   })
 })
 
-describe('no `claude -p` on the renewal path', () => {
+describe('no `claude -p` on the usage path or the status probe', () => {
   const PRINT = /['"`](?:-p|--print)['"`]/
 
   it('the usage module and the status probe pass no -p / --print argument', () => {

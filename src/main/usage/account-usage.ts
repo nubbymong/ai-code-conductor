@@ -6,8 +6,9 @@
 //    newest reading, its last session's or its last background check's.
 //  - Only the background checker (usage-checker.ts, started by main) reads an
 //    idle account from Anthropic, one at a time and hours apart, and only
-//    it renews a lapsed sign-in (fetchAccountUsage). Every call it makes
-//    waits out a rate limit (usage-rate-limit.ts).
+//    with the access token the account's credentials file already holds,
+//    while it is still valid (fetchAccountUsage). Every call it makes waits
+//    out a rate limit (usage-rate-limit.ts).
 // A session launched without the app's status line reports no figure, so its
 // account is checked as one no session uses (setLiveUsageSessionReports).
 //
@@ -15,44 +16,42 @@
 // so we can read that account's access token and call the same usage endpoint
 // the live statusline uses — no PTY, no fake session.
 //
-// Accounts stay signed in (the refresh token is long-lived); only the short-lived
-// access token lapses between sessions. When it lapses we mint a fresh one from
-// the refresh token ourselves (see refreshProfileToken) so an idle-but-signed-in
-// account still shows live usage without opening a session. That refresh is
-// heavily guarded (below) because refresh tokens ROTATE — a careless refresh that
-// raced Claude Code's own refresh, or failed to persist, would log the account out.
-// The primary account, and an account whose sign-in folder has no owner-only
-// verdict yet, are renewed by Claude Code itself instead (`claude auth status`,
-// setClaudeCliRenewal). The card asks the user to sign in again ("Sign in
-// again", needs-login) only when that is the one way back: no sign-in at all,
-// a refresh token the service refused as expired or revoked (invalid_grant), a
-// profile signed in to the same account as another, or to a different account
-// than its label (nubbymong/aicc_planning#444). Anything else that kept a fresh
-// figure from loading is tried again at a later background check, after a
-// back-off (usage-checker.ts), never in a loop.
+// The app never renews a sign-in (nubbymong/aicc_planning#509). Only Claude
+// Code writes the credentials file: it renews an account's sign-in itself,
+// under its own lock, when a session opens on that account. A refresh token
+// works once, so a renewal by the app whose new pair never reached the file
+// would have left Claude Code's next renewal refused and the account signed
+// out; the app's own renewal is gone, the token request and the write-back
+// both. An idle account whose access token has lapsed is not read at all: its
+// card shows its last reading, each window past its reset at 0% used, marked
+// as an estimate, until a session opens on it. The card asks the user to sign
+// in again ("Sign in again", needs-login) only when that is the one way back:
+// no sign-in at all, or a profile signed in to the same account as another,
+// or to a different account than its label (nubbymong/aicc_planning#444).
+// Anything else that kept a fresh figure from loading is tried again at a
+// later background check, after a back-off (usage-checker.ts), never in a loop.
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { listProfiles, getProfileConfigDir, readProfileAccountEmail, atomicWriteSecure, hardenCredentialFile, credentialFoldersVerdict, CREDENTIAL_FOLDER_REFUSAL, syncPrimaryCredentialsWithGlobal } from '../account-profiles'
+import { listProfiles, getProfileConfigDir, readProfileAccountEmail } from '../account-profiles'
 import { isAccountActive } from '../../shared/account-types'
 import type { AccountProfile } from '../../shared/account-types'
-import { isProfileInUseByLiveSession, getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../claude-account-identity'
-import { noteProfileRefreshInFlight } from '../profile-consumers'
+import { getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../claude-account-identity'
 import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { heldProfileFor } from './remote-tab-usage'
-import { USAGE_HOST, TOKEN_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
+import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, type CheckOutcome, type CheckSchedule } from './usage-checker'
-import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
-import { logWarn, logInfo } from '../debug-logger'
+import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
+import { logWarn } from '../debug-logger'
 
 export type { AccountUsage } from '../../shared/usage-types'
 
 interface StoredCreds {
   token: string | null
   expiresAt: number
-  refreshToken: string | null
-  /** The credentials file we actually read/parsed — where a refresh writes back. */
+  /** The credentials file we actually read/parsed. Read only: nothing in the
+   *  usage path writes it. */
   credsPath: string | null
   /** True when the account has credential material (a refresh/access token) or a
    *  credentials file we just couldn't parse this instant. Only when this is FALSE
@@ -60,15 +59,12 @@ interface StoredCreds {
   signedIn: boolean
 }
 
-/** Claude Code's public OAuth client id — used for the refresh_token grant. If it
- *  ever changes, refresh just gets rejected (no rotation, no harm) and we fall back
- *  to showing last-known usage / the "open a session" hint. */
-const OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** Read a profile's OAuth tokens + expiry + signed-in state from its isolated
+/** Read a profile's access token + expiry + signed-in state from its isolated
  *  credentials file (falling back to global ~/.claude for the primary account).
+ *  Read only: the refresh token is looked at for whether it is there, and is
+ *  never kept.
  *  Retries a couple of times on a read/parse failure: Claude Code rewrites this
  *  file on its own token refresh, and a single read can catch it mid-write — a
  *  transient parse failure would otherwise masquerade as "not signed in". Async
@@ -94,9 +90,9 @@ async function readProfileToken(profileId: string, isPrimary: boolean): Promise<
         const c = JSON.parse(raw) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown; expiresAt?: unknown } }
         const oauth = c.claudeAiOauth
         const token = typeof oauth?.accessToken === 'string' ? oauth.accessToken : null
-        const refreshToken = typeof oauth?.refreshToken === 'string' && oauth.refreshToken.length > 0 ? oauth.refreshToken : null
+        const hasRefreshToken = typeof oauth?.refreshToken === 'string' && oauth.refreshToken.length > 0
         const expiresAt = typeof oauth?.expiresAt === 'number' ? oauth.expiresAt : 0
-        return { token, expiresAt, refreshToken, credsPath: p, signedIn: !!token || !!refreshToken }
+        return { token, expiresAt, credsPath: p, signedIn: !!token || hasRefreshToken }
       } catch {
         // Parsed nothing — likely caught the file mid-rewrite. Brief retry.
         if (attempt < 2) await sleep(60)
@@ -106,7 +102,7 @@ async function readProfileToken(profileId: string, isPrimary: boolean): Promise<
   // Never parsed a token. A credentials file that EXISTS but wouldn't parse is a
   // transient read, not a sign-out, so keep signedIn true to avoid a false "Sign
   // in"; only a genuinely absent file is treated as signed out.
-  return { token: null, expiresAt: 0, refreshToken: null, credsPath: null, signedIn: fileSeen }
+  return { token: null, expiresAt: 0, credsPath: null, signedIn: fileSeen }
 }
 
 export type RawResult =
@@ -168,266 +164,6 @@ export async function readUsageThroughPause(read: () => Promise<RawResult>): Pro
   return res
 }
 
-// ── Token refresh ─────────────────────────────────────────────────────────
-//
-// Minting a fresh access token from the refresh token. This is the ONLY way to
-// read usage for an account that's been idle long enough for its access token to
-// lapse, without opening a session. It is guarded at the call site (fetchAccountUsage):
-// only for signed-in accounts, only when the token is actually lapsed, and only when
-// NO live session exists for the profile (so it can't race Claude Code's own refresh
-// and rotate the token out from under a running session).
-
-/** The app's renewal posts where Claude Code itself does (its TOKEN_URL),
- *  with the same client id (nubbymong/aicc_planning#444): TOKEN_HOST, from
- *  usage-rate-limit.ts, whose pause it waits out. */
-const TOKEN_PATH = '/v1/oauth/token'
-/** An answer larger than this is not read further (it then reads as one that
- *  cannot be parsed, and is tried again). A real one is a few hundred bytes. */
-const TOKEN_BODY_MAX = 64 * 1024
-
-/** What the token address answered, read by its HTTP status alone and, for a
- *  400 or 401, its OAuth `error` code alone. The body itself is never kept,
- *  returned or logged, except a 2xx's parsed data, which holds the new tokens.
- *  - `renewed`: a 2xx with a JSON body (parseRefreshResponse checks its tokens);
- *  - `expired`: a 400 or 401 whose error is invalid_grant, the service's answer
- *    for a refresh token that has expired or been revoked: the user must sign in;
- *  - `retry`: anything else (a redirect, a server error, a rate limit, a
- *    network failure or time-out, another refusal, a body that cannot be
- *    parsed). Not proof the sign-in is gone: tried again at a later
- *    background check, never shown as expired. A 429 carries the wait its
- *    Retry-After header names (`retryAfterMs`), for the pause. */
-export type TokenAnswer =
-  | { kind: 'renewed'; data: unknown }
-  | { kind: 'expired'; httpStatus: number }
-  | { kind: 'retry'; httpStatus: number | null; retryAfterMs?: number | null }
-
-/** Pure: classify one answer of the token address (see TokenAnswer). `httpStatus`
- *  null is a network failure or a time-out. Exported for the tests. */
-export function classifyTokenAnswer(httpStatus: number | null, body: string): TokenAnswer {
-  if (httpStatus === null) return { kind: 'retry', httpStatus: null }
-  if (httpStatus >= 200 && httpStatus < 300) {
-    try { return { kind: 'renewed', data: JSON.parse(body) } } catch { return { kind: 'retry', httpStatus } }
-  }
-  if (httpStatus === 400 || httpStatus === 401) {
-    let code: unknown
-    try {
-      const parsed: unknown = JSON.parse(body)
-      code = parsed && typeof parsed === 'object' ? (parsed as { error?: unknown }).error : undefined
-    } catch { code = undefined }
-    if (code === 'invalid_grant') return { kind: 'expired', httpStatus }
-  }
-  return { kind: 'retry', httpStatus }
-}
-
-/** POST the token address (TOKEN_HOST) with a refresh_token grant. The refresh
- *  token travels only in the TLS body. */
-async function postTokenRefresh(refreshToken: string): Promise<TokenAnswer> {
-  const https = await import('https')
-  const payload = JSON.stringify({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: OAUTH_CLIENT_ID })
-  return new Promise((resolve) => {
-    const req = https.request(
-      {
-        hostname: TOKEN_HOST,
-        path: TOKEN_PATH,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'Content-Length': Buffer.byteLength(payload),
-          'User-Agent': 'claude-code/2.1.34',
-        },
-        timeout: 10_000,
-      },
-      (res) => {
-        let body = ''
-        let overflow = false
-        res.on('data', (c) => {
-          if (overflow) return
-          body += c
-          if (body.length > TOKEN_BODY_MAX) { overflow = true; body = '' }
-        })
-        res.on('end', () => {
-          const status = typeof res.statusCode === 'number' ? res.statusCode : null
-          // An answer too large to read is one that cannot be parsed: retried.
-          const answer: TokenAnswer = overflow ? { kind: 'retry', httpStatus: status } : classifyTokenAnswer(status, body)
-          // A rate limit names its wait in a header, never in the body.
-          if (answer.kind === 'retry' && status === 429) answer.retryAfterMs = parseRetryAfter(res.headers['retry-after'], Date.now())
-          resolve(answer)
-        })
-      },
-    )
-    req.on('error', () => resolve({ kind: 'retry', httpStatus: null }))
-    req.on('timeout', () => { req.destroy(); resolve({ kind: 'retry', httpStatus: null }) })
-    req.write(payload)
-    req.end()
-  })
-}
-
-/** The fields a renewal persists. `refreshTokenExpiresAt` is the NEW refresh
- *  token's expiry (epoch ms), present only when the answer names one. */
-export interface RefreshedTokens {
-  accessToken: string
-  refreshToken: string
-  expiresAt: number
-  refreshTokenExpiresAt?: number
-}
-
-/** Pure parse of a token-refresh response into the fields we persist. Exported +
- *  `now` injectable for testing. Returns null unless BOTH new tokens are present
- *  (a rotation that dropped the refresh token would be unsafe to persist).
- *  `refresh_token_expires_in` (seconds) becomes refreshTokenExpiresAt, the
- *  date the "Forced sign-in in N days" countdown reads (shared/account-auth.ts),
- *  so after the app's renewal it counts down for the new token, as after the
- *  CLI's own. */
-export function parseRefreshResponse(
-  data: unknown,
-  now: number = Date.now(),
-): RefreshedTokens | null {
-  if (!data || typeof data !== 'object') return null
-  const o = data as Record<string, unknown>
-  const accessToken = typeof o.access_token === 'string' && o.access_token.length > 0 ? o.access_token : null
-  const refreshToken = typeof o.refresh_token === 'string' && o.refresh_token.length > 0 ? o.refresh_token : null
-  const expiresIn = typeof o.expires_in === 'number' ? o.expires_in : null
-  if (!accessToken || !refreshToken) return null
-  const out: RefreshedTokens = { accessToken, refreshToken, expiresAt: expiresIn ? now + expiresIn * 1000 : 0 }
-  const refreshIn = o.refresh_token_expires_in
-  if (typeof refreshIn === 'number' && Number.isFinite(refreshIn) && refreshIn > 0) out.refreshTokenExpiresAt = now + refreshIn * 1000
-  return out
-}
-
-/** Atomically write refreshed tokens back into the credentials file, preserving
- *  every other field in `claudeAiOauth`. temp-file + rename so the file is never
- *  observed half-written by a concurrently-starting Claude.
- *
- *  Rotation safety: re-reads the file and ABORTS (returning false, file untouched)
- *  when its refresh token is no longer the one we spent on the grant — another
- *  writer (a /login completing in a login shell, or Claude's own refresh) rotated
- *  the lineage mid-flight, and theirs is NEWER; overwriting would destroy a live
- *  sign-in. Transient write errors are retried: the server-side rotation already
- *  happened, so giving up too easily would strand the account on a dead token.
- *
- *  Written only while the folder that holds the file still has a passing
- *  owner-only verdict in this run (the one checked before the refresh began):
- *  a folder replaced meanwhile is not written into.
- *
- *  The refresh token's expiry is the new token's (refreshTokenExpiresAt from
- *  the answer). An answer that rotates the token and names no expiry leaves
- *  none rather than the spent token's, which would count down, and turn red,
- *  for a token no longer in use; one that hands back the same refresh token
- *  keeps the expiry in force (nubbymong/aicc_planning#444). */
-async function writeRefreshedCreds(
-  credsPath: string,
-  spentRefreshToken: string,
-  t: RefreshedTokens,
-): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (!credentialFoldersVerdict([path.dirname(credsPath)]).ok) {
-      logWarn('[account-usage] the sign-in folder no longer has a passing owner-only check; the refreshed token was not written')
-      return false
-    }
-    try {
-      const raw = fs.readFileSync(credsPath, 'utf8')
-      const c = JSON.parse(raw) as { claudeAiOauth?: Record<string, unknown> }
-      const current = c.claudeAiOauth?.refreshToken
-      if (typeof current === 'string' && current.length > 0 && current !== spentRefreshToken) {
-        logWarn('[account-usage] credentials rotated by another writer during refresh — keeping theirs, discarding ours')
-        return false
-      }
-      const oauth: Record<string, unknown> = { ...(c.claudeAiOauth ?? {}), accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }
-      if (t.refreshTokenExpiresAt !== undefined) oauth.refreshTokenExpiresAt = t.refreshTokenExpiresAt
-      // A rotated token with no expiry named: the spent one's date is not its.
-      // The same refresh token handed back: the expiry in force is still its own.
-      else if (t.refreshToken !== spentRefreshToken) delete oauth.refreshTokenExpiresAt
-      c.claudeAiOauth = oauth
-      atomicWriteSecure(credsPath, JSON.stringify(c, null, 2), 0o600)
-      // This path had no re-assert, unlike account-profiles' writeCredentialFile.
-      // Keep the two credential writers symmetric so neither is a lone weak point.
-      hardenCredentialFile(credsPath)
-      return true
-    } catch (e) {
-      if (attempt < 2) { await sleep(100); continue }
-      logWarn(`[account-usage] failed to persist refreshed token after retries: ${(e as Error)?.message ?? e}`)
-    }
-  }
-  return false
-}
-
-/** What one renewal came to: the new access token, or none, and whether the
- *  service said the sign-in itself has expired (the only failure that asks
- *  the user to sign in again). `rateLimited`: not sent, or answered 429, while
- *  the token host is paused (usage-rate-limit.ts). */
-type Renewal =
-  | { ok: true; accessToken: string; expiresAt: number }
-  | { ok: false; expired: boolean; rateLimited?: boolean }
-
-/** Per-profile in-flight guard so two concurrent checks never double-refresh
- *  the same account and rotate twice. */
-const refreshInFlight = new Map<string, Promise<Renewal>>()
-
-/** The refresh token the credentials file holds now, or null when it cannot
- *  be read (never logged). */
-function refreshTokenNowIn(credsPath: string): string | null {
-  try {
-    const c = JSON.parse(fs.readFileSync(credsPath, 'utf8')) as { claudeAiOauth?: { refreshToken?: unknown } }
-    const rt = c.claudeAiOauth?.refreshToken
-    return typeof rt === 'string' && rt.length > 0 ? rt : null
-  } catch { return null }
-}
-
-/** Mint + persist a fresh access token for a profile. On any failure the
- *  credentials are untouched (a failed refresh NEVER logs the account out);
- *  `expired` is set only for the service's invalid_grant on the very refresh
- *  token the file still holds: one another writer replaced meanwhile is theirs,
- *  live, and the answer is only about the spent one. */
-async function refreshProfileToken(profileId: string, refreshToken: string, credsPath: string): Promise<Renewal> {
-  const existing = refreshInFlight.get(profileId)
-  if (existing) return existing
-  // nubbymong/aicc_planning#509: nothing goes to the token host while a rate
-  // limit pauses it: no token is spent and nothing is written (checked before
-  // the in-flight guard registers, so no consumer waits on a renewal that
-  // never runs).
-  if (usageHostPauses.pausedUntil(TOKEN_HOST) !== null) return { ok: false, expired: false, rateLimited: true }
-  const run = (async (): Promise<Renewal> => {
-    const res = await postTokenRefresh(refreshToken)
-    if (res.kind === 'expired') {
-      if (refreshTokenNowIn(credsPath) !== refreshToken) {
-        logWarn(`[account-usage] token refresh refused for profile=${profileId} after another writer renewed it; keeping theirs`)
-        return { ok: false, expired: false }
-      }
-      logWarn(`[account-usage] sign-in expired for profile=${profileId} (http=${res.httpStatus} invalid_grant); it must be signed in again`)
-      return { ok: false, expired: true }
-    }
-    if (res.kind === 'retry') {
-      // A rate limit pauses every call to the token host, with one log line
-      // for the pause (usage-rate-limit.ts), not one per account.
-      if (res.httpStatus === 429) {
-        usageHostPauses.rateLimited(TOKEN_HOST, res.retryAfterMs ?? null, 'sign-in renewal, HTTP 429')
-        return { ok: false, expired: false, rateLimited: true }
-      }
-      logWarn(`[account-usage] token refresh not completed for profile=${profileId} (http=${res.httpStatus ?? 'none'}); tried again at a later background check`)
-      return { ok: false, expired: false }
-    }
-    usageHostPauses.succeeded(TOKEN_HOST)
-    const parsed = parseRefreshResponse(res.data)
-    if (!parsed) { logWarn(`[account-usage] token refresh response unparseable for profile=${profileId}`); return { ok: false, expired: false } }
-    // Persist the ROTATED tokens immediately (a Claude spawning right now re-reads
-    // this file for its own refresh, so landing the new lineage fast is what keeps
-    // it signed in). writeRefreshedCreds aborts instead when ANOTHER writer rotated
-    // mid-flight — their sign-in is newer than our rotation, keep theirs.
-    if (!(await writeRefreshedCreds(credsPath, refreshToken, parsed))) return { ok: false, expired: false }
-    logInfo(`[account-usage] refreshed access token for profile=${profileId}`)
-    return { ok: true, accessToken: parsed.accessToken, expiresAt: parsed.expiresAt }
-  })()
-  refreshInFlight.set(profileId, run)
-  // #49: publish the rotation so a consumer that starts NOW (a session, a
-  // headless run, a cloud agent) waits for the new lineage to land instead of
-  // reading a credential file whose refresh token this POST is about to spend.
-  // Registered synchronously with the guard check that let us get here, so no
-  // consumer can slip between "not in use" and "rotating".
-  noteProfileRefreshInFlight(profileId, run)
-  try { return await run } finally { refreshInFlight.delete(profileId) }
-}
-
 /** Last successful usage per profile. When a later fetch can't complete but the
  *  account is still signed in (lapsed token, 429 burst, network blip), we show
  *  these last-known figures flagged stale instead of blanking the card.
@@ -457,7 +193,7 @@ function hydrateSnapshots(): void {
 // update, and the watcher fans the buckets out (`recordLiveUsageForSession`,
 // wired to the status line's fan-out through setStatuslineUsageSink in
 // main/index). The page takes that figure and nothing else for the account:
-// no GET and no token refresh, the primary as any other, and the background
+// no request of any kind, the primary as any other, and the background
 // checker never queues it. The page shows (inSessionUsage):
 //  - the newest figure its open sessions delivered, live, however long ago
 //    the session's last update was: an idle session's account is not used,
@@ -481,10 +217,8 @@ function hydrateSnapshots(): void {
 // (noteHelperTabSession, its 5-hour and weekly windows its reading). The other
 // things that hold a profile (the sign-in probe, headless and Insights runs,
 // cloud agents, a plain shell under the account) report no status line, so an
-// account only they hold is idle for the page; the token refresh still waits
-// for every one of them (isProfileInUseByLiveSession, at the refresh in
-// fetchAccountUsage). A session launched without the app's status line reports
-// nothing, so its account is idle for the page too.
+// account only they hold is idle for the page. A session launched without the
+// app's status line reports nothing, so its account is idle for the page too.
 
 interface LiveUsageEntry {
   buckets: UsageBucket[]
@@ -606,7 +340,7 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
 // there reports to its status line (and nothing else of the account's usage:
 // no per-model window, no credits), and those are the session's live reading.
 // Display only, as for an SSH tab: the tab uses none of this profile's own
-// sign-in, so the renewal guards (isProfileInUseByLiveSession) do not read it.
+// sign-in.
 
 /** A helper tab's session is open on the account of `profileId` here, or,
  *  with null, ended (the tab ended, or a new start of it moved it to another
@@ -725,7 +459,7 @@ function okOf(base: AccountUsage, f: ShownFigure, extra: Partial<AccountUsage>):
  * kind (see the block comment above): the newest figure its open sessions
  * delivered, live (`sessionReading` true); before the first, Not signed in
  * when the account has no sign-in at all (its credentials file is read,
- * nothing is refreshed), else the newest older figure with its time
+ * nothing is written), else the newest older figure with its time
  * (`sessionReading` false, `stale`), else `waiting`.
  */
 async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: boolean): Promise<AccountUsage> {
@@ -743,22 +477,21 @@ export function _resetLiveUsageForTest(): void { liveUsageByProfile.clear(); liv
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */
-export function _resetSnapshotsForTest(): void { lastGoodUsage.clear(); lastCheckResult.clear(); snapshotsLoaded = false }
+export function _resetSnapshotsForTest(): void { lastGoodUsage.clear(); snapshotsLoaded = false }
 
 /** Pure decision: given the account's signed-in state, whether its token was
  *  usable, the fetch result (if we made one), and any cached usage, produce the
  *  AccountUsage to show. Exported + pure so the whole state matrix is unit-tested.
  *
  *  `needs-login` (the card's "Sign in again") means the user must sign in, and
- *  is set only for: no sign-in at all; a sign-in the service refused as expired
- *  or revoked, or a primary Claude Code says is signed out (`expired`); a
- *  duplicate or wrong-account profile (`signInProblem`), each with its shared
- *  detail constant (shared/usage-types.ts). Every other way a fresh figure did not load is the
- *  signed-in hint (detail "signed in, refreshing") or the last figure, stale,
- *  tried again at a later background check. */
+ *  is set only for: no sign-in at all, or a duplicate or wrong-account profile
+ *  (`signInProblem`), each with its shared detail constant
+ *  (shared/usage-types.ts). Every other way a fresh figure did not load is the
+ *  signed-in hint (USAGE_DETAIL_RENEWING) or the last figure, stale, tried
+ *  again at a later background check. */
 export function resolveUsageOutcome(
   base: AccountUsage,
-  input: { signedIn: boolean; tokenUsable: boolean; fetch?: RawResult; expired?: boolean; signInProblem?: UsageSignInProblem },
+  input: { signedIn: boolean; tokenUsable: boolean; fetch?: RawResult; signInProblem?: UsageSignInProblem },
   cached: { buckets: UsageBucket[]; credits?: CreditsInfo; fetchedAt: number } | undefined,
 ): AccountUsage {
   if (!input.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
@@ -766,26 +499,25 @@ export function resolveUsageOutcome(
   // clears it: as its own account for a duplicate, as its label otherwise.
   if (input.signInProblem?.kind === 'duplicate') return { ...base, status: 'needs-login', detail: USAGE_DETAIL_DUPLICATE, signInProblem: input.signInProblem }
   if (input.signInProblem?.kind === 'wrong-account') return { ...base, status: 'needs-login', detail: USAGE_DETAIL_WRONG_ACCOUNT, signInProblem: input.signInProblem }
-  if (input.expired) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_EXPIRED }
 
   const staleOr = (fallback: AccountUsage): AccountUsage =>
     cached
       ? { ...base, status: 'ok', stale: true, buckets: cached.buckets, credits: cached.credits, fetchedAt: cached.fetchedAt }
       : fallback
 
-  // The app renews a lapsed sign-in itself, in its background check (or
-  // Claude Code does, for the primary): nothing for the user to open. Since
-  // nubbymong/aicc_planning#509 this is the check's own record only: the page
-  // shows an idle account's last reading, or that it has none yet.
+  // Signed in, with no fresh figure: Claude Code renews the sign-in when a
+  // session next opens on the account (the app never does,
+  // nubbymong/aicc_planning#509). This is the check's own record only: the
+  // page shows an idle account's last reading, or that it has none yet.
   const refreshHint: AccountUsage = { ...base, status: 'error', detail: USAGE_DETAIL_RENEWING }
 
   // Signed in but no usable token, or we never fetched -> can't fetch live; show
-  // last-known usage, else the refreshing hint. Never "Sign in".
+  // last-known usage, else the signed-in hint. Never "Sign in".
   if (!input.tokenUsable || !input.fetch) return staleOr(refreshHint)
 
   const res = input.fetch
   if (!res.ok) {
-    // A 401/403 on a signed-in account means the token lapsed just now -> refreshing.
+    // A 401/403 on a signed-in account: the token was refused -> the signed-in hint.
     if (res.httpStatus === 401 || res.httpStatus === 403) return staleOr(refreshHint)
     // 429-after-retries / network error -> last-known if we have it, else the error.
     return staleOr({ ...base, status: 'error', detail: res.httpStatus ? `HTTP ${res.httpStatus}` : 'network error' })
@@ -810,24 +542,6 @@ export function setClaudeAccountDataAllowed(allowed: () => boolean): void {
  *  (the Account usage page and the credential state it and Insights show). */
 export function claudeAccountDataAllowed(): boolean {
   try { return usageAllowed() === true } catch { return false }
-}
-
-/** How a lapsed sign-in the app does not renew itself is renewed: the primary
- *  account's (its sign-in is kept in step with the user's own ~/.claude, which
- *  Claude Code outside the app also uses) and one whose sign-in folder has no
- *  owner-only verdict yet in this run (the first open after a start). Main sets
- *  it to readClaudeCliAuth: Claude Code's own `claude auth status` in the
- *  account's home, with no window and no shell, a 10 s limit, the account held
- *  while it runs and any renewal under way waited for. Never `claude -p`, which
- *  bills a model call. Injected for the same reason as setClaudeAccountDataAllowed
- *  (that module's launch graph must not load here). Unset, those accounts are
- *  not renewed by the background check (the card keeps its last reading; a
- *  terminal in the account renews it, as before). Its answer is not read: the credentials file is,
- *  afterwards. */
-let cliRenewal: ((profileId: string) => Promise<unknown>) | null = null
-
-export function setClaudeCliRenewal(renew: ((profileId: string) => Promise<unknown>) | null): void {
-  cliRenewal = renew
 }
 
 /** Which profiles must sign in again although they hold a sign-in: one
@@ -876,80 +590,6 @@ function tokenUsableNow(creds: Pick<StoredCreds, 'token' | 'expiresAt'>): boolea
   return !!creds.token && !(creds.expiresAt > 0 && creds.expiresAt < Date.now() + 60_000)
 }
 
-/** The primary's sign-in brought in step with the user's own ~/.claude
- *  (syncPrimaryCredentialsWithGlobal: freshest wins, both sides checked to be
- *  the primary account), as a session on the primary does at its start and its
- *  end. Best-effort. */
-function syncPrimarySignIn(): void {
-  try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort, as at a session's start and end */ }
-}
-
-/** Which way a lapsed sign-in is renewed: the app's own POST for an account
- *  whose sign-in folder passed the owner-only check this run; Claude Code's
- *  `claude auth status` for the primary and for a folder with no verdict yet;
- *  none for a refused folder. The primary's folder is not asked here: its
- *  credentials file may be the global one, and the status probe checks the
- *  account's own folders before it runs. */
-function renewalRoute(isPrimary: boolean, credsPath: string): 'app' | 'cli' | null {
-  if (isPrimary) return 'cli'
-  const folder = credentialFoldersVerdict([path.dirname(credsPath)])
-  if (folder.ok) return 'app'
-  return folder.message === CREDENTIAL_FOLDER_REFUSAL ? null : 'cli'
-}
-
-/** Whether an answer of the CLI renewal is Claude Code's own `auth status`
- *  saying the account is not signed in (readClaudeCliAuth: `source`
- *  'cli-status', `authenticated` false). An answer from the credential-file
- *  fallback, a "not checked" one, or anything else is not. */
-function cliSaysSignedOut(answer: unknown): boolean {
-  if (!answer || typeof answer !== 'object') return false
-  const a = answer as { authenticated?: unknown; source?: unknown }
-  return a.source === 'cli-status' && a.authenticated === false
-}
-
-/**
- * Renew a lapsed sign-in through Claude Code itself (cliRenewal), then read
- * the credentials file again. For the primary its sign-in is first brought in
- * step with the user's own ~/.claude (a fresher token there is used, and the
- * CLI never spends a refresh token that one already replaced), and afterwards
- * the renewed one goes back there, so Claude Code outside the app stays signed
- * in. `cliSignedOut`: Claude Code's own answer was "not signed in", for the
- * sign-in the app then reads (the profile's own file, not ~/.claude's). Null
- * when no route is set: nothing ran.
- *
- * Residual window (nubbymong/aicc_planning#444 review; owed to the pre-stable
- * ADR-009 pass): after the first sync the profile and ~/.claude hold the same
- * refresh token. Once `auth status` renews it in the profile's home, ~/.claude
- * holds the spent one until the second sync, which runs as soon as the CLI
- * returns: normally well under a second, at most its 10 s limit. A Claude Code
- * outside the app that renews from ~/.claude in that window, or at the same
- * moment as the CLI here, spends the same token and can lose its sign-in. It is
- * the exposure a session on the primary already has (its start and end sync
- * the same way). Not narrowed further by syncing while the CLI runs: a file
- * caught mid-write there could let the older global copy win the freshest-wins
- * sync and overwrite the renewed token.
- */
-async function renewThroughCli(profileId: string, isPrimary: boolean): Promise<{ creds: StoredCreds; cliSignedOut: boolean } | null> {
-  const renew = cliRenewal
-  if (!renew) return null
-  if (isPrimary) {
-    syncPrimarySignIn()
-    const synced = await readProfileToken(profileId, true)
-    if (!synced.signedIn || tokenUsableNow(synced)) return { creds: synced, cliSignedOut: false }
-  }
-  let answer: unknown
-  try { answer = await renew(profileId) } catch { answer = undefined /* the CLI did not answer: nothing renewed */ }
-  // Straight back into ~/.claude, before anything else runs (see above).
-  if (isPrimary) syncPrimarySignIn()
-  const creds = await readProfileToken(profileId, isPrimary)
-  // `auth status` ran in the profile's own home, so its "not signed in" is
-  // about that home only. With no credentials file there the primary's read
-  // falls back to ~/.claude, whose sign-in the CLI never saw: its answer is
-  // then not taken as the account signing out (review P4-8).
-  const ownFile = path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json')
-  return { creds, cliSignedOut: creds.credsPath === ownFile && cliSaysSignedOut(answer) }
-}
-
 /** An account's `off` result: names from the profile list only, nothing read. */
 function offUsage(profile: AccountProfile | undefined, profileId: string): AccountUsage {
   return {
@@ -994,8 +634,7 @@ export function knownUsageLabels(): string[] {
  * cards at once before their fresh reads land (nubbymong/aicc_planning#445):
  * the figure its sessions last delivered, or the last one fetched
  * (usage-snapshots.json), whichever is newer (newestFigure), marked stale and
- * with its own time. Read-only: no credential file, no token refresh, no
- * request, and only the profile list's own names (no home is read). With
+ * with its own time. Read-only: no credential file, no request, and only the profile list's own names (no home is read). With
  * Claude Code switched off (D5) nothing is read and the answer is none; a
  * parked profile is never read, so it has none here either.
  */
@@ -1027,24 +666,22 @@ export function lastKnownUsage(): AccountUsage[] {
 
 /**
  * One background check of one profile (usage-checker.ts is its one caller in
- * the app; nubbymong/aicc_planning#509): signed-out, expired, duplicate or
+ * the app; nubbymong/aicc_planning#509): signed-out, duplicate or
  * wrong-account -> needs-login; signed-in but not readable -> last-known
- * (stale) or the renewing hint; success -> fresh.
- * Renews a lapsed token (guarded) so an idle account's figure can be read
- * without opening a session. Every call waits out a rate limit on its host
- * (usage-rate-limit.ts): nothing is sent to a paused host, and a 429 pauses it
- * for every caller, never retried at once. An account a running session uses
- * is not read at all: it shows that session's figure (inSessionUsage).
- *
- * `noRefresh` suppresses the single-use refresh-token rotation entirely (#447):
- * a lapsed token then simply falls back to the last-known snapshot; a valid
- * token still reads. Never rotates, so it is always safe next to a spawn.
+ * (stale) or the signed-in hint; success -> fresh.
+ * A usage read only, with the access token the credentials file holds, and
+ * only while that token is still valid: nothing renews a sign-in and nothing
+ * writes the credentials file (only Claude Code does, when a session opens on
+ * the account). Every call waits out a rate limit (usage-rate-limit.ts):
+ * nothing is sent while the host is paused, and a 429 pauses it for every
+ * caller, never retried at once. An account a running session uses is not
+ * read at all: it shows that session's figure (inSessionUsage).
  */
-export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: boolean }): Promise<AccountUsage> {
+export async function fetchAccountUsage(profileId: string): Promise<AccountUsage> {
   const profiles = listProfiles()
   const profile = profiles.find((p) => p.id === profileId)
   // D5: Claude Code switched off (or its setting unreadable) reads nothing:
-  // before the credential file is located, before any refresh, before any GET.
+  // before the credential file is located, before any GET.
   if (!claudeAccountDataAllowed()) return offUsage(profile, profileId)
   hydrateSnapshots()
   const isPrimary = !!profile?.isPrimary
@@ -1061,100 +698,30 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
   }
   if (!profile) return { ...base, detail: 'unknown profile' }
 
-  // Parked account: list it, but do NO network poll and NO token refresh. A
-  // refresh rotates the single-use token — doing that to an account the user
-  // deliberately parked is the opposite of parked, and burns a request against
-  // the IP burst limit for a card that only needs to say "inactive". Return
-  // before readProfileToken/refresh/fetch so none of that runs.
+  // Parked account: list it, but send nothing: a request for a card that only
+  // needs to say "inactive" burns one against the rate limit. Return before
+  // readProfileToken/fetch so none of that runs.
   if (!active) return { ...base, status: 'inactive' }
 
   // An account a running session uses (plan P2; aicc_planning#378): its usage
   // is that session's own status line figure, so it is never fetched, the
-  // primary as any other: no GET and no refresh, whatever the figure's age,
-  // its credits or whether one has arrived yet (inSessionUsage).
+  // primary as any other, whatever the figure's age, its credits or whether
+  // one has arrived yet (inSessionUsage).
   if (hasRunningSession(profileId)) return inSessionUsage(base, profileId, isPrimary)
 
   const creds = await readProfileToken(profileId, isPrimary)
-  let signedIn = creds.signedIn
-  let token = creds.token
-  let expiresAt = creds.expiresAt
+  const signedIn = creds.signedIn
+  const token = creds.token
   // 60s skew guard: a token within 60s of expiry is treated as unusable so we
-  // don't burn a request that will 401.
-  let tokenUsable = tokenUsableNow(creds)
+  // don't burn a request that will 401. A lapsed token is not renewed: the
+  // account keeps its last reading until a session opens on it.
+  const tokenUsable = tokenUsableNow(creds)
 
   // A profile signed in to the same account as another, or to a different
   // account than its label, must be signed in again (as its own account): no
-  // renewal (a renewal in one duplicate spends the other's refresh token) and
-  // no request. A profile with no sign-in at all says that first.
+  // request. A profile with no sign-in at all says that first.
   const problem = signedIn ? signInProblemOf(profileId) : null
-  if (problem) return noteCheck(profileId, resolveUsageOutcome(base, { signedIn, tokenUsable: false, signInProblem: problem }, undefined))
-
-  // Auto-refresh a lapsed token so an idle-but-signed-in account still shows live
-  // usage without opening a session. GUARDS (all must hold): signed in, we have a
-  // refresh token + the creds path to write back, the token is actually lapsed,
-  // and no live session is using this profile. Refresh tokens rotate
-  // (single-use), so a careless refresh here logs the account out:
-  //  - The PRIMARY is never renewed by the app's own POST: its credentials are
-  //    shared with the global ~/.claude (credsPath can literally BE the global
-  //    file), which `claude` runs OUTSIDE CCC read — rotating under them strands
-  //    every external terminal. Claude Code renews it instead (`claude auth
-  //    status`, renewThroughCli), with its sign-in synced with the global one
-  //    before and after, as a session on the primary is (renewThroughCli names
-  //    the short window that leaves, owed to the pre-stable ADR-009 pass).
-  //    Non-primary profiles live in CCC-managed isolated homes, so their only
-  //    consumers are things CCC knows about, and the live-session guard below
-  //    covers them.
-  //  - isProfileInUseByLiveSession covers interactive sessions (the identity
-  //    maps) AND every registered consumer in profile-consumers.ts: the
-  //    `claude auth status` probe (#258), and since #48 the headless spawner,
-  //    Insights runs, cloud agents and the profile-pinned shell-only shells
-  //    (plain shells + the add-account /login shell) -- each of which reads,
-  //    and can rotate, the profile's token for as long as it runs.
-  //  - The other ordering (#49) is closed by the refresh itself: it publishes
-  //    its in-flight promise (noteProfileRefreshInFlight) and a consumer that
-  //    starts mid-rotation waits for it (waitForProfileRefresh) before reading
-  //    the credential file.
-  //  - The app's POST rewrites the account's sign-in, so it runs only when the
-  //    folder that holds it has passed the app's owner-only check in this run
-  //    (credentialFoldersVerdict, which only reads the verdict; with none yet it
-  //    starts the check). A refused folder: no token is spent and nothing is
-  //    written; the card falls back as with noRefresh. A folder with no verdict
-  //    yet (the first open after a start) is renewed by Claude Code instead,
-  //    which waits for the check itself before it runs in the account's home.
-  //  - #509: while a rate limit pauses the token host, neither route runs (the
-  //    app's POST checks the pause itself, refreshProfileToken; Claude Code's
-  //    `auth status` renews at the same host, so it waits too).
-  let expired = false
-  if (!opts?.noRefresh && !tokenUsable && signedIn && creds.refreshToken && creds.credsPath && !isProfileInUseByLiveSession(profileId)) {
-    const route = renewalRoute(isPrimary, creds.credsPath)
-    if (route === 'app') {
-      const refreshed = await refreshProfileToken(profileId, creds.refreshToken, creds.credsPath)
-      if (refreshed.ok) {
-        token = refreshed.accessToken
-        expiresAt = refreshed.expiresAt
-        tokenUsable = true
-      } else {
-        expired = refreshed.expired
-      }
-    } else if (route === 'cli' && usageHostPauses.pausedUntil(TOKEN_HOST) === null) {
-      const renewal = await renewThroughCli(profileId, isPrimary)
-      const after = renewal?.creds
-      if (after && !after.signedIn) {
-        // Claude Code found no sign-in left in the account's home.
-        signedIn = false
-      } else if (after && tokenUsableNow(after)) {
-        token = after.token
-        expiresAt = after.expiresAt
-        tokenUsable = true
-      } else if (renewal?.cliSignedOut && isPrimary) {
-        // Claude Code itself says the primary is not signed in and its token
-        // is still lapsed: nothing renews it, so the user must sign in. A
-        // folder with no verdict yet is not judged here: the next read renews
-        // it through the app's own POST, whose answer is the one read.
-        expired = true
-      }
-    }
-  }
+  if (problem) return resolveUsageOutcome(base, { signedIn, tokenUsable: false, signInProblem: problem }, undefined)
 
   let fetched: RawResult | undefined
   if (signedIn && tokenUsable && token) {
@@ -1166,25 +733,15 @@ export async function fetchAccountUsage(profileId: string, opts?: { noRefresh?: 
     }
   }
 
-  const result = resolveUsageOutcome(base, { signedIn, tokenUsable, fetch: fetched, expired }, lastGoodUsage.get(profileId))
+  const result = resolveUsageOutcome(base, { signedIn, tokenUsable, fetch: fetched }, lastGoodUsage.get(profileId))
   if (result.status === 'ok' && !result.stale) {
     lastGoodUsage.set(profileId, { buckets: result.buckets, credits: result.credits, fetchedAt: result.fetchedAt })
     saveSnapshots(lastGoodUsage)
   }
-  return noteCheck(profileId, result)
+  return result
 }
 
 // -- What the page shows: what main holds, never a request (#509) --
-
-/** The last background check's answer per profile, for a card that must sign
- *  in again: kept in memory only, and set aside once the account's sign-in
- *  is written after it (a sign-in again). */
-const lastCheckResult = new Map<string, { at: number; result: AccountUsage }>()
-
-function noteCheck(profileId: string, result: AccountUsage): AccountUsage {
-  lastCheckResult.set(profileId, { at: Date.now(), result })
-  return result
-}
 
 /** When the profile's credentials file was last written (epoch ms), or null
  *  when it cannot be read. Stat only: nothing in it is read. */
@@ -1206,9 +763,7 @@ function noReading(base: AccountUsage): AccountUsage {
 /**
  * What the page shows for an idle account, with no request (#509): its sign-in
  * state from its own files (no sign-in at all, a duplicate or wrong-account
- * profile, each read now), or the last check's answer that its sign-in has
- * expired, while nothing was written to its sign-in since (only the service
- * says that, so only a check knows it); else its newest reading, its last
+ * profile, each read now); else its newest reading, its last
  * session's or its last check's, whichever is newer (`stale`: a last reading,
  * not a live one; the page reads each window past its reset as 0% used), else
  * no reading yet; with where it stands in the background check's queue.
@@ -1219,11 +774,6 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
   const problem = signInProblemOf(profileId, problems)
   if (problem) return resolveUsageOutcome(base, { signedIn: true, tokenUsable: false, signInProblem: problem }, undefined)
   const figure = newestFigure(profileId)
-  const last = lastCheckResult.get(profileId)
-  if (last && last.result.status === 'needs-login' && last.result.detail === USAGE_DETAIL_EXPIRED
-    && (!figure || figure.fetchedAt < last.at) && !signInChangedSince(profileId, last.at)) {
-    return { ...base, status: 'needs-login', detail: USAGE_DETAIL_EXPIRED }
-  }
   const sched = queue.get(profileId)
   const extra: Partial<AccountUsage> = {}
   if (sched) {
@@ -1236,8 +786,8 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
 
 /**
  * What the Account usage page (and a helper tab's strip) shows for one
- * profile now, from what main holds alone: never a request, never a token
- * renewal, and never a background check started (#509). Off, parked, in use
+ * profile now, from what main holds alone: never a request and never a
+ * background check started (#509). Off, parked, in use
  * (inSessionUsage) or idle (idleUsage).
  */
 export async function accountUsageNow(profileId: string, queue?: ReadonlyMap<string, CheckSchedule>, problems?: SignInProblemLookup): Promise<AccountUsage> {
@@ -1308,8 +858,8 @@ function checkCandidates(): string[] {
 }
 
 /** One check, as the checker counts it: a fresh reading is `ok`; an account
- *  that must sign in again (no sign-in, one the service refused as expired,
- *  a duplicate or wrong-account profile) is `needs-login`, not checked again
+ *  that must sign in again (no sign-in, a duplicate or wrong-account
+ *  profile) is `needs-login`, not checked again
  *  until its sign-in is written or IDLE_CHECK_INTERVAL_MS has passed; a check
  *  that ran into a rate limit pause is the host's, not the account's;
  *  anything else failed (the account's own back-off). An account that took a

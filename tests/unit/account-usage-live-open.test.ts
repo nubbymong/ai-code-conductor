@@ -17,8 +17,8 @@
 // The page's read (accountUsageNow, allAccountsUsageNow,
 // streamAccountsUsageNow) sends NOTHING for any account. Only the background
 // check (fetchAccountUsage, usage-checker.ts) reads an idle account: a GET to
-// api.anthropic.com and, with a lapsed token, a refresh POST to
-// platform.claude.com. The observable is the network.
+// api.anthropic.com while its token is valid, and nothing at all once it has
+// lapsed (#509: the app renews no sign-in). The observable is the network.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -114,7 +114,6 @@ const fakeFolderRule = (transcriptPath: string) => /^\/profiles\/([^/]+)\/projec
 const REMOTE_TRANSCRIPT = '/home/someone/.claude/projects/p/00000000-0000-4000-8000-000000000001.jsonl'
 
 const USAGE_HOST = 'api.anthropic.com'
-const REFRESH_HOST = 'platform.claude.com'
 
 const profile = (over: Partial<AccountProfile>): AccountProfile => ({
   id: 'profile-x-1', name: 'Acct', accountEmail: 'x@example.com', createdAt: 0, ...over,
@@ -124,7 +123,7 @@ const bucket = (over: Partial<UsageBucket> = {}): UsageBucket =>
 const CREDITS: CreditsInfo = { currency: 'USD', used: 1, limit: null, remaining: null, enabled: true }
 
 /** A credentials file so a closed account's GET has a token: fresh (non-lapsed)
- *  by default; pass a past `expiresAt` for a token the check would refresh. */
+ *  by default; pass a past `expiresAt` for a lapsed token (nothing is sent for it). */
 function writeCreds(expiresAt = Date.now() + 3_600_000): void {
   const dir = path.join(tmpHome, '.claude')
   fs.mkdirSync(dir, { recursive: true })
@@ -194,7 +193,8 @@ describe('an account a session is open on reads live from that session only (#37
     expect(r.buckets.map((b) => b.percent)).toEqual([41])
   })
 
-  it('control: an idle account\'s background check does hit the usage endpoint, and a lapsed token the refresh endpoint', async () => {
+  // #509: the app renews no sign-in, so a lapsed token sends nothing at all.
+  it('control: an idle account\'s background check does hit the usage endpoint; a lapsed token sends nothing', async () => {
     const r = await fetchAccountUsage('profile-x-1')
     expect(requestedHosts).toContain(USAGE_HOST)
     expect(r.status).toBe('ok')
@@ -203,7 +203,7 @@ describe('an account a session is open on reads live from that session only (#37
     requestedHosts.length = 0
     writeCreds(Date.now() - 60_000)
     await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toContain(REFRESH_HOST)
+    expect(requestedHosts).toEqual([])
   })
 
   it('the status line reading wins over a newer polled one: an account in use never shows a poll', async () => {
@@ -328,7 +328,7 @@ describe('an account a session is open on reads live from that session only (#37
     requestedHosts.length = 0
     writeCreds(Date.now() - 60_000)
     await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).not.toContain(REFRESH_HOST) // the refresh guard still counts it
+    expect(requestedHosts).toEqual([]) // a lapsed token: nothing is sent (#509)
   })
 
   it('another account\'s delivered or fetched figure is never shown for this one', async () => {

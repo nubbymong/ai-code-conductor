@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: a 429 from the usage read or from the sign-in
-// renewal pauses EVERY background call to that host, for every account: the
+// nubbymong/aicc_planning#509: a 429 from the usage read (the app renews no
+// sign-in, so it is the one call) pauses EVERY background call, for every account: the
 // next account's check sends nothing to it until the pause ends (its
 // Retry-After here). One log line for the pause, none per account, and none
 // that names an account. A success resets the back-off. While the pause holds,
@@ -69,7 +69,6 @@ const { fetchAccountUsage, accountUsageNow, _resetSnapshotsForTest, _resetLiveUs
 const { usageHostPauses } = await import('../../src/main/usage/usage-rate-limit')
 
 const USAGE = 'api.anthropic.com'
-const TOKEN = 'platform.claude.com'
 const NOW = Date.parse('2026-12-02T11:00:00Z')
 
 function signIn(id: string, expiresAt: number): void {
@@ -145,31 +144,7 @@ describe('a 429 from the usage read pauses every account\'s read', () => {
   })
 })
 
-describe('a 429 from the sign-in renewal pauses every account\'s renewal', () => {
-  it('the next lapsed accounts post nothing to the token address until the pause ends', async () => {
-    for (const p of profiles) signIn(p.id, NOW - 60_000) // lapsed: each check would renew
-    answer[TOKEN] = { status: 429, headers: { 'retry-after': '300' } }
-
-    await fetchAccountUsage('profile-a-1')
-    expect(requestedHosts).toEqual([TOKEN])
-    await fetchAccountUsage('profile-b-2')
-    await fetchAccountUsage('profile-c-3')
-    expect(requestedHosts).toEqual([TOKEN])
-    expect(rateLimitLines()).toHaveLength(1)
-    expect(rateLimitLines()[0]).toContain(TOKEN)
-    expect(warned.join('\n')).not.toMatch(/profile-|@example\.com/)
-    // Nothing of a refresh token was spent: the stored sign-ins are as they were.
-    for (const p of profiles) {
-      const stored = JSON.parse(fs.readFileSync(path.join(tmpRoot, p.id, '.claude', '.credentials.json'), 'utf8'))
-      expect(stored.claudeAiOauth.refreshToken).toBe(`refresh-${p.id}`)
-    }
-
-    vi.setSystemTime(NOW + 300_000)
-    answer[TOKEN] = { status: 500 }
-    await fetchAccountUsage('profile-b-2')
-    expect(requestedHosts).toEqual([TOKEN, TOKEN])
-  })
-
+describe('what a pause holds, and what it does not', () => {
   // Review mutant V11 (nubbymong/aicc_planning#509): a check the pause stopped
   // counted as the account's own failure, so it waited a back-off of its own.
   it('a background check stopped by a rate limit is the host\'s, not the account\'s: it is due again as soon as the pause ends', async () => {

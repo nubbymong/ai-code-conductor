@@ -28,8 +28,7 @@ import {
 } from './canvas/ccc-ux-protocol'
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
-import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeCliRenewal, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
-import { readClaudeCliAuth } from './account-web/claude-cli-auth'
+import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { getProvider, providerMembers } from './providers'
@@ -615,16 +614,13 @@ if (!gotTheLock) {
     // window and the pty handlers (below), so no start is asked for earlier.
     armSpawnFoldersAhead()
     // Usage track MP3, D5: the Account usage page reads nothing of Claude Code
-    // (no credential, refresh or request) while it is switched off, by the
+    // (no credential or request) while it is switched off, by the
     // same rule. Set here, before the usage handlers are registered below.
     setClaudeAccountDataAllowed(() => providerProbeRefusal('claude') === null)
-    // nubbymong/aicc_planning#444: the page renews the primary account's
-    // lapsed sign-in, and one whose sign-in folder has no verdict yet, through
-    // Claude Code's own `claude auth status` (no window, a 10 s limit; never
-    // `claude -p`), and asks a duplicate (an active, signed-in twin on the same
-    // account) or wrong-account profile to sign in again, from the cross-check
-    // the page's banners read.
-    setClaudeCliRenewal((profileId) => readClaudeCliAuth(profileId))
+    // nubbymong/aicc_planning#444: the page asks a duplicate (an active,
+    // signed-in twin on the same account) or wrong-account profile to sign in
+    // again, from the cross-check the page's banners read. The usage path
+    // renews no sign-in (#509): Claude Code does, when a session opens.
     setClaudeSignInProblem((profileId) => readClaudeSignInProblem(profileId))
     // The same check for the page's pass over every account: every profile's
     // files read once for the pass, not once per account (#509).
