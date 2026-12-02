@@ -2,16 +2,16 @@
 //
 // 2.1.3-beta.26 (planning #487): the session helper's ssh asks for a key
 // passphrase, or a password for a machine none of whose configs keeps a saved
-// password the app can use, while the user is at that machine (they pressed Add, Check or Remove on the Machines page, or
-// opened a tab there). Main sends each question (IPC.REMOTE_SIGN_IN_ASK,
-// shared/remote-sign-in.ts); this shows them one at a time and sends the
-// answer back once (Sign in, or Cancel). Main holds the answer in memory
-// for the steps of what the user started there (at most its three-minute
-// asking window), and Keep for the rest of the run, so a reconnect can use
-// it; nothing is written anywhere. A question closes by itself when its wait runs out,
-// counted from when it arrived, as main's is from when it was sent: one
-// queued behind another is not left open after main stopped waiting (the
-// recheck of planning #487, F6).
+// password the app can use, while the user is at that machine (they pressed
+// Add, Check or Remove on the Machines page, or opened a tab there). Main
+// sends each question (IPC.REMOTE_SIGN_IN_ASK, shared/remote-sign-in.ts); this
+// shows them one at a time and sends the answer back once (Sign in, or
+// Cancel). Main holds the answer in memory for the steps of what the user
+// started there (at most its three-minute asking window), and Keep for the
+// rest of the run, so a reconnect can use it; nothing is written anywhere. A
+// question closes by itself when its wait runs out, counted from when it
+// arrived, as main's is from when it was sent: one queued behind another is
+// not left open after main stopped waiting (the recheck of planning #487, F6).
 //
 // Mounted once at the app root.
 import React, { useEffect, useRef, useState } from 'react'

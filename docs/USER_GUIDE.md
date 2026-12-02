@@ -123,30 +123,30 @@ instance of it. You can run many sessions from the same config.
   command one that ends, give the config the machine and the user the
   assistant should run as, or use a Terminal only tab for that command.
 - **Signing in to another machine through the session helper.** A config
-  that signs in with a key, or with the password saved in it, is taken.
-  For a saved password the app answers ssh's own password prompt for that
-  machine, once for each connection, and only on a host key this computer
-  already knows: open an SSH tab to the machine once with the setting off,
-  to accept its key before you add it. The password is never put on a
-  command line, in a variable or in a file. A password the machine refused
-  is not sent again, and nothing is asked for that machine, until you
-  correct it in the config or press Check. Such
-  a config keeps the usual SSH path (a Codex config starts nothing) when the
-  app is installed in a folder whose name has a letter outside plain ASCII
-  and Windows keeps no plain short (8.3) name for it, or when this
-  computer's ssh is older than OpenSSH 8.4. A key with a passphrase, or a
-  password for a machine none of whose configs keeps a saved password the
-  app can use, is asked for in a dialog when you press Add, Check or Remove on
-  the Machines page or open (or re-attach) a tab there. Tick **Keep** to have the app hold it in memory for the rest of the
-  run, so a reconnect can use it; nothing is written to disk, and an answer
-  the machine refuses is dropped at once. Without Keep, one answer still
-  serves every step of what you started (an Add, a Check, or a tab's start,
-  each a connection of its own) for up to three minutes, so you are asked
-  once. A step the app takes by itself (a reconnect, a tab brought back at
-  start-up) never asks: without a kept answer it says sign-in is needed. A
-  machine that asks only for keyboard-interactive sign-in or a one-time code
-  is not signed in by the helper, and a machine your ssh configuration
-  reaches through a jump host signs in by key as before.
+  that signs in with a key, or with the password saved in it, is taken. For a
+  saved password the app answers ssh's own password prompt for that machine,
+  once for each connection, and only on a host key this computer already
+  knows: open an SSH tab to the machine once with the setting off, to accept
+  its key before you add it. The password is never put on a command line, in
+  a variable or in a file. A password the machine refused is not sent again,
+  and nothing is asked for that machine, until you correct it in the config
+  or press Check. Such a config keeps the usual SSH path (a Codex config
+  starts nothing) when the app is installed in a folder whose name has a
+  letter outside plain ASCII and Windows keeps no plain short (8.3) name for
+  it, or when this computer's ssh is older than OpenSSH 8.4. A key with a
+  passphrase, or a password for a machine none of whose configs keeps a saved
+  password the app can use, is asked for in a dialog when you press Add,
+  Check or Remove on the Machines page or open (or re-attach) a tab there.
+  Tick **Keep** to have the app hold it in memory for the rest of the run, so
+  a reconnect can use it; nothing is written to disk, and an answer the
+  machine refuses is dropped at once. Without Keep, one answer still serves
+  every step of what you started (an Add, a Check, or a tab's start, each a
+  connection of its own) for up to three minutes, so you are asked once. A
+  step the app takes by itself (a reconnect, a tab brought back at start-up)
+  never asks: without a kept answer it says sign-in is needed. A machine that
+  asks only for keyboard-interactive sign-in or a one-time code is not signed
+  in by the helper, and a machine your ssh configuration reaches through a
+  jump host signs in by key as before.
 
 ### Naming the work in each window (rename)
 

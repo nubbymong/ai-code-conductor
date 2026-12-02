@@ -28,17 +28,18 @@
  * known (execArgv `password`). Where the saved password cannot be used now
  * (signIn's `keyOnly`), that ssh signs in by key exactly as before, and a
  * Permission denied says why (`signInNote`). An ssh whose askpass answers
- * only what the user types (a key's passphrase, a password for a machine whose configs keep none the app can use)
- * turns BatchMode off and asks one password prompt too, but keeps the user's
- * own sign-in methods and turns off only keyboard-interactive (execArgv
- * `userOnly`), keeping accept-new on a first connection (the lease's
- * `acceptNew`); its exec and bridge timers wait while that askpass waits on
- * the user (waitingTimer). Where no password answer can come to such an ssh
- * (the user is not at that machine and none is held), it also turns password
- * sign-in off (`noPassword`), so it never reaches a password prompt an
- * unanswered askpass would leave to be sent empty as a failed try. A password
- * question the user cancels (or lets time out) ends that ssh before its
- * askpass answers (`setAbort`, `signInCancelled`), for the same reason.
+ * only what the user types (a key's passphrase, a password for a machine
+ * whose configs keep none the app can use) turns BatchMode off and asks one
+ * password prompt too, but keeps the user's own sign-in methods and turns off
+ * only keyboard-interactive (execArgv `userOnly`), keeping accept-new on a
+ * first connection (the lease's `acceptNew`); its exec and bridge timers wait
+ * while that askpass waits on the user (waitingTimer). Where no password
+ * answer can come to such an ssh (the user is not at that machine and none is
+ * held), it also turns password sign-in off (`noPassword`), so it never
+ * reaches a password prompt an unanswered askpass would leave to be sent
+ * empty as a failed try. A password question the user cancels (or lets time
+ * out) ends that ssh before its askpass answers (`setAbort`,
+ * `signInCancelled`), for the same reason.
  *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
