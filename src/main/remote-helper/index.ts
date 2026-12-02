@@ -68,7 +68,7 @@ import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, Re
 import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
-import { sudoSecretFits } from '../session-helper/protocol'
+import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
@@ -801,6 +801,38 @@ export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCo
   return { partner, ...(postCommand !== undefined ? { postCommand } : {}) }
 }
 
+/** planning #488's review: what a plain terminal through the helper starts
+ *  with (plainTerminalLaunchOf). */
+export interface PlainTerminalLaunch {
+  /** What it is: a partner or a Terminal only tab, and its command (plainTerminalOf). */
+  readonly plain: PlainTerminal
+  /** The sudo answer for its command (sudoAnswerOf), or none. Never logged. */
+  readonly sudo: { readonly token: string; readonly secret: string } | undefined
+  /** Its launch (remotePlainLaunchSpec), with that answer's variables beside its command. */
+  readonly spec: LaunchSpec
+}
+
+/**
+ * planning #488's review (MINOR): a plain terminal's launch through the
+ * helper, made in one place: plainTerminalPty starts the tab with it, and
+ * the remote helper e2e job's live sudo check (tests/live/remote-sudo.live.ts)
+ * makes its tabs with it, so the dispatch runs the app's own composition:
+ * what it is (plainTerminalOf: its command, then a Terminal only tab's
+ * container entry), the sudo answer for that whole text (sudoAnswerOf, so a
+ * container's own sudo is answered with no command of the config's), its
+ * token's variables (sudoLaunchOf, on the tab's own session there), and its
+ * launch (remotePlainLaunchSpec). Throws where its launch cannot be made
+ * (container settings the app does not accept, a command on a login shell
+ * outside the sh family), which the caller turns into its tab's reason.
+ */
+export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
+  const plain = plainTerminalOf(sessionId, ssh)
+  const sudo = sudoAnswerOf(ssh, plain.postCommand)
+  const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
+  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch)
+  return { plain, sudo, spec }
+}
+
 /**
  * 2.1.3-beta.26 (planning #485; ADR-030 parity rows Plain terminal and
  * Partner terminal, D20): a Terminal only tab or a partner terminal the route
@@ -816,17 +848,18 @@ export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCo
  *
  * 2.1.3-beta.26 (planning #488): its container entered after its command
  * (plainTerminalOf), and sudo in either answered with its config's saved sudo
- * password through the helper (sudoAnswerOf; RemoteDriver.answerSudo).
+ * password through the helper (sudoAnswerOf; RemoteDriver.answerSudo), all
+ * made by plainTerminalLaunchOf.
  */
 function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null): IPty | null {
   let plain: PlainTerminal
   let pty: RemoteHelperPty
   let sudo: { token: string; secret: string } | undefined
   try {
-    plain = plainTerminalOf(sessionId, ssh)
-    sudo = sudoAnswerOf(ssh, plain.postCommand)
-    const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
-    const spec = remotePlainLaunchSpec(m, plain, remoteTerminalEnv(settings, d.systemPrefersDark), ssh.remotePath, cols, rows, sudoLaunch)
+    const launch = plainTerminalLaunchOf(sessionId, ssh, m, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows)
+    plain = launch.plain
+    sudo = launch.sudo
+    const spec = launch.spec
     // A partner whose folder there cannot be opened opens in the home folder,
     // as the usual path's failed cd line left it (review fix round).
     pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })

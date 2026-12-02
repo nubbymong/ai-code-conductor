@@ -56,8 +56,8 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
-import { plainTerminalOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
+import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
+import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
 import type { SSHOptions } from '../../src/main/ssh-options'
 
@@ -107,14 +107,13 @@ function sshRun(command: string): { code: number | null; out: string } {
   return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
 }
 
-/** A Terminal only tab through the helper, made as the app makes one
- *  (./index.ts plainTerminalPty): its command and its container's entry
- *  (plainTerminalOf), its sudo answer (sudoAnswerOf), its launch. */
+/** A Terminal only tab through the helper, made by the app's own function
+ *  (../../src/main/remote-helper plainTerminalLaunchOf, which plainTerminalPty
+ *  starts every such tab with): its command and its container's entry, its
+ *  sudo answer, its launch. planning #488's review: a copy of that
+ *  composition here would pass whatever the app's own did. */
 function plainTab(id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword'>) {
-  const plain = plainTerminalOf(id, ssh)
-  const sudo = sudoAnswerOf(ssh, plain.postCommand)
-  const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(machine, remoteSessionId(id)), sudo.token) : undefined
-  const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 120, 30, sudoLaunch)
+  const { sudo, spec } = plainTerminalLaunchOf(id, { ...ssh, remotePath: '~' }, machine, {}, 120, 30)
   const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', ...(sudo ? { sudo } : {}), log })
   shown[id] = ''
   pty.onData((x) => { shown[id] += x })

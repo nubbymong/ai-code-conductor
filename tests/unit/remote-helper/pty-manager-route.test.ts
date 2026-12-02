@@ -777,6 +777,29 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     await until(() => holder.ended)
   })
 
+  // planning #488's review (MINOR, the reviewer's mutant M2): with no command
+  // of the config's own, the container's sudo is the only one, and it is
+  // answered all the same (the answer is made for the whole text the tab
+  // runs: plainTerminalLaunchOf).
+  it('a Terminal only tab in a container whose engine needs sudo, with no command of its own: its entry is the command, its launch carries a token, and the first ask with it is answered, once', async () => {
+    const id = 'route-plain-box-sudo'
+    const { holder, launch } = await startSudo(id, { postCommand: undefined, runtime: { type: 'container', container: 'dev', sudo: true } })
+    expect(launch.env[POST_CONNECT_ENV]).toBe('sudo docker exec -it dev bash')
+    const token = launch.env.AICC_SUDO_TOKEN
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(JSON.stringify(launch)).not.toContain(SUDO_SECRET)
+    expect(holder.attached?.ackedCaps).toContain('sudo')
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: a Terminal only tab (its container entry first, sudo answered with its saved sudo password) through the session helper`))).toBe(true)
+    const first = holder.sudoAsk(token, '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 1)
+    expect(holder.sudoAnswers[0]).toEqual({ ask: first, secret: SUDO_SECRET })
+    const second = holder.sudoAsk(token, '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 2)
+    expect(holder.sudoAnswers[1]).toEqual({ ask: second, secret: undefined })
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
   it('each start makes its own token', async () => {
     const one = await startSudo('route-plain-sudo-1')
     killPty('route-plain-sudo-1')

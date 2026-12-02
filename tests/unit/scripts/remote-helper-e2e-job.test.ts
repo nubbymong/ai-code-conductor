@@ -399,8 +399,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const live = read('tests/live/remote-sudo.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_SUDO_FILE', 'REMOTE_SUDO_CONTAINER']) expect(live).toContain(v)
     // The app's own way of making a Terminal only tab: its container's entry, its sudo answer, its launch.
-    expect(live).toContain('plainTerminalOf(id, ssh)')
-    expect(live).toContain('sudoAnswerOf(ssh, plain.postCommand)')
+    // planning #488's review: by the app's own function (the one plainTerminalPty starts it with), never a copy of it.
+    expect(live).toContain('plainTerminalLaunchOf(id, ')
+    expect(live).not.toMatch(/\bplainTerminalOf\(|\bremotePlainLaunchSpec\(/)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
   })
 
   it('fails the job when no test ran or one did not pass, even after a red check step', () => {
