@@ -59,9 +59,40 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   calls the hook and renders the portal passes `{ onBody: true }` as the hook's fourth argument:
   `AddProviderAccountDialog`, `SignInAgainDialog` and the external-sign-in `ExternalAckDialog`
   (all drawn by `AccountsModal`, whose `<PortalOnScreen>` sits below the hook, so the hook cannot
-  read it). `OAuthDeviceFlow` already sits inside `AddProfileModal`'s `<PortalOnScreen>`. The
-  guard checks the Escape callers too: a component that portals what it draws, or renders one that
-  does, must pass `{ onBody: true }`, and only such a component may.
+  read it). `OAuthDeviceFlow` is drawn in its tab (`AddProfileModal` returns it before its portal;
+  `AccountPanel` renders it inline), so it correctly stops hearing Escape with the tab. The guard
+  checks these callers: a component whose OWN surface is portalled (it calls `createPortal`
+  itself, or renders, directly, a wrapper that portals its `children`, which today is only
+  `AccountsModal`) must pass `{ onBody: true }`, and only such a component may. Rendering a
+  component that portals only its own content (a `RowMenu`, the usage chip) does not count: an
+  earlier version of the rule followed portals to any depth, so an in-tab drawer that gained a
+  `RowMenu` would have been told to pass `{ onBody: true }` and taken Escape from a hidden tab.
+- **Every key listener follows the rule, not only Escape through the shared hook.** Hand-written
+  window and document key listeners of in-tab layers had the same fault, and two did worse than
+  swallow Escape: the status strip's Switch account picker (`ToolbarPopup`) also picks on the
+  digits 1 to 9, so with it open, Ctrl+Tab to a page and a 1 typed into a page's field switched
+  the session to account 1 (a respawn and resume) with nothing on screen to say why; and the
+  send-to-every-session chooser answered an Enter typed into a page's field by sending the prompt
+  to every session. Each of these now asks `useSurfaceOnScreen()` and adds no listener while it is
+  false: `ToolbarPopup` (which also ignores a digit pressed with Ctrl, Alt or Cmd, so Ctrl+3 jumps
+  to a tab without picking item 3), the command bar's `ConfirmCard`, `ArgsPopover`,
+  `BroadcastChooser`, `CommandDialog`, `NoteDialog`, `GuiExeDialog` and `CapturedRunModal`, the
+  terminal's right-click menu, the usage popover, the Cloud Agents page's agent menu, and the
+  shared `useClickOutside` (the Insights run confirm) and `useFocusTrap` (the Freeze modal, the
+  GitHub setup dialog; `AccountsModal` and `AddProfileModal` pass `{ onBody: true }`, being
+  portalled). The trap reads the flag at the key, so hiding a tab moves no focus. App's Escape that
+  closes the active session's browser pane now acts only while the session area is the tab in
+  front (behind a page tab the pane is already hidden, and an Escape in a page's field closed it).
+  The guard parses every `.ts` and `.tsx` under `src/renderer` for `addEventListener('keydown' |
+  'keyup' | 'keypress')`: the component or hook that adds one must ask `useSurfaceOnScreen()`, or
+  portal itself with `{ onBody: true }` (`RowMenu`, the identity editor), or be listed, with why
+  and how many listeners, as drawn outside every tab (the sidebar, tab strip, footer, window-level
+  overlays and onboarding pages, the Snap overlay's own window) or app-wide (the keyboard
+  shortcuts, Ctrl+/ for the GitHub panel, which the tips library says works from anywhere, the
+  terminal's copy and paste chords, already gated on the active terminal). Left as they are, by
+  instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
+  the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
+  hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).
