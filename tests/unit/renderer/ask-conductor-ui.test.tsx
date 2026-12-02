@@ -196,7 +196,7 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     const write = (globalThis as any).window.electronAPI.pty.write as ReturnType<typeof vi.fn>
     write.mockClear()
     act(() => { noticeCb!({ sessionId: 'ask', kind: 'not-delivered', reason: 'prompt-on-screen' }) })
-    expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was not sent: Codex was showing a question of its own (folder trust, sandbox setup or an approval). Answer it in the Ask tab first.')
+    expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was not sent: Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the Ask tab first.')
     expect(q('sidebar-ask-notice-question')!.textContent).toBe('"how do I hide tips?"')
     await act(async () => { (q('sidebar-ask-notice-send') as HTMLButtonElement).click() })
     expect(write).toHaveBeenCalledWith('ask', 'how do I hide tips?\r')

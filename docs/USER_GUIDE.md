@@ -561,7 +561,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   but the attention dot does not light up for Codex's approvals or finished
   turns, and on a machine its status line stays empty and Restart may not carry
   on with its conversation (see the Feature Guide's known issues for what the
-  hooks send and how to trust them later).
+  hooks send and how to trust them later). Codex may also offer a newer model
+  in an account's first session: choose *Use existing model* to keep the model
+  the session was set up with.
 - **One tab at a time per Codex conversation.** *Restart and pick a
   conversation* marks a conversation another tab has open (*open in another
   tab*). With Codex 0.155.1, picking it shows Codex's own lock screen, which

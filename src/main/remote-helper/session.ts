@@ -137,6 +137,13 @@ export function remoteSessionId(appPtyId: string): string {
 
 /** The waits between tries for a dropped link: section 11's 1, 2, 4, 8, 16 s, then 32 s twice; 95 s in all, inside a plain SSH tab's two-minute away clock. */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 32000, 32000]
+/** End's folder removal, asked again after `held` (2.1.3-beta.25, found by
+ *  the remote e2e after aicc_planning#475): the waits before each new try,
+ *  3.25 s in all. A holder answers term.end before it drops its record
+ *  (helper/src/serve.rs carry_out_end), and one killed on the host leaves
+ *  its record until list mode drops it; until beta.24 the start-up list
+ *  removed what End left. */
+export const END_FOLDER_RETRY_MS: readonly number[] = [250, 1_000, 2_000]
 /** How long a bridge exec may take to pass its hash line, and the hello after it. */
 export const BRIDGE_OPEN_MS = 30_000
 export const BRIDGE_HELLO_MS = 20_000
@@ -975,16 +982,30 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The session's own folder goes (the `unsession` exec), once its holder
    *  ended. Never throws; one that is not removed stays until the next Check
    *  on the Machines page, which removes it and names it (from
-   *  2.1.3-beta.25, aicc_planning#475, the start-up list removes none). */
-  private async removeFolder(sid: string): Promise<void> {
+   *  2.1.3-beta.25, aicc_planning#475, the start-up list removes none).
+   *  `ended`: End's own call, whose holder answered term.end or was gone
+   *  already. Its holder's record still there (`held`) is then one that
+   *  holder has not dropped yet, or one it left when it was killed: list
+   *  mode (it drops a gone holder's record and keeps a live one's), then the
+   *  removal again, after each of END_FOLDER_RETRY_MS. */
+  private async removeFolder(sid: string, ended = false): Promise<void> {
     const host = this.o.machine.host
     const left = (why: string): string => `[remote-helper] ${sid}: the session's folder on ${host} was not removed (${why}); the next Check on the Machines page removes it`
     try {
-      const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
-      const failed = sshFailure(r)
-      const result = failed ? null : readScriptResult(r.stdout, nonce)
-      if (!result?.ok) this.o.log(left(failed ?? (result ? refusalText(result.refused) : 'no answer')))
+      for (let tries = 0; ; tries++) {
+        const nonce = newNonce()
+        const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
+        const failed = sshFailure(r)
+        const result = failed ? null : readScriptResult(r.stdout, nonce)
+        if (result?.ok) return
+        if (ended && result?.refused === 'held' && tries < END_FOLDER_RETRY_MS.length) {
+          await this.sleep(END_FOLDER_RETRY_MS[tries])
+          await this.leftover(sid).catch(() => null)
+          continue
+        }
+        this.o.log(left(failed ?? (result ? refusalText(result.refused) : 'no answer')))
+        return
+      }
     } catch (err) {
       this.o.log(left((err as Error).message))
     }
@@ -1062,8 +1083,9 @@ export class RemoteDriver implements HelperPtyDriver {
 
   /**
    * End (2.1.3-beta.19 section 1.2): a kept session ended over a link of its
-   * own (term.end), then its folder (unsession) and the app's hook state for
-   * its tab. A holder already gone counts as ended. Never throws.
+   * own (term.end), then its folder (unsession, asked again while its
+   * holder's record is still there: removeFolder) and the app's hook state
+   * for its tab. A holder already gone counts as ended. Never throws.
    */
   async endKept(record: HolderRecord): Promise<{ ok: true } | { ok: false; why: string }> {
     this.endAsked = true
@@ -1076,7 +1098,7 @@ export class RemoteDriver implements HelperPtyDriver {
     } finally {
       conn?.close()
     }
-    await this.removeFolder(record.session)
+    await this.removeFolder(record.session, true)
     try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ }
     return { ok: true }
   }

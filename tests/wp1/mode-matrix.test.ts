@@ -309,16 +309,32 @@ describe('the minimum real launch: its first-screen reader (WP1.60, WP1.2; 9.2 r
   ]
   const SANDBOX = (sel: 0 | 1 | 2) => [...HEADER, '', '', '  Tip: New Build faster with Codex.', '', '', ...sandboxMenu(sel)]
   /** Codex's hooks review (P3.10 VM probe rows), option `sel` selected. */
-  const HOOKS = (sel: 1 | 3) => [
+  const HOOKS = (sel: 1 | 2 | 3) => [
     '  Hooks need review',
     '  6 hooks are new or changed.',
     '  Hooks can run outside the sandbox after you trust them.',
     '',
     `${sel === 1 ? M : ' '} 1. Review hooks`,
-    '  2. Trust all and continue',
+    `${sel === 2 ? M : ' '} 2. Trust all and continue`,
     `${sel === 3 ? M : ' '} 3. Continue without trusting (hooks won't run)`,
     '',
     '  Press enter to confirm or esc to go back',
+  ]
+  /** Codex 0.157.1's offer of a newer model, option `sel` selected: the rows of
+   *  the remote paste check's CI run (its holder's screen; blank rows under it
+   *  left out). Option 1 is selected when it opens; the mark moves with Down,
+   *  as the hooks review's does in the same run. */
+  const MODEL = (sel: 1 | 2) => [
+    '',
+    '  Meet GPT-6 Sol',
+    '',
+    '  Our latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily',
+    '  driver for complex tasks, especially coding.',
+    '',
+    `${sel === 1 ? M : ' '} 1. Try new model`,
+    `${sel === 2 ? M : ' '} 2. Use existing model`,
+    '',
+    '  enter/esc confirm \u00b7 ctrl+c quit',
   ]
   const SETTING_UP = [...HEADER, '', '', '  Tip: New Build faster with Codex.', '', '\u2022 Setting up sandbox... (0s)', '  \u2514 Hang tight, this may take a few minutes', '', '', `${M} Input disabled until setup completes.`, '', FOOTER]
   const READY = [...HEADER, '', '', '  Tip: New Build faster with Codex.', '', '\u2022 Sandbox ready', '  Codex can now safely edit files and execute commands in your computer', '', '', `${M} Ask Codex to do anything`, '', FOOTER]
@@ -364,6 +380,48 @@ describe('the minimum real launch: its first-screen reader (WP1.60, WP1.2; 9.2 r
     expect(confirmable([...TRUST, ...SANDBOX(1)], 'trust').ok).toBe(false)
   })
 
+  it('the offer of a newer model: found by its title, confirmed only on "Use existing model", reached by one Down', () => {
+    expect(liveFirstScreen(MODEL(1))).toMatchObject({ kind: 'model', at: 1 })
+    expect(selectedRow(MODEL(1)).trim()).toBe(`${M} 1. Try new model`)
+    expect(selectedRow(MODEL(2)).trim()).toBe(`${M} 2. Use existing model`)
+    // "Try new model" is selected when the offer opens: Enter must not go there.
+    expect(confirmable(MODEL(1), 'model')).toMatchObject({ ok: false })
+    expect(confirmable(MODEL(2), 'model')).toMatchObject({ ok: true })
+    // A screen is confirmed only as itself.
+    expect(confirmable(MODEL(2), 'hooks').ok).toBe(false)
+    expect(confirmable(HOOKS(2), 'model').ok).toBe(false)
+    // One Down moves the mark from option 1 to option 2; Enter is never one of its keys.
+    expect(FIRST_SCREENS.model.keys).toEqual(['\x1b[B'])
+    expect(FIRST_SCREENS.model.option).toBe('2. Use existing model')
+    // Answered once, and waited on while it is still the live screen.
+    expect(nextFirstScreen(MODEL(1), [])).toEqual({ act: 'answer', kind: 'model' })
+    expect(nextFirstScreen(MODEL(2), [{ kind: 'model', screen: MODEL(2).join('\n') }])).toMatchObject({ act: 'wait' })
+    // Words that only start with "Meet" at a row's start under a bullet, or deep in a row, are no title.
+    expect(liveFirstScreen(['\u2022 Meet me at the door', '        Meet again later', ...READY])).toBeNull()
+  })
+
+  it('the hooks review answered, its last frame still above the live offer: the live screen and its LAST selected row are the offer\'s', () => {
+    // The answered hooks review (option 2, "Trust all and continue", selected
+    // when Enter went) still on screen, the offer live under it with option 1
+    // selected: a reader that took the topmost title or the topmost marked row
+    // would see "2." there and confirm "Try new model".
+    const stale = [...HOOKS(2), '', ...MODEL(1)]
+    expect(liveFirstScreen(stale)).toMatchObject({ kind: 'model', at: HOOKS(2).length + 2 })
+    expect(selectedRow(stale).trim()).toBe(`${M} 1. Try new model`)
+    expect(selectedRow(liveFirstScreen(stale)!.menu).trim()).toBe(`${M} 1. Try new model`)
+    expect(confirmable(stale, 'model')).toMatchObject({ ok: false })
+    expect(confirmable(stale, 'hooks').ok).toBe(false)
+    expect(nextFirstScreen(stale, [{ kind: 'hooks', screen: HOOKS(2).join('\n') }])).toEqual({ act: 'answer', kind: 'model' })
+    // The offer's mark moved to "Use existing model": now it is confirmable.
+    const moved = [...HOOKS(2), '', ...MODEL(2)]
+    expect(selectedRow(moved).trim()).toBe(`${M} 2. Use existing model`)
+    expect(confirmable(moved, 'model')).toMatchObject({ ok: true })
+    // The live menu drawn but its rows not yet: the stale "2." above the live title is never the live selection.
+    const drawing = [...HOOKS(2), '', ...MODEL(1).slice(0, 4)]
+    expect(liveFirstScreen(drawing)?.kind).toBe('model')
+    expect(confirmable(drawing, 'model')).toMatchObject({ ok: false, row: '' })
+  })
+
   it('answers each screen once, never on a screen unchanged since the last answer', () => {
     expect(nextFirstScreen(TRUST, [])).toEqual({ act: 'answer', kind: 'trust' })
     expect(nextFirstScreen(SANDBOX(1), [{ kind: 'trust', screen: TRUST.join('\n') }])).toEqual({ act: 'answer', kind: 'sandbox' })
@@ -393,5 +451,7 @@ describe('the minimum real launch: its first-screen reader (WP1.60, WP1.2; 9.2 r
     expect(composerReady(READY.map((l) => l.replace('Ask Codex to do anything', 'P310-PLAIN-67')))).toBe(false)
     // Any prompt still on screen holds it (9.2: no prompt on screen at all).
     expect(composerReady([...SANDBOX(2), ...READY])).toBe(false)
+    expect(composerReady([...MODEL(2), '', ...READY])).toBe(false)
+    expect(composerReady(MODEL(1))).toBe(false)
   })
 })

@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T09:01:48.268Z",
-  "head": "007a2725657d2006ba72a0702ccc3d72b6e92329",
-  "tree": "006124bfa904499c8ec7cc4b8d850cd93680754c",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-02T11:10:48.681Z",
+  "head": "3eaf69410c3df42078b60805dbc2626ca3446182",
+  "tree": "ca2a8fe166d56631b8121a41e541a2b9887f0de2",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4234,
-  "excludedFileCount": 701,
-  "scannedFileCount": 3533,
+  "trackedFileCount": 4232,
+  "excludedFileCount": 698,
+  "scannedFileCount": 3534,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 195
+      "lineCount": 196
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 206
+      "lineCount": 208
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4166,7 +4166,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 108
+      "lineCount": 113
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4380,7 +4380,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 11
     },
     {
       "path": "tests/e2e/helpers/codex-mode.ts",
@@ -5250,7 +5250,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 89
+      "lineCount": 112
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -5814,7 +5814,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 68
+      "lineCount": 71
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -7991,7 +7991,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 28
+      "lineCount": 34
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
@@ -8259,7 +8259,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 78
+      "lineCount": 80
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -8441,7 +8441,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 38
+      "lineCount": 51
     },
     {
       "path": "tests/unit/renderer/codex-switch-account.test.tsx",
@@ -8635,7 +8635,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 15
     },
     {
       "path": "tests/unit/renderer/hello-codex.acceptance.test.ts",
@@ -9785,7 +9785,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 559,
+      "lineCount": 568,
       "truncated": true
     },
     {
