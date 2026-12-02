@@ -6,6 +6,7 @@
 //! used anywhere in `src/` (threat model 3.10).
 #![deny(unsafe_code)]
 
+pub mod askpass;
 #[cfg(unix)]
 pub mod bridge;
 pub mod capture;
