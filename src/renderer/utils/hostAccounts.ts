@@ -1,16 +1,19 @@
 // src/renderer/utils/hostAccounts.ts
 //
 // 2.1.3-beta.20 section 5 (Accounts across machines; the owner-approved
-// mockup .ccc-canvas/accounts-machines-beta20-v1.html, frames 1 to 4, Claude
-// Code rows only): what the account cards, the Machines card, the Switch
-// Account list and the not-signed-in notice say of one account's sign-in on
-// one Linux machine, from that machine's last read (shared/host-accounts.ts,
-// phase 3). Pure, so each line is pinned by a unit test.
+// mockup .ccc-canvas/accounts-machines-beta20-v1.html, frames 1 to 4): what
+// the account cards, the Machines card, the Switch Account list and the
+// not-signed-in notice say of one account's sign-in on one Linux machine, from
+// that machine's last read (shared/host-accounts.ts, phase 3). Pure, so each
+// line is pinned by a unit test.
 //
 // Every machine signs in on itself (Q7, parked to nubbymong/aicc_planning#443):
-// Lend from this computer is not built yet, and only Claude Code accounts
-// sign in on machines in this release, so nothing here names anything else.
-import type { HostAccountSignIn, HostAdoptResult, HostMachineAccounts, HostSignInState } from '../../shared/host-accounts'
+// Lend from this computer is not built yet. From 2.1.3-beta.25 (plan phase 4,
+// aicc_planning#482) Codex accounts sign in on machines too: a sentence that
+// names the assistant, its sign-in or where to end one takes that provider's
+// words (HostSignInWords, from its renderer descriptor), Claude Code's when
+// none are given.
+import type { HostAccountSignIn, HostAdoptResult, HostMachineAccounts, HostSignInState, HostSignInWords } from '../../shared/host-accounts'
 import { HOST_LAUNCHABLE_STATES, NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import type { AccountProfile } from '../../shared/account-types'
 import type { SshConfig } from '../../shared/types'
@@ -59,9 +62,29 @@ export function hostLaunchable(state: HostSignInState | undefined): boolean {
   return !!state && HOST_LAUNCHABLE_STATES.includes(state)
 }
 
-/** The Sign in button's hover text (frame 1). */
-export function signInOnTitle(machine: string): string {
-  return `Opens a session on ${machine} and runs Claude Code's own sign-in there. The sign-in is kept on ${machine}.`
+/** Where to end a sign-in the app could not sign out (main's END_IT_THERE). */
+export const END_SIGN_IN_THERE = 'in your Claude account settings on claude.ai'
+
+/** Fix round 1: Claude Code's words for its sign-in on a machine, the words
+ *  of a provider whose descriptor gives none (hostSignInWords). */
+export const DEFAULT_HOST_SIGN_IN_WORDS: HostSignInWords = Object.freeze({
+  cli: 'Claude Code',
+  signIn: 'Claude Code\'s own sign-in',
+  remoteControl: true as const,
+  home: '~/.claude',
+  endItThere: END_SIGN_IN_THERE,
+})
+
+/** The Sign in button's hover text (frame 1), in the provider's words (`w`). */
+export function signInOnTitle(machine: string, w: HostSignInWords = DEFAULT_HOST_SIGN_IN_WORDS): string {
+  return `Opens a session on ${machine} and runs ${w.signIn} there${w.approve ? `: ${w.approve}` : ''}. The sign-in is kept on ${machine}.`
+}
+
+/** The notice's line under Sign in on <machine> (frame 2), in the provider's
+ *  words: what runs there, the user's step, and Remote Control where a
+ *  sign-in there gives it. `after`: what the tab does once it is signed in. */
+export function signInHintText(machine: string, after: string, w: HostSignInWords = DEFAULT_HOST_SIGN_IN_WORDS): string {
+  return `Runs ${w.signIn} in a session on ${machine}${w.approve ? `: ${w.approve}` : ''}. It stays signed in there${w.remoteControl ? `, so Remote Control works on ${machine}` : ''}. ${after}`
 }
 
 /**
@@ -247,8 +270,11 @@ export interface RemoveListing {
    *  computer no longer holds, counted (`count`, how many accounts it is;
    *  absent: one). */
   signedIn: Array<{ key: string; name: string; count?: number }>
-  /** The account the machine's own sign-in is, or null. */
+  /** The account the machine's own sign-in is, or null. Fix round 1: two
+   *  providers' listings joined name each one's (`ownCount` of them). */
   own: string | null
+  /** How many accounts `own` names (absent: one). */
+  ownCount?: number
   /** The machine was read since the app started. */
   read: boolean
   /** Account folders there the app on another computer made: Remove leaves them. */
@@ -279,7 +305,8 @@ export function listingCount(listing: Pick<RemoveListing, 'signedIn'>): number {
 
 /** Remove's sentence for the account the machine's own sign-in is, which
  *  Remove leaves as it is. */
-export function ownStaysText(own: string, machine: string): string {
+export function ownStaysText(own: string, machine: string, count = 1): string {
+  if (count > 1) return `${sentenceStart(own)} are signed in there by ${machine}'s own sign-ins, which Remove leaves as they are.`
   return `${sentenceStart(own)} is signed in there by ${machine}'s own sign-in, which Remove leaves as it is.`
 }
 
@@ -423,55 +450,85 @@ export function removeListing(acc: HostMachineAccounts | undefined, nameOf: (pro
 /** 2.1.3-beta.25 plan phase 4: two providers' Remove listings as one, since
  *  Remove signs out every provider's folders there: `b` (another provider's,
  *  Codex's) joins `a` only once it was read; the folders of accounts this
- *  computer no longer holds are one counted item. */
+ *  computer no longer holds are one counted item. Fix round 1: it counts as
+ *  read only when both were read (Remove's not-answering question says each
+ *  provider's part in its own words: removeNotAnsweringText), and it names
+ *  each provider's machine-own account. */
 export function joinListings(a: RemoveListing, b: RemoveListing): RemoveListing {
   if (!b.read) return a
   const othersOf = (l: RemoveListing): number => l.signedIn.find((x) => x.key === 'others')?.count ?? 0
   const others = othersOf(a) + othersOf(b)
   const named = [...a.signedIn, ...b.signedIn].filter((x) => x.key !== 'others')
+  const owns = [a, b].filter((l) => l.own !== null)
+  const ownCount = owns.reduce((n, l) => n + (l.ownCount ?? 1), 0)
   return {
     signedIn: others > 0 ? [...named, { key: 'others', name: notHeldName(others), count: others }] : named,
-    own: a.own ?? b.own,
-    read: a.read || b.read,
+    own: owns.length > 0 ? joinNames(owns.map((l) => l.own as string)) : null,
+    ...(ownCount > 1 ? { ownCount } : {}),
+    read: a.read && b.read,
     elsewhere: a.elsewhere + b.elsewhere,
     earlier: [...a.earlier, ...b.earlier],
     oldMarker: [...a.oldMarker, ...b.oldMarker],
   }
 }
 
-/** Where to end a sign-in the app could not sign out (main's END_IT_THERE). */
-export const END_SIGN_IN_THERE = 'in your Claude account settings on claude.ai'
+/** Fix round 1: one provider's part of Remove's not-answering question: its
+ *  own listing (removeListing) and its words (hostSignInWords). */
+export interface RemovePart {
+  listing: RemoveListing
+  words: HostSignInWords
+  /** Its accounts are named by their assistant ("which Codex accounts"), as
+   *  main names any provider's but the default's (accountsLeftText). */
+  named?: boolean
+  /** This computer holds none of its accounts: never read, it says nothing,
+   *  as main's does not. */
+  holdsNone?: boolean
+}
+
+/** What one part says is left signed in there and where to end it; '' for nothing. */
+function leftSignedInText(machine: string, part: RemovePart): string {
+  const { listing, words } = part
+  if (!listing.read) {
+    if (part.holdsNone) return ''
+    return `The app has not read which ${part.named ? `${words.cli} ` : ''}accounts are signed in on ${machine} since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins ${words.endItThere}.`
+  }
+  // Final review round 3 (F3-1): "stays" or "stay" by the accounts named, as
+  // main's accountsLeftText says it.
+  const n = listingCount(listing)
+  if (n === 0) return ''
+  const one = n === 1
+  return `${sentenceStart(joinNames(listing.signedIn.map((x) => x.name)))} ${one ? 'stays' : 'stay'} signed in on ${machine} until you sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${words.endItThere}.`
+}
 
 /**
  * Remove's question when the machine did not answer (frame 4's second
  * variant): nothing can be signed out there now, each account left signed in
  * there and where to end it, and that the app forgets the machine while its
- * folder in ~/.aicc stays. "Remove anyway" forgets it.
+ * folder in ~/.aicc stays. "Remove anyway" forgets it. Fix round 1: `listing`
+ * is one listing, said in Claude Code's words, or each provider's part, each
+ * said in its own words, in their order.
  */
-export function removeNotAnsweringText(machine: string, listing: RemoveListing): string {
+export function removeNotAnsweringText(machine: string, listing: RemoveListing | readonly RemovePart[]): string {
+  const parts: readonly RemovePart[] = 'signedIn' in listing ? [{ listing, words: DEFAULT_HOST_SIGN_IN_WORDS }] : listing
   const head = `${machine} did not answer, so nothing can be signed out there now.`
   const tail = `The app forgets ${machine}; its folder in ~/.aicc stays.`
-  if (!listing.read) return `${head} The app has not read which accounts are signed in on ${machine} since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins ${END_SIGN_IN_THERE}. ${tail}`
-  // Final review round 3 (F3-1): "stays" or "stay" by the accounts named, as
-  // main's accountsLeftText says it.
-  const n = listingCount(listing)
-  if (n === 0) return `${head} ${tail}`
-  const one = n === 1
-  return `${head} ${sentenceStart(joinNames(listing.signedIn.map((x) => x.name)))} ${one ? 'stays' : 'stay'} signed in on ${machine} until you sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_SIGN_IN_THERE}. ${tail}`
+  return [head, ...parts.map((p) => leftSignedInText(machine, p)).filter(Boolean), tail].join(' ')
 }
 
 /**
  * The confirm before signing out a machine's own sign-in (Q5): it names it as
  * the machine's own sign-in (its ~/.claude, not a folder the app made), and
  * that signing it out signs Claude Code out there for everything that uses it.
+ * Fix round 1: in the provider's words (a Codex one's is its ~/.codex).
  */
-export function machineOwnSignOutText(machine: string, who: string): string {
-  return `${sentenceStart(who)} is signed in on ${machine} by that machine's own sign-in (its ~/.claude), not one the app made. Signing it out signs Claude Code out on ${machine} for everything that uses that sign-in.`
+export function machineOwnSignOutText(machine: string, who: string, w: HostSignInWords = DEFAULT_HOST_SIGN_IN_WORDS): string {
+  return `${sentenceStart(who)} is signed in on ${machine} by that machine's own sign-in (its ${w.home}), not one the app made. Signing it out signs ${w.cli} out on ${machine} for everything that uses that sign-in.`
 }
 
-/** How many of this computer's Claude Code accounts are not signed in on a
- *  machine, counted once per machine (frame 1's summary). `active`: the
- *  accounts the page offers (a parked one is never signed in from it). */
+/** How many of one provider's accounts are not signed in on a machine,
+ *  counted once per machine (frame 1's summary), from `byDid`, that
+ *  provider's reads. `active`: the accounts the page offers (a parked one is
+ *  never signed in from it). */
 export function toSignInCount(machines: readonly Pick<HostMachineRef, 'did'>[], byDid: Readonly<Record<string, HostMachineAccounts | undefined>>, active: ReadonlySet<string>): number {
   let n = 0
   for (const m of machines) {

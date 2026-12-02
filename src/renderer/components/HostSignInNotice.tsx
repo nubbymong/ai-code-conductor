@@ -6,8 +6,10 @@
 // there (main's launch-refused notice, phase 3), and a Switch Account to such
 // an account switches nothing (utils/helperSwitch); either way this asks how
 // the tab signs in there:
-//  - Sign in on <machine>: a sign-in tab runs Claude Code's own sign-in there
-//    (utils/hostSignIn), and once it ends signed in the tab goes on (it
+//  - Sign in on <machine>: a sign-in tab runs the tab's assistant's own
+//    sign-in there (utils/hostSignIn; from 2.1.3-beta.25 a Codex session's runs
+//    Codex's device sign-in, and the notice says so in that provider's words,
+//    hostSignInWords), and once it ends signed in the tab goes on (it
 //    starts, or switches) on that account;
 //  - another account signed in there, when there is one;
 //  - Cancel: nothing starts, or the tab stays on its account.
@@ -19,7 +21,8 @@
 // for a sign-in is over.
 import React, { useEffect, useRef, useState } from 'react'
 import { useHostAccountsStore, listenHostAccounts, type HostAdoptAsk, type HostNotice, type HostRun } from '../stores/hostAccountsStore'
-import { adoptableIds, adoptConfirmText, adoptNextText, adoptResultText, folderOfStart, hostAccountNamer, sentenceStart } from '../utils/hostAccounts'
+import { DEFAULT_HOST_SIGN_IN_WORDS, adoptableIds, adoptConfirmText, adoptNextText, adoptResultText, folderOfStart, hostAccountNamer, sentenceStart, signInHintText } from '../utils/hostAccounts'
+import type { HostSignInWords } from '../../shared/host-accounts'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -28,7 +31,7 @@ import { isAccountActive } from '../../shared/account-types'
 import { openHostSignInTab } from '../utils/hostSignIn'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { hostAccountsOf } from '../stores/hostAccountsStore'
-import { registryHostAccounts, registryHostNamer, sessionHostAccountId, signsInByRegistry } from '../utils/hostProviderAccounts'
+import { hostSignInWords, registryHostAccounts, registryHostNamer, sessionHostAccountId, signsInByRegistry } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import type { ProviderId } from '../../shared/types'
 import { switchHelperTabAccount } from '../utils/helperSwitch'
@@ -44,7 +47,7 @@ const MIDDOT = String.fromCharCode(0xb7)
  *  Final review round 3 (F3-1): it takes a capital where it starts one
  *  (sentenceStart), and the app's own words for it no possessive
  *  (folderOfStart), as main's note in the tab says it. */
-export function hostNoticeText(n: Pick<HostNotice, 'kind' | 'state' | 'identity' | 'machineName' | 'elsewhere' | 'adoptable'>, name: string, held = true): {
+export function hostNoticeText(n: Pick<HostNotice, 'kind' | 'state' | 'identity' | 'machineName' | 'elsewhere' | 'adoptable'>, name: string, held = true, words: HostSignInWords = DEFAULT_HOST_SIGN_IN_WORDS): {
   title: string
   question: string
   why: string
@@ -91,7 +94,8 @@ export function hostNoticeText(n: Pick<HostNotice, 'kind' | 'state' | 'identity'
         : n.state === 'someone-else'
           ? `${m} keeps its own sign-ins. Signing ${name} in again there replaces that one.`
           : `${m} keeps its own sign-ins.`,
-    signInHint: `Runs Claude Code's own sign-in in a session on ${m}. It stays signed in there, so Remote Control works on ${m}. ${launch ? 'This session starts once it is signed in.' : 'The session moves to it once it is signed in.'}`,
+    // Fix round 1: in the tab's provider's words (a Codex session's: its device sign-in, no Remote Control).
+    signInHint: signInHintText(m, launch ? 'This session starts once it is signed in.' : 'The session moves to it once it is signed in.', words),
     otherLabel: launch ? 'Or start it on another account' : 'Or switch to another account',
     otherAfter: launch ? 'The session starts on that account.' : 'The session moves to that account, with its conversation.',
     cancelTitle: launch ? 'Do not start this session' : 'Keep the current account',
@@ -152,7 +156,7 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
   if (!session) return null
 
   const held = profiles.some((p) => p.id === notice.profileId)
-  const text = hostNoticeText(notice, nameOf(notice.profileId), held)
+  const text = hostNoticeText(notice, nameOf(notice.profileId), held, hostSignInWords(notice.provider))
   const tabName = session.customName?.trim() || session.label || 'this session'
 
   const signIn = () => {
@@ -217,7 +221,7 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
           {!notice.elsewhere && held && (
             <div className="flex flex-col gap-1 mt-3">
               <DialogButton variant="primary" size="md" block onClick={signIn} testId="host-signin-here">Sign in on {notice.machineName}</DialogButton>
-              <p className="text-[11.5px] leading-snug mx-0.5 mt-0.5 mb-2" style={{ color: 'var(--text-muted)' }}>{text.signInHint}</p>
+              <p className="text-[11.5px] leading-snug mx-0.5 mt-0.5 mb-2" style={{ color: 'var(--text-muted)' }} data-testid="host-signin-hint">{text.signInHint}</p>
             </div>
           )}
           {notice.adoptable && held && (

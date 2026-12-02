@@ -14,7 +14,10 @@
 // - the output is read by the same reader as here (review.ts
 //   parseClaudeResult), the models it names as having answered included;
 // - the version by discovery.ts, and the oldest one this app's review argv
-//   was checked against (CLAUDE_MIN_MANAGED_CLI_VERSION).
+//   was checked against (CLAUDE_MIN_MANAGED_CLI_VERSION). A Check reads the
+//   version there by it (machines.ts, `claude --version` from the lookup its
+//   path came from), and a review there is refused while that version is
+//   unread or older (claude-review-remote.ts).
 //
 // Claude Code lists no models to read on the machine: a review there takes
 // this app's own Claude model list (no modelListRead).

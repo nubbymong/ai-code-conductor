@@ -37,6 +37,7 @@ const MACHINE: RemoteMachineRecord = {
   path: '/home/dev/.local/bin:/usr/bin:/bin', lang: 'C.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.157.1' },
   git: '2.47.1',
+  claudeVersion: '2.1.332',
 }
 const NAME = 'Rocky (dev@rocky.lan:22)'
 const TARGET = { did: MACHINE.did, cwd: '/home/dev/proj' }
@@ -104,12 +105,17 @@ describe('a Claude review on the machine a Codex session runs on', () => {
     expect(f.run).toHaveBeenCalledTimes(1)
   })
 
-  it('refuses, with nothing read or run anywhere: no registration, no Claude Code there, Claude Code off here, an architecture not proven, no git there, a model off the list', async () => {
+  it('refuses, with nothing read or run anywhere: no registration, no Claude Code there, its version not read or too old, Claude Code off here, an architecture not proven, no git there, a model off the list', async () => {
     const cases: Array<[string, () => Promise<{ isError: boolean; text: string }>, ReturnType<typeof fake>]> = []
     const add = (why: string, f: ReturnType<typeof fake>, target: typeof TARGET | null, args: Record<string, unknown> = { mode: 'working' }) => cases.push([why, () => runRemoteClaudeReview({ ...args, cccSessionId: f.sid }, target, f.deps), f])
     add(REMOTE_CLAUDE_REVIEW_NOT_ENABLED, fake(), null)
     const noClaude = fake(); noClaude.machine.value = { ...MACHINE, claudePath: null }
     add(`Claude Code was not found on ${NAME} at its last Check`, noClaude, TARGET)
+    // Fix round 1: the read-only argv needs a Claude Code that knows its flags.
+    const unread = fake(); unread.machine.value = { ...MACHINE, claudeVersion: undefined }
+    add(`Claude review refused: the version of Claude Code on ${NAME} did not read at its last Check. Press Check on the Machines page.`, unread, TARGET)
+    const old = fake(); old.machine.value = { ...MACHINE, claudeVersion: '2.1.100' }
+    add(`Claude review refused: ${NAME} has Claude Code 2.1.100, older than ${claudeRemoteReview.minVersion}, the oldest version this app runs. Update Claude Code there, then press Check on the Machines page.`, old, TARGET)
     const off = fake(); off.launchRefusal.mockReturnValue({ message: 'Claude Code is off.' })
     add('Claude review is unavailable. Claude Code is off.', off, TARGET)
     const arm = fake(); arm.machine.value = { ...MACHINE, arch: 'aarch64' }

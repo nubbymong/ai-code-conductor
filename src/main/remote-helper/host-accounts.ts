@@ -215,11 +215,6 @@ function stateKey(did: string, provider?: ProviderId): string {
   return provider ? `${provider}:${did}` : did
 }
 
-/** The provider a remote accounts object names; undefined for the default
- *  provider's, which name none (RemoteAccounts.provider). */
-export function providerOfAccounts(via: Pick<RemoteAccounts, 'provider'>): ProviderId | undefined {
-  return via.provider
-}
 let listener: ((m: HostMachineAccounts) => void) | null = null
 
 /** Where each read's result goes (the renderer's push), or null for nowhere. */
@@ -319,7 +314,7 @@ export function accountsValues(m: Pick<RemoteMachineRecord, 'helper'>, via: Remo
 export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<HostMachineAccounts> {
   const at = ctx.now?.() ?? Date.now()
   const answered = await runAccountsRead(ctx, m, via)
-  const provider = providerOfAccounts(via)
+  const provider = via.provider
   const key = stateKey(m.did, provider)
   if (answered.ok) {
     const rec: AnsweredRead = { at, read: answered.read, ...(via.folderMatch ? { match: via.folderMatch } : {}) }
@@ -499,7 +494,7 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
 /** The settings file name `account` takes for a provider with no settings
  *  copy (RemoteAccounts.settingsCopy absent, 2.1.3-beta.25 phase 4): its
  *  copy is always `keep`, so nothing of that name is read or written. */
-export const KEPT_SETTINGS_NAME = 'settings.json'
+const KEPT_SETTINGS_NAME = 'settings.json'
 
 /** What one sign-out on a machine did: `logout`, the CLI's sign-out's exit
  *  status (null when it printed none); `removed`, the account's folder went;
@@ -631,7 +626,7 @@ export async function adoptAccountFolders(ctx: HostAccountsContext, m: RemoteMac
   let profiles: readonly HostProfile[]
   try { profiles = await via.profiles() } catch { return { ok: false, message: "This computer's accounts could not be read, so nothing was adopted.", adopted: [] } }
   const held = new Set(profiles.filter((p) => ACCOUNT_PROFILE_RE.test(p.id)).map((p) => p.id))
-  const last = machineAccounts(m.did, profiles, providerOfAccounts(via))
+  const last = machineAccounts(m.did, profiles, via.provider)
   const elsewhere = new Set(last.elsewhere ?? [])
   const ids = [...new Set(profileIds)]
   const not = ids.filter((id) => !ACCOUNT_PROFILE_RE.test(id) || !held.has(id) || !elsewhere.has(id))

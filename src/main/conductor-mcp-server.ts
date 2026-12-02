@@ -1238,7 +1238,8 @@ export async function startMcpServer(
       // Never lets a readiness check take the other tools down with it.
       codexReviewReady: () => { try { return remoteReview ? remoteCodexReviewOffered(remoteReview) : getAccountsService()?.reviewReady('codex') === true } catch { return false } },
       // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a remote Codex
-      // session's, when its machine's last Check found Claude Code there.
+      // session's, when its machine's last Check found Claude Code there and
+      // Claude Code is on here (fix round 1: remoteClaudeReviewReady).
       claudeReviewReady: () => { try { return remoteReview ? remoteClaudeReviewReady(remoteReview) : getAccountsService()?.reviewReady('claude') === true } catch { return false } },
     })
     if (reviewTool === 'codex_review' && remoteReview) {

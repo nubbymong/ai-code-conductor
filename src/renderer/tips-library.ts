@@ -1712,15 +1712,14 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Switch Account works on a helper tab too',
         title: 'Switch Account on a Machine',
-        body: 'A Claude Code tab through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine**. Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
+        body: 'A Claude Code tab or a Codex session through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine** (a Codex session lists its Codex accounts). Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
         actionLabel: 'Got it',
-        focusHint: 'Right-click a Claude Code session on a Linux machine -- Switch Account',
+        focusHint: 'Right-click a Claude Code or Codex session on a Linux machine -- Switch Account',
       },
     },
   },

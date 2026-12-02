@@ -27,5 +27,16 @@ session there can ask for a Claude review that runs on the machine.
   for the remote Claude review and its MCP offer, each run red under its mutant.
   `tests/live/remote-review.live.ts` gains step 7, a `claude_review` for a Codex session run
   on the machine (CI runs it with real Claude Code against the model stand-in).
-- **Open.** Codex's hooks trust may be kept per `CODEX_HOME`, so each account folder may
-  ask for Trust all again on its first session there.
+- **Hooks trust.** Codex keeps its hooks trust per `CODEX_HOME` (its config.toml, which an
+  account folder does not share), so each Codex account on a machine asks for Trust all on its
+  first session there; the Feature Guide and the known issue say so.
+- **Fix round 1.** Each surface where a Codex account signs in on a machine now says it in
+  Codex's own words (its device sign-in and code, no Remote Control, ChatGPT's settings to
+  end a sign-in): the notice, the Sign in hover text on the Machines card and the usage page,
+  Remove's not-answering question (each provider's part in its own words) and the machine's
+  own sign-out. The words come from each renderer descriptor (`remoteSignInWords`). An edit of
+  a Codex config on a machine keeps the account it was saved on, as an edit of a local one
+  does. A remote Codex session is offered `claude_review` only while Claude Code is on here.
+  A Check reads the version of Claude Code there, and a Claude review there is refused while
+  that version is unread or older than the app runs. Switch Account's Feature Guide text and
+  tip cover Codex sessions, and the usage page counts Codex accounts to sign in on a machine.

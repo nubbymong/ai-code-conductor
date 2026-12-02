@@ -16,11 +16,11 @@ import type { ProviderId } from '../../shared/providers'
 import { ProviderMark } from './sidebar/Badges'
 import { PROVIDER_NAMES } from '../provider-names'
 import {
-  adoptTitleOn, adoptableIds, earlierInstallStayText, elsewhereStayText, hostAccountNamer, hostEarlierInstall, hostElsewhere, joinListings, listingCount, machineAccountLine, machineLabel, oldMarkerStayText, machineOwnSignOutText, ownStaysText, removeListing, removeNotAnsweringText, sessionMachine, signInOnTitle,
+  adoptTitleOn, adoptableIds, earlierInstallStayText, elsewhereStayText, hostAccountNamer, hostEarlierInstall, hostElsewhere, joinListings, listingCount, machineAccountLine, machineLabel, oldMarkerStayText, machineOwnSignOutText, ownStaysText, removeListing, removeNotAnsweringText, sessionMachine, signInOnTitle, type RemovePart,
 } from '../utils/hostAccounts'
 import { openHostSignInTab } from '../utils/hostSignIn'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
-import { registryHostAccounts, registryHostNamer, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
+import { hostSignInWords, registryHostAccounts, registryHostNamer, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import { MachineMark } from './MachineMark'
 import type { MachineKind } from '../../shared/machine-kinds'
@@ -95,7 +95,7 @@ function AccountRow({ provider = HOST_PROVIDER, who, said, line, label, busy, sw
         {line.action === 'sign-in' && (
           <RowButton
             disabled={busy || !switchOn}
-            title={switchOn ? signInOnTitle(label) : 'Remote sessions through the session helper are off. Turn them on in Settings, General, under Terminal.'}
+            title={switchOn ? signInOnTitle(label, hostSignInWords(provider)) : 'Remote sessions through the session helper are off. Turn them on in Settings, General, under Terminal.'}
             aria-label={`Sign in ${said} on ${label}`}
             onClick={onSignIn}
             data-testid="remote-account-signin"
@@ -249,7 +249,7 @@ interface CardAccounts {
   provider?: ProviderId
   /** The machine's last read (undefined: never read this run). */
   read: HostMachineAccounts | undefined
-  /** This computer's Claude Code accounts, in their order: id and name. */
+  /** This computer's accounts of that provider, in their order: id and name. */
   profiles: Array<{ id: string; name: string }>
   /** Final review (F-3): how a sentence names an account (Remove's, the
    *  machine's own sign-out, a row's line): hostAccountNamer with
@@ -303,7 +303,12 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   // Final review round 3 (F3-1): with no accounts listed, no id is one this computer holds.
   const nameOf = accounts?.nameOf ?? hostAccountNamer([], undefined)
   // 2.1.3-beta.25 phase 4: Remove signs out every provider's folders there, so its listing names them all.
-  const listing = moreAccounts.reduce((l, set) => joinListings(l, removeListing(set.read, set.nameOf)), removeListing(accounts?.read, nameOf))
+  // Fix round 1: each provider's part keeps its own words for the not-answering question.
+  const parts: RemovePart[] = [
+    { listing: removeListing(accounts?.read, nameOf), words: hostSignInWords(accounts?.provider) },
+    ...moreAccounts.map((set) => ({ listing: removeListing(set.read, set.nameOf), words: hostSignInWords(set.provider), named: true, holdsNone: set.profiles.length === 0 })),
+  ]
+  const listing = parts.slice(1).reduce((l, p) => joinListings(l, p.listing), parts[0].listing)
   // How many accounts Remove signs out there first (its counted item counts each).
   const signingOut = listingCount(listing)
   const down = !m.reachable
@@ -405,7 +410,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
       {sets.length > 0 && <AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} />}
       {ownConfirm && (
         <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={CONFIRM_CLASS} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
-          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, (setOf(ownConfirm)?.nameOf ?? nameOf)(ownConfirm))}</span>
+          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, (setOf(ownConfirm)?.nameOf ?? nameOf)(ownConfirm), hostSignInWords(setOf(ownConfirm)?.provider))}</span>
           <DialogButton variant="danger-solid" onClick={() => { void signOut(ownConfirm, true) }} disabled={busy}>Sign out {label}&apos;s own sign-in</DialogButton>
           <DialogButton variant="ghost" onClick={() => setOwnConfirm(null)} disabled={busy}>Keep it</DialogButton>
         </div>
@@ -417,7 +422,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
             <div className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }} data-testid="remote-remove-listing">
               Remove {m.name}? {signingOut === 1 ? 'This account is' : 'These accounts are'} signed in there and {signingOut === 1 ? 'is' : 'are'} signed out first:
               <ul className="list-disc my-1 ml-4">{listing.signedIn.map((x) => <li key={x.key}>{x.name}</li>)}</ul>
-              {listing.own && <>{ownStaysText(listing.own, label)} </>}
+              {listing.own && <>{ownStaysText(listing.own, label, listing.ownCount)} </>}
               Then the session helper and its folder in ~/.aicc are deleted.
               {/* Round 1 (MINOR-2): folders the app on another computer made there stay. */}
               {listing.elsewhere > 0 && <> {elsewhereStayText(listing.elsewhere)}</>}
@@ -427,7 +432,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
             </div>
           ) : (
             <span className="text-xs flex-1 min-w-[12rem]" style={{ color: 'var(--text-primary)' }}>
-              Remove the session helper from {m.name}? Its folder in ~/.aicc there is deleted.{listing.own ? ` ${ownStaysText(listing.own, label)}` : ''}{listing.elsewhere > 0 ? ` ${elsewhereStayText(listing.elsewhere)}` : ''}{listing.earlier.length > 0 ? ` ${earlierInstallStayText(listing.earlier)}` : ''}{listing.oldMarker.length > 0 ? ` ${oldMarkerStayText(listing.oldMarker.length)}` : ''}
+              Remove the session helper from {m.name}? Its folder in ~/.aicc there is deleted.{listing.own ? ` ${ownStaysText(listing.own, label, listing.ownCount)}` : ''}{listing.elsewhere > 0 ? ` ${elsewhereStayText(listing.elsewhere)}` : ''}{listing.earlier.length > 0 ? ` ${earlierInstallStayText(listing.earlier)}` : ''}{listing.oldMarker.length > 0 ? ` ${oldMarkerStayText(listing.oldMarker.length)}` : ''}
             </span>
           )}
           <DialogButton variant="danger-solid" onClick={() => { void remove(false) }} disabled={busy}>{signingOut > 0 ? 'Sign out and remove' : 'Remove'}</DialogButton>
@@ -436,7 +441,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
       )}
       {confirming === 'not-answering' && (
         <div role="group" aria-label={`Confirm removing ${m.label}, not reachable`} className={CONFIRM_CLASS} style={CONFIRM_STYLE} data-testid="remote-remove-not-answering">
-          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, listing)}</span>
+          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, parts)}</span>
           <DialogButton variant="danger-solid" onClick={() => { void remove(true) }} disabled={busy}>Remove anyway</DialogButton>
           <DialogButton variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>Keep it</DialogButton>
         </div>

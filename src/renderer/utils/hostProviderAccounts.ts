@@ -13,6 +13,15 @@ import type { ProviderId } from '../../shared/types'
 import type { AccountsSnapshot } from '../../shared/providers/accounts-view'
 import { listRendererProviders, tryGetRendererProvider } from '../providers/core'
 import { accountDisplayName } from '../stores/providerAccountsStore'
+import type { HostSignInWords } from '../../shared/host-accounts'
+import { DEFAULT_HOST_SIGN_IN_WORDS } from './hostAccounts'
+
+/** Fix round 1: how a sentence says a sign-in of provider `p`'s accounts on
+ *  a machine: its descriptor's words, else Claude Code's (as main's
+ *  RemoteAccounts.cliName and endItThere default). */
+export function hostSignInWords(p: ProviderId | undefined): HostSignInWords {
+  return (p ? tryGetRendererProvider(p)?.remoteSignInWords : undefined) ?? DEFAULT_HOST_SIGN_IN_WORDS
+}
 
 /** One account of a provider as a machine's lists show it: its id (its
  *  folder's name there), its name here, and whether a tab may start on it. */

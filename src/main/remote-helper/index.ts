@@ -68,7 +68,7 @@ import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, Re
 import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, providerOfAccounts, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
@@ -995,7 +995,7 @@ async function signOutForRemoveOf(m: RemoteMachineRecord, via: RemoteAccounts): 
   const nameOf = accountNamer(profiles, aliasesNow(d))
   const held = new Set(profiles.map((p) => p.id))
   const isHeld = (id: string): boolean => held.has(id)
-  const ids = [...profiles.map((p) => p.id), ...machineAccounts(m.did, profiles, providerOfAccounts(via)).others]
+  const ids = [...profiles.map((p) => p.id), ...machineAccounts(m.did, profiles, via.provider).others]
   const run = await signOutListOnMachine(accountsCtx(d), m, a.via, ids)
   const done = namedAccounts(run.folders.filter((f) => f.removed && f.logout === 0).map((f) => f.profileId), nameOf, isHeld)
   const untold = namedAccounts(run.folders.filter((f) => f.removed && f.logout !== 0).map((f) => f.profileId), nameOf, isHeld)
@@ -1072,7 +1072,7 @@ async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): 
   const endIt = endItThereOf(via)
   let profiles: readonly HostProfile[] = []
   try { profiles = await a.via.profiles() } catch { profiles = [] }
-  const acc = machineAccounts(m.did, profiles, providerOfAccounts(via))
+  const acc = machineAccounts(m.did, profiles, via.provider)
   const name = machineName(m)
   // A provider other than the default that holds no account here, and was never read there, has nothing to say.
   if (acc.readAt === null && via.provider && profiles.length === 0) return ''

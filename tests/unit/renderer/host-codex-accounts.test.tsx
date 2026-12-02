@@ -32,10 +32,11 @@ const { useConfigStore } = await import('../../../src/renderer/stores/configStor
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { hostAccountsOf, resetHostAccountsStore, useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
-const { registryHostAccounts, registryHostProviders, remoteSpawnAccount, sessionHostAccountId, signsInByRegistry } = await import('../../../src/renderer/utils/hostProviderAccounts')
+const { hostSignInWords, registryHostAccounts, registryHostProviders, remoteSpawnAccount, sessionHostAccountId, signsInByRegistry } = await import('../../../src/renderer/utils/hostProviderAccounts')
 const { openHostSignInTab } = await import('../../../src/renderer/utils/hostSignIn')
 const { switchHelperTabAccount } = await import('../../../src/renderer/utils/helperSwitch')
-const { cardMachineLine } = await import('../../../src/renderer/utils/hostAccounts')
+const { DEFAULT_HOST_SIGN_IN_WORDS, cardMachineLine } = await import('../../../src/renderer/utils/hostAccounts')
+const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
 const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 
 composeRendererProviders()
@@ -266,5 +267,72 @@ describe('the Switch Account list of a Codex tab through the helper', () => {
     expect(items.some((i) => i.state === 'confirm at launch')).toBe(false)
     // A tab on the machine's own sign-in has no account of this computer current.
     expect(switchAccountItems({ provider: 'codex' }, { profiles: [], aliases: undefined, snapshot: SNAPSHOT } as never, { machineName: 'Rocky', accounts: CODEX_READ }).some((i) => i.active)).toBe(false)
+  })
+})
+
+// Fix round 1 (review MAJOR): where a Codex account signs in on a machine,
+// each surface says Codex's own sign-in (its device sign-in, approved with its
+// code in a browser), never Claude Code's or Remote Control, and where to end
+// a Codex sign-in is ChatGPT's settings.
+describe('Codex\'s own words on every surface where a Codex account signs in on a machine', () => {
+  const CODEX_SIGN_IN_TITLE = 'Opens a session on Rocky and runs Codex\'s own device sign-in there: approve its code in a browser. The sign-in is kept on Rocky.'
+
+  it('the words come from the Codex descriptor; Claude Code keeps its own', () => {
+    expect(hostSignInWords('codex')).toMatchObject({ cli: 'Codex', signIn: 'Codex\'s own device sign-in', approve: 'approve its code in a browser', home: '~/.codex', endItThere: 'in your ChatGPT account settings on chatgpt.com' })
+    expect(hostSignInWords('codex').remoteControl).toBeUndefined()
+    expect(hostSignInWords('claude')).toBe(DEFAULT_HOST_SIGN_IN_WORDS)
+  })
+
+  it('the Machines card: Sign in on a Codex row names Codex\'s device sign-in', async () => {
+    install()
+    await mount(<RemoteMachinesSection active />)
+    const fold = container.querySelector('[data-testid="remote-machine-accounts"]') as HTMLDetailsElement
+    fold.open = true
+    await settle()
+    const signIn = row('Spare')?.querySelector('[data-testid="remote-account-signin"]') as HTMLButtonElement
+    expect(signIn.title).toBe(CODEX_SIGN_IN_TITLE)
+    expect(signIn.title).not.toMatch(/Claude/)
+  })
+
+  it('a Codex card\'s On machines line: Sign in names Codex\'s device sign-in', async () => {
+    await mount(
+      <CodexAccountCard
+        account={SNAPSHOT.accounts[1]}
+        name="Spare"
+        method="ChatGPT sign-in"
+        colour={null}
+        now={Date.now()}
+        onSignInAgain={() => {}}
+        machines={{ lines: [{ machine: { did: DID, name: ROCKY.name, target: ROCKY.target, label: 'Rocky' }, line: cardMachineLine(CODEX_READ.accounts[1], 'Rocky') }], onSignIn: vi.fn(), words: hostSignInWords('codex') }}
+      />,
+    )
+    expect((container.querySelector('[data-testid="account-usage-machine-signin"]') as HTMLButtonElement).title).toBe(CODEX_SIGN_IN_TITLE)
+  })
+
+  it('the not-signed-in notice of a Codex session: Codex\'s device sign-in and its code, no Remote Control', async () => {
+    useHostAccountsStore.setState({ machines: [ROCKY as never] })
+    useHostAccountsStore.getState().setAccounts({ machines: [CLAUDE_READ, CODEX_READ] })
+    const tab = codexTab()
+    useSessionStore.setState({ sessions: [tab as never], activeSessionId: null })
+    await mount(<HostSignInNotice />)
+    await act(async () => { switchHelperTabAccount(tab as never, SPARE, vi.fn(() => true)) })
+    await settle()
+    const hint = document.querySelector('[data-testid="host-signin-hint"]')?.textContent ?? ''
+    expect(hint).toMatch(/^Runs Codex's own device sign-in in a session on Rocky[^:]*: approve its code in a browser\. It stays signed in there\. The session moves to it once it is signed in\.$/)
+    expect(hint).not.toMatch(/Remote Control|Claude/)
+  })
+
+  it('Remove on a machine that does not answer: each provider\'s accounts left there, with where to end each', async () => {
+    install()
+    remote.remove = vi.fn(async () => ({ ok: false, notAnswering: true, message: 'rocky.lan could not be reached: it did not answer.' }))
+    await mount(<RemoteMachinesSection active />)
+    const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
+    await act(async () => { button('Remove').click() })
+    await settle()
+    await act(async () => { button('Sign out and remove').click() })
+    await settle()
+    expect(container.querySelector('[data-testid="remote-remove-not-answering"]')?.textContent).toContain(
+      'did not answer, so nothing can be signed out there now. Claude work stays signed in on Rocky (dev@rocky.lan:22) until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. Work stays signed in on Rocky (dev@rocky.lan:22) until you sign it out there, or end that sign-in in your ChatGPT account settings on chatgpt.com. The app forgets',
+    )
   })
 })

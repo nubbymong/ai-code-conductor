@@ -36,5 +36,14 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a
   // registry account, as main's package says (RemoteAccounts.accountOption).
   remoteAccounts: 'registry',
+  // Fix round 1: its sign-in there in its own words: Codex's device sign-in,
+  // no Remote Control, and its sign-ins ended at ChatGPT (main's cliName, endItThere).
+  remoteSignInWords: {
+    cli: 'Codex',
+    signIn: 'Codex\'s own device sign-in',
+    approve: 'approve its code in a browser',
+    home: '~/.codex',
+    endItThere: 'in your ChatGPT account settings on chatgpt.com',
+  },
   actions: (ctx) => defaultProviderActions(codexDescriptor, ctx),
 }

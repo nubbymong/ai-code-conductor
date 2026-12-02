@@ -29,6 +29,26 @@
 import { resolveAccountName } from './account-chip-color'
 import type { ProviderId } from './providers/ids'
 
+/** 2.1.3-beta.25 plan phase 4, fix round 1: how the renderer's sentences say
+ *  one provider's sign-in on a machine (the notice, the Sign in hover text,
+ *  Remove's not-answering question, the machine's own sign-out). Each
+ *  provider's renderer descriptor gives its own (`remoteSignInWords`); main
+ *  says the same from its package (RemoteAccounts.cliName, endItThere). */
+export interface HostSignInWords {
+  /** The assistant, as a sentence names it. */
+  readonly cli: string
+  /** What Sign in runs there, as a sentence names it. */
+  readonly signIn: string
+  /** What the user does while it runs, when there is a step of theirs. */
+  readonly approve?: string
+  /** A sign-in there makes Remote Control work on that machine too. */
+  readonly remoteControl?: true
+  /** The machine's own sign-in, as its folder there is named. */
+  readonly home: string
+  /** Where to end a sign-in the app could not sign out. */
+  readonly endItThere: string
+}
+
 /** Round 6 (R6-1): an account of this computer with no name, alias or
  *  email, where its name falls in the middle of a sentence. Final review
  *  round 2 (F2-1): here, so main's answers (Sign out, Remove, Adopt, a tab's

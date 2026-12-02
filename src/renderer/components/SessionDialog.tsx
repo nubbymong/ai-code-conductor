@@ -285,10 +285,20 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // for it. Plan phase 4 (aicc_planning#482): it runs on one of its Codex
   // accounts signed in on that machine, or on the machine's own Codex sign-in.
   const codexOnMachine = uiProvider === 'codex' && sessionType === 'ssh'
-  const machineAccounts = codexOnMachine ? registryHostAccounts(accountsSnapshot, uiProvider).filter((a) => a.active) : []
+  const machineListed = codexOnMachine ? registryHostAccounts(accountsSnapshot, uiProvider) : []
+  const machineActive = machineListed.filter((a) => a.active)
   const [machineAccountPick, setMachineAccountPick] = useState<string | null>(null)
+  // Fix round 1: an edit of a config saved on another machine keeps the
+  // account it was saved on, as an edit of a local one keeps what is stored,
+  // even while that account cannot start a session (made inactive, or it
+  // needs attention): it is listed, marked so, and never dropped unasked.
+  const savedOnMachine = isEdit && initial?.sessionType === 'ssh' && initial.providerAccountId ? initial.providerAccountId : undefined
+  const savedStopped = !!savedOnMachine && !machineActive.some((a) => a.id === savedOnMachine)
+  const machineAccounts = savedStopped && savedOnMachine
+    ? [...machineActive, { id: savedOnMachine, name: `${machineListed.find((a) => a.id === savedOnMachine)?.name ?? 'The saved account'} (cannot start now)` }]
+    : machineActive
   // Untouched: the account it was saved on, when a machine offers it; else the machine's own.
-  const machineAccountId = machineAccountPick ?? (machineAccounts.some((a) => a.id === initial?.providerAccountId) ? initial?.providerAccountId ?? '' : '')
+  const machineAccountId = machineAccountPick ?? savedOnMachine ?? (machineActive.some((a) => a.id === initial?.providerAccountId) ? initial?.providerAccountId ?? '' : '')
 
   // ── Organise
   const [groupId, setGroupId] = useState<string | undefined>(initial?.groupId)
@@ -1394,7 +1404,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       }}
                       tooOld={codexTooOld}
                       onMachine={codexOnMachine}
-                      machineAccount={{ value: machineAccountId, options: machineAccounts, onChange: (id) => setMachineAccountPick(id) }}
+                      machineAccount={{ value: machineAccountId, options: machineAccounts, stopped: savedStopped && machineAccountId === savedOnMachine, onChange: (id) => setMachineAccountPick(id) }}
                       account={{
                         available: !!accountsSnapshot,
                         value: codexAccountId,

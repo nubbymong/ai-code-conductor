@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T02:17:24.770Z",
-  "head": "13be42747ca6b22db8b8ab2ee4590f45c91781f8",
-  "tree": "9f8b2a3af25e04c947aa4eb108ad04e9272978ed",
+  "generatedAt": "2026-12-02T02:51:54.992Z",
+  "head": "b2ba46d5bafd907b346bc63bd46e60f98fef3693",
+  "tree": "ed5e882919bc284e02f128d0453b07ef93b37028",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1211,
-  "pathDigest": "81f085c1571b4e216bf9bf05ed0a64eafdf6a6e3feb306c7fbc313d018eaafe4",
+  "matchedPathCount": 1212,
+  "pathDigest": "14d5d16fbeb35a396ccdbf45455b6b8b560c055f90bfee0de3cb00abe3a45f0f",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1634,7 +1634,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 7
+      "lineCount": 10
     },
     {
       "path": "src/main/cloud-agent-manager.ts",
@@ -1666,9 +1666,10 @@
       "predicates": [
         "P01",
         "P04",
+        "P05",
         "P14"
       ],
-      "lineCount": 78
+      "lineCount": 80
     },
     {
       "path": "src/main/codex-review-remote.ts",
@@ -2562,7 +2563,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 36
+      "lineCount": 37
     },
     {
       "path": "src/main/remote-helper/route.ts",
@@ -2881,7 +2882,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 87
+      "lineCount": 90
     },
     {
       "path": "src/renderer/components/AccountsPanel.tsx",
@@ -2971,7 +2972,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 7
     },
     {
       "path": "src/renderer/components/InsightsPage.tsx",
@@ -3751,10 +3752,11 @@
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
+        "P04",
         "P10",
         "P11"
       ],
-      "lineCount": 13
+      "lineCount": 18
     },
     {
       "path": "src/renderer/providers/core/descriptor.ts",
@@ -3887,7 +3889,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 267
+      "lineCount": 271
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -3937,9 +3939,10 @@
     {
       "path": "src/renderer/utils/hostAccounts.ts",
       "predicates": [
+        "P04",
         "P11"
       ],
-      "lineCount": 1
+      "lineCount": 5
     },
     {
       "path": "src/renderer/utils/hostProviderAccounts.ts",
@@ -4009,7 +4012,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 202
+      "lineCount": 204
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5992,7 +5995,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 41
+      "lineCount": 42
     },
     {
       "path": "tests/unit/main/conductor-mcp-review-switches.test.ts",
@@ -8384,13 +8387,22 @@
       "lineCount": 304
     },
     {
+      "path": "tests/unit/renderer/host-accounts-lines.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 16
+    },
+    {
       "path": "tests/unit/renderer/host-codex-accounts.test.tsx",
       "predicates": [
         "P01",
+        "P04",
         "P07",
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 86
     },
     {
       "path": "tests/unit/renderer/image-transfer-fetch-request.test.ts",
@@ -8799,7 +8811,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 131
+      "lineCount": 142
     },
     {
       "path": "tests/unit/renderer/session-dialog-codex-extra-args.test.tsx",
@@ -9127,7 +9139,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 30
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",
@@ -9498,7 +9510,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 524,
+      "lineCount": 529,
       "truncated": true
     },
     {

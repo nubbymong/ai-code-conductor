@@ -32,8 +32,9 @@ import {
   ACCOUNT_USAGE_MACHINES_CLASS, ACCOUNT_USAGE_MACHINE_ROW_CLASS, ACCOUNT_USAGE_MACHINE_NAME_CLASS, ACCOUNT_USAGE_MACHINE_STATE_CLASS, ACCOUNT_USAGE_MACHINE_BUTTON_CLASS,
 } from './account-usage-layout'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
-import { registryHostAccounts, signsInByRegistry } from '../utils/hostProviderAccounts'
+import { hostSignInWords, registryHostAccounts, registryHostProviders, signsInByRegistry } from '../utils/hostProviderAccounts'
 import { adoptTitleOn, adoptableIds, cardMachineLine, hostEarlierInstall, hostElsewhere, joinNames, machineLabel, signInOnTitle, toSignInCount, type HostLineTone, type HostMachineRef, type HostSignInLine } from '../utils/hostAccounts'
+import type { HostSignInWords } from '../../shared/host-accounts'
 import { openHostSignInTab } from '../utils/hostSignIn'
 
 /** D5 (usage UX, approved as drawn): the one line the page shows for Claude
@@ -468,6 +469,8 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
     const held = new Set(registryHostAccounts(snapshot, a.providerId).map((x) => x.id))
     return {
       lines: hostMachines.map((m) => ({ machine: m, line: cardMachineLine(byDid[m.did]?.accounts.find((x) => x.profileId === a.id), machineLabel(m), { elsewhere: hostElsewhere(byDid[m.did], a.id), earlierInstall: hostEarlierInstall(byDid[m.did], a.id) }) })),
+      // Fix round 1: Sign in's hover text names that provider's own sign-in.
+      words: hostSignInWords(a.providerId),
       onSignIn: (m) => {
         const r = openHostSignInTab(m, a.id, a.providerId)
         if (!r.ok) { setHostProblem(r.why); return }
@@ -629,9 +632,14 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   const countLabel = live.length > 0 ? `${live.length} account${live.length === 1 ? '' : 's'}` : undefined
   // 2.1.3-beta.20 section 5 (frame 1): how many Claude Code accounts are not
   // signed in on a machine, once per machine (a parked account is not counted).
-  const machineSignIns = hostShown && !claudeOff && filterShows(filter, CLAUDE)
+  const claudeSignIns = hostShown && !claudeOff && filterShows(filter, CLAUDE)
     ? toSignInCount(hostMachines, hostByDid, new Set((profiles ?? []).filter((p) => isAccountActive(p)).map((p) => p.id)))
     : 0
+  // Fix round 1: and each shown registry provider's (Codex's) accounts that
+  // can start a session, from each machine's read of that provider's accounts.
+  const machineSignIns = claudeSignIns + (hostShown
+    ? registryHostProviders().filter((p) => shownProviders.includes(p) && filterShows(filter, p)).reduce((n, p) => n + toSignInCount(hostMachines, hostByProvider[p] ?? {}, new Set(registryHostAccounts(snapshot, p).filter((a) => a.active).map((a) => a.id))), 0)
+    : 0)
 
   const actions = (
     <>
@@ -756,7 +764,7 @@ function UsageSummary({ best, room, placed, reading, machineSignIns = 0 }: {
   room: '5h' | 'weekly'
   placed: UsageGridEntry[]
   reading: boolean
-  /** 2.1.3-beta.20 section 5 (frame 1): Claude Code accounts not signed in on
+  /** 2.1.3-beta.20 section 5 (frame 1): accounts (Claude Code's, and from 2.1.3-beta.25 Codex's) not signed in on
    *  an added machine, once per machine. */
   machineSignIns?: number
 }) {
@@ -1078,11 +1086,14 @@ function creditsText(c: NonNullable<AccountUsage['credits']>): string {
   return `${fmtMoney(c.used, c.currency)} used`
 }
 
-/** 2.1.3-beta.20 section 5 (frame 1): a Claude Code card's lines for each
- *  added machine, and its "Sign in on <machine>". */
+/** 2.1.3-beta.20 section 5 (frame 1): a card's lines for each added machine
+ *  (a Claude Code card's; from 2.1.3-beta.25 a Codex card's too), and its
+ *  "Sign in on <machine>". */
 export interface CardMachines {
   lines: Array<{ machine: HostMachineRef; line: HostSignInLine }>
   onSignIn: (machine: HostMachineRef) => void
+  /** Fix round 1: its provider's words for Sign in's hover text (absent: Claude Code's). */
+  words?: HostSignInWords
   /** Round 2 (R2-1): Adopt that machine's folders that may be this computer's own. */
   onAdopt?: (machine: HostMachineRef) => void
   /** Round 3 (R3-3): the Adopt button's hover text, naming what it adopts there. */
@@ -1097,7 +1108,7 @@ const DOT_STYLE: Record<HostLineTone, React.CSSProperties> = {
 
 /** One machine's row: its dot and name, its state (and a second line), and
  *  "Sign in on <machine>" where the account is not signed in there. */
-function MachineRow({ name, line, onSignIn, onAdopt, adoptTitle }: { name: string; line: HostSignInLine; onSignIn?: () => void; onAdopt?: () => void; adoptTitle?: string }) {
+function MachineRow({ name, line, onSignIn, onAdopt, adoptTitle, words }: { name: string; line: HostSignInLine; onSignIn?: () => void; onAdopt?: () => void; adoptTitle?: string; words?: HostSignInWords }) {
   return (
     <div className={ACCOUNT_USAGE_MACHINE_ROW_CLASS} title={line.title} data-testid="account-usage-machine" data-machine={name} data-tone={line.tone}>
       <span className={ACCOUNT_USAGE_MACHINE_NAME_CLASS}>
@@ -1109,7 +1120,7 @@ function MachineRow({ name, line, onSignIn, onAdopt, adoptTitle }: { name: strin
         {line.sub && <small className="block text-[0.65625rem]" style={{ color: MUTED }} data-testid="account-usage-machine-sub">{line.sub}</small>}
       </span>
       {onSignIn && (
-        <button type="button" className={ACCOUNT_USAGE_MACHINE_BUTTON_CLASS} title={signInOnTitle(name)} onClick={onSignIn} data-testid="account-usage-machine-signin">
+        <button type="button" className={ACCOUNT_USAGE_MACHINE_BUTTON_CLASS} title={signInOnTitle(name, words)} onClick={onSignIn} data-testid="account-usage-machine-signin">
           Sign in on {name}
         </button>
       )}
@@ -1134,7 +1145,7 @@ function MachineLines({ machines, signedInHere, why }: { machines: CardMachines;
       <div className="text-[0.625rem] uppercase tracking-[0.06em] font-semibold mb-px" style={{ color: MUTED }}>On machines</div>
       <MachineRow name="This computer" line={here} />
       {machines.lines.map(({ machine, line }) => (
-        <MachineRow key={machine.did} name={machineLabel(machine)} line={line} onSignIn={line.action === 'sign-in' ? () => machines.onSignIn(machine) : undefined} onAdopt={line.action === 'adopt' && machines.onAdopt ? () => machines.onAdopt?.(machine) : undefined} adoptTitle={machines.adoptTitle?.(machine)} />
+        <MachineRow key={machine.did} name={machineLabel(machine)} line={line} onSignIn={line.action === 'sign-in' ? () => machines.onSignIn(machine) : undefined} onAdopt={line.action === 'adopt' && machines.onAdopt ? () => machines.onAdopt?.(machine) : undefined} adoptTitle={machines.adoptTitle?.(machine)} words={machines.words} />
       ))}
     </div>
   )

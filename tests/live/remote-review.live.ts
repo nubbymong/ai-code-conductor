@@ -536,7 +536,7 @@ beforeAll(async () => {
   note('artifact-helper', { arch: helper.arch, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
   note('target', `${target.user}@${target.host}:${target.port}`)
   note('codex', codexKind)
-  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview })
+  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview, claudeReviewer: () => claudeRemoteReview })
   // The run's own folder on the host, inside the home folder (this computer's
   // is localDir): the fixtures, Claude Code's config folder in CI, the fake CLI on a host line.
   const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-pv.XXXXXXXX") && mkdir "$d/repo" "$d/big" "$d/config" && echo "$d"')
@@ -997,7 +997,7 @@ async function claudeReviewOnTheMachine(id: string): Promise<void> {
     const made = sshRun(`umask 077; mkdir -p ${q(configDir)} && echo MADE-OK`)
     if (!made.out.includes('MADE-OK')) throw new Error(`the review's config folder was not made on the host: ${made.err}`)
     putOnHost(`${configDir}/.claude.json`, `${JSON.stringify({ hasCompletedOnboarding: true, lastOnboardingVersion: CLAUDE_VERSION, autoUpdates: false, customApiKeyResponses: { approved: [FAKE_KEY.slice(-20)], rejected: [] } }, null, 2)}\n`)
-    m = { ...machine, claudePath: claude }
+    m = { ...machine, claudePath: claude, claudeVersion: CLAUDE_VERSION }
     env = (r) => ({ ...hostRunEnv(r), ...standInEnv(port), CLAUDE_CONFIG_DIR: configDir })
   } else {
     expect(machine.claudePath, 'the machine\'s Check found no Claude Code there: a host line needs it installed and signed in there for this step').toBeTruthy()

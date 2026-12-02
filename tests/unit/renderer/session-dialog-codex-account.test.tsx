@@ -38,7 +38,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
-import { snapshot, provider, work, old, local } from './accounts-snapshot-harness'
+import { snapshot, provider, work, old, local, parked } from './accounts-snapshot-harness'
 import LaunchAckConfirm, { LAUNCH_ACK_ARM_MS } from '../../../src/renderer/components/LaunchAckConfirm'
 import { useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
@@ -354,6 +354,33 @@ describe('F9: what holds a new Codex config back', () => {
     submit()
     expect(onConfirm).toHaveBeenCalledTimes(1)
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh', providerAccountId: 'acc-work' })
+  })
+
+  // Plan phase 4 fix round 1 (review MINOR): an edit keeps the machine account
+  // a config was saved on, as an edit of a local config keeps what is stored,
+  // even while that account cannot start a session; the dialog shows it.
+  it.each([
+    ['made inactive', parked.id, 'Parked'],
+    ['needing attention', old.id, 'Old'],
+  ])('an edit of a Codex config on another machine whose account is %s keeps that account when only its name changes', (_why, id, name) => {
+    const onMachine = { id: 'c-m', provider: 'codex', sessionType: 'ssh', label: 'codex-remote', workingDirectory: '', color: '', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId: id }
+    const onConfirm = render({ initial: onMachine })
+    const sel = container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+    expect(sel.value).toBe(id)
+    expect(sel.selectedOptions[0].textContent).toBe(`${name} (cannot start now)`)
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toBe('This config was saved on this account, which cannot start a session now: make it active again in Settings, Accounts, or pick another account.')
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-remote-renamed')
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ label: 'codex-remote-renamed', provider: 'codex', sessionType: 'ssh', providerAccountId: id })
+  })
+
+  it('an edit of a Codex config on another machine re-pointed to the machine\'s own sign-in saves no account', () => {
+    const onMachine = { id: 'c-m', provider: 'codex', sessionType: 'ssh', label: 'codex-remote', workingDirectory: '', color: '', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId: parked.id }
+    const onConfirm = render({ initial: onMachine })
+    choose(container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement, '')
+    submit()
+    expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
   })
 
   // Fix round 1 (NIT 2): the per-launch confirmation of this computer's own

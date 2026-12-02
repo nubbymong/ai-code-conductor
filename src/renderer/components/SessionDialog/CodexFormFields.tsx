@@ -46,8 +46,10 @@ interface Props {
   onMachine?: boolean
   /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on another machine, the
    *  Codex account it runs on there (each signs in on the machine from the
-   *  Machines page), or '' for the machine's own Codex sign-in. */
-  machineAccount?: { value: string; options: ReadonlyArray<{ id: string; name: string }>; onChange: (id: string) => void }
+   *  Machines page), or '' for the machine's own Codex sign-in. Fix round 1:
+   *  `stopped`, the account chosen is the one an edited config was saved on,
+   *  and it cannot start a session now. */
+  machineAccount?: { value: string; options: ReadonlyArray<{ id: string; name: string }>; stopped?: boolean; onChange: (id: string) => void }
 }
 
 /** The machine account choice's words for the machine's own sign-in. */
@@ -142,9 +144,11 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
             {machineAccount.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
           <div className="mt-1 text-xs leading-snug text-[var(--text-muted)]" data-testid="codex-machine-sign-in">
-            {machineAccount.value
-              ? 'Sign this account in on that machine first, on the Machines page; a session on it there starts only once it is signed in there.'
-              : 'Sign Codex in on that machine before you start this config.'}
+            {machineAccount.stopped
+              ? 'This config was saved on this account, which cannot start a session now: make it active again in Settings, Accounts, or pick another account.'
+              : machineAccount.value
+                ? 'Sign this account in on that machine first, on the Machines page; a session on it there starts only once it is signed in there.'
+                : 'Sign Codex in on that machine before you start this config.'}
           </div>
         </div>
       )}

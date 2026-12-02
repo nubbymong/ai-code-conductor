@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "81f085c1571b4e216bf9bf05ed0a64eafdf6a6e3feb306c7fbc313d018eaafe4",
-  "manifestHead": "13be42747ca6b22db8b8ab2ee4590f45c91781f8",
+  "manifestPathDigest": "14d5d16fbeb35a396ccdbf45455b6b8b560c055f90bfee0de3cb00abe3a45f0f",
+  "manifestHead": "b2ba46d5bafd907b346bc63bd46e60f98fef3693",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2434,6 +2434,7 @@
       "predicates": [
         "P01",
         "P04",
+        "P05",
         "P14"
       ],
       "category": "REVIEW-MCP",
@@ -5477,6 +5478,7 @@
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
+        "P04",
         "P10",
         "P11"
       ],
@@ -5756,6 +5758,7 @@
     {
       "path": "src/renderer/utils/hostAccounts.ts",
       "predicates": [
+        "P04",
         "P11"
       ],
       "category": "OTHER",
@@ -11933,9 +11936,21 @@
       "note": "created with the Hello Codex spec (2026-09-24)"
     },
     {
+      "path": "tests/unit/renderer/host-accounts-lines.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482) fix round 1: each provider's own words for its sign-in on a machine (Codex's device sign-in, where to end a Codex sign-in); new tests that name Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/host-accounts-lines.test.ts",
+      "note": "Codex accounts on a machine: the sign-in wording per provider"
+    },
+    {
       "path": "tests/unit/renderer/host-codex-accounts.test.tsx",
       "predicates": [
         "P01",
+        "P04",
         "P07",
         "P13"
       ],

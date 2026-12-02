@@ -12,7 +12,10 @@
 // package's remote review, core's ProviderRemoteReview), with the Claude Code
 // the machine's last Check found as argv[0]: read-only (`--restricted`, the
 // file-reading tools only, inside the session's folder there, no MCP server,
-// no transcript). Claude Code lists no models to read on a machine, so the
+// no transcript), and only from a Claude Code there whose version the last
+// Check read as one this app runs (CLAUDE_MIN_MANAGED_CLI_VERSION or later,
+// the oldest its review argv was checked against; fix round 1), as a Codex
+// review there needs its Codex's. Claude Code lists no models to read on a machine, so the
 // allow-lists are this app's own Claude list. Nothing of it ever runs on this
 // computer: a review the machine cannot run is refused, and says why. A
 // machine of an architecture whose run mode no build has proven a review on
@@ -100,6 +103,11 @@ export async function runRemoteClaudeReview(
   let reviewer = undefined as ReturnType<RemoteReviewDeps['reviewer']>
   try { reviewer = deps.reviewer() } catch { reviewer = undefined }
   if (!reviewer) return refused('the Claude Code package of this app cannot review on another machine.')
+  // Fix round 1: the read-only argv needs a Claude Code that knows its flags,
+  // so its version there, as the last Check read it, is checked as Codex's is.
+  const version = m.claudeVersion ?? null
+  if (version === null) return refused(`the version of Claude Code on ${name} did not read at its last Check. Press Check on the Machines page.`)
+  if (reviewer.tooOld(version)) return refused(`${name} has Claude Code ${version}, older than ${reviewer.minVersion}, the oldest version this app runs. Update Claude Code there, then press Check on the Machines page.`)
   // The probes PV1 and PV2 (helper/probes/README.md) proved the run mode on
   // hosts of an architecture; never a review on this computer in its place.
   if (!provenFor(deps.proven ?? REMOTE_REVIEW_PROVEN, m.arch)) {

@@ -2879,7 +2879,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain('With its hooks trusted, Restart, an SSH Persistent session started again after its machine lost it, and a tab the app brings back when it starts again carry on with the conversation it was on.')
     // Review round 2 (finding 3): Codex's own review of the hooks on each
     // machine, again after a new session helper there, and what is lost without it.
-    expect(body('remote-sessions')).toContain("The first Codex session on a machine, and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, and Restart and a restart of the app may not carry on with the conversation it was on.")
+    expect(body('remote-sessions')).toContain("The first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Codex records that trust per account, in the account's own folder there. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, and Restart and a restart of the app may not carry on with the conversation it was on.")
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
     expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
@@ -2892,12 +2892,20 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('its conversation across Restart and across a restart of the app')
     expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them)')
     // Review round 2 (finding 3): the hooks review that comes back with a new session helper.
-    expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine, and again for the first after an app update brings a new session helper there")
+    expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), because Codex records that trust per account, and again for the first after an app update brings a new session helper there")
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     for (const notYet of ['its status line, account and limits', 'the Watchdog', 'prompt buttons, broadcast', 'image paste and Snap']) expect(k, notYet).toContain(notYet)
     expect(k).toContain('Workaround: ')
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): reviews go both ways on the machine now.
     expect(k).not.toContain('reviews asked for from it')
+    // Fix round 1: a Codex session through the helper starts on its config's Codex
+    // account, signs in with Codex's own device sign-in, and has Switch Account;
+    // a Claude review there needs a Claude Code version the app runs.
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all).toContain("and a Codex session through the session helper on its config's Codex account (or, for a config with no account, on the machine's own Codex sign-in)")
+    expect(all).toContain("for a Codex account it runs Codex's own device sign-in there, and you approve its code in a browser")
+    expect(all).toContain("a Codex session's lists its Codex accounts, never this computer's own Codex sign-in, which no machine signs in")
+    expect(all).toContain('Where the version of Claude Code there did not read at that Check, or is older than the app runs, the review is refused and the reply says why, with nothing run')
     expect(k).toContain('A Codex session there can ask for a Claude review, and a Claude Code tab through the session helper for a Codex review, each run on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
     for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
       expect(text).not.toMatch(/—/)

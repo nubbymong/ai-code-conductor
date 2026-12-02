@@ -622,9 +622,9 @@ export function registerRemoteCodexReviewTool(
 // account of it.
 
 /** The Claude Code package's review on another machine (core's
- *  ProviderRemoteReview), through the registry; undefined before the package
- *  is registered with its reviewer. */
-export function claudeRemoteReview(): ProviderRemoteReview | undefined {
+ *  ProviderRemoteReview), as the registry holds it; undefined before the
+ *  package is registered with its reviewer. */
+export function registeredClaudeRemoteReview(): ProviderRemoteReview | undefined {
   return defaultClaudeReviewDeps.reviewer()?.remote
 }
 
@@ -635,14 +635,22 @@ function runningAppRemoteClaudeDeps(host: RemoteReviewHost | null): RemoteReview
     ...host,
     registry: () => getRegistry(),
     launchRefusal: (providerId) => providerLaunchRefusal(providerId),
-    reviewer: () => claudeRemoteReview(),
+    reviewer: () => registeredClaudeRemoteReview(),
     onUsage: (sid, usage) => CLAUDE_SPEC.onUsage?.(sid, usage),
   }
 }
 
 /** Whether a registered remote session's connection is offered claude_review:
- *  its machine's record names Claude Code (its last Check found it there). */
-export function remoteClaudeReviewReady(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost): boolean {
+ *  its machine's record names Claude Code (its last Check found it there).
+ *  Fix round 1: and Claude Code is on here, by main's one launch rule, as the
+ *  local offer (reviewReady) and the other direction (codexEnabled) are
+ *  gated: a call while it is off would only be refused. */
+export function remoteClaudeReviewReady(
+  target: RemoteReviewTarget | null,
+  host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost,
+  launchRefusal: (providerId: ProviderId) => ProviderLaunchRefusal | null = providerLaunchRefusal,
+): boolean {
+  if (launchRefusal('claude') !== null) return false
   return remoteClaudeReviewOffered(target, host)
 }
 
