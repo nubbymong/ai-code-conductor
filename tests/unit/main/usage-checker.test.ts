@@ -260,6 +260,28 @@ describe('a read refused for its sign-in', () => {
     r.checker.stop()
   })
 
+  // The refused request went out, so it counts as the account's request of its
+  // three hours: the sign-in clears the hold, not the interval.
+  it('a sign-in written soon after clears the hold but not the interval: not again before its three hours are up', async () => {
+    const r = rig(['a'])
+    r.outcome.value = () => 'refused'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.starts).toHaveLength(1)
+    const first = r.starts[0].at
+    await vi.advanceTimersByTimeAsync(11 * MIN)
+    r.signIns.set('a', Date.now())
+    r.outcome.value = () => 'ok'
+    expect(r.checker.dueAt('a')).toBe(first + IDLE_CHECK_INTERVAL_MS)
+    expect(r.checker.queueNow().get('a')?.nextCheckAt).toBe(first + IDLE_CHECK_INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS - 12 * MIN - 1_000)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 2_000)
+    expect(r.starts).toHaveLength(2)
+    expect(r.starts[1].at - first).toBeGreaterThanOrEqual(IDLE_CHECK_INTERVAL_MS)
+    r.checker.stop()
+  })
+
   it('a sign-in written before the refusal does not clear it', async () => {
     const r = rig(['a'])
     r.signIns.set('a', T0)
@@ -267,6 +289,27 @@ describe('a read refused for its sign-in', () => {
     r.checker.start()
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 12 * HOUR)
     expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+})
+
+// Nothing went out for a check that answers `skipped` (the account stopped
+// being one to read: a session opened on it, its sign-in lapsed): it is not a
+// request of the account, so the account is due again at the next turn once it
+// is a candidate again. The spacing between starts held all the same.
+describe('a check that sent nothing because the account stopped being one to read', () => {
+  it('is not counted: the account is due again at the next turn', async () => {
+    const r = rig(['a'])
+    let skip = true
+    r.outcome.value = () => (skip ? 'skipped' : 'ok')
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.starts).toHaveLength(1)
+    expect(r.checker.dueAt('a')).toBe(-Infinity)
+    skip = false
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(r.starts).toHaveLength(2)
+    expect(r.starts[1].at - r.starts[0].at).toBeGreaterThanOrEqual(CHECK_SPACING_MS)
     r.checker.stop()
   })
 })

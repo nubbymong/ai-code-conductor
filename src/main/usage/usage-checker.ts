@@ -16,8 +16,9 @@
 //    its last check's) is younger; a failed read is never tried again sooner;
 //  - a read the service refused (its sign-in is not accepted) is not tried
 //    again until the account's sign-in is written (a session renews it, or the
-//    user signs in again); an account that must sign in again waits for that
-//    or the interval;
+//    user signs in again), and then not before its interval is up: the
+//    request that was refused counts as a request; an account that must sign
+//    in again (nothing sent) waits for that or the interval;
 //  - while a rate limit pauses the host a candidate reads from
 //    (usage-rate-limit.ts), nothing is sent to it; the next turn comes when
 //    the pause ends;
@@ -79,6 +80,11 @@ interface Attempt {
   retryAt: number
   /** A sign-in written after `at` clears the wait. */
   untilSignIn: boolean
+  /** When the account may be checked again once its sign-in is written: a
+   *  read that went out and was refused is still a request, so not before
+   *  its interval is up; one that sent nothing (it must sign in again) has no
+   *  floor. */
+  afterSignIn: number
 }
 
 /** Each account's place in the queue, for its card. */
@@ -119,7 +125,7 @@ export class UsageChecker {
       if (a.untilSignIn) {
         try { cleared = this.deps.signInChangedSince?.(id, a.at) === true } catch { cleared = false }
       }
-      if (!cleared) due = Math.max(due, a.retryAt)
+      due = Math.max(due, cleared ? a.afterSignIn : a.retryAt)
     }
     return due
   }
@@ -208,12 +214,14 @@ export class UsageChecker {
     if (outcome === 'paused' || outcome === 'skipped') return
     // Refused for its sign-in: the same sign-in would be refused again, so
     // nothing more is sent until it is written.
-    if (outcome === 'refused') { this.attempts.set(id, { at, retryAt: Infinity, untilSignIn: true }); return }
+    // That request went out, so the account is still not read again inside
+    // its interval once the sign-in is written.
+    if (outcome === 'refused') { this.attempts.set(id, { at, retryAt: Infinity, untilSignIn: true, afterSignIn: at + IDLE_CHECK_INTERVAL_MS }); return }
     // Every other read that went out, whatever it came to, counts: the
     // account is not read again inside the interval (a failure is never
     // tried again sooner), and one that must sign in again waits for that or
     // the interval.
-    this.attempts.set(id, { at, retryAt: at + IDLE_CHECK_INTERVAL_MS, untilSignIn: outcome === 'needs-login' })
+    this.attempts.set(id, { at, retryAt: at + IDLE_CHECK_INTERVAL_MS, untilSignIn: outcome === 'needs-login', afterSignIn: -Infinity })
   }
 
   /**

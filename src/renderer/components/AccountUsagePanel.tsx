@@ -53,8 +53,11 @@ export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 export const PARKED_LINE = 'Parked, not polled. Reactivate this account in Settings › Accounts to use it again.'
 export const RENEWAL_LINE = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it. The countdown is the date you must sign in again.'
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
-/** nubbymong/aicc_planning#509: an idle account with no reading at all yet. */
+/** nubbymong/aicc_planning#509: an idle account with no reading at all yet.
+ *  The background check reads it, unless no check will (its sign-in lapsed or
+ *  was refused): then it reads when a session opens on it. */
 export const NO_READING_LINE = 'No reading yet. The background check reads it.'
+export const NO_READING_SESSION_LINE = 'No reading yet. It reads when you next open a session on it.'
 /** #509: an account in use whose session has not reported yet. */
 export const WAITING_FIRST_LINE = 'Waiting for its session’s first reading'
 /** #509: a figure delivered by the account's open session is shown as live,
@@ -1434,7 +1437,7 @@ export function AccountCard({
               : row?.status === 'waiting'
                 ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-waiting">{`${WAITING_FIRST_LINE}.`}</p>
                 : row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING
-                  ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-no-reading">{NO_READING_LINE}</p>
+                  ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-no-reading">{row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE}</p>
                   : row?.status === 'error'
                     ? <p className="text-[0.78125rem]" style={{ color: MUTED }}>{`Couldn't load usage${row.detail ? ` (${row.detail})` : ''}.`}</p>
                     : !row

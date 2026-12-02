@@ -156,7 +156,8 @@ export type AccountUsageStatus = 'ok' | 'needs-login' | 'error' | 'inactive' | '
 export const USAGE_DETAIL_RENEWING = 'signed in, refreshing'
 
 /** The `detail` of an `error` reading of an idle account that has no reading
- *  at all yet: the background check reads it (nubbymong/aicc_planning#509).
+ *  at all yet: the background check reads it, or, with `estimate` set (no
+ *  check will), a session that opens on it does (nubbymong/aicc_planning#509).
  *  Main sets it (usage/account-usage.ts accountUsageNow) and the card compares
  *  with it exactly. */
 export const USAGE_DETAIL_NO_READING = 'no reading yet'
@@ -243,7 +244,9 @@ export interface AccountUsage {
    *  (nubbymong/aicc_planning#509): its stored sign-in has lapsed, or the
    *  service refused it. The app renews no sign-in, so the figure is its last
    *  reading, each window past its reset read as 0% used, until a session
-   *  opens on the account and Claude Code renews it. */
+   *  opens on the account and Claude Code renews it. With no reading at all
+   *  (USAGE_DETAIL_NO_READING) it says that the account reads when a session
+   *  next opens on it, not that the background check reads it. */
   estimate?: boolean
   /** When `credits` were fetched, set only when that is not `fetchedAt`: a
    *  session's figure carries no credits, so its card shows the last fetched

@@ -1034,8 +1034,9 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
   // No check will read it (#509): its token has lapsed (nothing but Claude
   // Code renews it, when a session opens on it), or the service refused its
   // sign-in and nothing is sent until that is written again. Its figure is an
-  // estimate from its last reading.
-  if (figure && (!tokenUsableNow(creds) || awaitingSignIn(profileId))) extra.estimate = true
+  // estimate from its last reading; with no reading at all, the card says it
+  // reads when a session opens on it (not that the background check will).
+  if (!tokenUsableNow(creds) || awaitingSignIn(profileId)) extra.estimate = true
   if (figure) return okOf(base, figure, { stale: true, ...extra })
   return { ...noReading(base), ...extra }
 }

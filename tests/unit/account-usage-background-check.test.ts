@@ -11,7 +11,8 @@
 //  - a 429 pauses the whole queue until its Retry-After;
 //  - a read refused for its sign-in (401, 403) is not tried again until that
 //    account's credentials file is written again; for the primary, a newer
-//    sign-in in the user's own ~/.claude clears it too.
+//    sign-in in the user's own ~/.claude clears it too; the refused request
+//    still counts as the account's request of its three hours.
 //
 // No process starts and nothing goes on the network: https is faked, every
 // folder is a temp one, and every value is synthetic.
@@ -20,6 +21,7 @@ import * as fs from 'node:fs'
 import * as nodeOs from 'node:os'
 import * as path from 'node:path'
 import type { AccountProfile } from '../../src/shared/account-types'
+import { USAGE_DETAIL_NO_READING } from '../../src/shared/usage-types'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -270,13 +272,39 @@ describe('a read refused for its sign-in', () => {
     startAccountUsageChecker()
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + CHECK_SPACING_MS)
     expect(h.requests).toHaveLength(2)
-    await vi.advanceTimersByTimeAsync(MIN)
+    // Both accounts' three hours are up. Then p-2's own file is written, and
+    // the user's own ~/.claude (not p-1's folder, p-1 is not the primary).
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS)
+    expect(h.requests).toHaveLength(2)
     signIn('p-2', Date.now() + 9 * HOUR, Date.now())
-    signIn(null, Date.now() + 9 * HOUR, Date.now()) // not the primary's folder for p-1
+    signIn(null, Date.now() + 9 * HOUR, Date.now())
     await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
     expect(h.requests).toHaveLength(3) // p-2 only
     await vi.advanceTimersByTimeAsync(6 * HOUR)
     expect(h.requests).toHaveLength(3)
+  })
+
+  // The refused request was a request: a sign-in written soon after it brings
+  // the account back at its three hours, not ten minutes after the refusal.
+  it('a sign-in written inside the three hours brings no second request before they are up', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    h.status = 401
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    const first = h.requests[0].at
+    h.status = 200
+    await vi.advanceTimersByTimeAsync(11 * MIN)
+    // Claude Code writes the sign-in again (a session opened on it, then ended).
+    signIn('p-1', Date.now() + 9 * HOUR, Date.now())
+    // Its card counts down to the three hours, not to the next turn.
+    expect((await accountUsageNow('p-1')).nextCheckAt).toBe(first + IDLE_CHECK_INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS - 12 * MIN - 1_000)
+    expect(h.requests).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 2_000)
+    expect(h.requests).toHaveLength(2)
+    expect(h.requests[1].at - first).toBeGreaterThanOrEqual(IDLE_CHECK_INTERVAL_MS)
   })
 })
 
@@ -329,6 +357,48 @@ describe('an idle account no check will read is an estimate (#509)', () => {
     expect((await accountUsageNow('p-1')).estimate).toBe(true)
     signIn('p-1', Date.now() + 9 * HOUR, Date.now())
     expect((await accountUsageNow('p-1')).estimate).toBeUndefined()
+  })
+})
+
+// An idle account with no reading at all, that no check will read, must not be
+// told "the background check reads it": that is not so until a session opens.
+describe('an idle account with no reading at all (#509)', () => {
+  it('one a check will read: no estimate (its card says the background check reads it)', async () => {
+    h.profiles = [profile('p-valid')]
+    signIn('p-valid', NOW + 48 * HOUR)
+    const card = await accountUsageNow('p-valid')
+    expect(card.status).toBe('error')
+    expect(card.detail).toBe(USAGE_DETAIL_NO_READING)
+    expect(card.estimate).toBeUndefined()
+  })
+
+  it('its token lapsed: flagged, so its card says a session gives the first reading; no request', async () => {
+    h.profiles = [profile('p-lapsed')]
+    signIn('p-lapsed', NOW - MIN)
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(h.requests).toEqual([])
+    const card = await accountUsageNow('p-lapsed')
+    expect(card.status).toBe('error')
+    expect(card.detail).toBe(USAGE_DETAIL_NO_READING)
+    expect(card.estimate).toBe(true)
+  })
+
+  it('its read was refused and nothing was ever read: flagged until its sign-in is written again', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    h.status = 401
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    const refused = await accountUsageNow('p-1')
+    expect(refused.detail).toBe(USAGE_DETAIL_NO_READING)
+    expect(refused.estimate).toBe(true)
+    await vi.advanceTimersByTimeAsync(MIN)
+    signIn('p-1', Date.now() + 9 * HOUR, Date.now())
+    const again = await accountUsageNow('p-1')
+    expect(again.detail).toBe(USAGE_DETAIL_NO_READING)
+    expect(again.estimate).toBeUndefined()
   })
 })
 

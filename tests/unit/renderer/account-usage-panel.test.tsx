@@ -144,6 +144,18 @@ describe('AccountCard: identity, D2 and ages (usage track MP4)', () => {
     limited.unmount()
   })
 
+  // No check will read an idle account whose sign-in lapsed or was refused, so
+  // with no reading at all it must not promise one from the background check.
+  it('an account no check will read, with no reading at all, says a session gives the first one', () => {
+    const r = render(<AccountCard row={row({ status: 'error', detail: USAGE_DETAIL_NO_READING, estimate: true })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(r.container, 'account-usage-no-reading')?.textContent).toBe('No reading yet. It reads when you next open a session on it.')
+    expect(r.container.textContent).not.toMatch(/background check/i)
+    r.unmount()
+    const checked = render(<AccountCard row={row({ status: 'error', detail: USAGE_DETAIL_NO_READING, estimate: false })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(checked.container, 'account-usage-no-reading')?.textContent).toBe('No reading yet. The background check reads it.')
+    checked.unmount()
+  })
+
   // MP4 review F6: each bar names its bucket.
   it('each bar names the window it measures', () => {
     const r = render(<AccountCard row={row({ buckets: [bucket('5h', 34, at(15, 10)), bucket('Weekly', 58, at(9, 0, 30))] })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
