@@ -41,8 +41,12 @@ describe('a post-connect command that fails for a harmless reason (planning #486
 })
 
 describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path (planning #486, review NIT)', () => {
-  it('a saved sudo password or a login shell outside the sh family: a Codex session starts nothing and says what to change', () => {
+  // planning #488's review: a saved sudo password no longer stops a Codex
+  // session; one whose command calls no sudo by name goes through the helper
+  // all the same (route.ts: a helper-only tab is exempt from sudoNotByName).
+  it('a login shell outside the sh family: a Codex session starts nothing and says what to change; with a sudo not called by name it goes through the helper all the same', () => {
     const line = REMOTE_ROUTE_POINTS.find((p) => p.includes('Any tab\'s post-connect command keeps the usual SSH path'))
-    expect(line).toContain('a Codex session, which has no usual path, then starts nothing and says what to change.')
+    expect(line).toContain('A Codex session, which has no usual path, starts nothing on a shell outside the sh family and says what to change; with a sudo not called by name it goes through the helper all the same, and that sudo asks in the terminal.')
+    expect(line).not.toContain('then starts nothing')
   })
 })
