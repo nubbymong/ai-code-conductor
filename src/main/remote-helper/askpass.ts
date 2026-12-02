@@ -39,14 +39,14 @@
  *     The app asks in a dialog (deps.ask: sign-in-dialog.ts and the
  *     renderer's RemoteSignInDialog) only for an ssh started while the user
  *     is at that machine: within ASKING_WINDOW_MS of pressing Add or Check
- *     (retry) or opening its tab (asking). Several ssh asking the same thing
- *     at once share one dialog. The answer is held in memory for what the
- *     user started on that machine: the rest of its asking window as it
- *     stood when they answered, so the next steps of an Add, a Check or a
+ *     (retry), or Remove or opening its tab (asking). Several ssh asking the
+ *     same thing at once share one dialog. The answer is held in memory for
+ *     what the user started on that machine: the rest of its asking window as
+ *     it stood when they answered, so the next steps of an Add, a Check or a
  *     tab's start (each its own ssh) do not ask again (the recheck of
  *     planning #487, F2); and for the rest of the run when they tick Keep. A
- *     held answer the machine refused is dropped at once. An automatic step (a
- *     reconnect, the start-up list, a restored tab) shows no dialog: it
+ *     held answer the machine refused is dropped at once. An automatic step
+ *     (a reconnect, the start-up list, a restored tab) shows no dialog: it
  *     answers from what is held, or refuses, and its failure says that
  *     sign-in is needed (ASKPASS_TEXT.needed). Where no password answer can
  *     come to an ssh that is given no saved password (the user is not at that
@@ -58,12 +58,12 @@
  *     recheck of planning #487, F1). A password question the user cancels, or
  *     lets time out, ends that ssh before the askpass answers (SignInLease.
  *     setAbort), for the same reason: the askpass's own refusal would be sent
- *     as one empty password, a failed try the user's cancel must not make (the
- *     second recheck, F3). A passphrase question that is cancelled does not
- *     end it: a key that does not load sends nothing to the machine. A typed
- *     password on a machine's first connection (an Add) goes after ssh's
- *     accept-new, as a plain SSH tab's goes after its yes; the dialog says
- *     so. A saved password never does.
+ *     as one empty password, a failed try the user's cancel must not make
+ *     (the second recheck, F3). A passphrase question that is cancelled does
+ *     not end it: a key that does not load sends nothing to the machine. A
+ *     typed password on a machine's first connection (an Add) goes after
+ *     ssh's accept-new, as a plain SSH tab's goes after its yes; the dialog
+ *     says so. A saved password never does.
  *   - Nothing else: a host key question, a one-time code and a
  *     keyboard-interactive prompt are refused (ssh-exec.ts also asks ssh
  *     for key and password sign-in only); at most ASKPASS_PROMPTS_MAX
@@ -125,8 +125,8 @@ export const ASKPASS_MIN_SSH: readonly [number, number] = [8, 4]
 export const ASKPASS_PROMPTS_MAX = 4
 /** The longest saved password released, in bytes (askpass.rs ANSWER_MAX). */
 export const ASKPASS_PASSWORD_MAX = 1024
-/** How long after the user pressed Add or Check, or opened a tab, an ssh to
- *  that machine may ask them for a passphrase or a password. */
+/** How long after the user pressed Add, Check or Remove, or opened a tab, an
+ *  ssh to that machine may ask them for a passphrase or a password. */
 export const ASKING_WINDOW_MS = 3 * 60_000
 /** The longest line the server reads: the askpass's request is far shorter. */
 const LINE_MAX = 8 * 1024
@@ -198,13 +198,14 @@ export interface SshSignIn {
   /** The user pressed Check or Add for `target`: a password it refused may be
    *  tried again, and its ssh may ask the user (asking). */
   retry(target: SshTarget): void
-  /** The user opened a tab on `target`: for ASKING_WINDOW_MS its ssh may ask
-   *  them for a passphrase or a password (not while a saved password it
-   *  refused is held back, which clears only on retry or a new password: that
-   *  machine's ssh signs in by key and asks nothing; nor where the app has a
-   *  problem of its own, problem()). A saved password the app cannot use
-   *  (different ones, one unreadable, one too long) holds nothing back: the
-   *  user's own dialogs still open (the second recheck, F1). */
+  /** The user opened a tab on `target`, or pressed Remove (machines.ts): for
+   *  ASKING_WINDOW_MS its ssh may ask them for a passphrase or a password (not
+   *  while a saved password it refused is held back, which clears only on
+   *  retry or a new password: that machine's ssh signs in by key and asks
+   *  nothing; nor where the app has a problem of its own, problem()). A saved
+   *  password the app cannot use (different ones, one unreadable, one too
+   *  long) holds nothing back: the user's own dialogs still open (the second
+   *  recheck, F1). */
   asking?(target: SshTarget): void
   /** Stop the server (tests; the app's lasts its run). */
   close(): Promise<void>
@@ -470,19 +471,19 @@ export class AskpassBroker implements SshSignIn {
     // exactly as before (BatchMode, accept-new on a first connection); the
     // reason a saved one was not given is only the note a Permission denied shows.
     const keyOnly = (why: string | null): SignInAnswer => (why === null ? null : { keyOnly: ASKPASS_TEXT.notSent(why) })
-    // A saved password the machine refused is held back until the user
-    // presses Check or Add, or saves another password. Until then every ssh
-    // to that machine signs in by key exactly as before, inside an asking
-    // window or past it, whatever is held or needed: no askpass and
-    // BatchMode on, so no step reaches the machine's password prompt (one
-    // the askpass leaves unanswered still ends in a password try ssh sends
-    // empty, which the machine can count against the account), and nothing
-    // is asked for that machine (the live check of planning #487). A saved
-    // password the app cannot use (configs that keep different passwords, one
-    // that does not read or is too long) is not held back: an ssh to such a
-    // machine at the user's press (Add, Check, a tab) still gets the user's
-    // own dialogs, a key's passphrase included (the second recheck, F1); what
-    // it keeps is only the note a Permission denied shows.
+    // A saved password the machine refused is held back until the user presses
+    // Check or Add, or saves another password. Until then every ssh to that
+    // machine signs in by key exactly as before, inside an asking window or
+    // past it, whatever is held or needed: no askpass and BatchMode on, so no
+    // step reaches the machine's password prompt (one the askpass leaves
+    // unanswered still ends in a password try ssh sends empty, which the
+    // machine can count against the account), and nothing is asked for that
+    // machine (the live check of planning #487). A saved password the app
+    // cannot use (configs that keep different passwords, one that does not
+    // read or is too long) is not held back: an ssh to such a machine at the
+    // user's press (Add, Check, Remove, a tab) still gets the user's own
+    // dialogs, a key's passphrase included (the second recheck, F1); what it
+    // keeps is only the note a Permission denied shows.
     if (heldBack) return keyOnly(keyNote)
     // The app's own problem (no askpass program, one in a folder it cannot
     // start, an ssh older than 8.4) asks nothing of the user either, a press

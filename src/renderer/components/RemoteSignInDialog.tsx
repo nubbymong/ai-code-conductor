@@ -2,7 +2,7 @@
 //
 // 2.1.3-beta.26 (planning #487): the session helper's ssh asks for a key
 // passphrase, or a password for a machine none of whose configs keeps a saved
-// password the app can use, while the user is at that machine (they pressed Add or Check on the Machines page, or
+// password the app can use, while the user is at that machine (they pressed Add, Check or Remove on the Machines page, or
 // opened a tab there). Main sends each question (IPC.REMOTE_SIGN_IN_ASK,
 // shared/remote-sign-in.ts); this shows them one at a time and sends the
 // answer back once (Sign in, or Cancel). Main holds the answer in memory

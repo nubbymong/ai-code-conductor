@@ -136,8 +136,8 @@ instance of it. You can run many sessions from the same config.
   and Windows keeps no plain short (8.3) name for it, or when this
   computer's ssh is older than OpenSSH 8.4. A key with a passphrase, or a
   password for a machine none of whose configs keeps a saved password the
-  app can use, is asked for in a dialog when you press Add or Check on the
-  Machines page or open (or re-attach) a tab there. Tick **Keep** to have the app hold it in memory for the rest of the
+  app can use, is asked for in a dialog when you press Add, Check or Remove on
+  the Machines page or open (or re-attach) a tab there. Tick **Keep** to have the app hold it in memory for the rest of the
   run, so a reconnect can use it; nothing is written to disk, and an answer
   the machine refuses is dropped at once. Without Keep, one answer still
   serves every step of what you started (an Add, a Check, or a tab's start,

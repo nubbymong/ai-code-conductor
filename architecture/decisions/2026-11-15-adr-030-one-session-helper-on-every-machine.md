@@ -215,13 +215,13 @@ Rows are numbered so that "does not own" can name the owner.
   asks each machine's helper which sessions are running (a short-lived list
   mode, no daemon), and the Machines page shows them with Re-attach and End. A
   host that needs a typed password is asked when the user opens it (as built
-  in 2.1.3-beta.26, planning #487: also when the user presses Add or Check;
-  an automatic reconnect asks nothing, uses an answer the user asked the app
-  to keep for the run, and otherwise says sign-in is needed). A session
-  already under tmux at the remote cutover stays on the old path until it
-  ends. From 2.1.3-beta.19 (section 1.2): a session already under tmux stays
-  on the old path until it ends, enforced by the registry tmux entry and the
-  open-tab checks. An SSH Persistent tab through the helper is held by an
+  in 2.1.3-beta.26, planning #487: also when the user presses Add, Check or
+  Remove; an automatic reconnect asks nothing, uses an answer the user asked
+  the app to keep for the run, and otherwise says sign-in is needed). A
+  session already under tmux at the remote cutover stays on the old path until
+  it ends. From 2.1.3-beta.19 (section 1.2): a session already under tmux
+  stays on the old path until it ends, enforced by the registry tmux entry and
+  the open-tab checks. An SSH Persistent tab through the helper is held by an
   until-ended holder (S25's second kind, `hold --until-ended`): with nobody
   attached it ends once its program has exited; until an app has attached for
   the first time, no sooner than the default 120 s after its start. It also
@@ -297,7 +297,7 @@ cut over.
 | Persistence, resume and update | Nothing survives the main process | A tmux ladder on POSIX hosts; Windows hosts have no re-attach | The holder survives an update, a crash and a dropped link on every system; replay by offset; tabs re-open and re-attach; the CLI's own resume only after a machine restart |
 | Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines |
 | Containers and sudo | Not applicable | A typed entry command and a typed sudo password | Container entry as a helper step; sudo through askpass frames. **As built in 2.1.3-beta.26 (planning #488):** sudo in a post-connect command, by its name, runs as `sudo -A` with the helper's asker mode as its askpass (a fixed step of both post-connect wrappers defines a `sudo` function for the command only, and forgets it after); the asker asks the session's holder (capability `sudo`, protocol section 15), which passes the ask to the app's connection; the app answers the first ask carrying its launch's one-time token with the config's saved sudo password, once, before the CLI's first hook event or status line and within 120 s, and declines every other. The password goes over the session's connection only, never in a launch, an argument, a variable or a log line. A Terminal only tab in a container runs its container's entry (the app's composed `exec` or `start`) as a step after its post-connect command, so it goes through the helper too; after the entry it prints one neutral line (`CONTAINER_LEFT`) before its login shell on the machine takes the tab. A CLI tab in a container keeps the usual SSH path (Codex: starts nothing): its CLI would run inside the container, where the helper is not, and placing one there (protocol section 14) is not built. A config that saves a sudo password while its command (with a Terminal only tab's entry) calls no sudo by that name keeps the usual SSH path, which types the password at any sudo prompt (`ROUTE_WHY.sudoNotByName`, planning #488's review); a Codex tab and a kept tab, which have no usual path, go through the helper all the same. Not answered, so asked in the terminal: a sudo inside a script or called by its full path beside one called by name, `su`, `doas`, a sudo typed later. An ask the app declines (every ask after its one answer: a wrong saved password, a second sudo on a machine that asks for every one) is asked in the terminal by the asker itself, as an askpass on a terminal does (`/dev/tty`, echo off), and with no terminal to ask in it fails as before. The CI job's live check runs a real sudo with a password rule and `sudo docker exec -it` into a real container (P5's "not measured" engine step) |
-| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password for a machine none of whose configs keeps one the app can use, typed in the app's dialog for an ssh the user started (Add, Check, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
+| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password for a machine none of whose configs keeps one the app can use, typed in the app's dialog for an ssh the user started (Add, Check, Remove, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
 | Remote host kinds | Not applicable | Live packs for Linux and macOS hosts and a prototype Windows path | The helper on Linux (x64, arm64, 32-bit ARM), macOS and Windows hosts (D10); anything else is a labelled plain terminal |
 | App accounts | Windows and Linux, by moving the home folder; off on macOS | The host's own login | D7: Token or Standard login per account; remote by Token in the launch frame, or the host's own login by the per-machine switch |
@@ -1141,9 +1141,9 @@ whose configs keep a password the app cannot use, different ones, one that does 
 too long, is not held back: its saved password is not sent, but its ssh at the user's press
 gets the dialogs below, a key's passphrase included); a key's passphrase and a password for a
 machine none of whose configs keeps a saved password the app can use, typed by the user in the
-app's dialog, asked only for an ssh started while
-the user is at that machine (Add, Check, a tab opened or re-attached; a restored tab is not),
-shared by ssh asking the same at once, held in memory for the steps of what the user started
+app's dialog, asked only for an ssh started while the user is at that machine (Add, Check,
+Remove, a tab opened or re-attached; a restored tab is not), shared by ssh asking the same at
+once, held in memory for the steps of what the user started
 there (to the end of that three-minute window, so one press asks once) and for the run only
 when the user ticks Keep, and dropped at once when the machine refuses it; such an ssh keeps the
 sign-in methods the user's own ssh configuration names and turns off only keyboard-interactive,

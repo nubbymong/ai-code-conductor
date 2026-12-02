@@ -812,6 +812,11 @@ export class RemoteMachines {
       return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ~/.aicc there stays.${text}` }
     }
     const target = { host: m.host, port: m.port, user: m.user }
+    // The user's own press (the recheck at the lane merge, F5): its ssh may
+    // ask them for a key's passphrase or a typed password, as a Check's and a
+    // tab's may (askpass.ts asking). Not retry: a saved password the machine
+    // refused stays held back, so a Remove does not send it again.
+    this.deps.runner.signIn?.asking?.(target)
     const install = this.installId()
     // The holders first: a session still held there keeps the folder.
     const nonce = newNonce()

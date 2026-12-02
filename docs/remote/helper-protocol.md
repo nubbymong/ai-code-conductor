@@ -264,7 +264,7 @@ for key '<file>': `) and a password for such a machine (the prompt
 above), typed in the app's dialog (main's `sign-in-dialog.ts`, the renderer's
 `RemoteSignInDialog`, `machines:remote:signInAsk` and `machines:remote:signInAnswer`,
 the answer from the app window's main frame only). The dialog is shown only for an ssh
-started while the user is at that machine: within three minutes of Add, Check, or
+started while the user is at that machine: within three minutes of Add, Check, Remove, or
 opening or re-attaching a tab there. Several ssh asking the same thing at once share
 one dialog; it waits 90 s (the askpass waits 120 s, and the exec's own timer waits
 while it is open). The answer is held in main's memory for what the user started on

@@ -431,6 +431,35 @@ describe('remote machines: a key with a passphrase, asked once for what the user
       await broker.close()
     }
   })
+
+  // The recheck at the lane merge, F5: a Remove is the user's own press too.
+  // Past the Add's window it got key sign-in only, so its list failed with
+  // "could not be reached", and Remove anyway forgot the machine and left
+  // ~/.aicc there.
+  it('a Remove past the Add\'s window asks once, and its list and remove ssh both sign in with that passphrase', async () => {
+    const { broker, ssh, asked, signedIn, later } = passphraseHost()
+    try {
+      const m = machines(ssh)
+      const q = await m.prepare(CONFIGS, 'cfg-key')
+      if (!q.ok) throw new Error(q.message)
+      const added = await m.add(q.token)
+      expect(added.ok, added.message).toBe(true)
+      expect(asked).toHaveLength(1)
+      later(ASKING_WINDOW_MS + 1)
+      ssh.calls.length = 0
+      signedIn.length = 0
+      const removed = await m.remove(m.list()[0].did)
+      expect(removed.ok, removed.message).toBe(true)
+      expect(removed.message).toBe('Removed the session helper from Rocky (dev@rocky.lan:22).')
+      expect(ssh.scripts()).toEqual(['list', 'remove'])
+      expect(signedIn).toEqual(['list', 'remove'])
+      expect(asked).toHaveLength(2)
+      expect(asked[1]).toEqual({ kind: 'passphrase', machine: 'dev@rocky.lan:22', subject: KEY_FILE, firstConnection: false })
+      expect(m.list()).toEqual([])
+    } finally {
+      await broker.close()
+    }
+  })
 })
 
 // The live check of planning #487, at the unit level: its first dispatch
@@ -520,6 +549,36 @@ describe('remote machines: a saved password the machine refuses (the live check 
       const right = await m.check(did)
       expect(right.ok, right.message).toBe(true)
       expect(asked.map((x) => x.kind)).toEqual(['passphrase'])
+    } finally {
+      await broker.close()
+    }
+  })
+
+  // The recheck at the lane merge, F5: a Remove opens the asking window
+  // (asking), not a retry, so a saved password the machine refused stays held
+  // back: the Remove's ssh signs in by key as before and sends it no more.
+  it('a Remove after the machine refused its saved password does not send it again, and says why', async () => {
+    const { broker, ssh, asked, save, later } = passwordHost('the right password')
+    try {
+      const m = machines(ssh)
+      const q = await m.prepare(CONFIGS, 'cfg-pass')
+      if (!q.ok) throw new Error(q.message)
+      expect((await m.add(q.token)).ok).toBe(true)
+      const did = m.list()[0].did
+      later(ASKING_WINDOW_MS + 1)
+      save('a wrong password')
+      expect((await m.check(did)).message).toContain(ASKPASS_TEXT.passwordRefused)
+      later(ASKING_WINDOW_MS + 1)
+      ssh.calls.length = 0
+      const removed = await m.remove(did)
+      expect(removed).toMatchObject({ ok: false, notAnswering: true })
+      expect(removed.message).toContain(`could not be reached: ${ASKPASS_TEXT.notSent(ASKPASS_TEXT.refusedBefore)}.`)
+      expect(removed.message).not.toContain(ASKPASS_TEXT.passwordRefused)
+      expect(ssh.scripts()).toEqual(['list'])
+      expect(ssh.calls[0].args).toContain('BatchMode=yes')
+      expect(ssh.calls[0].env?.[ASKPASS_TOKEN_ENV]).toBeUndefined()
+      expect(asked).toEqual([])
+      expect(m.list().map((x) => x.did)).toEqual([did])
     } finally {
       await broker.close()
     }
