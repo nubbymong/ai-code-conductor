@@ -930,7 +930,7 @@ describe('remote machines: a Check names the ended sessions\' folders it removes
     const base = ssh.host
     // Claude Code is not found there any more: the Check fails after its sweep.
     ssh.host = { answer: (c) => (c.script === 'probe' ? { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', claude: '' }) } : base.answer(c)) }
-    expect(await m.check(did)).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: Claude Code was not found on it (not on the PATH of its login shell). Removed the files of 2 ended sessions there (52 KB).' })
+    expect(await m.check(did)).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: Neither Claude Code nor Codex was found on it (not on the PATH of its login shell). Removed the files of 2 ended sessions there (52 KB).' })
   })
 
   it('Add removes no session folder: a machine just added runs no sweep', async () => {
