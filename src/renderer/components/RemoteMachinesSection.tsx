@@ -16,9 +16,12 @@ import type { ProviderId } from '../../shared/providers'
 import { ProviderMark } from './sidebar/Badges'
 import { PROVIDER_NAMES } from '../provider-names'
 import {
-  adoptTitleOn, adoptableIds, earlierInstallStayText, elsewhereStayText, hostAccountNamer, hostEarlierInstall, hostElsewhere, listingCount, machineAccountLine, machineLabel, oldMarkerStayText, machineOwnSignOutText, ownStaysText, removeListing, removeNotAnsweringText, sessionMachine, signInOnTitle,
+  adoptTitleOn, adoptableIds, earlierInstallStayText, elsewhereStayText, hostAccountNamer, hostEarlierInstall, hostElsewhere, joinListings, listingCount, machineAccountLine, machineLabel, oldMarkerStayText, machineOwnSignOutText, ownStaysText, removeListing, removeNotAnsweringText, sessionMachine, signInOnTitle,
 } from '../utils/hostAccounts'
 import { openHostSignInTab } from '../utils/hostSignIn'
+import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { registryHostAccounts, registryHostNamer, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
+import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import { MachineMark } from './MachineMark'
 import type { MachineKind } from '../../shared/machine-kinds'
 import {
@@ -52,7 +55,8 @@ import {
 // name, a dot with a few words, and small buttons; the longer sentence is the
 // hover text.
 
-/** The only provider whose accounts sign in on machines in this release. */
+/** The provider whose account profiles sign in on machines (2.1.3-beta.25
+ *  plan phase 4: a registry provider's, Codex's, are listed after them). */
 const HOST_PROVIDER: ProviderId = 'claude'
 
 interface Notice { ok: boolean; text: string }
@@ -62,7 +66,9 @@ interface Notice { ok: boolean; text: string }
  *  (the longer sentence is the hover text), and Sign in, Sign out or Adopt.
  *  The card is the machine's own, so the words and buttons leave its name out;
  *  each button's hover text and accessible name keep it. */
-function AccountRow({ who, said, line, label, busy, switchOn, tabOpen, onSignIn, onSignOut, onAdopt, adoptTitle }: {
+function AccountRow({ provider = HOST_PROVIDER, who, said, line, label, busy, switchOn, tabOpen, onSignIn, onSignOut, onAdopt, adoptTitle }: {
+  /** 2.1.3-beta.25 phase 4: whose account it is (its mark and name). */
+  provider?: ProviderId
   who: string
   /** Final review (F-3): how a sentence names it (CardAccounts.nameOf). */
   said: string
@@ -79,10 +85,10 @@ function AccountRow({ who, said, line, label, busy, switchOn, tabOpen, onSignIn,
   adoptTitle?: string
 }) {
   return (
-    <div className={`${ROW_CLASS} grid-cols-[16px_minmax(5rem,1fr)_minmax(104px,auto)_auto]`} data-testid="remote-account-row" data-who={who}>
-      <span title={PROVIDER_NAMES[HOST_PROVIDER]}><ProviderMark providerId={HOST_PROVIDER} size={14} /></span>
+    <div className={`${ROW_CLASS} grid-cols-[16px_minmax(5rem,1fr)_minmax(104px,auto)_auto]`} data-testid="remote-account-row" data-who={who} data-provider={provider}>
+      <span title={PROVIDER_NAMES[provider]}><ProviderMark providerId={provider} size={14} /></span>
       <span className="truncate font-medium min-w-0" style={{ color: 'var(--text-primary)' }} title={who}>
-        {who}<span className="sr-only"> {PROVIDER_NAMES[HOST_PROVIDER]}</span>
+        {who}<span className="sr-only"> {PROVIDER_NAMES[provider]}</span>
       </span>
       <RowState tone={line.tone} text={line.text} more={line.sub ?? line.title} muted={line.muted} testId="remote-account-state" moreTestId="remote-account-sub" />
       <span className="justify-self-end flex items-center gap-1.5">
@@ -239,6 +245,8 @@ function SystemLine({ os, arch, muted, testId }: { os: string; arch?: string; mu
 /** 2.1.3-beta.20 section 5: what a machine's card shows of its accounts, and
  *  what its rows do. Absent: an app without the accounts doors. */
 interface CardAccounts {
+  /** 2.1.3-beta.25 plan phase 4: whose accounts these are. Absent: Claude Code's. */
+  provider?: ProviderId
   /** The machine's last read (undefined: never read this run). */
   read: HostMachineAccounts | undefined
   /** This computer's Claude Code accounts, in their order: id and name. */
@@ -260,7 +268,7 @@ interface CardAccounts {
   adoptTitle: string
 }
 
-function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, keptWhy, onReattach, onEnd, accounts }: {
+function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, keptWhy, onReattach, onEnd, accounts, moreAccounts = [] }: {
   m: RemoteMachineView
   /** The time the card's "Seen" words are counted from. */
   now: number
@@ -281,6 +289,10 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   onEnd: (row: KeptRow) => void
   /** 2.1.3-beta.20 section 5 (frame 4): its accounts. */
   accounts?: CardAccounts
+  /** 2.1.3-beta.25 plan phase 4: the accounts of each provider whose
+   *  accounts sign in on machines as registry accounts (Codex), each set
+   *  listed after them, with the same rows. */
+  moreAccounts?: CardAccounts[]
 }) {
   // The Remove question: as asked, or again in the not-answering words
   // after a Remove that could not reach the machine (frame 4's variant).
@@ -290,7 +302,8 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   const label = machineLabel(m)
   // Final review round 3 (F3-1): with no accounts listed, no id is one this computer holds.
   const nameOf = accounts?.nameOf ?? hostAccountNamer([], undefined)
-  const listing = removeListing(accounts?.read, nameOf)
+  // 2.1.3-beta.25 phase 4: Remove signs out every provider's folders there, so its listing names them all.
+  const listing = moreAccounts.reduce((l, set) => joinListings(l, removeListing(set.read, set.nameOf)), removeListing(accounts?.read, nameOf))
   // How many accounts Remove signs out there first (its counted item counts each).
   const signingOut = listingCount(listing)
   const down = !m.reachable
@@ -299,37 +312,45 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
     const r = await onRemove(forget)
     if (r && !r.ok && r.notAnswering && !forget) { onAsk(); setConfirming('not-answering') }
   }
+  // 2.1.3-beta.25 phase 4: the set an account id is in (each provider's ids are its own shape).
+  const setOf = (profileId: string): CardAccounts | undefined => [accounts, ...moreAccounts].find((x) => x?.profiles.some((p) => p.id === profileId) || x?.read?.accounts.some((a) => a.profileId === profileId))
   const signOut = async (profileId: string, confirmed: boolean) => {
-    if (!accounts) return
+    const set = setOf(profileId)
+    if (!set) return
     setOwnConfirm(null)
-    const a = accounts.read?.accounts.find((x) => x.profileId === profileId)
+    const a = set.read?.accounts.find((x) => x.profileId === profileId)
     // The last read says it is the machine's own sign-in: ask before anything runs.
     if (!confirmed && a?.state === 'machine-own' && !a.folder) { onAsk(); setOwnConfirm(profileId); return }
-    if ((await accounts.onSignOut(profileId, confirmed)) === 'confirm') { onAsk(); setOwnConfirm(profileId) }
+    if ((await set.onSignOut(profileId, confirmed)) === 'confirm') { onAsk(); setOwnConfirm(profileId) }
   }
-  const accountOf = (id: string): HostAccountSignIn | undefined => accounts?.read?.accounts.find((x) => x.profileId === id)
-  const rowOf = (p: { id: string; name: string }) => {
-    const a = accountOf(p.id)
-    const why = accounts?.read && !accounts.read.ok ? accounts.read.why : undefined
+  const accountOf = (id: string, set: CardAccounts | undefined = accounts): HostAccountSignIn | undefined => set?.read?.accounts.find((x) => x.profileId === id)
+  const rowOf = (p: { id: string; name: string }, set: CardAccounts | undefined = accounts) => {
+    const a = accountOf(p.id, set)
+    const why = set?.read && !set.read.ok ? set.read.why : undefined
+    const said = (set?.nameOf ?? nameOf)(p.id)
     return (
       <AccountRow
         key={p.id}
+        {...(set?.provider ? { provider: set.provider } : {})}
         who={p.name}
-        said={nameOf(p.id)}
-        line={machineAccountLine(a, label, nameOf(p.id), { why, elsewhere: hostElsewhere(accounts?.read, p.id), earlierInstall: hostEarlierInstall(accounts?.read, p.id) })}
-        onAdopt={() => accounts?.onAdopt()}
-        adoptTitle={accounts?.adoptTitle ?? ''}
+        said={said}
+        line={machineAccountLine(a, label, said, { why, elsewhere: hostElsewhere(set?.read, p.id), earlierInstall: hostEarlierInstall(set?.read, p.id) })}
+        onAdopt={() => set?.onAdopt()}
+        adoptTitle={set?.adoptTitle ?? ''}
         label={label}
         busy={busy}
         switchOn={switchOn}
-        tabOpen={accounts?.tabOn(p.id) ?? false}
-        onSignIn={() => accounts?.onSignIn(p.id)}
+        // Sign out is never offered while a tab on that account runs there (main refuses it too).
+        tabOpen={set?.tabOn(p.id) ?? false}
+        onSignIn={() => set?.onSignIn(p.id)}
         onSignOut={() => { void signOut(p.id, false) }}
       />
     )
   }
-  const summary = accounts
-    ? accountsSummary(accounts.profiles.map((p) => ({ name: p.name, mark: accountMark(accountOf(p.id), accounts.read) })))
+  // 2.1.3-beta.25 phase 4: every provider's accounts in the one fold, Claude Code's first.
+  const sets = [accounts, ...moreAccounts].filter((x): x is CardAccounts => !!x && x.profiles.length > 0)
+  const summary = sets.length > 0
+    ? accountsSummary(sets.flatMap((set) => set.profiles.map((p) => ({ name: p.name, mark: accountMark(accountOf(p.id, set), set.read) }))))
     : ''
   // The one line under the address: why it is not checked, and the tabs that run through it.
   // It is a warning only while it carries the Not checked words (a Not
@@ -381,10 +402,10 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         {switchOn && m.persistentNote && <div className="text-[11px] mt-1" style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</div>}
         {keptWhy && <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</div>}
       </CardHead>
-      {accounts && accounts.profiles.length > 0 && <AccountsFold summary={summary} rows={accounts.profiles.map(rowOf)} />}
+      {sets.length > 0 && <AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} />}
       {ownConfirm && (
         <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={CONFIRM_CLASS} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
-          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, nameOf(ownConfirm))}</span>
+          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, (setOf(ownConfirm)?.nameOf ?? nameOf)(ownConfirm))}</span>
           <DialogButton variant="danger-solid" onClick={() => { void signOut(ownConfirm, true) }} disabled={busy}>Sign out {label}&apos;s own sign-in</DialogButton>
           <DialogButton variant="ghost" onClick={() => setOwnConfirm(null)} disabled={busy}>Keep it</DialogButton>
         </div>
@@ -569,6 +590,10 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
   // 2.1.3-beta.20 section 5: each machine's accounts (its last read, kept
   // with the account cards' in the store), and this computer's accounts.
   const hostByDid = useHostAccountsStore((s) => s.byDid)
+  // 2.1.3-beta.25 plan phase 4: every provider's reads, and the registry's accounts.
+  const hostByProvider = useHostAccountsStore((s) => s.byProvider)
+  const providerSnapshot = useProviderAccountsStore((s) => s.snapshot)
+  const registryProviders = registryHostProviders()
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const aliases = useSettingsStore((s) => s.settings.accountAliases)
   const accountsDoor = typeof remote?.accounts === 'function'
@@ -671,7 +696,7 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
         profiles: accountList,
         nameOf,
         // A tab on that account runs on this machine (Sign out waits for it; main refuses it too).
-        tabOn: (profileId) => openSessions.some((s) => s.sessionType === 'ssh' && !s.shellOnly && !s.ptyExited && s.profileId === profileId && sessionMachine(s, [m]) !== undefined),
+        tabOn: (profileId) => openSessions.some((s) => s.sessionType === 'ssh' && !s.shellOnly && !s.ptyExited && sessionHostAccountId(s) === profileId && sessionMachine(s, [m]) !== undefined),
         // Round 2 (R2-1): the notice host asks first, naming the folders main may adopt.
         onAdopt: () => {
           setNotice(null)
@@ -697,6 +722,32 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
         },
       }
     : undefined
+  // 2.1.3-beta.25 plan phase 4: each registry provider's accounts (Codex's) on
+  // each card, with the same rows: Sign in opens its own CLI's sign-in there,
+  // Sign out its own CLI's sign-out, and never while a tab on it runs there.
+  const registryOf = (m: RemoteMachineView): CardAccounts[] => (accountsDoor ? registryProviders : []).map((provider) => {
+    const listed = registryHostAccounts(providerSnapshot, provider)
+    const read = hostByProvider[provider]?.[m.did]
+    const named = registryHostNamer(listed, NOT_HELD_ACCOUNT)
+    const base = accountsOf(m) as CardAccounts
+    return {
+      ...base,
+      provider,
+      read,
+      profiles: listed.map((a) => ({ id: a.id, name: a.name })),
+      nameOf: named,
+      onAdopt: () => {
+        setNotice(null)
+        useHostAccountsStore.getState().askAdopt({ did: m.did, machineName: machineLabel(m), profileIds: adoptableIds(read, new Set(listed.map((a) => a.id))) })
+      },
+      adoptTitle: adoptTitleOn(machineLabel(m), read, listed.map((a) => ({ id: a.id, name: a.name, accountEmail: '' })), undefined),
+      onSignIn: (id) => {
+        setNotice(null)
+        const r = openHostSignInTab(m, id, provider)
+        if (!r.ok) setNotice({ ok: false, text: r.why })
+      },
+    }
+  })
 
   const ask = async () => {
     if (!choice) return
@@ -799,6 +850,7 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
                   onReattach={(row) => reattachRow(c.m.did, row)}
                   onEnd={(row) => endRow(c.m.did, row)}
                   accounts={accountsOf(c.m)}
+                  moreAccounts={registryOf(c.m)}
                 />
               ))}
         </ul>

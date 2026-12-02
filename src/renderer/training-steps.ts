@@ -262,7 +262,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper, on that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
+      'Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper, on its Codex account signed in on that machine, or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
       'The session header has a **Restart** menu: Restart carries on with the same conversation, or **Restart and pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',

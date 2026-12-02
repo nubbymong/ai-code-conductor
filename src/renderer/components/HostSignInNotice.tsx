@@ -26,6 +26,11 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import { isAccountActive } from '../../shared/account-types'
 import { openHostSignInTab } from '../utils/hostSignIn'
+import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { hostAccountsOf } from '../stores/hostAccountsStore'
+import { registryHostAccounts, registryHostNamer, sessionHostAccountId, signsInByRegistry } from '../utils/hostProviderAccounts'
+import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
+import type { ProviderId } from '../../shared/types'
 import { switchHelperTabAccount } from '../utils/helperSwitch'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton,
@@ -96,10 +101,23 @@ export function hostNoticeText(n: Pick<HostNotice, 'kind' | 'state' | 'identity'
 /** Round 4 (R4-5): the one naming the cards' Adopt hover text uses too.
  *  Final review round 3 (F3-1): as a sentence names it mid-way
  *  (NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT); sentenceStart where it starts one. */
-function useAccountName(): (profileId: string) => string {
+function useAccountName(provider?: ProviderId): (profileId: string) => string {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const aliases = useSettingsStore((s) => s.settings.accountAliases)
+  const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  // 2.1.3-beta.25 plan phase 4: a registry account (Codex) by the registry's name for it.
+  if (provider && signsInByRegistry(provider)) return registryHostNamer(registryHostAccounts(snapshot, provider), NOT_HELD_ACCOUNT)
   return hostAccountNamer(profiles, aliases)
+}
+
+/** 2.1.3-beta.25 plan phase 4: the accounts a notice of `provider` offers,
+ *  each with whether a tab may start on it: a registry provider's (Codex)
+ *  from the registry, else this computer's account profiles. */
+function useNoticeAccounts(provider?: ProviderId): Array<{ id: string; active: boolean }> {
+  const profiles = useAccountProfilesStore((s) => s.profiles)
+  const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  if (provider && signsInByRegistry(provider)) return registryHostAccounts(snapshot, provider)
+  return profiles.map((p) => ({ id: p.id, active: isAccountActive(p) }))
 }
 
 /** Round 1 (MINOR-4): a dialog gives the keyboard focus back to where it
@@ -115,9 +133,10 @@ function useReturnFocus(): void {
 function NoticeDialog({ notice }: { notice: HostNotice }) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === notice.sessionId) ?? null)
   const { restart } = useRestartSession(session, false)
-  const profiles = useAccountProfilesStore((s) => s.profiles)
+  // 2.1.3-beta.25 phase 4: the tab's own provider's accounts (a Codex session's are Codex's).
+  const profiles = useNoticeAccounts(notice.provider)
   const machines = useHostAccountsStore((s) => s.machines)
-  const nameOf = useAccountName()
+  const nameOf = useAccountName(notice.provider)
   useReturnFocus()
   const close = () => useHostAccountsStore.getState().closeNotice(notice.sessionId)
   // Cancel: nothing starts, or the tab stays on its account; it waits for nothing.
@@ -127,7 +146,7 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
   useEffect(() => { void useHostAccountsStore.getState().load() }, [])
   // A tab closed meanwhile: nothing to ask about.
   useEffect(() => { if (!session) close() })
-  const others = notice.signedInThere.filter((id) => profiles.some((p) => p.id === id && isAccountActive(p)))
+  const others = notice.signedInThere.filter((id) => profiles.some((p) => p.id === id && p.active))
   const [other, setOther] = useState(others[0] ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   if (!session) return null
@@ -139,7 +158,7 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
   const signIn = () => {
     const machine = machines.find((m) => m.did === notice.did)
     if (!machine) { setProblem(`${notice.machineName} is not on the Machines page's list any more.`); return }
-    const r = openHostSignInTab(machine, notice.profileId)
+    const r = openHostSignInTab(machine, notice.profileId, notice.provider)
     if (!r.ok) { setProblem(r.why); return }
     // Round 1 (MAJOR-1): the tab waits for THIS sign-in tab, while it is the
     // run it is now (a Restart or a Switch meanwhile drops the wait).
@@ -168,7 +187,7 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
   const adopt = () => {
     const store = useHostAccountsStore.getState()
     const heldIds = new Set(profiles.map((p) => p.id))
-    const acc = store.byDid[notice.did]
+    const acc = hostAccountsOf(store, notice.provider, notice.did)
     const more = acc?.mayBeEarlierInstall === true ? adoptableIds(acc, heldIds) : []
     store.dropWaits(notice.sessionId)
     close()
@@ -250,8 +269,10 @@ function HostRunner({ run }: { run: HostRun }) {
     useHostAccountsStore.getState().takeRun(run.id)
     if (!session || session.createdAt !== run.createdAt) return
     if (run.mode === 'restart') {
-      if (session.profileId !== run.profileId) return
-      restart(run.carry ? { profileId: run.profileId, carryConversation: true } : { profileId: run.profileId })
+      // 2.1.3-beta.25 phase 4: the account as the tab's kind names it (a Codex session's providerAccountId).
+      if (sessionHostAccountId(session) !== run.profileId) return
+      const pin = signsInByRegistry(session.provider) ? { providerAccountId: run.profileId } : { profileId: run.profileId }
+      restart(run.carry ? { ...pin, carryConversation: true } : pin)
     } else {
       switchHelperTabAccount(session, run.profileId, restart, { carry: run.carry })
     }

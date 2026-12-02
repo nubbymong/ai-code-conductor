@@ -1012,8 +1012,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // 2.1.3-beta.25 phase 2 (aicc_planning#481): Codex declares them, through
     // the session helper only (pty-manager's SSH branch never starts it the
     // usual way). Nothing of this computer's Codex is prepared for such a
-    // spawn: no account lease, realm or executable here. It runs on the
-    // machine's own Codex sign-in (Codex accounts on a machine are phase 4).
+    // spawn: no account lease, realm or executable here. It runs on its Codex
+    // account signed in on the machine (its providerAccountId, bound there by
+    // remote-helper/index.ts, plan phase 4), or on the machine's own sign-in.
     const codexSession = options?.provider === 'codex' && !options.shellOnly && !options.ssh
     const remoteProvider = options?.ssh ? (options.provider ?? launchProvider) : null
     if (remoteProvider) {

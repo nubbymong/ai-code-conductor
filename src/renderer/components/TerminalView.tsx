@@ -30,6 +30,7 @@ import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn }
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
+import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
@@ -1267,11 +1268,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             startSpawn(resolvedProfileId, step.fields, failure)
           }
           const doSpawn = (resolvedProfileId: string | undefined) => {
-            // 2.1.3-beta.25 phase 2: a Codex session on another machine runs on that
-            // machine's own Codex sign-in, so no account of this computer is
-            // resolved or confirmed for it (main prepares none for it either).
             if (provider === 'codex' && !shellOnly && !ssh) { void launchCodex(resolvedProfileId); return }
-            startSpawn(resolvedProfileId, {}, {})
+            // 2.1.3-beta.25 plan phase 4: a tab on another machine of a provider
+            // whose accounts sign in there as registry accounts (Codex) names
+            // its account as such; main binds it to that account's own sign-in
+            // there (a sign-in tab's too). With none, the machine's own sign-in.
+            // Nothing of this computer's sign-in is resolved or confirmed for it.
+            startSpawn(resolvedProfileId, remoteSpawnAccount(session, provider, !!ssh), {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted
           // account gate leaves the session unspawned and re-gates on remount.

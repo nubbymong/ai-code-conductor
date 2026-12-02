@@ -420,6 +420,25 @@ export function removeListing(acc: HostMachineAccounts | undefined, nameOf: (pro
   }
 }
 
+/** 2.1.3-beta.25 plan phase 4: two providers' Remove listings as one, since
+ *  Remove signs out every provider's folders there: `b` (another provider's,
+ *  Codex's) joins `a` only once it was read; the folders of accounts this
+ *  computer no longer holds are one counted item. */
+export function joinListings(a: RemoveListing, b: RemoveListing): RemoveListing {
+  if (!b.read) return a
+  const othersOf = (l: RemoveListing): number => l.signedIn.find((x) => x.key === 'others')?.count ?? 0
+  const others = othersOf(a) + othersOf(b)
+  const named = [...a.signedIn, ...b.signedIn].filter((x) => x.key !== 'others')
+  return {
+    signedIn: others > 0 ? [...named, { key: 'others', name: notHeldName(others), count: others }] : named,
+    own: a.own ?? b.own,
+    read: a.read || b.read,
+    elsewhere: a.elsewhere + b.elsewhere,
+    earlier: [...a.earlier, ...b.earlier],
+    oldMarker: [...a.oldMarker, ...b.oldMarker],
+  }
+}
+
 /** Where to end a sign-in the app could not sign out (main's END_IT_THERE). */
 export const END_SIGN_IN_THERE = 'in your Claude account settings on claude.ai'
 

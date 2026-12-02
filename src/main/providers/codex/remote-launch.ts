@@ -41,10 +41,22 @@
 // - What of a hook event the app keeps: its kind and Codex's conversation id
 //   (the resume above). The full keep-list, the status line, the account
 //   label and image paste come with later phases of the plan.
-// - No account: a Codex session runs on the machine's own Codex sign-in. Codex
-//   accounts signed in on a machine, each in a folder of its own as
-//   CODEX_HOME, are plan phase 4; until then a launch that names an account's
-//   folder, or a sign-in, is refused rather than run on the machine's own.
+// - Its account (2.1.3-beta.25 plan phase 4, aicc_planning#482): as Claude
+//   Code's accounts on a machine since 2.1.3-beta.20. A tab whose Codex
+//   account (its registry id, `providerAccountId`) is signed in on the
+//   machine runs with that account's own folder there,
+//   `~/.aicc/accounts/<account id>/`, as CODEX_HOME (core binds it and makes
+//   the folder: remote-helper/host-accounts.ts); a config with no account
+//   runs on the machine's own Codex sign-in (`~/.codex`). A sign-in tab
+//   (`signIn`) runs Codex's own device sign-in in that folder instead of a
+//   session (`codex login --device-auth`: a code to approve in a browser
+//   anywhere), so nothing is copied between machines. The package's remote
+//   accounts (CODEX_REMOTE_ACCOUNTS) name the rest: the sign-in's file and
+//   the claims of it a Check reads (the email, plan and expiry of its ID
+//   token, through the session helper's field mode, never a token), the
+//   folder's links into `~/.codex` (its conversations, prompts, skills and
+//   AGENTS.md, so a Switch Account carries a conversation), and `codex
+//   logout`. The folder's config.toml is Codex's own, never written.
 //
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
@@ -56,8 +68,9 @@ import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion } from './cli-contrac
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries } from './session-flags'
+import { isOpaqueId } from '../../../shared/providers/ids'
 import type { ConductorToolSwitches } from './conductor-tools'
-import type { ProviderRemoteLaunch, RemoteHelperCommands, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
+import type { ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 /** What of a hook event the app keeps for a Codex session on another machine in
  *  this phase: its kind, and the conversation it is in (codexRemoteConversation). */
@@ -144,15 +157,116 @@ export function codexRemoteLaunchFile(o: Pick<RemoteLaunchOptions, 'tools'>, hel
 }
 
 /** The CLI's own variables: the session helper's store and the holder's
- *  session, which its hook mode reads (HOOK_MODE_ENV). Throws for a store
- *  that is not an absolute path or a session id that breaks the helper's
- *  pattern. */
-export function codexRemoteEnv(helper: RemoteHelperCommands): Record<string, string> {
+ *  session, which its hook mode reads (HOOK_MODE_ENV), and (2.1.3-beta.25
+ *  phase 4) the account's own folder on the host as CODEX_HOME, for a tab on
+ *  an account signed in there. Throws for a store that is not an absolute
+ *  path or a session id that breaks the helper's pattern. */
+export function codexRemoteEnv(helper: RemoteHelperCommands, o: Pick<RemoteLaunchOptions, 'configDir'> = {}): Record<string, string> {
   if (!helper.store.startsWith('/') || CONTROL_RE.test(helper.store) || !SID_RE.test(helper.sid)) {
     throw new Error('the session helper\'s store or session on the host cannot be named to Codex\'s hooks safely')
   }
-  return { [HOOK_MODE_ENV.store]: helper.store, [HOOK_MODE_ENV.session]: helper.sid }
+  return { [HOOK_MODE_ENV.store]: helper.store, [HOOK_MODE_ENV.session]: helper.sid, ...codexHomeEnv(o) }
 }
+
+/** The variable that names Codex's home folder. */
+export const CODEX_HOME_VAR = 'CODEX_HOME'
+
+/** 2.1.3-beta.25 phase 4: CODEX_HOME for a launch on an account's own folder
+ *  on the host (`configDir`, which core makes: absolute, under the host
+ *  user's home); nothing for one on the machine's own sign-in. Throws for a
+ *  folder that is not an absolute path of plain characters. */
+export function codexHomeEnv(o: Pick<RemoteLaunchOptions, 'configDir'>): Record<string, string> {
+  if (o.configDir === undefined) return {}
+  if (!o.configDir.startsWith('/') || CONTROL_RE.test(o.configDir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
+  return { [CODEX_HOME_VAR]: o.configDir }
+}
+
+/** Codex's own device sign-in (the words cli-runner.ts runs as its
+ *  `login-device` here): a code shown in the tab, approved in a browser
+ *  anywhere, so the sign-in on the machine needs no browser there. */
+export const CODEX_SIGN_IN_ARGS: readonly string[] = Object.freeze(['login', '--device-auth'])
+
+/** 2.1.3-beta.25 phase 4: a sign-in tab's launch: Codex's own device sign-in
+ *  in the account's folder (its CODEX_HOME), with no session file, hook or
+ *  tool, and nothing kept of a status or hook event. Throws for a sign-in
+ *  with no account folder: it would sign in the machine's own. */
+function codexSignInLaunch(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteLaunch {
+  if (!o.configDir) throw new Error('a sign-in on the host needs the account\'s own folder there')
+  return { program: codexRemoteProgram(m), args: [...CODEX_SIGN_IN_ARGS], env: codexHomeEnv(o), files: [], statusKeep: [], hookKeep: [] }
+}
+
+/** The name of a Codex sign-in file on another machine: the machine's own,
+ *  under the host user's home, and an account folder's, in the folder. This
+ *  computer never opens it: the session helper there reads three claims of
+ *  its ID token through its field mode (CODEX_SIGN_IN_KEYS), never a token
+ *  (tests/wp1/legacy-codex-retired.test.ts allows this one name here). */
+export const CODEX_SIGN_IN_FILE = 'auth.json'
+
+/** 2.1.3-beta.25 phase 4: the claims of a Codex sign-in a Check reads, each a
+ *  key of the session helper's field mode (helper/src/claims.rs CLAIM_KEYS):
+ *  the email, plan and expiry (seconds) of the ID token in `auth.json`. The
+ *  helper gives back those claims only, never a token. */
+export const CODEX_SIGN_IN_KEYS = Object.freeze({
+  identity: 'tokens.id_token.email',
+  plan: 'tokens.id_token.chatgpt_plan_type',
+  expiresAt: 'tokens.id_token.exp',
+})
+
+/** 2.1.3-beta.25 phase 4: what an account's folder links into `~/.codex`:
+ *  the conversations (so a Switch Account on a machine continues one), the
+ *  saved prompts and skills, and the user's own AGENTS.md. Its sign-in and
+ *  config.toml stay its own. */
+export const CODEX_SHARED_FOLDERS: readonly string[] = Object.freeze(['sessions', 'prompts', 'skills'])
+export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md'])
+
+/** This computer's Codex accounts, as a machine's accounts list them: every
+ *  registry account of Codex that is not archived and is not this
+ *  computer's own sign-in (its ~/.codex, which no machine signs in), by its
+ *  registry id, named as the app names it (its identity's name, else its
+ *  label). This computer knows no email of a Codex account: a machine's
+ *  folder is taken as its account's by the folder (folderMatch). Throws
+ *  while the registry does not read, so a launch says so rather than "not
+ *  on this computer". */
+async function codexHostProfiles(): Promise<Array<{ id: string; name?: string }>> {
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  const snap = service?.snapshot()
+  if (!snap || snap.registry.mode !== 'ready') throw new Error('the Codex accounts of this computer did not read')
+  return snap.accounts
+    .filter((a) => a.providerId === CODEX_PROVIDER && a.lifecycle !== 'archived' && !a.external && isOpaqueId(a.id, 'account'))
+    .map((a) => {
+      const name = snap.identities.find((i) => i.id === a.identityId)?.friendlyName?.trim() || a.providerLabel?.trim()
+      return name ? { id: a.id, name } : { id: a.id }
+    })
+}
+
+/** Codex's provider id, as the registry names its accounts. */
+const CODEX_PROVIDER = 'codex' as const
+
+/** 2.1.3-beta.25 phase 4 (aicc_planning#482): Codex's accounts on a host
+ *  (RemoteAccounts), as Claude Code's are (claude/remote-launch.ts
+ *  CLAUDE_REMOTE_ACCOUNTS): each in its own folder under `~/.aicc/accounts/`
+ *  by its registry id (`acct-...`, a shape no Claude Code profile id has:
+ *  `owns`), its sign-in Codex's `auth.json` there (the machine's own:
+ *  `~/.codex/auth.json`), read by the claims of its ID token. No settings
+ *  copy: the folder's config.toml is Codex's own. */
+export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
+  provider: CODEX_PROVIDER,
+  owns: (folderName: string) => isOpaqueId(folderName, 'account'),
+  accountOption: 'providerAccountId' as const,
+  profiles: codexHostProfiles,
+  files: {
+    own: { identity: `.codex/${CODEX_SIGN_IN_FILE}`, credentials: `.codex/${CODEX_SIGN_IN_FILE}` },
+    folder: { identity: CODEX_SIGN_IN_FILE, credentials: CODEX_SIGN_IN_FILE },
+  },
+  keys: CODEX_SIGN_IN_KEYS,
+  expiresIn: 's' as const,
+  folderMatch: 'folder' as const,
+  links: { home: '.codex', folders: CODEX_SHARED_FOLDERS, files: CODEX_SHARED_FILES },
+  configVar: CODEX_HOME_VAR,
+  signOut: { program: 'codex', args: ['logout'] },
+  cliName: 'Codex',
+  endItThere: 'in your ChatGPT account settings on chatgpt.com',
+})
 
 /** The conversation one hook event names: Codex's `session_id`, when it is a
  *  conversation id of Codex's own shape. */
@@ -167,15 +281,16 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // Codex reads its own config on the host; the app reads nothing there first.
   hostReads: () => [],
   conversationOf: codexRemoteConversation,
+  // 2.1.3-beta.25 plan phase 4: Codex's accounts sign in on hosts, each in a folder of its own.
+  accounts: () => CODEX_REMOTE_ACCOUNTS,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands): RemoteLaunch => {
-    // Phase 4 seam: an account's own folder there (as CODEX_HOME), and its
-    // sign-in, are not built yet; never run either on the machine's own.
-    if (o.signIn) throw new Error('Codex accounts do not sign in on other machines yet')
-    if (o.configDir) throw new Error('Codex accounts do not run on other machines yet; a Codex session there runs on the machine\'s own Codex sign-in')
+    // A sign-in tab runs Codex's own sign-in in the account's folder there.
+    if (o.signIn) return codexSignInLaunch(o, m)
     return {
       program: codexRemoteProgram(m),
       args: codexRemoteArgs(o, helper),
-      env: codexRemoteEnv(helper),
+      // On an account's own folder there, that folder is its CODEX_HOME.
+      env: codexRemoteEnv(helper, o),
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
       statusKeep: [],
       hookKeep: CODEX_REMOTE_HOOK_KEEP,

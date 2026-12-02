@@ -319,14 +319,46 @@ export interface RemoteSignInFiles {
  * and the helper's field mode reads only the keys on its own list.
  */
 export interface RemoteAccounts {
+  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the provider these
+   *  accounts are. Core keeps each machine's reads, and what each tab and
+   *  sign-out names, per provider. Absent: the default provider (Claude
+   *  Code's, whose shapes name no provider, as before). */
+  readonly provider?: ProviderId
+  /** 2.1.3-beta.25 phase 4: which account folders under `~/.aicc/accounts/`
+   *  are this provider's: a folder name of its own accounts' id shape. A
+   *  read, Remove's sign-outs and what they name leave every other folder to
+   *  its own provider. Absent: every folder. */
+  owns?(folderName: string): boolean
+  /** 2.1.3-beta.25 phase 4: the spawn option that names a tab's account:
+   *  `profileId` (Claude Code's account profiles), or `providerAccountId`
+   *  (a provider whose sessions run under a registry account). Absent:
+   *  `profileId`. */
+  readonly accountOption?: 'profileId' | 'providerAccountId'
   /** The provider's accounts on this computer, in their order, each with
-   *  the email it is signed in as. */
+   *  the email it is signed in as, when this computer knows it. */
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string }>>
   /** A sign-in's files: the host's own, and an account folder's. */
   readonly files: { readonly own: RemoteSignInFiles; readonly folder: RemoteSignInFiles }
   /** The keys of a sign-in's fields: the account its identity file names,
-   *  and its credentials' plan, tier and expiry (an integer, ms). */
-  readonly keys: { readonly identity: string; readonly plan: string; readonly tier: string; readonly expiresAt: string }
+   *  and its credentials' plan, tier (absent: the provider has none) and
+   *  expiry (an integer, in `expiresIn`). */
+  readonly keys: { readonly identity: string; readonly plan: string; readonly tier?: string; readonly expiresAt: string }
+  /** 2.1.3-beta.25 phase 4: the expiry's unit, `ms` (absent) or `s`. */
+  readonly expiresIn?: 'ms' | 's'
+  /** 2.1.3-beta.25 phase 4: when an account's own folder signed in there is
+   *  taken as that account's. `email` (absent): only when it names the email
+   *  this computer knows for the account. `folder`: also when this computer
+   *  knows no email for it (a provider whose accounts here carry none): the
+   *  folder was made for that account and signed in from its own sign-in
+   *  tab; never when this computer knows another email for it. The machine's
+   *  own sign-in is taken as an account's only by its email, either way. */
+  readonly folderMatch?: 'email' | 'folder'
+  /** 2.1.3-beta.25 phase 4: the CLI's name, and where a sign-in the app
+   *  could not sign out with the service is ended (the end of a sentence:
+   *  "in your Claude account settings on claude.ai"), for what main says.
+   *  Absent: Claude Code's. */
+  readonly cliName?: string
+  readonly endItThere?: string
   /** The account folder's links (section 3.1.3), each only ever into the
    *  CLI's own folder in the host user's home (`home`, a plain name): the
    *  folders, made there when missing, and the files. */
@@ -338,8 +370,10 @@ export interface RemoteAccounts {
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The account folder's settings file: its name, and its text from a
    *  launch's host reads (the host user's own settings made fit for an
-   *  account's folder); null content: none, and a copy there goes. */
-  settingsCopy(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
+   *  account's folder); null content: none, and a copy there goes.
+   *  2.1.3-beta.25 phase 4: absent, the folder's settings file is the CLI's
+   *  own (Codex's config.toml), and a launch leaves it as it is. */
+  settingsCopy?(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
 }
 
 /** A host read as it came back: its text, or null when it was not read (not
@@ -446,8 +480,9 @@ export interface ProviderRemoteLaunch {
   /** 2.1.3-beta.21 (aicc_planning#446): true when a tab of this provider
    *  may ask for a review on its machine, in its folder there, by its
    *  reviewing provider (the tool host's rule, offeredReviewTool: a Claude
-   *  Code tab's reviewer is Codex). Core registers the tab for it at each
-   *  start (remote-helper/review-sessions.ts). Absent: never. */
+   *  Code tab's reviewer is Codex; 2.1.3-beta.25 plan phase 4, a Codex
+   *  tab's is Claude Code). Core registers the tab for it at each start
+   *  (remote-helper/review-sessions.ts). Absent: never. */
   reviewsOnMachine?: boolean
   /** The tab's status line from one status the CLI posted, already cut to
    *  the launch's `statusKeep` (2.1.3-beta.18 section 3.2). Untrusted input;

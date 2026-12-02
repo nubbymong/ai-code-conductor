@@ -72,10 +72,10 @@ export function canSwitchAccountForSession(opts: {
   const provider = opts.provider ?? 'claude'
   if (opts.shellOnly) return false
   if (opts.isSsh && opts.viaHelper !== true) return false
-  // A Codex session on another machine runs on that machine's own sign-in, with
-  // no account of this computer to switch to (Codex accounts on a machine are
-  // plan phase 4, 2.1.3-beta.25).
-  if (provider !== 'claude') return !opts.isSsh && (opts.providerAccountCount ?? 0) >= 2
+  // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): a Codex session through the
+  // session helper switches too, to a Codex account signed in on its machine
+  // in a folder of its own (utils/helperSwitch.ts), as a local one switches.
+  if (provider !== 'claude') return (opts.providerAccountCount ?? 0) >= 2
   // A helper tab is on a Linux machine through this computer's Windows-only
   // helper, so the macOS rule below does not apply to it.
   if (opts.isSsh) return opts.profileCount >= 2

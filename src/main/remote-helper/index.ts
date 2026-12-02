@@ -47,6 +47,12 @@
  * this run starts nothing. A Restart and pick a conversation
  * (`useResumePicker`) opens the CLI's own list there instead.
  *
+ * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): every provider whose remote
+ * launch gives accounts (Claude Code, and Codex) has them signed in on
+ * machines; each machine is read, signed out and removed per provider
+ * (remoteAccountsProviders), and a tab's account is the spawn option its
+ * provider names (RemoteAccounts.accountOption: Codex's registry account id).
+ *
  * This file imports nothing of Electron: the window is given as the little it
  * needs.
  */
@@ -62,7 +68,7 @@ import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, Re
 import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, providerOfAccounts, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
@@ -309,21 +315,49 @@ export interface RemoteSpawnOptions {
    *  computer). Through the helper, it decides which sign-in the tab runs on
    *  there; absent, the machine's own sign-in, as before. */
   profileId?: string
+  /** 2.1.3-beta.25 plan phase 4: the account of a provider whose sessions run
+   *  under a registry account (Codex), as its spawn names it; it decides the
+   *  same for that provider's tab (RemoteAccounts.accountOption). */
+  providerAccountId?: string
   /** 2.1.3-beta.20 section 3.1.4 (shared/host-accounts.ts
    *  HOST_SIGN_IN_SPAWN_FIELD): a sign-in tab for `profileId` on the tab's
    *  machine. */
   remoteAccountSignIn?: boolean
 }
 
-/** 2.1.3-beta.20 section 3: the provider whose accounts sign in on hosts
- *  (the first registered one with remote accounts; Claude Code in this
- *  release), or null. */
-export function remoteAccountsProvider(): { provider: ProviderId; via: RemoteAccounts } | null {
+/** 2.1.3-beta.20 section 3: the providers whose accounts sign in on hosts,
+ *  in the registry's order (2.1.3-beta.25 plan phase 4: Claude Code and
+ *  Codex), each with its remote accounts, which name their provider. */
+export function remoteAccountsProviders(): Array<{ provider: ProviderId; via: RemoteAccounts }> {
+  const out: Array<{ provider: ProviderId; via: RemoteAccounts }> = []
   for (const id of PROVIDER_IDS) {
-    const via = tryGetProvider(id)?.remoteLaunch?.accounts?.()
-    if (via) return { provider: id, via }
+    let via: RemoteAccounts | undefined
+    try { via = tryGetProvider(id)?.remoteLaunch?.accounts?.() } catch { via = undefined }
+    if (via) out.push({ provider: id, via })
   }
-  return null
+  return out
+}
+
+/** The provider whose account folder `profileId` is (its `owns`), or null. */
+function accountsOwning(profileId: string): { provider: ProviderId; via: RemoteAccounts } | null {
+  return remoteAccountsProviders().find((a) => ownsFolder(a.via, profileId)) ?? null
+}
+
+/** 2.1.3-beta.25 phase 4: a tab's account, as its provider's spawn option
+ *  names it (RemoteAccounts.accountOption), when it is an id of an account
+ *  folder's shape; undefined otherwise (the machine's own sign-in). */
+export function tabAccountId(via: Pick<RemoteAccounts, 'accountOption'>, options: Pick<RemoteSpawnOptions, 'profileId' | 'providerAccountId'>): string | undefined {
+  const id = via.accountOption === 'providerAccountId' ? options.providerAccountId : options.profileId
+  return typeof id === 'string' && ACCOUNT_PROFILE_RE.test(id) ? id : undefined
+}
+
+/** What main says of a provider's CLI and where its sign-in is ended with the
+ *  service (RemoteAccounts.cliName, endItThere; Claude Code's when absent). */
+function cliOf(via: Pick<RemoteAccounts, 'cliName'>): string {
+  return via.cliName ?? 'Claude Code'
+}
+function endItThereOf(via: Pick<RemoteAccounts, 'endItThere'>): string {
+  return via.endItThere ?? END_IT_THERE
 }
 
 /** What a window must offer for the tab's output. */
@@ -545,7 +579,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
     const accounts = remote.accounts?.()
-    const profileId = typeof options.profileId === 'string' && ACCOUNT_PROFILE_RE.test(options.profileId) ? options.profileId : undefined
+    // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
+    const profileId = accounts ? tabAccountId(accounts, options) : undefined
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
@@ -716,8 +751,10 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
 function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, ssh: SSHOptions, cols: number, rows: number): IPty {
   const d = deps
   if (!d) return signInNotStarted(win, sessionId, ROUTE_WHY.platform, cols, rows)
-  const profileId = options.profileId
-  if (typeof profileId !== 'string' || !ACCOUNT_PROFILE_RE.test(profileId)) return signInNotStarted(win, sessionId, 'no account of this computer was named for it', cols, rows)
+  // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
+  const named = tryGetProvider(options.provider ?? DEFAULT_PROVIDER_ID)?.remoteLaunch?.accounts?.()
+  const profileId = named ? tabAccountId(named, options) : undefined
+  if (typeof profileId !== 'string') return signInNotStarted(win, sessionId, 'no account of this computer was named for it', cols, rows)
   let settings: Record<string, unknown> | null
   try { settings = d.settings() } catch { settings = null }
   if (settings?.remoteSessionsThroughHelper !== true) return signInNotStarted(win, sessionId, `${ROUTE_WHY.off}; turn it on in Settings, General, first`, cols, rows)
@@ -765,7 +802,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
       const a = acc.accounts.find((x) => x.profileId === profileId)
       const state = a?.state ?? 'not-read'
       d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}, it reads ${state}`)
-      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}) })
+      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}) })
     })
   })
   const kill = pty.kill.bind(pty)
@@ -782,11 +819,16 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
  *  the Machines page and the account cards (MACHINES_REMOTE_ACCOUNTS). */
 export async function remoteAccountsState(): Promise<HostAccountsState> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { machines: [] }
-  let profiles: readonly HostProfile[] = []
-  try { profiles = await a.via.profiles() } catch { profiles = [] }
-  return hostAccountsState(d.machines.list().map((m) => m.did), profiles)
+  if (!d) return { machines: [] }
+  const dids = d.machines.list().map((m) => m.did)
+  // 2.1.3-beta.25 phase 4: one entry per machine for each provider's accounts.
+  const machines: HostMachineAccounts[] = []
+  for (const a of remoteAccountsProviders()) {
+    let profiles: readonly HostProfile[] = []
+    try { profiles = await a.via.profiles() } catch { profiles = [] }
+    machines.push(...hostAccountsState(dids, profiles, a.via.provider).machines)
+  }
+  return { machines }
 }
 
 /** Section 3.1.6: a read of each machine named (all of them when absent),
@@ -794,15 +836,27 @@ export async function remoteAccountsState(): Promise<HostAccountsState> {
  *  start-up list. Each read goes to the listener as it lands. */
 export async function readRemoteAccounts(dids?: readonly string[]): Promise<HostMachineAccounts[]> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return []
+  if (!d) return []
   const machines = d.machines.list().filter((m) => !dids || dids.includes(m.did))
-  return Promise.all(machines.map((m) => readMachineAccounts(accountsCtx(d), m, a.via)))
+  // 2.1.3-beta.25 phase 4: one exec per machine for each provider's accounts;
+  // a provider other than the default (one whose accounts name it) is read
+  // only while this computer holds an account of it (none: nothing of it to
+  // show there).
+  const reads: Array<Promise<HostMachineAccounts>> = []
+  for (const a of remoteAccountsProviders()) {
+    if (a.via.provider) {
+      let held = 0
+      try { held = (await a.via.profiles()).length } catch { held = 0 }
+      if (held === 0) continue
+    }
+    for (const m of machines) reads.push(readMachineAccounts(accountsCtx(d), m, a.via))
+  }
+  return Promise.all(reads)
 }
 
-/** How a sign-out's exit status reads. */
-function signOutExitText(code: number | null): string {
-  if (code === 127) return 'Claude Code was not found there'
+/** How a sign-out's exit status reads; `cli`, the CLI's name. */
+function signOutExitText(code: number | null, cli = 'Claude Code'): string {
+  if (code === 127) return `${cli} was not found there`
   if (code === 124) return 'it did not finish within 60 s'
   return code === null ? 'it gave no exit status' : `it exited ${code}`
 }
@@ -834,11 +888,15 @@ function aliasesNow(d: RemoteHelperDeps): Record<string, string> | undefined {
  */
 export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<HostSignOutResult> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { ok: false, message: 'Remote sessions through the session helper are not available here.' }
+  if (!d || remoteAccountsProviders().length === 0) return { ok: false, message: 'Remote sessions through the session helper are not available here.' }
   const m = d.machines.get(req.did)
   if (!m) return { ok: false, message: 'That machine is not on this computer\'s list.' }
   if (!ACCOUNT_PROFILE_RE.test(req.profileId)) return { ok: false, message: 'That is not an account of this computer.' }
+  // 2.1.3-beta.25 phase 4: the provider whose account folder that id is.
+  const a = accountsOwning(req.profileId)
+  if (!a) return { ok: false, message: 'That is not an account of this computer.' }
+  const cli = cliOf(a.via)
+  const endIt = endItThereOf(a.via)
   const name = machineName(m)
   // Open tabs on another account are known not to use this one's folder.
   const otherTabs = new Set<string>()
@@ -869,7 +927,7 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   const machineOwn = acc?.state === 'machine-own'
   if (!machineOwn && !folder) return { ok: true, message: `${Who} is not signed in on ${name}.`, state: acc?.state ?? 'not-signed-in' }
   if (machineOwn && req.confirmMachineOwn !== true) {
-    return { ok: false, needsConfirm: 'machine-own', state: 'machine-own', message: `${Who} is signed in on ${name} by that machine's own sign-in (its ~/.claude), so signing it out signs out Claude Code there for everything that uses that sign-in.` }
+    return { ok: false, needsConfirm: 'machine-own', state: 'machine-own', message: `${Who} is signed in on ${name} by that machine's own sign-in (its ~/${a.via.links.home}), so signing it out signs out ${cli} there for everything that uses that sign-in.` }
   }
   const run = await signOutOnMachine(ctx, m, a.via, machineOwn ? 'own' : { profileId: req.profileId })
   // The machine's own sign-in out, a folder of the account left there goes too.
@@ -884,12 +942,12 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   if (!machineOwn) {
     return told
       ? { ok: true, message: `Signed ${who} out on ${name}, and removed its folder there.`, signedOutWithService: true, ...withState }
-      : { ok: run.removed, message: `Removed the sign-in of ${who} from ${name}. Claude Code's sign-out there did not finish (${signOutExitText(run.logout)}), so to end that sign-in everywhere, sign it out ${END_IT_THERE}.`, signedOutWithService: false, ...withState }
+      : { ok: run.removed, message: `Removed the sign-in of ${who} from ${name}. ${cli}'s sign-out there did not finish (${signOutExitText(run.logout, cli)}), so to end that sign-in everywhere, sign it out ${endIt}.`, signedOutWithService: false, ...withState }
   }
   const strayText = stray && !stray.ok ? ` A folder of ${who} left there was not removed: ${stray.why}.` : stray ? ` A folder of ${who} left there was removed too.` : ''
   return told
     ? { ok: !stray || stray.ok, message: `Signed out ${name}'s own sign-in (${who}).${strayText}`, signedOutWithService: true, ...withState }
-    : { ok: false, message: `${name}'s own sign-in (${who}) was not signed out: Claude Code's sign-out there did not finish (${signOutExitText(run.logout)}). Run "claude auth logout" there, or end that sign-in ${END_IT_THERE}.${strayText}`, signedOutWithService: false, ...withState }
+    : { ok: false, message: `${name}'s own sign-in (${who}) was not signed out: ${cli}'s sign-out there did not finish (${signOutExitText(run.logout, cli)}). Run "${[a.via.signOut.program, ...a.via.signOut.args].join(' ')}" there, or end that sign-in ${endIt}.${strayText}`, signedOutWithService: false, ...withState }
 }
 
 /**
@@ -907,9 +965,25 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
  * before, naming what is still signed in there.
  */
 export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: boolean; message: string }> {
+  // 2.1.3-beta.25 phase 4: each provider's folders there, by its own CLI's
+  // sign-out, in the registry's order; the first that cannot finish stops
+  // Remove, saying what each before it signed out.
+  const said: string[] = []
+  for (const a of remoteAccountsProviders()) {
+    const r = await signOutForRemoveOf(m, a.via)
+    if (r.message) said.push(r.message)
+    if (!r.ok) return { ok: false, message: said.join(' ') }
+  }
+  return { ok: true, message: said.join(' ') }
+}
+
+/** Remove's sign-outs of one provider's account folders on machine `m`. */
+async function signOutForRemoveOf(m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: boolean; message: string }> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { ok: true, message: '' }
+  const a = { via }
+  if (!d) return { ok: true, message: '' }
+  const cli = cliOf(via)
+  const endIt = endItThereOf(via)
   const name = machineName(m)
   let profiles: readonly HostProfile[] = []
   try { profiles = await a.via.profiles() } catch { profiles = [] }
@@ -921,7 +995,7 @@ export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: bo
   const nameOf = accountNamer(profiles, aliasesNow(d))
   const held = new Set(profiles.map((p) => p.id))
   const isHeld = (id: string): boolean => held.has(id)
-  const ids = [...profiles.map((p) => p.id), ...machineAccounts(m.did, profiles).others]
+  const ids = [...profiles.map((p) => p.id), ...machineAccounts(m.did, profiles, providerOfAccounts(via)).others]
   const run = await signOutListOnMachine(accountsCtx(d), m, a.via, ids)
   const done = namedAccounts(run.folders.filter((f) => f.removed && f.logout === 0).map((f) => f.profileId), nameOf, isHeld)
   const untold = namedAccounts(run.folders.filter((f) => f.removed && f.logout !== 0).map((f) => f.profileId), nameOf, isHeld)
@@ -930,25 +1004,25 @@ export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: bo
     const before = namedAccounts(run.folders.filter((f) => f.removed).map((f) => f.profileId), nameOf, isHeld)
     return { ok: false, message: `Nothing more was removed: the accounts signed in on ${name} could not all be signed out (${run.why ?? 'no answer'}).${before.count ? ` Signed out first: ${before.text}.` : ''}` }
   }
-  if (run.deviceGone) return { ok: true, message: (await accountsLeftText(m)).trim() }
+  if (run.deviceGone) return { ok: true, message: (await accountsLeftTextOf(m, via)).trim() }
   const parts: string[] = []
   if (done.count) parts.push(`Signed out ${done.text} there first.`)
   if (untold.count) {
     const one = untold.count === 1
-    parts.push(`Removed the ${one ? 'sign-in' : 'sign-ins'} of ${untold.text} from it; Claude Code's sign-out there did not finish for ${one ? 'it' : 'them'}, so end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`)
+    parts.push(`Removed the ${one ? 'sign-in' : 'sign-ins'} of ${untold.text} from it; ${cli}'s sign-out there did not finish for ${one ? 'it' : 'them'}, so end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`)
   }
   // Round 3 (F3-1): this install's folders the list did not name are for
   // accounts this computer does not hold, so they are named so (counted).
   if (run.left.length) {
     const one = run.left.length === 1
-    parts.push(`${sentenceStart(notHeldName(run.left.length))} ${one ? 'stays' : 'stay'} signed in there: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`)
+    parts.push(`${sentenceStart(notHeldName(run.left.length))} ${one ? 'stays' : 'stay'} signed in there: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`)
   }
   // Round 2 (R1): a folder with the marker of the builds before the install id
   // was in it, for an account this computer does not hold, is left and named
   // (round 3, F3-1: as every surface names such an account, never by its id).
   if (run.old.length) {
     const one = run.old.length === 1
-    parts.push(`${one ? 'The folder' : 'The folders'} an earlier build of the app made there for ${notHeldName(run.old.length)} ${one ? 'stays' : 'stay'} signed in there as ${one ? 'it is' : 'they are'}: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`)
+    parts.push(`${one ? 'The folder' : 'The folders'} an earlier build of the app made there for ${notHeldName(run.old.length)} ${one ? 'stays' : 'stay'} signed in there as ${one ? 'it is' : 'they are'}: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`)
   }
   if (run.elsewhere.length) {
     const one = run.elsewhere.length === 1
@@ -969,10 +1043,13 @@ export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: bo
  */
 export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAdoptResult> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { ok: false, message: 'Remote sessions through the session helper are not available here.', adopted: [] }
+  if (!d || remoteAccountsProviders().length === 0) return { ok: false, message: 'Remote sessions through the session helper are not available here.', adopted: [] }
   const m = d.machines.get(req.did)
   if (!m) return { ok: false, message: "That machine is not on this computer's list.", adopted: [] }
+  // 2.1.3-beta.25 phase 4: the ids are one provider's (the first one's
+  // owner); an id of another provider's is refused with the rest by its rule.
+  const a = accountsOwning(req.profileIds[0] ?? '')
+  if (!a || !req.profileIds.every((id) => ownsFolder(a.via, id))) return { ok: false, message: "Nothing was adopted: only a folder the machine's last read names as another install's, for one of this computer's accounts, can be adopted.", adopted: [] }
   const r = await adoptAccountFolders(accountsCtx(d), m, a.via, req.profileIds, aliasesNow(d))
   // Final review round 2 (F2-2): main's sentence reaches the log only when some id was not adopted.
   d.log(`[remote-helper] Adopt on ${m.host}: ${r.adopted.length ? r.adopted.join(', ') : 'none'}${r.ok ? '' : ` (${r.message})`}`)
@@ -983,13 +1060,23 @@ export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAd
  *  there. The accounts its last answered read found there, and where to end
  *  each; '' when it found none (or it was never read this run, which says so). */
 export async function accountsLeftText(m: RemoteMachineRecord): Promise<string> {
-  const a = remoteAccountsProvider()
-  if (!a) return ''
+  // 2.1.3-beta.25 phase 4: each provider's, in the registry's order.
+  let out = ''
+  for (const a of remoteAccountsProviders()) out += await accountsLeftTextOf(m, a.via)
+  return out
+}
+
+/** accountsLeftText for one provider's accounts. */
+async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): Promise<string> {
+  const a = { via }
+  const endIt = endItThereOf(via)
   let profiles: readonly HostProfile[] = []
   try { profiles = await a.via.profiles() } catch { profiles = [] }
-  const acc = machineAccounts(m.did, profiles)
+  const acc = machineAccounts(m.did, profiles, providerOfAccounts(via))
   const name = machineName(m)
-  if (acc.readAt === null) return ` The app has not read which accounts are signed in on ${name} since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins ${END_IT_THERE}.`
+  // A provider other than the default that holds no account here, and was never read there, has nothing to say.
+  if (acc.readAt === null && via.provider && profiles.length === 0) return ''
+  if (acc.readAt === null) return ` The app has not read which ${via.provider ? `${cliOf(via)} ` : ''}accounts are signed in on ${name} since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins ${endIt}.`
   // Final review round 2 (F2-1): named as the machine's card names them.
   // Round 3 (F3-1): its folders of accounts this computer does not hold
   // counted as the card counts them, never by their ids, and joined as the
@@ -1000,7 +1087,7 @@ export async function accountsLeftText(m: RemoteMachineRecord): Promise<string> 
   const left = namedAccounts([...acc.accounts.filter((x) => x.folder).map((x) => x.profileId), ...acc.others], nameOf, (id) => held.has(id))
   if (left.count === 0) return ''
   const one = left.count === 1
-  return ` ${sentenceStart(left.text)} ${one ? 'stays' : 'stay'} signed in on ${name} until you sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`
+  return ` ${sentenceStart(left.text)} ${one ? 'stays' : 'stay'} signed in on ${name} until you sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`
 }
 
 /** One machine's sessions, by list mode (2.1.3-beta.19 section 1.2). */

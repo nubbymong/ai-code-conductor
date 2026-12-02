@@ -116,7 +116,7 @@ describe('how accounts sign in on a machine (frame 4)', () => {
     expect(q('[data-testid="remote-machine-how"]')).toBeNull()
     expect(container.textContent).not.toContain('How accounts sign in here')
     const how = q('[data-testid="remote-route-note"]')
-    const point = "Each account signs in once on a machine, by Claude Code's own sign-in, and stays signed in there. Remote Control works."
+    const point = "Each account signs in once on a machine, by its own CLI's sign-in (Claude Code's, or Codex's device code, which you approve in a browser), and stays signed in there. Remote Control works for Claude Code."
     expect(how?.textContent).toContain(point)
     expect(REMOTE_ROUTE_POINTS).toContain(point)
     // NIT-5 (round 1): one way is static text, not a radio group the keyboard cannot reach.

@@ -80,6 +80,12 @@ export interface RendererProviderDescriptor {
    *  this at restore). Main asks its own registry the same
    *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
   readonly remoteHelperOnly?: true
+  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): its accounts sign in on
+   *  other machines as registry accounts, and a tab names its account by
+   *  `providerAccountId` (main's package says the same:
+   *  RemoteAccounts.accountOption). Absent: the accounts machines sign in
+   *  are this computer's account profiles (`profileId`). */
+  readonly remoteAccounts?: 'registry'
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }

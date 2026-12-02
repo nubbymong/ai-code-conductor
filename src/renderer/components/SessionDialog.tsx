@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { TerminalConfig, ProviderId, CodexOptions, useConfigStore } from '../stores/configStore'
 import { CodexFormFields } from './SessionDialog/CodexFormFields'
+import { registryHostAccounts } from '../utils/hostProviderAccounts'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, bucketLegacyColorToKey, type IdentityColorKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegistryStore } from '../stores/registryStore'
@@ -30,7 +31,7 @@ export interface SessionDialogLaunchAck {
 
 /** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
  *  another machine needs, said under the connection cards. */
-const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on that machine\'s own Codex sign-in: turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
+const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
 
 export type SessionType = 'local' | 'ssh'
 
@@ -279,11 +280,15 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const askRealmAck = !isEdit && codexAccount.needsAck && !codexAccount.notice
   // No Codex account at all (F9): only once the snapshot says so.
   const codexNoAccount = !!accountsSnapshot && codexAccount.options.length === 0 && !codexAccount.unlisted
-  // 2.1.3-beta.25 phase 2: a Codex config on another machine runs on that
-  // machine's own Codex sign-in, so this computer's Codex, its version and
-  // its accounts are not asked about for it (Codex accounts on a machine
-  // come with plan phase 4).
+  // 2.1.3-beta.25 phase 2: a Codex config on another machine: this
+  // computer's Codex, its version and its sign-in here are not asked about
+  // for it. Plan phase 4 (aicc_planning#482): it runs on one of its Codex
+  // accounts signed in on that machine, or on the machine's own Codex sign-in.
   const codexOnMachine = uiProvider === 'codex' && sessionType === 'ssh'
+  const machineAccounts = codexOnMachine ? registryHostAccounts(accountsSnapshot, uiProvider).filter((a) => a.active) : []
+  const [machineAccountPick, setMachineAccountPick] = useState<string | null>(null)
+  // Untouched: the account it was saved on, when a machine offers it; else the machine's own.
+  const machineAccountId = machineAccountPick ?? (machineAccounts.some((a) => a.id === initial?.providerAccountId) ? initial?.providerAccountId ?? '' : '')
 
   // ── Organise
   const [groupId, setGroupId] = useState<string | undefined>(initial?.groupId)
@@ -618,7 +623,8 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       // credential). Edit keeps what is stored unless the user re-pointed it.
       providerAccountId: uiProvider === 'codex' && !codexOnMachine
         ? (isEdit && codexAccountPick === null ? initial?.providerAccountId : (codexAccountId || undefined))
-        : undefined,
+        // Plan phase 4: on a machine, its account there; none, the machine's own sign-in.
+        : codexOnMachine ? (machineAccountId || undefined) : undefined,
       // Allow Multi Spawn (phase 4.1): TRI-STATE, not an opt-in-only flag.
       // Turning it off on a config that had it on stores an explicit `false`,
       // which the startup migration is forbidden to touch — otherwise the
@@ -1388,6 +1394,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       }}
                       tooOld={codexTooOld}
                       onMachine={codexOnMachine}
+                      machineAccount={{ value: machineAccountId, options: machineAccounts, onChange: (id) => setMachineAccountPick(id) }}
                       account={{
                         available: !!accountsSnapshot,
                         value: codexAccountId,

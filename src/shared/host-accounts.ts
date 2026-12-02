@@ -13,6 +13,13 @@
  * (identity, plan, expiry, read time), why a helper tab started nothing for
  * its account (the not-signed-in notice), and what a sign-out did.
  *
+ * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a
+ * machine the same way, each in a folder of its own there under the same
+ * root (its registry account id, `acct-...`, as CODEX_HOME), by Codex's own
+ * device sign-in. A machine's accounts are read and kept per provider: each
+ * shape below that names accounts carries `provider` for any provider but
+ * Claude Code (absent: Claude Code, as before).
+ *
  * Everything a machine reports here is the host's and display text only:
  * main reads it through the session helper's field mode, which prints only
  * the fields on its list (never a token), and checks each value before it
@@ -20,6 +27,7 @@
  * process id or a credential.
  */
 import { resolveAccountName } from './account-chip-color'
+import type { ProviderId } from './providers/ids'
 
 /** Round 6 (R6-1): an account of this computer with no name, alias or
  *  email, where its name falls in the middle of a sentence. Final review
@@ -169,6 +177,8 @@ export interface HostAccountSignIn {
 export interface HostMachineAccounts {
   /** The machine's device id (RemoteMachineView.did). */
   did: string
+  /** 2.1.3-beta.25 phase 4: whose accounts these are. Absent: Claude Code's. */
+  provider?: ProviderId
   /** When the machine was last read, ms since the epoch; null: not read
    *  since the app started. */
   readAt: number | null
@@ -176,11 +186,11 @@ export interface HostMachineAccounts {
    *  says why (absent when it was never read). */
   ok: boolean
   why?: string
-  /** The machine's own Claude Code sign-in (its `~/.claude`), or null when it
-   *  has none (or was not read). Its identity may be an account this computer
-   *  does not hold. */
+  /** The machine's own sign-in of the provider (Claude Code's `~/.claude`,
+   *  Codex's `~/.codex`), or null when it has none (or was not read). Its
+   *  identity may be an account this computer does not hold. */
   own: HostSignInFacts | null
-  /** Every Claude Code account this computer holds, in its accounts' order. */
+  /** Every account of the provider this computer holds, in its accounts' order. */
   accounts: HostAccountSignIn[]
   /** Account folders on the machine for profile ids this computer no longer
    *  holds (an account removed here), made by this computer: Remove signs
@@ -251,6 +261,8 @@ export interface HostLaunchRefusal {
   /** The machine (RemoteMachineView.did) and how its notices name it. */
   did: string
   machineName: string
+  /** 2.1.3-beta.25 phase 4: the tab's provider. Absent: Claude Code. */
+  provider?: ProviderId
   /** The config's account. */
   profileId: string
   state: Exclude<HostSignInState, 'signed-in-here' | 'machine-own'>
@@ -280,7 +292,7 @@ export interface HostLaunchRefusal {
  */
 export type HostAccountNotice =
   | { kind: 'launch-refused'; sessionId: string; refusal: HostLaunchRefusal }
-  | { kind: 'sign-in-ended'; sessionId: string; did: string; profileId: string; state: HostSignInState; identity?: string }
+  | { kind: 'sign-in-ended'; sessionId: string; did: string; profileId: string; state: HostSignInState; identity?: string; provider?: ProviderId }
 
 /**
  * A sign-out on a machine (section 3.1.8; MACHINES_REMOTE_ACCOUNT_SIGN_OUT):
@@ -317,8 +329,9 @@ export interface HostSignOutResult {
  * with the tab's `profileId` (the account) and its SSH config (the machine),
  * the tab runs the CLI's own sign-in in that account's folder there instead
  * of a session. Its end reads the machine again (`sign-in-ended`). Only a
- * Claude Code tab through the session helper takes it; any other spawn with
- * it starts nothing.
+ * Claude Code tab through the session helper takes it (2.1.3-beta.25 plan
+ * phase 4: and a Codex one, whose account is its `providerAccountId`); any
+ * other spawn with it starts nothing.
  */
 export const HOST_SIGN_IN_SPAWN_FIELD = 'remoteAccountSignIn'
 

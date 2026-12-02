@@ -32,6 +32,7 @@ import {
   ACCOUNT_USAGE_MACHINES_CLASS, ACCOUNT_USAGE_MACHINE_ROW_CLASS, ACCOUNT_USAGE_MACHINE_NAME_CLASS, ACCOUNT_USAGE_MACHINE_STATE_CLASS, ACCOUNT_USAGE_MACHINE_BUTTON_CLASS,
 } from './account-usage-layout'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { registryHostAccounts, signsInByRegistry } from '../utils/hostProviderAccounts'
 import { adoptTitleOn, adoptableIds, cardMachineLine, hostEarlierInstall, hostElsewhere, joinNames, machineLabel, signInOnTitle, toSignInCount, type HostLineTone, type HostMachineRef, type HostSignInLine } from '../utils/hostAccounts'
 import { openHostSignInTab } from '../utils/hostSignIn'
 
@@ -197,6 +198,8 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   // Shown while the helper switch is on and a machine is added.
   const hostMachines = useHostAccountsStore((s) => s.machines)
   const hostByDid = useHostAccountsStore((s) => s.byDid)
+  // 2.1.3-beta.25 plan phase 4: the Codex cards' lines, from each machine's Codex read.
+  const hostByProvider = useHostAccountsStore((s) => s.byProvider)
   const hostShown = useHostAccountsStore((s) => s.available && s.switchOn && s.machines.length > 0)
   const [hostProblem, setHostProblem] = useState<string | null>(null)
   // On open the machines are read again too (the switch or the list may have
@@ -455,6 +458,27 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
         adoptTitle: (m) => adoptTitleOn(machineLabel(m), hostByDid[m.did], profiles ?? [], aliases),
       }
     : undefined
+  // 2.1.3-beta.25 plan phase 4: a registry account's card (Codex's), its
+  // lines from each machine's read of its provider's accounts; Sign in opens
+  // that provider's own sign-in there. Not for this computer's own sign-in
+  // (no machine signs it in), nor a provider whose accounts sign in nowhere.
+  const registryMachineLinesFor = (a: Pick<AccountView, 'id' | 'providerId' | 'external'>): CardMachines | undefined => {
+    if (!hostShown || a.external || !signsInByRegistry(a.providerId)) return undefined
+    const byDid = hostByProvider[a.providerId] ?? {}
+    const held = new Set(registryHostAccounts(snapshot, a.providerId).map((x) => x.id))
+    return {
+      lines: hostMachines.map((m) => ({ machine: m, line: cardMachineLine(byDid[m.did]?.accounts.find((x) => x.profileId === a.id), machineLabel(m), { elsewhere: hostElsewhere(byDid[m.did], a.id), earlierInstall: hostEarlierInstall(byDid[m.did], a.id) }) })),
+      onSignIn: (m) => {
+        const r = openHostSignInTab(m, a.id, a.providerId)
+        if (!r.ok) { setHostProblem(r.why); return }
+        setHostProblem(null)
+        onReauthNavigate()
+        onClose()
+      },
+      onAdopt: (m) => useHostAccountsStore.getState().askAdopt({ did: m.did, machineName: machineLabel(m), profileIds: adoptableIds(byDid[m.did], held) }),
+      adoptTitle: (m) => adoptTitleOn(machineLabel(m), byDid[m.did], registryHostAccounts(snapshot, a.providerId).map((x) => ({ id: x.id, name: x.name, accountEmail: '' })), undefined),
+    }
+  }
 
   // A signed-out Codex account signs in again from Settings, Accounts.
   const openAccountsSettings = () => {
@@ -556,6 +580,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
             providerName={provider.displayName}
             onSignInAgain={openAccountsSettings}
             onReadAgain={() => void refreshCodexOne(a.id, true)}
+            machines={registryMachineLinesFor(a)}
           />
         ),
       })
@@ -1395,6 +1420,7 @@ export function CodexAccountCard({
   providerName = PROVIDER_NAMES[CODEX],
   onSignInAgain,
   onReadAgain,
+  machines,
 }: {
   account: AccountView
   /** The account's view; absent until it arrives. */
@@ -1413,6 +1439,8 @@ export function CodexAccountCard({
   providerName?: string
   onSignInAgain: () => void
   onReadAgain?: () => void
+  /** 2.1.3-beta.25 plan phase 4: its "On machines" lines (absent: none shown). */
+  machines?: CardMachines
 }) {
   const state = accountViewState(account, view, { now, loading })
   const parked = state === 'parked'
@@ -1504,6 +1532,7 @@ export function CodexAccountCard({
                   : view?.status === 'ok'
                     ? <p className="text-[0.78125rem]" style={{ color: MUTED }}>No usage limits reported.</p>
                     : <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-unavailable">{UNAVAILABLE_LINE}</p>}
+          {machines && <MachineLines machines={machines} signedInHere />}
           <CardFoot left={left} />
         </>
       )}

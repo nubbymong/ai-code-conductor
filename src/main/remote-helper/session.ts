@@ -120,7 +120,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, type HostProfile } from './host-accounts'
+import { accountBinding, machineAccounts, prepareAccountFolder, providerOfAccounts, readMachineAccounts, type HostProfile } from './host-accounts'
 import { holderLabel, type HolderKind } from './scripts'
 import { untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
@@ -678,7 +678,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // there is for this computer's accounts.
       if (!made.ok && made.refused === 'account-folder-elsewhere') {
         let last: ReturnType<typeof machineAccounts> | null = null
-        try { last = machineAccounts(m.did, await a.via.profiles()) } catch { last = null }
+        try { last = machineAccounts(m.did, await a.via.profiles(), providerOfAccounts(a.via)) } catch { last = null }
         const named = !!last && last.readAt !== null && (last.elsewhere ?? []).includes(a.profileId)
         // Round 4 (R4-2), round 5 (R5-1): each of these notes names its own
         // steps only, so none gets the generic "Press Check ... Sign in on
@@ -734,7 +734,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const m = this.o.machine
     let content: string | null
     try {
-      content = a.via.settingsCopy(files).content
+      // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file (prepareAccountFolder).
+      content = a.via.settingsCopy ? a.via.settingsCopy(files).content : null
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made (${(err as Error).message}); it has none`)
       content = null
