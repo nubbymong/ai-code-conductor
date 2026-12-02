@@ -43,8 +43,9 @@ import type { ViewType } from '../types/views'
  * or popover left open in one is still mounted after a keyboard tab switch
  * (Ctrl+Tab, Ctrl+1-9); App.tsx marks each kept-mounted tab with
  * `<TabOnScreen>`, and a registration inside a hidden one holds nothing (see
- * TabOnScreen). Which session's pane may paint is NOT this store's job: that
- * stays on the pane's `isActive` prop, per session.
+ * TabOnScreen). Escape follows the same rule: useDialogEscape hears nothing
+ * from a hidden tab (useSurfaceOnScreen). Which session's pane may paint is
+ * NOT this store's job: that stays on the pane's `isActive` prop, per session.
  */
 interface PaneOcclusionState {
   activeView: ViewType
@@ -148,10 +149,22 @@ export interface OcclusionOptions {
   onBody?: boolean
 }
 
+/**
+ * Can the surface this component draws be seen right now? It can unless it is
+ * drawn inside a hidden tab (TabOnScreen) and does not portal out of it
+ * (`{ onBody: true }`). Everything that acts for a surface that may be left
+ * open in a kept-mounted tab asks this: the pane flags below, and Escape
+ * (useDialogEscape), which a hidden drawer must not swallow.
+ */
+export function useSurfaceOnScreen(opts?: OcclusionOptions): boolean {
+  const tabOnScreen = useContext(TabOnScreenContext)
+  return opts?.onBody === true || tabOnScreen
+}
+
 /** Whether a registration holds right now: asked for, and drawn where it can be seen. */
 function useHolds(active: boolean, opts: OcclusionOptions | undefined): boolean {
-  const tabOnScreen = useContext(TabOnScreenContext)
-  return active && (opts?.onBody === true || tabOnScreen)
+  const onScreen = useSurfaceOnScreen(opts)
+  return active && onScreen
 }
 
 /**

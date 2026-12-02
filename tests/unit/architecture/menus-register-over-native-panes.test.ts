@@ -50,6 +50,14 @@
 // in a component that registers with `{ onBody: true }`; and `{ onBody: true }`
 // is accepted only from a component that portals, so it cannot be used to
 // dodge the tab rule.
+//
+// ESCAPE. The same rule holds for the Escape key: useDialogEscape hears
+// nothing while its tab is hidden (a drawer left open there would swallow the
+// Escape meant for the terminal in front and close itself unseen), so a
+// component that calls it and portals what it draws, or renders a component
+// that does (AccountsModal's callers: the hook runs in the dialog's own
+// component, OUTSIDE the portal's <PortalOnScreen>), passes `{ onBody: true }`
+// as its fourth argument, and only such a component may.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -238,6 +246,11 @@ interface Portal extends Site {
 const portals: Portal[] = []
 /** Every registration hook called with `{ onBody: true }` (filled by scan()). */
 const onBodyHolds: Site[] = []
+/** Every `useDialogEscape(...)` call, and whether it passes `{ onBody: true }` as its fourth argument (filled by scan()). */
+interface EscapeCall extends Site { onBody: boolean }
+const escapeCalls: EscapeCall[] = []
+/** The components that portal, or render one that does, to any depth (filled by scan()). */
+const reachesPortal = new Set<string>()
 
 const isCreatePortal = (callee: N | undefined): boolean =>
   (callee?.type === 'Identifier' && callee.name === 'createPortal') ||
@@ -279,6 +292,8 @@ function scan(): Scanned[] {
         portals.push({ ...site, wrapped: content?.type === 'JSXElement' && pascalNameOf(content) === 'PortalOnScreen' })
       } else if (n.callee?.type === 'Identifier' && HOOKS.has(n.callee.name) && saysOnBody(n.arguments?.[1])) {
         onBodyHolds.push(site)
+      } else if (n.callee?.type === 'Identifier' && n.callee.name === 'useDialogEscape') {
+        escapeCalls.push({ ...site, onBody: saysOnBody(n.arguments?.[3]) })
       }
     })
     walk(program, (n, ancestors) => {
@@ -331,6 +346,15 @@ function scan(): Scanned[] {
     for (const c of components) {
       if (registering.has(c.name)) continue
       if ([...c.renders].some((r) => registering.has(r))) { registering.add(c.name); grew = true }
+    }
+  }
+  // A component reaches a portal when it portals, or renders one that does.
+  for (const p of portals) reachesPortal.add(p.component)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const c of components) {
+      if (reachesPortal.has(c.name)) continue
+      if ([...c.renders].some((r) => reachesPortal.has(r))) { reachesPortal.add(c.name); grew = true }
     }
   }
   return [...owners.values()].map((o) => {
@@ -417,5 +441,35 @@ describe('a portal onto document.body keeps its hold when its tab is hidden', ()
     const portalling = new Set(portals.map(siteKey))
     const stray = onBodyHolds.filter((h) => !portalling.has(siteKey(h))).map(at)
     expect(stray, 'drop { onBody: true }: this component draws in its tab, so its hold must follow the tab').toEqual([])
+  })
+})
+
+describe('Escape: a dialog in a hidden tab hears nothing, unless it portals out of the tab', () => {
+  const at = (s: Site) => `${s.file}#${s.component} (line ${s.line})`
+
+  it('the scan finds the Escape callers it must (a broken scan cannot pass empty)', () => {
+    const keys = new Set(escapeCalls.map((c) => `${c.file}#${c.component}`))
+    expect(escapeCalls.length).toBeGreaterThan(15)
+    for (const k of [
+      'src/renderer/components/memory/MemoryReadingDrawer.tsx#MemoryReadingDrawer',
+      'src/renderer/components/WindowPickerModal.tsx#WindowPickerModal',
+      'src/renderer/components/settings/accounts/ManagedAccountsSection.tsx#ExternalAckDialog',
+      'src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx#AddProviderAccountDialog',
+      'src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx#SignInAgainDialog',
+    ]) expect(keys.has(k), k).toBe(true)
+    for (const name of ['AccountsModal', 'ExternalAckDialog', 'AddProviderAccountDialog']) expect(reachesPortal.has(name), name).toBe(true)
+  })
+
+  it('a component that calls useDialogEscape and portals what it draws (or renders a component that does) passes { onBody: true }', () => {
+    const missing = escapeCalls.filter((c) => reachesPortal.has(c.component) && !c.onBody).map(at)
+    expect(
+      missing,
+      'this dialog is portalled onto document.body, so it stays on screen when its tab is hidden: pass { onBody: true } as the fourth argument of useDialogEscape, or it stops closing on Escape',
+    ).toEqual([])
+  })
+
+  it('{ onBody: true } on useDialogEscape comes only from a component that reaches a portal', () => {
+    const stray = escapeCalls.filter((c) => c.onBody && !reachesPortal.has(c.component)).map(at)
+    expect(stray, 'drop { onBody: true }: this component draws in its tab, so it must stop hearing Escape when the tab is hidden').toEqual([])
   })
 })

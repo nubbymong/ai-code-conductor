@@ -16,9 +16,14 @@
  * hooks hold only while their tab is on screen. A portal onto document.body
  * leaves its tab's box, so it stays on screen when the tab is hidden: its hold
  * stays (`<PortalOnScreen>`, or `{ onBody: true }` on the hook).
+ *
+ * Escape follows the same rule (the final review's remaining finding): a
+ * drawer or dialog left open in a hidden tab swallowed the Escape meant for
+ * the terminal the user was looking at, and closed itself unseen.
+ * useDialogEscape hears nothing while its tab is hidden.
  */
 import React from 'react'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { readFileSync } from 'node:fs'
@@ -27,10 +32,11 @@ import { resolve } from 'node:path'
 
 const { usePaneOcclusionStore, nativePaneCover, TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
-const { DialogOverlay } = await import('../../../src/renderer/components/ui/Dialog')
+const { DialogOverlay, useDialogEscape } = await import('../../../src/renderer/components/ui/Dialog')
 const { RowMenu } = await import('../../../src/renderer/components/ui/RowMenu')
 const { AccountsModal } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { default: MemoryReadingDrawer } = await import('../../../src/renderer/components/memory/MemoryReadingDrawer')
+const { default: WindowPickerModal } = await import('../../../src/renderer/components/WindowPickerModal')
 
 const store = usePaneOcclusionStore
 const menus = () => store.getState().menus
@@ -102,14 +108,14 @@ describe('a registration counts only while its tab is on screen', () => {
 /** The layout App.tsx keeps (pinned by the source check below): the session
  *  area and a page tab both mounted, each hidden by the condition that also
  *  says it is on screen, and the active view published to the store. */
-function Shell({ view, page }: { view: 'sessions' | 'memory'; page: React.ReactNode }) {
+function Shell({ view, page, session }: { view: 'sessions' | 'memory'; page: React.ReactNode; session?: React.ReactNode }) {
   React.useLayoutEffect(() => { store.getState().setActiveView(view) }, [view])
   const sessionsShown = view === 'sessions'
   const pageShown = view === 'memory'
   return (
     <>
       <TabOnScreen shown={sessionsShown}>
-        <div style={{ display: sessionsShown ? 'flex' : 'none' }} data-testid="session-area" />
+        <div style={{ display: sessionsShown ? 'flex' : 'none' }} data-testid="session-area">{session}</div>
       </TabOnScreen>
       <div style={{ display: pageShown ? 'flex' : 'none' }} data-testid="memory-page">
         <TabOnScreen shown={pageShown}>{page}</TabOnScreen>
@@ -139,6 +145,108 @@ describe('the review case: a drawer left open on a page, then a keyboard switch 
     mount(<Shell view="memory" page={drawer} />)
     expect(overlays()).toBe(1)
     expect(cover()).toBe('full')
+  })
+})
+
+/** Stands in for the terminal: a field with its own native key listener, as xterm has. */
+function TerminalStandIn({ onKey }: { onKey: (e: KeyboardEvent) => void }) {
+  const ref = React.useRef<HTMLTextAreaElement>(null)
+  React.useEffect(() => {
+    const el = ref.current!
+    el.addEventListener('keydown', onKey)
+    return () => el.removeEventListener('keydown', onKey)
+  }, [onKey])
+  return <textarea ref={ref} data-testid="terminal" />
+}
+
+/** Press Escape on an element, as the browser would: bubbling and cancelable. Returns the event. */
+function pressEscapeOn(el: Element): KeyboardEvent {
+  const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  act(() => { el.dispatchEvent(e) })
+  return e
+}
+
+describe('Escape reaches what is on screen: a drawer or dialog in a hidden tab does not take it', () => {
+  it('the Memory drawer left open, then a keyboard switch to a session: Escape in the terminal is not swallowed, and the drawer stays open', () => {
+    const onClose = vi.fn()
+    const terminalKey = vi.fn()
+    const drawer = <MemoryReadingDrawer memory={memory} content={null} onClose={onClose} />
+    const session = <TerminalStandIn onKey={terminalKey} />
+    mount(<Shell view="sessions" page={drawer} session={session} />)
+    // The drawer is mounted, on a hidden page.
+    expect(container.querySelector('[data-testid="memory-page"]')?.textContent).toContain('Build notes')
+
+    const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+    expect(terminalKey).toHaveBeenCalledTimes(1)
+    expect(e.defaultPrevented).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('back on the Memory page the drawer takes Escape again, and leaving the page hands it back', () => {
+    const onClose = vi.fn()
+    const terminalKey = vi.fn()
+    const drawer = <MemoryReadingDrawer memory={memory} content={null} onClose={onClose} />
+    const session = <TerminalStandIn onKey={terminalKey} />
+
+    mount(<Shell view="memory" page={drawer} session={session} />)
+    const closing = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(closing.defaultPrevented).toBe(true)
+    expect(terminalKey).not.toHaveBeenCalled() // the page is in front: the drawer owns the key
+
+    mount(<Shell view="sessions" page={drawer} session={session} />)
+    const passed = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(terminalKey).toHaveBeenCalledTimes(1)
+    expect(passed.defaultPrevented).toBe(false)
+  })
+
+  it('the Snap window picker left open in a background session does not close on an Escape meant for the session in front', async () => {
+    ;(window as any).electronAPI = { screenshot: { listWindows: () => Promise.resolve([]) } }
+    try {
+      const onCancel = vi.fn()
+      const terminalKey = vi.fn()
+      const picker = (shown: boolean) => (
+        <TabOnScreen shown={shown}>
+          <WindowPickerModal onCapture={noop} onCancel={onCancel} />
+        </TabOnScreen>
+      )
+      await act(async () => { root.render(<>{picker(false)}<TerminalStandIn onKey={terminalKey} /></>) })
+      const hidden = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      expect(onCancel).not.toHaveBeenCalled()
+      expect(terminalKey).toHaveBeenCalledTimes(1)
+      expect(hidden.defaultPrevented).toBe(false)
+
+      // Its session comes to the front: now it is on screen and takes Escape.
+      await act(async () => { root.render(<>{picker(true)}<TerminalStandIn onKey={terminalKey} /></>) })
+      pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      expect(onCancel).toHaveBeenCalledTimes(1)
+      expect(terminalKey).toHaveBeenCalledTimes(1)
+    } finally {
+      delete (window as any).electronAPI
+    }
+  })
+
+  it('outside every tab (a window-level dialog) Escape closes as it always did', () => {
+    const onClose = vi.fn()
+    function Probe() { useDialogEscape(onClose); return null }
+    mount(<Probe />)
+    pressEscapeOn(document.body)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('a dialog portalled onto document.body keeps Escape when its tab is hidden: it is still on screen ({ onBody: true })', () => {
+    const onClose = vi.fn()
+    function Portalled() { useDialogEscape(onClose, true, undefined, { onBody: true }); return null }
+    function InTab() { useDialogEscape(onClose); return null }
+    mount(<TabOnScreen shown={false}><Portalled /></TabOnScreen>)
+    pressEscapeOn(document.body)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    // The same hook without it, in the same hidden tab, hears nothing.
+    onClose.mockClear()
+    mount(<TabOnScreen shown={false}><InTab /></TabOnScreen>)
+    pressEscapeOn(document.body)
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
 
