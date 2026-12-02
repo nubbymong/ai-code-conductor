@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T03:59:46.490Z",
-  "head": "b452611b4cb5779b6a8691e7102f77448b0da194",
-  "tree": "b87d803959a4045c24db9e167a5602a40240424e",
+  "generatedAt": "2026-12-02T04:19:47.721Z",
+  "head": "da192cd83a002daa5350443b113c8d0602539684",
+  "tree": "baf27a56018491c93233cd06d859da6a68bf7cd7",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -1235,7 +1235,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 90
+      "lineCount": 114
     },
     {
       "path": "helper/src/field.rs",
@@ -1292,7 +1292,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 16
+      "lineCount": 38
     },
     {
       "path": "helper/tests/wayland.rs",
@@ -4086,7 +4086,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 204
+      "lineCount": 202
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -7531,7 +7531,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 150
+      "lineCount": 160
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -9666,7 +9666,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 539,
+      "lineCount": 544,
       "truncated": true
     },
     {

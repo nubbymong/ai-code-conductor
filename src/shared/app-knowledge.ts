@@ -310,8 +310,6 @@ Image paste: on Windows, Claude Code reads the clipboard by starting Windows Pow
 
 Image paste: on a Mac or Linux computer, pasting a picture is checked on test computers only in this release. Wayland desktops, and a Mac's own privacy prompt about pasting from other apps, are not checked yet. When a picture does not show, the hint says so, and the app never types a path in its place.
 
-Accounts on machines (preview): Codex accounts cannot be signed in on machines yet; only Claude Code accounts can. The Machines page lists no Codex accounts.
-
 Accounts on machines (preview): Lend from this computer is not built yet, so each machine signs in on itself. Workaround: on each machine's card on the Machines page, press Sign in on the row of each account you want there, once on each machine.
 
 The primary account may show Refreshing until a session runs. Fix: Sign in again now from its card; Claude Code starts in that tab, and its sign-in renews.

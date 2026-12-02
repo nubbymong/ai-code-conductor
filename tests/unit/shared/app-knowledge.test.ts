@@ -2915,6 +2915,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Workaround: ')
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): reviews go both ways on the machine now.
     expect(k).not.toContain('reviews asked for from it')
+    // Phase 4 merge review (finding 2): Codex accounts sign in on machines now
+    // (each machine's card lists them), so the known issue that said they could not is gone.
+    expect(body('known-issues')).not.toContain('Codex accounts cannot be signed in on machines yet')
+    expect(body('known-issues')).not.toContain('The Machines page lists no Codex accounts.')
     // Fix round 1: a Codex session through the helper starts on its config's Codex
     // account, signs in with Codex's own device sign-in, and has Switch Account;
     // a Claude review there needs a Claude Code version the app runs.
@@ -2983,7 +2987,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     for (const text of [tail, notYet]) {
-      expect(text).toContain('and macOS and Windows machines (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
+      // Phase 4 merge review (finding 4): a Claude review asked for from a Codex
+      // session there runs on the machine too (claude-review-remote.ts, the same proof).
+      expect(text).toContain('and macOS and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('through the helper runs on the machine, on Linux x86-64 so far')
       expect(text).not.toContain('and Codex sessions')
       expect(text).not.toContain('a Codex review asked for from such a tab')
       expect(text).not.toMatch(/and Codex\.(\s|$)/)
@@ -2996,8 +3003,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
     // Plan phase 3 fix round 1: what a Codex config has there now, and what it does not have yet.
     // Plan phase 4 (aicc_planning#482): Codex accounts on the machine and reviews are there
-    // now, so the not-yet list is its account name and weekly bars, and image paste.
-    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill and Plan mode; not yet its account name and weekly bars, or image paste;")
+    // now, so the not-yet list is its account name and weekly bars, and image paste and Snap
+    // (phase 4 merge review, finding 4: Snap named, so the Conductor's tools there do not read as taking it).
+    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill and Plan mode; not yet its account name and weekly bars, or image paste and Snap;")
+    expect(tail).not.toContain('or image paste;')
     expect(tail).not.toContain('Codex accounts or reviews')
     expect(tail).not.toContain('and its hooks so far')
   })

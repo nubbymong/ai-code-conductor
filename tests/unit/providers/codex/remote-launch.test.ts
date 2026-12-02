@@ -16,8 +16,8 @@
  *   holds); a conversation its hook events named is resumed by id.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'fs'
-import { join, basename, dirname } from 'path'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync } from 'fs'
+import { join, basename, dirname, resolve } from 'path'
 import { tmpdir } from 'os'
 
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({
@@ -43,6 +43,7 @@ import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
 import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
+import { scriptText } from '../../../../src/main/remote-helper/scripts'
 import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
 import type { RemoteHelperCommands, RemoteHostFile, RemoteLaunchMachine, RemoteLaunchOptions } from '../../../../src/main/providers/types'
@@ -335,6 +336,32 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     expect(a?.links).toEqual({ home: '.codex', folders: ['sessions', 'prompts', 'skills'], files: ['AGENTS.md'] })
     // The folder's config.toml is Codex's own: no settings copy is made.
     expect(a?.settingsCopy).toBeUndefined()
+  })
+
+  // Phase 4 merge review (finding 1): a tab on an account's folder runs with
+  // CODEX_HOME there, whose `sessions` the account script links to the
+  // user's ~/.codex/sessions (lk: `ln -s "$G/<name>" "$Q/<name>"`, G=$HOME/<links.home>),
+  // and Codex names its session file through that link. The helper's status
+  // reading (helper/src/codex_status.rs) follows that one link, to
+  // HOME/SHARED_SESSIONS exactly; were the two to name different folders, a
+  // Codex tab on an account signed in there would post no status line.
+  it('the helper\'s status reading follows the sessions link an account\'s folder holds, to the folder the account script links it to', () => {
+    expect(CODEX_REMOTE_ACCOUNTS.links.folders).toContain('sessions')
+    const rs = readFileSync(resolve(__dirname, '../../../../helper/src/codex_status.rs'), 'utf8').replace(/\r\n/g, '\n')
+    expect(/pub const SHARED_SESSIONS: &str = "([^"]+)";/.exec(rs)?.[1]).toBe(`${CODEX_REMOTE_ACCOUNTS.links.home}/sessions`)
+    // The status read passes it, and the walk starts from the folder the link may name.
+    expect(rs).toContain('let shared = shared_sessions(&env);')
+    expect(rs).toContain('let tail = read_tail(&home, &path, shared.as_deref(), crate::store::euid())?;')
+    expect(rs).toContain('let mut folder = sessions_folder(&given, shared, me)?;')
+    expect(rs).toContain('(md.uid() == me && target.as_path() == shared).then(|| shared.to_path_buf())')
+    // The account script makes that link, absolute, to ~/<links.home>/<name>
+    // (host-accounts.ts passes links.home as its R and links.folders as its L).
+    const account = scriptText('account')
+    expect(account).toContain('B=$HOME/.aicc/accounts; Q=$B/$P; G=$HOME/$R')
+    expect(account).toContain('lk() { t=$G/$1; e=$Q/$1;')
+    expect(account).toContain('ln -s "$t" "$e" || no cannot-link; }')
+    const hostAccounts = readFileSync(resolve(__dirname, '../../../../src/main/remote-helper/host-accounts.ts'), 'utf8')
+    expect(hostAccounts).toContain("profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(',')")
   })
 
   it('this computer\'s Codex accounts are every registry Codex account not archived and not its own ~/.codex, named as the app names them; one that starts no session now is marked so', async () => {

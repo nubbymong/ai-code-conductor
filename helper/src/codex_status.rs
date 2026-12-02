@@ -28,8 +28,17 @@
 //!   home reached through a link names its files by the resolved path), else
 //!   `HOME` and `.codex`.
 //! - The four folders under the home folder are folders of this user's own,
-//!   none of them a link; the file is a regular file of this user's own, not
-//!   a link, of at most `MAX_FILE_BYTES`. It is opened without following a
+//!   none of them a link, but for one: `<home>/sessions` may be the link an
+//!   account's folder on a machine holds (2.1.3-beta.25 phase 4: the app's
+//!   account script links `~/.aicc/accounts/<id>/sessions` to
+//!   `~/.codex/sessions`, so a Switch Account there carries a conversation
+//!   on, and Codex names its file through that link). That link must be this
+//!   user's own and name exactly `HOME` and `SHARED_SESSIONS`, `HOME` an
+//!   absolute path of plain parts; the four folders are then walked, and the
+//!   file opened, from the folder it names, which must itself be a folder of
+//!   this user's own and not a link, with no link below it. Any other link
+//!   there is refused. The file is a regular file of this user's own, not a
+//!   link, of at most `MAX_FILE_BYTES`. It is opened without following a
 //!   link, without waiting and without becoming a controlling terminal, and
 //!   the file opened must be the one looked at.
 //!
@@ -48,6 +57,11 @@ pub const STATUS_FROM_ENV: &str = "AICC_HELPER_STATUS_FROM";
 pub const STATUS_FROM_CODEX: &str = "codex-session-file";
 /// The variable that names Codex's home folder.
 pub const CODEX_HOME_ENV: &str = "CODEX_HOME";
+/// The user's own Codex sessions folder, under `HOME`: an account's folder
+/// on a machine holds `sessions` as a link to it (2.1.3-beta.25 phase 4,
+/// src/main/providers/codex/remote-launch.ts CODEX_REMOTE_ACCOUNTS `links`,
+/// made by the account script's `lk` in src/main/remote-helper/scripts.ts).
+pub const SHARED_SESSIONS: &str = ".codex/sessions";
 /// A session file larger than this is not read at all: 1 GiB.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 /// The most of the file's end read: 512 KiB.
@@ -85,7 +99,8 @@ pub fn status_for_event(payload: &Value, env: impl Fn(&str) -> Option<String>) -
     };
     #[cfg(unix)]
     {
-        let tail = read_tail(&home, &path, crate::store::euid())?;
+        let shared = shared_sessions(&env);
+        let tail = read_tail(&home, &path, shared.as_deref(), crate::store::euid())?;
         status_from_tail(&tail)
     }
     #[cfg(not(unix))]
@@ -121,6 +136,13 @@ pub fn codex_home(env: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     Some(Path::new(user.trim_end_matches('/')).join(".codex"))
 }
 
+/// The user's own Codex sessions folder, `HOME` and `SHARED_SESSIONS`: None
+/// unless `HOME` is an absolute path of plain parts.
+pub fn shared_sessions(env: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let user = env("HOME").filter(|h| plain_absolute(h))?;
+    Some(Path::new(user.trim_end_matches('/')).join(SHARED_SESSIONS))
+}
+
 /// `home` as Codex resolves a `CODEX_HOME` it is given (every link on the
 /// way followed): None when it does not resolve, is the same path, or is not
 /// an absolute path of plain parts.
@@ -152,17 +174,21 @@ pub fn session_file(home: &Path, named: &str, conversation: &str) -> Option<Path
 
 /// The last `TAIL_BYTES` at most of `path`, a session file under `home`,
 /// with a line cut at the start left out: None when a folder on the way or
-/// the file is refused (see the top of this file). `me`: this user's id.
+/// the file is refused (see the top of this file). `shared`: the user's own
+/// sessions folder (`shared_sessions`), the one folder `<home>/sessions`
+/// may be a link to. `me`: this user's id.
 #[cfg(unix)]
-pub fn read_tail(home: &Path, path: &Path, me: u32) -> Option<Vec<u8>> {
+pub fn read_tail(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    // The four folders under the home folder: folders of this user's own, no link.
-    let mut folder = home.join("sessions");
-    let parts: Vec<_> = path.strip_prefix(&folder).ok()?.components().collect();
+    let given = home.join("sessions");
+    let parts: Vec<_> = path.strip_prefix(&given).ok()?.components().collect();
     if parts.len() != 4 {
         return None;
     }
+    // The four folders under the home folder: folders of this user's own, no
+    // link, from `sessions` or the one folder its link may name.
+    let mut folder = sessions_folder(&given, shared, me)?;
     for (i, part) in parts.iter().enumerate() {
         let md = std::fs::symlink_metadata(&folder).ok()?;
         if !md.file_type().is_dir() || md.uid() != me {
@@ -172,15 +198,17 @@ pub fn read_tail(home: &Path, path: &Path, me: u32) -> Option<Vec<u8>> {
             folder = folder.join(part);
         }
     }
-    // The file by its name: a regular file of this user's own, not a link.
-    let named = std::fs::symlink_metadata(path).ok()?;
+    // The file by its name in the folder walked: a regular file of this
+    // user's own, not a link.
+    let path = folder.join(parts[3]);
+    let named = std::fs::symlink_metadata(&path).ok()?;
     if !named.file_type().is_file() || named.uid() != me || named.len() > MAX_FILE_BYTES {
         return None;
     }
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
-        .open(path)
+        .open(&path)
         .ok()?;
     // Then the file opened, which must be the one looked at.
     let md = file.metadata().ok()?;
@@ -196,6 +224,24 @@ pub fn read_tail(home: &Path, path: &Path, me: u32) -> Option<Vec<u8>> {
         bytes.drain(..cut);
     }
     Some(bytes)
+}
+
+/// The folder to walk for `given`, a home folder's `sessions`: itself when
+/// it is not a link (the walk then checks it is a folder of this user's own);
+/// when it is a link, only the link an account's folder on a machine holds:
+/// one of this user's own whose target is `shared` exactly, and then that
+/// folder (the walk checks it is a folder of this user's own and not a link).
+/// None for any other link, or a link with no `shared` to match.
+#[cfg(unix)]
+fn sessions_folder(given: &Path, shared: Option<&Path>, me: u32) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let md = std::fs::symlink_metadata(given).ok()?;
+    if !md.file_type().is_symlink() {
+        return Some(given.to_path_buf());
+    }
+    let shared = shared?;
+    let target = std::fs::read_link(given).ok()?;
+    (md.uid() == me && target.as_path() == shared).then(|| shared.to_path_buf())
 }
 
 /// A label of 1 to `max` bytes, each one `ok`.
@@ -564,6 +610,75 @@ mod tests {
         std::fs::remove_dir_all(&real).expect("clean up");
     }
 
+    /// An account's folder on a machine (2.1.3-beta.25 phase 4) holds
+    /// `sessions` as a link to `~/.codex/sessions`, as the app's account
+    /// script makes it, and Codex names its file through that link: that link
+    /// is followed, to that folder only, which must be a folder of this user's
+    /// own and not a link, with no link below it.
+    #[cfg(unix)]
+    #[test]
+    fn an_account_folders_sessions_link_to_the_users_own_folder_is_walked() {
+        use std::os::unix::fs::symlink;
+        let user = folder("account");
+        let shared = user.join(SHARED_SESSIONS);
+        let file = file_in(&user.join(".codex"));
+        std::fs::write(&file, rollout()).expect("write");
+        let account = user.join(".aicc/accounts/acct-0123456789abcdef");
+        std::fs::create_dir_all(&account).expect("the account's folder");
+        // The account script's link: `ln -s "$HOME/.codex/sessions" "$Q/sessions"`.
+        let link = account.join("sessions");
+        symlink(&shared, &link).expect("the account's sessions link");
+        let user_s = user.to_str().expect("a UTF-8 path").to_string();
+        let account_s = account.to_str().expect("a UTF-8 path").to_string();
+        let env = move |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            CODEX_HOME_ENV => Some(account_s.clone()),
+            "HOME" => Some(user_s.clone()),
+            _ => None,
+        };
+        // Codex names its file under CODEX_HOME, through the link.
+        let named = link.join("2026/12/02").join(file.file_name().expect("a name"));
+        let named_s = named.to_str().expect("a UTF-8 path").to_string();
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&named_s))]);
+        let status = status_for_event(&payload, &env).expect("a status through the account's link");
+        assert_eq!(status.get("model").and_then(Value::as_str), Some("gpt-5.5"));
+        let me = crate::store::euid();
+        assert!(read_tail(&account, &named, Some(shared.as_path()), me).is_some(), "the link to the shared folder");
+        // With no shared folder to match it against, the link is no way in.
+        assert_eq!(read_tail(&account, &named, None, me), None, "a link with no shared folder named");
+        assert_eq!(read_tail(&account, &named, Some(shared.as_path()), me.wrapping_add(1)), None, "another user's link");
+        // A link to another folder, holding the same file, is refused.
+        let elsewhere = user.join("elsewhere");
+        std::fs::copy(&file, file_in(&elsewhere)).expect("the same file elsewhere");
+        std::fs::remove_file(&link).expect("the link goes");
+        symlink(elsewhere.join("sessions"), &link).expect("a link elsewhere");
+        assert_eq!(status_for_event(&payload, &env), None, "a link to another folder was followed");
+        // A relative link to the same folder is not the app's own link either.
+        std::fs::remove_file(&link).expect("the link goes");
+        symlink("../../../.codex/sessions", &link).expect("a relative link");
+        assert_eq!(status_for_event(&payload, &env), None, "a relative link was followed");
+        // The shared folder itself a link: refused.
+        std::fs::remove_file(&link).expect("the link goes");
+        symlink(&shared, &link).expect("the account's sessions link again");
+        let moved = user.join(".codex/sessions-real");
+        std::fs::rename(&shared, &moved).expect("move the shared folder");
+        symlink(&moved, &shared).expect("a shared folder link");
+        assert_eq!(status_for_event(&payload, &env), None, "a linked shared folder was followed");
+        std::fs::remove_file(&shared).expect("the shared link goes");
+        std::fs::rename(&moved, &shared).expect("back");
+        // A link below the shared folder: refused.
+        let day = shared.join("2026/12/02");
+        let day_moved = user.join("day-elsewhere");
+        std::fs::rename(&day, &day_moved).expect("move the day");
+        symlink(&day_moved, &day).expect("a day folder link");
+        assert_eq!(status_for_event(&payload, &env), None, "a folder link below the shared folder was followed");
+        std::fs::remove_file(&day).expect("the day link goes");
+        std::fs::rename(&day_moved, &day).expect("back");
+        // The control: as the app makes it, it reads again.
+        assert!(status_for_event(&payload, &env).is_some(), "the control");
+        std::fs::remove_dir_all(&user).expect("clean up");
+    }
+
     /// The refusals: a link in the file's place or a folder's, another
     /// user's file, a FIFO, and a file over the bound.
     #[cfg(unix)]
@@ -574,18 +689,18 @@ mod tests {
         let me = crate::store::euid();
         let file = file_in(&home);
         std::fs::write(&file, rollout()).expect("write");
-        assert!(read_tail(&home, &file, me).is_some(), "the control: the file reads");
-        assert_eq!(read_tail(&home, &file, me.wrapping_add(1)), None, "another user's file was read");
+        assert!(read_tail(&home, &file, None, me).is_some(), "the control: the file reads");
+        assert_eq!(read_tail(&home, &file, None, me.wrapping_add(1)), None, "another user's file was read");
         // A link in the file's place.
         let real = home.join("elsewhere.jsonl");
         std::fs::rename(&file, &real).expect("move it");
         symlink(&real, &file).expect("a link");
-        assert_eq!(read_tail(&home, &file, me), None, "a link was followed");
+        assert_eq!(read_tail(&home, &file, None, me), None, "a link was followed");
         std::fs::remove_file(&file).expect("the link goes");
         // A FIFO in its place: never opened, so nothing waits for a writer.
         mkfifo(&file);
         let asked = std::time::Instant::now();
-        assert_eq!(read_tail(&home, &file, me), None, "a FIFO");
+        assert_eq!(read_tail(&home, &file, None, me), None, "a FIFO");
         assert!(asked.elapsed() < std::time::Duration::from_secs(2));
         std::fs::remove_file(&file).expect("the FIFO goes");
         // A link in a folder's place on the way.
@@ -594,14 +709,14 @@ mod tests {
         let moved = home.join("day-elsewhere");
         std::fs::rename(&day, &moved).expect("move the day");
         symlink(&moved, &day).expect("a folder link");
-        assert_eq!(read_tail(&home, &file, me), None, "a folder link was followed");
+        assert_eq!(read_tail(&home, &file, None, me), None, "a folder link was followed");
         std::fs::remove_file(&day).expect("the link goes");
         std::fs::rename(&moved, &day).expect("back");
         // Over the bound: a sparse file one byte past it is not read.
         let f = std::fs::OpenOptions::new().write(true).open(&file).expect("open");
         f.set_len(MAX_FILE_BYTES + 1).expect("grow");
         drop(f);
-        assert_eq!(read_tail(&home, &file, me), None, "an oversize file was read");
+        assert_eq!(read_tail(&home, &file, None, me), None, "an oversize file was read");
         std::fs::remove_dir_all(&home).expect("clean up");
     }
 
@@ -622,7 +737,7 @@ mod tests {
         }
         text.push_str(&rollout());
         std::fs::write(&file, &text).expect("write");
-        let tail = read_tail(&home, &file, crate::store::euid()).expect("its end");
+        let tail = read_tail(&home, &file, None, crate::store::euid()).expect("its end");
         assert!(tail.len() as u64 <= TAIL_BYTES);
         assert!(tail.starts_with(b"{"), "the cut line was kept");
         let status = status_from_tail(&tail).expect("a status");
