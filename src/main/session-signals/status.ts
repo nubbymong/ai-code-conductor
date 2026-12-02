@@ -12,7 +12,34 @@ import { tryGetProvider } from '../providers'
 import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
+import { helperFrameBuckets } from '../usage/remote-tab-usage'
 import type { StatuslineData } from '../../shared/types'
+import type { UsageBucket } from '../../shared/usage-types'
+
+/**
+ * The usage one status line carries for its account (nubbymong/aicc_planning#509):
+ * the windows the status line script read (`usageBuckets`), with the 5-hour
+ * and weekly figures the status line holds (`rateLimitCurrent`,
+ * `rateLimitWeekly`: Claude Code's own rate limits from its input, else the
+ * script's read, statusline.ts) in place of the read ones; with no read at
+ * all, those two windows alone. A read window keeps its severity; its share
+ * and reset time are the status line's. None, when it carries neither.
+ */
+export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
+  const read: UsageBucket[] = Array.isArray(data.usageBuckets) ? (data.usageBuckets as UsageBucket[]) : []
+  const own = helperFrameBuckets(data)
+  if (own.length === 0) return read
+  const ownByKey = new Map(own.map((b) => [b.key, b]))
+  const used = new Set<string>()
+  const out = read.map((b) => {
+    const o = b && typeof b === 'object' ? ownByKey.get(b.key) : undefined
+    if (!o) return b
+    used.add(o.key)
+    return { ...b, percent: o.percent, resetsAt: o.resetsAt || b.resetsAt }
+  })
+  const missing = own.filter((b) => !used.has(b.key))
+  return missing.length > 0 ? [...missing, ...out] : out
+}
 
 /** The two steps before the sinks, whose throw is logged once per run, not
  *  on every tick (planning #324). */
@@ -49,8 +76,12 @@ export function setTranscriptPathSink(sink: (sessionId: string, path: string) =>
 // making its own redundant call. The figure is the buckets a live session's
 // statusline just delivered, so it is harvested HERE at the fan-out, through a
 // sink (like transcriptPathSink) so this module stays free of the account graph.
-let statuslineUsageSink: ((sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: string) => void) | null = null
-export function setStatuslineUsageSink(sink: (sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: string) => void): void {
+// The account email the status line reports goes with it (#509), so the
+// figure of a session with no local profile (an SSH tab) can be filed under
+// the profile with that email.
+type StatuslineUsageSink = (sessionId: string, buckets: unknown, hasCredits: boolean, transcriptPath?: string, accountEmail?: string) => void
+let statuslineUsageSink: StatuslineUsageSink | null = null
+export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
   statuslineUsageSink = sink
 }
 
@@ -109,10 +140,14 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   // forDisplay). Best-effort and guarded: the sink resolves the session's profile
   // and stores nothing for an SSH or default-home session, and must never break
   // the fan-out.
-  if (data.sessionId && Array.isArray(data.usageBuckets) && data.usageBuckets.length > 0 && statuslineUsageSink) {
+  // nubbymong/aicc_planning#509: with Claude Code's own 5-hour and weekly
+  // windows (statuslineUsageOf), so a reading reaches the account even when
+  // the status line script read no usage of its own.
+  const usage = data.sessionId && statuslineUsageSink ? statuslineUsageOf(data) : []
+  if (data.sessionId && usage.length > 0 && statuslineUsageSink) {
     // The transcript path goes with it: the sink files the figure under a
     // profile only when the transcript lies in that profile's folder.
-    try { statuslineUsageSink(data.sessionId, data.usageBuckets, data.rateLimitExtra != null, data.transcriptPath) } catch { /* sink must not break fan-out */ }
+    try { statuslineUsageSink(data.sessionId, usage, data.rateLimitExtra != null, data.transcriptPath, data.accountEmail) } catch { /* sink must not break fan-out */ }
   }
   // Sentinel Trigger A: observe the raw model id (modelId preferred; fall back to
   // model which may be a display name — the resolver handles both). Safe before

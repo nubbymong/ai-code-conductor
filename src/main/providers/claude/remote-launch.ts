@@ -60,6 +60,7 @@ import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
+import type { UsageBucket } from '../../../shared/usage-types'
 
 /** The Claude Code the launch starts on machine `m`: where its last Check
  *  found it. 2.1.3-beta.25 phase 2 (fix round 1): a machine's Check passes
@@ -237,12 +238,23 @@ export function claudeSignInArgs(email: string | undefined, method?: string): st
 /** 2.1.3-beta.19 section 3: the weekly bars and extra usage of a tab whose
  *  account field named an account this computer holds: its Claude Code
  *  account profiles (account-profiles.ts listProfiles) and the Account usage
- *  page's read of one (usage/account-usage.ts fetchAccountUsage). Both load
+ *  page's figure for one (usage/account-usage.ts accountUsageNow: what main
+ *  holds, never a request or a token renewal; nubbymong/aicc_planning#509). Both load
  *  when first asked, so this file still loads in plain Node. One object for
- *  every start, so one reading serves every tab on an account. */
+ *  every start, so one reading serves every tab on an account.
+ *
+ *  nubbymong/aicc_planning#509: the tab is a session open on that account,
+ *  so the Account usage page counts it In use and the background check never
+ *  reads it (noteHelperTabSession), and the 5-hour and weekly windows its
+ *  frames report are its live reading (recordHelperTabUsage). */
 const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   profiles: async () => (await import('../../account-profiles')).listProfiles(),
-  usage: async (profileId: string) => (await import('../../usage/account-usage')).fetchAccountUsage(profileId),
+  usage: async (profileId: string) => (await import('../../usage/account-usage')).accountUsageNow(profileId),
+  // An idle account's reading main holds is Anthropic's figure for the
+  // account on every machine: shown, past-reset windows at 0%.
+  staleReadingShown: true,
+  tabSession: async (tabId: string, profileId: string | null) => { (await import('../../usage/account-usage')).noteHelperTabSession(tabId, profileId) },
+  tabReading: async (tabId: string, profileId: string, buckets: UsageBucket[]) => { (await import('../../usage/account-usage')).recordHelperTabUsage(tabId, profileId, buckets) },
 })
 
 /** One settings file's text as an object; null for a file not read, not

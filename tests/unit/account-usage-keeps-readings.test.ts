@@ -1,0 +1,310 @@
+// nubbymong/aicc_planning#509: the app keeps every reading it sees, and sends
+// nothing to get one:
+//  - each reading a session delivers is kept as the account's newest reading
+//    and written to the usage snapshots (a little later, and at quit), so an
+//    idle card and the next start show it;
+//  - at start, a status line cache file of an account (the usage answer its
+//    status line script last read) is adopted when it is newer than the
+//    figure held, and ignored when it is older;
+//  - the newest reading wins everywhere, and a background check that fails
+//    falls back to the newest reading, not the last check's;
+//  - a reading that lacks a window keeps that window from the older reading,
+//    with that window's own time (mergeReadings);
+//  - a tab through the session helper that ended and started again with the
+//    same id on the same account waits for its new session's first reading.
+//
+// No process starts and nothing goes on the network: https is faked, every
+// folder is a temp one, and every figure is synthetic.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as fs from 'node:fs'
+import * as nodeOs from 'node:os'
+import * as path from 'node:path'
+import type { AccountProfile } from '../../src/shared/account-types'
+import type { UsageBucket, CreditsInfo } from '../../src/shared/usage-types'
+
+const h = vi.hoisted(() => ({
+  root: '',
+  profiles: [] as AccountProfile[],
+  /** Snapshots on disk, as loadSnapshots would read them. */
+  disk: {} as Record<string, unknown>,
+  /** Every write of the snapshots: the map as it was written. */
+  saves: [] as Array<Record<string, unknown>>,
+  /** Local sessions open, by profile. */
+  sessions: new Map<string, string[]>(),
+  /** sessionId -> profileId (getClaudeProfileId). */
+  sessionProfile: new Map<string, string>(),
+  /** Sessions on other machines, by session id -> profile id. */
+  remote: new Map<string, string>(),
+  usageStatus: 200,
+  requests: 0,
+}))
+
+vi.mock('../../src/main/account-profiles', () => ({
+  listProfiles: () => h.profiles,
+  getProfileConfigDir: (id: string) => path.join(h.root, 'homes', id),
+  profileClaudeConfigDir: (id: string) => path.join(h.root, 'homes', id, '.claude'),
+  readProfileAccountEmail: () => null,
+}))
+vi.mock('os', async (importOriginal) => {
+  const real = await importOriginal<typeof import('os')>()
+  const homedir = () => path.join(h.root, 'home')
+  return { ...real, homedir, default: { ...real, homedir } }
+})
+vi.mock('../../src/main/claude-account-identity', () => ({
+  isProfileInUseByLiveSession: () => false,
+  sessionsOnProfile: (id: string) => h.sessions.get(id) ?? [],
+  getClaudeProfileId: (sid: string) => h.sessionProfile.get(sid),
+  noteRemoteSessionProfile: (sid: string, pid: string) => { if (pid) h.remote.set(sid, pid); else h.remote.delete(sid) },
+  remoteSessionsOnProfile: (pid: string) => [...h.remote].filter(([, p]) => p === pid).map(([s]) => s),
+}))
+vi.mock('../../src/main/usage/usage-snapshots', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/usage/usage-snapshots')>()
+  return {
+    ...real,
+    // Through the real validation, as the file is read.
+    loadSnapshots: () => real.parseSnapshots(JSON.parse(JSON.stringify(h.disk))),
+    saveSnapshots: (m: Map<string, unknown>) => { const o = JSON.parse(JSON.stringify(Object.fromEntries(m))); h.saves.push(o); h.disk = o; return true },
+  }
+})
+vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {} }))
+vi.mock('https', () => {
+  const request = (_opts: unknown, cb: (res: unknown) => void) => {
+    h.requests++
+    const body = JSON.stringify({ five_hour: { utilization: 3, resets_at: null } })
+    const res = {
+      statusCode: h.usageStatus,
+      headers: {},
+      on: (ev: string, fn: (arg?: unknown) => void) => { if (ev === 'data') fn(body); if (ev === 'end') fn(); return res },
+    }
+    cb(res)
+    return { on: () => ({}), write: () => {}, end: () => {}, destroy: () => {}, setTimeout: () => {} }
+  }
+  return { default: { request }, request }
+})
+
+const usage = await import('../../src/main/usage/account-usage')
+const {
+  fetchAccountUsage, accountUsageNow, recordLiveUsageForSession, setLiveUsageTranscriptProfile, setLiveUsageSessionReports,
+  noteHelperTabSession, recordHelperTabUsage, mergeReadings, statusLineCacheKey, stopAccountUsageChecker,
+  SNAPSHOT_SAVE_DELAY_MS, _resetLiveUsageForTest, _resetSnapshotsForTest, _resetUsageCheckerForTest, setClaudeAccountDataAllowed,
+} = usage
+
+const P = 'profile-keep01-a1b2c3'
+const EMAIL = 'keep@example.test'
+const HOUR = 3_600_000
+const five = (percent: number, over: Partial<UsageBucket> = {}): UsageBucket => ({ key: 'session:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal', ...over })
+const week = (percent: number): UsageBucket => ({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent, resetsAt: '', severity: 'normal' })
+const model = (percent: number): UsageBucket => ({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent, resetsAt: '', severity: 'normal' })
+const CREDITS: CreditsInfo = { currency: 'USD', used: 2, limit: null, remaining: null, enabled: true }
+const transcriptOf = (sid: string) => `/profiles/${P}/projects/p/${sid}.jsonl`
+
+function writeCreds(expiresAt: number): void {
+  const file = path.join(h.root, 'homes', P, '.claude', '.credentials.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: 'at-synthetic', refreshToken: 'rt-synthetic', expiresAt } }))
+}
+/** The account's status line cache file, as the script writes it, dated `at`. */
+function writeCache(body: unknown, at: number, email = EMAIL): string {
+  const file = path.join(h.root, 'homes', P, '.claude', `ccc-usage-cache-${statusLineCacheKey(email)}.json`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(body))
+  fs.utimesSync(file, new Date(at), new Date(at))
+  return file
+}
+/** A session on this computer on P delivered `buckets` `ageMs` ago. */
+function sessionDelivered(sid: string, buckets: UsageBucket[], ageMs = 0): void {
+  h.sessions.set(P, [...(h.sessions.get(P) ?? []), sid])
+  h.sessionProfile.set(sid, P)
+  recordLiveUsageForSession(sid, buckets, false, transcriptOf(sid), Date.now() - ageMs)
+}
+const sessionEnded = () => h.sessions.delete(P)
+const percents = (bs: UsageBucket[]) => bs.map((b) => `${b.key}=${b.percent}`)
+
+const PREFIX = 'ccc-usage-keep-'
+beforeEach(() => {
+  h.root = fs.realpathSync.native(fs.mkdtempSync(path.join(nodeOs.tmpdir(), PREFIX)))
+  h.profiles = [{ id: P, name: 'K', accountEmail: EMAIL, createdAt: 1 }]
+  h.disk = {}
+  h.saves.length = 0
+  h.sessions.clear()
+  h.sessionProfile.clear()
+  h.remote.clear()
+  h.usageStatus = 200
+  h.requests = 0
+  setClaudeAccountDataAllowed(() => true)
+  setLiveUsageTranscriptProfile((t) => /^\/profiles\/([^/]+)\//.exec(t)?.[1])
+  setLiveUsageSessionReports(null)
+  _resetLiveUsageForTest()
+  _resetSnapshotsForTest()
+  _resetUsageCheckerForTest()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  _resetUsageCheckerForTest()
+  _resetSnapshotsForTest()
+  setClaudeAccountDataAllowed(() => true)
+  // TEST CLEANUP GUARD: this suite's own temp folder only.
+  if (h.root && path.basename(h.root).startsWith(PREFIX)) fs.rmSync(h.root, { recursive: true, force: true })
+})
+
+describe('each reading a session delivers is kept (#509)', () => {
+  it('is written to the snapshots once SNAPSHOT_SAVE_DELAY_MS has passed, one write for every reading in that time', () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    sessionDelivered('s1', [five(21)])
+    sessionDelivered('s1', [five(22)])
+    expect(h.saves).toHaveLength(0)
+    vi.advanceTimersByTime(SNAPSHOT_SAVE_DELAY_MS)
+    expect(h.saves).toHaveLength(1)
+    expect(percents((h.saves[0][P] as { buckets: UsageBucket[] }).buckets)).toEqual(['session:=22'])
+    expect(h.requests).toBe(0)
+  })
+
+  it('a reading still waiting is written at quit, and no timer is left', () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    sessionDelivered('s1', [five(31)])
+    stopAccountUsageChecker()
+    expect(h.saves).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('after its session ends the idle card shows it, and so does the next start', async () => {
+    writeCreds(Date.now() + HOUR)
+    h.disk = { [P]: { buckets: [five(5)], fetchedAt: Date.now() - 5 * HOUR } }
+    sessionDelivered('s1', [five(44)], 60_000)
+    sessionEnded()
+    expect(percents((await accountUsageNow(P)).buckets)).toEqual(['session:=44'])
+    stopAccountUsageChecker()
+    // A new start: the snapshots on disk are all there is.
+    _resetLiveUsageForTest()
+    _resetSnapshotsForTest()
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=44'])
+    expect(r.stale).toBe(true)
+    expect(h.requests).toBe(0)
+  })
+})
+
+describe('a status line cache file is adopted at start when newer (#509)', () => {
+  const ANSWER = { five_hour: { utilization: 61, resets_at: null }, seven_day: { utilization: 12, resets_at: null } }
+
+  it('newer than the saved figure: its windows are the reading, with the file\'s time, and they are saved', async () => {
+    writeCreds(Date.now() + HOUR)
+    const saved = Date.now() - 6 * HOUR
+    const cached = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(5)], fetchedAt: saved } }
+    writeCache(ANSWER, cached)
+    const r = await accountUsageNow(P)
+    expect(r.buckets.find((b) => b.key.startsWith('session'))?.percent).toBe(61)
+    expect(Math.abs(r.fetchedAt - cached)).toBeLessThan(1_000)
+    expect(h.saves.length).toBeGreaterThan(0)
+    expect(h.requests).toBe(0)
+  })
+
+  it('older than the saved figure: ignored', async () => {
+    writeCreds(Date.now() + HOUR)
+    h.disk = { [P]: { buckets: [five(5)], fetchedAt: Date.now() - HOUR } }
+    writeCache(ANSWER, Date.now() - 6 * HOUR)
+    expect(percents((await accountUsageNow(P)).buckets)).toEqual(['session:=5'])
+  })
+
+  it('only the file named by the account\'s own email; none with Claude Code off', async () => {
+    writeCreds(Date.now() + HOUR)
+    h.disk = { [P]: { buckets: [five(5)], fetchedAt: Date.now() - 6 * HOUR } }
+    writeCache(ANSWER, Date.now() - HOUR, 'someone-else@example.test')
+    expect(percents((await accountUsageNow(P)).buckets)).toEqual(['session:=5'])
+    _resetSnapshotsForTest()
+    writeCache(ANSWER, Date.now() - HOUR)
+    setClaudeAccountDataAllowed(() => false)
+    await accountUsageNow(P)
+    setClaudeAccountDataAllowed(() => true)
+    // Adopted on the first read with Claude Code on, not before.
+    expect(h.saves).toHaveLength(0)
+    expect((await accountUsageNow(P)).buckets.find((b) => b.key.startsWith('session'))?.percent).toBe(61)
+  })
+
+  it('an answer with no window (an error the script cached) is not a reading', async () => {
+    writeCreds(Date.now() + HOUR)
+    h.disk = { [P]: { buckets: [five(5)], fetchedAt: Date.now() - 6 * HOUR } }
+    writeCache({ error: { type: 'rate_limit_error' } }, Date.now() - HOUR)
+    expect(percents((await accountUsageNow(P)).buckets)).toEqual(['session:=5'])
+  })
+})
+
+describe('the newest reading wins, and a failed check falls back to it (#509)', () => {
+  it('a check that fails shows the session\'s reading that is newer than the last check, not the check\'s', async () => {
+    writeCreds(Date.now() + HOUR)
+    h.disk = { [P]: { buckets: [five(40)], fetchedAt: Date.now() - 2 * HOUR } }
+    sessionDelivered('s1', [five(60)], HOUR)
+    sessionEnded()
+    h.usageStatus = 500
+    const r = await fetchAccountUsage(P)
+    expect(h.requests).toBe(1)
+    expect(r).toMatchObject({ status: 'ok', stale: true })
+    expect(percents(r.buckets)).toEqual(['session:=60'])
+  })
+
+  it('a reading older than the one held changes none of its windows', async () => {
+    h.disk = { [P]: { buckets: [five(70)], fetchedAt: Date.now() - 60_000 } }
+    sessionDelivered('s1', [five(10)], HOUR)
+    sessionEnded()
+    writeCreds(Date.now() + HOUR)
+    expect(percents((await accountUsageNow(P)).buckets)).toEqual(['session:=70'])
+  })
+})
+
+describe('a window a newer reading lacks keeps its own age (#509 recheck)', () => {
+  it('mergeReadings: the newer one\'s windows, then the older one\'s others with the older time; credits with their own time', () => {
+    const older = { buckets: [five(10), week(20), model(30)], credits: CREDITS, fetchedAt: 1_000 }
+    const newer = { buckets: [five(50), week(60)], fetchedAt: 9_000 }
+    const m = mergeReadings(newer, older)
+    expect(percents(m.buckets)).toEqual(['session:=50', 'weekly_all:=60', 'weekly:Fable=30'])
+    expect(m.buckets[0].readingAt).toBeUndefined()
+    expect(m.buckets[2].readingAt).toBe(1_000)
+    expect(m.fetchedAt).toBe(9_000)
+    expect(m.credits).toEqual(CREDITS)
+    expect(m.creditsFetchedAt).toBe(1_000)
+    // A window already older keeps its own time, not the reading's.
+    const again = mergeReadings({ buckets: [five(55)], fetchedAt: 12_000 }, m)
+    expect(again.buckets.find((b) => b.key === 'weekly:Fable')?.readingAt).toBe(1_000)
+    expect(again.buckets.find((b) => b.key === 'weekly_all:')?.readingAt).toBe(9_000)
+  })
+
+  it('a helper tab\'s 5-hour and weekly windows keep the account\'s weekly limit by model, with that window\'s age', async () => {
+    const checkedAt = Date.now() - 4 * HOUR
+    h.disk = { [P]: { buckets: [five(10), week(20), model(30)], fetchedAt: checkedAt } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, [five(51), week(52)])
+    const r = await accountUsageNow(P)
+    expect(r).toMatchObject({ inSession: true, sessionReading: true })
+    expect(percents(r.buckets)).toEqual(['session:=51', 'weekly_all:=52', 'weekly:Fable=30'])
+    expect(r.buckets[2].readingAt).toBe(checkedAt)
+    expect(r.buckets[0].readingAt).toBeUndefined()
+  })
+})
+
+describe('a helper tab that ends and starts again with the same id (#509 recheck)', () => {
+  it('ended, then started on the same account: waits for its session\'s first reading until its first frame', async () => {
+    writeCreds(Date.now() + HOUR)
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, [five(41)])
+    noteHelperTabSession('tab-1', null)
+    noteHelperTabSession('tab-1', P)
+    const before = await accountUsageNow(P)
+    expect(before).toMatchObject({ inSession: true, sessionReading: false })
+    recordHelperTabUsage('tab-1', P, [five(42)])
+    const after = await accountUsageNow(P)
+    expect(after).toMatchObject({ inSession: true, sessionReading: true })
+    expect(percents(after.buckets)).toEqual(['session:=42'])
+  })
+
+  it('started again with no end between: the earlier start\'s reading is not its new session\'s', async () => {
+    writeCreds(Date.now() + HOUR)
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, [five(41)])
+    noteHelperTabSession('tab-1', P)
+    const r = await accountUsageNow(P)
+    expect(r).toMatchObject({ inSession: true, sessionReading: false })
+    // The earlier reading is still the account's last reading, with its time.
+    expect(percents(r.buckets)).toEqual(['session:=41'])
+  })
+})

@@ -494,10 +494,12 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(readme).not.toMatch(/the supported Codex versions offer/)
     expect(stepText('logs')).toMatch(/a local Codex session's conversation \(from its Codex account's sessions folder\)/)
     expect(stepText('logs')).not.toMatch(/tool calls, and thinking/)
-    // 2.1.3-beta.20 (aicc_planning#445, #444): one grid of every account, not a section per assistant, and a still-valid sign-in renews itself.
+    // 2.1.3-beta.20 (aicc_planning#445, #444): one grid of every account, not a section per assistant.
+    // 2.1.3-beta.26 (#509): the app renews no sign-in; Claude Code renews it when a session opens.
     expect(stepText('multi-account')).toMatch(/shows every account at once as one grid of cards, each bar saying what is left/)
     expect(stepText('multi-account')).not.toMatch(/in a section per assistant when both are/)
-    expect(stepText('multi-account')).toMatch(/still signed in \*\*renews itself\*\*/)
+    expect(stepText('multi-account')).toMatch(/The app never renews a sign-in itself: Claude Code \*\*renews it when you open a session\*\* on the account/)
+    expect(stepText('multi-account')).not.toMatch(/renews itself|Refreshing meanwhile/)
     expect(stepText('multi-account')).not.toMatch(/shows every Claude and Codex account/)
     expect(stepText('multi-account')).toMatch(/Settings, Accounts \(click an account's chip/)
     expect(stepText('multi-account')).not.toMatch(/->/)
@@ -2770,16 +2772,26 @@ describe('the 2.1.3-beta.20 final review', () => {
     expect(machines).not.toContain('After Adopt, Restart the tab.')
   })
 
-  // F-2: a sign-in is renewed by the Usage page, and by a helper tab's status
+  // F-2: a sign-in was renewed by the Usage page, and by a helper tab's status
   // line (at most once a minute), for an account nothing on THIS computer uses.
-  it('renewal names both of its triggers, for an account nothing on this computer is using (F-2)', () => {
+  // nubbymong/aicc_planning#509 first left one trigger, the background check;
+  // its follow-up removed that too: the app renews no sign-in at all, and
+  // Claude Code renews one when a session opens on the account.
+  it('says the app renews no sign-in: Claude Code renews it when a session opens (F-2, #509)', () => {
     const guide = flat('docs', 'USER_GUIDE.md')
-    expect(guide).toContain('The one exception is renewal: for a Claude Code account that nothing on this computer is using, the Usage page renews a sign-in that is still valid, at the address Claude Code itself uses (PRIVACY.md lists it). So does a Claude Code tab through the session helper (preview) when it reads that account\'s limits for its status line, at most once a minute.')
+    expect(guide).toContain('The app never renews a sign-in itself either: Claude Code renews an account\'s sign-in when a session opens on it.')
     const known = body('known-issues')
-    expect(known).toContain('The one exception is renewal: for a Claude Code account that nothing on this computer is using, the Usage page renews a sign-in that is still valid, at the address Claude Code itself uses (see Multiple Claude accounts). So does a Claude Code tab through the session helper (preview) when it reads that account\'s limits for its status line, at most once a minute.')
-    for (const said of [guide, known]) expect(said).not.toContain('for a Claude Code account that nothing is using')
+    expect(known).toContain('The app never renews a sign-in itself either: Claude Code renews an account\'s sign-in when a session opens on it (see Multiple Claude accounts).')
+    for (const said of [guide, known]) {
+      expect(said).not.toContain('The one exception is renewal')
+      expect(said).not.toContain('renews a sign-in that is still valid, at the address')
+      expect(said).not.toContain('for a Claude Code account that nothing is using')
+      expect(said).not.toContain('at most once a minute')
+    }
     const privacy = flat('PRIVACY.md')
-    expect(privacy).toContain('| `platform.claude.com` | Renews a Claude Code sign-in that is still valid, at the address Claude Code itself uses, so the Usage page, and in the remote sessions preview the status line of a Claude Code tab through the session helper, can read the account\'s allowance without a terminal.')
+    expect(privacy).not.toContain('| `platform.claude.com` |')
+    expect(privacy).not.toContain('claude auth status')
+    expect(privacy).not.toContain('press Refresh')
     expect(privacy).not.toContain('so the Usage page can read the account\'s allowance')
   })
 })
@@ -2988,14 +3000,14 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toBeDefined()
     expect(k).toContain("if a config set to a model (not Default: follows Codex) starts an account's first session there, Codex offers a newer model and you choose Try new model")
     expect(k).toContain('A config on Default: follows Codex names no model, so its sessions are not affected.')
-    expect(k).toContain("the app's prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
+    expect(k).toContain("the app's prompt buttons, canvas notes, Alt+V or Ctrl+V with the focus outside the terminal, Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
     // Integration recheck: a press in the terminal types the key at once (helper-route.ts passes
     // no sentence, session-screen.ts writes the key without a ready check), so Codex pastes the
     // picture, but codexComposerDraft reads null under the new model's footer and the app then
     // says Codex did not show it. The entry says so, and says not to press again.
     expect(k).toContain("A picture pasted with Alt+V or Ctrl+V in the terminal does reach Codex's prompt, but the app does not recognise the prompt either, so it says Codex did not show the picture: do not press Alt+V again, or the picture is pasted twice.")
     expect(k).not.toContain('picture paste (Alt+V, Ctrl+V)')
-    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact and the model pill work again')
+    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, Alt+V or Ctrl+V with the focus outside the terminal, Snap, Compact and the model pill work again')
     expect(k).toContain('next time, choose Use existing model.')
     // The Ask Conductor on Codex entry names the questions Codex can show as askConductor.ts does.
     expect(issue('Ask Conductor on Codex cannot pass on emoji')!).toContain('so you can first answer a question Codex shows (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval).')
@@ -3295,5 +3307,112 @@ describe('right-click paste only on the input line (aicc_planning#497)', () => {
     const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
     expect(settings).toContain('with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
+  })
+})
+
+// nubbymong/aicc_planning#509 follow-up (2.1.3-beta.26): the app renews no
+// sign-in, opening the Usage page reads nothing (Claude Code's or Codex's),
+// and one slow background check reads the usage of idle accounts still signed
+// in: one request at a time, at least 10 minutes apart, each account at most
+// once every 3 hours, a 429 pausing the whole queue (15 minutes doubling to 4
+// hours when Anthropic names no wait). Every surface a user reads says so.
+describe('the #509 follow-up: no renewal, one slow background check of idle accounts', () => {
+  const root = path.resolve(__dirname, '..', '..', '..')
+  const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  const issue = (start: string) => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
+  const tip = (id: string) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body
+  const EM_DASH = String.fromCharCode(0x2014)
+
+  it('the Usage page section gives the pace, the back-off and who is read', () => {
+    const a = body('accounts')
+    expect(a).toContain('A slow background check reads idle accounts to catch use made elsewhere, and reads their usage only: one request at a time, at least 10 minutes apart, and each account at most once every 3 hours, never while its last reading is newer than that.')
+    expect(a).toContain('It reads a Claude Code account only while the sign-in stored for it is still valid.')
+    expect(a).toContain('for the time Anthropic names or, when it names none, for a wait that starts at 15 minutes and doubles up to 4 hours')
+    expect(a).toContain('A check that fails for another reason is tried again 3 hours later, never over and over; an account whose sign-in Anthropic refused is not checked again until it is signed in again')
+    expect(a).not.toContain('about 2 minutes and doubles up to 30')
+    expect(a).not.toContain('at most one every few minutes')
+    expect(a).not.toContain('refresh is in flight')
+    expect(a).toContain('The page never asks for a reading itself, from Anthropic or through Codex, and has no Refresh button')
+  })
+
+  it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
+    const a = body('accounts')
+    expect(a).toContain('The app never renews a Claude Code sign-in itself and never writes one: Claude Code renews a sign-in that is still valid when you next open a session on the account')
+    expect(a).toContain('its card says Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
+    expect(a).not.toContain('claude auth status')
+    expect(a).not.toContain('renews it with no window')
+    expect(a).not.toContain('A renewal that fails')
+    expect(body('privacy')).toContain('The app itself never renews a sign-in.')
+    expect(body('privacy')).not.toContain('platform.claude.com')
+  })
+
+  it('idle Codex accounts are read by the same check, never on opening the page; no card has Read usage again', () => {
+    const a = body('accounts')
+    expect(a).toContain('the same slow background check asks Codex to run its own usage check, in that account\'s folder, in turn with the Claude Code accounts and at the same pace')
+    expect(a).toContain('Opening the page asks Codex for nothing.')
+    expect(a).toContain('After a Codex check fails, the next Codex check waits 15 minutes, a wait that doubles up to 4 hours while they keep failing')
+    expect(a).toContain('a Codex card has no menu.')
+    expect(body('privacy')).toContain('the app\'s slow background check of idle accounts can ask Codex to run its own usage check in that account\'s folder')
+    expect(body('privacy')).toContain('That happens at most once every 3 hours for each account')
+    expect(body('known-issues')).toContain('For an account with no session open, the app\'s slow background check reads it again, at most once every 3 hours.')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body).not.toContain('Read usage again')
+  })
+
+  it('known issues: the lapsed-sign-in estimate, and a helper tab\'s figures that carry no email, each with a workaround', () => {
+    const lapsed = issue('An idle Claude Code account whose sign-in has lapsed is not read in the background')
+    expect(lapsed).toBeDefined()
+    expect(lapsed!).toContain('marked Last reading, how long ago, and estimate')
+    expect(lapsed!).toContain('Workaround: open a session on the account, or choose Sign in again now from its card')
+    expect(body('known-issues')).not.toContain('The primary account may keep its last reading until a session runs on it.')
+    const helper = issue('Usage page and the session helper (preview):')
+    expect(helper).toBeDefined()
+    expect(helper!).toContain('the figures the tab reports carry no email')
+    expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s card until the tab starts again.')
+    expect(helper!).toContain('Workaround: change a tab\'s account with Switch Account rather than /login, or Restart the tab after a /login')
+    for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
+  })
+
+  it('the tips say the same', () => {
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    expect(usage).toContain('one request at a time, at least 10 minutes apart and each account at most every 3 hours')
+    expect(usage).toContain('The app never renews a sign-in itself: Claude Code renews it when you next open a session on the account.')
+    expect(usage).toContain('the same background check asks Codex to run its own usage check')
+    expect(usage).not.toMatch(/renews itself|Read usage again|refreshes a signed-in account/)
+    const net = tip('tip.transparency.network-activity')
+    expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit.')
+    expect(net).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours')
+    expect(net).toContain('only in the app\'s slow background check of idle accounts, at most once every 3 hours for each')
+    expect(net).not.toMatch(/platform\.claude\.com|Read usage again|once per Claude Code command/)
+  })
+
+  it('README, PRIVACY.md and the user guide name no renewal and no read on opening the page', () => {
+    const readme = flat('README.md')
+    const privacy = flat('PRIVACY.md')
+    const guide = flat('docs', 'USER_GUIDE.md')
+    expect(readme).toContain('The app never renews a sign-in itself: Claude Code renews an account\'s sign-in when you open a session on it')
+    expect(readme).toContain('the app checks the usage of idle accounts still signed in, Claude Code\'s and Codex\'s, in the background, one at a time, at least 10 minutes apart and each account at most every 3 hours')
+    expect(readme).toContain('which runs only in the app\'s slow background check of idle accounts, at most once every 3 hours for each Codex account you added')
+    expect(privacy).toContain('at most once every 5 minutes for each account, and on this computer none while the app waits out a rate limit')
+    expect(privacy).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours, only while the account\'s stored sign-in is still valid')
+    expect(privacy).toContain('| Only in the app\'s slow background check of idle accounts: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, about a second each.')
+    expect(guide).toContain('that CCC\'s slow background check of idle accounts asks Codex to run in that account\'s own folder')
+    for (const text of [readme, privacy, guide]) {
+      expect(text).not.toContain('Read usage again')
+      expect(text).not.toContain('renews its sign-in by itself')
+      expect(text).not.toContain('platform.claude.com')
+    }
+  })
+
+  it('the beta.26 release note says the three things', () => {
+    const e = changelog.find((x) => x.version === '2.1.3-beta.26')!
+    const all = e.changes.map((c) => c.description).join(' ')
+    expect(all).toContain('the app no longer renews an account\'s sign-in itself: Claude Code renews it, when you next open a session on that account.')
+    expect(all).toContain('idle accounts show their last reading and reset to 0% at their reset times.')
+    expect(all).toContain('A slow background check reads usage only, for idle accounts still signed in: one request at a time, at least 10 minutes apart, and each account at most every 3 hours.')
+    expect(all).toContain('for the time it names or for a wait that grows from 15 minutes to 4 hours, and the cards say Rate limited with the time to the next check.')
+    expect(all).toContain('Opening the Accounts page no longer asks Codex for a reading either.')
+    expect(all).not.toContain('renews a lapsed sign-in')
+    expect(all).not.toContain('about 2 minutes to 30')
   })
 })

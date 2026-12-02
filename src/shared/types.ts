@@ -442,8 +442,9 @@ export const REMOTE_ACCOUNT_NOT_SHOWN: readonly RemoteAccountNotShown[] = ['no-a
 /** Why such a tab shows no per-model weekly bars or extra usage: its machine
  *  uses its own sign-in, which this computer does not hold, or its provider
  *  gives no usage source (`own-sign-in`); or this computer holds the account
- *  and has no current usage reading for it (`no-reading`: none that answered,
- *  or one the Account usage page marks stale). */
+ *  and has no usage reading of it to show (`no-reading`: none that answered,
+ *  or, from a source whose stale readings are not shown (Codex's), one marked
+ *  stale; nubbymong/aicc_planning#509). */
 export type RemoteUsageNotShown = 'own-sign-in' | 'no-reading'
 
 export interface StatuslineData {

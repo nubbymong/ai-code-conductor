@@ -19,7 +19,7 @@
 // PURE: the port with injected seams, and the real Codex package on the WP1
 // harness's fake CLI, whose scripted helper speaks the app-server protocol
 // through the runner's openStdin and onChunk seams. No process starts.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { harness, addCodexAccount, managedHome, EXT_HOME } from '../../wp1/accounts-harness'
 import type { Harness, CliRun } from '../../wp1/accounts-harness'
 import { createCodexLiveUsage, createCodexUsageOperations, codexExecutableKey, CODEX_DEFAULT_LIMIT_ID } from '../../../src/main/providers/codex'
@@ -890,9 +890,13 @@ describe('MP8 round 2: only the page\'s own asks read; what a stopped read leave
     const got: ProviderAccountUsageView[] = []
     await t.h.service.streamAccountUsage({ providerId: 'codex' }, (v) => got.push(v), { read: false })
     expect(got.map((v) => v.source)).toEqual(['read'])
-    // Past the minute: the last-seen reading again, still no read.
+    // nubbymong/aicc_planning#509: past the minute, and hours on, the kept
+    // reading is still shown (the background check keeps one hours apart)
+    // while no newer session reading exists; still no read.
     now += 60_001
-    expect(await t.h.service.readAccountUsage({ accountId: a }, { read: false })).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
+    expect(await t.h.service.readAccountUsage({ accountId: a }, { read: false })).toMatchObject({ ok: true, usage: { source: 'read' } })
+    now += 5 * 3_600_000
+    expect(await t.h.service.readAccountUsage({ accountId: a }, { read: false })).toMatchObject({ ok: true, usage: { source: 'read' } })
     expect(helperRuns(t.h)).toHaveLength(1)
   })
 
@@ -1183,5 +1187,85 @@ describe('the plan a reading names', () => {
     const r = await t.h.service.readAccountUsage({ accountId: a }, READ)
     expect(r).toMatchObject({ ok: true, usage: { source: 'last-seen', planLabel: 'Plus' } })
     expect(t.h.doc().accounts.find((x) => x.id === a)!.planLabel).toBeUndefined()
+  })
+})
+
+// nubbymong/aicc_planning#509: the page never starts a Codex read; the
+// background check in main (account-usage.ts) reads idle accounts through
+// backgroundUsageCandidates / backgroundUsageRead, the MP8 read unchanged:
+// a usage read only, under the account's own lease, its helper's end waited
+// for. An account in use is never a candidate and never read; one whose
+// latest session reading is young enough is not read; a reading is shown by
+// the page from then on, until a newer one.
+describe('#509: the background check reads idle Codex accounts; the page does not', () => {
+  const HOUR = 3_600_000
+
+  it('an idle signed-in account is a candidate; one in use, an API-key one, or any while Codex is off is not', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    const k = await addCodexAccount(t.h, 'Key', 'apiKey')
+    expect(t.h.service.backgroundUsageCandidates()).toEqual([a])
+    const lease = t.h.leases.add(a, 'codex', { kind: 'session', ownerId: 'sess-1' })
+    expect(t.h.service.backgroundUsageCandidates()).toEqual([])
+    expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('skipped')
+    expect(helperRuns(t.h)).toEqual([])
+    if (lease.ok) lease.lease.release()
+    t.setCodex('off')
+    expect(t.h.service.backgroundUsageCandidates()).toEqual([])
+    expect(k).toBeTruthy()
+  })
+
+  it('a read: one helper run, the reading kept and shown by the page hours on with no read of its own', async () => {
+    let now = 7_000_000
+    const t = await setup({ now: () => now })
+    const a = await addCodexAccount(t.h, 'A')
+    expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
+    expect(helperRuns(t.h)).toHaveLength(1)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(t.h.service.backgroundUsageLastAt(a)).not.toBeNull()
+    now += 5 * HOUR
+    const got: ProviderAccountUsageView[] = []
+    await t.h.service.streamAccountUsage({ providerId: 'codex' }, (v) => got.push(v), {})
+    expect(got.map((v) => v.source)).toEqual(['read'])
+    expect(helperRuns(t.h)).toHaveLength(1)
+  })
+
+  it('an account whose latest session reading is younger than the interval is not read', async () => {
+    const seenAt = Date.parse('2026-09-20T09:00:01Z')
+    const t = await setup({ now: () => seenAt + HOUR })
+    const a = await addCodexAccount(t.h, 'A')
+    t.fs.rollout(sessionsOf(t.h, a), 12)
+    expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('skipped')
+    expect(helperRuns(t.h)).toEqual([])
+    expect(t.h.service.backgroundUsageLastAt(a)).toBe(seenAt)
+  })
+
+  it('a session reading newer than the kept one wins on the page', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // The read happens before the session's reading (2026-09-20 09:00).
+      vi.setSystemTime(Date.parse('2026-09-01T09:00:00Z'))
+      const t = await setup({ now: () => Date.parse('2026-09-01T09:00:00Z') })
+      const a = await addCodexAccount(t.h, 'A')
+      expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
+      await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+      expect((await t.h.service.readAccountUsage({ accountId: a })).ok).toBe(true)
+      expect(await t.h.service.readAccountUsage({ accountId: a })).toMatchObject({ ok: true, usage: { source: 'read' } })
+      t.fs.rollout(sessionsOf(t.h, a), 12)
+      expect(await t.h.service.readAccountUsage({ accountId: a })).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
+      expect(helperRuns(t.h)).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a failed read keeps the last-seen reading with its time', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    t.fs.rollout(sessionsOf(t.h, a), 12)
+    t.use(appServer({ error: { code: -32000, message: 'unavailable' } }))
+    const r = await t.h.service.backgroundUsageRead(a, 0)
+    expect(['transient', 'failed']).toContain(r)
+    expect(await t.h.service.readAccountUsage({ accountId: a })).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
   })
 })

@@ -56,7 +56,14 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 // Claude Code's own account list and usage read on this computer: what its package's usage source asks (providers/claude/remote-launch.ts CLAUDE_ACCOUNT_USAGE), and what core asked for every helper tab before the source was the package's. It holds me@example.com too, so a look-up for a tab handed no source would show its bars.
 const core = vi.hoisted(() => ({ profiles: 0, usage: [] as unknown[][] }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => { core.profiles++; return [{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }] } }))
-vi.mock('../../../src/main/usage/account-usage', () => ({ fetchAccountUsage: async (...args: unknown[]) => { core.usage.push(args); return { profileId: 'profile-core', email: 'me@example.com', name: 'Core', isPrimary: false, active: true, status: 'ok', fetchedAt: 1, buckets: [{ key: 'weekly:Core', label: 'Core', group: 'weekly', percent: 5, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' }] } } }))
+// nubbymong/aicc_planning#509: a helper tab reads what main holds (accountUsageNow), never the background check. What it returns for an idle account is its last reading, marked stale; the tab's session hooks are kept to be checked.
+const tabHooks = vi.hoisted(() => ({ calls: [] as unknown[][] }))
+vi.mock('../../../src/main/usage/account-usage', () => ({
+  fetchAccountUsage: () => { throw new Error('a helper tab never starts a usage check') },
+  accountUsageNow: async (...args: unknown[]) => { core.usage.push(args); return { profileId: 'profile-core', email: 'me@example.com', name: 'Core', isPrimary: false, active: true, status: 'ok', stale: true, fetchedAt: 1, buckets: [{ key: 'weekly:Core', label: 'Core', group: 'weekly', percent: 5, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' }] } },
+  noteHelperTabSession: (...args: unknown[]) => { tabHooks.calls.push(['session', ...args]) },
+  recordHelperTabUsage: (...args: unknown[]) => { tabHooks.calls.push(['reading', ...args]) },
+}))
 // Fix round 1: this computer's Codex accounts and their usage, as the accounts
 // service gives them, for Codex's own usage source (providers/codex/remote-launch.ts
 // codexAccountUsage): its account list, and one account's usage view.
@@ -108,7 +115,7 @@ const last = (): Record<string, unknown> => sent[sent.length - 1]
 const RESET_USAGE = () => _resetHelperUsageForTest({ now: () => now })
 
 beforeEach(() => {
-  sent = []; usageSink = []; reads = []; profilesAsked = 0; core.profiles = 0; core.usage = []
+  sent = []; usageSink = []; reads = []; profilesAsked = 0; core.profiles = 0; core.usage = []; tabHooks.calls.length = 0
   profiles = [{ id: 'profile-work', accountEmail: 'Me@Example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
   answer = async () => usageOk()
   now = 1_000_000
@@ -172,7 +179,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
     expect(last().rateLimitExtra).toEqual({ enabled: false, utilization: 0, usedUsd: 0, limitUsd: 0 })
   })
 
-  it('a reading the page marks stale is no reading: the host\'s own five-hour and weekly bars show beside the note', async () => {
+  it('a stale reading from a source that does not mark its stale readings shown is no reading: the host\'s own five-hour and weekly bars show beside the note', async () => {
     // An idle session's last tick, and the last fetch before a token lapsed.
     for (const over of [{ stale: true, inSession: true }, { stale: true }]) {
       RESET_USAGE()
@@ -181,6 +188,24 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
       await settle()
       dispatchHelperStatus('tab-remote', { rateLimitCurrent: 30, rateLimitWeekly: 40 })
       expect(last(), JSON.stringify(over)).toMatchObject({ rateLimitCurrent: 30, rateLimitWeekly: 40, remoteUsageNotShown: 'no-reading', usageBuckets: [] })
+    }
+  })
+
+  // nubbymong/aicc_planning#509 (review MAJOR): the reading main holds of an
+  // idle account is always stale, so a strip that dropped every stale reading
+  // never showed one. A source whose stale reading is the account's own
+  // (Claude Code's) has it shown as the page shows it.
+  it('#509: a source whose stale reading is the account\'s own shows it, each window past its reset at 0% used with no reset time', async () => {
+    const PAST = '1970-01-01T00:00:01.000Z' // before the readers' clock (now = 1_000_000)
+    const idle = [{ ...BUCKETS[0], resetsAt: PAST }, BUCKETS[1], BUCKETS[2]]
+    // An idle account's last reading, and an in-use one's before its session reports.
+    for (const over of [{ stale: true }, { stale: true, inSession: true }]) {
+      RESET_USAGE()
+      answer = async () => usageOk({ ...over, buckets: idle })
+      setHelperAccount('tab-remote', { account: 'me@example.com' }, { ...SOURCE, staleReadingShown: true })
+      await settle()
+      expect(last(), JSON.stringify(over)).toMatchObject({ sessionId: 'tab-remote', usageBuckets: [{ ...BUCKETS[0], percent: 0, resetsAt: '' }, BUCKETS[1], BUCKETS[2]] })
+      expect(last().remoteUsageNotShown, JSON.stringify(over)).toBeUndefined()
     }
   })
 
@@ -300,6 +325,8 @@ describe('the bars\' source is the provider package\'s', () => {
     expect(await source!.profiles()).toEqual([{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }])
     expect(await source!.usage('profile-core')).toMatchObject({ profileId: 'profile-core', status: 'ok' })
     expect(core).toEqual({ profiles: 1, usage: [['profile-core']] })
+    // #509: its idle reading (stale) is the account's own, so it is shown.
+    expect(source!.staleReadingShown).toBe(true)
   })
 
   it('one source\'s reading never serves another\'s tab, even for the same profile id', async () => {
@@ -315,6 +342,104 @@ describe('the bars\' source is the provider package\'s', () => {
     expect(last()).toMatchObject({ sessionId: 'tab-a', usageBuckets: BUCKETS })
     dispatchHelperStatus('tab-b', { model: 'Opus' })
     expect(last()).toMatchObject({ sessionId: 'tab-b', usageBuckets: [bucket('Other', 'weekly', 9)] })
+  })
+})
+
+// nubbymong/aicc_planning#509 (review MAJOR): a helper tab on an account this
+// computer holds is a session open on that account. Claude Code's source tells
+// the Account usage page so (In use there, never in the background check's
+// queue), files the 5-hour and weekly windows the tab's frames report as that
+// session's live reading, and ends it when the tab ends or a new start of it
+// reads its account again; the strip reads the page's figure again when the
+// windows change.
+describe('#509: a helper tab is a session open on the account it holds', () => {
+  const claude = (): RemoteAccountUsage => claudeRemoteLaunch.accountUsage!()!
+  const RESET = '2026-11-27T10:00:00.000Z'
+  const frame = (five: number, week: number) => ({ model: 'Opus', rateLimitCurrent: five, rateLimitCurrentResets: RESET, rateLimitWeekly: week })
+  const windows = (five: number, week: number) => [
+    { key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: RESET, severity: 'normal' },
+    { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: '', severity: 'normal' },
+  ]
+
+  it('Claude Code\'s source: open from the start, each frame\'s windows filed as its reading, new windows read again at once, and closed at the end', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    await settle()
+    expect(tabHooks.calls).toEqual([['session', 'tab-remote', 'profile-core']])
+    expect(core.usage).toEqual([['profile-core']])
+    // The page's figure for the account (its idle reading, stale) shows.
+    expect(last()).toMatchObject({ sessionId: 'tab-remote', usageBuckets: [{ key: 'weekly:Core', label: 'Core', percent: 5 }] })
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(tabHooks.calls.slice(1)).toEqual([['reading', 'tab-remote', 'profile-core', windows(30, 40)]])
+    // New windows: the strip's figure is read again at once, inside the 60 s.
+    expect(core.usage).toHaveLength(2)
+    // The same windows again: filed again, and no new read inside the 60 s.
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(tabHooks.calls).toHaveLength(3)
+    expect(core.usage).toHaveLength(2)
+    dispatchHelperStatus('tab-remote', frame(31, 40))
+    await settle()
+    expect(tabHooks.calls[3]).toEqual(['reading', 'tab-remote', 'profile-core', windows(31, 40)])
+    expect(core.usage).toHaveLength(3)
+    endHelperAccount('tab-remote')
+    await settle()
+    expect(tabHooks.calls.slice(4)).toEqual([['session', 'tab-remote', null]])
+    // After its end a frame files nothing.
+    dispatchHelperStatus('tab-remote', frame(50, 50))
+    await settle()
+    expect(tabHooks.calls).toHaveLength(5)
+  })
+
+  it('a new start closes the earlier start\'s session before anything of its own; one for an account not held opens none and files nothing', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    await settle()
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, claude())
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(tabHooks.calls).toEqual([['session', 'tab-remote', 'profile-core'], ['session', 'tab-remote', null]])
+    endHelperAccount('tab-remote')
+    await settle()
+    expect(tabHooks.calls).toHaveLength(2)
+  })
+
+  // Claude Code's source loads its module on the first call, so an open can
+  // take longer than the end that follows it: each lands in the order made.
+  it('the session calls of the tab land in the order they were made: a slow open is not undone by an end made after it', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const landed: unknown[][] = []
+    const slow: RemoteAccountUsage = {
+      ...SOURCE,
+      tabSession: async (tab, id) => { if (id) await gate; landed.push(['session', tab, id]) },
+      tabReading: async (tab, id, buckets) => { landed.push(['reading', tab, id, buckets.length]) },
+    }
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, slow)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    endHelperAccount('tab-remote')
+    await settle()
+    expect(landed).toEqual([])
+    release()
+    await settle()
+    expect(landed).toEqual([['session', 'tab-remote', 'profile-work'], ['reading', 'tab-remote', 'profile-work', 2], ['session', 'tab-remote', null]])
+  })
+
+  it('a tab ended before its account is found opens no session', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    endHelperAccount('tab-remote')
+    await settle()
+    expect(tabHooks.calls).toEqual([])
+  })
+
+  it('a frame with neither window files nothing and reads nothing again', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    await settle()
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    expect(tabHooks.calls).toEqual([['session', 'tab-remote', 'profile-core']])
+    expect(core.usage).toHaveLength(1)
   })
 })
 

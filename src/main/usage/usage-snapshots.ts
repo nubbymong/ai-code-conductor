@@ -28,6 +28,15 @@ export interface UsageSnapshot {
   credits?: CreditsInfo
   /** epoch ms of the fetch these figures came from -- what "as of 2h ago" reads. */
   fetchedAt: number
+  /** When `credits` were read, set only when that is not `fetchedAt`: a
+   *  session's reading carries no credits, so the last fetched ones are kept
+   *  beside it with their own time (nubbymong/aicc_planning#509). */
+  creditsFetchedAt?: number
+}
+
+/** A time that is a past moment: finite and not after now. */
+function pastTime(v: unknown, now: number): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v <= now
 }
 
 /** One bucket, defensively: a hand-edited or truncated file must not be able to
@@ -59,9 +68,19 @@ export function parseSnapshots(raw: unknown): Map<string, UsageSnapshot> {
     if (typeof v.fetchedAt !== 'number' || !Number.isFinite(v.fetchedAt)) continue
     // A fetchedAt in the future would render as a negative age ("as of -3h
     // ago"), which is worse than no snapshot at all.
-    if (v.fetchedAt > Date.now()) continue
+    const now = Date.now()
+    if (v.fetchedAt > now) continue
     const credits = v.credits && typeof v.credits === 'object' ? (v.credits as CreditsInfo) : undefined
-    out.set(profileId, { buckets: v.buckets as UsageBucket[], credits, fetchedAt: v.fetchedAt })
+    // A window kept from an older reading carries its own time; one that is
+    // not a past moment is dropped from the window, never the window itself.
+    const buckets = (v.buckets as UsageBucket[]).map((b) => {
+      if (b.readingAt === undefined || pastTime(b.readingAt, now)) return b
+      const { readingAt: _dropped, ...rest } = b
+      return rest
+    })
+    const snap: UsageSnapshot = { buckets, credits, fetchedAt: v.fetchedAt }
+    if (credits && pastTime(v.creditsFetchedAt, now)) snap.creditsFetchedAt = v.creditsFetchedAt
+    out.set(profileId, snap)
   }
   return out
 }

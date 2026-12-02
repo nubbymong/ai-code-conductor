@@ -42,7 +42,7 @@ export function RateLimitBarPending({ label, compact }: { label: string; compact
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuetext="waiting for the status line"
-        aria-label={`${label} rate limit utilisation, not yet reported`}
+        aria-label={`${label} rate limit used, not yet reported`}
       />
       {!compact && <span className="text-subtext0 tabular-nums opacity-60">--%</span>}
     </span>
@@ -73,7 +73,7 @@ export function RateLimitBarNoReading({ label, resetsAt, compact }: { label: str
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuetext="no reading since its reset"
-        aria-label={`${label} rate limit utilisation, no reading since its reset`}
+        aria-label={`${label} rate limit used, no reading since its reset`}
       />
       {!compact && <span className="text-subtext0 tabular-nums opacity-60">--%</span>}
     </span>
@@ -164,10 +164,16 @@ function RateLimitBar({ label, pct, resets, showReset, compact }: { label: strin
   // Compact drops the colon and the trailing "NN%" and shortens the label; the
   // exact figure moves into the tooltip, which is where it was always going to
   // be read from anyway once there are four accounts of these on one strip.
+  // nubbymong/aicc_planning#507: the bar has always filled with use; its
+  // tooltip and its name for a screen reader say "used" in every form. The
+  // visible figure stays a bare "NN%": the strip keeps the label, the bar and
+  // the figure at their width and lets only the reset text give way
+  // (session-strip-layout.ts), and four "used" words there would push the
+  // reset times out at 1280 px.
   const pctText = `${Math.round(clamped)}%`
   const title = [
     `${label} window`,
-    compact ? `${pctText} used` : '',
+    `${pctText} used`,
     resets ? `resets ${formatResetTime(resets)}` : '',
   ].filter(Boolean).join(' — ')
   // PR 763 fix round 10: the label, the bar and the percentage keep their
@@ -184,9 +190,10 @@ function RateLimitBar({ label, pct, resets, showReset, compact }: { label: strin
         style={{ width: compact ? '46px' : '64px', height: '6px' }}
         role="progressbar"
         aria-valuenow={clamped}
+        aria-valuetext={`${pctText} used`}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label={`${label} rate limit utilisation`}
+        aria-label={`${label} rate limit used`}
       >
         <span
           className="block h-full rounded-sm transition-[width] duration-300 ease-out"

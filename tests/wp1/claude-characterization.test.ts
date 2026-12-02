@@ -391,7 +391,7 @@ describe('C5: accountProfiles handlers sequencing on the base', () => {
       isProfileInUseByLiveSession: () => { const v = state.inUse.shift() ?? false; order.push(`inUse:${v}`); return v },
       sessionsOnProfile: () => [],
     }))
-    vi.doMock('../../src/main/usage/account-usage', () => ({ fetchAllAccountsUsage: vi.fn(), fetchAllAccountsUsageStreaming: vi.fn(), fetchAccountUsage: vi.fn() }))
+    vi.doMock('../../src/main/usage/account-usage', () => ({ allAccountsUsageNow: vi.fn(), streamAccountsUsageNow: vi.fn(), accountUsageNow: vi.fn() }))
     vi.doMock('../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: () => [] }))
     vi.doMock('../../src/main/account-web/sign-in', () => ({ clearWebSession: async (id: string) => { order.push(`clear:${id}`); if (state.clearThrows) throw new Error('partition busy') } }))
     vi.doMock('../../src/main/account-web/session-store', () => ({ removeWebSession: (id: string) => { order.push(`removeWeb:${id}`) } }))

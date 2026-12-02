@@ -38,7 +38,13 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
   const home = getProfileConfigDir(profileId)
   const credentialsFile = join(home, '.claude', '.credentials.json')
   const creds = readJson(credentialsFile)?.claudeAiOauth
-  const oauthEmail: string | undefined = readJson(join(home, '.claude.json'))?.oauthAccount?.emailAddress
+  const account = readJson(join(home, '.claude.json'))?.oauthAccount
+  const oauthEmail: string | undefined = account?.emailAddress
+  // nubbymong/aicc_planning#511: the plan name the account itself reports,
+  // which Claude Code keeps beside the email (from the OAuth profile answer's
+  // organization.plan_display_name). Display text only; its shape is checked
+  // where it is shown (shared/account-plan.ts).
+  const planDisplayName: string | undefined = typeof account?.planDisplayName === 'string' && account.planDisplayName.length <= 64 ? account.planDisplayName : undefined
 
   if (!creds) {
     return { profileId, accountEmail, oauthEmail, credentialsMissing: true }
@@ -59,9 +65,10 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
     expiresAt: positiveNumber(creds.expiresAt),
     refreshTokenExpiresAt: positiveNumber(creds.refreshTokenExpiresAt),
     subscriptionType: typeof creds.subscriptionType === 'string' ? creds.subscriptionType : undefined,
-    // The plan's usage tier ("Max 20x" on the Account usage page,
-    // nubbymong/aicc_planning#445): display text, not a secret.
+    // The plan's usage tier, a raw code: display data, not a secret, and no
+    // longer the plan pill's text (nubbymong/aicc_planning#511).
     ...(typeof creds.rateLimitTier === 'string' ? { rateLimitTier: creds.rateLimitTier } : {}),
+    ...(planDisplayName !== undefined ? { planDisplayName } : {}),
     credentialsUpdatedAt
   }
 }
@@ -154,7 +161,16 @@ export function signInProblemOf(infos: readonly ProfileAuthInfo[], profileId: st
  *  profile's files, no warning logged): the check main hands the Account
  *  usage page (setClaudeSignInProblem). */
 export function readClaudeSignInProblem(profileId: string): UsageSignInProblem | null {
+  return readClaudeSignInProblems()(profileId)
+}
+
+/** signInProblemOf for every profile from one read (the profile list and
+ *  every profile's files once, no warning logged), for a pass over all of
+ *  them: the page's stream asks it once, not once per account
+ *  (setClaudeSignInProblems; nubbymong/aicc_planning#509). */
+export function readClaudeSignInProblems(): (profileId: string) => UsageSignInProblem | null {
   const profiles = listProfiles()
   const active = new Set(profiles.filter((p) => isAccountActive(p)).map((p) => p.id))
-  return signInProblemOf(authInfoOf(profiles, true), profileId, active)
+  const infos = authInfoOf(profiles, true)
+  return (profileId) => signInProblemOf(infos, profileId, active)
 }

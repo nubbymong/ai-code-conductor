@@ -16,6 +16,12 @@ export interface UsageBucket {
   resetsAt: string
   /** API-provided colour hint; the renderer may map this or use its own ramp. */
   severity: UsageSeverity
+  /** When this window's figure was read (epoch ms), set only when it is older
+   *  than the reading it is shown with: a window a newer reading did not
+   *  report, kept from an older one with its own age
+   *  (nubbymong/aicc_planning#509). The Account usage card shows it beside
+   *  the window ("as of 3 h ago"). */
+  readingAt?: number
 }
 
 export interface CreditsInfo {
@@ -143,11 +149,19 @@ export function planLabelFor(planType: unknown): string | null {
 export type AccountUsageStatus = 'ok' | 'needs-login' | 'error' | 'inactive' | 'off' | 'waiting'
 
 /** The `detail` of an `error` reading whose account is signed in and whose
- *  fresh figure did not load because its sign-in is being renewed: the
- *  Account usage card's Refreshing (nubbymong/aicc_planning#445). Main sets it
- *  (usage/account-usage.ts, resolveUsageOutcome) and the page compares with
- *  it exactly, so neither side can reword it alone. */
+ *  fresh figure did not load because its sign-in is being renewed. Main sets
+ *  it (usage/account-usage.ts, resolveUsageOutcome) on a background check's
+ *  answer; since nubbymong/aicc_planning#509 the page shows no Refreshing
+ *  state (it never reads an account itself), so the card shows the account's
+ *  last reading instead. */
 export const USAGE_DETAIL_RENEWING = 'signed in, refreshing'
+
+/** The `detail` of an `error` reading of an idle account that has no reading
+ *  at all yet: the background check reads it, or, with `estimate` set (no
+ *  check will), a session that opens on it does (nubbymong/aicc_planning#509).
+ *  Main sets it (usage/account-usage.ts accountUsageNow) and the card compares
+ *  with it exactly. */
+export const USAGE_DETAIL_NO_READING = 'no reading yet'
 
 // The `detail` of a `needs-login` reading (the card's "Sign in again"), one per
 // reason the user must sign in (nubbymong/aicc_planning#444). Main sets them
@@ -215,6 +229,26 @@ export interface AccountUsage {
    *  then (aicc_planning#378) and shows that session's figure, or the last one
    *  fetched before it, whichever is newer. */
   inSession?: boolean
+  /** With `inSession` (nubbymong/aicc_planning#509): true when the figure is
+   *  one its open session delivered on its status line (live, however long
+   *  ago its last update was); false while no open session has delivered one
+   *  yet, so the figure shown, if any, is an older one, with its own time. */
+  sessionReading?: boolean
+  /** An idle account's place in the background check's queue
+   *  (nubbymong/aicc_planning#509): about when it is next read, epoch ms.
+   *  Absent for an account in use, parked or off, or before the check starts. */
+  nextCheckAt?: number
+  /** Set while a rate limit pauses the background check this idle account is
+   *  due for: when the pause ends, epoch ms. The card counts down to it. */
+  rateLimitedUntil?: number
+  /** True on an idle account no background check will read
+   *  (nubbymong/aicc_planning#509): its stored sign-in has lapsed, or the
+   *  service refused it. The app renews no sign-in, so the figure is its last
+   *  reading, each window past its reset read as 0% used, until a session
+   *  opens on the account and Claude Code renews it. With no reading at all
+   *  (USAGE_DETAIL_NO_READING) it says that the account reads when a session
+   *  next opens on it, not that the background check reads it. */
+  estimate?: boolean
   /** When `credits` were fetched, set only when that is not `fetchedAt`: a
    *  session's figure carries no credits, so its card shows the last fetched
    *  ones, with their own time. */

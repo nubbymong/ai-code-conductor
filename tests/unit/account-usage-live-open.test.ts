@@ -1,24 +1,24 @@
 // @vitest-environment node
 //
-// Plan P2 (rc.15), made whole by aicc_planning#378 (2.1.3-beta.13): an account
-// a running Claude Code session uses already has its usage on screen (that
-// session's status line delivered it), so the Account usage page shows that
-// figure and makes NO request of its own for the account: no GET and no token
-// refresh, ever. That holds for the primary account too, for a figure with
-// credits, for a figure older than the 90 s the page shows as current, and
-// before the session has delivered anything. The page shows the newest figure
-// it has, the session's or the last one fetched before, with its time; the
-// credits row shows the last fetched credits with their own time, or nothing;
-// with nothing at all the card waits for the session. Accounts with no
-// running session (closed, or held only by a plain shell, a probe or a
-// background run, none of which report a status line) are fetched as before.
-// So is an account whose sessions were all launched without the app's status
-// line (the Status line switch off, or its script not set up): they report
-// nothing either.
+// Plan P2 (rc.15), made whole by aicc_planning#378 (2.1.3-beta.13) and
+// nubbymong/aicc_planning#509 (2.1.3-beta.25): an account a session is open on
+// already has its usage on screen (that session's status line delivered it),
+// so the Account usage page shows THAT figure and nothing else for it: no GET
+// and no token refresh, ever, the primary account too, and however long ago
+// the session last reported (an idle session's account is not used, so its
+// figure still holds: the 90 s expiry that turned an idle session's card into
+// "Last updated 10 min ago" is gone). With several sessions on one account the
+// newest reading wins. Before its sessions report, the card says it waits for
+// its session's first reading and keeps the last reading with its age. A
+// session on another machine (an SSH tab, no local profile) counts too, filed
+// by the account email its status line reports. The background checker never
+// queues an account in use.
 //
-// The observable is the network: an account a session uses issues no request
-// at all; a closed account issues a GET to api.anthropic.com and, with a
-// lapsed token, a refresh POST to platform.claude.com.
+// The page's read (accountUsageNow, allAccountsUsageNow,
+// streamAccountsUsageNow) sends NOTHING for any account. Only the background
+// check (fetchAccountUsage, usage-checker.ts) reads an idle account: a GET to
+// api.anthropic.com while its token is valid, and nothing at all once it has
+// lapsed (#509: the app renews no sign-in). The observable is the network.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -30,16 +30,26 @@ let profiles: AccountProfile[] = []
 let tmpHome = ''
 /** sessionId -> profileId, as claude-account-identity would resolve it. */
 const profileBySession = new Map<string, string | undefined>()
-/** profileIds a running Claude Code session uses (sessionsOnProfile). */
+/** profileIds a Claude Code session on this computer is open on (sessionsOnProfile). */
 const inUse = new Set<string>()
 /** profileIds held only by something that reports no status line: a plain
  *  shell under the account, the sign-in probe, a background run. */
 const heldOnly = new Set<string>()
-/** The session ids on a profile, where a case needs more than the one an
- *  in-use profile has by default (`session-on-<id>`). */
+/** The session ids on a profile, where a case names them; otherwise the ids
+ *  filed under it in profileBySession, else `session-on-<id>`. */
 const sessionsOf = new Map<string, string[]>()
+/** As claude-account-identity's remote map: an SSH session's reported profile. */
+const remoteProfile = new Map<string, string>()
 /** Seeded last-good snapshots (a prior real fetch), by profileId. */
 let seededSnapshots: Record<string, { buckets: UsageBucket[]; credits?: unknown; fetchedAt: number }> = {}
+
+function localSessionsOn(id: string): string[] {
+  if (!inUse.has(id)) return []
+  const named = sessionsOf.get(id)
+  if (named) return named
+  const filed = [...profileBySession].filter(([, p]) => p === id).map(([s]) => s)
+  return filed.length > 0 ? filed : [`session-on-${id}`]
+}
 
 vi.mock('../../src/main/account-profiles', () => ({
   listProfiles: () => profiles,
@@ -53,8 +63,10 @@ vi.mock('../../src/main/account-profiles', () => ({
 vi.mock('../../src/main/claude-account-identity', () => ({
   // As the real module: a session on the profile, or any other consumer.
   isProfileInUseByLiveSession: (id: string) => inUse.has(id) || heldOnly.has(id),
-  sessionsOnProfile: (id: string) => (inUse.has(id) ? sessionsOf.get(id) ?? [`session-on-${id}`] : []),
+  sessionsOnProfile: (id: string) => localSessionsOn(id),
   getClaudeProfileId: (sessionId: string) => profileBySession.get(sessionId),
+  noteRemoteSessionProfile: (sid: string, pid: string) => { if (pid) remoteProfile.set(sid, pid); else remoteProfile.delete(sid) },
+  remoteSessionsOnProfile: (pid: string) => [...remoteProfile].filter(([, p]) => p === pid).map(([s]) => s),
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({
   loadSnapshots: () => new Map(Object.entries(seededSnapshots)),
@@ -83,8 +95,14 @@ vi.mock('https', () => {
   return { default: { request }, request }
 })
 
-const { fetchAccountUsage, fetchAllAccountsUsage, fetchAllAccountsUsageStreaming, recordLiveUsageForSession, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, _resetLiveUsageForTest, _resetSnapshotsForTest, LIVE_USAGE_MAX_AGE_MS } =
-  await import('../../src/main/usage/account-usage')
+const {
+  fetchAccountUsage, accountUsageNow, allAccountsUsageNow, streamAccountsUsageNow, recordLiveUsageForSession,
+  setLiveUsageTranscriptProfile, setLiveUsageSessionReports, _resetLiveUsageForTest, _resetSnapshotsForTest,
+  _usageCheckerForTest, _resetUsageCheckerForTest, noteHelperTabSession, recordHelperTabUsage,
+  setClaudeSignInProblem, setClaudeSignInProblems,
+} = await import('../../src/main/usage/account-usage')
+// The page's grouping, as the renderer computes it from the reading.
+const { bandOf, usageRowEntry } = await import('../../src/renderer/utils/accountUsageGrid')
 
 // P3.2: the recorder files a figure under a profile only when the session's
 // transcript lies in that profile's folder (the Tokenomics folder rule, tested
@@ -92,9 +110,10 @@ const { fetchAccountUsage, fetchAllAccountsUsage, fetchAllAccountsUsageStreaming
 const transcriptOf = (sessionId: string, profileId = profileBySession.get(sessionId)) =>
   `/profiles/${profileId}/projects/p/00000000-0000-4000-8000-000000000000.jsonl`
 const fakeFolderRule = (transcriptPath: string) => /^\/profiles\/([^/]+)\/projects\/[^/]+\/[^/]+\.jsonl$/.exec(transcriptPath)?.[1]
+/** A transcript path on another machine: no profile folder here holds it. */
+const REMOTE_TRANSCRIPT = '/home/someone/.claude/projects/p/00000000-0000-4000-8000-000000000001.jsonl'
 
 const USAGE_HOST = 'api.anthropic.com'
-const REFRESH_HOST = 'platform.claude.com'
 
 const profile = (over: Partial<AccountProfile>): AccountProfile => ({
   id: 'profile-x-1', name: 'Acct', accountEmail: 'x@example.com', createdAt: 0, ...over,
@@ -104,7 +123,7 @@ const bucket = (over: Partial<UsageBucket> = {}): UsageBucket =>
 const CREDITS: CreditsInfo = { currency: 'USD', used: 1, limit: null, remaining: null, enabled: true }
 
 /** A credentials file so a closed account's GET has a token: fresh (non-lapsed)
- *  by default; pass a past `expiresAt` for a token the closed path would refresh. */
+ *  by default; pass a past `expiresAt` for a lapsed token (nothing is sent for it). */
 function writeCreds(expiresAt = Date.now() + 3_600_000): void {
   const dir = path.join(tmpHome, '.claude')
   fs.mkdirSync(dir, { recursive: true })
@@ -112,14 +131,19 @@ function writeCreds(expiresAt = Date.now() + 3_600_000): void {
     claudeAiOauth: { accessToken: 'live-token', refreshToken: 'r', expiresAt },
   }))
 }
-const writeFreshCreds = (): void => writeCreds()
 
-/** A session on the profile, and the figure it delivered `ageMs` ago. */
+/** A session on the profile on this computer, and the figure it delivered `ageMs` ago. */
 function sessionDelivered(profileId: string, buckets: unknown[], opts: { hasCredits?: boolean; ageMs?: number; sessionId?: string } = {}): void {
   const sessionId = opts.sessionId ?? `sess-${profileId}`
   inUse.add(profileId)
   profileBySession.set(sessionId, profileId)
   recordLiveUsageForSession(sessionId, buckets, !!opts.hasCredits, transcriptOf(sessionId), Date.now() - (opts.ageMs ?? 0))
+}
+
+/** A session on another machine (no local profile) whose status line names `email`. */
+function sshDelivered(sessionId: string, email: unknown, buckets: unknown[], transcript: unknown = REMOTE_TRANSCRIPT, ageMs = 0): void {
+  profileBySession.set(sessionId, undefined)
+  recordLiveUsageForSession(sessionId, buckets, false, transcript, Date.now() - ageMs, email)
 }
 
 beforeEach(() => {
@@ -131,170 +155,171 @@ beforeEach(() => {
   inUse.clear()
   heldOnly.clear()
   sessionsOf.clear()
+  remoteProfile.clear()
   seededSnapshots = {}
   requestedHosts.length = 0
   _resetLiveUsageForTest()
   _resetSnapshotsForTest() // so each test's seededSnapshots is hydrated fresh
-  writeFreshCreds()
+  _resetUsageCheckerForTest()
+  writeCreds()
 })
-afterEach(() => { try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch { /* ignore */ } })
+afterEach(() => {
+  _resetUsageCheckerForTest()
+  setClaudeSignInProblem(null)
+  setClaudeSignInProblems(null)
+  try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch { /* ignore */ }
+})
 
-describe('fetchAccountUsage: an account a running session uses is never fetched (aicc_planning#378)', () => {
-  it('serves the delivered buckets with status ok and NO network request', async () => {
+describe('an account a session is open on reads live from that session only (#378, #509)', () => {
+  it('serves the delivered buckets, live, with NO network request', async () => {
     sessionDelivered('profile-x-1', [bucket({ percent: 41 })])
 
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(r.status).toBe('ok')
     expect(r.stale).toBe(false)
     expect(r.inSession).toBe(true)
+    expect(r.sessionReading).toBe(true)
     expect(r.buckets.map((b) => b.percent)).toEqual([41])
-    expect(requestedHosts).toEqual([]) // reused the delivered figure, made no call
+    expect(requestedHosts).toEqual([])
   })
 
-  it('a CLOSED account still hits the usage endpoint', async () => {
-    // not in use, fresh token -> the normal GET path.
+  it('the background check of an account in use sends nothing either', async () => {
+    writeCreds(Date.now() - 60_000) // lapsed: the case in which an idle account WOULD renew
+    sessionDelivered('profile-x-1', [bucket({ percent: 41 })], { hasCredits: true })
+
+    const r = await fetchAccountUsage('profile-x-1')
+    expect(requestedHosts).toEqual([])
+    expect(r.inSession).toBe(true)
+    expect(r.buckets.map((b) => b.percent)).toEqual([41])
+  })
+
+  // #509: the app renews no sign-in, so a lapsed token sends nothing at all.
+  it('control: an idle account\'s background check does hit the usage endpoint; a lapsed token sends nothing', async () => {
     const r = await fetchAccountUsage('profile-x-1')
     expect(requestedHosts).toContain(USAGE_HOST)
     expect(r.status).toBe('ok')
     expect(r.inSession).toBeUndefined()
-  })
 
-  it('a delivered figure with credits makes no request; with no credits fetched before, there is no credits row', async () => {
-    sessionDelivered('profile-x-1', [bucket({ percent: 22 })], { hasCredits: true })
-
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([])
-    expect(r.status).toBe('ok')
-    expect(r.buckets.map((b) => b.percent)).toEqual([22])
-    expect(r.credits).toBeUndefined()
-    expect(r.creditsFetchedAt).toBeUndefined()
-  })
-
-  it('REGRESSION (adversarial pass on #598): with credits and a LAPSED token there is still neither a GET nor a refresh', async () => {
-    // An expired token is the case in which the closed-account path WOULD refresh.
+    requestedHosts.length = 0
     writeCreds(Date.now() - 60_000)
-    sessionDelivered('profile-x-1', [bucket()], { hasCredits: true })
-
     await fetchAccountUsage('profile-x-1')
     expect(requestedHosts).toEqual([])
   })
 
-  it('control: the same lapsed token on a CLOSED account does go to the refresh endpoint', async () => {
-    writeCreds(Date.now() - 60_000)
-    await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toContain(REFRESH_HOST)
-  })
+  it('the status line reading wins over a newer polled one: an account in use never shows a poll', async () => {
+    // The background check read the account 1 s ago (77%); its session reported 11% a minute ago.
+    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 77 })], fetchedAt: Date.now() - 1_000 } }
+    sessionDelivered('profile-x-1', [bucket({ percent: 11 })], { ageMs: 60_000 })
 
-  it('credits a prior fetch cached are shown with the time of that fetch, and nothing is requested', async () => {
-    const fetchedAt = Date.now() - 3 * 3_600_000
-    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 5 })], credits: CREDITS, fetchedAt } }
-    sessionDelivered('profile-x-1', [bucket({ percent: 30 })]) // delivered has no credits...
-
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([]) // ...and the cached credits no longer force a GET
+    const r = await accountUsageNow('profile-x-1')
+    expect(requestedHosts).toEqual([])
+    expect(r.buckets.map((b) => b.percent)).toEqual([11])
+    expect(r.sessionReading).toBe(true)
     expect(r.stale).toBe(false)
-    expect(r.buckets.map((b) => b.percent)).toEqual([30]) // the session's bars
-    expect(r.credits).toEqual(CREDITS)                    // the last fetched credits
-    expect(r.creditsFetchedAt).toBe(fetchedAt)            // with their own time
   })
 
-  it('a delivered figure older than the max age is shown as not updated since then, not fetched', async () => {
-    const age = LIVE_USAGE_MAX_AGE_MS + 1
+  it('a reading from a session idle for ten minutes is still live, not "Last updated"', async () => {
+    const age = 10 * 60_000
     const before = Date.now()
     sessionDelivered('profile-x-1', [bucket({ percent: 64 })], { ageMs: age })
     const after = Date.now()
 
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(requestedHosts).toEqual([])
     expect(r.status).toBe('ok')
-    expect(r.stale).toBe(true)
-    expect(r.inSession).toBe(true) // the card says "Last updated", not "couldn't refresh"
-    expect(r.buckets.map((b) => b.percent)).toEqual([64])
-    // The figure's own time, not the time of this read.
+    expect(r.stale).toBe(false)
+    expect(r.sessionReading).toBe(true)
+    // The figure's own time, not the time of this read (the card adds its age).
     expect(r.fetchedAt).toBeGreaterThanOrEqual(before - age)
     expect(r.fetchedAt).toBeLessThanOrEqual(after - age)
   })
 
-  it('a figure exactly at the max age is still current', async () => {
-    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] })
-    try {
-      sessionDelivered('profile-x-1', [bucket()], { ageMs: LIVE_USAGE_MAX_AGE_MS })
-      const r = await fetchAccountUsage('profile-x-1')
-      expect(r.stale).toBe(false)
-      expect(requestedHosts).toEqual([])
-    } finally {
-      vi.useRealTimers()
-    }
+  it('with several sessions on one account the newest reading wins', async () => {
+    sessionDelivered('profile-x-1', [bucket({ percent: 30 })], { sessionId: 'sess-a', ageMs: 5_000 })
+    sessionDelivered('profile-x-1', [bucket({ percent: 35 })], { sessionId: 'sess-b', ageMs: 1_000 })
+    sessionDelivered('profile-x-1', [bucket({ percent: 20 })], { sessionId: 'sess-c', ageMs: 9_000 })
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.buckets.map((b) => b.percent)).toEqual([35])
   })
 
-  it('in use with nothing delivered yet: the last fetched figure, with its time and credits, and no request', async () => {
+  it('a delivered figure with credits: no credits fetched before, so no credits row', async () => {
+    sessionDelivered('profile-x-1', [bucket({ percent: 22 })], { hasCredits: true })
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(requestedHosts).toEqual([])
+    expect(r.credits).toBeUndefined()
+    expect(r.creditsFetchedAt).toBeUndefined()
+  })
+
+  it('credits a prior check cached are shown with the time of that check', async () => {
+    const fetchedAt = Date.now() - 3 * 3_600_000
+    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 5 })], credits: CREDITS, fetchedAt } }
+    sessionDelivered('profile-x-1', [bucket({ percent: 30 })])
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(requestedHosts).toEqual([])
+    expect(r.buckets.map((b) => b.percent)).toEqual([30])
+    expect(r.credits).toEqual(CREDITS)
+    expect(r.creditsFetchedAt).toBe(fetchedAt)
+  })
+
+  it('before its session reports: waiting for its session\'s first reading, with the last reading and its own time', async () => {
     const fetchedAt = Date.now() - 2 * 3_600_000
     seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 9 })], credits: CREDITS, fetchedAt } }
     inUse.add('profile-x-1') // session just spawned; nothing recorded
 
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(requestedHosts).toEqual([])
     expect(r.status).toBe('ok')
-    expect(r.stale).toBe(true)
     expect(r.inSession).toBe(true)
+    expect(r.sessionReading).toBe(false)
     expect(r.fetchedAt).toBe(fetchedAt)
     expect(r.buckets.map((b) => b.percent)).toEqual([9])
-    expect(r.credits).toEqual(CREDITS)
-    expect(r.creditsFetchedAt).toBeUndefined() // the same reading as the bars: one time
   })
 
-  it('in use with nothing delivered and nothing fetched before: it waits for the session, with no request', async () => {
+  it('before its session reports, with no reading at all: waiting, with no request', async () => {
     inUse.add('profile-x-1')
 
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(requestedHosts).toEqual([])
     expect(r.status).toBe('waiting')
     expect(r.inSession).toBe(true)
+    expect(r.sessionReading).toBe(false)
     expect(r.buckets).toEqual([])
   })
 
-  it('in use with nothing current and no sign-in at all: Not signed in, with no request', async () => {
+  it('a reading from the account\'s earlier session is not its open session\'s first reading', async () => {
+    // An earlier session reported 50%, then ended; a new one opened and has not reported.
+    sessionDelivered('profile-x-1', [bucket({ percent: 50 })], { sessionId: 'sess-old' })
+    sessionsOf.set('profile-x-1', ['sess-new'])
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.sessionReading).toBe(false)
+    expect(r.buckets.map((b) => b.percent)).toEqual([50]) // the last reading, with its time
+  })
+
+  it('in use with no sign-in at all: Not signed in, with no request', async () => {
     fs.rmSync(path.join(tmpHome, '.claude', '.credentials.json'))
     seededSnapshots = { 'profile-x-1': { buckets: [bucket()], fetchedAt: Date.now() - 3_600_000 } }
     inUse.add('profile-x-1')
 
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(requestedHosts).toEqual([])
     expect(r.status).toBe('needs-login')
   })
 
-  it('the newer of the delivered and the fetched figure is shown', async () => {
-    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 77 })], fetchedAt: Date.now() - 1_000 } }
-    sessionDelivered('profile-x-1', [bucket({ percent: 11 })], { ageMs: 60_000 })
-
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([])
-    expect(r.buckets.map((b) => b.percent)).toEqual([77])
-    expect(r.stale).toBe(false)
-  })
-
-  it('the PRIMARY account is served from its delivered figure the same way, with no request', async () => {
+  it('the PRIMARY account reads live from its session the same way, with no request', async () => {
     profiles = [profile({ id: 'profile-x-1', isPrimary: true })]
     sessionDelivered('profile-x-1', [bucket({ percent: 51 })])
 
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(requestedHosts).toEqual([])
-    expect(r.status).toBe('ok')
     expect(r.isPrimary).toBe(true)
     expect(r.buckets.map((b) => b.percent)).toEqual([51])
   })
 
-  it('the PRIMARY account with nothing delivered yet makes no request either', async () => {
-    profiles = [profile({ id: 'profile-x-1', isPrimary: true })]
-    inUse.add('profile-x-1')
-
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([])
-    expect(r.status).toBe('waiting')
-  })
-
-  it('an account held only by something with no status line (a plain shell, a probe) is fetched as before, never refreshed', async () => {
-    writeCreds(Date.now() + 3_600_000)
+  it('an account held only by something with no status line is idle: the check reads it, never renewing', async () => {
     heldOnly.add('profile-x-1')
     const r = await fetchAccountUsage('profile-x-1')
     expect(requestedHosts).toEqual([USAGE_HOST])
@@ -303,7 +328,7 @@ describe('fetchAccountUsage: an account a running session uses is never fetched 
     requestedHosts.length = 0
     writeCreds(Date.now() - 60_000)
     await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).not.toContain(REFRESH_HOST) // the refresh guard still counts it
+    expect(requestedHosts).toEqual([]) // a lapsed token: nothing is sent (#509)
   })
 
   it('another account\'s delivered or fetched figure is never shown for this one', async () => {
@@ -312,7 +337,7 @@ describe('fetchAccountUsage: an account a running session uses is never fetched 
     sessionDelivered('profile-a-1', [bucket({ percent: 99 })])
     inUse.add('profile-b-2') // a session on B that has delivered nothing
 
-    const r = await fetchAccountUsage('profile-b-2')
+    const r = await accountUsageNow('profile-b-2')
     expect(requestedHosts).toEqual([])
     expect(r.status).toBe('waiting')
     expect(r.buckets).toEqual([])
@@ -320,90 +345,156 @@ describe('fetchAccountUsage: an account a running session uses is never fetched 
   })
 })
 
-describe('a session launched without the app\'s status line reports nothing, so its account is fetched (aicc_planning#378)', () => {
-  // As main wires it: false for a session per-session-settings recorded as
-  // launched without the app's status line (the Status line switch off, or
-  // its script not set up). The default session id here is `session-on-<id>`.
-  const quiet = (...ids: string[]) => setLiveUsageSessionReports((sid) => !ids.includes(sid))
+describe('a session on another machine (SSH) counts as open on the account its status line names (#509)', () => {
+  it('its reading is filed under the profile with that email, live, and the account is in use', async () => {
+    sshDelivered('ssh-1', 'X@Example.com ', [bucket({ percent: 44 })])
 
-  it('an account whose only session reports nothing is fetched with a GET, as one no session uses', async () => {
-    inUse.add('profile-x-1')
-    quiet('session-on-profile-x-1')
-
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([USAGE_HOST])
-    expect(r.status).toBe('ok')
-    expect(r.stale).toBe(false)
-    expect(r.inSession).toBeUndefined()
-  })
-
-  it('with a lapsed token it is not refreshed while the session holds the account', async () => {
-    writeCreds(Date.now() - 60_000)
-    inUse.add('profile-x-1')
-    quiet('session-on-profile-x-1')
-
-    const r = await fetchAccountUsage('profile-x-1')
-    // No refresh (the guard still counts the session), and no GET with a lapsed token.
-    expect(requestedHosts).toEqual([])
-    expect(r.inSession).toBeUndefined()
-    expect(r.status).not.toBe('waiting')
-  })
-
-  it('it takes a stagger slot like any account that is fetched', async () => {
-    profiles = [profile({ id: 'profile-quiet' }), profile({ id: 'profile-closed' })]
-    inUse.add('profile-quiet')
-    quiet('session-on-profile-quiet')
-    const timeoutSpy = vi.spyOn(global, 'setTimeout')
-    try {
-      const rows = await fetchAllAccountsUsage()
-      expect(requestedHosts).toEqual([USAGE_HOST, USAGE_HOST])
-      expect(timeoutSpy.mock.calls.filter((c) => c[1] === 300)).toHaveLength(1)
-      expect(rows.map((x) => x.inSession === true)).toEqual([false, false])
-    } finally {
-      timeoutSpy.mockRestore()
-    }
-  })
-
-  it('an account with one reporting and one non-reporting session makes no request', async () => {
-    inUse.add('profile-x-1')
-    sessionsOf.set('profile-x-1', ['sess-quiet', 'sess-reporting'])
-    quiet('sess-quiet')
-
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(requestedHosts).toEqual([])
     expect(r.inSession).toBe(true)
-    expect(r.status).toBe('waiting')
+    expect(r.sessionReading).toBe(true)
+    expect(r.buckets.map((b) => b.percent)).toEqual([44])
+  })
+
+  it('a frame with no transcript path (a tab through the session helper, this computer\'s own figure) is never filed', async () => {
+    sshDelivered('helper-1', 'x@example.com', [bucket({ percent: 44 })], null)
+    sshDelivered('helper-2', 'x@example.com', [bucket({ percent: 44 })], '')
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.inSession).toBeUndefined()
+    expect(remoteProfile.size).toBe(0)
+  })
+
+  it('an email this computer holds no profile for, or none at all, files nothing', async () => {
+    sshDelivered('ssh-1', 'someone-else@example.com', [bucket()])
+    sshDelivered('ssh-2', undefined, [bucket()])
+    sshDelivered('ssh-3', 42, [bucket()])
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.inSession).toBeUndefined()
+    expect(remoteProfile.size).toBe(0)
+  })
+
+  it('a session that switches to an account this computer does not hold no longer counts as open on the earlier one', async () => {
+    sshDelivered('ssh-1', 'x@example.com', [bucket()])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
+    sshDelivered('ssh-1', 'someone-else@example.com', [bucket()])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBeUndefined()
+  })
+
+  it('local and SSH sessions on one account: the newest reading wins', async () => {
+    sessionDelivered('profile-x-1', [bucket({ percent: 10 })], { ageMs: 30_000 })
+    sshDelivered('ssh-1', 'x@example.com', [bucket({ percent: 15 })], REMOTE_TRANSCRIPT, 1_000)
+
+    expect((await accountUsageNow('profile-x-1')).buckets.map((b) => b.percent)).toEqual([15])
+  })
+})
+
+describe('the background checker never queues an account in use (#509)', () => {
+  it('local and SSH sessions both take their accounts out of the queue; a parked one is never in it', async () => {
+    profiles = [
+      profile({ id: 'profile-local', accountEmail: 'l@example.com' }),
+      profile({ id: 'profile-ssh', accountEmail: 's@example.com' }),
+      profile({ id: 'profile-waiting', accountEmail: 'w@example.com' }),
+      profile({ id: 'profile-idle', accountEmail: 'i@example.com' }),
+      profile({ id: 'profile-parked', accountEmail: 'p@example.com', active: false }),
+    ]
+    sessionDelivered('profile-local', [bucket()])
+    sshDelivered('ssh-1', 's@example.com', [bucket()])
+    inUse.add('profile-waiting') // open, not reported yet: still in use
+
+    const queued = [..._usageCheckerForTest().queueNow().keys()]
+    expect(queued).toEqual(['profile-idle'])
+  })
+
+  it('an account whose only session was launched without the app\'s status line is idle, so it is queued', async () => {
+    inUse.add('profile-x-1')
+    setLiveUsageSessionReports((sid) => sid !== 'session-on-profile-x-1')
+
+    expect([..._usageCheckerForTest().queueNow().keys()]).toEqual(['profile-x-1'])
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.inSession).toBeUndefined()
+  })
+
+  it('an account with one reporting and one non-reporting session is in use', async () => {
+    inUse.add('profile-x-1')
+    sessionsOf.set('profile-x-1', ['sess-quiet', 'sess-reporting'])
+    setLiveUsageSessionReports((sid) => sid !== 'sess-quiet')
+
+    expect([..._usageCheckerForTest().queueNow().keys()]).toEqual([])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
   })
 
   it('a session the check cannot answer for counts as reporting', async () => {
     inUse.add('profile-x-1')
     setLiveUsageSessionReports(() => { throw new Error('boom') })
 
-    const r = await fetchAccountUsage('profile-x-1')
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
     expect(requestedHosts).toEqual([])
-    expect(r.inSession).toBe(true)
+  })
+})
+
+describe('the page never sends a request (#509)', () => {
+  it('every way the page reads sends nothing, for idle, lapsed and in-use accounts alike', async () => {
+    writeCreds(Date.now() - 60_000) // lapsed: a check would renew it
+    profiles = [profile({ id: 'profile-open-1' }), profile({ id: 'profile-closed-2' }), profile({ id: 'profile-primary', isPrimary: true })]
+    sessionDelivered('profile-open-1', [bucket({ percent: 10 })], { sessionId: 's1' })
+
+    const all = await allAccountsUsageNow()
+    const streamed: string[] = []
+    await streamAccountsUsageNow((u) => streamed.push(u.profileId))
+    const one = await accountUsageNow('profile-closed-2')
+    expect(requestedHosts).toEqual([])
+    expect(all.map((r) => r.profileId)).toEqual(['profile-open-1', 'profile-closed-2', 'profile-primary'])
+    expect(streamed).toEqual(['profile-open-1', 'profile-closed-2', 'profile-primary'])
+    expect(one.status).toBe('error')
+    expect(one.detail).toBe('no reading yet')
+  })
+
+  it('an idle account shows its last reading, marked stale (the page projects it), with its own time', async () => {
+    const fetchedAt = Date.now() - 4 * 3_600_000
+    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 70, resetsAt: new Date(Date.now() - 60_000).toISOString() })], fetchedAt } }
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(requestedHosts).toEqual([])
+    expect(r.status).toBe('ok')
+    expect(r.stale).toBe(true)
+    expect(r.fetchedAt).toBe(fetchedAt)
+    expect(r.buckets[0].percent).toBe(70) // the reading as it was: the page reads it 0% used past its reset
+  })
+
+  it('an idle account\'s last session reading, newer than its last check, is its last reading', async () => {
+    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 5 })], fetchedAt: Date.now() - 3_600_000 } }
+    sessionDelivered('profile-x-1', [bucket({ percent: 25 })], { ageMs: 60_000 })
+    inUse.delete('profile-x-1') // the session ended
+
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.inSession).toBeUndefined()
+    expect(r.buckets.map((b) => b.percent)).toEqual([25])
+  })
+
+  it('reading what main holds starts no background check', async () => {
+    await allAccountsUsageNow()
+    await accountUsageNow('profile-x-1')
+    // No checker was made by the page's reads: the queue is empty until main starts it.
+    expect((await accountUsageNow('profile-x-1')).nextCheckAt).toBeUndefined()
+    expect(requestedHosts).toEqual([])
+  })
+
+  it('propagates a throw from onResult (the caller owns its handler)', async () => {
+    await expect(streamAccountsUsageNow(() => { throw new Error('handler boom') })).rejects.toThrow('handler boom')
   })
 })
 
 describe('recordLiveUsageForSession: what it stores', () => {
-  it('stores nothing for a session with no local profile (SSH / default home)', async () => {
-    inUse.add('profile-x-1')
-    profileBySession.set('sess-ssh', undefined) // getClaudeProfileId -> undefined
-    recordLiveUsageForSession('sess-ssh', [bucket()], false, transcriptOf('sess-ssh'))
-
-    const r = await fetchAccountUsage('profile-x-1') // in use, but nothing was stored for it
-    expect(r.status).toBe('waiting')
-    expect(requestedHosts).toEqual([])
-  })
-
   it('ignores an empty or all-malformed bucket set', async () => {
     inUse.add('profile-x-1')
     profileBySession.set('sess-1', 'profile-x-1')
     recordLiveUsageForSession('sess-1', [], false, transcriptOf('sess-1'))
     recordLiveUsageForSession('sess-1', [{ nope: 1 }, 'bad', null], false, transcriptOf('sess-1'))
 
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(r.status).toBe('waiting') // nothing to show
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.status).toBe('waiting')
     expect(requestedHosts).toEqual([])
   })
 
@@ -412,110 +503,8 @@ describe('recordLiveUsageForSession: what it stores', () => {
     profileBySession.set('sess-1', 'profile-x-1')
     recordLiveUsageForSession('sess-1', [bucket({ percent: 7 }), { key: 1 }, bucket({ key: 'weekly:', label: 'Weekly', group: 'weekly', percent: 20 })], false, transcriptOf('sess-1'))
 
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([])
+    const r = await accountUsageNow('profile-x-1')
     expect(r.buckets.map((b) => b.percent)).toEqual([7, 20])
-  })
-})
-
-describe('fetchAllAccountsUsage: accounts a session uses make no call and take no stagger slot', () => {
-  it('only the closed account hits the network; both open accounts are served from their figures', async () => {
-    profiles = [
-      profile({ id: 'profile-open-1', accountEmail: 'a@x.com' }),
-      profile({ id: 'profile-open-2', accountEmail: 'b@x.com' }),
-      profile({ id: 'profile-closed-3', accountEmail: 'c@x.com' }),
-    ]
-    sessionDelivered('profile-open-1', [bucket({ percent: 10 })], { sessionId: 's1' })
-    sessionDelivered('profile-open-2', [bucket({ percent: 20 })], { sessionId: 's2' })
-
-    const rows = await fetchAllAccountsUsage()
-    expect(rows.map((r) => r.profileId)).toEqual(['profile-open-1', 'profile-open-2', 'profile-closed-3'])
-    // Exactly one network call: the closed account's GET. The two open accounts
-    // were served from their delivered figures and made no request.
-    expect(requestedHosts).toEqual([USAGE_HOST])
-    expect(rows[0].buckets[0].percent).toBe(10)
-    expect(rows[1].buckets[0].percent).toBe(20)
-  })
-
-  // The stagger exists to space out NETWORK calls; an open account makes none, so
-  // it must not trigger one -- otherwise the page waits STAGGER_MS per open row
-  // for calls that never happen, the opposite of the "instant open rows" goal.
-  it('an all-open fetchAll issues ZERO stagger sleeps', async () => {
-    profiles = [
-      profile({ id: 'profile-open-1' }), profile({ id: 'profile-open-2' }), profile({ id: 'profile-open-3' }),
-    ]
-    for (let i = 1; i <= 3; i++) sessionDelivered(`profile-open-${i}`, [bucket()], { sessionId: `s${i}` })
-    const timeoutSpy = vi.spyOn(global, 'setTimeout')
-    await fetchAllAccountsUsage()
-    // STAGGER_MS is 300; no networked account, so no stagger sleep is scheduled.
-    expect(timeoutSpy.mock.calls.filter((c) => c[1] === 300)).toHaveLength(0)
-    expect(requestedHosts).toEqual([])
-    timeoutSpy.mockRestore()
-  })
-
-  it('two CLOSED accounts DO stagger once between them (the control for the zero above)', async () => {
-    profiles = [profile({ id: 'profile-a' }), profile({ id: 'profile-b' })] // neither in use -> both network
-    const timeoutSpy = vi.spyOn(global, 'setTimeout')
-    await fetchAllAccountsUsage()
-    expect(timeoutSpy.mock.calls.filter((c) => c[1] === 300)).toHaveLength(1)
-    timeoutSpy.mockRestore()
-  })
-
-  it('an open account with cached credits, an open primary and one with a stale figure make no call and take no slot', async () => {
-    seededSnapshots = { 'profile-cc': { buckets: [bucket()], credits: CREDITS, fetchedAt: Date.now() - 1000 } }
-    profiles = [
-      profile({ id: 'profile-cc' }),
-      profile({ id: 'profile-primary', isPrimary: true }),
-      profile({ id: 'profile-old' }),
-      profile({ id: 'profile-closed' }),
-    ]
-    sessionDelivered('profile-cc', [bucket()], { sessionId: 'sc' })
-    sessionDelivered('profile-primary', [bucket()], { sessionId: 'sp' })
-    sessionDelivered('profile-old', [bucket()], { sessionId: 'so', ageMs: LIVE_USAGE_MAX_AGE_MS + 1 })
-    const timeoutSpy = vi.spyOn(global, 'setTimeout')
-    const rows = await fetchAllAccountsUsage()
-    // Only the closed account calls, so there is nothing to space out.
-    expect(requestedHosts).toEqual([USAGE_HOST])
-    expect(timeoutSpy.mock.calls.filter((c) => c[1] === 300)).toHaveLength(0)
-    expect(rows.map((r) => r.inSession === true)).toEqual([true, true, true, false])
-    timeoutSpy.mockRestore()
-  })
-})
-
-describe('fetchAllAccountsUsageStreaming: per-account delivery in load order (plan P3)', () => {
-  it('calls onResult once per account, in listProfiles order, and the batch API collects the same set', async () => {
-    profiles = [
-      profile({ id: 'profile-open-1' }), profile({ id: 'profile-closed-2' }), profile({ id: 'profile-open-3' }),
-    ]
-    sessionDelivered('profile-open-1', [bucket({ percent: 10 })], { sessionId: 's1' })
-    sessionDelivered('profile-open-3', [bucket({ percent: 30 })], { sessionId: 's3' })
-
-    const streamed: string[] = []
-    await fetchAllAccountsUsageStreaming((u) => streamed.push(u.profileId))
-    expect(streamed).toEqual(['profile-open-1', 'profile-closed-2', 'profile-open-3'])
-
-    // The batch shape returns the same rows (it is the streaming fn collected).
-    const rows = await fetchAllAccountsUsage()
-    expect(rows.map((r) => r.profileId)).toEqual(['profile-open-1', 'profile-closed-2', 'profile-open-3'])
-  })
-
-  it('delivers an OPEN account before a slower CLOSED one that precedes it in a stagger', async () => {
-    // open-1 is served instantly; closed-2 waits a stagger only if it is not first.
-    profiles = [profile({ id: 'profile-open-1' }), profile({ id: 'profile-closed-2' })]
-    sessionDelivered('profile-open-1', [bucket({ percent: 5 })], { sessionId: 's1' })
-
-    const order: Array<{ id: string; hadCall: boolean }> = []
-    await fetchAllAccountsUsageStreaming((u) => order.push({ id: u.profileId, hadCall: u.buckets[0]?.percent !== 5 }))
-    // open-1 lands first, from its delivered figure (percent 5, no call); closed-2 after.
-    expect(order[0]).toEqual({ id: 'profile-open-1', hadCall: false })
-    expect(order[1].id).toBe('profile-closed-2')
-    expect(requestedHosts).toEqual([USAGE_HOST]) // only the closed account called
-  })
-
-  it('propagates a throw from onResult (the caller owns its handler)', async () => {
-    profiles = [profile({ id: 'profile-open-1' })]
-    sessionDelivered('profile-open-1', [bucket()], { sessionId: 's1' })
-    await expect(fetchAllAccountsUsageStreaming(() => { throw new Error('handler boom') })).rejects.toThrow('handler boom')
   })
 })
 
@@ -523,11 +512,8 @@ describe('the delivered figure belongs to the profile whose folder holds the tra
   it('a write from the session\'s previous run under another profile is not filed under its current one', async () => {
     inUse.add('profile-x-1')
     profileBySession.set('sess-1', 'profile-x-1')
-    // The previous run's transcript lies in another profile's folder.
     recordLiveUsageForSession('sess-1', [bucket({ percent: 99 })], false, transcriptOf('sess-1', 'profile-old-1'))
-    const r = await fetchAccountUsage('profile-x-1')
-    // Nothing was delivered for profile-x-1: it waits for its session, and asks nothing.
-    expect(requestedHosts).toEqual([])
+    const r = await accountUsageNow('profile-x-1')
     expect(r.status).toBe('waiting')
     expect(r.buckets?.some((b) => b.percent === 99) ?? false).toBe(false)
   })
@@ -537,17 +523,139 @@ describe('the delivered figure belongs to the profile whose folder holds the tra
     profileBySession.set('sess-1', 'profile-x-1')
     recordLiveUsageForSession('sess-1', [bucket({ percent: 98 })], false)
     recordLiveUsageForSession('sess-1', [bucket({ percent: 97 })], false, 42)
-    const r = await fetchAccountUsage('profile-x-1')
+    const r = await accountUsageNow('profile-x-1')
     expect(r.status).toBe('waiting')
-    expect(requestedHosts).toEqual([])
   })
 
   it('its own transcript files it (the same write, the right folder)', async () => {
     inUse.add('profile-x-1')
     profileBySession.set('sess-1', 'profile-x-1')
     recordLiveUsageForSession('sess-1', [bucket({ percent: 41 })], false, transcriptOf('sess-1'))
-    const r = await fetchAccountUsage('profile-x-1')
-    expect(requestedHosts).toEqual([])
+    const r = await accountUsageNow('profile-x-1')
     expect(r.buckets?.[0]?.percent).toBe(41)
+  })
+})
+
+// nubbymong/aicc_planning#509, review fixes.
+describe('#509 review: whose reading a session filed, and how long it is kept', () => {
+  // Review mutant V9: after Switch account (the session id is kept), a reading
+  // filed under the previous profile showed as the new account's.
+  it('after the session switches account, the reading it filed under the old one is not the new one\'s', async () => {
+    profiles = [profile({ id: 'profile-a-1', accountEmail: 'a@example.com' }), profile({ id: 'profile-b-2', accountEmail: 'b@example.com' })]
+    sessionDelivered('profile-a-1', [bucket({ percent: 41 })], { sessionId: 'sess-1' })
+    inUse.delete('profile-a-1')
+    inUse.add('profile-b-2')
+    profileBySession.set('sess-1', 'profile-b-2')
+    expect(await accountUsageNow('profile-b-2')).toMatchObject({ status: 'waiting', inSession: true, sessionReading: false })
+    // The old account keeps that reading as its last one.
+    expect(await accountUsageNow('profile-a-1')).toMatchObject({ status: 'ok', stale: true, buckets: [{ percent: 41 }] })
+    expect(requestedHosts).toEqual([])
+  })
+
+  // Review NIT: an update kept a session's place in the map, so the bound
+  // dropped a session still reporting.
+  it('the bound drops the session that reported longest ago, never one still reporting', async () => {
+    profiles = [profile({ id: 'profile-x-1' }), profile({ id: 'profile-y-2', accountEmail: 'y@example.com' })]
+    sessionDelivered('profile-x-1', [bucket({ percent: 41 })], { sessionId: 'keep' })
+    for (let i = 0; i < 255; i++) sessionDelivered('profile-y-2', [bucket({ percent: 5 })], { sessionId: `other-${i}` })
+    sessionDelivered('profile-x-1', [bucket({ percent: 42 })], { sessionId: 'keep' })
+    sessionDelivered('profile-y-2', [bucket({ percent: 6 })], { sessionId: 'other-255' })
+    expect(await accountUsageNow('profile-x-1')).toMatchObject({ status: 'ok', inSession: true, sessionReading: true, buckets: [{ percent: 42 }] })
+  })
+
+  // Review NIT: a miss was cached, so an account added while an SSH tab
+  // reported as it was never matched for that tab.
+  it('an account added here while an SSH tab reports as it is matched at the tab\'s next report', async () => {
+    sshDelivered('ssh-1', 'new@example.com', [bucket({ percent: 30 })])
+    expect(remoteProfile.size).toBe(0)
+    profiles = [...profiles, profile({ id: 'profile-n-2', accountEmail: 'new@example.com' })]
+    sshDelivered('ssh-1', 'new@example.com', [bucket({ percent: 31 })])
+    expect(remoteProfile.get('ssh-1')).toBe('profile-n-2')
+    expect(await accountUsageNow('profile-n-2')).toMatchObject({ status: 'ok', inSession: true, sessionReading: true, buckets: [{ percent: 31 }] })
+  })
+})
+
+// Review MAJOR: a tab through the session helper on another machine, on an
+// account this computer holds, is a session open on that account.
+describe('#509 review: a helper tab is a session open on its account', () => {
+  const FIVE = bucket({ percent: 33 })
+  const WEEK = bucket({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 50 })
+  const entry = async (id: string) => usageRowEntry('claude', id, 'Acct', await accountUsageNow(id), { active: true, now: Date.now(), loading: false })
+
+  it('the page groups it In use from the tab\'s start, takes its windows as the live reading, and never queues it for a check', async () => {
+    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 9 })], fetchedAt: Date.now() - 5 * 3_600_000 } }
+    _resetSnapshotsForTest()
+    expect(bandOf(await entry('profile-x-1'))).not.toBe('in-use')
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    // Before its first frame: In use, with the last reading.
+    expect(await accountUsageNow('profile-x-1')).toMatchObject({ status: 'ok', inSession: true, sessionReading: false, stale: true })
+    expect(bandOf(await entry('profile-x-1'))).toBe('in-use')
+    expect(_usageCheckerForTest().queueNow().has('profile-x-1')).toBe(false)
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE, WEEK])
+    const r = await accountUsageNow('profile-x-1')
+    expect(r).toMatchObject({ status: 'ok', inSession: true, sessionReading: true, stale: false })
+    expect(r.buckets).toEqual([FIVE, WEEK])
+    expect(bandOf(await entry('profile-x-1'))).toBe('in-use')
+    expect(requestedHosts).toEqual([])
+  })
+
+  it('its end, or a move to another account, ends it: the account is idle again, with that reading as its last', async () => {
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE])
+    noteHelperTabSession('tab-h', null)
+    expect(remoteProfile.size).toBe(0)
+    const r = await accountUsageNow('profile-x-1')
+    expect(r).toMatchObject({ status: 'ok', stale: true, buckets: [FIVE] })
+    expect(r.inSession).toBeUndefined()
+    expect(bandOf(await entry('profile-x-1'))).not.toBe('in-use')
+    expect(_usageCheckerForTest().queueNow().has('profile-x-1')).toBe(true)
+  })
+
+  it('with a session on this computer open on the same account, the card keeps the other windows of that session when the tab reports', async () => {
+    const MODEL = bucket({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent: 70 })
+    sessionDelivered('profile-x-1', [bucket({ percent: 10 }), bucket({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 40 }), MODEL], { ageMs: 5_000 })
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE, WEEK])
+    expect((await accountUsageNow('profile-x-1')).buckets).toEqual([FIVE, WEEK, MODEL])
+  })
+
+  it('a reading of a tab not open on that profile (ended, never opened, or on another) is not filed', async () => {
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE])
+    noteHelperTabSession('tab-h', 'profile-y-2')
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE])
+    recordHelperTabUsage('tab-h', 'profile-x-1', [{ percent: 'x' }])
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.status).not.toBe('ok')
+    expect(r.inSession).toBeUndefined()
+  })
+})
+
+// Review MINOR: the page's pass read every profile's sign-in files once per
+// account.
+describe('#509 review: the page\'s pass reads the sign-in files once', () => {
+  it('the check for the whole pass is asked once and the one-profile check never; its answers reach each card', async () => {
+    profiles = [profile({ id: 'profile-x-1' }), profile({ id: 'profile-y-2', accountEmail: 'y@example.com' }), profile({ id: 'profile-z-3', accountEmail: 'z@example.com' })]
+    const one = vi.fn(() => null)
+    const lookup = vi.fn((id: string) => (id === 'profile-y-2' ? { kind: 'wrong-account' as const, signedInAs: 'other@example.com', labelledAs: 'y@example.com' } : null))
+    const all = vi.fn(() => lookup)
+    setClaudeSignInProblem(one)
+    setClaudeSignInProblems(all)
+    const rows = await allAccountsUsageNow()
+    expect(all).toHaveBeenCalledTimes(1)
+    expect(one).not.toHaveBeenCalled()
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['profile-x-1', 'profile-y-2', 'profile-z-3'])
+    expect(rows.map((r) => r.status)).toEqual(['error', 'needs-login', 'error'])
+    // A pass of accounts all in use reads no sign-in at all.
+    for (const p of profiles) sessionDelivered(p.id, [bucket()])
+    await allAccountsUsageNow()
+    expect(all).toHaveBeenCalledTimes(1)
+  })
+
+  it('with no check for the whole pass, the one-profile check answers each account', async () => {
+    profiles = [profile({ id: 'profile-x-1' }), profile({ id: 'profile-y-2', accountEmail: 'y@example.com' })]
+    const one = vi.fn(() => null)
+    setClaudeSignInProblem(one)
+    await allAccountsUsageNow()
+    expect(one.mock.calls.map((c) => c[0])).toEqual(['profile-x-1', 'profile-y-2'])
   })
 })

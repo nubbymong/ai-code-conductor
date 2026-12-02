@@ -164,14 +164,19 @@ describe('a stream is over only when its end marker arrives (MP8 round 2)', () =
     })
   }
 
-  it('the Codex stream and a card\'s Retry ask to read only when told to', async () => {
+  // #509: the page never reads, so the preload sends no read intent, even when
+  // a caller tries to add one (the bridge has no such option, and main refuses
+  // a request that carries a read key).
+  it('the Codex stream and a card\'s read send no read intent, even when told to', async () => {
     const args: any[] = []
     el.setInvoke(async (ch, arg) => { args.push([ch, arg]); if (arg?.channel) deliver(arg.channel, END); return { ok: true, provider: 'on', accounts: 0 } })
     await full.providerAccounts.usageStream('codex', () => {}, { read: true })
     await full.providerAccounts.usageStream('codex', () => {})
     await full.providerAccounts.usageOne('acct-1', { read: true })
     await full.providerAccounts.usageOne('acct-1')
-    expect(args.map(([, a]) => a.read)).toEqual([true, undefined, true, undefined])
+    expect(args.map(([, a]) => 'read' in a)).toEqual([false, false, false, false])
+    expect(args[0][1]).toEqual({ providerId: 'codex', channel: expect.stringMatching(/^providerAccounts:usageResult:/) })
+    expect(args[2][1]).toEqual({ accountId: 'acct-1' })
     expect(args[3][1]).toEqual({ accountId: 'acct-1' })
   })
 })

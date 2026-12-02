@@ -122,7 +122,7 @@ export const trainingSteps: TrainingStep[] = [
       'Your **primary** account (the one captured on first run) is protected and can never be deleted',
       'Memory, settings, and history stay **shared** across all accounts',
       'The **Usage page** (the person icon on the rail, once you have two or more accounts) shows every account at once as one grid of cards, each bar saying what is left; sort by 5h left, Weekly left or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
-      'A Claude account that is still signed in **renews itself**: its card says Refreshing meanwhile, and **Sign in again**, with the reason, only when you must',
+      'The app never renews a sign-in itself: Claude Code **renews it when you open a session** on the account. An idle account whose sign-in has lapsed shows its last reading as an **estimate**, and its card says **Sign in again**, with the reason, only when you must',
     ],
     howToTrigger: [
       { label: 'Choose at launch', value: 'Start a session → account dialog' },

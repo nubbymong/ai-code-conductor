@@ -474,8 +474,8 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
     ])
     const ann = pillOf('Ann')
     const bars = (p: string) => Array.from(ann.querySelectorAll(`[data-testid="multi-account-group-${p}"] [role="progressbar"]`)).map((b) => b.getAttribute('aria-label'))
-    expect(bars('claude')).toEqual(['5h rate limit utilisation'])
-    expect(bars('codex')).toEqual(['Weekly rate limit utilisation'])
+    expect(bars('claude')).toEqual(['5h rate limit used'])
+    expect(bars('codex')).toEqual(['Weekly rate limit used'])
   })
 
   // Usage track MP6 (as drawn): a pill still waiting for its first reading

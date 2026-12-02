@@ -142,8 +142,9 @@ export interface ElectronAPI {
     refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string }>
     /** Credential generation (stat stamp + signed-in), never token contents. */
     credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
-    /** Per-profile credential state: forced-login countdown + identity cross-check. */
-    authInfo: () => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
+    /** Per-profile credential state: forced-login countdown + identity cross-check.
+     *  `quiet`: the duplicate warning is not logged again (a re-read). */
+    authInfo: (opts?: { quiet?: boolean }) => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
     globalEmail: () => Promise<string | null>
     captureDetected: (sessionId: string, name?: string) => Promise<import('../shared/account-types').AccountProfile | null>
     onAccountNewDetected: (cb: (data: { sessionId: string; profileId: string; email: string }) => void) => () => void
@@ -155,7 +156,7 @@ export interface ElectronAPI {
   accountUsage: {
     fetchAll: () => Promise<import('../shared/usage-types').AccountUsage[]>
     fetchAllStream: (onResult: (usage: import('../shared/usage-types').AccountUsage) => void) => Promise<void>
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => Promise<import('../shared/usage-types').AccountUsage | null>
+    fetchOne: (id: string) => Promise<import('../shared/usage-types').AccountUsage | null>
     /** The bucket labels of the saved and live figures (Settings). Cached
      *  data only: no network, no credential read. */
     knownLabels: () => Promise<string[]>
@@ -768,10 +769,12 @@ export interface ElectronAPI {
     resolveConflict: (req: ResolveConflictRequest) => Promise<AccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
-     *  on a private per-call channel; nothing for a provider that is off. */
-    usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void, opts?: { read?: boolean }) => Promise<ProviderUsageStreamResult>
+     *  on a private per-call channel; nothing for a provider that is off.
+     *  The page never starts a read (aicc_planning#509): what it shows is what
+     *  main holds, and an idle account is read by main's background check. */
+    usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
-    usageOne: (accountId: string, opts?: { read?: boolean }) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
+    usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
   }
   github: GitHubBridge
   hooks: HooksBridge
@@ -1068,7 +1071,7 @@ const electronAPI: ElectronAPI = {
     delete: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_DELETE, { id }),
     refreshIdentity: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id }),
     credentialStamp: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id }),
-    authInfo: () => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO),
+    authInfo: (opts?: { quiet?: boolean }) => (opts?.quiet === true ? ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO, { quiet: true }) : ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO)),
     globalEmail: () => ipcRenderer.invoke(IPC.ACCOUNT_GLOBAL_EMAIL_GET),
     captureDetected: (sessionId: string, name?: string) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_CAPTURE_DETECTED, { sessionId, name }),
     onAccountNewDetected: (cb: (data: { sessionId: string; profileId: string; email: string }) => void) =>
@@ -1090,7 +1093,7 @@ const electronAPI: ElectronAPI = {
         (reply) => !!reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true,
       )
     },
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id, noRefresh: opts?.noRefresh }),
+    fetchOne: (id: string) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id }),
     knownLabels: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_KNOWN_LABELS),
     lastKnown: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_LAST_KNOWN),
   },
@@ -1617,18 +1620,18 @@ const electronAPI: ElectronAPI = {
     // PROVIDER_USAGE_RESULT_RE), subscribed before the invoke and removed when
     // the stream ends, so overlapping streams never cross.
     // MP8 round 2: every view main sent arrives before the stream is done
-    // (streamOnChannel). `read` only for the page's own asks (ADR-022 bound 7).
-    usageStream: (providerId, onResult, opts) => {
+    // (streamOnChannel). Nothing here asks main to read afresh (#509).
+    usageStream: (providerId, onResult) => {
       const channel = `providerAccounts:usageResult:${randomId()}`
       return streamOnChannel<ProviderAccountUsageView, ProviderUsageStreamResult>(
         channel,
-        () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId, channel, ...(opts?.read === true ? { read: true } : {}) }),
+        () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId, channel }),
         onResult,
         (reply) => !!reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true,
       )
     },
     usageStreamStop: (providerId) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM_STOP, { providerId }),
-    usageOne: (accountId, opts) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId, ...(opts?.read === true ? { read: true } : {}) }),
+    usageOne: (accountId) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId }),
   },
   github: {
     // Asked with `readState`, so the answer says whether the file read: the
