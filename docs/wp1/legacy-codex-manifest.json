@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T13:33:14.489Z",
-  "head": "c866cc6d0cfff1990f8b07012f62ca816a311484",
-  "tree": "2262de2f5c2094a76f7e6d83e7761bbe6323fa93",
+  "generatedAt": "2026-12-02T14:39:14.413Z",
+  "head": "433b0cffd1b70480e8647d98f9b48eb5bf400a96",
+  "tree": "9158a8fbc603c87e50405d1803c1ad048146fe6c",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4242,
+  "trackedFileCount": 4243,
   "excludedFileCount": 700,
-  "scannedFileCount": 3542,
+  "scannedFileCount": 3543,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1248,
-  "pathDigest": "3e3d39e504e7146a0df425ed5512b10e6f7eb967c71647ccbc5e814f04c0489c",
+  "matchedPathCount": 1252,
+  "pathDigest": "cb624885dd12ffe1361c2dcd421273a36b8b0178400d3807b10ef615bd3c833a",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1830,7 +1830,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 51
+      "lineCount": 52
     },
     {
       "path": "src/main/insights-codex.ts",
@@ -2917,6 +2917,13 @@
       "lineCount": 74
     },
     {
+      "path": "src/main/usage/account-usage.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "src/main/watchdog/codex-patterns.ts",
       "predicates": [
         "P01",
@@ -2984,7 +2991,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 89
+      "lineCount": 85
     },
     {
       "path": "src/renderer/components/AccountsPanel.tsx",
@@ -5268,6 +5275,13 @@
       "lineCount": 96
     },
     {
+      "path": "tests/unit/account-usage-background-check.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
       "path": "tests/unit/account-web-codex-session.test.ts",
       "predicates": [
         "P01",
@@ -6044,7 +6058,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 121
+      "lineCount": 133
     },
     {
       "path": "tests/unit/main/codex-user-skills-links.test.ts",
@@ -7092,6 +7106,20 @@
       "lineCount": 16
     },
     {
+      "path": "tests/unit/main/usage-checker.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/main/usage-rate-limit.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/main/watchdog/codex-remote-watchdog.test.ts",
       "predicates": [
         "P01",
@@ -8118,14 +8146,14 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 68
+      "lineCount": 70
     },
     {
       "path": "tests/unit/renderer/account-usage-panel.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 31
+      "lineCount": 33
     },
     {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
@@ -9792,7 +9820,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 578,
+      "lineCount": 591,
       "truncated": true
     },
     {
