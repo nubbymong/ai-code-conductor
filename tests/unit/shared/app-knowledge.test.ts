@@ -3201,3 +3201,30 @@ describe('a held terminal and a frozen app (aicc_planning#473)', () => {
     expect(tip.body).toContain("If a tab's session was lost all the same, the tab starts it again by itself, at most once a minute, with a note above it, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted, and the note says to use **Restart**.")
   })
 })
+
+/**
+ * 2.1.3-beta.25 (aicc_planning#497): a classic right-click with nothing
+ * selected pastes only on the input line; anywhere else in the terminal it
+ * opens the terminal menu. The Feature Guide (and Ask Conductor) says so, as
+ * the Settings help line does.
+ */
+describe('right-click paste only on the input line (aicc_planning#497)', () => {
+  const shortcuts = () => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'shortcuts')!.body
+  it('the shortcuts section says where a right-click pastes and that anywhere else opens the menu', () => {
+    expect(shortcuts()).toContain('With nothing selected, a right-click on the input line pastes the clipboard\'s text straight in: the row the cursor is on, or any row of the box an assistant draws around its prompt, borders included.')
+    expect(shortcuts()).toContain('A right-click anywhere else in the terminal (the output above, a blank row, the pane\'s edge or its scrollbar) never pastes; it opens the terminal menu, with Copy, Paste and Repaint terminal, so Paste there is one more click.')
+  })
+  // Several lines open the menu only when the program has NOT turned on
+  // bracketed paste (blindPasteNeedsMenu); bash, zsh and fish turn it on at their
+  // prompt, so they paste straight in. The old wording said "a plain shell
+  // prompt", which is false for those shells.
+  it('the shortcuts section ties the several-lines menu to bracketed paste, not to a plain shell', () => {
+    expect(shortcuts()).toContain('Text of several lines going to a prompt that would run each line as it arrives (one that has not turned on bracketed paste) opens the menu first, so nothing runs unasked.')
+    expect(shortcuts()).not.toContain('going to a plain shell prompt')
+  })
+  it('the Settings help line for Classic terminal copy/paste says the same, and no longer that any right-click pastes', () => {
+    const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
+    expect(settings).toContain('with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes.')
+    expect(settings).not.toContain('right-click with nothing selected to paste')
+  })
+})

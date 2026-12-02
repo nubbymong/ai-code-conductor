@@ -45,7 +45,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -2051,16 +2051,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // and MUST NOT be read as "paste, a copy already happened" — that
       // reading fed the clipboard into the PTY (and, at a shell prompt,
       // executed it). Blind paste survives only in its classic-mode home (no
-      // tracking, nothing selected, single-line or bracketed-paste target);
-      // everything ambiguous opens TerminalContextMenu, where Copy and Paste
-      // are explicit clicks. Paste routes through xterm's paste() so
-      // bracketed-paste mode (\x1b[200~...\x1b[201~) is respected.
+      // tracking, nothing selected, single-line or bracketed-paste target,
+      // and a click on the input area: the cursor's row or the box drawn
+      // around it, aicc_planning#497); everything else opens
+      // TerminalContextMenu, where Copy and Paste are explicit clicks. Paste
+      // routes through xterm's paste() so bracketed-paste mode
+      // (\x1b[200~...\x1b[201~) is respected.
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
         if (!term) return
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode)
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term))
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
         // A live selection still copies the selection (action==='copy') and wins.
