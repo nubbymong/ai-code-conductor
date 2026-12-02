@@ -94,14 +94,14 @@ export const trainingSteps: TrainingStep[] = [
       highlights: [
         'Pick a **starting model** per config; the dropdown lists what is currently available, newest first',
         '**Starting effort** is a config field, with the levels the config\'s model runs; on a running Codex session the **model pill** opens Codex\'s own model and effort picker. The card shows the current level',
-        'Codex sessions run on this computer only in this release; a Terminal only config can also connect over **SSH**',
+        'Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default); a Terminal only config can also connect over **SSH**',
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       ],
       bullets: [
         'Create **saved configs** with custom working directories and models',
         'Effort is a config field; on a running Codex session the **model pill** opens Codex\'s own model and effort picker',
-        'Codex sessions run on this computer only in this release; a Terminal only config can connect over **SSH**',
+        'Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default); a Terminal only config can connect over **SSH**',
       ],
     },
     screenshotFilename: 'step-session-options.jpg',
@@ -262,7 +262,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'In this release, Codex sessions run on this computer only, not over SSH -- the SSH options are off for Codex, and the dialog says why',
+      'Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper, on that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
       'The session header has a **Restart** menu: Restart carries on with the same conversation, or **Restart and pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
@@ -356,7 +356,9 @@ export const trainingSteps: TrainingStep[] = [
       '18 vision tools for Claude and Codex sessions: **screenshot, navigate, click, type** and more',
       'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
     ],
-    // Codex sessions run on this computer only, so the SSH lines go.
+    // A Codex session on another machine runs through the session helper
+    // only, never on the usual SSH path these lines describe (its tools over
+    // the helper's relay are plan phase 3), so the SSH lines go.
     withoutClaude: {
       summary:
         'Browser automation via a global MCP server -- every session shares one Chrome instance. Take screenshots, navigate, click, type, and inspect pages without leaving the terminal.',

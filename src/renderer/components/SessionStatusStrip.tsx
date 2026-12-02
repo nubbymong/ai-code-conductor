@@ -18,6 +18,7 @@ import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { switchItemHint } from '../utils/switchAccountItems'
+import { sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import ToolbarPopup from './ToolbarPopup'
@@ -160,13 +161,11 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // Usage track MP6: a session of an account-attributed provider (Codex) is
   // billed by its registry account: the one it runs under, else the provider
   // default. An API-key account is billed per token and reports no allowance.
+  // A session on another machine runs on that machine's own sign-in, never
+  // on an account of this computer (2.1.3-beta.25 phase 2): none.
   const perToken = useProviderAccountsStore((s) => {
     if (isClaude || !session) return false
-    const accounts = s.snapshot?.accounts ?? []
-    const account = session.providerAccountId
-      ? accounts.find((a) => a.id === session.providerAccountId)
-      : accounts.find((a) => a.providerId === session.provider && a.isProviderDefault && a.lifecycle !== 'archived')
-    return account?.authMethod === 'apiKey'
+    return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'
   })
   // D2: a window whose reset passes while the session is idle turns to "no
   // reading since" on time.

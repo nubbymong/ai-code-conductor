@@ -73,13 +73,18 @@ export interface RemoteSignalDeps {
   ended(appPtyId: string): void
 }
 
+/** What of a launch its signals are routed by: its keep-lists, and the hook
+ *  kinds its CLI's events are named by (2.1.3-beta.25 phase 2; absent: the
+ *  nine, HELPER_HOOK_KINDS). */
+type LaunchKeeps = Pick<RemoteLaunch, 'statusKeep' | 'hookKeep' | 'hookKinds'>
+
 /** What one tab's signals are routed by. */
 export interface RemoteSignalsOptions {
   appPtyId: string
   provider: ProviderId
   via: ProviderRemoteLaunch
-  /** The launch as it went: its keep-lists. */
-  launch: Pick<RemoteLaunch, 'statusKeep' | 'hookKeep'>
+  /** The launch as it went: its keep-lists and hook kinds. */
+  launch: LaunchKeeps
   /** The launch names the app's tool server. */
   tools: boolean
   deps: RemoteSignalDeps
@@ -90,24 +95,28 @@ export interface RemoteSignalsOptions {
 export class RemoteSignals {
   private lastStatus = 0
   private lastEvent = 0
-  private launch: Pick<RemoteLaunch, 'statusKeep' | 'hookKeep'>
+  private launch: LaunchKeeps
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
   }
 
   /** The keep-lists of the launch that went (the one asked with the host's reads). */
-  launched(launch: Pick<RemoteLaunch, 'statusKeep' | 'hookKeep'>): void {
+  launched(launch: LaunchKeeps): void {
     this.launch = launch
   }
 
   /** What the tab's connections ask for: hooks and the status line when the
-   *  launch keeps any of them, tool streams when it names the app's tool server. */
-  get asks(): { hooks: boolean; mcp: boolean; status: boolean } {
+   *  launch keeps any of them, tool streams when it names the app's tool
+   *  server; and the hook kinds they report (2.1.3-beta.25 phase 2), when the
+   *  launch names its own (ConnectionOptions.hookKinds; absent: the nine). */
+  get asks(): { hooks: boolean; mcp: boolean; status: boolean; hookKinds?: readonly string[] } {
+    const kinds = this.launch.hookKinds
     return {
       hooks: this.launch.hookKeep.length > 0,
       mcp: this.o.tools,
       status: this.launch.statusKeep.length > 0 && typeof this.o.via.statusLine === 'function',
+      ...(kinds ? { hookKinds: kinds } : {}),
     }
   }
 

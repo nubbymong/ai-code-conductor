@@ -356,4 +356,26 @@ describe('a helper tab\'s start: the files exec carries the stand-in, and the CL
     expect(pty.clipStandInReady).toBe(false)
     pty.kill()
   })
+
+  // 2.1.3-beta.25 phase 2, fix round 1: the holder takes the first launch's
+  // hook kinds (RemoteLaunch.hookKinds) and the tab's connections report the
+  // read launch's, so a launch whose kinds change once the host is read is
+  // refused the same way, before anything starts there.
+  it('a launch that changes its hook kinds once the host is read: the start fails, saying so, and no files exec or holder runs', async () => {
+    const flips = { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), ...(a[3].every((r) => r.content === null) ? {} : { hookKinds: ['Stop'] }) }) }
+    registerProvider(provider(flips))
+    plugIn(MACHINE)
+    const id = 'kinds-flip'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    answering(holder, (c) => ({ stdout: result(c.values[0], { clip: 'ok' }) }), { f0: 'ok 7b7d' })
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    let shown = ''
+    pty.onData((d) => { shown += d })
+    await until('the note', () => shown.includes('could not start through the session helper'))
+    expect(shown).toContain('its provider\'s launch changed the hook kinds of its CLI with what was read on the host')
+    expect(ssh.calls.map((c) => c.script)).not.toContain('files')
+    expect(ssh.calls.map((c) => c.script)).not.toContain('hold')
+    expect(holder.launch).toBeNull()
+    pty.kill()
+  })
 })

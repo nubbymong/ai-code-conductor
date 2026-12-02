@@ -140,11 +140,19 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
     if (!backing) return `${key} is ${claimed} but nothing on the package backs it (declare it unknown until an operation exists)`
     if ('operations' in backing) {
       if (!pkg[backing.operations]) return `${key} is ${claimed} but the package exposes no ${backing.operations} operations (declare it unknown until wired)`
-    } else if (typeof (pkg.session as unknown as Record<string, unknown>)[backing.sessionMethod] !== 'function') {
+    } else if (typeof sessionMember(pkg.session, backing.sessionMethod) !== 'function') {
       return `${key} is ${claimed} but the session provider has no ${backing.sessionMethod}() (declare it unknown until wired)`
     }
   }
   return null
+}
+
+/** The session provider's member a backing names, by a dotted name
+ *  (2.1.3-beta.25: `remoteLaunch.launch`); undefined when a step is missing. */
+function sessionMember(session: unknown, name: string): unknown {
+  let at: unknown = session
+  for (const step of name.split('.')) at = at !== null && typeof at === 'object' ? (at as Record<string, unknown>)[step] : undefined
+  return at
 }
 
 /** Package registration (WP1). Registers the package's session provider too.

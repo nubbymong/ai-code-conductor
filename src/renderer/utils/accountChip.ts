@@ -88,13 +88,20 @@ export function chipColourKeyForEmail(email: string | undefined, sources: ChipSo
  * one it names, else that provider's default. The rule the footer and the
  * strip's billing line read (usage track MP5, MP6). Never an account of
  * another provider, nor an archived default.
+ *
+ * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a session on another
+ * machine (`sessionType` 'ssh') runs on that machine's own sign-in, never
+ * under an account of this computer, so it has none here (Codex accounts on
+ * a machine are plan phase 4). A caller that names no `sessionType` asks
+ * about a session on this computer, as before.
  */
 export function sessionProviderAccount(
-  session: { provider?: ProviderId; providerAccountId?: string },
+  session: { provider?: ProviderId; providerAccountId?: string; sessionType?: 'local' | 'ssh' },
   snapshot: AccountsSnapshot | null,
 ): AccountView | undefined {
   const providerId = session.provider
   if (!snapshot || !providerId) return undefined
+  if (session.sessionType === 'ssh') return undefined
   return session.providerAccountId
     ? snapshot.accounts.find((a) => a.id === session.providerAccountId && a.providerId === providerId)
     : snapshot.accounts.find((a) => a.providerId === providerId && a.isProviderDefault && a.lifecycle !== 'archived')
@@ -113,10 +120,11 @@ export interface ProviderAccountChip {
 
 /** The chip of a session that runs under a registry account (Codex): its
  *  account's identity name and colour. Null for a session of the provider
- *  whose chips go by email (Claude Code), a terminal-only tab, or when the
- *  account list cannot name the account. */
+ *  whose chips go by email (Claude Code), a terminal-only tab, a session on
+ *  another machine (its machine's own sign-in: sessionProviderAccount), or
+ *  when the account list cannot name the account. */
 export function providerAccountChip(
-  session: { provider?: ProviderId; providerAccountId?: string; shellOnly?: boolean },
+  session: { provider?: ProviderId; providerAccountId?: string; shellOnly?: boolean; sessionType?: 'local' | 'ssh' },
   snapshot: AccountsSnapshot | null,
   displayName: (snapshot: AccountsSnapshot | null, account: AccountView) => string,
 ): ProviderAccountChip | null {

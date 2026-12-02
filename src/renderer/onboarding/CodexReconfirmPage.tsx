@@ -159,7 +159,7 @@ export function CodexReconfirmPage({ onShown, onAnswered }: {
               {card('no', "No, I don't use Codex", 'Codex stays off. You can set it up later in Settings, Accounts.', <span className="as-mark-none" />)}
             </div>
             <p className="as-note" style={{ marginBottom: 6 }} data-testid="codex-reconfirm-earlier-note">{EARLIER_CODEX_NOTE}</p>
-            <p className="as-note" data-testid="codex-reconfirm-local-note">Codex sessions run on this computer only in this release.</p>
+            <p className="as-note" data-testid="codex-reconfirm-local-note">Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default).</p>
             {error && <div className="gh-err" role="alert" data-testid="codex-reconfirm-error">{error}</div>}
           </div>
         </div>

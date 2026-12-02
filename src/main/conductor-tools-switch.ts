@@ -17,6 +17,7 @@
 // call, not a tools reader's.
 import { readConfigChecked, type ConfigReadOutcome } from './config-manager'
 import { logWarn } from './debug-logger'
+import { conductorToolGroupSwitches } from './conductor-tools-groups'
 
 export interface ConductorToolSwitchState {
   /** The master switch: whether the built-in tools reach a session at all. */
@@ -32,26 +33,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** The saved group switches: only true/false values count (anything else
- *  reads as absent, so on, as before). */
-function groupSwitches(raw: unknown): Record<string, boolean> {
-  const out: Record<string, boolean> = {}
-  if (!isPlainObject(raw)) return out
-  for (const [key, value] of Object.entries(raw)) {
-    // A plain assignment to `__proto__` already ignores a boolean; the name
-    // is skipped so a later rewrite (defineProperty, fromEntries) cannot
-    // carry it as a key of its own either.
-    if (typeof value === 'boolean' && key !== '__proto__') out[key] = value
-  }
-  return out
-}
-
 /** The switches a checked settings read gives. Pure but for the one log line
- *  per run when the read gave nothing usable. */
+ *  per run when the read gave nothing usable. The group switches are read by
+ *  the one rule a launch on another machine reads them by too
+ *  (conductor-tools-groups.ts). */
 export function conductorToolSwitchesOf(read: { outcome: ConfigReadOutcome; value: unknown }): ConductorToolSwitchState {
   if (read.outcome === 'absent') return { master: true, switches: {} }
   if (read.outcome === 'ok' && isPlainObject(read.value)) {
-    return { master: read.value.conductorToolsEnabled !== false, switches: groupSwitches(read.value.conductorTools) }
+    return { master: read.value.conductorToolsEnabled !== false, switches: conductorToolGroupSwitches(read.value.conductorTools) }
   }
   if (!unreadableLogged) {
     unreadableLogged = true

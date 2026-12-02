@@ -544,17 +544,20 @@ describe('Hello Codex: the pages', () => {
     expect(byTest('hc-dot-1')!.className).toContain('wn-fdot')
   })
 
-  it('AC8 (amended): the first page says Codex sessions run on this computer only in this release; the launch page says the SSH options are off for Codex and the dialog says why', async () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): amended again. Codex runs
+  // on a Linux machine through the session helper, a preview off by default;
+  // the dialog offers SSH for Codex and says how it runs there.
+  it('AC8 (amended): the first page says Codex sessions run on this computer only unless the remote sessions preview is on; the launch page says SSH runs Codex through the session helper only and the dialog says so', async () => {
     await render(h(HelloCodex, { onFinish: vi.fn() }))
-    expect(pageText()).toContain('In this release, Codex sessions run on this computer only, not over SSH.')
-    expect(byTest('hc-local-note')!.textContent).toBe('Local sessions only in this release')
+    expect(pageText()).toContain('Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper.')
+    expect(byTest('hc-local-note')!.textContent).toBe('Local sessions; other machines in preview')
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')
-    expect(pageText()).toContain('Local only for now. The SSH options are off for Codex, and the dialog says why.')
-    // The drawing keeps the approved wording.
-    expect(byTest('hc-art-launch')!.textContent).toContain('SSHNot available for Codex in this release')
-    // And the dialog does say why, in the words the page points at.
-    expect(src('src/renderer/components/SessionDialog.tsx')).toContain('Codex runs on this computer only in this release.')
+    expect(pageText()).toContain("Other machines in preview. SSH and SSH Persistent run Codex through the session helper only, on that machine's own sign-in, and the dialog says so.")
+    expect(pageText()).not.toContain('The SSH options are off for Codex')
+    expect(byTest('hc-art-launch')!.textContent).toContain('SSHThrough the session helper (preview)')
+    // And the dialog does say so, in the words the page points at.
+    expect(src('src/renderer/components/SessionDialog.tsx')).toContain("On another machine Codex runs through the session helper only, on that machine\\'s own Codex sign-in")
   })
 
   it('O5 (owner decision 2026-10-11): the Accounts page neither offers nor draws the Codex sign-in already on this computer', async () => {

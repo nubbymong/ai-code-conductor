@@ -282,12 +282,68 @@ describe('F9: what holds a new Codex config back', () => {
     expect(card('Provider', 'Claude Code').closest('label')!.querySelector('[data-testid="provider-glyph-claude"] svg')).not.toBeNull()
   })
 
-  it('SSH says one thing: Codex runs on this computer only', () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // machine through the session helper, on that machine's own Codex sign-in.
+  it('offers SSH and SSH Persistent for Codex, and says once how Codex runs there', () => {
     render()
     act(() => { card('Provider', 'Codex').click() })
-    expect(card('Connection', 'SSH').disabled).toBe(true)
-    expect(container.querySelector('[data-testid="codex-local-note"]')!.textContent).toBe('Codex runs on this computer only in this release.')
-    expect(container.textContent!.match(/this computer only/g)).toHaveLength(1)
+    expect(card('Connection', 'SSH').disabled).toBe(false)
+    expect(card('Connection', 'SSH Persistent').disabled).toBe(false)
+    expect(container.querySelector('[data-testid="codex-ssh-note"]')).toBeNull()
+    act(() => { card('Connection', 'SSH Persistent').click() })
+    expect(card('Provider', 'Codex').disabled).toBe(false)
+    expect(container.querySelector('[data-testid="codex-ssh-note"]')!.textContent).toBe('On another machine Codex runs through the session helper only, on that machine\'s own Codex sign-in: turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.')
+    expect(container.textContent).not.toMatch(/this computer only|can't run over SSH/)
+  })
+
+  it('a Codex config on another machine runs on that machine\'s own sign-in: no account of this computer is asked for, none holds it back, and none is saved', () => {
+    // No Codex account here, and a Codex too old here: neither is about the machine.
+    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [], providers: [provider({ providerId: 'codex', displayName: 'Codex', compatibility: 'too-old', version: '0.100.0' })] }), loaded: true })
+    const onConfirm = render()
+    act(() => { card('Provider', 'Codex').click() })
+    act(() => { card('Connection', 'SSH').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-remote')
+    expect(select()).toBeNull()
+    expect(container.querySelector('[data-testid="codex-no-account"]')).toBeNull()
+    expect(container.querySelector('[data-testid="codex-too-old"]')).toBeNull()
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toBe('Codex account: the machine\'s own Codex sign-in. Sign Codex in on that machine before you start this config.')
+    expect(submitBtn().disabled).toBe(false)
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const saved = onConfirm.mock.calls[0][0]
+    expect(saved).toMatchObject({ provider: 'codex', sessionType: 'ssh', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', detachable: false } })
+    expect(saved.providerAccountId).toBeUndefined()
+  })
+
+  it('with Codex accounts here and a default among them, a Codex config on another machine still saves none of them', () => {
+    const onConfirm = render()
+    act(() => { card('Provider', 'Codex').click() })
+    act(() => { card('Connection', 'SSH Persistent').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-kept')
+    expect(select()).toBeNull()
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh' })
+    expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
+  })
+
+  // Fix round 1 (NIT 2): the per-launch confirmation of this computer's own
+  // sign-in is not handed on for a config on another machine, even when it
+  // was ticked while the config was still Local.
+  it('a confirmation ticked while Local is not handed on once the config is on another machine', () => {
+    const onConfirm = newCodexConfig()
+    choose(select()!, 'acc-local')
+    act(() => { ackBox()!.click() })
+    act(() => { card('Connection', 'SSH').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const [config, , , , launchAck] = onConfirm.mock.calls[0]
+    expect(config).toMatchObject({ provider: 'codex', sessionType: 'ssh' })
+    expect(config.providerAccountId).toBeUndefined()
+    expect(launchAck).toBeUndefined()
   })
 })
 

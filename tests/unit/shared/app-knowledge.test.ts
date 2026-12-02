@@ -1821,13 +1821,14 @@ describe('surfaces for GPT-6-Sol and GPT-6-Luna, and the GPT-5.5 retirement', ()
     expect(beta3().find((c) => c.description === ROW)!.type).toBe('improvement')
   })
 
-  it('Known issues has the GPT-5.5 retirement, read exactly as written, in plain ASCII, after the Codex over SSH entry', () => {
+  it('Known issues has the GPT-5.5 retirement, read exactly as written, in plain ASCII, after the Codex on another machine entry', () => {
     const paras = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n')
     const at = paras.indexOf(ENTRY)
     expect(at, 'the entry is in Known issues and workarounds').toBeGreaterThan(-1)
     expect(ENTRY).toMatch(/^[\x20-\x7E]+$/)
     expect(paras[at - 1]).toBe('')
-    expect(paras[at - 2]).toMatch(/^Codex does not run over SSH in this release\./)
+    // 2.1.3-beta.25 plan phase 2: the entry that said Codex does not run over SSH now says what Codex on another machine has yet.
+    expect(paras[at - 2]).toMatch(/^Codex on another machine \(preview\): /)
   })
 
   it('names models and a choice the Codex picker offers, under the labels it shows, GPT-5.5 still among them', () => {
@@ -1994,7 +1995,9 @@ describe('2.1.1: the stable entry and its known issues', () => {
   it('the Codex lines say Codex is local only, and that a Claude session could already ask for a Codex review in 2.1.0', () => {
     expect(rows()[0]).toMatch(/^Codex is a full assistant beside Claude Code/)
     expect(rows()[0]).toContain('Codex sessions and reviews run on this computer only, not over SSH.')
-    expect(paraStarting('Codex does not run over SSH in this release.')).toBeDefined()
+    // 2.1.3-beta.25 plan phase 2: the known issue now says what Codex on another machine has yet (the 2.1.1 entry is history, unchanged).
+    expect(paraStarting('Codex on another machine (preview): ')).toBeDefined()
+    expect(paraStarting('Codex does not run over SSH in this release.')).toBeUndefined()
     expect(rows().find((d) => d.startsWith('Code review now works both ways:'))).toContain('a Codex session can ask for a Claude review, as a Claude session already could for a Codex review')
   })
 })
@@ -2849,13 +2852,48 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(review).not.toContain('runs on this computer only')
   })
 
-  it('Codex runs on this computer only as a session; a review from a helper tab is the one exception, said where Codex is described', () => {
-    expect(body('codex')).toContain('In this release, Codex sessions run on this computer only, not over SSH.')
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // machine through the session helper only; the known issue says what such a
+  // session has yet, and the rest stays named until phases 3 to 5 land.
+  it('Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
+    expect(body('codex')).not.toContain('In this release, Codex sessions run on this computer only, not over SSH.')
+    expect(body('codex')).toContain('Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can also run on a Linux machine you added on the Machines page, through the session helper only')
+    expect(body('codex')).toContain("on that machine's own Codex sign-in")
+    expect(body('codex')).toContain('it never takes the usual SSH path')
     expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
-    const k = issue('Codex does not run over SSH in this release.')!
-    expect(k).toContain('Codex sessions run on this computer only')
-    expect(k).not.toContain('Codex sessions and Codex reviews run on this computer only')
+    expect(body('sessions')).not.toContain('Codex is local-only')
+    expect(body('remote-sessions')).toContain('A Codex config whose Connection is SSH or SSH Persistent runs through the session helper the same way, and only that way')
+    expect(body('session-watchdog')).toContain('not yet for a Codex session through the session helper on another machine')
+    expect(issue('Codex does not run over SSH in this release.')).toBeUndefined()
+    // Fix round 1: a Codex-only machine passes its Check (finding 5), and a
+    // restored tab carries on with its conversation (finding 6).
+    // Review round 2 (finding 4): only a tab the session helper keeps says to
+    // install Claude Code there; any other takes the usual SSH path.
+    expect(body('remote-sessions')).toContain('A machine with Codex and no Claude Code passes its Check too: a Claude Code tab for it takes the usual SSH path, and one whose session the session helper keeps starts nothing and says to install Claude Code there.')
+    expect(body('remote-sessions')).not.toContain('a Claude Code tab on it says to install Claude Code there')
+    expect(body('remote-sessions')).toContain('With its hooks trusted, Restart, an SSH Persistent session started again after its machine lost it, and a tab the app brings back when it starts again carry on with the conversation it was on.')
+    // Review round 2 (finding 3): Codex's own review of the hooks on each
+    // machine, again after a new session helper there, and what is lost without it.
+    expect(body('remote-sessions')).toContain("The first Codex session on a machine, and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, and Restart and a restart of the app may not carry on with the conversation it was on.")
+    // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
+    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
+    expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
+    const k = issue('Codex on another machine (preview): ')!
+    expect(k).toContain("runs through the session helper only, on that machine's own Codex sign-in")
+    // Fix round 1: what it has now (findings 3 and 6).
+    expect(k).toContain('its conversation across Restart and across a restart of the app')
+    expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them)')
+    // Review round 2 (finding 3): the hooks review that comes back with a new session helper.
+    expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine, and again for the first after an app update brings a new session helper there")
+    expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
+    for (const notYet of ['its status line, account and limits', 'the Watchdog', 'prompt buttons, broadcast', 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
+    expect(k).toContain('Workaround: ')
     expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
+    for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
+      expect(text).not.toMatch(/—/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
     // The User Guide's Codex paragraph says the same limit (C-9): an arm64
     // machine refuses the review (codex-review-remote.ts REMOTE_REVIEW_PROVEN).
     const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
@@ -2903,13 +2941,22 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // reads as one asking (C-12).
   // 2.1.3-beta.23 (aicc_planning#464): the card note is the Machines page's
   // How remote tabs work now; its last point says what the preview lacks.
-  it('the remote switch text and the How remote tabs work note say Codex sessions, and the review that runs on the machine', () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex sessions are no
+  // longer on the not-yet list; a Codex config runs through the helper only.
+  it('the remote switch text and the How remote tabs work note say a Codex config runs through the helper only, and the review that runs on the machine', () => {
     const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
-    for (const text of [tail, REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
-      expect(text).toContain('and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
+    const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
+    for (const text of [tail, notYet]) {
+      expect(text).toContain('and macOS and Windows machines (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('and Codex sessions')
       expect(text).not.toContain('a Codex review asked for from such a tab')
       expect(text).not.toMatch(/and Codex\.(\s|$)/)
     }
+    for (const text of [tail, REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
+      expect(text).toContain("A Codex config runs through the helper only, on the machine's own Codex sign-in")
+      expect(text).toContain('nothing starts and the tab says what to change')
+    }
+    for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
   })
 
   // aicc_planning#475 (2.1.3-beta.25, with its review): only a Check removes

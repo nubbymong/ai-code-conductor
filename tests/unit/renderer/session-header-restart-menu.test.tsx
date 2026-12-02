@@ -32,6 +32,7 @@ vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypograph
 
 const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { restartSessionNow } = await import('../../../src/renderer/hooks/useRestartSession')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 function makeSession(over: Partial<Session> = {}): Session {
@@ -95,6 +96,46 @@ describe('Codex Restart menu', () => {
   it('a Claude session gets no Codex menu in the header', () => {
     renderWith(makeSession({ provider: 'claude', codexOptions: undefined }))
     expect(container.querySelector('[data-testid="codex-restart"]')).toBeNull()
+  })
+
+  // 2.1.3-beta.25 phase 2, review round 2 (finding 1): on another machine the
+  // pick is honoured (main opens Codex's own list there), so it is marked as
+  // here; a session its machine keeps has no pick, as its Restart opens again
+  // the session the session helper keeps there.
+  const SSH = { host: 'linux-box.lan', port: 22, username: 'ops', remotePath: '~' }
+  it('a Codex session over SSH: "Restart and pick a conversation" marks the resume picker, a plain "Restart" does not', () => {
+    renderWith(makeSession({ sessionType: 'ssh', sshConfig: { ...SSH, detachable: false } } as Partial<Session>))
+    openMenu()
+    expect(item('pick')!.textContent).toBe('Restart and pick a conversation')
+    act(() => { item('pick')!.click() })
+    expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
+    expect(killSessionPty).toHaveBeenCalledWith('s1', { restart: true })
+    markSessionForResumePicker.mockReset()
+    openMenu()
+    act(() => { item('fresh')!.click() })
+    expect(markSessionForResumePicker).not.toHaveBeenCalled()
+  })
+
+  it('a Codex session over SSH Persistent (kept on its machine) offers "Restart" only', () => {
+    for (const sshConfig of [{ ...SSH, detachable: true }, { ...SSH }]) {
+      renderWith(makeSession({ sessionType: 'ssh', sshConfig } as Partial<Session>))
+      openMenu()
+      expect(item('fresh')!.textContent).toBe('Restart')
+      expect(item('pick')).toBeNull()
+      act(() => { item('fresh')!.click() })
+      expect(markSessionForResumePicker).not.toHaveBeenCalled()
+    }
+  })
+
+  it('a Claude Code session over SSH is still never marked by its Restart; one on this computer still is', () => {
+    const claudeSsh = makeSession({ provider: 'claude', codexOptions: undefined, sessionType: 'ssh', sshConfig: { ...SSH, detachable: false } } as Partial<Session>)
+    useSessionStore.setState({ sessions: [claudeSsh], activeSessionId: claudeSsh.id, isRestoring: false })
+    act(() => { restartSessionNow(claudeSsh) })
+    expect(markSessionForResumePicker).not.toHaveBeenCalled()
+    const claudeHere = makeSession({ provider: 'claude', codexOptions: undefined })
+    useSessionStore.setState({ sessions: [claudeHere], activeSessionId: claudeHere.id, isRestoring: false })
+    act(() => { restartSessionNow(claudeHere) })
+    expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
   })
 
   it('an Ask Conductor session and a shell-only Codex session get no Codex menu either', () => {

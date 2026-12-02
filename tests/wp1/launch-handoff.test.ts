@@ -87,17 +87,31 @@ describe('preparing a launch in its account\'s realm (WP1.38, WP1.42)', () => {
   })
 })
 
-describe('Codex runs on this computer only in this release', () => {
-  it('a remote launch is refused before anything runs, saying why; the gate is the capability, not the provider name', async () => {
+// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+// machine through the session helper only, on that machine's own sign-in, so
+// a remote Codex session is never prepared on this computer.
+describe('a Codex session on another machine is never prepared on this computer', () => {
+  it('declared (through the session helper only): refused before anything runs, saying it runs on that machine\'s own sign-in', async () => {
     const h = await harness()
     const id = await addCodexAccount(h)
     const cliRuns = h.runs.length
     const remote = await h.service.prepareLaunch(session('s1', { remote: true }))
     expect(remote).toMatchObject({ ok: false, code: 'unsupported' })
+    expect(remote.ok ? '' : remote.message).toBe('A Codex session on another machine runs on that machine\'s own sign-in; nothing is prepared for it on this computer.')
+    expect([h.leases.count(id), h.runs.length]).toEqual([0, cliRuns])
+    // A local launch of the same account is prepared as before.
+    expect((await h.service.prepareLaunch(session('s2'))).ok).toBe(true)
+  })
+
+  it('the gate is still the capability, not the provider name: declared unsupported, a remote launch is refused as one that runs here only', async () => {
+    const h = await harness()
+    const id = await addCodexAccount(h)
+    const cliRuns = h.runs.length
+    h.setCapabilities({ 'session.ssh': { state: 'unsupported' } })
+    const remote = await h.service.prepareLaunch(session('s3', { remote: true }))
+    expect(remote).toMatchObject({ ok: false, code: 'unsupported' })
     expect(remote.ok ? '' : remote.message).toMatch(/this computer only/)
     expect([h.leases.count(id), h.runs.length]).toEqual([0, cliRuns])
-    h.setCapabilities({ 'session.ssh': { state: 'supported' } })
-    expect((await h.service.prepareLaunch(session('s2', { remote: true }))).ok).toBe(true)
   })
 })
 

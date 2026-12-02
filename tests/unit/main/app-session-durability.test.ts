@@ -32,8 +32,13 @@ const h = vi.hoisted(() => ({
   heads: new Map<string, { uuid: string; cwd: string }>(),
   /** aicc_planning#235: every line main's app log was given (logInfo). */
   logs: [] as string[],
+  /** 2.1.3-beta.25 phase 2: the conversation each tab on another machine is on (remote-helper). */
+  remote: new Map<string, { uuid: string; cwd: string }>(),
 }))
 
+vi.mock('../../../src/main/remote-helper', () => ({
+  remoteTabResumeTarget: (id: string) => h.remote.get(id),
+}))
 vi.mock('../../../src/main/session-state', () => ({
   loadSessionState: () => h.loaded,
   saveSessionState: (s: unknown) => { h.saved.push(s); return true },
@@ -72,6 +77,7 @@ beforeEach(() => {
   h.binder = null
   h.supervisor = null
   h.heads.clear()
+  h.remote.clear()
 })
 
 describe('the app\'s session durability core, as main composes it', () => {
@@ -122,6 +128,18 @@ describe('the app\'s session durability core, as main composes it', () => {
     expect(d.saveEnriched({ sessions: [{ id: 's1', provider: 'codex' }], activeSessionId: 's1', savedAt: 1 } as unknown as SessionState)).toBe(true)
     expect(h.saved).toHaveLength(1)
     expect(h.saved[0]).toMatchObject({ sessions: [{ id: 's1', resumeUuid: CONV, resumeCwd: 'C:/p' }], codexUncertainConversations: [CONV] })
+  })
+
+  // 2.1.3-beta.25 plan phase 2, fix round 1 (finding 6): a Codex tab on
+  // another machine keeps its conversation across the app's restart: the
+  // save writes the one its hook events named there (with its folder there),
+  // which the restored tab's spawn hands back (pty-manager-route-codex.test.ts).
+  it('save: a Codex tab on another machine is stamped with the conversation its hook events named there', () => {
+    h.remote.set('r1', { uuid: CONV, cwd: '/home/ops/work' })
+    const d = createAppSessionDurability()
+    expect(d.saveEnriched({ sessions: [{ id: 'r1', provider: 'codex', sessionType: 'ssh' }, { id: 'r2', provider: 'codex', sessionType: 'ssh' }], activeSessionId: 'r1', savedAt: 1 } as unknown as SessionState)).toBe(true)
+    expect(h.saved[0]).toMatchObject({ sessions: [{ id: 'r1', resumeUuid: CONV, resumeCwd: '/home/ops/work' }, { id: 'r2' }] })
+    expect((h.saved[0] as SessionState).sessions[1]).not.toHaveProperty('resumeUuid')
   })
 
   it('save: main\'s running time of each conversation is saved with it (P3.7)', () => {

@@ -92,7 +92,7 @@ describe('the cards', () => {
     expect(card('both').querySelector('[data-testid="provider-mark-codex"]')).not.toBeNull()
     expect([checked('claude'), checked('codex'), checked('both')]).toEqual([false, false, true])
     for (const c of ['claude', 'codex', 'both']) expect(card(c).disabled).toBe(false)
-    expect(byTest('assistants-local-note')!.textContent).toBe('Codex sessions run on this computer only in this release.')
+    expect(byTest('assistants-local-note')!.textContent).toBe('Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default).')
   })
 
   it('selecting a card selects only it', async () => {

@@ -942,7 +942,11 @@ export class RemoteMachines {
       const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, did, install, codexVersion, reviewer) : null
       record.codex = { path: codexPath, version: codexVersion, ...(models ? { models } : {}) }
     }
-    if (checked.ok && !claudePath) record.check = { at: record.check.at, ok: false, detail: 'Claude Code was not found on it (not on the PATH of its login shell)' }
+    // 2.1.3-beta.25 phase 2 (fix round 1): either assistant passes it. A
+    // machine with Codex alone runs Codex tabs through the helper; a tab of
+    // the assistant its Check did not find is refused by that assistant's
+    // own launch, saying to install it there (providers/*/remote-launch.ts).
+    if (checked.ok && !claudePath && !codexPath) record.check = { at: record.check.at, ok: false, detail: 'Neither Claude Code nor Codex was found on it (not on the PATH of its login shell)' }
     return { ok: true, record, installed: !inPlace, swept }
   }
 

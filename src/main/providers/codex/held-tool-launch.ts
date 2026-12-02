@@ -29,6 +29,7 @@
  */
 import { SID_RE } from '../../session-helper/protocol'
 import { CMD_EXE_LINE_MAX, codexCmdExeTarget } from './spawn'
+import { codexRelayEntries } from './session-flags'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../types'
 
 const SERVER = 'mcp_servers.conductor'
@@ -68,12 +69,6 @@ function loopbackAt(args: readonly string[], sessionId: string): number {
   return -1
 }
 
-/** One TOML string: literal (single quotes, nothing escaped) unless the text
- *  holds a single quote, then basic (JSON's escapes are TOML's). */
-function tomlString(s: string): string {
-  return s.includes("'") ? JSON.stringify(s) : `'${s}'`
-}
-
 /** Whether `p` can be the helper's path or its store's on Codex's launch
  *  exactly: absolute (on Windows from a drive's root, never a network or
  *  device path), with no control character and no lone surrogate. */
@@ -82,11 +77,9 @@ function relayPathUsable(p: unknown, win32: boolean): p is string {
   return win32 ? /^[A-Za-z]:\\/.test(p) : p.startsWith('/')
 }
 
-/** The two `-c` entries that start the relay as the `conductor` server. */
-export function codexRelayEntries(relay: HeldToolRelay): string[] {
-  const args = ['mcp', '--store', relay.store, '--session', relay.sid].map(tomlString).join(',')
-  return ['-c', `${SERVER}.command=${tomlString(relay.helperPath)}`, '-c', `${SERVER}.args=[${args}]`]
-}
+/** 2.1.3-beta.25: moved to session-flags.ts unchanged, which the launch on
+ *  another machine shares; named here as before. */
+export { codexRelayEntries }
 
 function withRelay(args: readonly string[], at: number, relay: HeldToolRelay): string[] {
   return [...args.slice(0, at), ...codexRelayEntries(relay), ...args.slice(at + 6)]

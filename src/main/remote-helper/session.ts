@@ -115,7 +115,7 @@ import { createHash } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { checkLaunch, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows } from '../session-helper/protocol'
+import { HOOK_KINDS_OFFERED_WITH, checkLaunch, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
@@ -218,6 +218,9 @@ export function remoteHelperCommands(m: RemoteMachineRecord, sid: string): Remot
 export interface RemoteLaunchPlan {
   /** The tab's provider, whose session the tool host serves. */
   readonly provider: ProviderId
+  /** 2.1.3-beta.25 phase 2: what its CLI is called in the tab's notes (its
+   *  package's displayName). Absent: Claude Code, as before. */
+  readonly name?: string
   readonly via: ProviderRemoteLaunch
   readonly options: RemoteLaunchOptions
   readonly helper: RemoteHelperCommands
@@ -622,7 +625,29 @@ export class RemoteDriver implements HelperPtyDriver {
     if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host')
     // 2.1.3-beta.21: the spec's PATH was built with the first launch's stand-in.
     if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host')
+    // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
+    if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host')
     return { launch, files }
+  }
+
+  /**
+   * 2.1.3-beta.25 phase 2 (aicc_planning#481): the launch on `conn` names the
+   * hook kinds its CLI's events are named by, when its provider's launch
+   * names its own (RemoteLaunch.hookKinds: Codex's six, PermissionRequest
+   * among them) and the holder takes them (it offers HOOK_KINDS_OFFERED_WITH,
+   * as the session helper this app installs does). The environment is the
+   * spec's as it is: the launch's own variables already name the hook mode's
+   * store and session. Undefined: the frame as before, and the holder passes
+   * on the nine (HELPER_HOOK_KINDS).
+   */
+  launchHooks(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined {
+    const kinds = this.current.plan?.first.hookKinds
+    if (!kinds || kinds.length === 0) return undefined
+    if (!conn.hello.caps.includes(HOOK_KINDS_OFFERED_WITH)) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} does not take the hook kinds a launch names; only the nine reach the app`)
+      return undefined
+    }
+    return { env: { ...env }, hookKinds: [...kinds] }
   }
 
   /**
@@ -964,7 +989,7 @@ export class RemoteDriver implements HelperPtyDriver {
         return await request(msg, onReply)
       } catch (err) {
         if (msg.t === 'term.launch') {
-          this.why = `Claude Code could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
+          this.why = `${this.current.plan?.name ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
         }
         if (msg.t !== 'term.end' || !this.closed || !(err instanceof HolderError) || err.code !== 'io') throw err
         this.o.log(`[remote-helper] ${record.session}: the link dropped as the tab closed; its end goes once more on a new link`)
@@ -1002,7 +1027,8 @@ export class RemoteDriver implements HelperPtyDriver {
         checkEndpointFolder: () => null,
         openStream: async () => opened.stream,
         helloTimeoutMs: BRIDGE_HELLO_MS,
-        ...(asks?.hooks ? { hooks: true } : {}),
+        // 2.1.3-beta.25 phase 2: with the hook kinds its launch names, when it names its own.
+        ...(asks?.hooks ? { hooks: true, ...(asks.hookKinds ? { hookKinds: asks.hookKinds } : {}) } : {}),
         ...(asks?.mcp ? { mcp: true } : {}),
         ...(asks?.status ? { status: true } : {}),
         // 2.1.3-beta.21 (ADR-032): the tab's own connection sends its pictures
@@ -1058,7 +1084,10 @@ export class RemoteDriver implements HelperPtyDriver {
         ? 'Press Check on the Machines page, then choose Sign in on this machine again.'
         : this.untilEnded
           ? 'Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.'
-          : 'Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.'
+          // 2.1.3-beta.25 phase 2: a provider with no usual SSH path (Codex) names none.
+          : this.current.plan?.via.helperOnly === true
+            ? 'Press Check on the Machines page, then Restart.'
+            : 'Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.'
     return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 

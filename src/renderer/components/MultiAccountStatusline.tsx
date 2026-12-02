@@ -20,6 +20,7 @@ import {
 } from '../stores/providerAccountsStore'
 import { usesCodex } from '../onboarding/provider-choice'
 import { PROVIDER_NAMES } from '../provider-names'
+import { sessionProviderAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { ProviderMark } from './sidebar/Badges'
 
@@ -275,9 +276,10 @@ export function liveIdentityUsage(
       identity = identityOf(snapshot, account)
       key = identity ? `identity:${identity.id}` : `email:${canon}`
     } else {
-      account = s.providerAccountId
-        ? snapshot?.accounts.find((a) => a.id === s.providerAccountId && a.providerId === providerId)
-        : snapshot?.accounts.find((a) => a.providerId === providerId && a.isProviderDefault && a.lifecycle !== 'archived')
+      // The account it runs under, else the provider default; none for a
+      // session on another machine, which runs on that machine's own sign-in
+      // (2.1.3-beta.25 phase 2), so it is counted under no account of this computer.
+      account = sessionProviderAccount({ provider: providerId, providerAccountId: s.providerAccountId, sessionType: s.sessionType }, snapshot)
       identity = identityOf(snapshot, account)
       if (!account || !identity) continue
       key = `identity:${identity.id}`

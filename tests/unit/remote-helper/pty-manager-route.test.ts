@@ -379,17 +379,23 @@ describe('a tab through the session helper: what goes to its host, and what it t
 describe('pty-manager.ts: one entry, at the top of the SSH branch, and the cap', () => {
   const src = readFileSync(resolve(__dirname, '../../../src/main/pty-manager.ts'), 'utf8').replace(/\r\n/g, '\n')
 
-  it('asks remoteHelperPty once, after the branch refuses a provider SSH does not run, and before anything of the usual path', () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): the branch no longer
+  // refuses Codex before it asks; a Codex tab the helper did not answer (it
+  // answers every one: pty-manager-route-codex.test.ts) stops right after, so
+  // nothing of the usual path ever runs for it.
+  it('asks remoteHelperPty once, first in the branch, and stops a Codex tab right after, before anything of the usual path', () => {
     expect(src.match(/remoteHelperPty\(/g)).toHaveLength(1)
     const branch = src.indexOf('  sshBranch: if (options?.ssh) {\n')
-    const refusal = src.indexOf("it is not available in SSH sessions. Switch the session to local or pick the Claude provider.", branch)
     const ask = src.indexOf('    const viaHelper = remoteHelperPty(win, sessionId, options, cols, rows)\n    if (viaHelper) { ptyProcess = viaHelper; break sshBranch }\n', branch)
+    const stop = src.indexOf("    if ((options?.provider ?? 'claude') === 'codex') throw new Error('Codex runs on other machines through the session helper only; it was not started.')\n", branch)
     const usual = src.indexOf('    const sshBin = sshProgram()', branch)
     expect(branch).toBeGreaterThan(0)
-    expect(refusal).toBeGreaterThan(branch)
-    expect(ask).toBeGreaterThan(refusal)
-    expect(usual).toBeGreaterThan(ask)
+    expect(ask).toBeGreaterThan(branch)
+    expect(src.slice(branch, ask)).not.toMatch(/codex/i)
+    expect(stop).toBeGreaterThan(ask)
+    expect(usual).toBeGreaterThan(stop)
     expect(src.match(/break sshBranch/g)).toHaveLength(1)
+    expect(src).not.toContain('Switch the session to local or pick the Claude provider.')
   })
 
   it('is at or under its cap (PTY_MANAGER_LINE_CAP in scripts/ci/pr-numbers.mjs, the one source of the number)', () => {

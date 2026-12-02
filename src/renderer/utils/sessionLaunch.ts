@@ -72,7 +72,9 @@ export function canSwitchAccountForSession(opts: {
   const provider = opts.provider ?? 'claude'
   if (opts.shellOnly) return false
   if (opts.isSsh && opts.viaHelper !== true) return false
-  // Only Claude Code tabs run through the session helper in this release.
+  // A Codex session on another machine runs on that machine's own sign-in, with
+  // no account of this computer to switch to (Codex accounts on a machine are
+  // plan phase 4, 2.1.3-beta.25).
   if (provider !== 'claude') return !opts.isSsh && (opts.providerAccountCount ?? 0) >= 2
   // A helper tab is on a Linux machine through this computer's Windows-only
   // helper, so the macOS rule below does not apply to it.

@@ -60,8 +60,19 @@ import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 
-/** Where the CLI is started when the machine's check found none. */
-const REMOTE_CLI_FALLBACK = '/usr/local/bin/claude'
+/** The Claude Code the launch starts on machine `m`: where its last Check
+ *  found it. 2.1.3-beta.25 phase 2 (fix round 1): a machine's Check passes
+ *  with either assistant there (a Codex-only machine runs Codex tabs), so a
+ *  machine whose Check found no Claude Code is refused here, saying what
+ *  mends it, as Codex's launch refuses one with no Codex (it used to be
+ *  started at a guessed path, /usr/local/bin/claude, which such a Check could
+ *  not pass with). Throws. */
+export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath'>): string {
+  if (typeof m.claudePath !== 'string' || m.claudePath === '') {
+    throw new Error('Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there')
+  }
+  return m.claudePath
+}
 
 /** The session's two files, by name, in its own folder on the host. */
 export const REMOTE_SETTINGS_FILE = 'settings.json'
@@ -394,7 +405,7 @@ function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[]
  *  for a sign-in with no account folder: it would sign in the host's own. */
 function claudeSignInLaunch(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteLaunch {
   if (!o.configDir) throw new Error('a sign-in on the host needs the account\'s own folder there')
-  return { program: m.claudePath ?? REMOTE_CLI_FALLBACK, args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o), files: [], statusKeep: [], hookKeep: [] }
+  return { program: claudeRemoteProgram(m), args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o), files: [], statusKeep: [], hookKeep: [] }
 }
 
 export const claudeRemoteLaunch: ProviderRemoteLaunch = {
@@ -411,7 +422,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // on its machine, run there.
   reviewsOnMachine: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
-    program: m.claudePath ?? REMOTE_CLI_FALLBACK,
+    program: claudeRemoteProgram(m),
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o)],
     env: claudeRemoteEnv(o),
     files: [

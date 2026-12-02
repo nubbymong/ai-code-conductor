@@ -28,8 +28,9 @@ export interface SessionDialogLaunchAck {
   accountId: string
 }
 
-/** One message for Codex over SSH, wherever the dialog has to say it. */
-const CODEX_SSH_TEXT = "Codex can't run over SSH in this release. Choose Claude Code or Terminal only."
+/** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
+ *  another machine needs, said under the connection cards. */
+const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on that machine\'s own Codex sign-in: turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
 
 export type SessionType = 'local' | 'ssh'
 
@@ -278,6 +279,11 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const askRealmAck = !isEdit && codexAccount.needsAck && !codexAccount.notice
   // No Codex account at all (F9): only once the snapshot says so.
   const codexNoAccount = !!accountsSnapshot && codexAccount.options.length === 0 && !codexAccount.unlisted
+  // 2.1.3-beta.25 phase 2: a Codex config on another machine runs on that
+  // machine's own Codex sign-in, so this computer's Codex, its version and
+  // its accounts are not asked about for it (Codex accounts on a machine
+  // come with plan phase 4).
+  const codexOnMachine = uiProvider === 'codex' && sessionType === 'ssh'
 
   // ── Organise
   const [groupId, setGroupId] = useState<string | undefined>(initial?.groupId)
@@ -419,10 +425,6 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const validationMsg = (() => {
     if (!uiProvider) return 'Choose what this launcher runs'
     if (!sessionType) return 'Choose where it runs'
-    // A hand-edited or migrated config can carry the Codex×SSH combination the
-    // cards forbid; the disabled cards don't constrain saved state, so guard it
-    // here or the config saves and then hard-throws at spawn.
-    if (uiProvider === 'codex' && sessionType === 'ssh') return CODEX_SSH_TEXT
     // A terminal-only secret argument the shell cannot carry intact (a double
     // quote, a trailing backslash, cmd metacharacters on Windows; a line break
     // anywhere) is refused here, by the same rule the command-button dialog
@@ -463,7 +465,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name)) return 'Container name can only use letters, numbers and _ . -'
       if (rtDir.trim() && !/^[A-Za-z0-9_./~-]+$/.test(rtDir.trim())) return 'Container directory can only use letters, numbers and _ . / - ~'
     }
-    if (uiProvider === 'codex') {
+    if (uiProvider === 'codex' && !codexOnMachine) {
       // Canvas F9: a NEW config launches the moment it is created, so a Codex
       // that cannot run it, or an account that needs attention first, holds
       // the button back. Editing a saved config launches nothing: it stays
@@ -614,7 +616,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       codexOptions,
       // WP2: the Codex account, as an opaque id (never a path or a
       // credential). Edit keeps what is stored unless the user re-pointed it.
-      providerAccountId: uiProvider === 'codex'
+      providerAccountId: uiProvider === 'codex' && !codexOnMachine
         ? (isEdit && codexAccountPick === null ? initial?.providerAccountId : (codexAccountId || undefined))
         : undefined,
       // Allow Multi Spawn (phase 4.1): TRI-STATE, not an opt-in-only flag.
@@ -662,8 +664,10 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       sudoSaved && sudoPassword.length > 0 ? sudoPassword : undefined,
       secretSaved && secretArg.length > 0 ? secretArg : undefined,
       // The ticked confirmation, naming the account it confirmed. Only the
-      // launch a new config starts uses it; nothing stores it.
-      uiProvider === 'codex' && askRealmAck && realmAck ? { accountId: codexAccountId } : undefined,
+      // launch a new config starts uses it; nothing stores it. None for a
+      // config on another machine, which runs on that machine's own sign-in
+      // (2.1.3-beta.25 phase 2), even when the box was ticked before SSH was picked.
+      uiProvider === 'codex' && !codexOnMachine && askRealmAck && realmAck ? { accountId: codexAccountId } : undefined,
     )
   }
 
@@ -853,13 +857,10 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
           </Hint>
           <div className="flex gap-2 mt-2" role="radiogroup" aria-label="Provider">
             {providerCard('claude', 'Claude Code', "Anthropic's coding agent", claudeDisabled)}
-            {providerCard('codex', 'Codex', "OpenAI's coding agent", codexDisabled || sessionType === 'ssh')}
+            {providerCard('codex', 'Codex', "OpenAI's coding agent", codexDisabled)}
             {providerCard('terminal', 'Terminal only', 'A plain terminal — no AI', false)}
           </div>
-          {sessionType === 'ssh' && (
-            <p className="text-[11px] text-[var(--status-danger)] mt-1.5" data-testid="codex-ssh-note">{CODEX_SSH_TEXT}</p>
-          )}
-          {codexDisabled && sessionType !== 'ssh' && (
+          {codexDisabled && (
             <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid={codexState === 'off' ? 'codex-off-note' : 'codex-not-set-up-note'}>
               {codexState === 'off' ? CODEX_OFF_LAUNCH_REASON : CODEX_NOT_SET_UP_LAUNCH_REASON}
             </p>
@@ -871,11 +872,11 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
             <>
               <div className="flex gap-2 mt-2" role="radiogroup" aria-label="Connection">
                 {connectionCard('local', 'Local', 'Runs on this PC', false)}
-                {connectionCard('ssh', 'SSH', 'Another machine, ends on disconnect', uiProvider === 'codex')}
-                {connectionCard('ssh-persistent', 'SSH Persistent', 'Survives disconnects, reattaches', uiProvider === 'codex' || terminalPersistentOff)}
+                {connectionCard('ssh', 'SSH', 'Another machine, ends on disconnect', false)}
+                {connectionCard('ssh-persistent', 'SSH Persistent', 'Survives disconnects, reattaches', terminalPersistentOff)}
               </div>
-              {uiProvider === 'codex' && (
-                <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="codex-local-note">Codex runs on this computer only in this release.</p>
+              {codexOnMachine && (
+                <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="codex-ssh-note">{CODEX_SSH_TEXT}</p>
               )}
               {terminalPersistentOff && (
                 <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="claude-off-persistent-note">{PERSISTENT_CLAUDE_OFF}</p>
@@ -1386,6 +1387,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                         window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
                       }}
                       tooOld={codexTooOld}
+                      onMachine={codexOnMachine}
                       account={{
                         available: !!accountsSnapshot,
                         value: codexAccountId,
