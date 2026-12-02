@@ -26,7 +26,7 @@ import { registerProvider } from '../../../src/main/providers'
 import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
-import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -335,6 +335,27 @@ describe('a sign-in tab (3.1.4)', () => {
     expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org' })
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
+  })
+
+  // 2.1.3-beta.26 (planning #486's review fix round, MINOR): a sign-in tab may
+  // borrow a config that has a post-connect command (signInConfigFor); it
+  // starts the CLI's own sign-in only, never that command.
+  it('whose spawn carries a post-connect command starts the CLI\'s sign-in alone: no post-connect wrapper, and no command in its variables', async () => {
+    folders.delete('profile-personal')
+    const id = 'signin-post-command'
+    start(id, { profileId: 'profile-personal', remoteAccountSignIn: true, ssh: { ...SSH_TAB, postCommand: 'cd /srv/app && export AICC_E2E_MARK=from-command' } })
+    await until(() => launchOf() !== null)
+    try {
+      expect(launchOf()?.argv).not.toContain(POST_CONNECT_CLI_WRAPPER)
+      expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
+      expect(launchOf()?.env).not.toHaveProperty(POST_CONNECT_ENV)
+      expect(JSON.stringify(launchOf())).not.toContain('AICC_E2E_MARK')
+    } finally {
+      // Its end, as any sign-in tab's: nothing of it left running for the next test.
+      holder.exitChild(0)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      forgetRemoteHelperTab(id)
+    }
   })
 
   it('never takes the usual path: with the switch off, or no account named, it starts nothing and says why', async () => {
