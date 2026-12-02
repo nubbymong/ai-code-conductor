@@ -6,7 +6,8 @@
  * Through the helper: the switch is on (Windows), the tab is a Claude Code
  * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key
  * (or, from 2.1.3-beta.26, with its config's saved password: below),
- * has no container and no Windows host (a post-connect command: below), and its
+ * has no container (a Terminal only tab may, from 2.1.3-beta.26: below) and no
+ * Windows host (a post-connect command: below), and its
  * host, port and user are a machine added on the Machines page, checked, and
  * holding this build's helper. The SSH branch refuses a provider it does not
  * run before this is asked, so the tab is Claude Code or a plain terminal here.
@@ -69,9 +70,25 @@
  * letter outside ASCII, which the Windows ssh client cannot start, or an ssh
  * older than 8.4), and the reason names which.
  *
+ * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * two sudo-password conditions above are gone. A post-connect command's sudo
+ * takes the config's saved sudo password through the helper (`sudo -A`, the
+ * helper's asker mode, the app's one answer: ./session.ts SUDO_STEP), so a
+ * saved sudo password no longer keeps a tab on the usual path. A Terminal
+ * only tab whose config runs in a container goes through the helper too: its
+ * container's entry runs as a step in its login shell after its command
+ * (./index.ts plainTerminalOf), on the same checks as a post-connect
+ * command's (a login shell of the sh family). Any tab whose Runtime the app
+ * does not compose (a container name or folder it refuses, a Runtime of a
+ * kind it does not know) keeps the usual path, which refuses it and says why
+ * (`containerUnread`), where the helper would have started it on the machine
+ * itself. A CLI tab in a container keeps the usual path
+ * (`container`): its CLI would run inside the container, where the session
+ * helper (its status line, hook events, tools and image paste) is not.
+ *
  * This file imports nothing of Electron.
  */
-import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import { postCommandOpensShell } from '../../shared/post-connect-shape'
@@ -135,11 +152,18 @@ export const ROUTE_WHY = {
   cleanUpOn: 'its machine\'s logind ends your processes when you log out (KillUserProcesses), so an SSH Persistent session could not outlive its connection there',
   cleanUpUnknown: 'its machine\'s last check did not read whether logind ends your processes when you log out; press Check on the Machines page',
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path',
-  container: 'it runs Claude Code in a container',
-  /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
-   *  command with a sudo password saved for it, which the usual path types
-   *  at the command's sudo prompt. */
-  sudo: 'its config saves a sudo password for its post-connect command, which the session helper does not type in this preview',
+  /** 2.1.3-beta.26 (planning #488): a CLI tab whose config runs in a
+   *  container: the CLI would run inside the container, where the session
+   *  helper is not (its status line, hook events, tools and image paste run
+   *  through the helper on the machine). A Terminal only tab's container goes
+   *  through the helper. */
+  container: 'it runs Claude Code in a container, where the session helper does not run in this preview (a Terminal only tab enters its container through the session helper)',
+  /** 2.1.3-beta.26 (planning #488): a config whose Runtime the app does not
+   *  compose (a container name or folder it refuses, or a Runtime of a kind
+   *  it does not know: shared/container-command.ts composeRuntimeCommand),
+   *  which the usual path refuses to start, saying why, where the helper
+   *  would start it on the machine itself. */
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), so the usual SSH path refuses it and says why',
   /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
    *  command on a machine whose login shell is not of the sh family (fish,
    *  tcsh), as the machine's Check reads it (machines.ts shellIsSh). */
@@ -163,17 +187,18 @@ export const ROUTE_WHY = {
  *  where ROUTE_WHY's words name Claude Code or the usual SSH path; every
  *  other reason reads as ROUTE_WHY says it. */
 export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
-  container: 'it runs in a container, which the session helper does not take in this preview',
+  container: 'it runs in a container, where the session helper does not run in this preview',
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
   postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it',
 }
 
 /** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
  *  or a partner terminal) keeps the usual path, where ROUTE_WHY's words name
- *  Claude Code; every other reason reads as ROUTE_WHY says it. */
-export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
-  container: 'it opens its terminal in a container, which the session helper does not take in this preview',
-}
+ *  Claude Code; every other reason reads as ROUTE_WHY says it. From
+ *  planning #488 none does: a plain terminal's container goes through the
+ *  helper (`container` is a CLI tab's reason only). */
+export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {}
 
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
  *  names, by why the helper cannot take it, for a tab not kept by the helper
@@ -187,7 +212,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   cleanUpUnknown: 'press Check on the Machines page, then Restart',
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
-  sudo: 'remove its config\'s saved sudo password, then Restart',
+  containerUnread: 'mend its config\'s Runtime settings (the container name or folder), then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
@@ -231,13 +256,22 @@ export function routeSshTab(i: RouteInput): Route {
     if (!helperOnly && i.standing?.sessionUnderTmux) return today('sessionUnderTmux')
     if (i.standing?.configUnderTmux) return today('configUnderTmux')
   }
-  if (isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)) return today('container')
+  // 2.1.3-beta.26 (planning #488): a Terminal only tab enters its container
+  // through the helper, as a step in its login shell (index.ts
+  // plainTerminalOf); a CLI tab's CLI would run inside the container, where
+  // the session helper is not, so it keeps the usual path.
+  // A Runtime the app does not compose keeps the usual path, which refuses
+  // every launch of it and says why, for any tab: the helper would start it
+  // on the machine itself, outside the container it names.
+  if (!composesEntry(ssh)) return today('containerUnread')
+  const container = isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
+  if (container && !i.shellOnly) return today('container')
   // A post-connect command runs in the tab's login shell through the helper:
   // a Terminal only tab's (ADR-030 D20), and a CLI tab's before its CLI (D8,
-  // planning #486). The usual path types a saved sudo password at the
-  // command's own sudo prompt; the helper types none.
-  const postCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
-  if (postCommand && ssh.sudoPassword) return today('sudo')
+  // planning #486); so does a Terminal only tab's container entry. From
+  // planning #488 a saved sudo password answers its sudo through the helper
+  // (session.ts SUDO_STEP), where the usual path types it at sudo's prompt.
+  const postCommand = (!!ssh.postCommand && ssh.postCommand.trim() !== '') || container
   // 2.1.3-beta.26 (planning #487): a saved password signs in through the
   // app's askpass, where the app can run it now.
   if (ssh.password) {
@@ -273,4 +307,17 @@ export function routeSshTab(i: RouteInput): Route {
  *  ends with its tab, as its plain connection does on the usual path). */
 export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: boolean): boolean {
   return ssh.detachable !== false && !shellOnly
+}
+
+/** 2.1.3-beta.26 (planning #488): whether a config's container settings
+ *  compose into an entry (composeRuntimeCommand, which throws for a
+ *  container name or folder it refuses, or a Runtime of a kind it does not
+ *  know). A legacy docker post-connect command has none to compose. */
+function composesEntry(ssh: Pick<SSHOptions, 'runtime'>): boolean {
+  try {
+    composeRuntimeCommand(ssh.runtime)
+    return true
+  } catch {
+    return false
+  }
 }

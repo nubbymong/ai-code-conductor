@@ -140,8 +140,10 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, 'container'],
-    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes through, but not with a sudo password saved for it.
-    ['a post-connect command with a sudo password saved for it', { ...SSH_TAB, postCommand: 'cd /srv', sudoPassword: 'pw' }, true, MACHINE, 'sudo'],
+    // 2.1.3-beta.26 (planning #488): Runtime settings the app does not compose.
+    ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, 'containerUnread'],
+    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
+    // through (and from planning #488 with a sudo password saved for it too).
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, 'windowsHost'],
     ['SSH Persistent on a machine whose logind ends your processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, 'cleanUpOn'],

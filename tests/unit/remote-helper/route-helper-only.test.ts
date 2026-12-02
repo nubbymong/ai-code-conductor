@@ -36,9 +36,13 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   // goes through the helper too (route-plain-terminal.test.ts).
   ['container', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } }],
   ['container', { ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } }],
+  // 2.1.3-beta.26 (planning #488): a Runtime the app does not compose (the
+  // helper would start the CLI on the machine itself).
+  ['containerUnread', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'bad name' } } }],
   // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command is no
-  // reason any more; the two left with it are a Terminal only tab's.
-  ['sudo', { ssh: { ...PLAIN, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' } }],
+  // reason any more; the one left with it is a Terminal only tab's (and from
+  // planning #488 a sudo password saved for it is none: the helper answers
+  // its sudo).
   ['postCommandShell', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' }, machine: { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false } }],
   ['password', { ssh: { ...PLAIN, password: 'pw' } }],
   ['windowsHost', { ssh: { ...PLAIN, remoteOs: 'windows' } }],
@@ -80,9 +84,11 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
     const marked: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
     expect(codexTab({ ssh: PERSISTENT, standing: marked, switchOn: false })).toEqual({ via: 'nothing', why: ROUTE_WHY.off, step: MARKED_STEP.switchOff })
     // 2.1.3-beta.26 (planning #486): a post-connect command added since is
-    // run by its next launch; one with a sudo password saved for it is not.
+    // run by its next launch, and (planning #488) so is one with a sudo
+    // password saved for it.
     expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv' }, standing: marked })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
-    expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv', sudoPassword: 'pw' }, standing: marked })).toEqual({ via: 'nothing', why: ROUTE_WHY.sudo, step: MARKED_STEP.end })
+    expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv', sudoPassword: 'pw' }, standing: marked })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+    expect(codexTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } }, standing: marked })).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY.containerUnread, step: MARKED_STEP.end })
     expect(codexTab({ ssh: PERSISTENT, standing: marked, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: MARKED_STEP.removed })
   })
 

@@ -64,10 +64,12 @@ import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanMo
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
-import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
+import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type Route } from './route'
-import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
+import { NoticePty, RemoteDriver, RemoteHelperPty, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { sudoSecretFits } from '../session-helper/protocol'
+import { composeRuntimeCommand, isContainerRuntime } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
@@ -433,7 +435,7 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * section 3), and the conversation the tab is on, or the user's ask to pick
  * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
@@ -478,9 +480,32 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   // command, run in its login shell before the CLI (none when only spaces).
   const postCommand = options.ssh?.postCommand
   const preLaunch = postCommand !== undefined && postCommand.trim() !== '' ? { command: postCommand, name: name ?? 'Claude Code' } : undefined
+  // 2.1.3-beta.26 (planning #488): the sudo answer's variables beside the
+  // command, when the tab's start made a token for its saved sudo password.
+  const sudo = preLaunch && sudoToken ? sudoLaunchOf(helper, sudoToken) : undefined
   // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
-  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch)
+  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo)
   return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
+}
+
+/**
+ * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * sudo answer a tab's start gives its launch: a new token for this start,
+ * with the sudo password its config saves, when it has a post-connect
+ * command (`command`, as its launch runs it) and the password can be passed
+ * on (sudoSecretFits: 1 to 1024 bytes, no line end). Otherwise none, and
+ * sudo in the command asks in the terminal, as before.
+ */
+export function sudoAnswerOf(ssh: Pick<SSHOptions, 'sudoPassword'> | undefined, command: string | undefined, token: () => string = newSudoToken): { token: string; secret: string } | undefined {
+  const secret = ssh?.sudoPassword
+  if (typeof secret !== 'string' || command === undefined || command.trim() === '' || !sudoSecretFits(secret)) return undefined
+  return { token: token(), secret }
+}
+
+/** The launch's side of a sudo answer: its token, and the helper's path, the
+ *  store and the session on the machine (remoteHelperCommands). */
+export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | 'store' | 'sid'>, token: string): SudoLaunch {
+  return { token, helperPath: helper.helperPath, store: helper.store, sid: helper.sid }
 }
 
 /**
@@ -631,8 +656,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
     const conversation = remote.conversationOf && !pick ? conversations.get(sessionId)?.id : undefined
+    // 2.1.3-beta.26 (planning #488): one sudo token for this start, in both
+    // launches a tab on an account may run.
+    const sudo = sudoAnswerOf(ssh, ssh.postCommand)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) })
+      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
@@ -655,6 +683,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       kind,
       ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
+      ...(sudo ? { sudo } : {}),
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
@@ -750,10 +779,24 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
 
 /** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper
  *  is, from its tab: a partner terminal by its PTY id, else a Terminal only
- *  tab, with its config's post-connect command (D20). */
-export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand'>): PlainTerminal {
-  const postCommand = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
-  return { partner: isPartnerPtyId(sessionId), ...(postCommand !== undefined ? { postCommand } : {}) }
+ *  tab, with its config's post-connect command (D20).
+ *
+ *  2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): a
+ *  Terminal only tab whose config runs in a container (its Runtime) enters
+ *  it as a step in its login shell, after its post-connect command, joined
+ *  by `&&`, as the usual path types the two (pty-manager.ts: the command,
+ *  then the container's entry); the entry is composeRuntimeCommand's, which
+ *  throws for container settings it does not accept (the route keeps such a
+ *  tab on the usual path, which says so). Leaving the container leaves the
+ *  tab at its login shell on the machine, as on the usual path. A legacy
+ *  docker post-connect command is run as it is written. A partner terminal
+ *  never enters one (its config's Runtime is not its). */
+export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>): PlainTerminal {
+  const partner = isPartnerPtyId(sessionId)
+  const own = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
+  const entry = partner ? undefined : composeRuntimeCommand(ssh.runtime)
+  const postCommand = [own, entry].filter((c): c is string => c !== undefined).join(' && ')
+  return { partner, ...(postCommand !== '' ? { postCommand } : {}) }
 }
 
 /**
@@ -768,19 +811,29 @@ export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCo
  * key (the renderer sends Alt+V there as a key). Its post-connect command is
  * never logged. Where its launch cannot be made, `cannotTake` decides, as for
  * any tab.
+ *
+ * 2.1.3-beta.26 (planning #488): its container entered after its command
+ * (plainTerminalOf), and sudo in either answered with its config's saved sudo
+ * password through the helper (sudoAnswerOf; RemoteDriver.answerSudo).
  */
 function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null): IPty | null {
-  const plain = plainTerminalOf(sessionId, ssh)
+  let plain: PlainTerminal
   let pty: RemoteHelperPty
+  let sudo: { token: string; secret: string } | undefined
   try {
-    const spec = remotePlainLaunchSpec(m, plain, remoteTerminalEnv(settings, d.systemPrefersDark), ssh.remotePath, cols, rows)
+    plain = plainTerminalOf(sessionId, ssh)
+    sudo = sudoAnswerOf(ssh, plain.postCommand)
+    const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
+    const spec = remotePlainLaunchSpec(m, plain, remoteTerminalEnv(settings, d.systemPrefersDark), ssh.remotePath, cols, rows, sudoLaunch)
     // A partner whose folder there cannot be opened opens in the home folder,
     // as the usual path's failed cd line left it (review fix round).
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), log: d.log })
+    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
-  const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? 'a Terminal only tab (its post-connect command first)' : 'a Terminal only tab'
+  const container = !plain.partner && isContainerRuntime(ssh.runtime)
+  const first = container ? (ssh.postCommand?.trim() ? 'its post-connect command and its container entry first' : 'its container entry first') : 'its post-connect command first'
+  const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab (${first}${sudo ? ', sudo answered with its saved sudo password' : ''})` : 'a Terminal only tab'
   d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)

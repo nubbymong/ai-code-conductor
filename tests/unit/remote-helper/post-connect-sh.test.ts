@@ -26,6 +26,14 @@
  * - Both, on bash under an rc file's `set -a` (BASH_ENV here): none of the
  *   wrapper's functions reaches the CLI or the shell after the command
  *   (forgetOnBash; planning #485, found with #486).
+ * - Both, sudo in the command (SUDO_STEP, planning #488), with a stand-in
+ *   sudo first on PATH that prints its arguments and what it was given:
+ *   with a launch's token the command's sudo runs `sudo -A` with the token,
+ *   the store, the session and SUDO_ASKPASS given to that sudo only; the
+ *   command, the CLI and the shell after it see none of them and no sudo
+ *   function, on every way out, under an rc file's `set -a` too; with no
+ *   token sudo is the machine's own, as before. The live job runs it with
+ *   the real sudo and the real helper (tests/live/remote-sudo.live.ts).
  *
  * Each run has only HOME, PATH and the command's variable (nothing of this
  * process's own environment). All of it is skipped where there is no /bin/sh
@@ -57,6 +65,15 @@ const AWKWARD = ['one arg', 'it\'s', '', 'a"b', '$HOME *', 'back\\slash', 'new\n
 let home = ''
 let folder = ''
 let bin = ''
+/** planning #488: a folder holding the stand-in sudo. */
+let fake = ''
+const TOKEN = 'ab'.repeat(32)
+/** A launch's sudo variables (SUDO_ENV), as the app gives them beside a command. */
+const SUDO_VARS = { AICC_SUDO_TOKEN: TOKEN, AICC_SUDO_STORE: '/s', AICC_SUDO_SESSION: 'sid', AICC_SUDO_ASKPASS: '/h/aicc-helper' }
+/** What the CLI prints of sudo: the variables (each `unset` when not there), the step's own, and what `sudo` is. */
+const SUDO_CLI = 'printf "CLI:%s:%s:%s\\n" "${AICC_SUDO_TOKEN-unset}${AICC_SUDO_STORE-unset}${AICC_SUDO_SESSION-unset}${AICC_SUDO_ASKPASS-unset}${SUDO_ASKPASS-unset}" "${aicc_sudo-unset}${aicc_sudo_store-}${aicc_sudo_sid-}${aicc_sudo_pass-}" "$(command -v sudo)"'
+/** What a plain shell is asked after the command. */
+const SUDO_AFTER = 'echo "AFTER:${AICC_SUDO_TOKEN-unset}:${SUDO_ASKPASS-unset}:${aicc_sudo-unset}:$(command -v sudo)"\nexit 0\n'
 
 beforeAll(() => {
   if (!POSIX) return
@@ -70,6 +87,10 @@ beforeAll(() => {
   // reads `$1` as its folder (as Yocto's oe-init-build-env does), then
   // shifts its arguments away.
   fs.writeFileSync(path.join(home, 'setup.sh'), 'printf "ARGS:%s:%s\\n" "$#" "${1-none}"\nwhile [ $# -gt 0 ]; do shift; done\n')
+  // planning #488: the stand-in sudo, which prints its arguments and the variables it was given.
+  fake = path.join(home, 'fake')
+  fs.mkdirSync(fake)
+  fs.writeFileSync(path.join(fake, 'sudo'), '#!/bin/sh\nprintf "SUDO:%s:%s:%s:%s:%s\\n" "$*" "${AICC_SUDO_TOKEN-unset}" "${AICC_SUDO_STORE-unset}" "${AICC_SUDO_SESSION-unset}" "${SUDO_ASKPASS-unset}"\n', { mode: 0o755 })
 })
 afterAll(() => { if (home) fs.rmSync(home, { recursive: true, force: true }) })
 
@@ -156,6 +177,53 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
       it('Terminal only: `exit` in the command ends it with its status', () => {
         const r = run(sh, POST_CONNECT_WRAPPER, [], 'exit 5')
         expect(r.code, r.err).toBe(5)
+      })
+
+      // planning #488 (SUDO_STEP): the stand-in sudo first on PATH.
+      const sudoCli = (command: string, more: Record<string, string> = SUDO_VARS, input = '') =>
+        run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/bin/sh', '-c', SUDO_CLI, 'cli'], command, input, { PATH: `${fake}:/usr/bin:/bin`, ...more })
+
+      it('CLI: with a token, the command\'s sudo is `sudo -A` with the token, store, session and askpass given to it only; the command and the CLI see none of them, and no sudo function', () => {
+        const r = sudoCli('sudo -v x; printf "IN:%s:%s\\n" "${AICC_SUDO_TOKEN-unset}" "${SUDO_ASKPASS-unset}"')
+        expect(r.out, r.err).toBe(`SUDO:-A -v x:${TOKEN}:/s:sid:/h/aicc-helper\nIN:unset:unset\nCLI:unsetunsetunsetunsetunset:unset:${fake}/sudo\n`)
+        expect(r.code).toBe(0)
+      })
+
+      it('CLI: with no token, sudo is the machine\'s own, given nothing, as before', () => {
+        const r = sudoCli('sudo -v x', {})
+        expect(r.out, r.err).toBe(`SUDO:-v x:unset:unset:unset:unset\nCLI:unsetunsetunsetunsetunset:unset:${fake}/sudo\n`)
+      })
+
+      it.skipIf(isZsh(sh))('CLI: a command that fails: the plain shell after it has no sudo function and none of the variables', () => {
+        const r = sudoCli('sudo z; false', SUDO_VARS, SUDO_AFTER)
+        expect(r.out, r.err).toContain(`SUDO:-A z:${TOKEN}:/s:sid:/h/aicc-helper\n`)
+        expect(r.out).toContain('so Claude Code was not started')
+        expect(r.out).toContain(`AFTER:unset:unset:unset:${fake}/sudo`)
+      })
+
+      it.skipIf(isZsh(sh))('Terminal only: with a token the command\'s sudo is `sudo -A`; the shell after it has no sudo function and none of the variables', () => {
+        const r = run(sh, POST_CONNECT_WRAPPER, [], 'sudo -v y', SUDO_AFTER, { PATH: `${fake}:/usr/bin:/bin`, ...SUDO_VARS })
+        expect(r.out, r.err).toContain(`SUDO:-A -v y:${TOKEN}:/s:sid:/h/aicc-helper\n`)
+        expect(r.out).toContain(`AFTER:unset:unset:unset:${fake}/sudo`)
+      })
+
+      it('Terminal only: `exit` in a command whose sudo ran ends it with its status', () => {
+        const r = run(sh, POST_CONNECT_WRAPPER, [], 'sudo x; exit 6', '', { PATH: `${fake}:/usr/bin:/bin`, ...SUDO_VARS })
+        expect(r.out, r.err).toBe(`SUDO:-A x:${TOKEN}:/s:sid:/h/aicc-helper\n`)
+        expect(r.code).toBe(6)
+      })
+
+      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` none of sudo\'s variables or its function reaches the CLI, or the shell after the command (planning #488)', () => {
+        const rc = path.join(home, 'rc-set-a-sudo')
+        fs.writeFileSync(rc, 'set -a\n')
+        const more = { PATH: `${fake}:/usr/bin:/bin`, BASH_ENV: rc, ...SUDO_VARS }
+        const started = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/usr/bin/env'], 'sudo w', '', more)
+        expect(started.out, started.err).toContain(`SUDO:-A w:${TOKEN}:/s:sid:/h/aicc-helper\n`)
+        expect(started.out).toContain(`HOME=${home}`)
+        expect(started.out).not.toMatch(/AICC_SUDO|aicc_sudo|SUDO_ASKPASS|BASH_FUNC_sudo/)
+        const plain = run(sh, POST_CONNECT_WRAPPER, [], 'sudo w', '/usr/bin/env\nexit 0\n', more)
+        expect(plain.out, plain.err).toContain(`HOME=${home}`)
+        expect(plain.out).not.toMatch(/AICC_SUDO|aicc_sudo|SUDO_ASKPASS|BASH_FUNC_sudo/)
       })
 
       // bash run as /bin/sh (macOS) reads no BASH_ENV in its POSIX mode: bash by its own name only.

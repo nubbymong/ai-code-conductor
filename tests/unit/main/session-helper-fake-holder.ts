@@ -76,6 +76,16 @@
  * `dropAll`). `term.detach` is answered as a real holder answers it: from the
  * attached connection only, nothing more is sent to it after `term.detached`
  * (a hook event waits for the next attach), and the connection is closed.
+ *
+ * Sudo asks (2.1.3-beta.26, planning #488; capability `sudo`, offered only
+ * when a test adds it to `caps`): `sudoAsk` stands in for the helper's asker
+ * mode, sending `sudo.ask` to the attached connection when that one acked
+ * `sudo` (else nothing, as a real holder answers the asker `not-connected`).
+ * Each `sudo.answer` to an ask still open is kept in `sudoAnswers` and
+ * answered `sudo.passed`; one to no open ask is answered `not-found`, and
+ * one from a connection that did not ack `sudo` `unknown-type`. Not
+ * modelled: the asker's own connection, its retries and its 30 s wait
+ * (helper/tests/sudo.rs owns those).
  */
 import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'
@@ -349,6 +359,12 @@ export class FakeHolder {
   pasteRefusal: string | null = null
   /** The picture being sent now, and the connection sending it. */
   upload: { conn: FakeConn; id: unknown; name: string; size: number; sha256: string; chunks: Buffer[]; got: number } | null = null
+  /** 2.1.3-beta.26 (planning #488): the sudo asks passed on and not yet answered, by number. */
+  private readonly openSudo = new Set<number>()
+  /** The last number a sudo ask took. */
+  private lastSudo = 0
+  /** Each answer the app gave an open sudo ask, in order (`secret` undefined: declined). */
+  readonly sudoAnswers: Array<{ ask: number; secret: string | undefined }> = []
 
   constructor(readonly sid: string, readonly label: string, readonly store: string) {
     this.endpoint = `\\\\.\\pipe\\aicc-helper-${sid}-${hex(16)}`
@@ -675,6 +691,14 @@ export class FakeHolder {
         if (this.pasteRefusal) return err(this.pasteRefusal, 'refused by the test')
         this.upload = { conn, id: re, name: String(m.name), size: Number(m.size), sha256: String(m.sha256), chunks: [], got: 0 }
         return
+      case 'sudo.answer': {
+        // 2.1.3-beta.26 (planning #488): the app's answer to an ask it was passed.
+        if (!conn.ackedCaps.includes('sudo')) return err('unknown-type', 'sudo.answer')
+        const ask = Number(m.ask)
+        if (!this.openSudo.delete(ask)) return err('not-found', 'no such sudo ask')
+        this.sudoAnswers.push({ ask, secret: typeof m.secret === 'string' ? m.secret : undefined })
+        return conn.sendJson({ t: 'sudo.passed', re })
+      }
       case 'mcp.close':
         // Only a relay ends a stream: the attached connection's end with its attach.
         if (!conn.ackedCaps.includes('mcp')) return err('unknown-type', 'mcp.close')
@@ -693,6 +717,18 @@ export class FakeHolder {
     const e = { t: 'event', seq: ++this.seq, kind, payload }
     this.sendEvent(e)
     return e
+  }
+
+  /** 2.1.3-beta.26 (planning #488): the helper's asker mode asks, carrying
+   *  `token`: passed on to the attached connection if that one acked `sudo`.
+   *  The ask's number, or null (`not-connected`). */
+  sudoAsk(token: string, prompt: string): number | null {
+    const to = this.attached
+    if (!to || !to.ackedCaps.includes('sudo')) return null
+    const ask = ++this.lastSudo
+    this.openSudo.add(ask)
+    to.sendJson({ t: 'sudo.ask', ask, token, prompt })
+    return ask
   }
 
   /** An `event` message exactly as given (the same rule for where it goes). */

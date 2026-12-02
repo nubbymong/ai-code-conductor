@@ -6,8 +6,9 @@
  * only tab, a partner, SSH and SSH Persistent, a post-connect command);
  * where it cannot, it keeps the usual path (Codex: starts nothing) and the
  * reason names why; with no password sign-in plugged in at all, likewise.
- * A container, a Windows host and a sudo password for the command keep
- * their own reasons first. The Machines page's Add list offers such a
+ * A container and a Windows host keep their own reasons first (from
+ * planning #488 a sudo password for the command is no reason: the helper
+ * answers its sudo). The Machines page's Add list offers such a
  * config by the same rule (machines.test.ts: Check and Add try a refused
  * password again).
  */
@@ -48,9 +49,9 @@ describe('route: a tab whose config keeps a password, where the app can run its 
     expect(tab({ ...CAN, ssh: { ...PLAIN, postCommand: 'cd /srv && source env.sh' } })).toEqual(AWAY)
   })
 
-  it('every other check is the tab\'s own: a container, a sudo password for the command, a Windows host, a machine not added', () => {
+  it('every other check is the tab\'s own: a container, a Windows host, a machine not added; a sudo password for the command goes through with it (planning #488)', () => {
     expect(tab({ ...CAN, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
-    expect(tab({ ...CAN, ssh: { ...PLAIN, postCommand: 'sudo -v', sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.sudo })
+    expect(tab({ ...CAN, ssh: { ...PLAIN, postCommand: 'sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(tab({ ...CAN, ssh: { ...PLAIN, remoteOs: 'windows' } })).toEqual({ via: 'today', why: ROUTE_WHY.windowsHost })
     expect(tab({ ...CAN, machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
   })

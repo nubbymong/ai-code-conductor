@@ -4,11 +4,12 @@
  * its login shell before the CLI starts.
  *
  * - Route: such a tab goes through the helper on the checks a tab without
- *   one goes on (its SSH or SSH Persistent kind kept), but for two reasons a
+ *   one goes on (its SSH or SSH Persistent kind kept), but for the reason a
  *   Terminal only tab's command keeps the usual path for (planning #485): a
- *   sudo password saved for it (the usual path types it at the command's
- *   sudo prompt) and a login shell outside the sh family. A Codex tab has no
- *   usual path: for those two it starts nothing and says the step.
+ *   login shell outside the sh family. A Codex tab has no usual path: for it
+ *   it starts nothing and says the step. From planning #488 a sudo password
+ *   saved for the command no longer keeps the usual path: the helper answers
+ *   the command's sudo with it (SUDO_STEP).
  * - Launch (remoteLaunchSpec with `preLaunch`, from remoteLaunchOf): the
  *   login shell with POST_CONNECT_CLI_WRAPPER, in the home folder, its
  *   arguments the shell, the session's folder, the stand-in's folder or
@@ -22,7 +23,7 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
@@ -65,10 +66,11 @@ describe('route: a CLI tab with a post-connect command goes through the session 
     expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('postCommand')
   })
 
-  it('a sudo password saved for the command: the usual path for Claude Code, nothing and its step for Codex; with no command it changes nothing', () => {
+  it('a sudo password saved for the command: through the helper for both, which answers the command\'s sudo with it (planning #488); with no command it changes nothing', () => {
     const ssh = { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' }
-    expect(claudeTab({ ssh })).toEqual({ via: 'today', why: ROUTE_WHY.sudo })
-    expect(codexTab({ ssh })).toEqual({ via: 'nothing', why: ROUTE_WHY.sudo, step: HELPER_ONLY_STEP.sudo })
+    expect(claudeTab({ ssh })).toEqual(AWAY)
+    expect(codexTab({ ssh })).toEqual(AWAY)
+    expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('sudo')
     expect(claudeTab({ ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(codexTab({ ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(AWAY)
   })
@@ -153,10 +155,12 @@ describe('the launch of a CLI tab with a post-connect command (remoteLaunchSpec)
   })
 
   it('the wrapper: the command from its variable, unset first; its own arguments kept and cleared before the command; the stop guard while it runs; on success the session\'s folder, the stand-in on PATH, the CLI\'s arguments back, its own variables unset (and on bash its functions forgotten) and the CLI in its place; otherwise one line and the user\'s shell', () => {
-    const own = 'aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec'
+    // planning #488: SUDO_STEP's own variables are the wrapper's too, and its function goes once the command ends.
+    const own = 'aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
     expect(POST_CONNECT_CLI_WRAPPER).toBe([
       'aicc_post_connect=$AICC_POST_CONNECT',
       'unset AICC_POST_CONNECT',
+      SUDO_STEP,
       'aicc_sh=$0',
       'aicc_dir=$1',
       'aicc_bin=$2',
@@ -165,11 +169,12 @@ describe('the launch of a CLI tab with a post-connect command (remoteLaunchSpec)
       // planning #486's review fix round: the CLI's program and arguments, each single-quoted, then none left for the command.
       'aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\\\'*) aicc_q=$aicc_q${aicc_a%%\\\'*}"\'\\\'\'"; aicc_a=${aicc_a#*\\\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec \'$aicc_q\'"; done; unset aicc_a aicc_q',
       'set --',
-      `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; unset ${own}; if [ -n "\${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }`,
+      `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; [ -z "\${aicc_sudo-}" ] || unset -f sudo; unset ${own}; if [ -n "\${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }`,
       postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
       'eval "$aicc_post_connect"',
       'aicc_status=$?',
       'trap - INT EXIT HUP',
+      '[ -z "${aicc_sudo-}" ] || unset -f sudo',
       'case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway." ;; esac',
       'cd -- "$aicc_dir" || aicc_plain "The session\'s folder could not be opened"',
       'case $aicc_bin in \'\') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac',

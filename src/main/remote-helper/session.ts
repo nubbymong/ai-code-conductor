@@ -111,11 +111,11 @@
  *
  * This file imports nothing of Electron.
  */
-import { createHash } from 'crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { HOOK_KINDS_OFFERED_WITH, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type WaylandAnswer } from '../session-helper/protocol'
+import { HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
@@ -272,7 +272,7 @@ export interface RemoteLaunchPlan {
  * (never an argument). Throws for one on a login shell outside the sh family
  * (the route keeps such a tab off the helper).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch): LaunchSpec {
   const bin = clipStandInFolder(m, cli, sessionFolder)
   // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command runs
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
@@ -292,11 +292,14 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
     LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
   }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...(command !== undefined ? [POST_CONNECT_ENV] : [])].map((k) => k.toUpperCase()))
+  // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
+  // post-connect command (the wrapper takes them; SUDO_STEP).
+  const sudoEnv = command !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command } : {}) }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows }
@@ -307,6 +310,71 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
  *  (another user of the machine can read a process's arguments, not its
  *  environment), and unset before the command runs. */
 export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
+
+/** 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo):
+ *  the variables that carry a launch's sudo answer to the post-connect
+ *  wrappers (SUDO_STEP), beside its post-connect command: the token the app
+ *  made for this launch, the session's store and id, and the helper's own
+ *  path, sudo's askpass (helper/src/sudo.rs TOKEN_ENV, STORE_ENV,
+ *  SESSION_ENV). Never the password: that goes over the holder's link only,
+ *  to one ask carrying the token (RemoteDriver.answerSudo). */
+export const SUDO_ENV = { token: 'AICC_SUDO_TOKEN', store: 'AICC_SUDO_STORE', session: 'AICC_SUDO_SESSION', askpass: 'AICC_SUDO_ASKPASS' } as const
+
+/** 2.1.3-beta.26 (planning #488): what a launch needs to answer sudo in its
+ *  post-connect command through the helper. */
+export interface SudoLaunch {
+  /** 64 lower-case hex, made for this launch (newSudoToken). */
+  readonly token: string
+  /** The helper's path on the machine (remoteHelperCommands): sudo's askpass. */
+  readonly helperPath: string
+  /** The session's store and id on the machine (remoteHelperCommands). */
+  readonly store: string
+  readonly sid: string
+}
+
+/** A sudo token: 32 random bytes as lower-case hex. */
+export const newSudoToken = (): string => randomBytes(32).toString('hex')
+
+/** The launch variables of `sudo` (SUDO_ENV). Throws for a token that is not
+ *  64 lower-case hex. */
+export function sudoLaunchEnv(sudo: SudoLaunch): Record<string, string> {
+  if (!SUDO_TOKEN_RE.test(sudo.token)) throw new Error('a sudo token is 64 lower-case hex characters')
+  return { [SUDO_ENV.token]: sudo.token, [SUDO_ENV.store]: sudo.store, [SUDO_ENV.session]: sudo.sid, [SUDO_ENV.askpass]: sudo.helperPath }
+}
+
+/** SUDO_STEP's own variables, unset on every way out. */
+const SUDO_VARIABLES = 'aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
+
+/** The `sudo` function SUDO_STEP made, forgotten (none was made with no token). */
+const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
+
+/**
+ * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * post-connect wrappers' step before the command. It takes the launch's sudo
+ * variables (SUDO_ENV) into its own and unsets them, so neither the command's
+ * programs nor the CLI or shell after it are given them, with an rc file's
+ * `set -a` off while it does (it is put back after). With a token it makes,
+ * for the command alone, a `sudo` function that runs `sudo -A` in a subshell
+ * with the helper's asker mode as SUDO_ASKPASS and the token, store and
+ * session given to that sudo only (an alias named sudo is dropped first, as
+ * it would break the function's definition): sudo then asks the app for the
+ * password the tab's config saves through the holder (helper/src/sudo.rs),
+ * and the password is never typed into the terminal. The function is
+ * forgotten after the command (SUDO_FORGET). With no token nothing changes:
+ * sudo asks in the terminal, as before. A sudo the command does not call by
+ * that name (one in a script, or by its full path) asks in the terminal too.
+ */
+export const SUDO_STEP = [
+  'case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac',
+  `aicc_sudo=\${${SUDO_ENV.token}-}`,
+  `aicc_sudo_store=\${${SUDO_ENV.store}-}`,
+  `aicc_sudo_sid=\${${SUDO_ENV.session}-}`,
+  `aicc_sudo_pass=\${${SUDO_ENV.askpass}-}`,
+  `unset ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} ${SUDO_ENV.askpass}`,
+  `case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( ${SUDO_ENV.token}=$aicc_sudo; ${SUDO_ENV.store}=$aicc_sudo_store; ${SUDO_ENV.session}=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} SUDO_ASKPASS; command sudo -A "$@"; )' ;; esac`,
+  'case $aicc_sudo_a in 1) set -a ;; esac',
+  'unset aicc_sudo_a',
+].join('; ')
 
 /** The `-c` test for a bash login shell outside its POSIX mode (bash run as
  *  `sh` keeps the other shells' guard). Every sh-family shell parses it. */
@@ -374,14 +442,20 @@ export function postConnectStopGuard(onStop: string): string {
  * wrapper's own variable is unset on every way out (an rc file's `set -a`
  * would export it into the shell after), and on bash its own functions are
  * forgotten (forgetOnBash; planning #485, found with #486).
+ *
+ * 2.1.3-beta.26 (planning #488): SUDO_STEP before the command, so a saved
+ * sudo password answers its sudo through the helper; its function and
+ * variables go on every way out too.
  */
 export const POST_CONNECT_WRAPPER = [
   `aicc_post_connect=$${POST_CONNECT_ENV}`,
   `unset ${POST_CONNECT_ENV}`,
-  postConnectStopGuard(`unset aicc_post_connect; ${forgetOnBash('exit logout')}; exec "$0" -i`),
+  SUDO_STEP,
+  postConnectStopGuard(`${SUDO_FORGET}; unset aicc_post_connect ${SUDO_VARIABLES}; ${forgetOnBash('exit logout')}; exec "$0" -i`),
   'eval "$aicc_post_connect"',
   'trap - INT EXIT HUP',
-  'unset aicc_post_connect',
+  SUDO_FORGET,
+  `unset aicc_post_connect ${SUDO_VARIABLES}`,
   forgetOnBash('exit logout'),
   'exec "$0" -i',
 ].join('; ')
@@ -401,7 +475,7 @@ const KEEP_CLI_ARGS = `aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do c
 
 /** POST_CONNECT_CLI_WRAPPER's own variables, unset on every way out (an rc
  *  file's `set -a` would export them to the CLI or the shell after). */
-const WRAPPER_VARIABLES = 'aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec'
+const WRAPPER_VARIABLES = `aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec ${SUDO_VARIABLES}`
 
 /** planning #486's review fix round: what a failed post-connect command's
  *  line adds, since Restart runs the same command again (`$aicc_cli` is the
@@ -449,10 +523,16 @@ const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, en
  *
  * The command is the user's own saved text, never an argument; this text is
  * fixed.
+ *
+ * 2.1.3-beta.26 (planning #488): SUDO_STEP before the command, so a saved
+ * sudo password answers its sudo through the helper; its function goes as
+ * soon as the command ends (SUDO_FORGET), before the CLI or a shell starts,
+ * and its variables with the wrapper's own.
  */
 export const POST_CONNECT_CLI_WRAPPER = [
   `aicc_post_connect=$${POST_CONNECT_ENV}`,
   `unset ${POST_CONNECT_ENV}`,
+  SUDO_STEP,
   // `$0` is a function's name inside one in zsh (FUNCTION_ARGZERO): read here.
   'aicc_sh=$0',
   'aicc_dir=$1',
@@ -462,11 +542,12 @@ export const POST_CONNECT_CLI_WRAPPER = [
   KEEP_CLI_ARGS,
   // The command sees no positional parameters of the wrapper's.
   'set --',
-  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
+  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
   postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
   'eval "$aicc_post_connect"',
   'aicc_status=$?',
   'trap - INT EXIT HUP',
+  SUDO_FORGET,
   `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
   `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
   `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
@@ -509,7 +590,7 @@ export interface PlainTerminal {
  * status line, hooks or tools. Throws for a post-connect command on a login
  * shell outside the sh family (the route keeps such a tab on the usual path).
  */
-export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number): LaunchSpec {
+export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
   if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
   const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
@@ -517,7 +598,10 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
     ...hostAccountEnv(m),
     LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
   }
-  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand } : {}) }
+  // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
+  // post-connect command (the wrapper takes them; SUDO_STEP).
+  const sudoEnv = postCommand !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
   return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows }
 }
 
@@ -676,7 +760,18 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
+  /** 2.1.3-beta.26 (planning #488): the sudo password the tab's config saves
+   *  for its post-connect command, and the token its launch carries
+   *  (SUDO_ENV.token): the tab's connections ack `sudo`, and one ask carrying
+   *  that token is answered with the password (RemoteDriver.answerSudo).
+   *  Absent: they ack no `sudo`. Never logged. */
+  sudo?: { readonly token: string; readonly secret: string }
 }
+
+/** 2.1.3-beta.26 (planning #488): how long after a tab's start its saved sudo
+ *  password may be given, at most; its CLI's first hook event or status line
+ *  ends that sooner. */
+export const SUDO_ANSWER_WINDOW_MS = 120_000
 
 /** The holder's own words when it could not start a launch's program
  *  (helper/src/serve.rs: an `io` error, "could not start the program: ...";
@@ -775,7 +870,13 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
+  /** 2.1.3-beta.26 (planning #488): the sudo answer still to give
+   *  (RemoteSessionOptions.sudo), until it is given, its CLI's first hook
+   *  event or status line comes, or SUDO_ANSWER_WINDOW_MS has passed. */
+  private sudoLeft: { token: Buffer; secret: string; until: number } | undefined
+
   constructor(private readonly o: RemoteSessionOptions) {
+    if (o.sudo) this.sudoLeft = { token: Buffer.from(o.sudo.token, 'utf8'), secret: o.sudo.secret, until: Date.now() + SUDO_ANSWER_WINDOW_MS }
     this.current = { plan: o.plan, spec: o.spec }
     this.target = { host: o.machine.host, port: o.machine.port, user: o.machine.user }
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
@@ -784,6 +885,44 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
+  }
+
+  /**
+   * 2.1.3-beta.26 (planning #488): a sudo ask the holder passed on, from the
+   * helper's asker mode that sudo in the post-connect command ran. Answered
+   * with the saved sudo password once: the first ask that carries this
+   * launch's token (compared in constant time), before its CLI's first hook
+   * event or status line and within SUDO_ANSWER_WINDOW_MS of the start.
+   * Every other ask is declined (sudo then fails, or asks again and is
+   * declined). The password, the token and sudo's prompt are never logged.
+   */
+  answerSudo(conn: Pick<HolderConnection, 'answerSudo'>, a: SudoAskFrame): void {
+    const left = this.sudoLeft
+    const got = Buffer.from(a.token, 'utf8')
+    const ours = left !== undefined && got.length === left.token.length && timingSafeEqual(got, left.token)
+    const inTime = left !== undefined && Date.now() < left.until
+    const secret = left !== undefined && ours && inTime ? left.secret : null
+    if (secret !== null) this.sudoLeft = undefined
+    const why = secret !== null ? 'the saved sudo password was given, once' : left === undefined ? 'declined: its one answer was given already, or its CLI has started' : !ours ? 'declined: the ask did not carry this launch\'s token' : 'declined: its time to answer is over'
+    this.o.log(`[remote-helper] ${this.o.appPtyId}: sudo in its post-connect command asked for a password on ${this.o.machine.host}; ${why}`)
+    void conn.answerSudo(a.ask, secret).catch((err: unknown) => {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: the sudo answer did not reach the holder (${err instanceof HolderError ? err.code : 'an error'})`)
+    })
+  }
+
+  /**
+   * 2.1.3-beta.26 (planning #488): a tab's connection that acked `sudo`
+   * passes its sudo asks to answerSudo, and its CLI's first hook event or
+   * status line closes the answer's window (no ask after it is the
+   * post-connect command's). A connection that did not ack `sudo` is left as
+   * it is.
+   */
+  watchSudo(conn: Pick<HolderConnection, 'sudo' | 'answerSudo' | 'on' | 'once'>): void {
+    if (!conn.sudo) return
+    conn.on('sudoAsk', (a) => this.answerSudo(conn, a))
+    const over = (): void => { this.sudoLeft = undefined }
+    conn.once('event', over)
+    conn.once('status', over)
   }
 
   /** A driver that only ends one kept session (End on the Machines card). */
@@ -1493,8 +1632,12 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
         // screen types by reading it (RemoteLaunch.readsScreen).
         ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
+        // 2.1.3-beta.26 (planning #488): the tab's own connection answers the
+        // sudo asks of its post-connect command while its answer is still to give.
+        ...(tabs && this.sudoLeft ? { sudo: true } : {}),
       })
       if (endAgain) this.wrapRequests(conn, record)
+      if (tabs) this.watchSudo(conn)
       if (asks) this.signals?.connected(conn)
       return conn
     } catch (err) {

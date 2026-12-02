@@ -53,7 +53,7 @@ import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-
 import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -162,9 +162,12 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['SSH Persistent on a machine whose logind ends the user\'s processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, ROUTE_WHY.cleanUpOn],
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, ROUTE_WHY.container],
     ['a legacy docker post-command', { ...SSH_TAB, postCommand: 'sudo docker exec -it dev bash' }, true, MACHINE, ROUTE_WHY.container],
+    // 2.1.3-beta.26 (planning #488): Runtime settings the app does not
+    // compose; the usual path refuses the tab, saying why.
+    ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, ROUTE_WHY.containerUnread],
     // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
-    // through the helper (below); these two keep the usual path.
-    ['a post-connect command with a sudo password saved for it', { ...SSH_TAB, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' }, true, MACHINE, ROUTE_WHY.sudo],
+    // through the helper (below), and from planning #488 one with a sudo
+    // password saved for it too; this one keeps the usual path.
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     // 2.1.3-beta.26 (planning #487): here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
@@ -205,9 +208,10 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   // 2.1.3-beta.26 (planning #485): a Terminal only tab goes through the
   // helper (below) except where the helper cannot take it; then it is
   // exactly as before, and the log says why in a plain terminal's words.
+  // From planning #488 a container and a saved sudo password go through too (below).
   const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
-    ['in a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, MACHINE, PLAIN_WHY.container!],
-    ['whose post-connect command has a sudo password saved for it', { ...SSH_TAB, postCommand: 'sudo -i', sudoPassword: 'pw' }, MACHINE, ROUTE_WHY.sudo],
+    ['whose Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, MACHINE, ROUTE_WHY.containerUnread],
+    ['in a container, on a login shell outside the sh family', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
@@ -563,6 +567,58 @@ describe('2.1.3-beta.26 (planning #486; ADR-030 D8): a Claude Code tab whose con
     killPty(id)
     await until(() => holder.ended)
   })
+
+  // 2.1.3-beta.26 (planning #488): a saved sudo password for the command.
+  // Its window closing at the CLI's first hook event or status line: remote-sudo.test.ts (watchSudo).
+  it('a saved sudo password: its launch carries a token, never the password; its connection acks sudo; the first ask with the token is answered, once; each start has its own token', async () => {
+    const secret = 'correct horse battery'
+    const start = async (id: string) => {
+      const holder = new FakeHolder(remoteSessionId(id), id, store)
+      holder.caps = [...holder.caps, 'sudo']
+      plugIn(true, MACHINE)
+      ssh.host = {
+        answer: (c) => {
+          if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+          if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+          return { code: 1 }
+        },
+        bridge: () => holder.connect(),
+      }
+      spawnPty(win, id, { ssh: { ...SSH_TAB, postCommand: 'sudo -v && cd /srv', sudoPassword: secret }, cols: 100, rows: 30 })
+      await until(() => holder.attached !== null && holder.launch !== null)
+      return { holder, launch: holder.launch as { argv: string[]; env: Record<string, string> } }
+    }
+    store = mkdtempSync(join(tmpdir(), 'rh-d8-'))
+    const id = 'route-d8-sudo'
+    const { holder, launch } = await start(id)
+    expect(launch.argv[3]).toBe(POST_CONNECT_CLI_WRAPPER)
+    const token = launch.env.AICC_SUDO_TOKEN
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(launch.env.AICC_SUDO_SESSION).toBe(holder.sid)
+    expect(launch.env.AICC_SUDO_STORE).toBe(remoteHelperCommands(MACHINE, holder.sid).store)
+    expect(launch.env.AICC_SUDO_ASKPASS).toBe(remoteHelperCommands(MACHINE, holder.sid).helperPath)
+    expect(JSON.stringify(launch)).not.toContain(secret)
+    expect(holder.attached?.ackedCaps).toContain('sudo')
+    const first = holder.sudoAsk(token, '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 1)
+    expect(holder.sudoAnswers[0]).toEqual({ ask: first, secret })
+    const second = holder.sudoAsk(token, '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 2)
+    expect(holder.sudoAnswers[1]).toEqual({ ask: second, secret: undefined })
+    expect(logs.join('\n')).not.toContain(secret)
+    expect(logs.join('\n')).not.toContain(token)
+    killPty(id)
+    await until(() => holder.ended)
+    // Another start: its own token.
+    const again = await start('route-d8-sudo-again')
+    try {
+      expect(again.launch.env.AICC_SUDO_TOKEN).toMatch(/^[0-9a-f]{64}$/)
+      expect(again.launch.env.AICC_SUDO_TOKEN).not.toBe(token)
+    } finally {
+      killPty('route-d8-sudo-again')
+      await until(() => again.holder.ended)
+    }
+  })
 })
 
 describe('2.1.3-beta.26 (planning #485): a plain terminal through the session helper', () => {
@@ -644,6 +700,88 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     expect(Buffer.concat(holder.input).toString()).toBe('')
     killPty(id)
     await until(() => holder.ended)
+  })
+
+  // 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo).
+  it('a Terminal only tab in a container: its entry after its command, in the fixed wrapper\'s variable, never in the argv; the log names the entry, not the command', async () => {
+    const id = 'route-plain-container'
+    const { holder, launch } = await startPlain(id, { ...SSH_TAB, postCommand: 'cd /srv', runtime: { type: 'container', engine: 'podman', container: 'dev-box', containerDir: '/work' } })
+    expect(launch.argv).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_WRAPPER, '/bin/bash'])
+    expect(launch.env[POST_CONNECT_ENV]).toBe('cd /srv && podman exec -it -w /work dev-box bash')
+    expect(launch.argv.join(' ')).not.toContain('dev-box')
+    expect(logs.join('\n')).not.toContain('dev-box')
+    // No saved sudo password: none of sudo's variables.
+    expect(Object.keys(launch.env).filter((k) => k.startsWith('AICC_SUDO_'))).toEqual([])
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: a Terminal only tab (its post-connect command and its container entry first) through the session helper`))).toBe(true)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  const SUDO_SECRET = 'correct horse battery'
+  /** A Terminal only tab whose config saves a sudo password, its holder offering `sudo`. */
+  const startSudo = (id: string, tab: Partial<SSHOptions> = {}) => startPlain(id, { ...SSH_TAB, postCommand: 'sudo -v && tmux attach', sudoPassword: SUDO_SECRET, ...tab }, { prep: (h) => { h.caps = [...h.caps, 'sudo'] } })
+
+  it('a saved sudo password: its launch carries a new token, the store, the session and the helper\'s path, never the password; its connection acks sudo; the first ask with that token is answered with it, once; nothing secret is logged', async () => {
+    const id = 'route-plain-sudo'
+    const { holder, launch } = await startSudo(id, { runtime: { type: 'container', container: 'dev', sudo: true } })
+    expect(launch.env[POST_CONNECT_ENV]).toBe('sudo -v && tmux attach && sudo docker exec -it dev bash')
+    const token = launch.env.AICC_SUDO_TOKEN
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(launch.env.AICC_SUDO_SESSION).toBe(holder.sid)
+    expect(launch.env.AICC_SUDO_STORE).toBe(remoteHelperCommands(MACHINE, holder.sid).store)
+    expect(launch.env.AICC_SUDO_ASKPASS).toBe(remoteHelperCommands(MACHINE, holder.sid).helperPath)
+    expect(JSON.stringify(launch)).not.toContain(SUDO_SECRET)
+    expect(holder.attached?.ackedCaps).toContain('sudo')
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: a Terminal only tab (its post-connect command and its container entry first, sudo answered with its saved sudo password) through the session helper`))).toBe(true)
+    // An ask with another token is declined; the right one is answered; a second is declined.
+    const wrong = holder.sudoAsk('b'.repeat(64), '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 1)
+    expect(holder.sudoAnswers[0]).toEqual({ ask: wrong, secret: undefined })
+    const right = holder.sudoAsk(token, '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 2)
+    expect(holder.sudoAnswers[1]).toEqual({ ask: right, secret: SUDO_SECRET })
+    const again = holder.sudoAsk(token, '[sudo] password for ops: ')
+    await until(() => holder.sudoAnswers.length === 3)
+    expect(holder.sudoAnswers[2]).toEqual({ ask: again, secret: undefined })
+    expect(logs.filter((l) => l.includes('sudo in its post-connect command asked'))).toEqual([
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: the ask did not carry this launch's token`,
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; the saved sudo password was given, once`,
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: its one answer was given already, or its CLI has started`,
+    ])
+    expect(logs.join('\n')).not.toContain(SUDO_SECRET)
+    expect(logs.join('\n')).not.toContain(token)
+    expect(logs.join('\n')).not.toContain('[sudo] password')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('each start makes its own token', async () => {
+    const one = await startSudo('route-plain-sudo-1')
+    killPty('route-plain-sudo-1')
+    await until(() => one.holder.ended)
+    rmSync(store, { recursive: true, force: true })
+    const two = await startSudo('route-plain-sudo-2')
+    expect(two.launch.env.AICC_SUDO_TOKEN).toMatch(/^[0-9a-f]{64}$/)
+    expect(two.launch.env.AICC_SUDO_TOKEN).not.toBe(one.launch.env.AICC_SUDO_TOKEN)
+    killPty('route-plain-sudo-2')
+    await until(() => two.holder.ended)
+  })
+
+  it('no sudo answer where none can be given: a password with a line end, none saved, or no command; sudo then asks in the terminal, as before', async () => {
+    for (const [i, tab] of ([
+      { sudoPassword: 'two\nlines' },
+      { sudoPassword: undefined },
+      { postCommand: undefined, runtime: undefined },
+    ] as Array<Partial<SSHOptions>>).entries()) {
+      const id = `route-plain-nosudo-${i}`
+      const { holder, launch } = await startSudo(id, tab)
+      expect(Object.keys(launch.env).filter((k) => k.startsWith('AICC_SUDO_'))).toEqual([])
+      expect(holder.attached?.ackedCaps).not.toContain('sudo')
+      expect(holder.sudoAsk('c'.repeat(64), 'x')).toBeNull()
+      killPty(id)
+      await until(() => holder.ended)
+      rmSync(store, { recursive: true, force: true })
+    }
   })
 
   it('a launch the holder refuses (a partner\'s folder not there, say) names its login shell and the folder, never Claude Code, and ends the tab', async () => {

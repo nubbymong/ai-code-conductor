@@ -309,6 +309,10 @@ Values come as arguments after the script; content comes on stdin.
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
 `--session <sid>`. The prompt sudo passes to `askpass` is not forwarded.
+(R11's `askpass` command line was not built. From 2.1.3-beta.26, planning
+#488, sudo in a post-connect command starts the helper itself as its askpass,
+in its asker mode, with no command line of its own: section 8, sudo in a
+post-connect command, and section 15, sudo asks.)
 
 Remote step 1 (2.1.3-beta.17, `src/main/remote-helper/scripts.ts`): each exec
 is `/bin/sh -c '<fixed script>' aicc <values>`; the script text holds no
@@ -574,7 +578,7 @@ Every control message is a JSON object with a type `t`. Requests carry an
 | `mcp.open`, `mcp`, `mcp.close` | helper (`mcp` either) | none | `{stream}`; `mcp` adds one JSON-RPC `message` | `mcp`, R8 |
 | `session.start`; `session.detach` | app | `session.started`; `session.detached` | `{id, cols, rows}`, reply `{re, pid}`; close relays, keep the session | `held`, R9 |
 | `session.exit` | helper | event | `{seq, code, signal}` | `held`, R9 |
-| `sudo.ask` | helper | `sudo.answer` / `sudo.decline` | `{id, layer}`; answer `{re, secret}` | `sudo`, R11 |
+| `sudo.ask` | helper | `sudo.answer` / `sudo.decline` | `{id, layer}`; answer `{re, secret}` | `sudo`, R11 (not built: what was built from 2.1.3-beta.26 is section 15's `sudo` capability) |
 
 **Sessions come from the connection** (R6, through R8, and after). No
 host-to-app message carries a session id the app acts on; each side channel
@@ -611,7 +615,7 @@ pre-launch step in that same terminal, only on an sh-family login shell:
 the app's fixed text (`POST_CONNECT_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'unset aicc_post_connect; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'unset aicc_post_connect; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; command sudo -A "$@"; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap '[ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap '[ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i
 ```
 
 The command is the user's own saved text. It is carried in the launch's `env`
@@ -629,8 +633,11 @@ status, as it ends the usual path's connection. On bash the wrapper's own
 functions (`exit` and `logout`) are forgotten before the shell takes its
 place (`forgetOnBash`): bash exports a function under an rc file's `set -a`
 (in its POSIX mode too), and they would reach the shell after the command
-and every bash started from it (found with planning #486). A command with a sudo password saved for it, or on a login shell
-outside the sh family, keeps the usual SSH path. Not built yet: change 10's
+and every bash started from it (found with planning #486). A command on a
+login shell outside the sh family keeps the usual SSH path. From
+2.1.3-beta.26 (planning #488) a sudo password saved for the command no longer
+does: its sudo is answered through the helper, and a Terminal only tab whose
+config runs in a container enters it after the command (both below). Not built yet: change 10's
 "shown on the consent screen" (the command is not shown before it runs on
 the helper path, as it is not on the usual path, which types it at the first
 prompt); it goes with the pre-stable adversarial pass on the session helper
@@ -646,7 +653,7 @@ program and its arguments are the CLI's launch exactly as without the
 command, and the wrapper is the app's fixed text (`POST_CONNECT_CLI_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; command sudo -A "$@"; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
 ```
 
 Its `cwd` is the home folder, where the usual path types the command at the
@@ -669,8 +676,8 @@ plain shell" after the error; there is no button to press). A failed
 command's line also says to end the command with `; true` when it can fail
 for a harmless reason, because Restart runs it again, where the usual path
 asks whether to launch anyway. `exit` in the command ends the tab with its
-status. A command with a sudo password saved for it,
-one on a login shell outside the sh family, and one the app reads as opening
+status. A command on a login shell outside the sh family, and one the app
+reads as opening
 a shell or a session of its own (`src/shared/post-connect-shape.ts`: su,
 sudo -i, ssh on, a tmux attach, a container's or a development environment's
 shell, `exec`), which the CLI would wait behind until that shell ends, keep
@@ -680,6 +687,64 @@ deviations from D8's text: "the folder carries over" holds for the variables the
 command exports, not for its folder, because the usual path's setup line
 also goes to the session's folder after the command; and the plain shell is
 opened, not offered (ADR-030, the D8 note of 2026-12-02).
+
+**Sudo in a post-connect command, and a Terminal only tab's container**
+(ADR-030 parity row Containers and sudo; from 2.1.3-beta.26, planning #488).
+Both wrappers above begin with the same fixed step (`SUDO_STEP`,
+`src/main/remote-helper/session.ts`). When the tab's config saves a sudo
+password that can be passed on (1 to 1024 bytes, no NUL, CR or LF) and it has
+a post-connect command, its launch's `env` carries, beside
+`AICC_POST_CONNECT`, `AICC_SUDO_TOKEN` (64 lower-case hex, new at each start),
+`AICC_SUDO_STORE` and `AICC_SUDO_SESSION` (the session's store and id) and
+`AICC_SUDO_ASKPASS` (the helper's path), never the password. The step turns an
+rc file's `set -a` off while it reads them into its own variables, unsets
+them, and puts `set -a` back. With a token it defines, for the command only,
+a `sudo` function (an alias named `sudo` is dropped first) that runs `command
+sudo -A "$@"` in a subshell with the token, store and session exported and
+`SUDO_ASKPASS` set to the helper, so only that sudo is given them. After the
+command the function is forgotten and the step's variables are unset, on
+every way out, before the CLI or the shell takes its place. With no token the
+step changes nothing, and sudo asks in the terminal, as before.
+
+sudo runs its askpass, the helper, with its prompt as its arguments. With
+`AICC_SUDO_TOKEN` set and a first argument that is none of the helper's
+commands, the helper is in its asker mode (`helper/src/sudo.rs`): it reads
+the session's record from the store, connects to its holder, acks
+`["core","sudo"]` (no `local`), and sends `sudo.ask` with the token and the
+prompt (control characters dropped, cut to 256 bytes). It asks again every
+250 ms while the holder answers `not-connected` (the app attaches after the
+launch), for at most 30 s. On `sudo.answered` it writes the password and a
+line end to sudo and exits 0; on a decline, any other answer, a holder that
+does not offer `sudo`, or the 30 s, it writes nothing and exits 1, and sudo
+counts a failed try. The holder's side is section 15's sudo asks.
+
+The app's side (`RemoteDriver.answerSudo`): a tab's connection acks `sudo`
+only when its start made a sudo answer. It answers the first ask that carries
+its launch's token (compared in constant time) with the saved password, once,
+before its CLI's first hook event or status line and within 120 s of the
+start, and declines every other ask. The password, the token and sudo's
+prompt are never logged; the password goes over the session's own connection
+only, never in a launch, an argument or a variable.
+
+A Terminal only tab whose config's Runtime is a container runs, as its
+post-connect command, the config's command (if any), then `&&`, then the
+container's entry the app composes (`composeRuntimeCommand`,
+`src/shared/container-command.ts`: `[sudo ]<engine> exec -it [-w <dir>
+]<name> <shell>`, or `[sudo ]<engine> start -ai <name>`), as the usual path
+types the two; the Runtime's own sudo is answered as above. Leaving the
+container leaves the tab at its login shell on the machine. A partner
+terminal never enters it. A CLI tab whose config runs in a container keeps
+the usual SSH path (a Codex tab starts nothing): its CLI would run inside the
+container, where the helper, and with it the status line, hook events, tools
+and image paste, is not. A Runtime the app does not compose (a container name
+or folder it refuses, a Runtime of a kind it does not know) keeps the usual
+path for any tab, which refuses it and says why.
+
+Not answered through the helper, so these ask in the terminal as typed: a
+sudo the command does not call by that name (one inside a script, or
+`/usr/bin/sudo`), `su`, `doas`, and sudo typed later in the shell or the
+CLI. A wrong saved password fails the command's sudo (it is answered once;
+sudo's next try is declined); mend the saved password and Restart.
 
 - `probe.report`: OS, kernel, architecture, userland bitness and ARM version,
   login shell, home (section 1) and its filesystem type, the device and inode
@@ -940,6 +1005,13 @@ Tested under dash, bash, busybox sh and macOS sh (fixtures: ADR step R2).
   `$HOME` quoted, only checked values added (fixture: a home with a space).
 
 ## 14 Containers (R11)
+
+Not built as written. What 2.1.3-beta.26 built (planning #488) places no
+helper in a container: a Terminal only tab enters its container as a step of
+its post-connect command, and sudo there, and in any post-connect command, is
+answered through the host's holder (section 8, sudo in a post-connect
+command, and section 15, sudo asks). A CLI tab in a container keeps the usual
+SSH path. The design below stays for a later helper inside a container.
 
 - **Placing.** Each container target has its own `did` and consent. A one-shot
   `<engine> exec -i <id>` (the id inspect returned, below) runs the install
@@ -1376,6 +1448,7 @@ from 2.1.3-beta.21 and
 `["core","local","hooks","mcp","away","screen","title","status","paste","app"]`
 from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 `["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
+and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -1386,7 +1459,9 @@ section), and an ack of it allows nothing more. The app's first frame must be a 
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 `screen` the screen reads and `title`, beside `screen`, the title in them, and
-`status` the status line, and `paste` the session's pictures (all below). A
+`status` the status line, and `paste` the session's pictures, and `sudo`,
+beside `local`, the sudo asks passed to the app, or, without `local`, an
+asker's own (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -1418,8 +1493,8 @@ the last column of section 8's table):
 | `timeout` | yes: no `hello.ack` in 10 s, or no frame in 60 s |
 | `bad-field` | yes for the first frame; otherwise no, within the budget of 20 in 60 s |
 | `too-large` | no, within that budget |
-| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream or a second picture while one is being sent |
-| `not-found`, `not-connected`, `io` | no |
+| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream, a second picture while one is being sent, or a sudo ask past the four open (from 2.1.3-beta.26) |
+| `not-found`, `not-connected`, `io`, `declined` (from 2.1.3-beta.26, to an asker) | no |
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
@@ -1438,6 +1513,8 @@ the last column of section 8's table):
 | `mcp.close` | none | `{stream}`; from a relay, and from the holder to whichever side is still there when the other ends (tool streams, below) |
 | `mcp.away` | none | `{stream}`, from the holder to a relay that acked `away`, on the relay's number: no connection takes its stream now, and the stream is kept (kept streams, below) |
 | `mcp.back` | none | `{stream}`, from the holder to a relay that acked `away`, on the relay's number: a connection takes its kept stream again (kept streams, below) |
+| `sudo.ask` | from an asker: `sudo.answered` `{re, secret}`, or `error` `declined`, `not-connected`, `busy` | from 2.1.3-beta.26, `sudo` (sudo asks, below). From an asker (acked `sudo`, not `local`): `{id, token, prompt}`, the token 64 lower-case hex, the prompt at most 256 bytes and no control character. From the holder to the attached connection that acked `sudo` beside `local`: `{ask, token, prompt}`, `ask` the holder's number for it |
+| `sudo.answer` | `sudo.passed` `{re}` | from 2.1.3-beta.26, `sudo`: `{id, ask, secret?}` from the app's connection the ask was passed to; `secret` (1 to 1024 bytes, no NUL, CR or LF) answers it, none declines it; an ask not open there, `not-found` |
 | `screen.read` | `screen.rows` `{re, cols, rows, cursor, modes, title?, cut, lines}` | `{id}`; only on a connection that acked `screen`, attached or not, and never from a relay (`unknown-type`); `title` only on a connection that acked `title` too; before a launch, or while the session is ending, `not-found` (screen reads, below) |
 | `screen.tail` | `screen.lines` `{re, cut, lines}` | `{id, count}`, `count` from 1 to 200; as `screen.read` (screen reads, below) |
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
@@ -2472,4 +2549,31 @@ two-line scripts that run it, and the `run` command line of section 4 (both
 written for 2.1.3-beta.21), are frozen the same way once the app first runs
 them: their options, their request and output lines and their exit statuses.
 `file.put` and `file.stored` on the paste channel are frozen with the `paste`
-capability.
+capability. The `sudo` capability (2.1.3-beta.26) is new and only offered,
+last: a connection from before it acks none and is never sent a sudo ask.
+`sudo.ask`, `sudo.answer`, `sudo.passed` and `sudo.answered` are frozen with
+it, and so are the asker mode's variables (`AICC_SUDO_TOKEN`,
+`AICC_SUDO_STORE`, `AICC_SUDO_SESSION`), its output (the password and a line
+end, or nothing) and its exit statuses (0 answered, 1 otherwise).
+
+**Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
+holder offers `sudo` last. A connection that acks it beside `local` is the
+app's and is passed the session's sudo asks; one that acks it without `local`
+is an asker (the helper's asker mode, section 8), which sends `sudo.ask`.
+An asker's ask goes to the connection attached to the
+terminal, only when that one acked `sudo` and only once its attach's reply
+has gone (as a hook event goes), on the holder's own number for it; with no
+such connection the asker is answered `not-connected` at once, and it asks
+again. At most four asks are open in a session, one per asker: the next gets
+`busy`. The holder reads neither the token nor the password: the app's
+`sudo.answer` decides, and the holder passes its `secret` to the asker as
+`sudo.answered`, or `declined` for none, and answers the app `sudo.passed`.
+An asker that goes takes its asks with it; an app connection that goes
+answers each ask passed to it `not-connected`, so its asker asks again of the
+next attach. A wrong-role message (a `sudo.ask` from the app's connection, a
+`sudo.answer` from an asker, either from a connection that did not ack
+`sudo`) gets `unknown-type` and a close. Code: `helper/src/sudo.rs`,
+`helper/src/serve.rs`; tests: `helper/tests/sudo.rs`, the app's side in
+`tests/unit/remote-helper/pty-manager-route.test.ts` and
+`tests/unit/main/session-helper-connection-sudo.test.ts`, and a run on a real
+sudo in `tests/live/remote-sudo.live.ts` (CI's `remote-helper-e2e` job).
