@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -55,6 +55,12 @@ function flush() {
   })
 }
 
+// Every card a test draws, until it is taken down. A test no longer unmounts its
+// card as its last line: the afterEach below takes down whatever is still up, so
+// a test that fails half way cannot leave a dialog or a key listener behind for
+// the next one.
+const drawn = new Set<{ unmount: () => void }>()
+
 function render(ui: React.ReactElement) {
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -62,15 +68,25 @@ function render(ui: React.ReactElement) {
   act(() => {
     root.render(ui)
   })
-  return {
+  let up = true
+  const card = {
     container,
     rerender: (next: React.ReactElement) => act(() => { root.render(next) }),
+    // Safe to call twice: a test may take its card down itself, and afterEach still runs.
     unmount: () => {
+      if (!up) return
+      up = false
+      drawn.delete(card)
       act(() => root.unmount())
       container.remove()
     },
   }
+  drawn.add(card)
+  return card
 }
+
+/** Let the timers a card put off run: a card that goes mid sign-in cancels its flow one turn of the event loop later. */
+const letPutOffWorkRun = () => act(async () => { for (let i = 0; i < 2; i++) await new Promise((r) => setTimeout(r, 0)) })
 
 const allOn: Record<GitHubAuthFeatureKey, boolean> = {
   activePR: true, ci: true, reviews: true, linkedIssues: true, notifications: true, aiCredits: true,
@@ -197,7 +213,16 @@ function typeInto(input: HTMLInputElement, value: string): void {
   })
 }
 
-beforeEach(() => {
+// Each test owns its timers. The cards still up are taken down, then the work
+// they put off runs, all before the next test clears the shared mocks below: a
+// cancel left to fire later would land in the next test, after its beforeEach
+// cleared oauthCancelMock, and satisfy a check on Cancel that Cancel never made.
+afterEach(async () => {
+  for (const card of [...drawn].reverse()) card.unmount()
+  await letPutOffWorkRun()
+})
+
+beforeEach(async () => {
   useGitHubStore.setState({ config: null, profiles: [] } as never)
   useSessionStore.setState({ sessions: [] } as never)
   vi.restoreAllMocks()
@@ -207,6 +232,10 @@ beforeEach(() => {
   oauthCancelMock.mockClear().mockResolvedValue({ ok: true })
   openExternalMock.mockClear().mockResolvedValue(undefined)
   ghcliDetectMock.mockClear().mockResolvedValue({ ok: true, users: [] })
+  // The guard on the afterEach above: a turn of the event loop later, nothing
+  // from an earlier test has landed in this one.
+  await letPutOffWorkRun()
+  expect(oauthCancelMock, 'a cancel left over from the test before has landed in this one').not.toHaveBeenCalled()
 })
 
 describe('AccountPanel', () => {
@@ -224,7 +253,6 @@ describe('AccountPanel', () => {
     ]) {
       expect(r.container.textContent).toContain(label)
     }
-    r.unmount()
   })
 
   it('header shows the pending chip for an uncovered profile and not for a covered one', () => {
@@ -239,7 +267,6 @@ describe('AccountPanel', () => {
     seedGitHub(makeConfig([a]))
     const ra = render(<AccountPanel profile={a} index={0} />)
     expect(ra.container.textContent).not.toContain('re-auth needed')
-    ra.unmount()
   })
 
   it('coverage hint per row: uncovered aiCredits shows "needs user", covered rows show "covered"', () => {
@@ -252,7 +279,6 @@ describe('AccountPanel', () => {
     expect(text).toContain('user')
     // The five covered features show the "covered" marker.
     expect(text).toContain('covered')
-    r.unmount()
   })
 
   it('"Powers 5 of 6" and the bound live session show in the single body', () => {
@@ -265,7 +291,6 @@ describe('AccountPanel', () => {
     const r = render(<AccountPanel profile={b} index={0} />)
     expect(r.container.textContent).toContain('Powers 5 of 6')
     expect(r.container.textContent).toContain('fix the parser')
-    r.unmount()
   })
 
   it('"no live sessions right now" when none are bound', () => {
@@ -274,7 +299,6 @@ describe('AccountPanel', () => {
     seedSessions([makeSession('s1', 'something', undefined)])
     const r = render(<AccountPanel profile={a} index={0} />)
     expect(r.container.textContent).toContain('no live sessions right now')
-    r.unmount()
   })
 
   it('toggling a feature calls setProfileFeature with the inverse', () => {
@@ -288,7 +312,6 @@ describe('AccountPanel', () => {
       sw.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(setProfileFeature).toHaveBeenCalledWith('b', 'aiCredits', false)
-    r.unmount()
   })
 
   it('pending footer + oauth re-auth: ONE button calls reauthProfile and renders the device flow', async () => {
@@ -320,7 +343,6 @@ describe('AccountPanel', () => {
     // Device-flow modal mounted.
     const after = r.container.textContent ?? ''
     expect(after.includes('AB-CD') || after.includes('Sign in with GitHub')).toBe(true)
-    r.unmount()
   })
 
   describe('focus around the re-sign-in card', () => {
@@ -349,10 +371,10 @@ describe('AccountPanel', () => {
 
       act(() => { buttonByText(r.container, 'Cancel')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
       await flush()
+      expect(oauthCancelMock, 'Cancel sends one cancel, for this flow').toHaveBeenCalledTimes(1)
       expect(oauthCancelMock).toHaveBeenCalledWith('f1')
       expect(r.container.textContent, 'the card has gone').not.toContain('AB-CD')
       expect(document.activeElement, 'focus is back on the button that started the sign-in').toBe(reauth)
-      r.unmount()
     })
 
     it('a card that closes while its Settings tab is hidden (the sign-in done after Ctrl+1) gives no focus to the hidden button', async () => {
@@ -377,7 +399,6 @@ describe('AccountPanel', () => {
       await flush()
       expect(r.container.textContent, 'the card has gone').not.toContain('AB-CD')
       expect(document.activeElement, 'no focus is moved into the hidden tab').not.toBe(reauth)
-      r.unmount()
     })
 
     it('under React StrictMode, as the app runs in development, the rehearsal unmount does not pull focus back off the card', async () => {
@@ -388,7 +409,6 @@ describe('AccountPanel', () => {
       const reauth = await startFromItsButton(r.container)
       expect(document.activeElement, 'focus is not back on the button behind the card').not.toBe(reauth)
       expect(document.activeElement?.textContent, 'the card has focus on its own button').toBe('Open GitHub')
-      r.unmount()
     })
 
     it('Tab stays in the card: from Open GitHub round to Copy, and Shift+Tab from Copy round to Open GitHub, never to the button behind it', async () => {
@@ -403,7 +423,6 @@ describe('AccountPanel', () => {
       expect(press('Tab', true), 'the card takes the key').toBe(true)
       expect(document.activeElement?.textContent, 'Shift+Tab round to its last control').toBe('Open GitHub')
       expect(document.activeElement, 'never the button behind the card').not.toBe(reauth)
-      r.unmount()
     })
   })
 
@@ -431,7 +450,6 @@ describe('AccountPanel', () => {
     expect(text).toContain('scope')
     // No device flow.
     expect(text).not.toContain('Sign in with GitHub')
-    r.unmount()
   })
 
   it('gh-cli re-auth renders the computed refresh command and NO device flow', async () => {
@@ -456,7 +474,6 @@ describe('AccountPanel', () => {
     // Driven by plan.command (the exact gh auth refresh line), no device flow.
     expect(text).toContain('gh auth refresh -h github.com -s user')
     expect(text).not.toContain('Sign in with GitHub')
-    r.unmount()
   })
 
   it('"Apply to all accounts" calls applyProfileToAll and is absent with a single profile', () => {
@@ -477,7 +494,6 @@ describe('AccountPanel', () => {
     seedGitHub(makeConfig([a]), { applyProfileToAll })
     const r2 = render(<AccountPanel profile={a} index={0} />)
     expect(buttonByText(r2.container, 'Apply to all accounts')).toBeUndefined()
-    r2.unmount()
   })
 
   it('marks a feature that differs across accounts and leaves agreeing ones unmarked', () => {
@@ -495,7 +511,6 @@ describe('AccountPanel', () => {
     seedGitHub(makeConfig([makeProfile('a', FULL_CAPS, allOn), makeProfile('b', FULL_CAPS, allOn)]))
     const r2 = render(<AccountPanel profile={makeProfile('a', FULL_CAPS, allOn)} index={0} />)
     expect(r2.container.textContent).not.toContain('differs across accounts')
-    r2.unmount()
   })
 
   it('Test button calls testProfile and renders the result', async () => {
@@ -509,7 +524,6 @@ describe('AccountPanel', () => {
     await flush()
     expect(testProfileMock).toHaveBeenCalledWith('a')
     expect(r.container.textContent).toContain('work-user')
-    r.unmount()
   })
 
   it('rename double-fire guard: Enter then blur fires renameProfile once', async () => {
@@ -535,7 +549,6 @@ describe('AccountPanel', () => {
     expect(renameProfile).toHaveBeenCalledTimes(1)
     act(() => { resolveRename() })
     await flush()
-    r.unmount()
   })
 
   it('Remove keeps the confirm() guard: confirm=false does not call removeProfile', () => {
@@ -549,7 +562,6 @@ describe('AccountPanel', () => {
       removeBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(removeProfile).not.toHaveBeenCalled()
-    r.unmount()
   })
 })
 
@@ -589,7 +601,6 @@ describe('the Renew dialog keeps focus where the user put it while the panel re-
 
     expect(press('Escape'), 'Escape is taken').toBe(true)
     expect(document.body.querySelector('input[type="password"]'), 'and it still closes the dialog').toBeNull()
-    r.unmount()
   })
 
   it('a parent that passes a new inline onClose: a re-render moves no focus off a later control, and Escape calls the onClose passed last', async () => {
@@ -608,7 +619,6 @@ describe('the Renew dialog keeps focus where the user put it while the panel re-
     press('Escape')
     expect(closedWith, 'Escape closes the dialog once').toHaveBeenCalledTimes(1)
     expect(closedWith, 'through the onClose of the last render').toHaveBeenCalledWith(1)
-    r.unmount()
   })
 })
 
@@ -652,7 +662,6 @@ describe('AccountPanel: a refused save is not left as an unhandled rejection', (
     const r = render(<AccountPanel profile={b} index={0} />)
     expect(await unhandledAfterClick(switchFor(r.container, 'AI credits usage'))).toEqual([])
     expect(setProfileFeature.calls).toEqual([['b', 'aiCredits', false]])
-    r.unmount()
   })
 
   it('Apply to all accounts', async () => {
@@ -663,7 +672,6 @@ describe('AccountPanel: a refused save is not left as an unhandled rejection', (
     const r = render(<AccountPanel profile={a} index={0} />)
     expect(await unhandledAfterClick(buttonByText(r.container, 'Apply to all accounts')!)).toEqual([])
     expect(applyProfileToAll.calls).toEqual([['a']])
-    r.unmount()
   })
 
   it('Remove', async () => {
@@ -674,7 +682,6 @@ describe('AccountPanel: a refused save is not left as an unhandled rejection', (
     const r = render(<AccountPanel profile={a} index={0} />)
     expect(await unhandledAfterClick(buttonByText(r.container, 'Remove')!)).toEqual([])
     expect(removeProfile.calls).toEqual([['a']])
-    r.unmount()
   })
 })
 
@@ -686,7 +693,6 @@ describe('AccountsSection', () => {
     expect(r.container.textContent).toContain('No auth profiles yet')
     // and the primary add button
     expect(r.container.textContent).toContain('Sign in with GitHub')
-    r.unmount()
   })
 
   it('renders one AccountPanel per profile', () => {
@@ -695,6 +701,5 @@ describe('AccountsSection', () => {
     const r = render(<AccountsSection />)
     expect(r.container.textContent).toContain('Work')
     expect(r.container.textContent).toContain('Personal')
-    r.unmount()
   })
 })

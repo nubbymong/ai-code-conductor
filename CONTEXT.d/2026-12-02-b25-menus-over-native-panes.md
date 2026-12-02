@@ -151,6 +151,17 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   containment did not see it (a dialog inside the shell counts as the shell's own, which the
   introduction's page needs), so `useContainFocus` now gives way to an active containment drawn inside
   its own surface: the innermost one wins, and Tab is never left uncontained.
+- **Each sign-in test owns its timers (follow-up 7, tests only).** The card's cancel on unmount
+  waits one turn of the event loop, and `account-panel.test.tsx` took each card down as the last
+  line of its test, so a cancel put off by one test fired inside the next, after that test's
+  `beforeEach` had cleared the shared `oauthCancelMock`. The check that Cancel sends a cancel then
+  passed even when Cancel sent nothing. Now an `afterEach` takes down whatever a test left up and
+  lets the put-off work run before the next test clears any mock; a test that fails half way can
+  no longer leave a dialog or a key listener mounted for the next one; a guard at the end of
+  `beforeEach` fails the test that finds a cancel left over from the one before; and the Cancel
+  check counts, exactly one cancel for the flow. `github-sign-in-card.test.tsx` and
+  `tab-on-screen.test.tsx` got the same drain in their teardowns (tab-on-screen takes the card
+  down while its bridge is still there, then drops the bridge). No product code changed.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).

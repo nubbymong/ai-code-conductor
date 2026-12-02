@@ -76,9 +76,13 @@ beforeEach(() => {
   mounted = true
 })
 
-afterEach(() => {
+// Each test owns its timers. A card still up goes with the test, and the cancel
+// it puts off by one turn goes out now, to this test's bridge, before the
+// bridge is put back: nothing is left to fire inside the next test.
+afterEach(async () => {
   if (mounted) act(() => { root.unmount() })
   container.remove()
+  await turns()
   const w = window as unknown as { electronAPI: unknown; electronPlatform?: unknown }
   w.electronAPI = apiBefore
   w.electronPlatform = platformBefore

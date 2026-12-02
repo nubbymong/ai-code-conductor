@@ -95,12 +95,18 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
 })
-afterEach(() => {
+// Each test owns its timers: whatever is still up goes with the test, and the
+// work it puts off by one turn (a sign-in card cancels its flow that late) runs
+// now, not inside the next test.
+afterEach(async () => {
   act(() => { root.unmount() })
+  await drain()
   container.remove()
 })
 
 const mount = (el: React.ReactElement) => act(() => { root.render(el) })
+/** Let a turn of the event loop pass, with React's queue flushed. */
+const drain = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
 const aMenu = () => <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />
 const aDialog = () => <DialogOverlay testId="a-dialog"><div>Rename</div></DialogOverlay>
@@ -542,9 +548,15 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
       }
       ;(window as any).electronAPI = { github }
     })
-    afterEach(() => { delete (window as any).electronAPI })
+    // The card still up goes first, and the cancel it puts off goes out to this
+    // test's bridge; only then is the bridge dropped.
+    afterEach(async () => {
+      act(() => { root.unmount() })
+      await drain()
+      delete (window as any).electronAPI
+    })
 
-    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    const settle = drain
     const signInButton = () => [...document.body.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Sign in with GitHub'))!
     const buttonNamed = (name: string) => [...document.body.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === name)!
     const codeCard = () => container.querySelector('[data-testid="memory-page"] [role="dialog"]')
