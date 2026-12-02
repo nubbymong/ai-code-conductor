@@ -28,6 +28,12 @@
  * confirm (useClickOutside) and the focus trap (useFocusTrap). Each asks
  * useSurfaceOnScreen() and hears nothing while its tab is hidden; the
  * architecture guard holds every other one to the same rule.
+ *
+ * Follow-up 3: two layers a listing had put outside every tab on a wrong
+ * premise. The Settings page draws its own Replay Training walkthrough
+ * (TrainingWalkthrough, help mode), and AddProfileModal's focus trap, held on
+ * the body for its portalled form, stayed live over the inline device flow it
+ * returns instead (closing the dialog unseen and leaving the sign-in polling).
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -58,6 +64,10 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { default: CloudAgentsPage } = await import('../../../src/renderer/components/CloudAgentsPage')
 const { useCloudAgentStore } = await import('../../../src/renderer/stores/cloudAgentStore')
 const { default: AiUsagePopover } = await import('../../../src/renderer/components/AiUsagePopover')
+const { default: AddProfileModal } = await import('../../../src/renderer/components/github/config/AddProfileModal')
+const { default: TrainingWalkthrough } = await import('../../../src/renderer/components/TrainingWalkthrough')
+const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 
 const store = usePaneOcclusionStore
 const menus = () => store.getState().menus
@@ -481,6 +491,96 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
     const e = pressOn(last, 'Tab')
     expect(e.defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(document.querySelector('[data-testid="first"]'))
+  })
+})
+
+describe('two layers the first listing got wrong (follow-up 3)', () => {
+  describe('the Replay Training walkthrough the Settings page draws (help mode)', () => {
+    it('left open, then Ctrl+1 to a session: Escape in the terminal reaches it, and the card stays; back on Settings it closes on Escape', () => {
+      const update = vi.fn()
+      const before = { meta: useAppMetaStore.getState().meta, update: useAppMetaStore.getState().update, settings: useSettingsStore.getState().settings }
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } })
+      useAppMetaStore.setState({ meta: { lastTrainingVersion: '' }, update } as never)
+      try {
+        const onClose = vi.fn()
+        hiddenThenShown({
+          in: 'page',
+          layer: <TrainingWalkthrough onClose={onClose} showAll mode="help" />,
+          acted: () => onClose.mock.calls.length,
+        })
+        // It was drawn the whole time (a hidden page keeps it mounted), and closing stamped the tour as seen.
+        expect(container.querySelector('[data-testid="memory-page"] [role="dialog"]')).toBeTruthy()
+        expect(update).toHaveBeenCalledTimes(1)
+      } finally {
+        useAppMetaStore.setState({ meta: before.meta, update: before.update } as never)
+        useSettingsStore.setState({ settings: before.settings })
+      }
+    })
+  })
+
+  describe('the GitHub add-account dialog, with its sign-in code showing', () => {
+    const flow = { flowId: 'flow-1', userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', interval: 5, expiresIn: 900 }
+    let github: { ghcliDetect: ReturnType<typeof vi.fn>; oauthStart: ReturnType<typeof vi.fn>; oauthPoll: ReturnType<typeof vi.fn>; oauthCancel: ReturnType<typeof vi.fn> }
+    beforeEach(() => {
+      github = {
+        ghcliDetect: vi.fn().mockResolvedValue({ ok: true, users: [] }),
+        oauthStart: vi.fn().mockResolvedValue(flow),
+        oauthPoll: vi.fn(() => new Promise(() => {})), // the sign-in is still waiting on the browser
+        oauthCancel: vi.fn().mockResolvedValue(undefined),
+      }
+      ;(window as any).electronAPI = { github }
+    })
+    afterEach(() => { delete (window as any).electronAPI })
+
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    const signInButton = () => [...document.body.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Sign in with GitHub'))!
+
+    it('left open on Settings, then Ctrl+1 to a session: Escape in the terminal reaches it, nothing closes, the sign-in is not abandoned; back on Settings Escape cancels it', async () => {
+      const onClose = vi.fn()
+      const terminalKey = vi.fn()
+      const at = (view: 'sessions' | 'memory') => (
+        <Shell view={view} page={<AddProfileModal onClose={onClose} />} session={<TerminalStandIn onKey={terminalKey} />} />
+      )
+      await act(async () => { root.render(at('memory')) })
+      await settle()
+      await act(async () => { signInButton().click() })
+      await settle()
+      expect(github.oauthStart).toHaveBeenCalledTimes(1)
+      expect(container.querySelector('[data-testid="memory-page"]')?.textContent, 'the code shows, inline on the Settings page').toContain('ABCD-1234')
+
+      // Ctrl+1: the session is in front, Settings (and the code card) hidden but mounted.
+      await act(async () => { root.render(at('sessions')) })
+      const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      await settle()
+      expect(terminalKey, 'the key reaches the terminal').toHaveBeenCalledTimes(1)
+      expect(e.defaultPrevented, 'nothing hidden prevents it').toBe(false)
+      expect(onClose, 'the dialog is not closed unseen').not.toHaveBeenCalled()
+      expect(github.oauthCancel, 'the sign-in is not abandoned').not.toHaveBeenCalled()
+      expect(container.querySelector('[data-testid="memory-page"]')?.textContent, 'the code card is still there').toContain('ABCD-1234')
+
+      // Back on Settings the code card is in front: Escape runs its own cancel, which releases the code and returns to the form.
+      await act(async () => { root.render(at('memory')) })
+      pressEscapeOn(document.body)
+      await settle()
+      expect(github.oauthCancel).toHaveBeenCalledTimes(1)
+      expect(github.oauthCancel).toHaveBeenCalledWith('flow-1')
+      expect(onClose, 'cancelling the sign-in leaves the dialog open').not.toHaveBeenCalled()
+      expect(document.body.textContent).not.toContain('ABCD-1234')
+      expect(signInButton(), 'the form is back').toBeTruthy()
+    })
+
+    it('the form, portalled onto document.body, is still on screen when Settings is hidden: it keeps Escape and closes', async () => {
+      const onClose = vi.fn()
+      const at = (view: 'sessions' | 'memory') => (
+        <Shell view={view} page={<AddProfileModal onClose={onClose} />} session={<TerminalStandIn onKey={noop} />} />
+      )
+      await act(async () => { root.render(at('memory')) })
+      await settle()
+      await act(async () => { root.render(at('sessions')) })
+      expect(signInButton(), 'the dialog stays drawn over the session').toBeTruthy()
+      pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
   })
 })
 

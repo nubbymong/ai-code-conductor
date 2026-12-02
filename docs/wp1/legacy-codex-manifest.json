@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T06:41:47.931Z",
-  "head": "e93b7e9fb2f744a205420a29602744d4ab645ca1",
-  "tree": "4c3107aaaec1359b903503f1bba85b6586981b44",
+  "generatedAt": "2026-12-02T07:05:46.338Z",
+  "head": "d57ee3162633f714137e79aedb194ac370a9d00d",
+  "tree": "95efc19b6b863ed7e30972377720322d8c651464",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5230,7 +5230,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 8
     },
     {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",

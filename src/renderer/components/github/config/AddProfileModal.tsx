@@ -59,13 +59,16 @@ export default function AddProfileModal({ onClose }: Props) {
   }, [])
 
   // Escape closes the dialog through the trap's onEscape, so no
-  // useDialogEscape here. One caveat: the trap listens on `document` in the
-  // bubble phase, so while the device flow below is up -- it calls
-  // useDialogEscape, which is window-capture -- Escape cancels the OAuth poll
-  // and leaves this dialog open. Innermost wins, deliberately. onBody: the
-  // dialog below portals onto document.body, so it stays on screen when the
-  // Settings tab is hidden, and this hook runs outside that portal.
-  useFocusTrap(dialogRef, true, onClose, { onBody: true })
+  // useDialogEscape here. The trap is on only while this component draws its
+  // own portalled form: once the device flow starts, this component returns
+  // OAuthDeviceFlow inline in its tab, before the portal, and the trap is off.
+  // OAuthDeviceFlow has its own useDialogEscape, which follows its tab, and
+  // runs the cancel that releases the device code. Left on, `{ onBody: true }`
+  // would have the trap hear Escape from a hidden Settings tab and close this
+  // dialog unseen, with the sign-in still polling. onBody: the form below
+  // portals onto document.body, so it stays on screen when the Settings tab is
+  // hidden, and this hook runs outside that portal.
+  useFocusTrap(dialogRef, !oauthFlow, onClose, { onBody: true })
 
   const startOAuth = async () => {
     setStarting(true)

@@ -71,7 +71,12 @@
 // the account on a 1 typed into a page's field), or that portals itself and
 // holds with `{ onBody: true }` (it stays on screen when its tab hides), or is
 // listed in KEYS_OUTSIDE_TABS with why: drawn outside every tab, or an
-// app-wide shortcut meant to work from any tab.
+// app-wide shortcut meant to work from any tab. "Drawn outside every tab" is a
+// claim about WHERE a component is mounted, so it is checked per mount site
+// (DRAWN_FROM): the files that can draw the component are pinned, and App.tsx
+// must keep each of them out of TabOnScreen, renderPage and renderSessions.
+// Keyed by component alone, the first listing put TrainingWalkthrough there
+// while the Settings page drew a second one inline in its own tab.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -143,8 +148,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'the tip card: a window-level card App draws outside every tab' },
   'src/renderer/components/GuidedTour.tsx#GuidedTour': { listeners: 1, why:
     'the guided tour: a window-level overlay App draws outside every tab' },
-  'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': { listeners: 1, why:
-    'the walkthrough: a window-level overlay App draws outside every tab' },
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': { listeners: 1, why:
     'the End notice: a window-level dialog App draws outside every tab, above every other dialog' },
   'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': { listeners: 1, why:
@@ -175,6 +178,40 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'Agent Canvas, which this change may not touch: Escape closes its history menu in a hidden session too; left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
   'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary': { listeners: 1, why:
     "Agent Canvas, which this change may not touch: its / and Escape act only on the library's own search box, which a hidden tab cannot focus, and / is taken from no field" },
+}
+
+/**
+ * The KEYS_OUTSIDE_TABS entries that say "drawn outside every tab", with the
+ * proof: the files whose components can draw it. A component is drawn by the
+ * ones that render it (a JSX element `<Name`), and those by the ones that
+ * render them, up to the root; this is every file on those paths (its own file
+ * too, when it renders itself or a sibling does). An entry above is keyed by
+ * component, but a component can be drawn from more than one place, and the
+ * listing was wrong exactly that way once: TrainingWalkthrough was filed as a
+ * window-level overlay App draws, while the Settings page draws a second one
+ * inline in its own tab (follow-up 3). So the premise is checked per mount
+ * site: a new mount in another file fails here until someone has checked that
+ * place is outside every tab too (or has given the component the on-screen
+ * check and taken it off KEYS_OUTSIDE_TABS).
+ * Keyed like KEYS_OUTSIDE_TABS.
+ */
+const DRAWN_FROM: Record<string, string[]> = {
+  'src/renderer/components/Sidebar.tsx#Sidebar': ['src/renderer/App.tsx'],
+  'src/renderer/components/TabBar.tsx#TabBar': ['src/renderer/App.tsx'],
+  'src/renderer/components/TipCard.tsx#TipCard': ['src/renderer/App.tsx'],
+  'src/renderer/components/GuidedTour.tsx#GuidedTour': ['src/renderer/App.tsx'],
+  'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': ['src/renderer/App.tsx'],
+  // the dock is the sidebar's: App draws the Sidebar, the Sidebar the dock, the dock this
+  'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx', 'src/renderer/components/sidebar/AskConductorDock.tsx'],
+  // the footer's: App draws the BottomBar, which draws the account statusline
+  'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': ['src/renderer/App.tsx', 'src/renderer/components/BottomBar.tsx', 'src/renderer/components/MultiAccountStatusline.tsx'],
+  'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx'],
+  // the setup flow's step (OnboardingHarness) and the one-time takeover (HelloCodexHost)
+  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': ['src/renderer/App.tsx', 'src/renderer/onboarding/HelloCodex.tsx', 'src/renderer/onboarding/OnboardingHarness.tsx'],
+  'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': ['src/renderer/App.tsx'],
+  'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': ['src/renderer/App.tsx'],
+  // nothing draws it
+  'src/renderer/components/DebugPanel.tsx#DebugPanel': [],
 }
 
 type N = { type: string; loc?: { start: { line: number } }; [k: string]: any }
@@ -346,6 +383,15 @@ const childPortals = new Set<string>()
  * content (RowMenu, the usage chip).
  */
 const portalsOwnSurface = new Set<string>()
+/**
+ * Every component under src/renderer, with its file and the components it
+ * renders directly (filled by scan()). A mount outside any component (a table
+ * of steps whose `render` arrows build elements, in OnboardingHarness) counts
+ * for every component its file defines.
+ */
+const componentList: Array<{ file: string; name: string; renders: Set<string> }> = []
+/** Every `<Name` mount outside any component, by file (filled by scan()): a file with no component of its own still shows up. */
+const looseMounts: Array<{ file: string; name: string }> = []
 
 const isCreatePortal = (callee: N | undefined): boolean =>
   (callee?.type === 'Identifier' && callee.name === 'createPortal') ||
@@ -385,10 +431,18 @@ function scan(): Scanned[] {
   const components: Array<{ name: string; calls: boolean; renders: Set<string> }> = []
   for (const full of tsxFiles(RENDERER)) {
     const { file, program } = programOf(full)
+    const firstOfFile = componentList.length
     walk(program, (n, ancestors) => {
+      if (n.type === 'JSXOpeningElement' && n.name?.type === 'JSXIdentifier' && isPascal(n.name.name) && !ownerOf(ancestors)) {
+        looseMounts.push({ file, name: n.name.name })
+      }
       if (FUNCTIONS.has(n.type)) {
         const name = functionName(n, ancestors)
-        if (isPascal(name)) components.push({ name, calls: hookCalls(n) !== 'none', renders: rendered(n) })
+        if (isPascal(name)) {
+          const renders = rendered(n)
+          components.push({ name, calls: hookCalls(n) !== 'none', renders })
+          componentList.push({ file, name, renders: new Set(renders) })
+        }
       }
       if (n.type !== 'CallExpression') return
       const site = { file, component: ownerOf(ancestors)?.name ?? '(module)', line: n.loc?.start.line ?? 0 }
@@ -402,6 +456,9 @@ function scan(): Scanned[] {
         keyHookCalls.push({ ...site, hook: n.callee.name, onBody: saysOnBody(n.arguments?.[3]) })
       }
     })
+    for (let i = firstOfFile; i < componentList.length; i++) {
+      for (const m of looseMounts) if (m.file === file) componentList[i].renders.add(m.name)
+    }
     walk(program, (n, ancestors) => {
       let what: string | null = null
       /** The element the layer is drawn by, when there is one. */
@@ -692,5 +749,62 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       'a key listener was added to (or taken from) a listed component: check the new one is also outside every tab or app-wide (or give it the on-screen check), then update the count; remove an entry whose component now asks useSurfaceOnScreen()',
     ).toEqual([])
     for (const [k, e] of Object.entries(KEYS_OUTSIDE_TABS)) expect(e.why.trim().length, k).toBeGreaterThan(20)
+  })
+
+  /**
+   * What can draw a component: the components that render it, those that render
+   * them, and so on up to the root (App, where the window-level layers are
+   * drawn: going further up only finds main.tsx), and the files they are in.
+   */
+  const drawnBy = (name: string): { names: Set<string>; files: string[] } => {
+    const names = new Set([name])
+    const files = new Set<string>()
+    for (let grew = true; grew;) {
+      grew = false
+      for (const c of componentList) {
+        if (![...c.renders].some((r) => names.has(r))) continue
+        files.add(c.file)
+        if (!names.has(c.name) && c.name !== 'App') { names.add(c.name); grew = true }
+      }
+    }
+    for (const m of looseMounts) if (names.has(m.name) && m.name !== 'App') files.add(m.file)
+    return { names, files: [...files].sort() }
+  }
+  const drawnFrom = (name: string): string[] => drawnBy(name).files
+
+  it('every entry that says it is drawn outside every tab is drawn only from the files pinned for it (a second mount inside a page tab fails here)', () => {
+    const wrong = Object.entries(DRAWN_FROM)
+      .filter(([k, pinned]) => JSON.stringify(drawnFrom(k.split('#')[1])) !== JSON.stringify([...pinned].sort()))
+      .map(([k, pinned]) => `${k}: drawn from ${JSON.stringify(drawnFrom(k.split('#')[1]))}, pinned at ${JSON.stringify(pinned)}`)
+    expect(
+      wrong,
+      'a component listed as outside every tab is drawn from a file the pin does not name: open that place and check it is outside every tab too (App.tsx outside TabOnScreen, the sidebar, the footer). If it is drawn inside a page tab or the session area (the Settings page drew a second TrainingWalkthrough), give the component the on-screen check (useSurfaceOnScreen()) and take it off KEYS_OUTSIDE_TABS and DRAWN_FROM; otherwise update the pin',
+    ).toEqual([])
+  })
+
+  it('in App.tsx, nothing that draws a pinned component sits inside a kept-mounted tab (TabOnScreen, renderPage, renderSessions)', () => {
+    const inTabs = new Set<string>()
+    walk(programOf(join(RENDERER, 'App.tsx')).program, (n, ancestors) => {
+      if (n.type === 'JSXElement' && pascalNameOf(n) === 'TabOnScreen') for (const r of rendered(n)) inTabs.add(r)
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && (n.id.name === 'renderPage' || n.id.name === 'renderSessions') && n.init) {
+        for (const r of rendered(n.init)) inTabs.add(r)
+      }
+    })
+    // The scan reads the tabs: what App keeps mounted there is found.
+    for (const k of ['TerminalView', 'SettingsPage', 'GitHubPanel']) expect(inTabs.has(k), k).toBe(true)
+    const inside = Object.keys(DRAWN_FROM)
+      .map((k) => [k, [...drawnBy(k.split('#')[1]).names].filter((n) => inTabs.has(n))] as const)
+      .filter(([, hit]) => hit.length > 0)
+      .map(([k, hit]) => `${k}: App draws ${hit.join(', ')} inside a tab`)
+    expect(inside, 'a component listed as outside every tab, or one that draws it, is mounted inside a TabOnScreen block or renderPage/renderSessions in App.tsx: move it out, or give it the on-screen check').toEqual([])
+  })
+
+  it('every DRAWN_FROM pin names a KEYS_OUTSIDE_TABS entry, and the scan finds a drawn-from path for the ones that are mounted (a broken scan cannot pass empty)', () => {
+    const stray = Object.keys(DRAWN_FROM).filter((k) => !(k in KEYS_OUTSIDE_TABS))
+    expect(stray, 'a pin for a component that is no longer listed: remove it').toEqual([])
+    // The components the report named: mounted from one place or more, all outside the tabs.
+    expect(drawnFrom('SettingsPage'), 'the scan reads JSX mounts').toContain('src/renderer/App.tsx')
+    expect(drawnFrom('TrainingWalkthrough'), 'the Settings page draws its own walkthrough, which the scan must see').toContain('src/renderer/components/SettingsPage.tsx')
+    expect(drawnFrom('Sidebar')).toEqual(['src/renderer/App.tsx'])
   })
 })
