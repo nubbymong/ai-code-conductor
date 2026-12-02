@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T10:36:03.918Z",
-  "head": "38928129f7abadfc0e566cd1be2ac12e22dd9566",
-  "tree": "cc44d3dca1b4da928073a1a0bece3d1e23190ae0",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-02T11:10:48.681Z",
+  "head": "3eaf69410c3df42078b60805dbc2626ca3446182",
+  "tree": "ca2a8fe166d56631b8121a41e541a2b9887f0de2",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 195
+      "lineCount": 196
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 206
+      "lineCount": 208
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -8259,7 +8259,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 78
+      "lineCount": 80
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -9785,7 +9785,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 561,
+      "lineCount": 568,
       "truncated": true
     },
     {
