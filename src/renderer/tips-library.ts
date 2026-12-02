@@ -534,6 +534,22 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.25 (aicc_planning#497): a right-click pastes on the input line only.
+    id: 'tip.right-click-paste',
+    category: 'productivity',
+    complexity: 'simple',
+    priority: 43,
+    variants: {
+      primary: {
+        shortText: 'Right-click pastes on the input line',
+        title: 'Right-Click to Paste',
+        body: 'With **Classic terminal copy/paste** on (**Settings, General**, under Terminal; it is on by default), select text and **right-click** to copy it. With nothing selected, a **right-click on the input line** pastes the clipboard\'s text straight in: the row your cursor is on, or for Claude Code and Codex the rows of the box around the prompt.\n\nA right-click anywhere else in the terminal -- the output above, a blank row, the edge of the pane -- never pastes. It opens the terminal menu, with **Copy**, **Paste** and **Repaint terminal**, so a paste there is one more click, and a stray click cannot put text in your prompt.',
+        focusHint: 'Any terminal -- right-click on the prompt line',
+      },
+    },
+  },
+
+  {
     id: 'tip.ask-conductor-skill',
     category: 'productivity',
     complexity: 'simple',
@@ -1140,6 +1156,26 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.25 (aicc_planning#481): a Codex session on a Linux machine.
+    id: 'tip.codex-on-machine',
+    category: 'sessions',
+    complexity: 'advanced',
+    priority: 23,
+    provider: 'codex',
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Run Codex on a Linux machine',
+        title: 'Codex on a Linux Machine',
+        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, add the Linux machine on the **Machines** page, install Codex there, and press **Check**. Under **Accounts** on its card, press **Sign in** on a Codex account and approve the code in your browser. The sign-in stays on that machine.\n\nThen, in a saved config, pick **Codex**, then **SSH** or **SSH Persistent** and the account (or none, to use the machine\'s own Codex sign-in). Codex runs through the session helper, with its terminal, the Conductor\'s tools, its status line and account name, the Watchdog, and **Alt+V** and **Snap** for pictures.\n\nThe first session on each account there opens on Codex\'s own **Hooks need review** screen: choose **Trust all and continue**, or the attention mark and the status line stay off.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- a Linux machine\'s card, Check and Accounts',
+      },
+    },
+  },
+
+  {
     id: 'tip.codex-accounts-reviewer',
     category: 'sessions',
     complexity: 'intermediate',
@@ -1679,9 +1715,9 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Run a Claude Code SSH tab through the session helper',
+        shortText: 'Run a Claude Code or Codex SSH tab through the helper',
         title: 'Remote Sessions Through the Session Helper',
-        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell, and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses, and its message says how many it removed and how many it kept.',
+        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',

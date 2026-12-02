@@ -547,17 +547,17 @@ describe('Hello Codex: the pages', () => {
   // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): amended again. Codex runs
   // on a Linux machine through the session helper, a preview off by default;
   // the dialog offers SSH for Codex and says how it runs there.
-  it('AC8 (amended): the first page says Codex sessions run on this computer only unless the remote sessions preview is on; the launch page says SSH runs Codex through the session helper only and the dialog says so', async () => {
+  it('AC8 (amended): the first page says Codex sessions run on this computer and, as a preview, on a Linux machine; the launch page says SSH runs Codex through the session helper only and the dialog says so', async () => {
     await render(h(HelloCodex, { onFinish: vi.fn() }))
-    expect(pageText()).toContain('Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper.')
+    expect(pageText()).toContain('Codex sessions run on this computer, and, as a preview that is off by default, on a Linux machine through the session helper.')
     expect(byTest('hc-local-note')!.textContent).toBe('Local sessions; other machines in preview')
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')
-    expect(pageText()).toContain("Other machines in preview. SSH and SSH Persistent run Codex through the session helper only, on that machine's own sign-in, and the dialog says so.")
+    expect(pageText()).toContain('Other machines in preview. SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so.')
     expect(pageText()).not.toContain('The SSH options are off for Codex')
     expect(byTest('hc-art-launch')!.textContent).toContain('SSHThrough the session helper (preview)')
     // And the dialog does say so, in the words the page points at.
-    expect(src('src/renderer/components/SessionDialog.tsx')).toContain("On another machine Codex runs through the session helper only, on that machine\\'s own Codex sign-in")
+    expect(src('src/renderer/components/SessionDialog.tsx')).toContain("On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\\'s own Codex sign-in)")
   })
 
   it('O5 (owner decision 2026-10-11): the Accounts page neither offers nor draws the Codex sign-in already on this computer', async () => {
@@ -765,9 +765,9 @@ describe('Hello Codex: presentation and copy', () => {
   // confirmed at each launch", went with O5 (owner decision 2026-10-11): the
   // Codex sign-in already on this computer is no longer offered, so neither
   // the pages nor the card offer it now.
-  it('AC14: the Feature Guide and app-knowledge entries say what the pages say: local only, the reviewer default; neither the pages nor the card offer an existing sign-in (O5)', async () => {
+  it('AC14: the Feature Guide and app-knowledge entries say what the pages say: runs on this computer, the reviewer default; neither the pages nor the card offer an existing sign-in (O5)', async () => {
     const STATEMENTS: Array<[string, string]> = [
-      ['local only', 'Codex sessions run on this computer only'],
+      ['runs on this computer', 'Codex sessions run on this computer'],
       ['the reviewer default', 'Code reviews use the reviewer default, or the default if none is set'],
     ]
     // What offered the sign-in already on this computer, on the pages and the card.
@@ -796,7 +796,7 @@ describe('Hello Codex: presentation and copy', () => {
     // And the guide's search finds the app-knowledge entry by what it says.
     const search = container.querySelector('[data-ux-id="search"]') as HTMLInputElement
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => { setValue.call(search, 'Codex sessions run on this computer only'); search.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => { setValue.call(search, 'Codex sessions run on this computer'); search.dispatchEvent(new Event('input', { bubbles: true })) })
     expect(container.textContent).toContain(codex!.title)
   })
 })

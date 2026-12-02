@@ -262,7 +262,8 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper, on its Codex account signed in on that machine, or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
+      'Codex sessions run on this computer, and, as a preview that is off by default, on a Linux machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
+      'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
       'The session header has a **Restart** menu: Restart carries on with the same conversation, or **Restart and pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
@@ -310,7 +311,7 @@ export const trainingSteps: TrainingStep[] = [
       'Each direction has **its own switch** in Settings, General, Built-in Tools, naming the account reviews will use and, when a review cannot run, why',
       'Codex reviews run on a Codex account added in this app; a sign-in that must be confirmed at each launch cannot review',
       'Offered only while a review could run, and skipped when the working directory is missing or is your home folder',
-      'A Claude Code tab through the session helper on a Linux machine (a preview, Windows) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; Linux x86-64 machines so far, and the last line names the machine',
+      'A Claude Code tab through the session helper on a Linux machine (a preview, Windows) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; so can a Codex session there ask for a Claude review, on that machine\'s own Claude Code sign-in. Linux x86-64 machines so far, and the last line names the machine',
       'On macOS, Claude reviews use your normal Claude sign-in',
     ],
     howToTrigger: [
@@ -357,8 +358,8 @@ export const trainingSteps: TrainingStep[] = [
       'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
     ],
     // A Codex session on another machine runs through the session helper
-    // only, never on the usual SSH path these lines describe (its tools over
-    // the helper's relay are plan phase 3), so the SSH lines go.
+    // only, never on the usual SSH path these lines describe, so the SSH
+    // lines go.
     withoutClaude: {
       summary:
         'Browser automation via a global MCP server -- every session shares one Chrome instance. Take screenshots, navigate, click, type, and inspect pages without leaving the terminal.',
@@ -687,7 +688,7 @@ export const trainingSteps: TrainingStep[] = [
       'SSH tabs and their partner terminals, a terminal run as administrator, and the tabs the app opens for a sign-in or to install or update a program start as before',
       'On Windows, the Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included) you added for remote sessions through the session helper (preview), with Add, Check and Remove, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End. Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**; with many machines, filter them by name, kind or status and sort them by last seen, name or kind',
       'On Windows, each Linux machine\'s card also lists your accounts under **Accounts**, folded to one line until you open it, and **How remote tabs work** beside the section\'s title says how they sign in (a preview, for Claude Code and Codex accounts): **Sign in** on an account\'s row runs that assistant\'s own sign-in there and the sign-in stays on that machine, **Sign out** ends it, **Check** reads who is signed in, and **Remove** signs the accounts out first. A Claude Code tab or Codex session through the helper starts on its config\'s account, a notice offers a way on when that account is not signed in there, and **Switch Account** works on the tab',
-      'In a Claude Code tab through the helper on a Linux machine (a preview, from the Windows app), **Alt+V**, **Ctrl+V** with only a picture on the clipboard, and **Snap** send the picture to the machine and press Claude Code\'s own paste key there, so it shows as [Image #1]. A **Codex review** asked for from that tab runs on the machine, on its own Codex sign-in, and a **Claude review** asked for from a Codex session there runs on the machine too, on its own Claude Code sign-in (x86-64 so far). After an update, press **Check** once for each machine: it also removes the earlier copies of the helper there that no session there still uses, and its message says how many it removed and how many it kept',
+      'In a Claude Code tab through the helper on a Linux machine (a preview, from the Windows app), **Alt+V**, **Ctrl+V** with only a picture on the clipboard, and **Snap** send the picture to the machine and press Claude Code\'s own paste key there, so it shows as [Image #1]. A **Codex session** there takes pictures the same way: Codex reads the picture on the machine with its own paste, from a private socket the helper makes for that session alone. A **Codex review** asked for from a Claude Code tab runs on the machine, on its own Codex sign-in, and a **Claude review** asked for from a Codex session there runs on the machine too, on its own Claude Code sign-in (x86-64 so far). After an update, press **Check** once for each machine: it also removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed and how much space they took',
       'The page reads when you open it, when you come back to its tab and on **Refresh**',
     ],
     howToTrigger: [

@@ -157,7 +157,7 @@ test.describe('Codex saved config (WP2 account binding)', () => {
     await transportCard('ssh').click()
     await expect(provider('codex')).toBeEnabled()
     await providerCard('codex').click()
-    await expect(page.locator('[data-testid="codex-ssh-note"]')).toHaveText("On another machine Codex runs through the session helper only, on that machine's own Codex sign-in: turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.")
+    await expect(page.locator('[data-testid="codex-ssh-note"]')).toHaveText("On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine's own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.")
 
     // Codex first: SSH and SSH Persistent are offered; on this computer no note.
     await transportCard('local').click()

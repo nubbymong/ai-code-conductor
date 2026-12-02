@@ -54,7 +54,7 @@ describe('ProviderSegmentedControl', () => {
     expect(codex.disabled).toBe(false)
     act(() => { codex.click() })
     expect(picked).toEqual(['codex'])
-    expect(el.textContent).toContain('through the session helper only, on that machine\'s own sign-in')
+    expect(el.textContent).toContain('through the session helper only, on a Codex account signed in on that machine or on its own sign-in')
     expect(el.textContent).not.toMatch(/not available for SSH/)
     act(() => root?.unmount())
     host?.remove()

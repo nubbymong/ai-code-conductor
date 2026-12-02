@@ -177,7 +177,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
           : { lead: 'Sessions as tabs.', rest: 'Codex sessions open as tabs, like any other session.' },
         // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on a Linux
         // machine through the session helper, a preview that is off by default.
-        { lead: 'On this computer.', rest: 'Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can run on a Linux machine through the session helper.' },
+        { lead: 'On this computer.', rest: 'Codex sessions run on this computer, and, as a preview that is off by default, on a Linux machine through the session helper.' },
       ],
       localNote: 'Local sessions; other machines in preview',
     },
@@ -199,7 +199,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
       points: [
         { lead: 'Pick Codex.', rest: "In New saved config, choose the Codex card and an account. The project folder is Codex's workspace." },
         { lead: 'Resume where you left off.', rest: 'In a Codex session\'s Restart menu, "Restart and pick a conversation" offers its recent conversations in the terminal: type a number to pick one, n for a new one.' },
-        { lead: 'Other machines in preview.', rest: "SSH and SSH Persistent run Codex through the session helper only, on that machine's own sign-in, and the dialog says so." },
+        { lead: 'Other machines in preview.', rest: "SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so." },
         // O3 C8: the one-time prompt every Codex account meets (2.1.1-beta.2).
         { lead: 'Trust the hooks once.', rest: "For the attention dot, Codex asks once per account to review this app's hooks: choose Trust all and continue." },
       ],

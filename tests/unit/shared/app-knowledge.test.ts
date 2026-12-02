@@ -2885,7 +2885,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // session has yet, and the rest stays named until phases 3 to 5 land.
   it('Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
     expect(body('codex')).not.toContain('In this release, Codex sessions run on this computer only, not over SSH.')
-    expect(body('codex')).toContain('Codex sessions run on this computer only, unless you turn on the remote sessions preview: then a Codex config can also run on a Linux machine you added on the Machines page, through the session helper only')
+    expect(body('codex')).toContain('Codex sessions run on this computer, and, with the remote sessions preview on, a Codex config can also run on a Linux machine you added on the Machines page, through the session helper only')
     expect(body('codex')).toContain("on that machine's own Codex sign-in")
     expect(body('codex')).toContain('it never takes the usual SSH path')
     expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')

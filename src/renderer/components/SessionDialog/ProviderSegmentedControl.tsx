@@ -65,7 +65,7 @@ export function ProviderSegmentedControl({ value, onChange, sessionType, codexMa
         {codexMasterOff
             ? "Codex is switched off: its configs won't launch and new ones can't use it. Turn it on in Settings, Accounts."
             : sessionType === 'ssh'
-              ? "Which CLI this config runs on the other machine: Anthropic's Claude Code, or OpenAI's Codex (through the session helper only, on that machine's own sign-in)."
+              ? "Which CLI this config runs on the other machine: Anthropic's Claude Code, or OpenAI's Codex (through the session helper only, on a Codex account signed in on that machine or on its own sign-in)."
               : "Which CLI this config runs: Anthropic's Claude Code, or OpenAI's Codex (its own account and sign-in)."}
       </p>
     </div>
