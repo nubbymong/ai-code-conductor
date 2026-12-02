@@ -327,7 +327,7 @@ export function exitText(r: Pick<ExecResult, 'code' | 'signal'>): string {
 }
 
 /** sshFailure's words for a key sign-in the machine did not take. */
-export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (for a key with a passphrase, or a password its config does not keep, press Check on the Machines page: the app asks you for it there; a config that keeps a password signs in with it)'
+export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (for a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, press Check on the Machines page: the app asks you for it there; a config that keeps a password signs in with it)'
 
 /** An authentication or host key failure (a password question the user
  *  cancelled included): never tried again by itself (section 11). */

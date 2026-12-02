@@ -215,6 +215,16 @@ describe('an exec to a machine whose saved config keeps a password', () => {
     expect(sshFailure(k)).toBe(KEY_SIGN_IN_REFUSED)
   })
 
+  // The recheck at the lane merge, F3: the typed password is for a machine
+  // none of whose configs keeps a saved password the app can use, as the
+  // Settings text, the Feature Guide, the guide and the tip say; not "a
+  // password its config does not keep" (another config of that machine may
+  // keep one, and one the app cannot use does not stop the question).
+  it('the key words say which password is asked for at a press of Check', () => {
+    expect(KEY_SIGN_IN_REFUSED).toBe('it did not take a key sign-in (for a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, press Check on the Machines page: the app asks you for it there; a config that keeps a password signs in with it)')
+    expect(KEY_SIGN_IN_REFUSED).not.toContain('its config does not keep')
+  })
+
   it('a lease ends once, also when ssh cannot be started', async () => {
     const ssh = new FakeSsh({ answer: ok })
     const s = signIn('lease')

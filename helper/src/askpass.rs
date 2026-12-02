@@ -1,7 +1,7 @@
-//! The askpass mode (2.1.3-beta.26, planning #487; protocol section 3 as
-//! built in this preview): how ssh on the app's own computer asks for the
-//! saved password of a machine whose config keeps one, or for what the user
-//! types in the app (a key's passphrase, a password no config keeps).
+//! The askpass mode (2.1.3-beta.26, planning #487; protocol section 3 as built
+//! in this preview): how ssh on this computer asks for a machine's saved
+//! password, or for what the user types in the app (a key's passphrase, a
+//! password for a machine none of whose configs keeps one the app can use).
 //!
 //! The app starts that ssh with `SSH_ASKPASS` naming this program,
 //! `SSH_ASKPASS_REQUIRE=force`, and two variables of that one ssh:

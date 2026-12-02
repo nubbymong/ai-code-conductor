@@ -76,7 +76,9 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
     expect(tip.variants.primary.body).toContain('from a saved SSH config that signs in with a key, or with the password saved in it')
-    expect(tip.variants.primary.body).toContain('A key with a passphrase, or a password the config does not keep, is asked for in a dialog when you press Add or Check or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run.')
+    // The recheck at the lane merge, F3: the tip says it as precisely as the other surfaces.
+    expect(tip.variants.primary.body).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add or Check or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run.')
+    expect(tip.variants.primary.body).not.toContain('a password the config does not keep')
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('**Signing in to another machine through the session helper.** A config that signs in with a key, or with the password saved in it, is taken.')
     expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
