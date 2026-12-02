@@ -21,6 +21,8 @@ interface Rig {
   pausedUntil: { value: number | null }
   outcome: { value: (id: string) => CheckOutcome | Promise<CheckOutcome> }
   candidates: { value: string[] }
+  /** When each account's sign-in was last written (epoch ms). */
+  signIns: Map<string, number>
 }
 
 function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
@@ -29,9 +31,11 @@ function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
   const pausedUntil = { value: null as number | null }
   const outcome: Rig['outcome'] = { value: () => 'ok' }
   const candidates = { value: [...ids] }
+  const signIns = new Map<string, number>()
   const checker = new UsageChecker({
     candidates: () => candidates.value,
     lastReadingAt: (id) => readings.get(id) ?? null,
+    signInChangedSince: (id, at) => (signIns.get(id) ?? -Infinity) > at,
     pausedUntil: () => pausedUntil.value,
     random: () => 0.5,
     check: async (id) => {
@@ -42,7 +46,7 @@ function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
       return o
     },
   })
-  return { checker, starts, readings, pausedUntil, outcome, candidates }
+  return { checker, starts, readings, pausedUntil, outcome, candidates, signIns }
 }
 
 beforeEach(() => { vi.useFakeTimers({ now: T0 }) })
@@ -196,6 +200,50 @@ describe('refusals and rate limits', () => {
   })
 })
 
+// nubbymong/aicc_planning#509 (review MINOR): an account whose sign-in the
+// service refused as expired was checked again at each back-off step, and
+// each check posted its spent sign-in to the token address again.
+describe('an account that must sign in again', () => {
+  it('waits the interval, not the back-off: its sign-in is not tried again and again', async () => {
+    const r = rig(['a'])
+    r.outcome.value = () => 'needs-login'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS - 1)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1)
+    expect(r.starts).toHaveLength(2)
+    r.checker.stop()
+  })
+
+  // Review MINOR mutant V4: the wait ignored a sign-in again.
+  it('a sign-in written after the failure clears the wait: checked at the next turn', async () => {
+    const r = rig(['a'])
+    r.outcome.value = () => 'needs-login'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    expect(r.starts).toHaveLength(1)
+    r.signIns.set('a', Date.now())
+    r.outcome.value = () => 'ok'
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(r.starts).toHaveLength(2)
+    expect(r.checker.dueAt('a')).toBeGreaterThan(Date.now())
+    r.checker.stop()
+  })
+
+  it('a sign-in written before the failure does not clear it', async () => {
+    const r = rig(['a'])
+    r.signIns.set('a', T0)
+    r.outcome.value = () => 'needs-login'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + HOUR)
+    expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+})
+
 describe('the queue the cards show', () => {
   it('each candidate\'s next check, one spacing apart, longest overdue first', () => {
     const r = rig(['a', 'b', 'c'])
@@ -205,6 +253,16 @@ describe('the queue the cards show', () => {
     expect(q.get('b')?.nextCheckAt).toBe(T0 + CHECK_SPACING_MS)
     expect(q.get('c')?.nextCheckAt).toBe(T0 - HOUR + IDLE_CHECK_INTERVAL_MS)
     expect(q.get('a')?.rateLimitedUntil).toBeUndefined()
+  })
+
+  // Review MINOR mutant V6: every candidate was marked held by the pause.
+  it('while a pause holds, only an account due before it ends is marked held by it', () => {
+    const r = rig(['a', 'b'])
+    r.readings.set('b', T0 - HOUR) // due in 2 h, long after the pause
+    r.pausedUntil.value = T0 + 20 * MIN
+    const q = r.checker.queueNow(T0)
+    expect(q.get('a')).toEqual({ nextCheckAt: T0 + 20 * MIN, rateLimitedUntil: T0 + 20 * MIN })
+    expect(q.get('b')).toEqual({ nextCheckAt: T0 - HOUR + IDLE_CHECK_INTERVAL_MS })
   })
 })
 
@@ -221,5 +279,19 @@ describe('stop', () => {
     expect(r.starts).toHaveLength(1)
     r.checker.stop()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  // Review MINOR mutant V5: a stop while a check ran left the timer its end set.
+  it('stop while a check is under way: it finishes, nothing follows it, and no timer is left', async () => {
+    const r = rig(['a', 'b'], { checkMs: 10 * MIN })
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.checker.isRunning).toBe(true)
+    r.checker.stop()
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    expect(r.checker.isRunning).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(r.starts).toHaveLength(1)
   })
 })

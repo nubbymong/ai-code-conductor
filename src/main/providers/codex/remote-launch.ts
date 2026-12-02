@@ -356,8 +356,9 @@ export const CODEX_REMOTE_USAGE_CURRENT_MS = 90_000
  *  (`read`), taken at most CODEX_REMOTE_USAGE_CURRENT_MS from now. The last
  *  one seen in this computer's own history (`last-seen`) never sees the
  *  machine's sessions, so it can be days behind the account's use there: it
- *  is marked `stale`, as Claude Code's source marks an idle session's last
- *  figure, so the strip draws none of it and keeps the machine's own
+ *  is marked `stale`, and this source does not set staleReadingShown (Claude
+ *  Code's does: its idle reading is Anthropic's figure for the account on
+ *  every machine), so the strip draws none of it and keeps the machine's own
  *  five-hour and weekly bars beside its note (usage/remote-tab-usage.ts
  *  usageViewOf). */
 async function codexAccountUsageRead(accountId: string): Promise<AccountUsage> {

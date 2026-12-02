@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   removeWebSession: vi.fn(),
   readProfileCredentialStamp: vi.fn((_id: string) => ({ stamp: '1:2', signedIn: true })),
   claudeOn: vi.fn<() => boolean>(() => true),
-  readAllProfileAuthInfo: vi.fn(() => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
+  readAllProfileAuthInfo: vi.fn((_opts?: { quiet?: boolean }) => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
   /** Awaited by the scripted source before each account, per call (index). */
   holds: [] as (Promise<void> | undefined)[],
 }))
@@ -80,7 +80,7 @@ vi.mock('../../../src/main/claude-account-identity', () => ({
   getAccountIdentity: vi.fn(), getDefaultAccountEmail: vi.fn(),
   getWatchedProfileId: vi.fn(), isProfileInUseByLiveSession: (id: string) => h.inUse(id), sessionsOnProfile: () => [],
 }))
-vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: () => h.readAllProfileAuthInfo() }))
+vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: (opts?: { quiet?: boolean }) => h.readAllProfileAuthInfo(opts) }))
 vi.mock('../../../src/main/debug-logger', () => ({ logError: vi.fn(), logInfo: vi.fn() }))
 vi.mock('../../../src/main/account-web/sign-in', () => ({ clearWebSession: (id: string) => h.clearWebSession(id) }))
 vi.mock('../../../src/main/account-web/session-store', () => ({ removeWebSession: h.removeWebSession }))
@@ -296,6 +296,20 @@ describe('accountProfiles:authInfo handler, Claude Code off (D5)', () => {
   it('reads the credential state while Claude Code is on', async () => {
     expect(await authInfo()).toEqual([{ profileId: 'p1', credentialsMissing: false }])
     expect(h.readAllProfileAuthInfo).toHaveBeenCalledTimes(1)
+  })
+
+  // nubbymong/aicc_planning#509 (review MINOR): the Account usage page's
+  // re-read while it is on screen asks quietly, so the duplicate warning its
+  // opening read logged is not logged again every 10 s. Only a real
+  // `{ quiet: true }` is quiet.
+  it('#509: { quiet: true } reads quietly; nothing, or anything else sent, reads as before', async () => {
+    const send = (arg?: unknown) => handlers.get(IPC.ACCOUNT_PROFILES_AUTH_INFO)!(fromApp(), arg)
+    await send({ quiet: true })
+    await send()
+    await send({ quiet: 'yes' })
+    await send('quiet')
+    await send(null)
+    expect(h.readAllProfileAuthInfo.mock.calls).toEqual([[{ quiet: true }], [{ quiet: false }], [{ quiet: false }], [{ quiet: false }], [{ quiet: false }]])
   })
 
   it('a rule that throws reads nothing (fail closed)', async () => {

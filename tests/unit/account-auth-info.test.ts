@@ -13,15 +13,15 @@ import { join } from 'path'
 // the label-vs-home divergence disappears while the duplication remains. Both
 // checks are therefore required, and these tests pin that.
 
-const h = vi.hoisted(() => ({ root: '', profiles: [] as Array<{ id: string; accountEmail: string; active?: boolean }>, warned: [] as string[] }))
+const h = vi.hoisted(() => ({ root: '', profiles: [] as Array<{ id: string; accountEmail: string; active?: boolean }>, warned: [] as string[], listed: 0 }))
 
 vi.mock('../../src/main/account-profiles', () => ({
   getProfileConfigDir: (id: string) => join(h.root, id),
-  listProfiles: () => h.profiles
+  listProfiles: () => { h.listed++; return h.profiles }
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logWarn: (m: string) => { h.warned.push(m) } }))
 
-import { readAllProfileAuthInfo, readProfileAuthInfo, signInProblemOf, readClaudeSignInProblem } from '../../src/main/account-auth-info'
+import { readAllProfileAuthInfo, readProfileAuthInfo, signInProblemOf, readClaudeSignInProblem, readClaudeSignInProblems } from '../../src/main/account-auth-info'
 
 function seed(
   id: string,
@@ -311,5 +311,29 @@ describe('signInProblemOf / readClaudeSignInProblem', () => {
     expect(h.warned).toEqual([])
     readAllProfileAuthInfo()
     expect(h.warned).toHaveLength(1)
+  })
+
+  // nubbymong/aicc_planning#509 (review MINOR): the page's pass over every
+  // account read the profile list and every profile's sign-in files again for
+  // each account. One read now serves the whole pass.
+  it('#509: the check for a whole pass reads the profile list and every sign-in once, answers each profile as the one-profile check does, and logs nothing', () => {
+    h.profiles = [
+      { id: 'p1', accountEmail: 'two@example.test' },
+      { id: 'p2', accountEmail: 'two@example.test' },
+      { id: 'p3', accountEmail: 'one@example.test' }
+    ]
+    seed('p1', { oauthEmail: 'two@example.test' })
+    seed('p2', { oauthEmail: 'two@example.test' })
+    seed('p3', { oauthEmail: 'other@example.test' })
+    h.listed = 0
+    const lookup = readClaudeSignInProblems()
+    const ids = ['p1', 'p2', 'p3', 'nope']
+    const answers = ids.map((id) => lookup(id))
+    expect(h.listed).toBe(1)
+    expect(answers[0]).toEqual({ kind: 'duplicate', account: 'two@example.test', profileIds: ['p2'] })
+    expect(answers[2]).toEqual({ kind: 'wrong-account', signedInAs: 'other@example.test', labelledAs: 'one@example.test' })
+    expect(answers[3]).toBeNull()
+    expect(answers).toEqual(ids.map((id) => readClaudeSignInProblem(id)))
+    expect(h.warned).toEqual([])
   })
 })

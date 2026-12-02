@@ -177,15 +177,16 @@ describe('resolveUsageOutcome: Sign in again only when the user must sign in', (
     expect(resolveUsageOutcome(base, { signedIn: false, tokenUsable: false, expired: true, signInProblem: { kind: 'duplicate', account: 'a@b.c', profileIds: ['p2'] } }, cached).detail).toBe(USAGE_DETAIL_NOT_SIGNED_IN)
   })
 
-  it('a lapsed token that is to be renewed again says Refreshing (signed in), never "open a session"', () => {
+  it('a lapsed token that is to be renewed again is the signed-in renewing hint, never "open a session"', () => {
     const r = resolveUsageOutcome(base, { signedIn: true, tokenUsable: false }, undefined)
     expect(r.detail).toMatch(/^signed in/)
     expect(r.detail).not.toMatch(/open a session/)
   })
 
-  // nubbymong/aicc_planning#445 (review F6): the Account usage page reads its
-  // Refreshing from this detail, so both sides use one shared constant.
-  it("the Refreshing hint's detail is the shared constant the page reads, for a lapsed token and a 401 alike", () => {
+  // nubbymong/aicc_planning#445 (review F6): the renewing hint's detail is one
+  // shared constant (since nubbymong/aicc_planning#509 the background check's
+  // own record: the page shows no Refreshing state).
+  it("the renewing hint's detail is the shared constant, for a lapsed token and a 401 alike", () => {
     expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: false }, undefined).detail).toBe(USAGE_DETAIL_RENEWING)
     expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: true, fetch: fail(401) }, undefined).detail).toBe(USAGE_DETAIL_RENEWING)
   })

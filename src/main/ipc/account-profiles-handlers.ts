@@ -99,10 +99,14 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   // Usage track MP3 (D5): while Claude Code is switched off no credential
   // file is read; the answer is no accounts (Insights then shows no sign-in
   // warning). The rule is main's own, set at start (setClaudeAccountDataAllowed).
-  handle(IPC.ACCOUNT_PROFILES_AUTH_INFO, () => {
+  // `quiet` (the Account usage page's re-read while it is on screen,
+  // nubbymong/aicc_planning#509) leaves out the duplicate warning, which the
+  // page's opening read has already logged; anything else sent is not quiet.
+  handle(IPC.ACCOUNT_PROFILES_AUTH_INFO, (_e, p?: unknown) => {
     try {
       if (!claudeAccountDataAllowed()) return []
-      return readAllProfileAuthInfo()
+      const quiet = !!p && typeof p === 'object' && (p as { quiet?: unknown }).quiet === true
+      return readAllProfileAuthInfo({ quiet })
     } catch (err) {
       logError('[account-profiles] authInfo failed:', err)
       return []
@@ -181,10 +185,9 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     }
   })
   // One profile's usage now, from what main holds (accountUsageNow): never a
-  // request and never a token renewal, whatever is sent (`noRefresh` is no
-  // longer read: nothing this channel does can rotate a token;
-  // nubbymong/aicc_planning#509).
-  handle(IPC.ACCOUNT_USAGE_FETCH_ONE, (_e, p: { id: string; noRefresh?: boolean }) =>
+  // request and never a token renewal, whatever is sent: nothing this channel
+  // does can rotate a token (nubbymong/aicc_planning#509).
+  handle(IPC.ACCOUNT_USAGE_FETCH_ONE, (_e, p: { id: string }) =>
     p && isValidProfileId(p.id) ? accountUsageNow(p.id) : null,
   )
 

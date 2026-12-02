@@ -161,7 +161,16 @@ export function signInProblemOf(infos: readonly ProfileAuthInfo[], profileId: st
  *  profile's files, no warning logged): the check main hands the Account
  *  usage page (setClaudeSignInProblem). */
 export function readClaudeSignInProblem(profileId: string): UsageSignInProblem | null {
+  return readClaudeSignInProblems()(profileId)
+}
+
+/** signInProblemOf for every profile from one read (the profile list and
+ *  every profile's files once, no warning logged), for a pass over all of
+ *  them: the page's stream asks it once, not once per account
+ *  (setClaudeSignInProblems; nubbymong/aicc_planning#509). */
+export function readClaudeSignInProblems(): (profileId: string) => UsageSignInProblem | null {
   const profiles = listProfiles()
   const active = new Set(profiles.filter((p) => isAccountActive(p)).map((p) => p.id))
-  return signInProblemOf(authInfoOf(profiles, true), profileId, active)
+  const infos = authInfoOf(profiles, true)
+  return (profileId) => signInProblemOf(infos, profileId, active)
 }

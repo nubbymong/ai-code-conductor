@@ -44,7 +44,7 @@ export type { StatuslineData } from '../shared/types'
 export { setTranscriptPathSink, setStatuslineUsageSink } from './session-signals/status'
 import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../shared/types'
 import type { RemoteAccountUsage } from './providers/types'
-import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor } from './usage/remote-tab-usage'
+import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from './usage/remote-tab-usage'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
  *  caller and done by the Claude package through the registry. Throws while
@@ -124,14 +124,19 @@ export function dispatchSSHStatuslineUpdate(json: string, fromSessionId?: string
  *
  * 2.1.3-beta.19 section 3 (aicc_planning#434): nor does the host's frame give
  * the account label, the extra usage or the not-shown reasons: the label is
- * the tab's start's account read and the bars and extra usage are this
- * computer's own reading of that account (setHelperAccount), joined to each
+ * the tab's start's account read and the bars and extra usage are the reading
+ * this computer holds of that account (setHelperAccount), joined to each
  * frame here, each through its own gate. A frame of a tab whose account this
  * computer holds also asks for that reading again once it is due. The bars
- * joined here are this computer's own reading: the fan-out offers them to the
- * usage sink as any frame's, and the sink files nothing for them, since the
- * frame carries no transcript path (usage/account-usage.ts
- * recordLiveUsageForSession).
+ * joined here are that reading: the fan-out offers them to the usage sink as
+ * any frame's, and the sink files nothing for them, since the frame carries
+ * no transcript path (usage/account-usage.ts recordLiveUsageForSession).
+ *
+ * nubbymong/aicc_planning#509: the tab is a session open on that account, so
+ * its 5-hour and weekly windows (the frame's rateLimitCurrent and
+ * rateLimitWeekly, which Claude Code there reports to its status line) go to
+ * the tab's usage source as the session's live reading (noteHelperReading);
+ * when they change, the reading the strip shows is read again.
  */
 export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<string, unknown>>): void {
   if (!sshDispatchWindow) return
@@ -142,6 +147,8 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   const data = sanitiseSentinelPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
   deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, sshDispatchWindow)
+  // New windows from the tab: filed, then the strip's reading is read again.
+  if (noteHelperReading(appPtyId, data)) return
   refreshHelperUsageIfDue(appPtyId)
 }
 
@@ -178,6 +185,9 @@ interface HelperAccount {
   profileId?: string
   /** Why no bars are shown, when this computer holds no such account. */
   usageNotShown?: RemoteUsageNotShown
+  /** The windows the tab's frames last reported, as a key: a frame that
+   *  repeats them asks for no new reading. */
+  lastWindows?: string
 }
 
 const helperAccounts = new Map<string, HelperAccount>()
@@ -192,7 +202,7 @@ let helperReaderClock: { now?: () => number; maxAgeMs?: number } = {}
 function readerFor(source: RemoteAccountUsage): RemoteTabUsageReader {
   let reader = helperReaders.get(source)
   if (!reader) {
-    reader = new RemoteTabUsageReader({ usage: (id) => source.usage(id), ...helperReaderClock })
+    reader = new RemoteTabUsageReader({ usage: (id) => source.usage(id), staleShown: source.staleReadingShown === true, ...helperReaderClock })
     helperReaders.set(source, reader)
   }
   return reader
@@ -203,6 +213,7 @@ export function _resetHelperUsageForTest(opts: { now?: () => number; maxAgeMs?: 
   helperReaderClock = opts
   helperReaders = new WeakMap()
   helperAccounts.clear()
+  tabCalls.clear()
 }
 
 /** The account fields a helper tab's strip and header show, each already through its gate. */
@@ -260,6 +271,54 @@ function refreshHelperUsageIfDue(appPtyId: string): void {
 }
 
 /**
+ * nubbymong/aicc_planning#509: the windows a frame of a held account's tab
+ * reports, handed to its usage source as its session's live reading
+ * (RemoteAccountUsage.tabReading), every frame that carries one. True when
+ * they changed: the strip's reading is then read again once they are filed
+ * (so it takes them), and the caller asks for nothing more.
+ */
+function noteHelperReading(appPtyId: string, frame: StatuslineData): boolean {
+  const st = helperAccounts.get(appPtyId)
+  const source = st?.usage
+  if (!st?.profileId || !source?.tabReading) return false
+  const buckets = helperFrameBuckets(frame)
+  if (buckets.length === 0) return false
+  const { gen, profileId } = st
+  const key = buckets.map((b) => `${b.key}=${b.percent}@${b.resetsAt}`).join(' ')
+  const changed = st.lastWindows !== key
+  st.lastWindows = key
+  void inTabOrder(appPtyId, () => source.tabReading?.(appPtyId, profileId, buckets)).then(async () => {
+    if (!changed || helperAccounts.get(appPtyId)?.gen !== gen) return
+    readerFor(source).markDue(profileId)
+    await readHelperUsage(appPtyId, gen)
+  }).catch(() => { /* a reading that fails shows not available */ })
+  return changed
+}
+
+/** Each tab's calls to its usage source's session hooks, in the order they
+ *  were made: a session's open, its readings and its end land in that order
+ *  however long each takes (Claude Code's loads its module first), so a late
+ *  end never clears a later start's session, nor a reading land before its
+ *  session opens. */
+const tabCalls = new Map<string, Promise<void>>()
+
+function inTabOrder(appPtyId: string, call: () => void | Promise<void>): Promise<void> {
+  const prev = tabCalls.get(appPtyId) ?? Promise.resolve()
+  const next = prev.then(call).catch(() => { /* a hook that fails changes nothing */ })
+  tabCalls.set(appPtyId, next)
+  void next.then(() => { if (tabCalls.get(appPtyId) === next) tabCalls.delete(appPtyId) })
+  return next
+}
+
+/** The tab's session on its held account is over (the tab ended, or a new
+ *  start of it reads its account again): its usage source is told. */
+function endHelperTabSession(appPtyId: string, st: HelperAccount | undefined): void {
+  const source = st?.usage
+  if (!st?.profileId || !source?.tabSession) return
+  void inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, null))
+}
+
+/**
  * The account one start of a tab through the session helper read on its
  * host, launch or attach (remote-helper/signals.ts RemoteSignals.account),
  * with `usage`, the tab's provider package's usage source
@@ -269,6 +328,8 @@ function refreshHelperUsageIfDue(appPtyId: string): void {
  * With no source, nothing is looked up: the strip says "not available".
  */
 export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usage: RemoteAccountUsage | undefined): void {
+  // The earlier start's session on its account is over: this start reads its own.
+  endHelperTabSession(appPtyId, helperAccounts.get(appPtyId))
   const gen = ++helperAccountGen
   const email = read && 'account' in read ? sanitiseRemoteAccountEmail(read.account) : undefined
   const st: HelperAccount = { gen }
@@ -298,13 +359,20 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
       return
     }
     now.profileId = id
+    // nubbymong/aicc_planning#509: the tab is a session open on that account
+    // (in use on the Account usage page), told before any of its readings and
+    // before this start's end, which tells its usage source in turn.
+    if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, id))
     await readHelperUsage(appPtyId, gen)
   })().catch(() => { /* a reading that fails shows not available */ })
 }
 
-/** The tab's run is over (its holder ended): its account and usage source go. */
+/** The tab's run is over (its holder ended): its account and usage source go,
+ *  and its session on the account with them. */
 export function endHelperAccount(appPtyId: string): void {
+  const st = helperAccounts.get(appPtyId)
   helperAccounts.delete(appPtyId)
+  endHelperTabSession(appPtyId, st)
 }
 
 /**

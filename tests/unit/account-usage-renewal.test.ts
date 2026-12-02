@@ -25,7 +25,7 @@ import * as fs from 'node:fs'
 import * as nodeOs from 'node:os'
 import * as path from 'node:path'
 import type { AccountProfile } from '../../src/shared/account-types'
-import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_WRONG_ACCOUNT } from '../../src/shared/usage-types'
+import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_NO_READING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_WRONG_ACCOUNT } from '../../src/shared/usage-types'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -106,7 +106,9 @@ vi.mock('https', () => {
 })
 
 const usage = await import('../../src/main/usage/account-usage')
-const { fetchAccountUsage, setClaudeCliRenewal, setClaudeSignInProblem, _resetSnapshotsForTest } = usage
+const { fetchAccountUsage, accountUsageNow, setClaudeCliRenewal, setClaudeSignInProblem, _resetSnapshotsForTest, _usageCheckerForTest, _resetUsageCheckerForTest } = usage
+const { usageHostPauses, TOKEN_HOST } = await import('../../src/main/usage/usage-rate-limit')
+const { CHECK_SPACING_MS } = await import('../../src/main/usage/usage-checker')
 
 const P = 'profile-mren01-a1b2c3'
 const PRIMARY = 'profile-mren02-d4e5f6'
@@ -495,5 +497,86 @@ describe('a duplicate or wrong-account sign-in is asked to sign in again, and is
     const r = await fetchAccountUsage(P)
     expect(r.status).toBe('needs-login')
     expect(r.detail).toBe(USAGE_DETAIL_NOT_SIGNED_IN)
+  })
+})
+
+// nubbymong/aicc_planning#509 (review MINORs): the background check's renewals
+// against the token host's rate limit pause, and an expired sign-in.
+describe('#509: the token host\'s pause and an expired sign-in, in the background check', () => {
+  beforeEach(() => { _resetUsageCheckerForTest() })
+  afterEach(() => { vi.useRealTimers(); _resetUsageCheckerForTest() })
+
+  // Review mutant V7: Claude Code's renewal ran while the pause held.
+  it('while a rate limit pauses the token host, no route renews: not the app\'s POST, not Claude Code\'s renewal, not the primary\'s sync', async () => {
+    h.profiles = [profile({}), profile({ id: PRIMARY, isPrimary: true, accountEmail: 'p@example.test' })]
+    writeCreds(PRIMARY)
+    const renew = vi.fn(async () => undefined)
+    setClaudeCliRenewal(renew)
+    usageHostPauses.rateLimited(TOKEN_HOST, 60_000, 'test')
+    for (const folder of [{ ok: false as const, message: 'not checked yet' }, { ok: true as const }]) {
+      h.folder = folder
+      for (const id of [P, PRIMARY]) await fetchAccountUsage(id)
+    }
+    expect(renew).not.toHaveBeenCalled()
+    expect(h.calls).toEqual([])
+    expect(h.requests).toEqual([])
+    expect(oauthOf(P).refreshToken).toBe(SPENT)
+    // Once the pause is gone, the folder with no verdict yet renews through Claude Code.
+    usageHostPauses.reset()
+    h.folder = { ok: false, message: 'not checked yet' }
+    await fetchAccountUsage(P)
+    expect(renew).toHaveBeenCalledWith(P)
+  })
+
+  // Review mutant V12: a renewal that succeeded left the back-off where it was.
+  it('a renewal that succeeds starts the token host\'s back-off again from its first step', async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    const wait = (): number => (usageHostPauses.pausedUntil(TOKEN_HOST) as number) - Date.now()
+    // Refused with no Retry-After: the first step, about 2 minutes.
+    h.tokenAnswer = { status: 429, body: '{}' }
+    await fetchAccountUsage(P)
+    expect(wait()).toBeGreaterThanOrEqual(2 * 60_000 * 0.9)
+    expect(wait()).toBeLessThanOrEqual(2 * 60_000 * 1.1)
+    // The pause ends and the next renewal succeeds.
+    vi.setSystemTime(Date.now() + 3 * 60_000)
+    h.tokenAnswer = renewed()
+    expect((await fetchAccountUsage(P)).status).toBe('ok')
+    // Lapsed again and refused again: the first step again, not the second (about 4 minutes).
+    writeCreds(P)
+    h.tokenAnswer = { status: 429, body: '{}' }
+    await fetchAccountUsage(P)
+    expect(wait()).toBeGreaterThanOrEqual(2 * 60_000 * 0.9)
+    expect(wait()).toBeLessThanOrEqual(2 * 60_000 * 1.1)
+  })
+
+  // Review mutant V8: an idle card stayed on Sign in again after the user
+  // signed in again, until the next check (up to the interval).
+  it('the card says Sign in again after the check found the sign-in expired, until the sign-in is written again', async () => {
+    vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] })
+    h.tokenAnswer = { status: 400, body: JSON.stringify({ error: 'invalid_grant' }) }
+    expect((await fetchAccountUsage(P)).status).toBe('needs-login')
+    expect(await accountUsageNow(P)).toMatchObject({ status: 'needs-login', detail: USAGE_DETAIL_EXPIRED })
+    // Signed in again: the credentials file is written after the check.
+    writeCreds(P, { accessToken: 'at-test-NEW', refreshToken: NEW_RT, expiresAt: Date.now() + 3_600_000 })
+    const at = new Date(Date.now() + 1_000)
+    fs.utimesSync(credsPath(P), at, at)
+    expect(await accountUsageNow(P)).toMatchObject({ status: 'error', detail: USAGE_DETAIL_NO_READING })
+    expect(h.requests).toEqual([TOKEN_AT])
+  })
+
+  // Review MINOR: an expired sign-in was checked again at each back-off step,
+  // each time posting its spent refresh token to the token address.
+  it('an expired sign-in is not posted again while its credentials file is unchanged; a sign-in again is checked at the next turn', async () => {
+    // A minute after the file was written, so the check comes after it.
+    vi.useFakeTimers({ now: Date.now() + 60_000 })
+    h.tokenAnswer = { status: 400, body: JSON.stringify({ error: 'invalid_grant' }) }
+    _usageCheckerForTest().start()
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000)
+    expect(h.requests).toEqual([TOKEN_AT])
+    // Signed in again: the credentials file is written after the check.
+    const at = new Date(Date.now())
+    fs.utimesSync(credsPath(P), at, at)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 2_000)
+    expect(h.requests).toEqual([TOKEN_AT, TOKEN_AT])
   })
 })

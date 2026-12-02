@@ -14,8 +14,10 @@
 //    newest reading (its last session's or its last check's) is younger;
 //  - a check that failed for any reason but a rate limit waits the same
 //    back-off a rate limit does (about two minutes, doubling to thirty), so
-//    a refusal is never retried in a loop; a sign-in that changed since the
-//    failure is checked again at the next turn;
+//    a refusal is never retried in a loop; an account that must sign in
+//    again (its sign-in refused as expired, say) waits IDLE_CHECK_INTERVAL_MS,
+//    so its spent sign-in is not posted again and again; either is checked
+//    again at the next turn once its sign-in is written after the failure;
 //  - while any host is paused by a rate limit (usage-rate-limit.ts), no check
 //    starts, and the next turn comes when the pause ends;
 //  - an account a session uses is never among the candidates, and the
@@ -34,8 +36,10 @@ export const IDLE_CHECK_INTERVAL_MS = 3 * 60 * 60_000
 /** The wait before the first turn after a start. */
 export const FIRST_CHECK_DELAY_MS = CHECK_SPACING_MS
 
-/** What one check came to. */
-export type CheckOutcome = 'ok' | 'failed' | 'rate-limited'
+/** What one check came to: a reading (`ok`), an account that must sign in
+ *  again (`needs-login`), one stopped by a rate limit pause
+ *  (`rate-limited`), or any other failure (`failed`). */
+export type CheckOutcome = 'ok' | 'failed' | 'rate-limited' | 'needs-login'
 
 export interface UsageCheckerDeps {
   /** The accounts that may be checked now: active, idle (no session uses
@@ -178,6 +182,10 @@ export class UsageChecker {
     // A rate limit is the host's, not the account's: the pause governs it.
     if (outcome === 'rate-limited') return
     if (outcome === 'ok') { this.attempts.set(id, { at, ok: true, level: 0, retryAt: at + IDLE_CHECK_INTERVAL_MS }); return }
+    // Another check would only ask the same of a sign-in that cannot answer
+    // (an expired one would be posted to the token address again): it waits
+    // for a sign-in again, or the interval.
+    if (outcome === 'needs-login') { this.attempts.set(id, { at, ok: false, level: 0, retryAt: at + IDLE_CHECK_INTERVAL_MS }); return }
     const prev = this.attempts.get(id)
     const level = prev && !prev.ok ? prev.level + 1 : 0
     this.attempts.set(id, { at, ok: false, level, retryAt: at + backoffDelay(level, this.deps.random) })

@@ -48,15 +48,24 @@ describe('the usage page renewal routes are wired at start', () => {
     expect(arg.replace(/\s+/g, '')).toBe('(profileId)=>readClaudeSignInProblem(profileId)')
   })
 
-  it('both are set beside the usage page\'s other start seam, before the usage handlers', () => {
+  // nubbymong/aicc_planning#509: the page's pass over every account reads the
+  // sign-in files once, through the same cross-check.
+  it('the sign-in problem check for a whole pass is the same cross-check, read once', () => {
+    const arg = argsOf(index, 'setClaudeSignInProblems')
+    expect(arg.replace(/\s+/g, '')).toBe('()=>readClaudeSignInProblems()')
+  })
+
+  it('all are set beside the usage page\'s other start seam, before the usage handlers', () => {
     const allowed = index.indexOf('setClaudeAccountDataAllowed(')
     expect(allowed).toBeGreaterThan(0)
     expect(index.indexOf('setClaudeCliRenewal(')).toBeGreaterThan(allowed)
     expect(index.indexOf('setClaudeSignInProblem(')).toBeGreaterThan(allowed)
+    expect(index.indexOf('setClaudeSignInProblems(')).toBeGreaterThan(allowed)
     const handlers = index.indexOf('registerUsageHandlers(')
     expect(handlers).toBeGreaterThan(0)
     expect(index.indexOf('setClaudeCliRenewal(')).toBeLessThan(handlers)
     expect(index.indexOf('setClaudeSignInProblem(')).toBeLessThan(handlers)
+    expect(index.indexOf('setClaudeSignInProblems(')).toBeLessThan(handlers)
   })
 })
 

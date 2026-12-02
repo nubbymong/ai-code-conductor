@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
-import type { AccountUsage } from '../../shared/usage-types'
+import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { AccountLease } from './core'
 
@@ -306,6 +306,22 @@ export interface RemoteAccountUsage {
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string }>>
   /** One usage read of one of those profiles. */
   usage(profileId: string): Promise<AccountUsage>
+  /** nubbymong/aicc_planning#509: a reading this source marks `stale` is
+   *  still the account's own reading, account-wide, and the strip shows it
+   *  with each window past its reset at 0% used (Claude Code's: the last one
+   *  main holds of an idle account, from Anthropic's figure for the account
+   *  on every machine). Absent: a stale reading is no reading (Codex's: one
+   *  from this computer's own history never sees the machine's sessions). */
+  readonly staleReadingShown?: boolean
+  /** nubbymong/aicc_planning#509: the tab's session is open on `profileId`
+   *  here, or, with null, ended or moved to another account. A provider that
+   *  counts a session's account in use (Claude Code's Account usage page)
+   *  counts the tab's. Absent: the tab is not counted. */
+  tabSession?(tabId: string, profileId: string | null): void | Promise<void>
+  /** nubbymong/aicc_planning#509: the windows the tab's own status frame
+   *  reported for that account (usage/remote-tab-usage.ts
+   *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
+  tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
 }
 
 /** 2.1.3-beta.20 section 3: a sign-in's two files, the one that names its

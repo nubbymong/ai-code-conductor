@@ -360,8 +360,8 @@ type Renewal =
   | { ok: true; accessToken: string; expiresAt: number }
   | { ok: false; expired: boolean; rateLimited?: boolean }
 
-/** Per-profile in-flight guard so two concurrent fetches (fetchAll + a manual
- *  refreshOne) never double-refresh the same account and rotate twice. */
+/** Per-profile in-flight guard so two concurrent checks never double-refresh
+ *  the same account and rotate twice. */
 const refreshInFlight = new Map<string, Promise<Renewal>>()
 
 /** The refresh token the credentials file holds now, or null when it cannot
@@ -476,7 +476,9 @@ function hydrateSnapshots(): void {
 // (setLiveUsageSessionReports), or a session on another machine (an SSH tab)
 // whose status line names this profile's account (remoteSessionsOnProfile;
 // such a session runs on that machine's own sign-in and no local profile id,
-// so its figure is matched by the email its status line reports). The other
+// so its figure is matched by the email its status line reports), or a tab
+// through the session helper there whose start read this profile's account
+// (noteHelperTabSession, its 5-hour and weekly windows its reading). The other
 // things that hold a profile (the sign-in probe, headless and Insights runs,
 // cloud agents, a plain shell under the account) report no status line, so an
 // account only they hold is idle for the page; the token refresh still waits
@@ -514,20 +516,41 @@ export function setLiveUsageTranscriptProfile(resolve: ((transcriptPath: string)
   transcriptProfileOf = resolve
 }
 
+/** The most sessions the maps below keep an entry for: past it, the one that
+ *  reported longest ago goes. */
+const LIVE_SESSIONS_MAX = 256
+
 /** The account profile a session on another machine reports as: the one
  *  whose email is the email its status line names, cached per session and
- *  email so a status tick does not read the profile list each time. */
-const remoteProfileCache = new Map<string, { email: string; profileId: string | undefined }>()
+ *  email so a status tick does not read the profile list each time. A miss
+ *  is not kept: an account added here while the session reports is matched
+ *  at its next report. */
+const remoteProfileCache = new Map<string, { email: string; profileId: string }>()
 
 function profileForReportedEmail(sessionId: string, email: string): string | undefined {
   const cached = remoteProfileCache.get(sessionId)
   if (cached && cached.email === email) return cached.profileId
   let profileId: string | undefined
   try { profileId = heldProfileFor(email, listProfiles()) } catch { profileId = undefined }
+  remoteProfileCache.delete(sessionId)
+  if (!profileId) return undefined
   remoteProfileCache.set(sessionId, { email, profileId })
-  // Bounded: an entry per session seen; the oldest goes past 256.
-  if (remoteProfileCache.size > 256) { const first = remoteProfileCache.keys().next().value; if (first !== undefined) remoteProfileCache.delete(first) }
+  // Bounded: an entry per session seen; the oldest goes past the bound.
+  if (remoteProfileCache.size > LIVE_SESSIONS_MAX) { const first = remoteProfileCache.keys().next().value; if (first !== undefined) remoteProfileCache.delete(first) }
   return profileId
+}
+
+/** File a reading a session delivered, under the profile it runs on: the
+ *  profile's newest session reading, and the session's own. The session's
+ *  entry is set again, not updated in place, so the maps keep the order of
+ *  the last report and the bound drops the session that reported longest
+ *  ago, never one still reporting. */
+function fileLiveReading(sessionId: string, profileId: string, buckets: UsageBucket[], now: number): void {
+  const entry = { buckets, fetchedAt: now }
+  liveUsageByProfile.set(profileId, entry)
+  liveUsageBySession.delete(sessionId)
+  liveUsageBySession.set(sessionId, { ...entry, profileId })
+  if (liveUsageBySession.size > LIVE_SESSIONS_MAX) { const first = liveUsageBySession.keys().next().value; if (first !== undefined) liveUsageBySession.delete(first) }
 }
 
 /**
@@ -559,9 +582,9 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
     profileId = localProfile
   } else {
     // A session's own report carries its transcript path. A frame of a tab
-    // through the session helper carries none (its strip's bars are this
-    // computer's own figure, statusline-watcher.ts dispatchHelperStatus), so
-    // it is never filed as a session's reading.
+    // through the session helper carries none (the bars it shows are the
+    // reading main holds, statusline-watcher.ts dispatchHelperStatus), so it
+    // is never filed here: its own windows come in by recordHelperTabUsage.
     if (typeof transcriptPath !== 'string' || !transcriptPath) return
     if (typeof accountEmail !== 'string' || !accountEmail) return
     profileId = profileForReportedEmail(sessionId, accountEmail)
@@ -570,11 +593,41 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
     noteRemoteSessionProfile(sessionId, profileId ?? '')
     if (!profileId) return
   }
-  const entry = { buckets: clean, fetchedAt: now }
-  liveUsageByProfile.set(profileId, entry)
-  liveUsageBySession.set(sessionId, { ...entry, profileId })
-  // Bounded: a session that ended is dropped once 256 have reported.
-  if (liveUsageBySession.size > 256) { const first = liveUsageBySession.keys().next().value; if (first !== undefined) liveUsageBySession.delete(first) }
+  fileLiveReading(sessionId, profileId, clean, now)
+}
+
+// -- A tab through the session helper on another machine (#509) --
+//
+// Such a tab runs Claude Code on that machine's own sign-in of an account
+// this computer holds (statusline-watcher.ts setHelperAccount found the
+// profile with the email the tab's start read). It is a session open on that
+// account: the page counts the account In use and the background checker
+// never queues it. Its frames carry the 5-hour and weekly windows Claude Code
+// there reports to its status line (and nothing else of the account's usage:
+// no per-model window, no credits), and those are the session's live reading.
+// Display only, as for an SSH tab: the tab uses none of this profile's own
+// sign-in, so the renewal guards (isProfileInUseByLiveSession) do not read it.
+
+/** A helper tab's session is open on the account of `profileId` here, or,
+ *  with null, ended (the tab ended, or a new start of it moved it to another
+ *  account): its reading then goes with it. */
+export function noteHelperTabSession(tabId: string, profileId: string | null): void {
+  if (typeof tabId !== 'string' || !tabId) return
+  noteRemoteSessionProfile(tabId, typeof profileId === 'string' ? profileId : '')
+  if (!profileId) liveUsageBySession.delete(tabId)
+}
+
+/** The windows a helper tab's frame reported (remote-tab-usage.ts
+ *  helperFrameBuckets), as its session's live reading of the account it is
+ *  open on. Nothing is filed for a tab not open on that profile (one that
+ *  ended, or moved to another account), or with no window to show. */
+export function recordHelperTabUsage(tabId: string, profileId: string, buckets: unknown, now: number = Date.now()): void {
+  if (typeof tabId !== 'string' || !tabId || typeof profileId !== 'string' || !profileId) return
+  if (!Array.isArray(buckets)) return
+  const clean = buckets.filter(isLiveBucket)
+  if (clean.length === 0) return
+  if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
+  fileLiveReading(tabId, profileId, clean, now)
 }
 
 /** Whether a session reports usage on the app's status line: false for one
@@ -588,7 +641,7 @@ export function setLiveUsageSessionReports(fn: ((sessionId: string) => boolean) 
 
 /** The sessions open on the profile that report usage on a status line: this
  *  computer's launched with the app's status line, and those on other
- *  machines that report as its account. */
+ *  machines that report as its account (SSH tabs and helper tabs). */
 function openSessionsOn(profileId: string): string[] {
   const local = sessionsOnProfile(profileId).filter((sid) => {
     try { return sessionReports(sid) !== false } catch { return true }
@@ -604,15 +657,28 @@ function hasRunningSession(profileId: string): boolean {
 }
 
 /** The newest figure the profile's open sessions delivered, or undefined
- *  before the first. */
+ *  before the first. A window the newest does not report is taken from the
+ *  newest of the others that does: a helper tab reports only its 5-hour and
+ *  weekly windows, so with a session on this computer open on the same
+ *  account the card keeps that session's other windows (the weekly limits by
+ *  model) rather than losing them each time the tab reports. */
 function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
-  let best: LiveUsageEntry | undefined
+  const readings: LiveUsageEntry[] = []
   for (const sid of openSessionsOn(profileId)) {
     const e = liveUsageBySession.get(sid)
     if (!e || e.profileId !== profileId) continue
-    if (!best || e.fetchedAt > best.fetchedAt) best = e
+    readings.push(e)
   }
-  return best
+  if (readings.length === 0) return undefined
+  // Newest first; of two at the same time, the first found.
+  readings.sort((a, b) => b.fetchedAt - a.fetchedAt)
+  const best = readings[0]
+  const keys = new Set(best.buckets.map((b) => b.key))
+  const more: UsageBucket[] = []
+  for (const r of readings.slice(1)) {
+    for (const b of r.buckets) if (!keys.has(b.key)) { keys.add(b.key); more.push(b) }
+  }
+  return more.length === 0 ? best : { buckets: [...best.buckets, ...more], fetchedAt: best.fetchedAt }
 }
 
 interface ShownFigure {
@@ -688,8 +754,8 @@ export function _resetSnapshotsForTest(): void { lastGoodUsage.clear(); lastChec
  *  or revoked, or a primary Claude Code says is signed out (`expired`); a
  *  duplicate or wrong-account profile (`signInProblem`), each with its shared
  *  detail constant (shared/usage-types.ts). Every other way a fresh figure did not load is the
- *  signed-in hint (detail "signed in, refreshing") or the last figure, stale:
- *  the card's Refreshing, tried again on the next read. */
+ *  signed-in hint (detail "signed in, refreshing") or the last figure, stale,
+ *  tried again at a later background check. */
 export function resolveUsageOutcome(
   base: AccountUsage,
   input: { signedIn: boolean; tokenUsable: boolean; fetch?: RawResult; expired?: boolean; signInProblem?: UsageSignInProblem },
@@ -755,8 +821,8 @@ export function claudeAccountDataAllowed(): boolean {
  *  while it runs and any renewal under way waited for. Never `claude -p`, which
  *  bills a model call. Injected for the same reason as setClaudeAccountDataAllowed
  *  (that module's launch graph must not load here). Unset, those accounts are
- *  not renewed by the page (the card says Refreshing; a terminal in the account
- *  renews it, as before). Its answer is not read: the credentials file is,
+ *  not renewed by the background check (the card keeps its last reading; a
+ *  terminal in the account renews it, as before). Its answer is not read: the credentials file is,
  *  afterwards. */
 let cliRenewal: ((profileId: string) => Promise<unknown>) | null = null
 
@@ -775,8 +841,33 @@ export function setClaudeSignInProblem(check: ((profileId: string) => UsageSignI
   signInProblem = check
 }
 
-function signInProblemOf(profileId: string): UsageSignInProblem | null {
-  try { return usageSignInProblem(signInProblem ? signInProblem(profileId) : null) } catch { return null }
+/** The same check for every profile at once, for a pass over all of them
+ *  (the page's stream): main sets it to readClaudeSignInProblems, which reads
+ *  the profile list and every profile's files once and answers for each, so
+ *  a pass reads them once rather than once per account. Unset, or one that
+ *  throws, the pass asks the one-profile check per account. */
+let signInProblems: (() => (profileId: string) => UsageSignInProblem | null) | null = null
+
+export function setClaudeSignInProblems(readAll: (() => (profileId: string) => UsageSignInProblem | null) | null): void {
+  signInProblems = readAll
+}
+
+/** A profile's sign-in problem: through `lookup` (a pass's one read of every
+ *  profile) when given, else the one-profile check. */
+type SignInProblemLookup = (profileId: string) => UsageSignInProblem | null
+
+function signInProblemOf(profileId: string, lookup?: SignInProblemLookup): UsageSignInProblem | null {
+  try { return usageSignInProblem(lookup ? lookup(profileId) : signInProblem ? signInProblem(profileId) : null) } catch { return null }
+}
+
+/** One read of every profile's sign-in problem for a pass, or undefined (the
+ *  pass then asks per account). */
+function signInProblemsNow(): SignInProblemLookup | undefined {
+  if (!signInProblems) return undefined
+  try {
+    const lookup = signInProblems()
+    return typeof lookup === 'function' ? lookup : undefined
+  } catch { return undefined }
 }
 
 /** A token within 60 s of its expiry is treated as unusable, so a request that
@@ -1115,23 +1206,23 @@ function noReading(base: AccountUsage): AccountUsage {
 /**
  * What the page shows for an idle account, with no request (#509): its sign-in
  * state from its own files (no sign-in at all, a duplicate or wrong-account
- * profile, or the last check's "sign in again" while nothing was written
- * since), else its newest reading, its last session's or its last check's,
- * whichever is newer (`stale`: a last reading, not a live one; the page reads
- * each window past its reset as 0% used), else no reading yet; with where it
- * stands in the background check's queue.
+ * profile, each read now), or the last check's answer that its sign-in has
+ * expired, while nothing was written to its sign-in since (only the service
+ * says that, so only a check knows it); else its newest reading, its last
+ * session's or its last check's, whichever is newer (`stale`: a last reading,
+ * not a live one; the page reads each window past its reset as 0% used), else
+ * no reading yet; with where it stands in the background check's queue.
  */
-async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boolean, queue: ReadonlyMap<string, CheckSchedule>): Promise<AccountUsage> {
+async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boolean, queue: ReadonlyMap<string, CheckSchedule>, problems?: SignInProblemLookup): Promise<AccountUsage> {
   const creds = await readProfileToken(profileId, isPrimary)
   if (!creds.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
-  const problem = signInProblemOf(profileId)
+  const problem = signInProblemOf(profileId, problems)
   if (problem) return resolveUsageOutcome(base, { signedIn: true, tokenUsable: false, signInProblem: problem }, undefined)
   const figure = newestFigure(profileId)
   const last = lastCheckResult.get(profileId)
-  if (last && last.result.status === 'needs-login' && (!figure || figure.fetchedAt < last.at) && !signInChangedSince(profileId, last.at)) {
-    const out: AccountUsage = { ...base, status: 'needs-login' }
-    if (last.result.detail) out.detail = last.result.detail
-    return out
+  if (last && last.result.status === 'needs-login' && last.result.detail === USAGE_DETAIL_EXPIRED
+    && (!figure || figure.fetchedAt < last.at) && !signInChangedSince(profileId, last.at)) {
+    return { ...base, status: 'needs-login', detail: USAGE_DETAIL_EXPIRED }
   }
   const sched = queue.get(profileId)
   const extra: Partial<AccountUsage> = {}
@@ -1149,7 +1240,7 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
  * renewal, and never a background check started (#509). Off, parked, in use
  * (inSessionUsage) or idle (idleUsage).
  */
-export async function accountUsageNow(profileId: string, queue?: ReadonlyMap<string, CheckSchedule>): Promise<AccountUsage> {
+export async function accountUsageNow(profileId: string, queue?: ReadonlyMap<string, CheckSchedule>, problems?: SignInProblemLookup): Promise<AccountUsage> {
   const profile = listProfiles().find((p) => p.id === profileId)
   if (!claudeAccountDataAllowed()) return offUsage(profile, profileId)
   hydrateSnapshots()
@@ -1168,7 +1259,7 @@ export async function accountUsageNow(profileId: string, queue?: ReadonlyMap<str
   if (!profile) return { ...base, detail: 'unknown profile' }
   if (!active) return { ...base, status: 'inactive' }
   if (hasRunningSession(profileId)) return inSessionUsage(base, profileId, isPrimary)
-  return idleUsage(base, profileId, isPrimary, queue ?? accountUsageQueue())
+  return idleUsage(base, profileId, isPrimary, queue ?? accountUsageQueue(), problems)
 }
 
 /** Every profile's usage now, in listProfiles order (accountUsageNow). */
@@ -1181,8 +1272,10 @@ export async function allAccountsUsageNow(): Promise<AccountUsage[]> {
 /**
  * Every profile's usage now, each handed to `onResult` in listProfiles order
  * as it is read (the page's stream, plan P3). Nothing goes on the network,
- * so nothing is paced. `shouldContinue`, when given, is asked before each
- * account: a caller that no longer wants the rest stops the loop there.
+ * so nothing is paced. The sign-in problems are read once for the pass
+ * (setClaudeSignInProblems), not once per account. `shouldContinue`, when
+ * given, is asked before each account: a caller that no longer wants the
+ * rest stops the loop there.
  */
 export async function streamAccountsUsageNow(
   onResult: (usage: AccountUsage) => void,
@@ -1190,9 +1283,17 @@ export async function streamAccountsUsageNow(
 ): Promise<void> {
   hydrateSnapshots()
   const queue = accountUsageQueue()
+  // Read when the first idle account needs it: off, parked and in-use
+  // accounts never ask, so a pass of those reads no sign-in at all.
+  let problems: SignInProblemLookup | undefined
+  let problemsRead = false
+  const lookup: SignInProblemLookup = (id) => {
+    if (!problemsRead) { problemsRead = true; problems = signInProblemsNow() }
+    return problems ? problems(id) : (signInProblem ? signInProblem(id) : null)
+  }
   for (const p of listProfiles()) {
     if (opts.shouldContinue && !opts.shouldContinue()) return
-    onResult(await accountUsageNow(p.id, queue))
+    onResult(await accountUsageNow(p.id, queue, lookup))
   }
 }
 
@@ -1206,15 +1307,19 @@ function checkCandidates(): string[] {
   return listProfiles().filter((p) => isAccountActive(p) && !hasRunningSession(p.id)).map((p) => p.id)
 }
 
-/** One check, as the checker counts it: a fresh reading is `ok`; a check that
- *  ran into a rate limit pause is the host's, not the account's; anything
- *  else failed (the account's own back-off). An account that took a session
- *  meanwhile is not read and counts as `ok` until its next turn. */
+/** One check, as the checker counts it: a fresh reading is `ok`; an account
+ *  that must sign in again (no sign-in, one the service refused as expired,
+ *  a duplicate or wrong-account profile) is `needs-login`, not checked again
+ *  until its sign-in is written or IDLE_CHECK_INTERVAL_MS has passed; a check
+ *  that ran into a rate limit pause is the host's, not the account's;
+ *  anything else failed (the account's own back-off). An account that took a
+ *  session meanwhile is not read and counts as `ok` until its next turn. */
 async function checkOne(profileId: string): Promise<CheckOutcome> {
   if (hasRunningSession(profileId)) return 'ok'
   const r = await fetchAccountUsage(profileId)
   if (r.status === 'ok' && !r.stale) return 'ok'
   if (r.status === 'off' || r.status === 'inactive' || r.inSession) return 'ok'
+  if (r.status === 'needs-login') return 'needs-login'
   if (usageHostPauses.anyPausedUntil() !== null) return 'rate-limited'
   return 'failed'
 }

@@ -170,6 +170,19 @@ describe('a 429 from the sign-in renewal pauses every account\'s renewal', () =>
     expect(requestedHosts).toEqual([TOKEN, TOKEN])
   })
 
+  // Review mutant V11 (nubbymong/aicc_planning#509): a check the pause stopped
+  // counted as the account's own failure, so it waited a back-off of its own.
+  it('a background check stopped by a rate limit is the host\'s, not the account\'s: it is due again as soon as the pause ends', async () => {
+    for (const p of profiles) signIn(p.id, NOW + 3_600_000)
+    answer[USAGE] = { status: 429, headers: { 'retry-after': '600' } }
+    const checker = _usageCheckerForTest()
+    checker.start()
+    await checker.turn()
+    expect(requestedHosts).toEqual([USAGE])
+    expect(checker.dueAt('profile-a-1')).toBe(-Infinity)
+    expect(checker.queueNow().get('profile-a-1')).toEqual({ nextCheckAt: NOW + 600_000, rateLimitedUntil: NOW + 600_000 })
+  })
+
   it('a refusal that is not a rate limit pauses nothing', async () => {
     for (const p of profiles) signIn(p.id, NOW + 3_600_000)
     answer[USAGE] = { status: 500 }

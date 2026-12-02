@@ -98,8 +98,11 @@ vi.mock('https', () => {
 const {
   fetchAccountUsage, accountUsageNow, allAccountsUsageNow, streamAccountsUsageNow, recordLiveUsageForSession,
   setLiveUsageTranscriptProfile, setLiveUsageSessionReports, _resetLiveUsageForTest, _resetSnapshotsForTest,
-  _usageCheckerForTest, _resetUsageCheckerForTest,
+  _usageCheckerForTest, _resetUsageCheckerForTest, noteHelperTabSession, recordHelperTabUsage,
+  setClaudeSignInProblem, setClaudeSignInProblems,
 } = await import('../../src/main/usage/account-usage')
+// The page's grouping, as the renderer computes it from the reading.
+const { bandOf, usageRowEntry } = await import('../../src/renderer/utils/accountUsageGrid')
 
 // P3.2: the recorder files a figure under a profile only when the session's
 // transcript lies in that profile's folder (the Tokenomics folder rule, tested
@@ -163,6 +166,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   _resetUsageCheckerForTest()
+  setClaudeSignInProblem(null)
+  setClaudeSignInProblems(null)
   try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch { /* ignore */ }
 })
 
@@ -528,5 +533,129 @@ describe('the delivered figure belongs to the profile whose folder holds the tra
     recordLiveUsageForSession('sess-1', [bucket({ percent: 41 })], false, transcriptOf('sess-1'))
     const r = await accountUsageNow('profile-x-1')
     expect(r.buckets?.[0]?.percent).toBe(41)
+  })
+})
+
+// nubbymong/aicc_planning#509, review fixes.
+describe('#509 review: whose reading a session filed, and how long it is kept', () => {
+  // Review mutant V9: after Switch account (the session id is kept), a reading
+  // filed under the previous profile showed as the new account's.
+  it('after the session switches account, the reading it filed under the old one is not the new one\'s', async () => {
+    profiles = [profile({ id: 'profile-a-1', accountEmail: 'a@example.com' }), profile({ id: 'profile-b-2', accountEmail: 'b@example.com' })]
+    sessionDelivered('profile-a-1', [bucket({ percent: 41 })], { sessionId: 'sess-1' })
+    inUse.delete('profile-a-1')
+    inUse.add('profile-b-2')
+    profileBySession.set('sess-1', 'profile-b-2')
+    expect(await accountUsageNow('profile-b-2')).toMatchObject({ status: 'waiting', inSession: true, sessionReading: false })
+    // The old account keeps that reading as its last one.
+    expect(await accountUsageNow('profile-a-1')).toMatchObject({ status: 'ok', stale: true, buckets: [{ percent: 41 }] })
+    expect(requestedHosts).toEqual([])
+  })
+
+  // Review NIT: an update kept a session's place in the map, so the bound
+  // dropped a session still reporting.
+  it('the bound drops the session that reported longest ago, never one still reporting', async () => {
+    profiles = [profile({ id: 'profile-x-1' }), profile({ id: 'profile-y-2', accountEmail: 'y@example.com' })]
+    sessionDelivered('profile-x-1', [bucket({ percent: 41 })], { sessionId: 'keep' })
+    for (let i = 0; i < 255; i++) sessionDelivered('profile-y-2', [bucket({ percent: 5 })], { sessionId: `other-${i}` })
+    sessionDelivered('profile-x-1', [bucket({ percent: 42 })], { sessionId: 'keep' })
+    sessionDelivered('profile-y-2', [bucket({ percent: 6 })], { sessionId: 'other-255' })
+    expect(await accountUsageNow('profile-x-1')).toMatchObject({ status: 'ok', inSession: true, sessionReading: true, buckets: [{ percent: 42 }] })
+  })
+
+  // Review NIT: a miss was cached, so an account added while an SSH tab
+  // reported as it was never matched for that tab.
+  it('an account added here while an SSH tab reports as it is matched at the tab\'s next report', async () => {
+    sshDelivered('ssh-1', 'new@example.com', [bucket({ percent: 30 })])
+    expect(remoteProfile.size).toBe(0)
+    profiles = [...profiles, profile({ id: 'profile-n-2', accountEmail: 'new@example.com' })]
+    sshDelivered('ssh-1', 'new@example.com', [bucket({ percent: 31 })])
+    expect(remoteProfile.get('ssh-1')).toBe('profile-n-2')
+    expect(await accountUsageNow('profile-n-2')).toMatchObject({ status: 'ok', inSession: true, sessionReading: true, buckets: [{ percent: 31 }] })
+  })
+})
+
+// Review MAJOR: a tab through the session helper on another machine, on an
+// account this computer holds, is a session open on that account.
+describe('#509 review: a helper tab is a session open on its account', () => {
+  const FIVE = bucket({ percent: 33 })
+  const WEEK = bucket({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 50 })
+  const entry = async (id: string) => usageRowEntry('claude', id, 'Acct', await accountUsageNow(id), { active: true, now: Date.now(), loading: false })
+
+  it('the page groups it In use from the tab\'s start, takes its windows as the live reading, and never queues it for a check', async () => {
+    seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 9 })], fetchedAt: Date.now() - 5 * 3_600_000 } }
+    _resetSnapshotsForTest()
+    expect(bandOf(await entry('profile-x-1'))).not.toBe('in-use')
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    // Before its first frame: In use, with the last reading.
+    expect(await accountUsageNow('profile-x-1')).toMatchObject({ status: 'ok', inSession: true, sessionReading: false, stale: true })
+    expect(bandOf(await entry('profile-x-1'))).toBe('in-use')
+    expect(_usageCheckerForTest().queueNow().has('profile-x-1')).toBe(false)
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE, WEEK])
+    const r = await accountUsageNow('profile-x-1')
+    expect(r).toMatchObject({ status: 'ok', inSession: true, sessionReading: true, stale: false })
+    expect(r.buckets).toEqual([FIVE, WEEK])
+    expect(bandOf(await entry('profile-x-1'))).toBe('in-use')
+    expect(requestedHosts).toEqual([])
+  })
+
+  it('its end, or a move to another account, ends it: the account is idle again, with that reading as its last', async () => {
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE])
+    noteHelperTabSession('tab-h', null)
+    expect(remoteProfile.size).toBe(0)
+    const r = await accountUsageNow('profile-x-1')
+    expect(r).toMatchObject({ status: 'ok', stale: true, buckets: [FIVE] })
+    expect(r.inSession).toBeUndefined()
+    expect(bandOf(await entry('profile-x-1'))).not.toBe('in-use')
+    expect(_usageCheckerForTest().queueNow().has('profile-x-1')).toBe(true)
+  })
+
+  it('with a session on this computer open on the same account, the card keeps the other windows of that session when the tab reports', async () => {
+    const MODEL = bucket({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent: 70 })
+    sessionDelivered('profile-x-1', [bucket({ percent: 10 }), bucket({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 40 }), MODEL], { ageMs: 5_000 })
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE, WEEK])
+    expect((await accountUsageNow('profile-x-1')).buckets).toEqual([FIVE, WEEK, MODEL])
+  })
+
+  it('a reading of a tab not open on that profile (ended, never opened, or on another) is not filed', async () => {
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE])
+    noteHelperTabSession('tab-h', 'profile-y-2')
+    recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE])
+    recordHelperTabUsage('tab-h', 'profile-x-1', [{ percent: 'x' }])
+    const r = await accountUsageNow('profile-x-1')
+    expect(r.status).not.toBe('ok')
+    expect(r.inSession).toBeUndefined()
+  })
+})
+
+// Review MINOR: the page's pass read every profile's sign-in files once per
+// account.
+describe('#509 review: the page\'s pass reads the sign-in files once', () => {
+  it('the check for the whole pass is asked once and the one-profile check never; its answers reach each card', async () => {
+    profiles = [profile({ id: 'profile-x-1' }), profile({ id: 'profile-y-2', accountEmail: 'y@example.com' }), profile({ id: 'profile-z-3', accountEmail: 'z@example.com' })]
+    const one = vi.fn(() => null)
+    const lookup = vi.fn((id: string) => (id === 'profile-y-2' ? { kind: 'wrong-account' as const, signedInAs: 'other@example.com', labelledAs: 'y@example.com' } : null))
+    const all = vi.fn(() => lookup)
+    setClaudeSignInProblem(one)
+    setClaudeSignInProblems(all)
+    const rows = await allAccountsUsageNow()
+    expect(all).toHaveBeenCalledTimes(1)
+    expect(one).not.toHaveBeenCalled()
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['profile-x-1', 'profile-y-2', 'profile-z-3'])
+    expect(rows.map((r) => r.status)).toEqual(['error', 'needs-login', 'error'])
+    // A pass of accounts all in use reads no sign-in at all.
+    for (const p of profiles) sessionDelivered(p.id, [bucket()])
+    await allAccountsUsageNow()
+    expect(all).toHaveBeenCalledTimes(1)
+  })
+
+  it('with no check for the whole pass, the one-profile check answers each account', async () => {
+    profiles = [profile({ id: 'profile-x-1' }), profile({ id: 'profile-y-2', accountEmail: 'y@example.com' })]
+    const one = vi.fn(() => null)
+    setClaudeSignInProblem(one)
+    await allAccountsUsageNow()
+    expect(one.mock.calls.map((c) => c[0])).toEqual(['profile-x-1', 'profile-y-2'])
   })
 })
