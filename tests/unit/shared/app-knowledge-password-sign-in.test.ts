@@ -28,8 +28,9 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     for (const text of [tail, notYet]) {
       expect(text.startsWith('Not through the helper yet: containers, and macOS and Windows machines (')).toBe(true)
       expect(text).toContain("A config that keeps a password signs in with it through the helper too: the app answers ssh's own password prompt for that machine, once for each connection, and only on a host key this computer already knows")
-      expect(text).toContain("the app's folder has a letter outside plain ASCII in its name, or this computer's ssh is older than OpenSSH 8.4")
-      expect(text).toContain('A key with a passphrase works only while the ssh agent holds it.')
+      expect(text).toContain("the app's folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer's ssh is older than OpenSSH 8.4")
+      expect(text).toContain('A key with a passphrase, or a password no config of that machine keeps, is asked for in a dialog when you press Add or Check on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run')
+      expect(text).not.toContain('works only while the ssh agent holds it')
     }
     expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('A Claude Code tab whose saved config signs in by key or with its saved password, with no container,')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password, with no container,')
@@ -46,9 +47,11 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
   })
 
   it('the known issues name each gap that ships, with its workaround', () => {
-    expect(ALL_KNOWLEDGE).toContain('The helper never asks for a passphrase itself, because each step on a machine is a connection of its own and it would ask many times. Workaround: start that service and run ssh-add for the key once, or use a key without a passphrase for that machine, or save the machine\'s password in its config instead.')
-    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII')
-    expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead.')
+    // Review of planning #487: the passphrase and a typed password are asked for now; what ships is that a step the app takes by itself never asks.
+    expect(ALL_KNOWLEDGE).not.toContain('The helper never asks for a passphrase itself')
+    expect(ALL_KNOWLEDGE).toContain('A step the app takes by itself (a reconnect after a dropped connection, a tab brought back at start-up) asks nothing: it uses what you ticked Keep for, and otherwise it says sign-in is needed. Workaround: tick Keep when the app asks, or press Check on the Machines page and then Re-attach the tab;')
+    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example) and Windows keeps no plain short name for that folder')
+    expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). In those two cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead')
     expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password must have its host key known on this computer before Add, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
     expect(ALL_KNOWLEDGE).toContain('Workaround: open an SSH tab to it once with the setting off and accept its key; for the other two, sign in to that machine with a key.')
   })
@@ -56,9 +59,12 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
     expect(tip.variants.primary.body).toContain('from a saved SSH config that signs in with a key, or with the password saved in it')
+    expect(tip.variants.primary.body).toContain('A key with a passphrase, or a password the config does not keep, is asked for in a dialog when you press Add or Check or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run.')
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('**Signing in to another machine through the session helper.** A config that signs in with a key, or with the password saved in it, is taken.')
     expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
+    expect(guide).toContain('A key with a passphrase, or a password no config of that machine keeps, is asked for in a dialog when you press Add or Check on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
+    expect(guide).not.toContain('passphrase works only while the ssh agent holds it')
     expect(read('src/renderer/utils/hostSignIn.ts')).toContain('No saved SSH config that the session helper can use reaches')
   })
 })

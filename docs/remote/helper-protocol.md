@@ -245,17 +245,34 @@ first argument that is none of its commands), and the server is the app's
 token is the gate), `askpass.sock` in a 0700 folder of the user's on Linux (the CI
 check; the program checks the folder and the peer's uid). One line each way:
 `AICC-ASKPASS 1 <64 hex token> <prompt as hex>`, then `ok <answer as hex>` or `no`.
-Narrower than the design above: only the saved password is released, once per ssh,
-at `<user>@<host>'s password: ` for the target's user and its host (or `ssh -G`'s
-hostname or hostkeyalias); every other prompt is refused, not shown to the user:
-a key's passphrase stays the ssh agent's (each step is a connection of its own, so a
-dialog would ask many times), and a keyboard-interactive or one-time-code host is not
-signed in. Such an ssh runs with `BatchMode=no`, `NumberOfPasswordPrompts=1`,
-`PreferredAuthentications=publickey,password` and `StrictHostKeyChecking=yes`, a first
-connection's included. A refused password is not released again for that target
-until the user presses Check or Add, or saves another password. Where the app cannot
-run this (no helper program, its path not ASCII: P2's one failure, an ssh before
-8.4), a tab whose config keeps a password keeps the usual SSH path and says why.
+Released: a config's saved password, once per ssh, at `<user>@<host>'s password: `
+for the target's user and its host (or `ssh -G`'s hostname or hostkeyalias), on a host
+key already known only (`StrictHostKeyChecking=yes`, a first connection's included); a
+refused password is not released again for that target until the user presses Check
+or Add, or saves another password. The user's: a key's passphrase (`Enter passphrase
+for key '<file>': `) and a password no config of that machine keeps (the prompt
+above), typed in the app's dialog (main's `sign-in-dialog.ts`, the renderer's
+`RemoteSignInDialog`, `machines:remote:signInAsk` and `machines:remote:signInAnswer`,
+the answer from the app window's main frame only). The dialog is shown only for an ssh
+started while the user is at that machine: within three minutes of Add, Check, or
+opening or re-attaching a tab there. Several ssh asking the same thing at once share
+one dialog; it waits 90 s (the askpass waits 120 s, and the exec's own timer waits
+while it is open). The answer goes to that ssh, and is held in main's memory for the
+rest of the run only when the user ticks Keep; a held answer the machine refuses is
+dropped at once. An automatic step (a reconnect, the start-up list, a restored tab)
+shows no dialog: it answers from what is held, or refuses, and ends as "sign-in
+needed". A typed password on a first connection goes after `accept-new`, and the
+dialog says so; a saved password never does. Refused, not shown: host-key questions,
+confirm prompts, keyboard-interactive and one-time-code prompts (the argv asks for key
+and password sign-in only), and any other text. An ssh that may use any of this runs
+with `BatchMode=no`, `NumberOfPasswordPrompts=1` and
+`PreferredAuthentications=publickey,password`; every other ssh signs in by key exactly
+as before. The program's path goes to ssh in ASCII letters only (P2's one failure):
+an app folder whose name has a letter outside ASCII is given by its 8.3 short name,
+looked up once through cmd.exe. Where the app cannot run this (no helper program, no
+plain short name, an ssh before 8.4), a tab whose config keeps a password keeps the
+usual SSH path and says why, and every ssh signs in by key as before. Not built: jump
+hosts.
 
 ## 4 Remote command lines
 

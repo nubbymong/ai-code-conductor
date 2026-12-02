@@ -105,11 +105,18 @@ instance of it. You can run many sessions from the same config.
   command line, in a variable or in a file. A password the machine refused
   is not sent again until you correct it in the config or press Check. Such
   a config keeps the usual SSH path (a Codex config starts nothing) when the
-  app is installed in a folder whose name has a letter outside plain ASCII,
-  or when this computer's ssh is older than OpenSSH 8.4. A key with a
-  passphrase works only while the ssh agent holds it, and a machine that
-  asks only for keyboard-interactive sign-in or a one-time code is not
-  signed in by the helper.
+  app is installed in a folder whose name has a letter outside plain ASCII
+  and Windows keeps no plain short (8.3) name for it, or when this
+  computer's ssh is older than OpenSSH 8.4. A key with a passphrase, or a
+  password no config of that machine keeps, is asked for in a dialog when
+  you press Add or Check on the Machines page or open (or re-attach) a tab
+  there. Tick **Keep** to have the app hold it in memory for the rest of the
+  run, so a reconnect can use it; nothing is written to disk, and an answer
+  the machine refuses is dropped at once. A step the app takes by itself (a
+  reconnect, a tab brought back at start-up) never asks: without a kept
+  answer it says sign-in is needed. A machine that asks only for
+  keyboard-interactive sign-in or a one-time code is not signed in by the
+  helper.
 
 ### Naming the work in each window (rename)
 
