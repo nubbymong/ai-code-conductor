@@ -72,3 +72,9 @@ line, Watchdog). Built on the phase 2 launch (`providers/codex/remote-launch.ts`
   types a prompt into a screen the holder drew (the stand-in CLI's new `draw-codex` line).
 - **Words.** The Settings switch text says what a Codex config has there now and what it lacks; the
   Watchdog's remote gate is `requireCliChrome` and its log line names the session's CLI.
+
+## Fix round 2
+
+- **A kept session is never typed into.** A test now pins the guard that keeps a Plan mode launch's
+  `/plan` out of a session kept for the tab: an SSH Persistent tab's launch has it typed once, and
+  its attach again (a restored tab, or a Re-attach) types nothing into the conversation it kept.

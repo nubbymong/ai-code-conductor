@@ -31,12 +31,12 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 import type { ProviderRemoteLaunch, SessionProvider, SessionRunScreen } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps, REMOTE_FIRST_COMMAND_WAIT_MS } from '../../../src/main/remote-helper'
-import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { FakeSsh, result } from './fake-ssh'
+import { FakeSsh, result, type ExecCall } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -277,5 +277,63 @@ describe('a Plan mode /plan that was not sent', () => {
     await new Promise((r) => setTimeout(r, 100))
     expect(notes(gone)).toEqual([])
     await until('the holder to end', () => late.holder.ended)
+  })
+})
+
+// Fix round 2: an SSH Persistent tab attached again to the session kept for
+// it (a restored tab, or a Re-attach) launched nothing, so its running
+// conversation never has the Plan mode launch's /plan typed into it.
+describe('a Plan mode tab attached to the session kept for it', () => {
+  /** A machine that keeps a user's processes past a sign-out, so an SSH Persistent tab is kept there. */
+  const KEEPS: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
+  const PERSISTENT: SSHOptions = { ...SSH_TAB, detachable: true }
+  const PLAN = { provider: 'codex' as const, codexOptions: { permissionsPreset: 'plan' as const } }
+
+  /** The host for `holder`: a hold once launched exits 3 and list mode lists it, kept until it is ended. */
+  function keptHost(holder: FakeHolder): void {
+    const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' })
+    ssh.host = {
+      answer: (c: ExecCall) => {
+        const n = c.values[0]
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
+        if (c.script === 'hold') {
+          if (holder.launch && !holder.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
+          return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(record())}\n` }
+        }
+        if (c.script === 'list') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: holder.launch && !holder.ended ? [record()] : [], removed: 0, skipped: 0 })}\n` }
+        return { code: 1 }
+      },
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+  }
+
+  it('its launch has /plan typed once; its attach again types nothing into the session it kept', async () => {
+    const id = 'codex-typing-plan-kept'
+    forgetRemoteHelperTab(id)
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.caps = [...holder.caps, 'away']
+    // The Watchdog's arming marks each attach's start (the same moment a first command is typed at).
+    const armed: string[] = []
+    plugIn(holder, {
+      machines: { findByTarget: () => KEEPS, get: () => KEEPS, list: () => [KEEPS], installId: () => INSTALL } as unknown as RemoteMachines,
+      watchdog: { arm: (sessionId) => { armed.push(sessionId) }, feed: () => {} },
+    })
+    keptHost(holder)
+    const first = remoteHelperPty(win, id, { ssh: PERSISTENT, ...PLAN }, 100, 30) as unknown as RemoteHelperPty
+    await until('the first command', () => submits.length > 0)
+    expect(first.attachedToKept).toBe(false)
+    expect(submits.map(([sid, text]) => [sid, text])).toEqual([[id, '/plan']])
+    first.kill()
+    await until('let go', () => holder.attached === null)
+    forgetRemoteHelperTab(id)
+    const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', ...PLAN }, 100, 30) as unknown as RemoteHelperPty
+    await until('attached again', () => holder.attached !== null)
+    expect(second.attachedToKept).toBe(true)
+    await until('its attach to start', () => armed.length === 2)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(submits.map(([sid, text]) => [sid, text])).toEqual([[id, '/plan']])
+    second.kill()
+    await until('let go again', () => holder.attached === null)
   })
 })

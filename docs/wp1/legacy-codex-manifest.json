@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T02:50:16.787Z",
-  "head": "bdaf549fd211ae42c356eaa52b6f7465197e4594",
-  "tree": "110b45dd186d65d531d18e0a6a1cc4bbfae5398e",
+  "generatedAt": "2026-12-02T03:12:19.108Z",
+  "head": "cdc8cecc0596d1f3e7b7c6d4b2692043cd2d8f4f",
+  "tree": "9ea2b1d299ac2705cf28bb7c169299497765dbfc",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -7815,7 +7815,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 26
+      "lineCount": 29
     },
     {
       "path": "tests/unit/remote-helper/remote-launch.test.ts",
