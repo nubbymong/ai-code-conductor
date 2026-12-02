@@ -88,22 +88,33 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   shows the device-flow sign-in: that flow is returned inline in the Settings tab, before the
   portal, and has its own Escape (`useDialogEscape`, which follows its tab and runs the cancel that
   releases the device code). With the trap left on, its `{ onBody: true }` made it hear Escape from
-  a hidden Settings tab, close the dialog unseen and leave the sign-in polling. App's Escape that
+  a hidden Settings tab, close the dialog unseen and leave the sign-in polling. That switch-off
+  hands focus back to the button that opened the dialog (the Settings "Add account" button, or
+  AccountPanel's re-sign-in), which sits behind the sign-in card, so `OAuthDeviceFlow` now puts
+  focus on its own primary button ("Open GitHub") as it appears (a mount effect: `autoFocus` runs
+  before the trap's release and loses to it). AccountPanel's and the setup step's sign-in cards
+  take focus the same way. App's Escape that
   closes the active session's browser pane now acts only while the session area is the tab in
   front (behind a page tab the pane is already hidden, and an Escape in a page's field closed it).
   The guard parses every `.ts` and `.tsx` under `src/renderer` for `addEventListener('keydown' |
   'keyup' | 'keypress')`: the component or hook that adds one must ask `useSurfaceOnScreen()`, or
   portal itself with `{ onBody: true }` (`RowMenu`, the identity editor), or be listed, with why
   and how many listeners, as drawn outside every tab (the sidebar, tab strip, footer, window-level
-  overlays and onboarding pages, the Snap overlay's own window) or app-wide (the keyboard
+  overlays and onboarding pages) or as not resting on where it is mounted (the keyboard
   shortcuts, Ctrl+/ for the GitHub panel, which the tips library says works from anywhere, the
-  terminal's copy and paste chords, already gated on the active terminal). "Drawn outside every
-  tab" is checked per mount site, not per component (the first listing had put the walkthrough
-  there on the premise that App draws it, and missed the Settings page's own): `DRAWN_FROM` pins,
-  for each such component, every file that can draw it (the files that render it, those that
-  render them, up to App), so a new mount in a page fails the guard until someone has looked, and
-  the guard also reads App.tsx to keep every one of them out of `TabOnScreen`, `renderPage` and
-  `renderSessions`. Left as they are, by
+  terminal's copy and paste chords, already gated on the active terminal, the Snap overlay's own
+  window). Each listed entry is also accounted for by where it is mounted, so the listing cannot
+  rest on a wrong premise again (the first one had put the walkthrough outside every tab on the
+  premise that App draws it, and missed the Settings page's own). An entry that says "drawn outside
+  every tab" is pinned in `DRAWN_FROM`: every file that can draw it (the files that render it,
+  those that render them, up to App; today 12 entries), so a mount in a new file fails the guard
+  until someone has looked, and the guard also reads App.tsx to keep each pinned component, and
+  everything that draws it, out of `TabOnScreen`, `renderPage` and `renderSessions` (matched
+  by name). An entry that makes no such claim is named in `MOUNT_INDEPENDENT` with why (today 10:
+  the root `App`, the app-wide shortcuts, `GitHubPanel`, `useContainFocus`, the terminal chords,
+  the Snap overlay and the four canvas listeners), and an entry in neither table fails. Not checked:
+  that a `MOUNT_INDEPENDENT` reason is true (a person reads those), and the mounts of a component
+  the scan cannot see (one not drawn as a JSX element). Left as they are, by
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
   the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
   hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
