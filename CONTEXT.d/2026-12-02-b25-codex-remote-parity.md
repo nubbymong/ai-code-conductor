@@ -40,9 +40,35 @@ line, Watchdog). Built on the phase 2 launch (`providers/codex/remote-launch.ts`
 - **Not built here.** The account label: the field mode reads plain JSON fields, and Codex's sign-in
   names its account only inside a token (`auth.json`), so a label needs a claim read in the helper,
   which is the sign-in read phase 4 builds ("Check reads who is signed in"); the weekly bars hang on
-  that label. A note above the terminal when a remote Plan mode launch's `/plan` could not be typed
-  (main logs it; the known issue says to type /plan).
+  that label. It goes with the Codex accounts work of phase 4 (the same sign-in read), or a
+  follow-up once that work is in the aggregate base: `accountField` and `accountUsage` for
+  `codexRemoteLaunch`.
 - **Proof.** Unit tests per door and per kept field, each red under its mutant; Rust tests for the
   tail's bounds and refusals and a hook-to-status run against a real holder, on a Linux x86-64 test
   host. The host parity checklist (each tool once, attention mark, canvas note, prompt button,
   broadcast, Compact, model pill, a Watchdog retry, status line values) is not run here.
+
+## Fix round 1
+
+- **The blocker: the screen was never asked for.** The tab's connection asked its holder for
+  `screen` and `title` only for the clipboard stand-in, which a Codex launch never asks, so every
+  holder read was refused and every typing door ended `busy-timeout`; the unit tests mocked the read
+  at the run screen and never went through the real driver. A launch now says its run screen types
+  by reading the holder (`RemoteLaunch.readsScreen`, set by Codex's launch), and the driver asks for
+  the screen for it at a launch and at an attach to a kept session alike. A unit test drives the real
+  driver, a fake holder whose screen a fake Codex draws, and Codex's real run screen: the asks, the
+  read, and a prompt's text reaching the holder, then Enter.
+- **Plan mode, as on this computer.** `/plan` is typed at the first ready prompt only: the submit
+  rule's `firstReady` gives up once a read shows the user's typing or a turn on screen (the title's
+  spinner alone is waited out), not only on a UserPromptSubmit event. When it is not sent while the
+  tab is still the same one, main tells the tab (`pty:planModeNote`, per session: timeout,
+  interrupted, blocked or not sent) and the note above its terminal says Plan mode is not on, in the
+  words a local launch uses.
+- **Status line.** Codex resolves a `CODEX_HOME` it is given, so its file is named by the resolved
+  folder; the helper matches and walks that folder too (a home reached through a link).
+- **The device test (CI).** The phase 2 Codex case now checks that the tab's connection reads its
+  holder's screen, that a hook event with the status switch posts the status line from a session file
+  under a test `CODEX_HOME` (numbers and labels, no path or text), and that Codex's composer rule
+  types a prompt into a screen the holder drew (the stand-in CLI's new `draw-codex` line).
+- **Words.** The Settings switch text says what a Codex config has there now and what it lacks; the
+  Watchdog's remote gate is `requireCliChrome` and its log line names the session's CLI.

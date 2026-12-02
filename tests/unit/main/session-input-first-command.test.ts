@@ -41,7 +41,24 @@ describe('a launch\'s command for the first prompt (submitFirstCommand)', () => 
     h.provider = 'codex'
     const stillWanted = () => true
     expect(await input.submitFirstCommand('remote-codex', '/plan', { readyWaitMs: 120_000, stillWanted })).toEqual({ delivered: true })
-    expect(h.submits).toEqual([{ sessionId: 'remote-codex', text: '/plan', opts: { readyWaitMs: 120_000, stillWanted, command: true } }])
+    expect(h.submits).toEqual([{ sessionId: 'remote-codex', text: '/plan', opts: { readyWaitMs: 120_000, stillWanted, command: true, firstReady: { interrupted: expect.any(Function) } } }])
+  })
+
+  // Fix round 1: at the FIRST ready prompt only; the primitive's word that
+  // the prompt was taken first reaches the caller.
+  it("asks for the first ready prompt only, and the primitive's word that the prompt was taken first reaches the caller", async () => {
+    h.provider = 'codex'
+    h.submits.length = 0
+    let taken = 0
+    await input.submitFirstCommand('remote-codex', '/plan', { readyWaitMs: 120_000, stillWanted: () => true, interrupted: () => { taken++ } })
+    const first = h.submits[0].opts.firstReady as { interrupted: () => void }
+    expect(taken).toBe(0)
+    first.interrupted()
+    expect(taken).toBe(1)
+    // A Compact or a model pill press is not a first-prompt command.
+    h.submits.length = 0
+    await input.submitCliCommand('remote-codex', '/compact')
+    expect(h.submits[0].opts.firstReady).toBeUndefined()
   })
 
   it('a provider with no submit member takes nothing and says so', async () => {

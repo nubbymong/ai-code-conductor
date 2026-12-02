@@ -570,11 +570,15 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** 2.1.3-beta.21: the tab's own connection reads its holder's screen (for
-   *  its clipboard paste's placeholder, ADR-032) only when its CLI reads
-   *  pictures through the stand-in: its launch asks for it on a Linux host. */
+   *  its clipboard paste's placeholder, ADR-032) when its CLI reads pictures
+   *  through the stand-in: its launch asks for it on a Linux host. 2.1.3-beta.25
+   *  plan phase 3, fix round 1: and when its provider's run screen types by
+   *  reading that screen (RemoteLaunch.readsScreen: Codex's composer rule),
+   *  at a launch and at an attach to a kept session alike (`first` is the
+   *  launch asked before any host read, which an attach has too). */
   private readsScreen(): boolean {
     const plan = this.current.plan
-    return !!plan && clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null
+    return !!plan && (clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null || plan.first.readsScreen === true)
   }
 
   /** What prepare() made, for HelperPty's hold to take. */
@@ -1037,6 +1041,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // And, for a CLI that reads them through the stand-in, reads the
         // holder's screen for the paste's placeholder (RemoteHelperPty
         // screenRead); the title beside it, as HelperPty's read takes it.
+        // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
+        // screen types by reading it (RemoteLaunch.readsScreen).
         ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
       })
       if (endAgain) this.wrapRequests(conn, record)

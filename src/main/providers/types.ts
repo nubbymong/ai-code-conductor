@@ -380,6 +380,16 @@ export interface RemoteLaunch {
    *  field, not a variable: a provider's `env` may not set PATH. Absent or
    *  false: neither. */
   readonly clipStandIn?: boolean
+  /** 2.1.3-beta.25 plan phase 3, fix round 1 (aicc_planning#481): the
+   *  provider's run screen types into the session by reading its holder's
+   *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
+   *  notes, the Watchdog's retry, Compact, the model pill, a Plan mode
+   *  launch's /plan), so the tab's own connection asks the holder for
+   *  `screen` and `title` (remote-helper/session.ts readsScreen), at a launch
+   *  and at an attach to a kept session alike. Absent or false: only a launch
+   *  with the clipboard stand-in reads the holder's screen (Claude Code's
+   *  paste placeholder), as before. */
+  readonly readsScreen?: boolean
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in
@@ -1012,9 +1022,12 @@ export interface SessionRunScreen {
    *  the ready, empty composer. Never rejects. `readyBy` (Date.now()'s clock)
    *  ends that wait at the latest, time spent queued included; `stillWanted`
    *  says no and nothing is typed (2.1.3-beta.10 section A2: the Watchdog's
-   *  retry sets both). Absent (2.1.3-beta.18 section 4): the package reads
-   *  no screen to confirm a text on. */
-  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean }): Promise<SubmitTextResult>
+   *  retry sets both). `firstReady` (2.1.3-beta.25 plan phase 3, fix round
+   *  1: a launch's command for the CLI's first ready prompt): once the
+   *  screen shows the prompt taken first (the user's typing, a turn running),
+   *  nothing is typed and `interrupted` is told. Absent (2.1.3-beta.18
+   *  section 4): the package reads no screen to confirm a text on. */
+  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult>
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).

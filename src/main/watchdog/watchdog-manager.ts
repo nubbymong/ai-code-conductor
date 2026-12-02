@@ -579,7 +579,7 @@ export class WatchdogManager {
       // 2.1.3-beta.25 plan phase 3: a Codex pane through the session helper
       // on another machine too, by Codex's own reading of its chrome (its
       // detectors' hasInputChrome: its ready composer and footer).
-      requireClaudeChrome: info?.ssh === true,
+      requireCliChrome: info?.ssh === true,
       // P3.10: each CLI's own detectors, and for Codex its screen's structure.
       detectors: provider === 'codex' ? CODEX_DETECTORS : CLAUDE_DETECTORS,
       getScreen: () => {

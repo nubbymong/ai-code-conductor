@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e732b39c9c4a352185a4a6234957bba6c988b4f38e7d9ac10fc7eae114dee954",
-  "manifestHead": "386c3145674441e73632de239581788e5f827d2d",
+  "manifestPathDigest": "bf8a6c94df7097edea234d7fead7c914c726b3127a317ce630af739846f8bf02",
+  "manifestHead": "bdaf549fd211ae42c356eaa52b6f7465197e4594",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1790,6 +1790,16 @@
       "note": "the real Codex is proven on hosts by PV1; the review argv passes --ignore-user-config, so a real Codex review cannot be pointed at a loopback model in CI"
     },
     {
+      "path": "helper/src/bin/aicc-fake-cli.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 fix round 1 (nubbymong/aicc_planning#481): the helper's stand-in CLI for its tests and probes gains one line, draw-codex <model>, which draws a ready, empty composer as Codex draws it (its prompt glyph, its footer naming the model), so the CI device test types into it by Codex's composer rule through the holder's screen; no real CLI is run or named by path (WP1.68); tests/live/remote-helper-device.live.ts",
+      "note": "P14: the draw-codex line and its comment name Codex as the CLI whose screen it stands in for"
+    },
+    {
       "path": "helper/src/codex_status.rs",
       "predicates": [
         "P01",
@@ -1798,7 +1808,7 @@
       ],
       "category": "TELEMETRY",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) helper module (helper/src/codex_status.rs): for a Codex session on another machine whose launch sets AICC_HELPER_STATUS_FROM, the hook mode reads the end of Codex's one session file for the event's conversation under CODEX_HOME (else ~/.codex) and posts only numbers and labels (model, effort, token counts, context window, limits, the reading's time) as the session's status; the four folders and the file the user's own and no link, at most 1 GiB, the last 512 KiB read, a line over 64 KiB not parsed (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) helper module (helper/src/codex_status.rs): for a Codex session on another machine whose launch sets AICC_HELPER_STATUS_FROM, the hook mode reads the end of Codex's one session file for the event's conversation under CODEX_HOME (else ~/.codex) and posts only numbers and labels (model, effort, token counts, context window, limits, the reading's time) as the session's status; the four folders and the file the user's own and no link, at most 1 GiB, the last 512 KiB read, a line over 64 KiB not parsed (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts; fix round 1: a CODEX_HOME reached through a link is matched and walked by its resolved folder too, as Codex resolves the CODEX_HOME it is given (WP1.68); helper/src/codex_status.rs (a_linked_codex_home_is_matched_by_its_resolved_folder), tests/live/remote-helper-device.live.ts",
       "note": "P04: the name of the variable that names Codex's home folder, read from the session's own environment (never set or written by the helper)"
     },
     {
@@ -7339,7 +7349,9 @@
     {
       "path": "tests/live/remote-helper-device.live.ts",
       "predicates": [
+        "P04",
         "P07",
+        "P10",
         "P13"
       ],
       "category": "TEST",
@@ -11106,6 +11118,20 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): the SSH branch no longer refuses Codex before it asks the helper; a Codex tab the helper did not answer stops right after, before anything of the usual path (WP1.38, WP1.68); tests/unit/remote-helper/pty-manager-route.test.ts",
       "note": "P05: the source check names the Codex stop line"
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 fix round 1 (nubbymong/aicc_planning#481) test: a Codex tab through the session helper on another machine, through the real remote driver and Codex's real run screen against a fake holder whose screen a fake Codex draws: its own connection acks screen and title (the launch's readsScreen) at a launch and at an attach to a kept session, the run screen's read goes to the holder, a prompt's text reaches the holder then its Enter, and a footer naming another model gets nothing typed (WP1.33, WP1.68); tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-typing.test.ts",

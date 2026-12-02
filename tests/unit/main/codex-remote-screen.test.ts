@@ -7,7 +7,10 @@
 //  2. the footer must name the tab's own model where it is known (its
 //     config's, or the one its status line reported), not any model;
 //  3. a command (a Plan mode launch's /plan) is confirmed as one of Codex's
-//     commands (its popup under it), then Enter.
+//     commands (its popup under it), then Enter;
+//  4. (fix round 1) a command for the FIRST ready prompt only gives up once
+//     a read shows the prompt taken first: the user's typing in the
+//     composer, or a turn on screen; the title's spinner alone is waited out.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { Terminal } from '@xterm/headless'
 
@@ -105,6 +108,58 @@ describe('a Codex session on another machine', () => {
     const codex = remoteCodex(SID, 'gpt-5.5', ['gpt-5.5'])
     expect(await screen.submitCodexText(SID, '/plan', { readyWaitMs: 5_000, command: true })).toEqual({ delivered: true })
     expect(codex.sent).toEqual(['/plan', '\r'])
+    expect(codex.submitted).toEqual(['/plan'])
+    codex.dispose()
+  })
+})
+
+/** A screen drawn once, read from the holder with `title`: `rows` over the
+ *  footer naming gpt-5.5. Nothing typed into it is drawn. */
+function drawnOnce(sessionId: string, rows: string[], title = '') {
+  const sent: string[] = []
+  const term = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+  term.write(CLEAR + [...rows, '', footer('gpt-5.5')].join(String.fromCharCode(13, 10)))
+  screen.openCodexScreen(sessionId, {
+    cols: 100, rows: 30, current: () => true, clamp: (d) => d, write: (data) => { sent.push(data) },
+    remote: { read: async () => ({ ...(await answerOf(term)), title }), models: () => ['gpt-5.5'] },
+  })
+  return { sent, dispose: () => term.dispose() }
+}
+
+describe('4. a command for the first ready prompt only (fix round 1)', () => {
+  it("gives up, typing nothing, once the user's typing is in the composer", async () => {
+    const typing = drawnOnce(SID, [`${P} what is in this folder`])
+    let taken = 0
+    expect(await screen.submitCodexText(SID, '/plan', { readyWaitMs: 5_000, command: true, firstReady: { interrupted: () => { taken++ } } })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(taken).toBe(1)
+    expect(typing.sent).toEqual([])
+    typing.dispose()
+    // The control: with no first-ready rule the same screen is waited on until the wait runs out.
+    const waited = drawnOnce(SID, [`${P} what is in this folder`])
+    expect(await screen.submitCodexText(SID, '/plan', { readyWaitMs: 700, command: true })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    expect(waited.sent).toEqual([])
+    waited.dispose()
+  })
+
+  it('gives up once a turn runs on screen', async () => {
+    const turn = drawnOnce(SID, ['  Working (3s ' + DOT + ' esc to interrupt)', '', `${P} ${DIM('Ask Codex to do anything')}`])
+    let taken = 0
+    expect(await screen.submitCodexText(SID, '/plan', { readyWaitMs: 5_000, command: true, firstReady: { interrupted: () => { taken++ } } })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(taken).toBe(1)
+    expect(turn.sent).toEqual([])
+    turn.dispose()
+  })
+
+  it("waits out the title's spinner alone (Codex spins it as it starts), then types at the ready prompt", async () => {
+    const spinning = drawnOnce(SID, [`${P} ${DIM('Ask Codex to do anything')}`], String.fromCharCode(0x280b) + ' codex')
+    let taken = 0
+    expect(await screen.submitCodexText(SID, '/plan', { readyWaitMs: 700, command: true, firstReady: { interrupted: () => { taken++ } } })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    expect(taken).toBe(0)
+    spinning.dispose()
+    // The ready, empty prompt: typed, the popup confirms it, then Enter.
+    const codex = remoteCodex(SID, 'gpt-5.5', ['gpt-5.5'])
+    expect(await screen.submitCodexText(SID, '/plan', { readyWaitMs: 5_000, command: true, firstReady: { interrupted: () => { taken++ } } })).toEqual({ delivered: true })
+    expect(taken).toBe(0)
     expect(codex.submitted).toEqual(['/plan'])
     codex.dispose()
   })

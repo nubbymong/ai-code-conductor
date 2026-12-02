@@ -62,8 +62,8 @@
  * `screen` answers `screen.read` from a connection that acked it with its
  * size (its last resize, else its launch's) and blank rows; `screenAnswer`
  * makes it answer an error, a reply that does not read, or nothing. Each read is
- * counted in `screenReads`. Not modelled: what the rows hold, and
- * `screen.tail`.
+ * counted in `screenReads`. What the rows hold is blank unless a test draws
+ * them (`screenDrawn`, 2.1.3-beta.25). Not modelled: `screen.tail`.
  *
  * Output frames (2.1.3-beta.13, plan section A3): `frameBytes` sets the most
  * bytes one raw frame carries, so a replay can be cut anywhere, inside an
@@ -317,6 +317,10 @@ export class FakeHolder {
   readonly relayTold: Array<{ stream: number; t: 'mcp.away' | 'mcp.back' | 'mcp.close' }> = []
   /** How it answers screen.read: its rows, an error, a reply that does not read, or not at all. */
   screenAnswer: 'rows' | 'error' | 'bad' | 'none' = 'rows'
+  /** 2.1.3-beta.25 phase 3 fix round 1: what its rows hold, top first (a
+   *  row's `typed` is its `text` unless given), read at each screen.read;
+   *  null, or a row not given: a blank row. */
+  screenDrawn: ((cols: number, rows: number) => ReadonlyArray<{ text: string; typed?: string; inverse?: string }>) | null = null
   /** The screen reads it was asked for, once launched, by a connection that acked `screen`, one it leaves unanswered (`screenAnswer` 'none') included. */
   screenReads = 0
   /** B1f: a Windows named pipe; the app's `end()` is not seen, only its handle's close. */
@@ -620,7 +624,14 @@ export class FakeHolder {
         const row = { text: '', typed: '', inverse: '', width: cols, end: 0 }
         const modes = { screen: 'normal', bracketed_paste: false, application_cursor: false, application_keypad: false, mouse: 'none', mouse_encoding: 'default', cursor_hidden: false }
         // 'bad': one row short of the screen with `cut` false, which no reader takes.
-        const lines = Array.from({ length: this.screenAnswer === 'bad' ? rows - 1 : rows }, () => ({ ...row }))
+        const lines = Array.from({ length: this.screenAnswer === 'bad' ? rows - 1 : rows }, (_, i) => {
+          // 2.1.3-beta.25 phase 3 fix round 1: the rows a test draws, each cut to the screen's width.
+          const drawn = this.screenDrawn?.(cols, rows)[i]
+          if (!drawn) return { ...row }
+          const cut = (s: string | undefined): string => [...(s ?? '')].slice(0, cols).join('').replace(/\s+$/, '')
+          const text = cut(drawn.text)
+          return { text, typed: cut(drawn.typed ?? drawn.text), inverse: cut(drawn.inverse), width: cols, end: Math.min(cols, [...text].length) }
+        })
         conn.sendJson({ t: 'screen.rows', re, cols, rows, cursor: { row: 0, col: 0 }, modes, cut: false, lines })
         return
       }

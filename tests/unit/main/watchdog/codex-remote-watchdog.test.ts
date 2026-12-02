@@ -59,7 +59,7 @@ describe('a Codex tab through the session helper on another machine', () => {
     expect(mgr.isActive('remote-codex-1')).toBe(true)
     const entry = (mgr as unknown as { entries: Map<string, { wd: { adapter: WatchdogAdapter } }> }).entries.get('remote-codex-1')
     expect(entry?.wd.adapter.detectors).toBe(CODEX_DETECTORS)
-    expect(entry?.wd.adapter.requireClaudeChrome).toBe(true)
+    expect(entry?.wd.adapter.requireCliChrome).toBe(true)
     mgr.stopWatchdog('remote-codex-1')
     setWatchdogManagerForTest(null)
   })
@@ -92,7 +92,7 @@ describe('its send gate: Codex\'s own chrome on a pane a remote machine drew', (
       log: (_l, m) => { logs.push(m) },
       onStateChange: () => {},
       detectors: CODEX_DETECTORS,
-      requireClaudeChrome: true,
+      requireCliChrome: true,
     }
     const wd = new SessionWatchdog('remote-codex', adapter, { rateLimitEnabled: true, retryMessage: 'continue', marginSeconds: 60 })
     return { wd, clock, sent, logs, set: (p: { text: string; lines: ScreenLine[] }) => { current = p } }

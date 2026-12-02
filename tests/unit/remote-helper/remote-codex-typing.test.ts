@@ -9,7 +9,9 @@
  * typed at the CLI's first ready prompt as one of its commands (through the
  * session input module's door, session-input-first-command.test.ts), once, on a
  * launch only; never on an attach to a session kept for the tab, never once
- * the tab is closed.
+ * the tab is closed. Fix round 1: when it was not sent while the tab is still
+ * the same one, the tab is told why (pty:planModeNote), in the words of the
+ * Plan mode note a launch on this computer shows.
  *
  * Against section 3.1's helper contract with a fake holder and a fake ssh,
  * as remote-watchdog.test.ts.
@@ -75,7 +77,9 @@ const provider = {
 
 let store = ''
 let ssh: FakeSsh
-const win = { webContents: { send: () => {} }, isDestroyed: () => false }
+/** What main sent the window, by channel (fix round 1: the Plan mode note). */
+const sent: Array<[string, unknown]> = []
+const win = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false }
 
 function plugIn(holder: FakeHolder, extra: Partial<Parameters<typeof setRemoteHelperDeps>[0] & object> = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -117,6 +121,7 @@ beforeEach(() => {
   H.logs.length = 0
   opened.length = 0
   submits.length = 0
+  sent.length = 0
   registerProvider(provider)
 })
 afterEach(() => {
@@ -216,5 +221,61 @@ describe("what the tab's signals tell the typing doors", () => {
     expect(o.remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
     pty!.kill()
     await until('the holder to end', () => holder.ended)
+  })
+})
+
+// Fix round 1: a /plan not sent is told to the tab (pty:planModeNote), so the
+// note above its terminal says Plan mode is not on, as a launch here says it.
+describe('a Plan mode /plan that was not sent', () => {
+  type Answer = (o: FirstOpts & { interrupted?: () => void }) => Promise<{ delivered: true } | { delivered: false; reason: 'busy-timeout' | 'prompt-on-screen' | 'session-gone' | 'not-drawn' }>
+  async function planLaunch(id: string, answer: Answer) {
+    forgetRemoteHelperTab(id)
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    let release: () => void = () => {}
+    const asked = new Promise<void>((r) => { release = r })
+    plugIn(holder, {
+      typeFirstCommand: (sessionId, text, o) => { submits.push([sessionId, text, o]); return asked.then(() => answer(o)) },
+    })
+    const pty = remoteHelperPty(win, id, { provider: 'codex', ssh: SSH_TAB, codexOptions: { permissionsPreset: 'plan' } }, 100, 30)!
+    await until('the first command', () => submits.length > 0)
+    return { holder, pty, answer: release }
+  }
+  const notes = (id: string) => sent.filter(([ch]) => ch === `pty:planModeNote:${id}`).map(([, d]) => d)
+
+  const cases: Array<[string, Answer, string]> = [
+    ['its prompt did not come in time', async () => ({ delivered: false, reason: 'busy-timeout' }), 'timeout'],
+    ["a question of the CLI's was up", async () => ({ delivered: false, reason: 'prompt-on-screen' }), 'blocked'],
+    ["the prompt was taken first (the user's typing, or a turn on screen)", async (o) => { o.interrupted?.(); return { delivered: false, reason: 'session-gone' } }, 'interrupted'],
+    ['it could not be confirmed', async () => ({ delivered: false, reason: 'not-drawn' }), 'not-sent'],
+    ['the typing itself failed', async () => { throw new Error('the run screen went away') }, 'not-sent'],
+  ]
+  for (const [n, [what, answer, why]] of cases.entries()) {
+    it(`${what}: the tab is told "${why}"`, async () => {
+      const id = `codex-plan-note-${n}-${why}`
+      const t = await planLaunch(id, answer)
+      t.answer()
+      await until('the note', () => notes(id).length > 0)
+      expect(notes(id)).toEqual([why])
+      t.pty.kill()
+      await until('the holder to end', () => t.holder.ended)
+    })
+  }
+
+  it('sent: nothing is told; and a tab closed before the answer is told nothing', async () => {
+    const id = 'codex-plan-note-sent'
+    const ok = await planLaunch(id, async () => ({ delivered: true }))
+    ok.answer()
+    await new Promise((r) => setTimeout(r, 100))
+    expect(notes(id)).toEqual([])
+    ok.pty.kill()
+    await until('the holder to end', () => ok.holder.ended)
+    const gone = 'codex-plan-note-gone'
+    const late = await planLaunch(gone, async () => ({ delivered: false, reason: 'busy-timeout' }))
+    await new Promise((r) => setTimeout(r, 100))
+    late.pty.kill()
+    late.answer()
+    await new Promise((r) => setTimeout(r, 100))
+    expect(notes(gone)).toEqual([])
+    await until('the holder to end', () => late.holder.ended)
   })
 })

@@ -4,7 +4,7 @@
 // exposed method: it forwards ONLY the payload (never the IpcRendererEvent),
 // and the disposer removes exactly the listener it added, nothing else.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { IPC, ptyDataChannel, ptyExitChannel } from '../../src/shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel } from '../../src/shared/ipc-channels'
 
 const el = vi.hoisted(() => {
   const exposed: Record<string, any> = {}
@@ -33,6 +33,7 @@ const api = el.exposed.electronAPI as {
     onExit: (sessionId: string, cb: (exitCode: number) => void) => () => void
     kill: (sessionId: string, reason?: 'restart') => void
     onHeldTerminalLost: (cb: (sessionId: string) => void) => () => void
+    onPlanModeNote: (sessionId: string, cb: (why: string) => void) => () => void
   }
 }
 const CH = IPC.WINDOW_MAXIMIZED_CHANGED
@@ -180,5 +181,36 @@ describe('pty.onHeldTerminalLost -- only a terminal id reaches the callback', ()
     deliver(ch, 'tab-a')
     expect(cb).toHaveBeenCalledTimes(1)
     expect(other.mock.calls).toEqual([[longest], ['tab-a']])
+  })
+})
+
+// 2.1.3-beta.25 plan phase 3, fix round 1 (aicc_planning#481): main says on
+// the tab's own channel why a remote Plan mode launch's /plan was not sent, and
+// the note above its terminal says so. Only one of the four reasons reaches the
+// renderer's callback, and only on that session's channel.
+describe("pty.onPlanModeNote -- only a Plan mode reason reaches the tab's callback", () => {
+  it('a reason that is not one of the four does not; each of the four does, as the payload only, on its own session only; the disposer removes exactly its own listener', () => {
+    const ch = ptyPlanModeNoteChannel('sess-1')
+    const cb = vi.fn()
+    const other = vi.fn()
+    const off = api.pty.onPlanModeNote('sess-1', cb)
+    api.pty.onPlanModeNote('sess-2', other)
+    expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ptyPlanModeNoteChannel('sess-2'), expect.any(Function))
+    for (const bad of [undefined, null, 42, true, { why: 'timeout' }, ['timeout'], '', 'TIMEOUT', 'session-gone', 'busy-timeout', 'timeout ']) deliver(ch, bad)
+    expect(cb).not.toHaveBeenCalled()
+    for (const why of ['timeout', 'interrupted', 'blocked', 'not-sent']) deliver(ch, why)
+    // One argument each: the reason, never the IpcRendererEvent.
+    expect(cb.mock.calls).toEqual([['timeout'], ['interrupted'], ['blocked'], ['not-sent']])
+    expect(other).not.toHaveBeenCalled()
+    const [, registered] = el.ipcRenderer.on.mock.calls[0]
+    off()
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledWith(ch, registered)
+    deliver(ch, 'timeout')
+    expect(cb).toHaveBeenCalledTimes(4)
+    deliver(ptyPlanModeNoteChannel('sess-2'), 'blocked')
+    expect(other.mock.calls).toEqual([['blocked']])
   })
 })

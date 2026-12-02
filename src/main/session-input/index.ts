@@ -642,13 +642,18 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
  * runs the session types it by its submit primitive as one of the CLI's own
  * commands (`command`: confirmed with its popup under it), at its ready,
  * empty composer only, within `readyWaitMs`, and only while `stillWanted`
- * says so (no prompt sent since the start, the tab still the same run). A
- * session whose provider has no submit member gets nothing typed, one log
- * line, and the answer not delivered (`session-gone`). Throws before the PTY
- * manager registers its ports, as every door does.
+ * says so (no prompt sent since the start, the tab still the same run), and
+ * (fix round 1) at the FIRST ready prompt only: once the screen shows the
+ * prompt taken first (the user's typing, a turn running), nothing is typed and
+ * `interrupted` is told (`firstReady`). A session whose provider has no
+ * submit member gets nothing typed, one log line, and the answer not
+ * delivered (`session-gone`). Throws before the PTY manager registers its
+ * ports, as every door does.
  */
-export function submitFirstCommand(sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean }): Promise<SubmitTextResult> {
-  return submitCommandBy(sessionId, command, "a launch's command for the first prompt", { readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted })
+export function submitFirstCommand(sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted?: () => void }): Promise<SubmitTextResult> {
+  return submitCommandBy(sessionId, command, "a launch's command for the first prompt", {
+    readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, firstReady: { interrupted: () => opts.interrupted?.() },
+  })
 }
 
 /** 2.1.3-beta.25 plan phase 3: how long a command from the status strip or
@@ -677,13 +682,15 @@ export function submitCliCommand(sessionId: string, command: string): Promise<Su
 /** One of the CLI's own commands by the submit member of the session's run
  *  screen (`command`: confirmed with its popup under it); `what` names the
  *  door in the log line of a provider with no such member. */
-function submitCommandBy(sessionId: string, command: string, what: string, opts: { readyWaitMs: number; stillWanted?: () => boolean }): Promise<SubmitTextResult> {
+function submitCommandBy(sessionId: string, command: string, what: string, opts: { readyWaitMs: number; stillWanted?: () => boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult> {
   const screen = screenOf(sessionId)
   if (!screen?.submit) {
     notTaken(sessionId, what)
     return Promise.resolve({ delivered: false, reason: 'session-gone' })
   }
-  return screen.submit(sessionId, command, { readyWaitMs: opts.readyWaitMs, ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}), command: true })
+  return screen.submit(sessionId, command, {
+    readyWaitMs: opts.readyWaitMs, ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}), ...(opts.firstReady ? { firstReady: opts.firstReady } : {}), command: true,
+  })
 }
 
 /** WP2 PR 4, P4.3: how long an Ask question waits for Codex's ready, empty

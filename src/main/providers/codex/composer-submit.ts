@@ -166,12 +166,30 @@ export interface ComposerSubmitOptions {
    *  (codexCommandTyped: the composer holding exactly it, and under it only
    *  its popup or the footer). Absent or false: a text, confirmed as one. */
   command?: boolean
+  /** 2.1.3-beta.25 plan phase 3, fix round 1: the text is for the CLI's
+   *  FIRST ready prompt only (a Plan mode launch's /plan on another machine),
+   *  as the renderer's rule on this computer types it (typeWhenCodexComposerReady):
+   *  once a read before it is typed shows anything in the composer (the
+   *  user's typing) or a turn running on screen (its row or the queue hint;
+   *  the window title's spinner alone is waited out, since Codex spins it as
+   *  it starts), nothing is typed, `interrupted` is told, and the answer is
+   *  `session-gone`, as a withdrawn one's. Absent: the wait goes on. */
+  firstReady?: { interrupted: () => void }
 }
 
 type Ready = 'ready' | 'blocked' | 'waiting'
 
 /** One read: the screen, and the window title taken with it (B2). */
 interface Shot { lines: ScreenLine[] | null; title: string | null }
+
+/** For a first-ready-only text (ComposerSubmitOptions.firstReady): whether a
+ *  read shows the user's typing in the composer or a turn running on screen,
+ *  read without the window title (its spinner alone is Codex starting too). */
+function firstPromptTaken({ lines }: Shot, models: readonly string[] | null): boolean {
+  if (!lines) return false
+  const read = readCodexScreen(lines, models)
+  return read.screen === 'busy' || ((read.screen === 'ready' || read.screen === 'unrecognised') && read.text !== '')
+}
 
 function readyState({ lines, title }: Shot, models: readonly string[] | null): Ready {
   const read = readCodexScreen(lines, models, { title })
@@ -272,6 +290,13 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     log('its caller no longer wants it; nothing typed')
     return notDelivered('session-gone')
   }
+  // Fix round 1: a first-ready-only text gives up once the prompt was taken first.
+  const firstTaken = (shot: Shot): boolean => !!opts.firstReady && firstPromptTaken(shot, models)
+  const interrupted = (): SubmitTextResult => {
+    log('the first ready prompt was taken first (typing in the composer, or a turn on screen); nothing typed')
+    try { opts.firstReady?.interrupted() } catch { /* the caller's own */ }
+    return notDelivered('session-gone')
+  }
 
   // 2. The ready, empty composer, on two reads, never past the caller's
   // readyBy (time spent queued behind another submission counts against it).
@@ -285,11 +310,15 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   for (;;) {
     if (!deps.live()) return notDelivered('session-gone')
     if (!wanted()) return withdrawn()
-    last = readyState(await read(), models)
+    let shot = await read()
+    if (firstTaken(shot)) return interrupted()
+    last = readyState(shot, models)
     if (last === 'ready') {
       await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
       if (!deps.live()) return notDelivered('session-gone')
-      last = readyState(await read(), models)
+      shot = await read()
+      if (firstTaken(shot)) return interrupted()
+      last = readyState(shot, models)
       if (last === 'ready') break
     }
     if (deps.now() >= waitUntil) return notDelivered(last === 'blocked' ? 'prompt-on-screen' : 'busy-timeout')

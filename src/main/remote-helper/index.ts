@@ -51,10 +51,10 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC } from '../../shared/ipc-channels'
+import { IPC, ptyPlanModeNoteChannel } from '../../shared/ipc-channels'
 import { SSH_THROUGH_HELPER, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
@@ -104,7 +104,7 @@ export interface RemoteHelperDeps {
    *  module's door for a launch's command at its CLI's first ready prompt
    *  (session-input submitFirstCommand), given by
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
-  typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean }) => Promise<SubmitTextResult>
+  typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -633,7 +633,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // CLI's first ready prompt (a Codex Plan mode launch's /plan) has it
     // typed there, once, by the run screen's rule; never on an attach to a
     // session kept for the tab, which launched nothing.
-    if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, sessionId, pty, firstCommand)
+    if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25,
   // aicc_planning#484) one with the away clock's, for its next start's --continue.
@@ -753,18 +753,51 @@ export const REMOTE_FIRST_COMMAND_WAIT_MS = 120_000
  *  the run screen's rule, as one of the CLI's commands, at its ready, empty
  *  composer only), within REMOTE_FIRST_COMMAND_WAIT_MS, and only while no
  *  prompt was sent since the start (the tab's hook events) and the tab's
- *  terminal is this one. One log line says what came of it. */
-function typeFirstCommand(d: RemoteHelperDeps, sessionId: string, pty: RemoteHelperPty, command: string): void {
+ *  terminal is this one. Fix round 1: at the FIRST ready prompt only, as on
+ *  this computer: once its screen shows the prompt taken first (the user's
+ *  typing, a turn running), the door gives up (`interrupted`). One log line
+ *  says what came of it, and when it was not sent while the tab is still this
+ *  one, the tab is told why (pty:planModeNote), so the note above its terminal
+ *  says Plan mode is not on and the session started read-only, as a Plan mode
+ *  launch on this computer says. */
+function typeFirstCommand(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, pty: RemoteHelperPty, command: string): void {
   const type = d.typeFirstCommand
   if (typeof type !== 'function') return
-  const wanted = (): boolean => !promptsSeen.has(sessionId) && startedThroughHelper.get(sessionId) === pty
+  let taken = false
+  const current = (): boolean => startedThroughHelper.get(sessionId) === pty
+  const wanted = (): boolean => !promptsSeen.has(sessionId) && current()
   const log = d.log
+  const tell = (why: RemotePlanModeWhy): void => {
+    if (!current() || win.isDestroyed()) return
+    try { win.webContents.send(ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
+  }
   let typed: Promise<SubmitTextResult>
-  try { typed = type(sessionId, command, { readyWaitMs: REMOTE_FIRST_COMMAND_WAIT_MS, stillWanted: wanted }) } catch (err) { typed = Promise.reject(err) }
+  try {
+    typed = type(sessionId, command, { readyWaitMs: REMOTE_FIRST_COMMAND_WAIT_MS, stillWanted: wanted, interrupted: () => { taken = true } })
+  } catch (err) {
+    typed = Promise.reject(err)
+  }
   void typed.then(
-    (r) => log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was ${r.delivered ? 'typed and sent' : `not sent (${r.reason})`}`),
-    () => log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was not sent`),
+    (r) => {
+      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was ${r.delivered ? 'typed and sent' : `not sent (${taken ? 'the prompt was taken first' : r.reason})`}`)
+      if (!r.delivered) tell(firstCommandWhy(r.reason, taken || promptsSeen.has(sessionId)))
+    },
+    () => {
+      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was not sent`)
+      tell('not-sent')
+    },
   )
+}
+
+/** Why a launch's command for the first prompt was not sent, in the words of
+ *  the tab's Plan mode note: the prompt taken first (`taken`: the user's
+ *  typing or a turn on screen, or a prompt sent by the hook events), the wait
+ *  run out, a question of the CLI's up, or anything else. */
+function firstCommandWhy(reason: SubmitNotDeliveredReason, taken: boolean): RemotePlanModeWhy {
+  if (taken) return 'interrupted'
+  if (reason === 'busy-timeout') return 'timeout'
+  if (reason === 'prompt-on-screen') return 'blocked'
+  return 'not-sent'
 }
 
 /** The conversation id a restored tab's spawn carries (RemoteSpawnOptions.resume),

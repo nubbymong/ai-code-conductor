@@ -199,6 +199,9 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       statusKeep: CODEX_REMOTE_STATUS_KEEP,
       hookKeep: CODEX_REMOTE_HOOK_KEEP,
       hookKinds: CODEX_HOOK_EVENTS,
+      // Plan phase 3 fix round 1: Codex's composer rule types by reading the
+      // holder's screen there, so the tab's connection asks for it.
+      readsScreen: true,
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
       // then Codex's own /plan is typed at its first ready prompt, by the
       // composer rule reading the holder's screen there (remote-helper/index.ts).

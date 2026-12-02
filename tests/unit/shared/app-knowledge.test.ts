@@ -2896,7 +2896,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).not.toContain('Not there yet: its status line')
     expect(k).not.toContain("Plan mode's /plan included")
     expect(k).not.toContain('Compact and the model pill (they type from')
-    for (const notYet of ['its account name and weekly bars', "a note above the terminal when Plan mode's /plan could not be typed", 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
+    for (const notYet of ['its account name and weekly bars', 'image paste and Snap', 'Codex accounts signed in on the machine', 'reviews asked for from it']) expect(k, notYet).toContain(notYet)
+    // Fix round 1: the note above the terminal when Plan mode's /plan was not typed is there now.
+    expect(k).not.toContain("a note above the terminal when Plan mode's /plan could not be typed")
+    expect(k).toContain("Plan mode's /plan goes in at Codex's first ready prompt only, as on this computer: if you type, or a turn starts, first, or the prompt does not come within two minutes, a note above the terminal says Plan mode is not on and that the session started read-only.")
     expect(k).toContain('Workaround: ')
     expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
     for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
@@ -2966,6 +2969,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
       expect(text).toContain('nothing starts and the tab says what to change')
     }
     for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
+    // Plan phase 3 fix round 1: what a Codex config has there now, and what it does not have yet.
+    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill and Plan mode; not yet its account name and weekly bars, image paste, Codex accounts or reviews;")
+    expect(tail).not.toContain('and its hooks so far')
   })
 
   // aicc_planning#475 (2.1.3-beta.25, with its review): only a Check removes
