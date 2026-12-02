@@ -8,6 +8,7 @@ import {
   DialogButton,
   useDialogEscape,
 } from '../../ui/Dialog'
+import { useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
 
 interface Props {
   flow: {
@@ -27,17 +28,41 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
   const pollingRef = useRef(true)
   const openRef = useRef<HTMLButtonElement | null>(null)
 
-  // The card takes focus on its primary button when it appears. It is only ever
-  // shown from a click (Add account, re-sign-in, the setup step), so it is on
-  // screen here. Without this, focus stayed on the body, or, when AddProfileModal
-  // switches its focus trap off as the card shows, went back to the button that
-  // opened the dialog, which sits behind the card: a focus ring on a background
-  // control, and a screen reader announcing it instead of the sign-in. A mount
-  // effect, not autoFocus: that one runs before the trap's release does (React
-  // runs every release in a commit before any mount effect), so the release
-  // would take the focus straight back.
+  // The card takes focus on its primary button the first time it can be seen,
+  // and when it goes it gives focus back to whatever had it at that moment:
+  // the button that started the sign-in (re-sign-in in AccountPanel, the setup
+  // step). Without the first, focus stayed on that button, behind the card: a
+  // focus ring on a background control, and a screen reader announcing it
+  // instead of the sign-in. Without the second, focus was left on the page
+  // body when the card closed.
+  //
+  // Only on screen. The card can mount in a hidden Settings tab (Ctrl+1 while
+  // the sign-in is starting): it then takes no focus from the terminal in
+  // front and records nothing to return to until its tab is shown again. It
+  // gives focus back only if it is on screen as it goes and focus went with it
+  // (focus is on the body): focus that something else has placed stays put.
+  // That covers AddProfileModal, which hands focus to its own opener as it
+  // closes, before this card's release runs, and React StrictMode's rehearsal
+  // unmount, which leaves the card, and its focus, in place. In AddProfileModal
+  // the card's own return point is the body (the form it replaces had focus,
+  // and is gone), so it gives nothing back there.
+  const onScreen = useSurfaceOnScreen()
+  const onScreenRef = useRef(onScreen)
+  onScreenRef.current = onScreen
+  const returnTo = useRef<Element | null>(null)
+  const tookFocus = useRef(false)
   useEffect(() => {
+    if (!onScreen || tookFocus.current) return
+    tookFocus.current = true
+    returnTo.current = document.activeElement
     openRef.current?.focus()
+  }, [onScreen])
+  useEffect(() => () => {
+    const to = returnTo.current
+    if (!onScreenRef.current || !(to instanceof HTMLElement) || to === document.body || !document.contains(to)) return
+    const now = document.activeElement
+    if (now && now !== document.body) return
+    to.focus()
   }, [])
 
   // Hold onDone in a ref so the polling effect can invoke it without listing

@@ -1,6 +1,22 @@
 import { useEffect, useRef } from 'react'
 import { useSurfaceOnScreen, type OcclusionOptions } from '../stores/paneOcclusionStore'
 
+/** Where the trapped surface is drawn (OcclusionOptions), and when focus goes back. */
+export interface FocusTrapOptions extends OcclusionOptions {
+  /**
+   * Give focus back once, when the component unmounts, to the element that had
+   * it when the trap first armed: the button that opened the dialog. Without
+   * this, focus goes back each time `active` goes off, and each arming takes
+   * a new element to go back to. A dialog that switches its trap off while a
+   * surface of its own shows in its place (AddProfileModal, while its GitHub
+   * sign-in card is up) needs this. Otherwise switching off puts focus on the
+   * opener, behind that surface. And switching back on, after the surface
+   * has gone with focus inside it, takes the page body as the place to return
+   * to, so closing the dialog left focus on the body, not the opener.
+   */
+  returnFocusOnUnmount?: boolean
+}
+
 // A disabled control cannot take focus, so it is never the first or last
 // stop: counting one there meant Tab from the last ENABLED control never
 // wrapped and focus left the modal.
@@ -27,21 +43,30 @@ const FOCUSABLE =
  * hiding the tab moves no focus. A modal that portals onto document.body
  * stays on screen when its tab hides: its component passes `{ onBody: true }`
  * (the hook runs in that component's body, outside the portal).
+ *
+ * A dialog that switches its trap off while a surface of its own shows in
+ * its place, and back on when that surface goes, passes
+ * `{ returnFocusOnUnmount: true }` (FocusTrapOptions).
  */
 export function useFocusTrap(
   containerRef: React.RefObject<HTMLElement | null>,
   active: boolean,
   onEscape?: () => void,
-  opts?: OcclusionOptions,
+  opts?: FocusTrapOptions,
 ): void {
   const previouslyFocused = useRef<HTMLElement | null>(null)
   const onScreen = useSurfaceOnScreen(opts)
   const onScreenRef = useRef(onScreen)
   onScreenRef.current = onScreen
+  const returnOnUnmount = opts?.returnFocusOnUnmount === true
 
   useEffect(() => {
     if (!active) return
-    previouslyFocused.current = document.activeElement as HTMLElement | null
+    // The element focus goes back to. Kept from the first arming when focus
+    // goes back only at unmount: re-arming then must not replace it.
+    if (!returnOnUnmount || previouslyFocused.current === null) {
+      previouslyFocused.current = document.activeElement as HTMLElement | null
+    }
     const container = containerRef.current
     if (!container) return
 
@@ -77,17 +102,24 @@ export function useFocusTrap(
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
-      // Restore focus only when the trap element is actually going away.
-      // Guard against focusing a node that was removed from the DOM by
-      // the owning modal's own teardown.
-      const prev = previouslyFocused.current
-      if (prev && document.contains(prev)) {
-        try {
-          prev.focus()
-        } catch {
-          /* element may no longer be focusable — silent no-op */
-        }
-      }
+      if (!returnOnUnmount) giveFocusBack(previouslyFocused.current)
     }
-  }, [active, containerRef, onEscape])
+  }, [active, containerRef, onEscape, returnOnUnmount])
+
+  useEffect(() => {
+    if (!returnOnUnmount) return
+    return () => giveFocusBack(previouslyFocused.current)
+  }, [returnOnUnmount])
+}
+
+/** Focus the element the trap took focus from, if it is still in the document
+ *  (the owning dialog's own teardown may have removed it). */
+function giveFocusBack(prev: HTMLElement | null): void {
+  if (prev && document.contains(prev)) {
+    try {
+      prev.focus()
+    } catch {
+      /* element may no longer be focusable — silent no-op */
+    }
+  }
 }

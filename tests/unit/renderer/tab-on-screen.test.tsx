@@ -34,6 +34,12 @@
  * (TrainingWalkthrough, help mode), and AddProfileModal's focus trap, held on
  * the body for its portalled form, stayed live over the inline device flow it
  * returns instead (closing the dialog unseen and leaving the sign-in polling).
+ *
+ * Follow-up 5: switching that trap off for the card must not cost the focus
+ * the dialog gave back before. Every way the dialog closes returns focus to the
+ * button that opened it, the card takes focus on its own button without
+ * passing through that one, and a card that comes up in a hidden tab takes no
+ * focus from the terminal in front.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -68,6 +74,7 @@ const { default: AddProfileModal } = await import('../../../src/renderer/compone
 const { default: TrainingWalkthrough } = await import('../../../src/renderer/components/TrainingWalkthrough')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 
 const store = usePaneOcclusionStore
 const menus = () => store.getState().menus
@@ -534,6 +541,56 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
 
     const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     const signInButton = () => [...document.body.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Sign in with GitHub'))!
+    const buttonNamed = (name: string) => [...document.body.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === name)!
+    const codeCard = () => container.querySelector('[data-testid="memory-page"] [role="dialog"]')
+
+    /** The Settings page as the user meets it: an Add account button that opens the dialog, which unmounts when it closes. */
+    function SettingsWithOpener() {
+      const [open, setOpen] = React.useState(false)
+      return (
+        <>
+          <button type="button" data-testid="add-account-opener" onClick={() => setOpen(true)}>Add account</button>
+          {open && <AddProfileModal onClose={() => setOpen(false)} />}
+        </>
+      )
+    }
+    const settingsAt = (view: 'sessions' | 'memory') => (
+      <Shell view={view} page={<SettingsWithOpener />} session={<TerminalStandIn onKey={noop} />} />
+    )
+    /** Focus the Add account button on the Settings page and click it; returns the button. */
+    const openFromItsButton = async () => {
+      await act(async () => { root.render(settingsAt('memory')) })
+      await settle()
+      const opener = container.querySelector<HTMLButtonElement>('[data-testid="add-account-opener"]')!
+      await act(async () => { opener.focus() })
+      await act(async () => { opener.click() })
+      await settle()
+      expect(signInButton(), 'the dialog opened over the Settings page').toBeTruthy()
+      return opener
+    }
+    const startSignIn = async () => {
+      await act(async () => { signInButton().click() })
+      await settle()
+      expect(codeCard()?.textContent, 'the code card shows, inline on the Settings page').toContain('ABCD-1234')
+    }
+    const cancelOnCard = async () => {
+      await act(async () => { buttonNamed('Cancel').click() })
+      await settle()
+      expect(signInButton(), 'the form is back').toBeTruthy()
+    }
+    const escapeOnCard = async () => {
+      pressEscapeOn(document.activeElement ?? document.body)
+      await settle()
+      expect(signInButton(), 'the form is back').toBeTruthy()
+    }
+    const closeButton = async () => {
+      await act(async () => { buttonNamed('Close').click() })
+      await settle()
+    }
+    const escapeOnForm = async () => {
+      pressEscapeOn(document.activeElement ?? document.body)
+      await settle()
+    }
 
     it('left open on Settings, then Ctrl+1 to a session: Escape in the terminal reaches it, nothing closes, the sign-in is not abandoned; back on Settings Escape cancels it', async () => {
       const onClose = vi.fn()
@@ -569,32 +626,71 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
       expect(signInButton(), 'the form is back').toBeTruthy()
     })
 
-    it('when the code card shows, focus lands on its own button, not on the Add account button behind it', async () => {
-      // The dialog's focus trap hands focus back to the button that opened it as it switches off for the card.
-      const SettingsWithOpener = () => {
-        const [open, setOpen] = React.useState(false)
-        return (
-          <>
-            <button type="button" data-testid="add-account-opener" onClick={() => setOpen(true)}>Add account</button>
-            {open && <AddProfileModal onClose={() => setOpen(false)} />}
-          </>
-        )
-      }
-      await act(async () => { root.render(<Shell view="memory" page={<SettingsWithOpener />} session={<TerminalStandIn onKey={noop} />} />) })
-      await settle()
-      const opener = container.querySelector<HTMLButtonElement>('[data-testid="add-account-opener"]')!
-      await act(async () => { opener.focus() })
-      await act(async () => { opener.click() })
-      await settle()
-      expect(signInButton(), 'the dialog opened over the Settings page').toBeTruthy()
-      await act(async () => { signInButton().click() })
-      await settle()
-      const card = container.querySelector('[data-testid="memory-page"] [role="dialog"]')
-      expect(card?.textContent, 'the code card shows, inline on the Settings page').toContain('ABCD-1234')
+    it('when the code card shows, focus lands on its own button, and never passes through the Add account button behind it', async () => {
+      const opener = await openFromItsButton()
+      const openerFocused = vi.fn()
+      opener.addEventListener('focus', openerFocused)
+      await startSignIn()
       const focused = document.activeElement
+      expect(openerFocused, 'the button behind the card never takes focus as the card comes up').not.toHaveBeenCalled()
       expect(focused, 'focus is not left on the button behind the card').not.toBe(opener)
-      expect(card?.contains(focused), 'focus is inside the code card').toBe(true)
+      expect(codeCard()?.contains(focused), 'focus is inside the code card').toBe(true)
       expect(focused?.textContent, 'it is the primary button of the card').toBe('Open GitHub')
+    })
+
+    it('a card that comes up while Settings is hidden (Ctrl+1 as the sign-in starts) takes no focus from the terminal in front; back on Settings it takes it', async () => {
+      let started!: (f: typeof flow) => void
+      github.oauthStart.mockImplementation(() => new Promise((r) => { started = r }))
+      const opener = await openFromItsButton()
+      await act(async () => { signInButton().click() })
+      await act(async () => { root.render(settingsAt('sessions')) })
+      const terminal = container.querySelector<HTMLTextAreaElement>('[data-testid="terminal"]')!
+      await act(async () => { terminal.focus() })
+      await act(async () => { started(flow) })
+      await settle()
+      expect(codeCard()?.textContent, 'the card is up, on the hidden Settings page').toContain('ABCD-1234')
+      expect(document.activeElement, 'the terminal in front keeps focus').toBe(terminal)
+
+      await act(async () => { root.render(settingsAt('memory')) })
+      await settle()
+      expect(document.activeElement?.textContent, 'back on Settings the card has focus on its own button').toBe('Open GitHub')
+      expect(document.activeElement).not.toBe(opener)
+    })
+
+    // Every way the dialog closes gives focus back to the button that opened it,
+    // as it did before its trap switched off for the code card.
+    const ways: Array<[string, Array<() => Promise<void>>]> = [
+      ['Close, with no sign-in started', [closeButton]],
+      ['Escape on the form, with no sign-in started', [escapeOnForm]],
+      ['Cancel on the code card, then Escape on the form', [startSignIn, cancelOnCard, escapeOnForm]],
+      ['Cancel on the code card, then Close', [startSignIn, cancelOnCard, closeButton]],
+      ['Escape on the code card, then Close', [startSignIn, escapeOnCard, closeButton]],
+    ]
+    it.each(ways)('closed by %s: focus is back on the Add account button', async (_way, steps) => {
+      const opener = await openFromItsButton()
+      for (const step of steps) await step()
+      expect(signInButton(), 'the dialog has closed').toBeUndefined()
+      expect(document.activeElement, 'focus is back on the button that opened the dialog').toBe(opener)
+    })
+
+    it('closed by a sign-in that succeeds: focus is back on the Add account button', async () => {
+      let answer!: (r: { ok: boolean; profileId?: string }) => void
+      github.oauthPoll.mockImplementation(() => new Promise((r) => { answer = r }))
+      const loadConfig = vi.fn().mockResolvedValue(undefined)
+      const before = useGitHubStore.getState().loadConfig
+      useGitHubStore.setState({ loadConfig } as never)
+      try {
+        const opener = await openFromItsButton()
+        await startSignIn()
+        await act(async () => { answer({ ok: true, profileId: 'p1' }) })
+        await settle()
+        expect(loadConfig, 'the new account is loaded').toHaveBeenCalledTimes(1)
+        expect(codeCard(), 'the dialog has closed').toBeNull()
+        expect(signInButton(), 'the dialog has closed').toBeUndefined()
+        expect(document.activeElement, 'focus is back on the button that opened the dialog').toBe(opener)
+      } finally {
+        useGitHubStore.setState({ loadConfig: before } as never)
+      }
     })
 
     it('the form, portalled onto document.body, is still on screen when Settings is hidden: it keeps Escape and closes', async () => {

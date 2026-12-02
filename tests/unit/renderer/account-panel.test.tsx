@@ -7,6 +7,7 @@ import AccountPanel from '../../../src/renderer/components/github/config/Account
 import AccountsSection from '../../../src/renderer/components/github/config/AccountsSection'
 import { useGitHubStore } from '../../../src/renderer/stores/githubStore'
 import { useSessionStore, type Session } from '../../../src/renderer/stores/sessionStore'
+import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import type {
   AuthProfile,
   Capability,
@@ -58,6 +59,7 @@ function render(ui: React.ReactElement) {
   })
   return {
     container,
+    rerender: (next: React.ReactElement) => act(() => { root.render(next) }),
     unmount: () => {
       act(() => root.unmount())
       container.remove()
@@ -290,6 +292,75 @@ describe('AccountPanel', () => {
     const after = r.container.textContent ?? ''
     expect(after.includes('AB-CD') || after.includes('Sign in with GitHub')).toBe(true)
     r.unmount()
+  })
+
+  describe('focus around the re-sign-in card', () => {
+    const oauthPlan = (): ReauthResult => ({
+      ok: true,
+      plan: { kind: 'oauth', mode: 'private', scopes: ['user'] },
+      flow: { flowId: 'f1', userCode: 'AB-CD', verificationUri: 'https://github.com/login/device', expiresIn: 900, interval: 5 },
+    })
+    /** Focus the Re-authorize button and click it, as a keyboard or mouse user would; returns the button. */
+    async function startFromItsButton(container: HTMLElement): Promise<HTMLButtonElement> {
+      const reauth = buttonByText(container, 'Re-authorize this account')!
+      act(() => { reauth.focus() })
+      act(() => { reauth.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+      await flush()
+      expect(container.textContent, 'the code card is up').toContain('AB-CD')
+      return reauth
+    }
+
+    it('the card takes focus on Open GitHub; cancelled, it gives focus back to the Re-authorize button', async () => {
+      const b = makeProfile('b', CAPS_NO_PLAN, allOn)
+      seedGitHub(makeConfig([b]))
+      reauthProfileMock.mockResolvedValue(oauthPlan())
+      const r = render(<AccountPanel profile={b} index={0} />)
+      const reauth = await startFromItsButton(r.container)
+      expect(document.activeElement?.textContent, 'the card has focus on its own button').toBe('Open GitHub')
+
+      act(() => { buttonByText(r.container, 'Cancel')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+      await flush()
+      expect(oauthCancelMock).toHaveBeenCalledWith('f1')
+      expect(r.container.textContent, 'the card has gone').not.toContain('AB-CD')
+      expect(document.activeElement, 'focus is back on the button that started the sign-in').toBe(reauth)
+      r.unmount()
+    })
+
+    it('a card that closes while its Settings tab is hidden (the sign-in done after Ctrl+1) gives no focus to the hidden button', async () => {
+      let answer!: (res: { ok: boolean; profileId?: string }) => void
+      oauthPollMock.mockImplementation(() => new Promise((res) => { answer = res }))
+      const b = makeProfile('b', CAPS_NO_PLAN, allOn)
+      seedGitHub(makeConfig([b]))
+      reauthProfileMock.mockResolvedValue(oauthPlan())
+      // Settings as App keeps it: hidden with display: none, and marked off screen.
+      const settings = (shown: boolean) => (
+        <div style={{ display: shown ? 'block' : 'none' }}>
+          <TabOnScreen shown={shown}><AccountPanel profile={b} index={0} /></TabOnScreen>
+        </div>
+      )
+      const r = render(settings(true))
+      const reauth = await startFromItsButton(r.container)
+      // Ctrl+1: Settings hides, and the browser takes focus off the hidden card, to the page body.
+      r.rerender(settings(false))
+      act(() => { (document.activeElement as HTMLElement).blur() })
+      expect(document.activeElement).toBe(document.body)
+      await act(async () => { answer({ ok: true, profileId: 'b' }) })
+      await flush()
+      expect(r.container.textContent, 'the card has gone').not.toContain('AB-CD')
+      expect(document.activeElement, 'no focus is moved into the hidden tab').not.toBe(reauth)
+      r.unmount()
+    })
+
+    it('under React StrictMode, as the app runs in development, the rehearsal unmount does not pull focus back off the card', async () => {
+      const b = makeProfile('b', CAPS_NO_PLAN, allOn)
+      seedGitHub(makeConfig([b]))
+      reauthProfileMock.mockResolvedValue(oauthPlan())
+      const r = render(<React.StrictMode><AccountPanel profile={b} index={0} /></React.StrictMode>)
+      const reauth = await startFromItsButton(r.container)
+      expect(document.activeElement, 'focus is not back on the button behind the card').not.toBe(reauth)
+      expect(document.activeElement?.textContent, 'the card has focus on its own button').toBe('Open GitHub')
+      r.unmount()
+    })
   })
 
   it('pat-classic re-auth shows inline instructions and NO device flow', async () => {
