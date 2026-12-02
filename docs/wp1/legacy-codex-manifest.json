@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T19:07:28.746Z",
-  "head": "263b16d9b93f51a80263b86aad75065c33289fca",
-  "tree": "c59da278d05ac607ba6e2ee8e7b16653d1917ff0",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-02T19:09:39.594Z",
+  "head": "c14ca7b61bfbd11d35b212de178c61ffaba05741",
+  "tree": "b6ae6d041a1cf8fda4a9b5c0108c84d4d3c2e42f",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4244,
-  "excludedFileCount": 702,
-  "scannedFileCount": 3542,
+  "trackedFileCount": 4254,
+  "excludedFileCount": 703,
+  "scannedFileCount": 3551,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1251,
-  "pathDigest": "387cf90590ffebad4cac919e279477157689d12a81bf450a1c8ecef6475108b4",
+  "matchedPathCount": 1253,
+  "pathDigest": "21271d674a76233b2c2d3eaa7c89226be906468ab8b08ab3036b5a76de5357d7",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -8085,6 +8085,14 @@
       "lineCount": 15
     },
     {
+      "path": "tests/unit/remote-helper/route-password.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/remote-helper/route-plain-terminal.test.ts",
       "predicates": [
         "P13"
@@ -9801,6 +9809,13 @@
         "P13"
       ],
       "lineCount": 59
+    },
+    {
+      "path": "tests/unit/shared/app-knowledge-password-sign-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/shared/app-knowledge-post-connect-cli.test.ts",

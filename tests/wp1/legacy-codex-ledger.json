@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "387cf90590ffebad4cac919e279477157689d12a81bf450a1c8ecef6475108b4",
-  "manifestHead": "263b16d9b93f51a80263b86aad75065c33289fca",
+  "manifestPathDigest": "21271d674a76233b2c2d3eaa7c89226be906468ab8b08ab3036b5a76de5357d7",
+  "manifestHead": "c14ca7b61bfbd11d35b212de178c61ffaba05741",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11520,6 +11520,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/route-password.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #487) test: the route of a Claude Code or Codex SSH tab whose config keeps a password, through the remote session helper with the app's askpass where its sign-in can run, and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) with the reason it cannot run; the Add list offers such a config by the same rule (WP1.38, WP1.68); tests/unit/remote-helper/route-password.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/route-plain-terminal.test.ts",
       "predicates": [
         "P13"
@@ -13910,6 +13921,16 @@
       "note": "",
       "resolved": true,
       "resolvedEvidence": "WP1.58 landed in WP2 commit 6g: the fake no longer names Codex; tests/wp1/legacy-codex-retired.test.ts asserts it carries no codex block"
+    },
+    {
+      "path": "tests/unit/shared/app-knowledge-password-sign-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #487) test: the user-facing text for password sign-in through the remote session helper (the Settings switch text, How remote tabs work, the Machines section, the known issues with their workarounds, the tip, the user guide and the host sign-in notice) no longer lists it as not through the helper, and names each gap that ships (WP1.68); tests/unit/shared/app-knowledge-password-sign-in.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
