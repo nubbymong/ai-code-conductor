@@ -21,7 +21,7 @@ import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
-import { ASKING_WINDOW_MS, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
@@ -373,6 +373,99 @@ describe('remote machines: a key with a passphrase, asked once for what the user
       expect(auto.code).toBe(255)
       expect(sshFailure(auto)).toBe(KEY_SIGN_IN_REFUSED)
       expect(asked).toHaveLength(2)
+    } finally {
+      await broker.close()
+    }
+  })
+})
+
+// The live check of planning #487, at the unit level: its first dispatch
+// went red here (the automatic ssh after a refused Check got an askpass and
+// a dialog for a password, within the asking window that Check opened).
+describe('remote machines: a saved password the machine refuses (the live check of planning #487)', () => {
+  const PROGRAM = process.platform === 'win32' ? 'C:\\aicc\\resources\\helper\\aicc-helper.exe' : '/opt/aicc/resources/helper/aicc-helper'
+  const PI: SshTarget = { host: 'pi.lan', port: 22, user: 'pi' }
+  const PROMPT = "pi@pi.lan's password: "
+  const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+  const DENIED: FakeAnswer = { code: 255, stderr: 'pi@pi.lan: Permission denied (password).\r\n' }
+
+  /** The app's real askpass server for the Pi's password config (it keeps
+   *  `saved`), whose dialog keeps a passphrase and answers no password, and
+   *  a host that takes `right` and no key: an ssh with no askpass is
+   *  refused; one whose askpass gives `right` at ssh's own password prompt
+   *  goes on to the host's answer. */
+  function passwordHost(right: string) {
+    let clock = 7_000_000
+    let saved = right
+    const asked: RemoteSignInQuestion[] = []
+    const broker = new AskpassBroker({
+      platform: process.platform,
+      program: () => PROGRAM,
+      exists: () => true,
+      password: () => ({ password: saved }),
+      log: () => {},
+      now: () => clock,
+      ask: async (q) => { asked.push(q); return q.kind === 'passphrase' ? { answer: 'a kept passphrase', keep: true } : null },
+    })
+    const ssh = new FakeSsh({
+      ...linuxHost(),
+      signIn: async (c) => {
+        const token = c.env?.[ASKPASS_TOKEN_ENV]
+        if (!token) return DENIED
+        const reply = await broker.answer(`AICC-ASKPASS 1 ${token} ${hex(PROMPT)}`)
+        return reply === `ok ${hex(right)}\n` ? null : DENIED
+      },
+    })
+    ssh.signIn = broker
+    return { broker, ssh, asked, save: (p: string) => { saved = p }, later: (ms: number) => { clock += ms } }
+  }
+
+  it('Check says it did not take it; an automatic ssh within the window that Check opened, and past it with a passphrase kept, signs in by key exactly as before, asks nothing and says why; the next Check tries it again, and the right one signs in', async () => {
+    const { broker, ssh, asked, save, later } = passwordHost('the right password')
+    try {
+      const m = machines(ssh)
+      const q = await m.prepare(CONFIGS, 'cfg-pass')
+      if (!q.ok) throw new Error(q.message)
+      const added = await m.add(q.token)
+      expect(added.ok, added.message).toBe(true)
+      const did = m.list()[0].did
+      later(ASKING_WINDOW_MS + 1)
+      save('a wrong password')
+      const wrong = await m.check(did)
+      expect(wrong.ok).toBe(false)
+      expect(wrong.message).toContain(ASKPASS_TEXT.passwordRefused)
+      // What an automatic step's ssh (an exec of the helper's version) was before planning #487.
+      const values = [newNonce(), did, m.installId(), HELPER.folder, HELPER.sha256]
+      const plain = new FakeSsh({ answer: () => ({ code: 0 }) })
+      await runScript(plain, PI, 'version', values)
+      expect(plain.calls[0].args).toContain('BatchMode=yes')
+      const automatic = async (when: string) => {
+        ssh.calls.length = 0
+        const auto = await runScript(ssh, PI, 'version', values)
+        expect(ssh.calls[0].args, when).toEqual(plain.calls[0].args)
+        expect(ssh.calls[0].env, when).toEqual(plain.calls[0].env)
+        expect(auto.code, when).toBe(255)
+        expect(sshFailure(auto), when).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.refusedBefore))
+      }
+      await automatic('within the window the Check opened')
+      // A key passphrase the user kept for the run, at a tab they opened on another machine.
+      const ROCKY: SshTarget = { host: 'rocky.lan', port: 22, user: 'dev' }
+      broker.asking(ROCKY)
+      const tab = await broker.lease(ROCKY, [9, 5])
+      if (tab === null || 'keyOnly' in tab) throw new Error('the tab got no askpass')
+      expect(await broker.answer(`AICC-ASKPASS 1 ${tab.env[ASKPASS_TOKEN_ENV]} ${hex("Enter passphrase for key 'id_ed25519': ")}`)).toBe(`ok ${hex('a kept passphrase')}\n`)
+      tab.end({ code: 0, stderr: '' })
+      later(ASKING_WINDOW_MS + 1)
+      await automatic('past that window, with a passphrase kept for the run')
+      expect(asked.map((x) => x.kind)).toEqual(['passphrase'])
+      // The user's next Check sends it again: refused again.
+      const again = await m.check(did)
+      expect(again.ok).toBe(false)
+      expect(again.message).toContain(ASKPASS_TEXT.passwordRefused)
+      save('the right password')
+      const right = await m.check(did)
+      expect(right.ok, right.message).toBe(true)
+      expect(asked.map((x) => x.kind)).toEqual(['passphrase'])
     } finally {
       await broker.close()
     }

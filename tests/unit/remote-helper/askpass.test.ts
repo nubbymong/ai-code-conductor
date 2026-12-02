@@ -19,7 +19,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
+  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -329,6 +329,38 @@ describe('a password the machine refused', () => {
     expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
     b.retry(T)
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
+  })
+
+  // The live check of planning #487 (its first dispatch): the machine
+  // refused the saved password at the user's Check, and the next automatic
+  // ssh, still within the asking window that Check opened, got an askpass
+  // and a dialog for a password instead of the key argv.
+  it('is held back within the asking window the user\'s press opened and past it, whatever else is held, and on a tab opened there: key sign-in as before, nothing asked, until the next press', async () => {
+    let clock = 1_000_000
+    const { b } = broker({ now: () => clock, ask: async () => ({ answer: 'a kept passphrase', keep: true }) })
+    // A key passphrase the user kept for the run, on another machine.
+    const OTHER: SshTarget = { ...T, host: 'pi.lan' }
+    b.retry(OTHER)
+    const other = await leaseOf(b, OTHER)
+    expect(await ask(b, other, "Enter passphrase for key 'id_ed25519': ")).toBe(released('a kept passphrase'))
+    other.end({ code: 0, stderr: '' })
+    // The user's Check: the saved password goes once, and the machine refuses it.
+    b.retry(T)
+    const pressed = await leaseOf(b)
+    expect(await ask(b, pressed, PROMPT)).toBe(released(SECRET))
+    expect(pressed.end(denied)).toBe(ASKPASS_TEXT.passwordRefused)
+    // Within the window that Check opened: key sign-in as before.
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    // Past it, with that passphrase kept for the run: the same.
+    clock += ASKING_WINDOW_MS + 1
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    // A tab the user opens there: the same.
+    b.asking(T)
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    // The next press tries the saved password again.
+    b.retry(T)
+    const again = await leaseOf(b)
+    expect(await ask(b, again, PROMPT)).toBe(released(SECRET))
   })
 
   it('a Permission denied with nothing released is not that: the words say which prompt it did not answer, and nothing is held back', async () => {

@@ -249,7 +249,10 @@ Released: a config's saved password, once per ssh, at `<user>@<host>'s password:
 for the target's user and its host (or `ssh -G`'s hostname or hostkeyalias), on a host
 key already known only (`StrictHostKeyChecking=yes`, a first connection's included); a
 refused password is not released again for that target until the user presses Check
-or Add, or saves another password. The user's: a key's passphrase (`Enter passphrase
+or Add, or saves another password, and until then every ssh to that target signs in by
+key exactly as before (`BatchMode=yes`, no askpass), within an asking window or past
+it: nothing is asked for it, and no ssh reaches its password prompt, where one the
+askpass leaves unanswered would still be a password try. The user's: a key's passphrase (`Enter passphrase
 for key '<file>': `) and a password no config of that machine keeps (the prompt
 above), typed in the app's dialog (main's `sign-in-dialog.ts`, the renderer's
 `RemoteSignInDialog`, `machines:remote:signInAsk` and `machines:remote:signInAnswer`,

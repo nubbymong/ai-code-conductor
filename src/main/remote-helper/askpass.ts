@@ -28,7 +28,10 @@
  *     reconnect, then the next) send a refused password once in all, not
  *     once each. ssh started at the same moment (several tabs re-attaching at
  *     start-up, the start-up list) can each send it once before the first
- *     refusal is known.
+ *     refusal is known. While it is held back, every ssh to that machine
+ *     signs in by key exactly as before (no askpass, BatchMode on), within
+ *     an asking window or past it: nothing is asked for it, and no step
+ *     reaches its password prompt (the live check of planning #487).
  *   - What the user types (planning #487's prompts): a key's passphrase, at
  *     ssh's own `Enter passphrase for key '<file>': `, and a password for a
  *     machine none of whose configs keeps one, at the password prompt above.
@@ -56,7 +59,8 @@
  * Which ssh gets the askpass: one to a machine whose configs keep a password
  * the app can use now, one started while the user is at that machine (above),
  * and one to a machine whose sign-in needed the user this run or for which an
- * answer is held. Every other ssh signs in by key exactly as before
+ * answer is held; never one to a machine whose saved password it refused and
+ * holds back (above). Every other ssh signs in by key exactly as before
  * (BatchMode, accept-new on a first connection), and so does one to a machine
  * its ssh configuration reaches through a jump host or a proxy command, or
  * whose configuration `ssh -G` did not read (deps.jump; protocol section 3).
@@ -161,7 +165,8 @@ export interface SshSignIn {
    *  tried again, and its ssh may ask the user (asking). */
   retry(target: SshTarget): void
   /** The user opened a tab on `target`: for ASKING_WINDOW_MS its ssh may ask
-   *  them for a passphrase or a password. */
+   *  them for a passphrase or a password (not while a saved password it
+   *  refused is held back: that clears only on retry or a new password). */
   asking?(target: SshTarget): void
   /** Stop the server (tests; the app's lasts its run). */
   close(): Promise<void>
@@ -388,19 +393,30 @@ export class AskpassBroker implements SshSignIn {
     let password = ''
     let print = ''
     let keyNote: string | null = null
+    let heldBack = false
     if ('password' in saved) {
       print = createHash('sha256').update(this.salt).update(key).update('\0').update(saved.password, 'utf8').digest('hex')
       if (appProblem) keyNote = appProblem
-      else if (this.failed.get(key)?.has(print)) keyNote = ASKPASS_TEXT.refusedBefore
+      else if (this.failed.get(key)?.has(print)) { keyNote = ASKPASS_TEXT.refusedBefore; heldBack = true }
       else password = saved.password
     } else if ('problem' in saved) {
       keyNote = appProblem ?? saved.problem
     }
-    const user = appProblem ? { ask: false, any: false } : this.userMay(key)
     // No saved password to give, and nothing of the user's: key sign-in
     // exactly as before (BatchMode, accept-new on a first connection); the
     // reason a saved one was not given is only the note a Permission denied shows.
     const keyOnly = (why: string | null): SignInAnswer => (why === null ? null : { keyOnly: ASKPASS_TEXT.notSent(why) })
+    // A saved password the machine refused is held back until the user
+    // presses Check or Add, or saves another password. Until then every ssh
+    // to that machine signs in by key exactly as before, inside an asking
+    // window or past it, whatever is held or needed: no askpass and
+    // BatchMode on, so no step reaches the machine's password prompt (one
+    // the askpass leaves unanswered still ends in a password try ssh sends
+    // empty, which the machine can count against the account), and nothing
+    // is asked for a machine whose config keeps a password (the live check
+    // of planning #487).
+    if (heldBack) return keyOnly(keyNote)
+    const user = appProblem ? { ask: false, any: false } : this.userMay(key)
     if (password === '' && !user.any) return keyOnly(keyNote)
     // Protocol section 3: a machine its ssh configuration reaches through a
     // jump host or a proxy command gets no askpass, and nor does one whose
