@@ -47,7 +47,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty, writePty, getSshFlow } from '../../../src/main/pty-manager'
 import { submitPrompt } from '../../../src/main/session-input'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { result } from './fake-ssh'
@@ -323,6 +323,30 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     expect(isRemoteHelperTab('route-asking-restored')).toBe(true)
     expect(asking).not.toHaveBeenCalled()
     killPty('route-asking-restored')
+    // The recheck of planning #487, F5: a restored tab the user re-attaches (reconnect) is theirs: it asks.
+    forgetRemoteHelperTab('route-asking-reattach')
+    noteRestoredRemoteTabs([{ id: 'route-asking-reattach' }])
+    expect(spawnSsh('route-asking-reattach', { ...SSH_TAB, reconnect: true })).toBeNull()
+    expect(isRemoteHelperTab('route-asking-reattach')).toBe(true)
+    expect(asking).toHaveBeenCalledTimes(1)
+    expect(asking).toHaveBeenCalledWith({ host: 'rocky.lan', port: 22, user: 'ops' })
+    killPty('route-asking-reattach')
+    forgetRemoteHelperTab('route-asking-reattach')
+  })
+
+  it('an account sign-in tab is the user\'s own too: its machine\'s ssh may ask them (the recheck of planning #487, F5)', async () => {
+    plugIn(true)
+    const asking = vi.fn()
+    ssh.signIn = { ...signInOf(() => null), asking }
+    forgetRemoteHelperTab('route-asking-signin')
+    const pty = remoteHelperPty(win, 'route-asking-signin', { ssh: SSH_TAB, profileId: 'profile-x', remoteAccountSignIn: true }, 100, 30)
+    expect(pty).not.toBeNull()
+    expect(isRemoteHelperTab('route-asking-signin')).toBe(true)
+    expect(asking).toHaveBeenCalledTimes(1)
+    expect(asking).toHaveBeenCalledWith({ host: 'rocky.lan', port: 22, user: 'ops' })
+    await until(() => ssh.calls.length > 0)
+    pty?.kill()
+    forgetRemoteHelperTab('route-asking-signin')
   })
 
   it('a Terminal only tab likewise', () => {

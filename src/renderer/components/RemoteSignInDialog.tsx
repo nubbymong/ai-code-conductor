@@ -5,9 +5,13 @@
 // is at that machine (they pressed Add or Check on the Machines page, or
 // opened a tab there). Main sends each question (IPC.REMOTE_SIGN_IN_ASK,
 // shared/remote-sign-in.ts); this shows them one at a time and sends the
-// answer back once (Sign in, or Cancel). Keep holds the answer in main's
-// memory for the rest of the run, so a reconnect can use it; nothing is
-// written anywhere. A question closes by itself when its wait runs out.
+// answer back once (Sign in, or Cancel). Main holds the answer in memory
+// for the steps of what the user started there (at most its three-minute
+// asking window), and Keep for the rest of the run, so a reconnect can use
+// it; nothing is written anywhere. A question closes by itself when its wait runs out,
+// counted from when it arrived, as main's is from when it was sent: one
+// queued behind another is not left open after main stopped waiting (the
+// recheck of planning #487, F6).
 //
 // Mounted once at the app root.
 import React, { useEffect, useRef, useState } from 'react'
@@ -17,7 +21,10 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE, useDialogEscape,
 } from './ui/Dialog'
 
-function Question({ ask, onDone }: { ask: RemoteSignInAsk; onDone: () => void }) {
+/** A question as it waits in the queue: when it arrived (Date.now). */
+type Queued = RemoteSignInAsk & { arrivedAt: number }
+
+function Question({ ask, onDone }: { ask: Queued; onDone: () => void }) {
   const [value, setValue] = useState('')
   const [keep, setKeep] = useState(false)
   const sent = useRef(false)
@@ -33,11 +40,12 @@ function Question({ ask, onDone }: { ask: RemoteSignInAsk; onDone: () => void })
   }
   const cancel = () => send(null)
   useDialogEscape(cancel)
-  // Main stops waiting at the same time: the question goes with it.
+  // Main stops waiting its wait after it sent the question, wherever it was
+  // in the queue: the question goes then (at once, when that has passed).
   useEffect(() => {
-    const t = setTimeout(() => { sent.current = true; setValue(''); onDone() }, ask.waitMs)
+    const t = setTimeout(() => { sent.current = true; setValue(''); onDone() }, Math.max(0, ask.arrivedAt + ask.waitMs - Date.now()))
     return () => clearTimeout(t)
-  }, [ask.id, ask.waitMs, onDone])
+  }, [ask.id, ask.arrivedAt, ask.waitMs, onDone])
   const canSend = value !== '' && problem === null
   return (
     <DialogOverlay z="z-[70]" dim={0.5} testId="remote-sign-in">
@@ -64,7 +72,7 @@ function Question({ ask, onDone }: { ask: RemoteSignInAsk; onDone: () => void })
               <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} data-testid="remote-sign-in-keep" />
               Keep it for this run of the app
             </label>
-            <p className={DIALOG_HINT_CLASS} style={DIALOG_HINT_STYLE}>Kept in memory only, so a reconnect can use it; nothing is written to disk, and it is gone when the app closes or the machine refuses it.</p>
+            <p className={DIALOG_HINT_CLASS} style={DIALOG_HINT_STYLE} data-testid="remote-sign-in-held">In memory only, never written to disk. Without Keep it serves only the steps of what you started here, for up to three minutes; with Keep a reconnect can use it until the app closes. Either way it is dropped at once if the machine refuses it.</p>
           </form>
         </DialogBody>
         <DialogFooter>
@@ -77,11 +85,11 @@ function Question({ ask, onDone }: { ask: RemoteSignInAsk; onDone: () => void })
 }
 
 export default function RemoteSignInDialog() {
-  const [asks, setAsks] = useState<RemoteSignInAsk[]>([])
+  const [asks, setAsks] = useState<Queued[]>([])
   useEffect(() => {
     const on = window.electronAPI?.machines?.remote?.onSignInAsk
     if (typeof on !== 'function') return
-    return on((a) => setAsks((q) => [...q, a]))
+    return on((a) => { const arrivedAt = Date.now(); setAsks((q) => [...q, { ...a, arrivedAt }]) })
   }, [])
   const head = asks[0] ?? null
   const done = React.useCallback(() => setAsks((q) => q.slice(1)), [])

@@ -47,6 +47,8 @@ describe('RemoteSignInDialog', () => {
     act(() => push(ASK('a')))
     expect(q('remote-sign-in')?.textContent).toContain('asks for the passphrase of the key /home/dev/.ssh/id_ed25519')
     expect((q('remote-sign-in-send') as HTMLButtonElement).disabled).toBe(true)
+    // What is held, and for how long, with Keep and without (the recheck of planning #487, F2).
+    expect(q('remote-sign-in-held')?.textContent).toBe('In memory only, never written to disk. Without Keep it serves only the steps of what you started here, for up to three minutes; with Keep a reconnect can use it until the app closes. Either way it is dropped at once if the machine refuses it.')
     act(() => type('secret words'))
     act(() => { (q('remote-sign-in-keep') as HTMLInputElement).click() })
     act(() => { q('remote-sign-in-send')?.click() })
@@ -73,6 +75,32 @@ describe('RemoteSignInDialog', () => {
     act(() => type('x'.repeat(1025)))
     expect((q('remote-sign-in-send') as HTMLButtonElement).disabled).toBe(true)
     expect(q('remote-sign-in')?.textContent).toContain('longer than 1024 bytes')
+  })
+
+  // The recheck of planning #487, F6: main's wait starts when it sends a question.
+  it('a question queued behind another goes at its wait from when it arrived, as main\'s does, not from when it shows', () => {
+    vi.useFakeTimers()
+    try {
+      act(() => { push(ASK('f', { waitMs: 100 })); push(ASK('g', { waitMs: 100, kind: 'password', subject: 'dev@rocky.lan' })) })
+      act(() => { vi.advanceTimersByTime(80) })
+      expect(q('remote-sign-in')?.textContent).toContain('passphrase of the key')
+      act(() => { q('remote-sign-in-cancel')?.click() })
+      // The second shows now, 80 ms into its wait: it goes 20 ms later, not 100.
+      expect(q('remote-sign-in')?.textContent).toContain('password of dev@rocky.lan')
+      act(() => { vi.advanceTimersByTime(25) })
+      expect(q('remote-sign-in')).toBeNull()
+      expect(answer).toHaveBeenCalledTimes(1)
+      // One whose wait ran out while it was queued goes as soon as it reaches the head, with nothing sent.
+      act(() => { push(ASK('h', { waitMs: 100 })); push(ASK('i', { waitMs: 50, kind: 'password', subject: 'dev@rocky.lan' })) })
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(q('remote-sign-in')?.textContent).toContain('passphrase of the key')
+      act(() => { q('remote-sign-in-cancel')?.click() })
+      act(() => { vi.advanceTimersByTime(0) })
+      expect(q('remote-sign-in')).toBeNull()
+      expect(answer).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a question goes when its wait runs out, with nothing sent', async () => {
