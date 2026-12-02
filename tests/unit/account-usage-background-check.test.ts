@@ -440,6 +440,83 @@ describe('the pause is told to the status line scripts (#509)', () => {
   })
 })
 
+// The pause files outlive the app and the pause in memory does not: at start,
+// the latest end the files name is this run's pause, so a restart in the
+// middle of a long Retry-After sends no request into the limit while the
+// status line scripts hold off. A restart is the test's own reset of the
+// in-memory pause (beforeEach) with the files left in place.
+describe('a rate limit pause carried over a restart (#509)', () => {
+  const pauseFileIn = (id: string | null) => path.join(path.dirname(credsFile(id)), 'ccc-usage-pause.json')
+  const writePause = (id: string | null, until: number) => fs.writeFileSync(pauseFileIn(id), JSON.stringify({ pausedUntil: until }))
+  const pauseOf = (id: string | null) => JSON.parse(fs.readFileSync(pauseFileIn(id), 'utf8')).pausedUntil as number
+  const setUp = () => {
+    h.profiles = [profile('p-1', true), profile('p-2')]
+    signIn('p-1', NOW + 48 * HOUR)
+    signIn('p-2', NOW + 48 * HOUR)
+    signIn(null, NOW + 48 * HOUR)
+  }
+
+  it('the latest end the files name is this run\'s pause: nothing is sent until it ends, and every folder is told it again', async () => {
+    setUp()
+    writePause('p-1', NOW + HOUR)
+    writePause(null, NOW + 3 * HOUR)
+    startAccountUsageChecker()
+    expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBe(NOW + 3 * HOUR)
+    for (const id of ['p-1', 'p-2', null]) expect(pauseOf(id)).toBe(NOW + 3 * HOUR)
+    await vi.advanceTimersByTimeAsync(3 * HOUR - 1_000)
+    expect(h.requests).toEqual([])
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.requests).toHaveLength(1)
+    expect(h.requests[0].at).toBeGreaterThanOrEqual(NOW + 3 * HOUR)
+    // One line for the pause carried over and one for its end; no account named.
+    expect(h.lines.filter((l) => l.includes('rate limited by'))).toHaveLength(1)
+    expect(h.lines.filter((l) => l.includes('rate limit pause on'))).toHaveLength(1)
+    expect(h.lines.join('\n')).not.toMatch(/p-\d|example\.test|synthetic/)
+    // Its end took the files away.
+    for (const id of ['p-1', 'p-2', null]) expect(fs.existsSync(pauseFileIn(id))).toBe(false)
+  })
+
+  it('a pause already over is not carried: its files are taken away and the first check goes at its time', async () => {
+    setUp()
+    writePause('p-1', NOW - HOUR)
+    writePause(null, NOW - 5 * MIN)
+    startAccountUsageChecker()
+    expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBeNull()
+    for (const id of ['p-1', null]) expect(fs.existsSync(pauseFileIn(id))).toBe(false)
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    expect(h.lines.filter((l) => l.includes('rate limited by'))).toEqual([])
+  })
+
+  it('a file naming a time more than 30 days off, one that is not JSON and a large one hold nothing', async () => {
+    setUp()
+    writePause('p-1', NOW + 40 * 24 * HOUR)
+    fs.writeFileSync(pauseFileIn('p-2'), 'not json')
+    fs.writeFileSync(pauseFileIn(null), JSON.stringify({ pausedUntil: NOW + 2 * HOUR, pad: 'x'.repeat(5_000) }))
+    startAccountUsageChecker()
+    expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBeNull()
+    for (const id of ['p-1', 'p-2', null]) expect(fs.existsSync(pauseFileIn(id))).toBe(false)
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+  })
+
+  it('a pause 29 days off is carried, however far (the service\'s own time has no cap)', () => {
+    setUp()
+    writePause('p-1', NOW + 29 * 24 * HOUR)
+    startAccountUsageChecker()
+    expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBe(NOW + 29 * 24 * HOUR)
+  })
+
+  it('with Claude Code switched off nothing is read, adopted or taken away', () => {
+    setUp()
+    writePause('p-1', NOW + HOUR)
+    setClaudeAccountDataAllowed(() => false)
+    startAccountUsageChecker()
+    expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBeNull()
+    expect(pauseOf('p-1')).toBe(NOW + HOUR)
+  })
+})
+
 // #509: idle Codex accounts are read by the same background check: one queue,
 // one request at a time, ten minutes apart, each account once in three
 // hours; a Codex failure pauses Codex reads alone, on the back-off ladder.

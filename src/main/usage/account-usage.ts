@@ -348,6 +348,45 @@ function writeUsagePauseFiles(until: number | null): void {
 
 usageHostPauses.onChange((host, until) => { if (host === USAGE_HOST) writeUsagePauseFiles(until) })
 
+/** The furthest off a pause carried over a restart may end. The service names
+ *  its own time with no cap, but a file that names one this far off was not
+ *  written by a rate limit, and holds nothing. */
+const ADOPTED_PAUSE_MAX_MS = 30 * 24 * 60 * 60_000
+
+/** One folder's pause file: when its pause ends (epoch ms), or null for none,
+ *  one already over, one too far off, or a file that is not a plain file of
+ *  ours (a link, a large file, not JSON). Never throws. */
+function readPauseFile(dir: string, now: number): number | null {
+  try {
+    const file = path.join(dir, USAGE_PAUSE_FILE)
+    const st = fs.lstatSync(file)
+    if (!st.isFile() || st.size > 4096) return null
+    const v = (JSON.parse(fs.readFileSync(file, 'utf8')) as { pausedUntil?: unknown } | null)?.pausedUntil
+    return typeof v === 'number' && Number.isFinite(v) && v > now && v - now <= ADOPTED_PAUSE_MAX_MS ? v : null
+  } catch { return null }
+}
+
+/**
+ * At start (nubbymong/aicc_planning#509): the pause files outlive the app and
+ * the pause in memory does not, so a restart in the middle of a long
+ * Retry-After would send the next background check into the limit again while
+ * the status line scripts still held off. The latest end the files name is
+ * carried over as this run's pause (told again to every folder, with its one
+ * log line); with none still to run, every old file is taken away. Nothing of
+ * an account is read: the files hold the pause's end and nothing else. With
+ * Claude Code switched off, nothing is read or written.
+ */
+function adoptPauseFiles(now: number = Date.now()): void {
+  if (!claudeAccountDataAllowed()) return
+  let until: number | null = null
+  for (const dir of statusLineFolders()) {
+    const v = readPauseFile(dir, now)
+    if (v !== null && (until === null || v > until)) until = v
+  }
+  if (until !== null) usageHostPauses.rateLimited(USAGE_HOST, until - now, 'the pause the earlier run was under, carried over a restart')
+  else writeUsagePauseFiles(null)
+}
+
 // -- An account a session uses reads live from that session (plan P2; aicc_planning#378, #509) --
 //
 // An account with a session open already has its usage on screen: that
@@ -1213,8 +1252,11 @@ function checkerOf(): UsageChecker {
   return checker
 }
 
-/** Start the background checker (main, once the status line sink is wired). */
+/** Start the background checker (main, once the status line sink is wired),
+ *  after taking over any rate limit pause the earlier run left in the status
+ *  line folders (adoptPauseFiles). */
 export function startAccountUsageChecker(): void {
+  adoptPauseFiles()
   checkerOf().start()
 }
 
