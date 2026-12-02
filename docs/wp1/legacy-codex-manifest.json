@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T01:23:33.847Z",
-  "head": "3993fda323cf234a2fb8dcad2759a4783ae184aa",
-  "tree": "b954d2398a2a93b8c79428f268de6841179ba80c",
+  "generatedAt": "2026-12-02T02:22:41.371Z",
+  "head": "79dec550985c00b7d5cb2010c5419ac32f2771bf",
+  "tree": "02a39170c706404b40f9e16e4da7a09560c1f251",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -219,14 +219,14 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 27
+      "lineCount": 31
     },
     {
       "path": "docs/remote/helper-threat-model.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 7
+      "lineCount": 8
     },
     {
       "path": "docs/wp2/completion-plan.md",

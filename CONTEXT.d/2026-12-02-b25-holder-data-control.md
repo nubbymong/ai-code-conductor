@@ -12,6 +12,16 @@ offered; either alone works), so the holder now serves the picture a remote Code
   says `wayland: ok`, or why there is no socket (`path-too-long`, `not-private`, `in-the-way`,
   `io`); the program starts either way, as the `xclip` stand-in "fails nothing". The socket goes at
   the session's end. One switch for the app side, as `clipStandIn` is for Claude Code.
+- **A long home folder.** The session folder sits 84 bytes below the home folder and a socket's
+  address holds 107, so a home folder of more than 23 bytes (a login of 18 characters or more, or
+  a directory service's `user@corp.example.com` homes) would have had no socket. Then the socket
+  is still made in the session folder (bound through the folder's descriptor under
+  `/proc/self/fd`), and `WAYLAND_DISPLAY` names a short link to it, `/tmp/aicc-<uid>/wl-<sid>`, in
+  the run folder the holder's own socket uses (checked and set back to 0700 first). Only a link
+  that names the same socket is ever replaced or removed; the holder's clock makes it again if a
+  cleaner of /tmp takes it and marks it as used every hour, as it does its own socket; it goes
+  with the socket at the end. `path-too-long` is now only for a session folder whose own name is
+  over about 80 bytes, which no session id a holder takes can be.
 - **What it serves.** `wl_seat` (v7, no capabilities), the ext manager (v1) and the zwlr manager
   (v2); no compositor. The selection is the session's current picture when it is a PNG (the
   `xclip` stand-in's reader and checks), as `image/png` alone; a JPEG or none is an empty
@@ -28,13 +38,19 @@ offered; either alone works), so the holder now serves the picture a remote Code
   Not taken: a private `XDG_RUNTIME_DIR`, which a bus address exported by the login shell's files
   would get round, and which would move what the agent's commands find there (the user's systemd
   manager, rootless containers' run folder, agent sockets). Cost: no session bus for Codex and its
-  commands in such a tab (no secret-service keyring, no D-Bus notifications).
-- **Proof.** `helper/tests/wayland.rs` (14 tests: the server alone with a wire-level client, and
-  behind `hold --detach`) and unit tests in `wayland.rs`, `request.rs` and `serve.rs`, each red
+  commands in such a tab (no secret-service keyring, no D-Bus notifications). The commands Codex
+  runs also inherit `WAYLAND_DISPLAY`: they find a display with no compositor (GUI toolkits,
+  `xdg-open`, `pinentry` fail there; `wl-paste` reads the picture), and one that holds a
+  connection (`wl-paste --watch`) holds the one client's turn, delaying Codex's paste by up to
+  60 s at a time. The app side can take `WAYLAND_DISPLAY` from Codex's commands alone (and give
+  them the bus back) with Codex's `shell_environment_policy`; it decides that when it sends the
+  field.
+- **Proof.** `helper/tests/wayland.rs` (18 tests: the server alone with a wire-level client, and
+  behind `hold --detach`, a home folder too deep for a socket's address, a busy client past its
+  lifetime and a client that never reads its events among them) and unit tests in `wayland.rs`, `request.rs` and `serve.rs`, each red
   under its mutant; the whole helper suite green on the Rocky test host, glibc and static musl.
   A throwaway check there read a picture through the server with arboard 3.6.1 (the library Codex
   0.157.1 reads with): same pixels, 3 ms, no `XDG_RUNTIME_DIR`, no `DISPLAY`.
 - **Not in this slice.** The app side (the launch field per session, Ctrl+V on the holder's screen,
   the tab's paste route) and a run with a real Codex through a holder
-  (`tests/live/remote-paste.live.ts`); arm64 is proven by CI's arm64 Helper job. A home folder
-  long enough to push the socket's path over 107 bytes gets no socket (`path-too-long`).
+  (`tests/live/remote-paste.live.ts`); arm64 is proven by CI's arm64 Helper job.

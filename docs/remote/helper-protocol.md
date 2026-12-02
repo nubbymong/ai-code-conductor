@@ -16,7 +16,7 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   with the `did` and app install id; `helper/<version>-<hash12>/aicc-helper`
   (first 12 hex of its SHA-256; never on `PATH`); `sessions/<sid>/` (0700: spec,
   provider files, socket `s`, `seq`, a bounded spool, the helper log, `holder`
-  from R9, `paste/`; from 2.1.3-beta.21 `bin/`, the clipboard stand-in's two scripts, 0700, section 15; from 2.1.3-beta.25 on Linux `wl`, the holder's data-control socket, 0600, section 15); `backup/`; and `edits` (section 8). Nothing is written,
+  from R9, `paste/`; from 2.1.3-beta.21 `bin/`, the clipboard stand-in's two scripts, 0700, section 15; from 2.1.3-beta.25 on Linux `wl`, the holder's data-control socket, 0600, section 15, with a short link to it in the run folder when its path is too long for a socket's address); `backup/`; and `edits` (section 8). Nothing is written,
   run or deleted in a `did` folder whose marker lacks this install's ids; the
   app never removes another install's folder, it only lists it (section 8).
 - **Step 1 as built (2.1.3-beta.17).** Under `~/.aicc/<did>/`: `owner`,
@@ -1053,7 +1053,9 @@ makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
   runtime chooses, which would matter only to a holder that impersonates.
 - **macOS and Linux:** the Unix socket `/tmp/aicc-<uid>/<sid>-<16 hex>.sock`,
   at most 75 bytes (a 10-digit user id, a 32-character session id), under the
-  104 a socket path may have on macOS. The folder must be a real folder (not a
+  104 a socket path may have on macOS. From 2.1.3-beta.25 the run folder may
+  also hold `wl-<sid>`, a link to a session's data-control socket (Linux
+  only, below) whose own path is too long for a socket's address. The folder must be a real folder (not a
   link) owned by the user and is set to exactly 0700; the socket is 0600 from
   the moment it exists (it is bound under a umask of 0177). The holder serves
   a connection only when the peer's user id is its own (`SO_PEERCRED` on
@@ -1371,15 +1373,20 @@ stream messages carry no id: a refusal of one has no `re`.
   offers `wayland` takes it, and the app sends it only then. The holder makes
   and serves the socket before the program starts (the data-control socket,
   at the end of this section) and adds two variables to the program's
-  environment: `WAYLAND_DISPLAY`, the socket's absolute path, and
-  `DBUS_SESSION_BUS_ADDRESS`, `unix:path=/dev/null`, an address no bus can
-  answer at. Its `term.launched` then carries `wayland`: `ok`, or why there
-  is no socket, one of `path-too-long` (its path is over the 107 bytes a
-  socket's address holds), `not-private` (the session's folder or `sessions/`
-  is a link, another user's, or open to other users), `in-the-way` (something
-  that is not a socket of the user's is where it goes) or `io`. Without a
-  socket the program still starts, with no `WAYLAND_DISPLAY` and the bus
-  address still set; image paste in that tab is then not available. A reply
+  environment: `WAYLAND_DISPLAY`, the socket's absolute path (or, when that
+  path is over the 107 bytes a socket's address holds, its short name in the
+  run folder, `/tmp/aicc-<uid>/wl-<sid>`), and `DBUS_SESSION_BUS_ADDRESS`,
+  `unix:path=/dev/null`, an address no bus can answer at. Its `term.launched`
+  then carries `wayland`: `ok`, or why there is no socket, one of
+  `path-too-long` (even its short name would be over 107 bytes: never for a
+  session id a holder takes, which is at most 32 characters), `not-private`
+  (the session's folder or `sessions/`, or the run folder when a short name
+  is needed, is a link, another user's, or open to other users), `in-the-way`
+  (something that is not a socket of the user's is where the socket goes, or
+  something that is not a link to it is where its short name goes) or `io`.
+  Without a socket the program still starts, with no `WAYLAND_DISPLAY` and
+  the bus address still set; image paste in that tab is then not
+  available. A reply
   to any other launch is as before, with no `wayland`. A later launch after
   one whose program did not start takes the same socket.
 - **Attach.** `from` is an offset in the output, as in section 11: past
@@ -2116,6 +2123,23 @@ that was killed before its end is taken away first (one holder of a session
 runs at a time); anything else there is left, and the launch's answer says
 `in-the-way`.
 
+A long home folder: the session folder's path is the home folder, then 84
+bytes (`/.aicc/`, a 32-character device id, `/sessions/`, a 32-character
+session id, `/wl`), and a socket's address holds 107, so a home folder of
+more than 23 bytes (`/home/` and a login of 18 characters or more, or a
+directory service's `/home/user@corp.example.com`) leaves the socket's own
+path out of reach. The socket is still made in the session folder, bound by
+a short name of that folder (its open descriptor under `/proc/self/fd`), and
+the program is given a short name for it: `wl-<sid>` in the user's run
+folder (`/tmp/aicc-<uid>`, the holder's own socket's folder, checked and set
+back to 0700 first), a link to the socket that a client's connect follows,
+at most 56 bytes. A link there that names the same socket (a holder of the
+session killed before its end) is taken away first; anything else there is
+left, and the answer says `in-the-way`. The holder keeps the link as it keeps
+its own socket in that folder: made again within a tick when it is gone (a
+cleaner of /tmp), and marked as used every hour. It goes with the socket at
+the session's end.
+
 What it serves is the least of Wayland PR2 found Codex needs, and nothing
 more: three globals, `wl_seat` version 7 (no capabilities, named `seat0`;
 its pointer, keyboard and touch are refused with `missing_capability`),
@@ -2144,7 +2168,8 @@ as `wl_display.error`, and the connection closed, as a compositor does):
   unread if it is still served then. Codex opens three short connections per
   paste, one after the other (PR2), so none waits.
 - **Time.** No request for 10 s (2 s in a build with debug assertions), or a
-  connection served for 60 s (6 s), and it is closed.
+  connection served for 60 s (6 s), and it is closed; so is one that does not
+  read its events within 5 s of their being written.
 - **Sizes.** A message over 4096 bytes (libwayland's own limit) or not a
   whole number of 4-byte words, `invalid_method`; a string over 256 bytes
   with its NUL, more than 64 objects on one connection, more than 4
@@ -2175,8 +2200,21 @@ sockets). The cost: Codex and the commands it runs have no session bus in
 such a tab (no OS keyring through the secret service, no desktop
 notifications by D-Bus).
 
-The socket goes at the session's end, and with the session folder
-(`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
+The commands Codex runs see `WAYLAND_DISPLAY` too, so they find a Wayland
+display with no compositor: GUI toolkits, `xdg-open`, `pinentry` and
+`wl-copy` or `wl-paste` take their Wayland path, and the first three fail
+there where they would have had no display at all before; `wl-paste` reads
+the session's picture, as the `xclip` stand-in gives it to Claude Code's
+commands. A command that holds a connection open (`wl-paste --watch`, or any
+long-lived Wayland client) holds the one client's turn, and Codex's next
+paste waits for it, up to 60 s at a time. The app side can rule both out for
+commands alone, with Codex's own `shell_environment_policy` (removing
+`WAYLAND_DISPLAY`, and restoring the bus address if wanted, for the commands
+Codex runs, not for Codex), and is expected to decide that when it sends the
+field.
+
+The socket goes at the session's end, with its short name when it has one,
+and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
 `helper/tests/wayland.rs`. Not built yet: the app's side (the launch field,
 Ctrl+V on the holder's screen and the tab's paste route for Codex), and a
 run with a real Codex through a holder (`tests/live/remote-paste.live.ts`).

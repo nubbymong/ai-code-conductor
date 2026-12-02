@@ -242,7 +242,12 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the holder serves a Wayland socket, `sessions/<sid>/wl` (the session folder
   and `sessions/` checked open to nobody else, the socket 0600, every peer's
   user id checked, a socket of another kind in its place left and none made),
-  named in the CLI's `WAYLAND_DISPLAY`. It serves a seat with no
+  named in the CLI's `WAYLAND_DISPLAY`. When that path is too long for a
+  socket's address (a home folder of more than 23 bytes) the CLI is given a
+  link to it in the user's run folder (`/tmp/aicc-<uid>/wl-<sid>`, the
+  folder checked and set back to 0700 first, as for the holder's own
+  socket); only a link that names the same socket is ever replaced or
+  removed, and anything else in its place is left and no socket is made. It serves a seat with no
   capabilities and the two data-control managers, no compositor, so no
   window can be drawn; it offers only the session's current picture, and only
   a PNG, read with the stand-in's checks, and writes it only into the
@@ -254,7 +259,14 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   stand-in: any process of the session's user can read the current picture
   through it. Such a launch also has `DBUS_SESSION_BUS_ADDRESS` pointed at an
   address no bus answers, so the CLI's start cannot activate the host's
-  desktop services through the session bus.
+  desktop services through the session bus. The commands the CLI runs
+  inherit both variables: they have no session bus, they find a Wayland
+  display with no compositor (`wl-paste` reads the picture, as `xclip` does
+  through the stand-in), and one that holds a connection open (such as
+  `wl-paste --watch`) holds the one client's turn and delays the CLI's paste
+  by up to 60 s at a time. That is a nuisance the session's own commands can
+  cause, not a way in; Codex's `shell_environment_policy` can take
+  `WAYLAND_DISPLAY` from its commands alone, which the app side decides.
 
 ### 3.4 Other users, shared homes and containers
 
