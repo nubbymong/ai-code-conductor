@@ -103,7 +103,8 @@ instance of it. You can run many sessions from the same config.
   already knows: open an SSH tab to the machine once with the setting off,
   to accept its key before you add it. The password is never put on a
   command line, in a variable or in a file. A password the machine refused
-  is not sent again until you correct it in the config or press Check. Such
+  is not sent again, and nothing is asked for that machine, until you
+  correct it in the config or press Check. Such
   a config keeps the usual SSH path (a Codex config starts nothing) when the
   app is installed in a folder whose name has a letter outside plain ASCII
   and Windows keeps no plain short (8.3) name for it, or when this

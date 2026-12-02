@@ -8,7 +8,10 @@
 // keyboard-interactive or one-time-code host, a machine reached through a
 // jump host); the tip and the user guide say a saved password is taken, and
 // the guide that one answer serves every step of what the user started; the
-// host sign-in notice no longer says key sign-in only.
+// host sign-in notice no longer says key sign-in only. The Settings text, the
+// Feature Guide and the guide say that a password the machine refused is not
+// sent again, and nothing is asked for that machine, until the user corrects
+// it or presses Check (the live check of planning #487).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -32,6 +35,7 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
       expect(text).toContain("the app's folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer's ssh is older than OpenSSH 8.4")
       expect(text).toContain('A key with a passphrase, or a password no config of that machine keeps, is asked for in a dialog when you press Add or Check on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run')
       expect(text).not.toContain('works only while the ssh agent holds it')
+      expect(text).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
     }
     expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('A Claude Code tab whose saved config signs in by key or with its saved password, with no container,')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password, with no container,')
@@ -43,7 +47,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     expect(remote).toContain('from a saved SSH config that signs in by key or with its saved password: the app asks first')
     expect(remote).toContain('not through the helper yet are containers, and macOS and Windows hosts.')
     expect(remote).not.toContain('not through the helper yet are password sign-in')
-    expect(remote).toContain('A password the machine refused is not sent again until you correct it in the config or press Check.')
+    // The live check of planning #487: a refused password holds the machine to key sign-in, asking nothing, until the user acts.
+    expect(remote).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
     expect(ALL_KNOWLEDGE).not.toMatch(/a machine not added or not checked, password sign-in,/)
   })
 
@@ -66,6 +71,7 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('**Signing in to another machine through the session helper.** A config that signs in with a key, or with the password saved in it, is taken.')
     expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
+    expect(guide).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
     expect(guide).toContain('A key with a passphrase, or a password no config of that machine keeps, is asked for in a dialog when you press Add or Check on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
     expect(guide).not.toContain('passphrase works only while the ssh agent holds it')
     // The recheck of planning #487, F2 and F7.
