@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T09:01:48.268Z",
-  "head": "007a2725657d2006ba72a0702ccc3d72b6e92329",
-  "tree": "006124bfa904499c8ec7cc4b8d850cd93680754c",
+  "generatedAt": "2026-12-02T09:32:53.806Z",
+  "head": "d632ce872f0a68c284b686da6399a108c364ff9e",
+  "tree": "843667f00e3cd43d4f753657a926b02b2e3c271f",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4234,
-  "excludedFileCount": 701,
-  "scannedFileCount": 3533,
+  "trackedFileCount": 4232,
+  "excludedFileCount": 698,
+  "scannedFileCount": 3534,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -5250,7 +5250,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 89
+      "lineCount": 107
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -7991,7 +7991,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 28
+      "lineCount": 34
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
