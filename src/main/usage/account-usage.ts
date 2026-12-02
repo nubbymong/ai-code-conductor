@@ -310,6 +310,44 @@ function adoptStatusLineCaches(now: number = Date.now()): void {
   if (adopted) saveSnapshotsNow()
 }
 
+// -- The rate limit pause, told to the status line scripts (#509) --
+
+/** The file beside each account's status line cache that tells its status
+ *  line script a rate limit pause holds (statusline-gather.ts): the pause's
+ *  end, epoch ms, and nothing else (no token, no account). */
+export const USAGE_PAUSE_FILE = 'ccc-usage-pause.json'
+
+/** The folders the status line scripts on this computer keep their usage
+ *  cache in: each active profile's Claude Code folder, and the user's own
+ *  ~/.claude (a session in the default home). */
+function statusLineFolders(): string[] {
+  const dirs = new Set<string>()
+  let profiles: AccountProfile[] = []
+  try { profiles = listProfiles() } catch { profiles = [] }
+  for (const p of profiles) {
+    if (!isAccountActive(p)) continue
+    try { dirs.add(profileClaudeConfigDir(p.id)) } catch { /* no folder */ }
+  }
+  try { dirs.add(path.join(os.homedir(), '.claude')) } catch { /* no home */ }
+  return [...dirs]
+}
+
+/** Write the pause's end beside every status line cache (null: take the files
+ *  away), so the scripts send nothing while it holds. A folder that is not
+ *  there is not made; the old file is removed before the new one is created
+ *  owner-only and exclusive, as the script writes its cache. Never throws. */
+function writeUsagePauseFiles(until: number | null): void {
+  for (const dir of statusLineFolders()) {
+    try { if (!fs.statSync(dir).isDirectory()) continue } catch { continue }
+    const file = path.join(dir, USAGE_PAUSE_FILE)
+    try { fs.rmSync(file, { force: true }) } catch { continue }
+    if (until === null) continue
+    try { fs.writeFileSync(file, JSON.stringify({ pausedUntil: until }), { mode: 0o600, flag: 'wx' }) } catch { /* the script reads as before */ }
+  }
+}
+
+usageHostPauses.onChange((host, until) => { if (host === USAGE_HOST) writeUsagePauseFiles(until) })
+
 // -- An account a session uses reads live from that session (plan P2; aicc_planning#378, #509) --
 //
 // An account with a session open already has its usage on screen: that

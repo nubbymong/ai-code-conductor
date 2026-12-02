@@ -27,7 +27,7 @@ import type { SshRuntime } from '../../../shared/types'
 // statusline stdin JSON (see https://code.claude.com/docs/en/statusline); stdin
 // wins where it has them. The embedded gather (statusline-gather.ts
 // SHIM_GATHER_JS) still reads the host's account email from ~/.claude.json and
-// fetches the usage endpoint with the host's own token (60 s cache in
+// fetches the usage endpoint with the host's own token (5 minute cache in
 // ~/.claude) for the per-model weekly buckets and extra usage, which stdin
 // does not carry: an SSH status line shows the extra usage bar.
 // Delivery order (harmonise-remote): tier 0 is an HTTP POST of the status JSON
@@ -986,7 +986,7 @@ export function generateRemoteSetupScript(
     // usage buckets (Fable) only after a live usage fetch — so on a COLD connect
     // the account pill and buckets lag until claude ticks with a warm cache,
     // which a user reads as "missing until I restart". Run the shim ONCE now,
-    // detached, so it (a) warms the 60 s usage cache and (b) POSTs account +
+    // detached, so it (a) warms the 5 minute usage cache and (b) POSTs account +
     // buckets through the tunnel BEFORE claude's first tick. Reuses the shim file
     // just written, with THIS session's own safeSid and the SAME 0600 url file
     // the statusLine command uses (argv[3]=urlPath, resolved by SHIM_STATUS_URL_JS)

@@ -329,3 +329,41 @@ describe('an idle account no check will read is an estimate (#509)', () => {
     expect((await accountUsageNow('p-1')).estimate).toBeUndefined()
   })
 })
+
+describe('the pause is told to the status line scripts (#509)', () => {
+  const pauseFileIn = (id: string | null) => path.join(path.dirname(credsFile(id)), 'ccc-usage-pause.json')
+
+  it('a 429 writes its end, and nothing else, beside each account\'s status line cache; its end takes the files away', async () => {
+    h.profiles = [profile('p-1', true), profile('p-2'), { ...profile('p-parked'), active: false } as AccountProfile]
+    signIn('p-1', NOW + 48 * HOUR)
+    signIn('p-2', NOW + 48 * HOUR)
+    signIn('p-parked', NOW + 48 * HOUR)
+    signIn(null, NOW + 48 * HOUR) // the user's own ~/.claude: a session in the default home
+    h.status = 429
+    h.headers = { 'retry-after': '3600' }
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    const until = NOW + FIRST_CHECK_DELAY_MS + HOUR
+    for (const id of ['p-1', 'p-2', null]) {
+      const raw = fs.readFileSync(pauseFileIn(id), 'utf8')
+      expect(JSON.parse(raw)).toEqual({ pausedUntil: until })
+      expect(raw).not.toMatch(/synthetic|example\.test|p-\d/)
+    }
+    // A parked account's folder is left alone.
+    expect(fs.existsSync(pauseFileIn('p-parked'))).toBe(false)
+    h.status = 200
+    h.headers = {}
+    await vi.advanceTimersByTimeAsync(HOUR + 5_000)
+    for (const id of ['p-1', 'p-2', null]) expect(fs.existsSync(pauseFileIn(id))).toBe(false)
+  })
+
+  it('no folder is made for it', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    h.status = 429
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(fs.existsSync(pauseFileIn('p-1'))).toBe(true)
+    expect(fs.existsSync(path.join(h.root, 'home'))).toBe(false)
+  })
+})

@@ -92,6 +92,17 @@ export class HostPauses {
   private readonly hosts = new Map<string, HostState>()
   constructor(private readonly deps: HostPausesDeps = {}) {}
 
+  private listener: ((host: string, until: number | null) => void) | null = null
+
+  /** Told each time a host's pause starts, moves or ends (its end, or null),
+   *  so main can tell the status line scripts (account-usage.ts). One
+   *  listener; a throw from it is ignored. */
+  onChange(listener: ((host: string, until: number | null) => void) | null): void { this.listener = listener }
+
+  private changed(host: string, until: number | null): void {
+    try { this.listener?.(host, until) } catch { /* a listener must not break a read */ }
+  }
+
   private now(): number { return this.deps.now ? this.deps.now() : Date.now() }
   private stateOf(host: string): HostState {
     let s = this.hosts.get(host)
@@ -108,6 +119,7 @@ export class HostPauses {
       const ended = s.until
       s.until = null
       ;(this.deps.info ?? logInfo)(`[account-usage] rate limit pause on ${host} ended at ${clockOf(ended)} (it began for ${s.why || 'a rate limit'}); background checks go on`)
+      this.changed(host, null)
       return null
     }
     return s.until
@@ -139,13 +151,14 @@ export class HostPauses {
     const already = s.until !== null && s.until > now
     s.level = Math.min(s.level + 1, 16)
     if (already) {
-      if (until > (s.until as number)) s.until = until
+      if (until > (s.until as number)) { s.until = until; this.changed(host, until) }
       return s.until as number
     }
     s.until = until
     s.why = why
     const source = fromHeader ? 'its Retry-After' : 'the back-off'
     ;(this.deps.warn ?? logWarn)(`[account-usage] rate limited by ${host} (${why}); background checks to it pause until ${clockOf(until)} (${Math.round(wait / 1000)} s, ${source})`)
+    this.changed(host, until)
     return until
   }
 
