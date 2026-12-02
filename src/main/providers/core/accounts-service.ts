@@ -433,8 +433,15 @@ export class AccountsService {
   /** Accounts a sign-out, archive or inactivate is settling: no fresh read
    *  starts on them (counted: two may overlap). */
   private readonly usageBarred = new Map<string, number>()
-  /** The last fresh reading of each account. */
+  /** The last fresh reading of each account. Shown by the page, whatever its
+   *  age, until a newer one (nubbymong/aicc_planning#509: the background
+   *  check makes them, hours apart). */
   private readonly usageFresh = new Map<string, { at: number; reading: UsageReading }>()
+  /** #509: the time of the newest reading of each account the page was
+   *  shown from its sessions (live or last seen), or the background check
+   *  found in its session history: an account read that recently is not
+   *  read again. */
+  private readonly usageSeenAt = new Map<string, number>()
   /** How often each account has been settled: a reading from a read that
    *  began before the last settle is never kept. */
   private readonly usageEpoch = new Map<string, number>()
@@ -2922,21 +2929,34 @@ export class AccountsService {
         const live = await p.usage.live(ref)
         if (!live || live.ok !== true) return base
         if (live.reading) {
+          this.noteUsageSeen(a.id, live.reading)
           await this.keepPlan(a, live.reading)
           return shown(live.reading, 'live')
         }
       }
       // Closed (MP8): a fresh reading where the rule allows one; any
-      // failure shows the last-seen reading below.
+      // failure shows the last-seen reading below. #509: the page asks for
+      // none; it shows the background check's last reading, unless the
+      // account's session history holds a newer one.
+      let seen: Awaited<ReturnType<typeof p.usage.lastSeen>> | undefined
       if (!inUse && this.usageReadable(p, a, realm)) {
         const fresh = await this.freshUsage(p, a, realm.id, mode)
         if (fresh) {
+          if (!mode.read) {
+            seen = await p.usage.lastSeen(ref)
+            const newer = seen && seen.ok === true ? seen.reading : null
+            if (newer && (newer.readingAt ?? Number.NEGATIVE_INFINITY) > (fresh.readingAt ?? Number.NEGATIVE_INFINITY)) {
+              this.noteUsageSeen(a.id, newer)
+              return shown(newer, 'last-seen')
+            }
+          }
           await this.keepPlan(a, fresh)
           return shown(fresh, 'read')
         }
       }
-      const seen = await p.usage.lastSeen(ref)
+      if (seen === undefined) seen = await p.usage.lastSeen(ref)
       if (!seen || seen.ok !== true) return base
+      if (seen.reading) this.noteUsageSeen(a.id, seen.reading)
       if (!inUse && (a.lastKnownAuthState === 'signed-out' || a.lastKnownAuthState === 'expired')) return shown(seen.reading, 'last-seen', 'not-signed-in')
       return seen.reading ? shown(seen.reading, 'last-seen') : shown(null, undefined, 'no-session-yet')
     } catch {
@@ -2959,6 +2979,105 @@ export class AccountsService {
   // asked under the registry lock when the lease is taken and again right
   // before the spawn, after every wait (usageMayStart).
   // -------------------------------------------------------------------------
+
+  // -------------------------------------------------------------------------
+  // nubbymong/aicc_planning#509: the background check (account-usage.ts,
+  // usage-checker.ts) reads idle accounts; the page never starts a read.
+  // Its read is the MP8 read above, unchanged: a usage read only, one at a
+  // time app-wide, under the account's own lease and its realm, the helper's
+  // end waited for, every rule asked again right before the process starts.
+  // -------------------------------------------------------------------------
+
+  /** Keep the time of a session reading the page was shown, for the check. */
+  private noteUsageSeen(accountId: string, r: UsageReading): void {
+    const at = r.readingAt
+    if (typeof at !== 'number' || !Number.isFinite(at)) return
+    const held = this.usageSeenAt.get(accountId)
+    if (held === undefined || at > held) this.usageSeenAt.set(accountId, at)
+  }
+
+  /** The accounts the background check may read now: of a provider that is
+   *  on and has a fresh read, listed and active, readable by the MP8 rule
+   *  (usageReadable: signed in with the provider's own sign-in, in a realm
+   *  this app manages, not blocked), and idle: no session, review, sign-in
+   *  or other operation on it. An account in use is never listed. Nothing
+   *  after the app began to quit. */
+  backgroundUsageCandidates(): string[] {
+    if (this.usageStopped) return []
+    const ready = this.ready()
+    if ('ok' in ready) return []
+    const out: string[] = []
+    for (const a of ready.doc.accounts) {
+      if (a.lifecycle !== 'active') continue
+      const p = this.usagePackage(a.providerId)
+      if (!p || typeof p.usage.read !== 'function' || this.launchRefusal(p.id)) continue
+      const realm = findRealm(ready.doc, a.authRealmId)
+      if (!realm || realm.lifecycle !== 'active' || !this.usageReadable(p, a, realm)) continue
+      if (this.signIns.has(a.id) || this.deps.leases.count(a.id) > 0) continue
+      out.push(a.id)
+    }
+    return out
+  }
+
+  /** When the newest reading of the account the service holds is from
+   *  (epoch ms): its last background read, or the newest session reading
+   *  seen; null for none. */
+  backgroundUsageLastAt(accountId: string): number | null {
+    const kept = this.usageFresh.get(accountId)
+    const keptAt = kept ? (typeof kept.reading.readingAt === 'number' ? kept.reading.readingAt : kept.at) : null
+    const seen = this.usageSeenAt.get(accountId) ?? null
+    if (keptAt === null) return seen
+    if (seen === null) return keptAt
+    return Math.max(keptAt, seen)
+  }
+
+  /**
+   * One background read of one idle account (#509). `skipped`: nothing was
+   * read (it is no longer one to read, or its latest session's reading is
+   * younger than `freshMs`); `ok`: a reading, kept and shown by the page
+   * from then on until a newer one; `transient`: a read that failed in a
+   * way that may pass (offline, a refusal of the moment); `failed`: any
+   * other failure. A failure shows the last-seen reading with its time, as
+   * before. Never rejects.
+   */
+  async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'> {
+    try {
+      if (!this.backgroundUsageCandidates().includes(accountId)) return 'skipped'
+      const ready = this.ready()
+      if ('ok' in ready) return 'skipped'
+      const a = findAccount(ready.doc, accountId)
+      const realm = a ? findRealm(ready.doc, a.authRealmId) : undefined
+      const p = a ? this.usagePackage(a.providerId) : null
+      if (!a || !realm || !p) return 'skipped'
+      // A reading in its latest session young enough: nothing is read.
+      const seen = await p.usage.lastSeen({ authRealmId: realm.id })
+      if (seen && seen.ok === true && seen.reading) {
+        this.noteUsageSeen(a.id, seen.reading)
+        const at = seen.reading.readingAt
+        if (typeof at === 'number' && this.usageNow() - at < freshMs) return 'skipped'
+      }
+      if (this.usageStopped) return 'skipped'
+      const running = this.usageReads.get(a.id)
+      const run = running && !running.stop.signal.aborted ? running : this.startUsageRead(p, a.id, a.providerId, realm.id, undefined)
+      let outcome: UsageReadOutcome
+      try { outcome = await run.outcome } catch { outcome = { ok: false, failure: 'refused' } }
+      if (outcome.ok === true) {
+        if (!outcome.reading) return 'failed'
+        // Kept only when nothing settled the account since the read began.
+        if ((this.usageEpoch.get(a.id) ?? 0) === run.epoch) this.usageFresh.set(a.id, { at: this.usageNow(), reading: outcome.reading })
+        this.usageFailedAt.delete(a.id)
+        await this.keepPlan(a, outcome.reading)
+        return 'ok'
+      }
+      if (outcome.failure === 'transient') return 'transient'
+      // Refused because it stopped being one to read meanwhile (a session
+      // opened on it, a settle stopped the read): nothing was read.
+      if (outcome.failure === 'refused' && !this.backgroundUsageCandidates().includes(a.id)) return 'skipped'
+      return 'failed'
+    } catch {
+      return 'failed'
+    }
+  }
 
   /** At app quit: every fresh read under way is stopped now, so the
    *  runner's pending-kill flush that follows kills what they started, and
@@ -3026,8 +3145,10 @@ export class AccountsService {
     // A clock that went back reads as old.
     const within = (ms: number): boolean => !!kept && age >= 0 && age < ms
     const reuseMs = this.usageSetting('reuseMs', USAGE_READ_REUSE_MS)
-    // Not one of the page's own asks: a kept reading, else none (S1).
-    if (!mode.read) return kept && within(reuseMs) ? kept.reading : null
+    // Not one of the page's own asks: the kept reading, whatever its age,
+    // else none (S1; #509: the background check keeps one hours apart, and
+    // the caller shows a newer session reading instead when there is one).
+    if (!mode.read) return kept ? kept.reading : null
     // A stream reuses a reading under a minute old; a Retry one under the
     // floor (C-M1), and a Retry under the floor after a failed read reads
     // nothing new (MP8 round 3).
@@ -3203,6 +3324,7 @@ export class AccountsService {
     this.usageBarred.set(accountId, (this.usageBarred.get(accountId) ?? 0) + 1)
     this.usageEpoch.set(accountId, (this.usageEpoch.get(accountId) ?? 0) + 1)
     this.usageFresh.delete(accountId)
+    this.usageSeenAt.delete(accountId)
     this.usageFailedAt.delete(accountId)
     let open = true
     const unbar = () => {

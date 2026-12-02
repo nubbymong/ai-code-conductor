@@ -72,10 +72,11 @@ vi.mock('https', () => {
 })
 
 const {
-  setClaudeAccountDataAllowed, accountUsageNow, startAccountUsageChecker, stopAccountUsageChecker,
+  setClaudeAccountDataAllowed, accountUsageNow, startAccountUsageChecker, stopAccountUsageChecker, setProviderUsageSource, PROVIDER_USAGE_HOST,
   _usageCheckerForTest, _resetUsageCheckerForTest, _resetSnapshotsForTest, _resetLiveUsageForTest,
 } = await import('../../src/main/usage/account-usage')
 const { CHECK_SPACING_MS, FIRST_CHECK_DELAY_MS, IDLE_CHECK_INTERVAL_MS } = await import('../../src/main/usage/usage-checker')
+const { usageHostPauses } = await import('../../src/main/usage/usage-rate-limit')
 
 const NOW = Date.parse('2026-12-02T09:00:00Z')
 const MIN = 60_000
@@ -114,6 +115,7 @@ beforeEach(() => {
   _resetUsageCheckerForTest()
 })
 afterEach(() => {
+  setProviderUsageSource(null)
   stopAccountUsageChecker()
   _resetUsageCheckerForTest()
   vi.useRealTimers()
@@ -365,5 +367,92 @@ describe('the pause is told to the status line scripts (#509)', () => {
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
     expect(fs.existsSync(pauseFileIn('p-1'))).toBe(true)
     expect(fs.existsSync(path.join(h.root, 'home'))).toBe(false)
+  })
+})
+
+// #509: idle Codex accounts are read by the same background check: one queue,
+// one request at a time, ten minutes apart, each account once in three
+// hours; a Codex failure pauses Codex reads alone, on the back-off ladder.
+describe('Codex accounts in the same queue (#509)', () => {
+  type Answer = 'ok' | 'skipped' | 'transient' | 'failed'
+  function codex(ids: string[]) {
+    const reads: Array<{ id: string; at: number; freshMs: number }> = []
+    const last = new Map<string, number>()
+    const state = { answer: (_id: string): Answer => 'ok', listed: [...ids] }
+    setProviderUsageSource({
+      candidates: () => state.listed,
+      lastReadingAt: (id) => last.get(id) ?? null,
+      read: async (id, freshMs) => {
+        reads.push({ id, at: Date.now(), freshMs })
+        const r = state.answer(id)
+        if (r === 'ok') last.set(id, Date.now())
+        return r
+      },
+    })
+    return { reads, state }
+  }
+  /** Every request of the check, Claude Code's and Codex's, in order. */
+  const allStarts = (cx: { reads: Array<{ at: number }> }) => [...h.requests.map((r) => r.at), ...cx.reads.map((r) => r.at)].sort((x, y) => x - y)
+
+  it('one queue for both: one at a time, ten minutes apart, each account once in three hours', async () => {
+    h.profiles = [profile('p-1'), profile('p-2')]
+    for (const p of h.profiles) signIn(p.id, NOW + 48 * HOUR)
+    const cx = codex(['cx-1', 'cx-2'])
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 3 * CHECK_SPACING_MS)
+    expect(h.requests).toHaveLength(2)
+    expect(cx.reads.map((r) => r.id).sort()).toEqual(['cx-1', 'cx-2'])
+    expect(cx.reads.every((r) => r.freshMs === IDLE_CHECK_INTERVAL_MS)).toBe(true)
+    const starts = allStarts(cx)
+    for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(10 * MIN)
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(cx.reads).toHaveLength(2)
+    expect(h.requests).toHaveLength(2)
+  })
+
+  it('an account the source does not list (one in use) is never read', async () => {
+    const cx = codex(['cx-idle'])
+    cx.state.listed = []
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(6 * HOUR)
+    expect(cx.reads).toEqual([])
+  })
+
+  it('a Codex failure pauses Codex reads alone, on the back-off; Claude Code\'s go on; one log line naming no account', async () => {
+    h.profiles = [profile('p-1'), profile('p-2'), profile('p-3')]
+    for (const p of h.profiles) signIn(p.id, NOW + 48 * HOUR)
+    const cx = codex(['cx-1', 'cx-2'])
+    cx.state.answer = () => 'transient'
+    // None read before: the three Claude Code accounts go first, then the first Codex one fails.
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 4 * CHECK_SPACING_MS)
+    // One Codex read failed: the other waits the pause (about 15 minutes, at least 13.5).
+    expect(cx.reads).toHaveLength(1)
+    const failedAt = cx.reads[0].at
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeGreaterThanOrEqual(failedAt + 13.5 * MIN)
+    // Claude Code's reads went on meanwhile.
+    expect(h.requests.length).toBeGreaterThanOrEqual(3)
+    expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBeNull()
+    cx.state.answer = () => 'ok'
+    await vi.advanceTimersByTimeAsync(20 * MIN)
+    expect(cx.reads).toHaveLength(2)
+    expect(cx.reads[1].at - failedAt).toBeGreaterThanOrEqual(13.5 * MIN)
+    const lines = h.lines.filter((l) => l.includes(PROVIDER_USAGE_HOST))
+    expect(lines.filter((l) => l.includes('failed'))).toHaveLength(1)
+    expect(h.lines.join('\n')).not.toMatch(/cx-\d|p-\d|example\.test|synthetic/)
+  })
+
+  it('a rate limit pause on Anthropic does not hold a Codex read', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    h.status = 429
+    h.headers = { 'retry-after': String(6 * 3600) }
+    const cx = codex([])
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    cx.state.listed = ['cx-1']
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
+    expect(cx.reads.map((r) => r.id)).toEqual(['cx-1'])
   })
 })

@@ -28,7 +28,7 @@ import {
 } from './canvas/ccc-ux-protocol'
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
-import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { getProvider, providerMembers } from './providers'
@@ -1257,9 +1257,15 @@ if (!gotTheLock) {
     // aicc_planning#378: a session launched without the app's status line
     // reports no figure, so the page fetches its account as before.
     setLiveUsageSessionReports((sid) => !sessionLaunchedWithoutAppStatusLine(sid))
-    // #509: the one reader of idle accounts' usage from Anthropic: one account
-    // at a time, minutes apart, hours per account, waiting out rate limits.
-    // Stopped in before-quit.
+    // #509: the one reader of idle accounts' usage, Claude Code's from
+    // Anthropic and Codex's through Codex itself: one account at a time, ten
+    // minutes apart, three hours per account, waiting out rate limits and
+    // failures. Never started by a page. Stopped in before-quit.
+    setProviderUsageSource({
+      candidates: () => getAccountsService()?.backgroundUsageCandidates() ?? [],
+      lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
+      read: async (id, freshMs) => (await getAccountsService()?.backgroundUsageRead(id, freshMs)) ?? 'skipped',
+    })
     startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 

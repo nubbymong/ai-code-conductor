@@ -74,7 +74,13 @@ interface HostState {
   level: number
   /** Why the pause under way began, for its end's log line. */
   why: string
+  /** What paused it: a rate limit (a 429), or a failed read (another
+   *  provider's read, which names no rate limit). */
+  kind: PauseKind
 }
+
+/** What a pause is for, in its log lines. */
+export type PauseKind = 'rate limit' | 'failure'
 
 export interface HostPausesDeps {
   now?: () => number
@@ -106,7 +112,7 @@ export class HostPauses {
   private now(): number { return this.deps.now ? this.deps.now() : Date.now() }
   private stateOf(host: string): HostState {
     let s = this.hosts.get(host)
-    if (!s) { s = { until: null, level: 0, why: '' }; this.hosts.set(host, s) }
+    if (!s) { s = { until: null, level: 0, why: '', kind: 'rate limit' }; this.hosts.set(host, s) }
     return s
   }
 
@@ -118,7 +124,7 @@ export class HostPauses {
     if (this.now() >= s.until) {
       const ended = s.until
       s.until = null
-      ;(this.deps.info ?? logInfo)(`[account-usage] rate limit pause on ${host} ended at ${clockOf(ended)} (it began for ${s.why || 'a rate limit'}); background checks go on`)
+      ;(this.deps.info ?? logInfo)(`[account-usage] ${s.kind} pause on ${host} ended at ${clockOf(ended)} (it began for ${s.why || s.kind}); background checks go on`)
       this.changed(host, null)
       return null
     }
@@ -142,7 +148,7 @@ export class HostPauses {
    * sent before the pause began) moves the end later, if it does, silently.
    * Returns the pause's end.
    */
-  rateLimited(host: string, retryAfterMs: number | null, why: string): number {
+  rateLimited(host: string, retryAfterMs: number | null, why: string, kind: PauseKind = 'rate limit'): number {
     const s = this.stateOf(host)
     const now = this.now()
     const fromHeader = retryAfterMs !== null && Number.isFinite(retryAfterMs) && retryAfterMs > 0
@@ -156,10 +162,19 @@ export class HostPauses {
     }
     s.until = until
     s.why = why
+    s.kind = kind
     const source = fromHeader ? 'its Retry-After' : 'the back-off'
-    ;(this.deps.warn ?? logWarn)(`[account-usage] rate limited by ${host} (${why}); background checks to it pause until ${clockOf(until)} (${Math.round(wait / 1000)} s, ${source})`)
+    const what = kind === 'failure' ? `a background read from ${host} failed` : `rate limited by ${host}`
+    ;(this.deps.warn ?? logWarn)(`[account-usage] ${what} (${why}); background checks to it pause until ${clockOf(until)} (${Math.round(wait / 1000)} s, ${source})`)
     this.changed(host, until)
     return until
+  }
+
+  /** A failed read from `host` that names no rate limit (another provider's
+   *  read, nubbymong/aicc_planning#509): the host pauses on the same back-off
+   *  ladder, with its own one line. Returns the pause's end. */
+  failed(host: string, why: string): number {
+    return this.rateLimited(host, null, why, 'failure')
   }
 
   /** A success from `host`: its back-off starts again from the first step. */

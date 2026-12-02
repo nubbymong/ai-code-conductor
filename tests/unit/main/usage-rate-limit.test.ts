@@ -138,6 +138,22 @@ describe('HostPauses', () => {
     expect(resumed).not.toMatch(/profile|@/)
   })
 
+  // #509: another provider's read (Codex) names no rate limit: a failure
+  // pauses its own host on the same ladder, with lines that say so.
+  it('a failed read pauses its host on the same ladder, with its own one line each way', () => {
+    const { p, warn, info, advance } = pauses()
+    const until = p.failed('Codex (chatgpt.com)', 'a Codex usage read failed')
+    expect(until).toBe(NOW + 15 * MIN)
+    expect(p.pausedUntil('api.anthropic.com')).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('a background read from Codex (chatgpt.com) failed (a Codex usage read failed)')
+    expect(warn.mock.calls[0][0]).not.toContain('rate limited')
+    advance(15 * MIN)
+    expect(p.pausedUntil('Codex (chatgpt.com)')).toBeNull()
+    expect(info.mock.calls[0][0]).toContain('failure pause on Codex (chatgpt.com) ended')
+    expect(p.failed('Codex (chatgpt.com)', 'x') - (NOW + 15 * MIN)).toBe(30 * MIN)
+  })
+
   it('a 429 already on its way moves the end later, never earlier', () => {
     const { p } = pauses()
     p.rateLimited('h', 300_000, 'x')

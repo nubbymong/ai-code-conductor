@@ -861,15 +861,16 @@ describe('the card states (aicc_planning#445)', () => {
     r.unmount()
   })
 
-  it('a Codex card\'s menu reads it again; there is no sign-in countdown to reset', () => {
-    const onReadAgain = vi.fn()
+  // #509: the page never starts a Codex read (the background check in main
+  // reads idle accounts), so a Codex card has no "Read usage again", and no
+  // sign-in countdown to reset: no menu at all.
+  it('a Codex card has no menu: no "Read usage again", no sign-in countdown to reset', () => {
     const r = render(
-      <CodexAccountCard account={cxAccount()} view={cxView({ source: 'read' })} name="Work" method="ChatGPT sign-in" colour={null} now={NOW} onSignInAgain={vi.fn()} onReadAgain={onReadAgain} />,
+      <CodexAccountCard account={cxAccount()} view={cxView({ source: 'read' })} name="Work" method="ChatGPT sign-in" colour={null} now={NOW} onSignInAgain={vi.fn()} />,
     )
-    expect(openMenu(r.container)).toEqual(['Read usage again'])
-    act(() => { q(r.container, 'account-usage-menu')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    act(() => { (document.body.querySelector('[data-testid="account-usage-menu-read-again"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    expect(onReadAgain).toHaveBeenCalledTimes(1)
+    expect(q(r.container, 'account-usage-menu')).toBeNull()
+    expect(openMenu(r.container)).toEqual([])
+    expect(r.container.textContent).not.toContain('Read usage again')
     r.unmount()
   })
 

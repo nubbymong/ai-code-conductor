@@ -40,7 +40,7 @@ describe('provider-off start-up wiring', () => {
     // and (nubbymong/aicc_planning#444) the sign-in check (#509: no renewal route),
     // and (nubbymong/aicc_planning#509) the sign-in check for a whole pass and
     // the background checker's start and stop.
-    expect(code).toMatch(/import \{ recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, startAccountUsageChecker, stopAccountUsageChecker \} from '\.\/usage\/account-usage'/)
+    expect(code).toMatch(/import \{ recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker \} from '\.\/usage\/account-usage'/)
     const wired = code.indexOf("setClaudeAccountDataAllowed(() => providerProbeRefusal('claude') === null)")
     const registered = code.indexOf('registerAccountProfilesHandlers(getWindow)')
     expect(wired).toBeGreaterThan(-1)

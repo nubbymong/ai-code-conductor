@@ -679,8 +679,9 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     expect(list).not.toHaveBeenCalled()
     expect(authInfo).not.toHaveBeenCalled()
     expect(fetchAllStream).not.toHaveBeenCalled()
-    // Opening the page reads afresh (MP8 round 2, ADR-022 bound 7).
-    expect(usageStream).toHaveBeenCalledWith('codex', expect.any(Function), { read: true })
+    // #509: opening the page shows what main holds; it asks for no read.
+    expect(usageStream).toHaveBeenCalledWith('codex', expect.any(Function))
+    expect(usageStream.mock.calls.map((c) => c[2])).toEqual([undefined])
     expect(container.textContent).toContain('Claude Code is off. Turn it on in Settings, Accounts to see its accounts.')
     expect(one('account-usage-provider')).toBeNull()
     expect(one('pf-context')?.textContent).toBe('2 accounts')
@@ -757,19 +758,19 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latest().done()
   })
 
-  it('a Codex stream that fails leaves its cards to read again, and "Read usage again" reads that one account', async () => {
+  // #509: the page never starts a Codex read; the background check in main
+  // reads idle accounts. A card has no "Read usage again".
+  it('a Codex stream that fails leaves its cards unavailable, with no "Read usage again" to start a read', async () => {
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
     latestCx().reject(new Error('stream died'))
     await flush()
     expect(loading()).toHaveLength(0)
     expect(all('account-usage-unavailable')).toHaveLength(1)
-    usageOne.mockResolvedValueOnce({ ok: true, usage: cxView('w', 44) })
-    await pickMenu(cards()[0], 'read-again')
-    await flush()
-    // A card's "Read usage again" reads afresh (MP8 round 2).
-    expect(usageOne).toHaveBeenCalledWith('w', { read: true })
-    expect(container.textContent).toContain('44% used')
+    expect(cards()[0].querySelector('[data-testid="account-usage-menu"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="account-usage-menu-read-again"]')).toBeNull()
+    expect(container.textContent).not.toContain('Read usage again')
+    expect(usageOne).not.toHaveBeenCalled()
   })
 
   it('ignores a late Codex view from a stream a window-focus reload superseded', async () => {
@@ -873,8 +874,9 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     usageOne.mockResolvedValueOnce({ ok: true, usage: cxView('w', 44) })
     await act(async () => { useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('w', { lastKnownAuthState: 'signed-in' })]), loaded: true }) })
     await flush()
-    // A registry change shows what is there; it does not read afresh.
-    expect(usageOne).toHaveBeenCalledWith('w', { read: false })
+    // A registry change shows what is there; it asks for no read.
+    expect(usageOne).toHaveBeenCalledWith('w')
+    expect(usageOne.mock.calls.map((c) => c.length)).toEqual([1])
     expect(container.textContent).toContain('44% used')
     expect(container.textContent).not.toContain('Sign in again')
   })
@@ -895,8 +897,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await flush()
     expect(usageStream).toHaveBeenCalledTimes(2)
-    // The focus reload never reads afresh (MP8 round 2, ADR-022 bound 7).
-    expect(usageStream.mock.calls.map((c) => c[2])).toEqual([{ read: true }, { read: false }])
+    // Neither the opening nor the focus reload asks for a read (#509).
+    expect(usageStream.mock.calls.map((c) => c[2])).toEqual([undefined, undefined])
     expect(fetchAllStream).toHaveBeenCalledTimes(1)
     expect(list).toHaveBeenCalledTimes(1)
     expect(authInfo).toHaveBeenCalledTimes(1)
@@ -934,7 +936,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().reject(new Error('stream died'))
     await flush()
     expect(Array.from(all('account-usage-unavailable')).map((u) => u.closest('[data-account-key]')?.querySelector('[data-testid="account-usage-name"]')?.textContent)).toEqual(['a@x.com', 'Name w'])
-    expect(Array.from(all('account-usage-menu')).map((m) => m.getAttribute('aria-label'))).toEqual(['More actions for a@x.com', 'More actions for Name w'])
+    // A Codex card has no menu since #509 (it had only "Read usage again").
+    expect(Array.from(all('account-usage-menu')).map((m) => m.getAttribute('aria-label'))).toEqual(['More actions for a@x.com'])
   })
 
   // MP4 review F4.

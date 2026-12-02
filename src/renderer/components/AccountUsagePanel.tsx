@@ -235,7 +235,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   const [lastOkAt, setLastOkAt] = useState<Record<string, number>>(() => (claudeOff ? {} : memory.lastOkAt))
   // Which accounts this load has read fresh. A card with no fresh reading
   // while its provider streams animates its meters (its last reading, dimmed,
-  // or placeholders); a Codex card's "Read usage again" animates it alone.
+  // or placeholders).
   const [freshClaude, setFreshClaude] = useState<ReadonlySet<string>>(() => new Set())
   const [readingClaude, setReadingClaude] = useState<ReadonlySet<string>>(() => new Set())
   // True while a stream is in flight: a profile with no result yet is loading
@@ -247,7 +247,6 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   // views stream in the same way, one per account.
   const [codexViews, setCodexViews] = useState<Record<string, ProviderAccountUsageView>>(() => (codexOn ? memory.views : {}))
   const [freshCodex, setFreshCodex] = useState<ReadonlySet<string>>(() => new Set())
-  const [readingCodex, setReadingCodex] = useState<ReadonlySet<string>>(() => new Set())
   const [codexStreaming, setCodexStreaming] = useState(codexOn)
   // Main answered that Codex is off (switched off in between): no cards.
   const [codexStreamOff, setCodexStreamOff] = useState(false)
@@ -348,11 +347,12 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
     }
   }, [claudeOff])
 
-  // `read` (MP8 round 2, ADR-022 bound 7): a closed Codex account is read
-  // afresh only when the page opens or by its card's "Read usage again"
-  // (there is no page Refresh since #509); the window-focus reload
-  // shows the live, kept or last-seen figure only.
-  const loadCodex = useCallback(async (opts: { quiet?: boolean; read?: boolean } = {}) => {
+  // #509: the page never starts a Codex usage read. It shows what main
+  // holds: an open session's figure, the background check's last reading, or
+  // the last one in the account's session history, the newest of them. The
+  // background check in main reads idle Codex accounts as it reads Claude
+  // Code's (account-usage.ts), never because the page opened.
+  const loadCodex = useCallback(async (opts: { quiet?: boolean } = {}) => {
     const gen = ++codexGen.current
     if (!opts.quiet) setFreshCodex(new Set())
     setCodexStreamOff(false)
@@ -369,7 +369,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
         if (!codexSeen.current.has(view.accountId)) codexSeen.current.set(view.accountId, READ_BY_STREAM)
         setCodexViews((prev) => ({ ...prev, [view.accountId]: view }))
         setFreshCodex((prev) => withId(prev, view.accountId))
-      }, { read: opts.read !== false })
+      })
       if (codexGen.current === gen && r && r.ok === true && r.provider === 'off') setCodexStreamOff(true)
     } catch {
       // A failed stream leaves the unresolved cards to read again, one account each.
@@ -409,7 +409,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
       const t = Date.now()
       if (t - lastFocusLoad.current < FOCUS_REFRESH_MS) return
       lastFocusLoad.current = t
-      void loadCodex({ quiet: true, read: false })
+      void loadCodex({ quiet: true })
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
@@ -431,19 +431,16 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
     }
   }, [])
 
-  // `read`: a card's "Read usage again" only; an account the registry changed
-  // shows the live, kept or last-seen figure (MP8 round 2, ADR-022 bound 7).
-  const refreshCodexOne = useCallback(async (accountId: string, read: boolean) => {
-    if (read) setReadingCodex((prev) => withId(prev, accountId))
+  // An account the registry changed shows what main holds for it again: the
+  // live, kept or last-seen figure, never a read (#509).
+  const refreshCodexOne = useCallback(async (accountId: string) => {
     try {
-      const r = await window.electronAPI.providerAccounts.usageOne(accountId, { read })
+      const r = await window.electronAPI.providerAccounts.usageOne(accountId)
       if (r && r.ok === true && r.usage) {
         setCodexViews((prev) => ({ ...prev, [accountId]: r.usage }))
         setFreshCodex((prev) => withId(prev, accountId))
       }
-    } catch { /* the card keeps what it had */ } finally {
-      if (read) setReadingCodex((prev) => without(prev, accountId))
-    }
+    } catch { /* the card keeps what it had */ }
   }, [])
 
   // The registry changed after the stream: an account added since, or one
@@ -456,7 +453,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
       if (a.lifecycle === 'inactive') continue
       const before = seen.get(a.id)
       if (before === READ_BY_STREAM) continue
-      if (before === undefined || before !== a.lastKnownAuthState) void refreshCodexOne(a.id, false)
+      if (before === undefined || before !== a.lastKnownAuthState) void refreshCodexOne(a.id)
     }
     codexSeen.current = new Map(codexAccounts.map((a) => [a.id, a.lastKnownAuthState]))
   }, [codexAccounts, codexOn, codexStreaming, refreshCodexOne])
@@ -605,7 +602,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   if (codexShown) {
     for (const a of codexAccounts) {
       const view = codexViews[a.id]
-      const loading = readingCodex.has(a.id) || (codexStreaming && !freshCodex.has(a.id))
+      const loading = codexStreaming && !freshCodex.has(a.id)
       const name = accountDisplayName(snapshot, a)
       const entry = accountViewEntry(a, name, view, { now, loading })
       const identity = identityOf(snapshot, a)
@@ -627,7 +624,6 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
             sort={sort}
             providerName={provider.displayName}
             onSignInAgain={openAccountsSettings}
-            onReadAgain={() => void refreshCodexOne(a.id, true)}
             machines={registryMachineLinesFor(a)}
           />
         ),
@@ -1476,8 +1472,9 @@ function readingLine(view: ProviderAccountUsageView, now: number): string | null
  * name, its email and how it signs in, the plan and Default; its meters of
  * what is used (#507); when the figure is from. Never a sign-in countdown: its only
  * source would be the credential file, which the app never reads. A
- * signed-out account offers "Sign in again" (in Settings, Accounts); the menu
- * holds "Read usage again".
+ * signed-out account offers "Sign in again" (in Settings, Accounts). The card
+ * has no "Read usage again": the page never starts a read (#509); an idle
+ * account is read by the background check in main.
  */
 export function CodexAccountCard({
   account,
@@ -1492,7 +1489,6 @@ export function CodexAccountCard({
   sort = DEFAULT_USAGE_SORT,
   providerName = PROVIDER_NAMES[CODEX],
   onSignInAgain,
-  onReadAgain,
   machines,
 }: {
   account: AccountView
@@ -1511,7 +1507,6 @@ export function CodexAccountCard({
   sort?: UsageSortKey
   providerName?: string
   onSignInAgain: () => void
-  onReadAgain?: () => void
   /** 2.1.3-beta.25 plan phase 4: its "On machines" lines (absent: none shown). */
   machines?: CardMachines
 }) {
@@ -1525,7 +1520,7 @@ export function CodexAccountCard({
   // (which never reaches that block) shows none.
   const credits = ok?.credits ? codexCreditsText(ok.credits) : null
   const sub = [email && email !== name ? email : null, method].filter((s): s is string => !!s).join(' · ') || null
-  const items: MenuItem[] = !parked && onReadAgain && !loading ? [{ key: 'read-again', label: 'Read usage again', onSelect: onReadAgain }] : []
+  const items: MenuItem[] = []
 
   const chip = account.external
     ? (
@@ -1549,7 +1544,7 @@ export function CodexAccountCard({
   )
 
   let left: React.ReactNode = null
-  if (state === 'pending' || (loading && view)) left = view?.readingAt ? `Last reading ${relAgo(view.readingAt, now)} · reading again` : 'Reading usage…'
+  if (state === 'pending' || (loading && view)) left = view?.readingAt ? `Last reading ${relAgo(view.readingAt, now)}` : 'Reading usage…'
   else if (state === 'out' && usedUp) left = <span className="text-red" data-testid="account-usage-out">{outLine(usedUp)}</span>
   else if (ok) left = readingLine(ok, now)
 

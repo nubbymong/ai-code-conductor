@@ -41,7 +41,7 @@ import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { heldProfileFor } from './remote-tab-usage'
 import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
-import { UsageChecker, type CheckOutcome, type CheckSchedule } from './usage-checker'
+import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
 import { logWarn } from '../debug-logger'
 
@@ -1137,17 +1137,76 @@ async function checkOne(profileId: string): Promise<CheckOutcome> {
   return 'failed'
 }
 
+// -- Idle accounts of another provider, in the same queue (#509) --
+
+/** Where the idle accounts of another provider (Codex today) come from for
+ *  the background check: the accounts service, wired by main
+ *  (setProviderUsageSource). Its read is a usage read only, isolated to the
+ *  account, its helper shut down after it (accounts-service.ts
+ *  backgroundUsageRead). */
+export interface ProviderUsageSource {
+  /** Its idle accounts that may be read now; never one in use. */
+  candidates(): string[]
+  /** When the newest reading it holds of the account is from, or null. */
+  lastReadingAt(accountId: string): number | null
+  /** One read; `skipped` when nothing was read. Never rejects. */
+  read(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'>
+}
+
+let providerUsageSource: ProviderUsageSource | null = null
+
+/** Main wires the accounts service here (null: none). */
+export function setProviderUsageSource(source: ProviderUsageSource | null): void {
+  providerUsageSource = source
+}
+
+/** The pause key for another provider's reads (Codex reads its usage from
+ *  chatgpt.com): its own, apart from Anthropic's, so one never holds the
+ *  other. */
+export const PROVIDER_USAGE_HOST = 'Codex (chatgpt.com)'
+
+/** A provider account in the checker's queue, apart from a Claude Code profile id. */
+const PROVIDER_ID_PREFIX = 'provider:'
+const isProviderEntry = (id: string): boolean => id.startsWith(PROVIDER_ID_PREFIX)
+const providerAccountOf = (id: string): string => id.slice(PROVIDER_ID_PREFIX.length)
+
+function providerCandidates(): string[] {
+  const src = providerUsageSource
+  if (!src) return []
+  try { return src.candidates().filter((id) => typeof id === 'string' && id.length > 0).map((id) => PROVIDER_ID_PREFIX + id) } catch { return [] }
+}
+
+/** One check of another provider's idle account: nothing while its own pause
+ *  holds; a reading resets its back-off; any failure pauses its reads on
+ *  the back-off ladder (15 minutes doubling to 4 hours), never retried at
+ *  once, and the card keeps its last reading with its time. */
+async function checkProviderOne(accountId: string): Promise<CheckOutcome> {
+  const src = providerUsageSource
+  if (!src) return 'skipped'
+  if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return 'paused'
+  let r: 'ok' | 'skipped' | 'transient' | 'failed'
+  try { r = await src.read(accountId, IDLE_CHECK_INTERVAL_MS) } catch { r = 'failed' }
+  if (r === 'ok') { usageHostPauses.succeeded(PROVIDER_USAGE_HOST); return 'ok' }
+  if (r === 'skipped') return 'skipped'
+  usageHostPauses.failed(PROVIDER_USAGE_HOST, r === 'transient' ? 'a Codex usage read could not complete' : 'a Codex usage read failed')
+  return 'failed'
+}
+
 let checker: UsageChecker | null = null
 
 function checkerOf(): UsageChecker {
   if (!checker) {
     checker = new UsageChecker({
-      candidates: checkCandidates,
-      lastReadingAt: (id) => newestFigure(id)?.fetchedAt ?? null,
-      signInChangedSince,
-      check: checkOne,
-      // Every Claude Code account reads from one host: its pause holds them all.
-      pausedUntil: () => usageHostPauses.pausedUntil(USAGE_HOST),
+      candidates: () => [...checkCandidates(), ...providerCandidates()],
+      lastReadingAt: (id) => {
+        if (!isProviderEntry(id)) return newestFigure(id)?.fetchedAt ?? null
+        try { return providerUsageSource?.lastReadingAt(providerAccountOf(id)) ?? null } catch { return null }
+      },
+      signInChangedSince: (id, at) => !isProviderEntry(id) && signInChangedSince(id, at),
+      check: (id) => (isProviderEntry(id) ? checkProviderOne(providerAccountOf(id)) : checkOne(id)),
+      // Every Claude Code account reads from one host, and another
+      // provider's from its own: each pause holds only its own accounts.
+      pausedUntil: (id) => usageHostPauses.pausedUntil(isProviderEntry(id) ? PROVIDER_USAGE_HOST : USAGE_HOST),
     })
   }
   return checker
