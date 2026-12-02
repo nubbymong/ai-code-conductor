@@ -64,4 +64,23 @@ describe('guard: no plan name decides the label', () => {
     expect(panel).not.toMatch(/subscriptionPlanLabel|rateLimitTier/)
     expect(panel).toMatch(/accountPlanLabel\(auth\?\.planDisplayName\)/)
   })
+
+  // Review NIT (nubbymong/aicc_planning#507): the panel picks the Claude Code
+  // card's pill text too, so a fallback there (`?? 'Max'`) would decide the
+  // label again for an account that reports no plan name.
+  it('the panel takes the Claude Code card\'s plan from accountPlanLabel alone, with no fallback, and each plan pill draws its plan as it is', () => {
+    const lines = readFileSync(resolve(ROOT, 'src/renderer/components/AccountUsagePanel.tsx'), 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*(\/\/|\*|\/\*|import )/.test(line))
+    expect(lines.filter((line) => line.includes('accountPlanLabel(')).map((line) => line.trim()))
+      .toEqual(['const plan = quiet ? null : accountPlanLabel(auth?.planDisplayName)'])
+    const pills = lines.filter((line) => line.includes('tone="plan"'))
+    expect(pills.length).toBeGreaterThan(0)
+    for (const line of pills) {
+      expect(line).toMatch(/>\{plan\}<\/CardPill>/)
+      expect(line).not.toMatch(/\?\?|\|\|/)
+    }
+    // No line of code that names the plan holds a plan name.
+    for (const line of lines.filter((l) => /\bplan/i.test(l))) expect(line).not.toMatch(PLAN_WORDS)
+  })
 })

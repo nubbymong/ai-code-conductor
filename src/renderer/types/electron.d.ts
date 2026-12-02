@@ -164,8 +164,9 @@ export interface ElectronAPI {
     refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string }>
     /** Credential generation (stat stamp + signed-in), never token contents (rc.14 review F7). */
     credentialStamp?: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
-    /** Per-profile credential state: forced-login countdown + identity cross-check. */
-    authInfo: () => Promise<import('../../shared/account-auth').ProfileAuthInfo[]>
+    /** Per-profile credential state: forced-login countdown + identity cross-check.
+     *  `quiet`: the duplicate warning is not logged again (a re-read). */
+    authInfo: (opts?: { quiet?: boolean }) => Promise<import('../../shared/account-auth').ProfileAuthInfo[]>
     create: (name?: string) => Promise<import('../../shared/account-types').AccountProfile>
     globalEmail: () => Promise<string | null>
     captureDetected: (sessionId: string, name?: string) => Promise<import('../../shared/account-types').AccountProfile | null>
@@ -181,7 +182,7 @@ export interface ElectronAPI {
   accountUsage: {
     fetchAll: () => Promise<import('../../shared/usage-types').AccountUsage[]>
     fetchAllStream: (onResult: (usage: import('../../shared/usage-types').AccountUsage) => void) => Promise<void>
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => Promise<import('../../shared/usage-types').AccountUsage | null>
+    fetchOne: (id: string) => Promise<import('../../shared/usage-types').AccountUsage | null>
     /** Usage track MP3: the labels Claude Code's accounts have reported, from
      *  cached figures only (no network, no credential read). */
     knownLabels: () => Promise<string[]>

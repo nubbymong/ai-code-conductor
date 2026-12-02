@@ -17,6 +17,7 @@ import { useClaudeOff, CLAUDE_OFF_ACCOUNTS_LINE } from '../lib/claudeOff'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { useRenderEvery } from '../hooks/useRenderEvery'
 import { useSettingsStore } from '../stores/settingsStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { usesCodex } from '../onboarding/provider-choice'
 import { PROVIDER_NAMES } from '../provider-names'
 import {
@@ -93,9 +94,10 @@ const AGE_TICK_MS = 30_000
 /** nubbymong/aicc_planning#509: while a card counts down to a rate limit's
  *  end, the page re-renders every second. */
 const COUNTDOWN_TICK_MS = 1_000
-/** #509: how often an open page takes main's figures again (an open session's
- *  newest reading, a background check's): a read of what main holds, never a
- *  request to Anthropic. */
+/** #509: how often the page, while it is on screen, takes main's figures again
+ *  (an open session's newest reading, a background check's): a read of what
+ *  main holds, never a request to Anthropic. A page tab kept open behind
+ *  another tab takes none, and takes them once as soon as it is shown again. */
 export const HELD_REREAD_MS = 10_000
 /** In the registry-change bookkeeping: the stream read this account, before
  *  its sign-in state was known here. */
@@ -186,7 +188,8 @@ const withId = (set: ReadonlySet<string>, id: string): Set<string> => new Set(se
 // Every meter reads what is USED (#507). The page never asks Anthropic for a
 // Claude Code account's usage (#509): it shows what main holds (an account in
 // use live from its session, an idle one its last reading, projected past its
-// resets) and takes main's figures again every HELD_REREAD_MS; main's own
+// resets) and, while on screen, takes main's figures again every
+// HELD_REREAD_MS; main's own
 // background check reads idle accounts. Codex's show an open session's figure,
 // else the last one in the account's own history.
 export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTokenomics }: {
@@ -294,7 +297,8 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
     try {
       const [profs, auth, last] = await Promise.all([
         window.electronAPI.accountProfiles.list(),
-        window.electronAPI.accountProfiles.authInfo().catch(() => [] as ProfileAuthInfo[]),
+        // A quiet re-read does not log the duplicate warning again (#509).
+        (opts.quiet ? window.electronAPI.accountProfiles.authInfo({ quiet: true }) : window.electronAPI.accountProfiles.authInfo()).catch(() => [] as ProfileAuthInfo[]),
         // nubbymong/aicc_planning#445: each profile's last known figure, kept
         // in main (no network, no credential read), so every card is drawn
         // at once with its last reading. An older main process has none.
@@ -376,14 +380,21 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
 
   useEffect(() => { void loadClaude() }, [loadClaude])
   useEffect(() => { void loadCodex() }, [loadCodex])
-  // #509: main's figures again, quietly, while the page is open: a read of
-  // what main holds (an open session's newest reading, the background check's
-  // last), never a request to Anthropic, so it is safe at any pace.
+  // #509: main's figures again, quietly, while the page is on screen: a read
+  // of what main holds (an open session's newest reading, the background
+  // check's last), never a request to Anthropic. A page tab is kept mounted
+  // behind the tab in front (App.tsx), so the re-read stops while it is hidden
+  // and runs once as soon as it is shown again.
+  const onScreen = useSurfaceOnScreen()
+  const shownBefore = useRef(onScreen)
   useEffect(() => {
-    if (claudeOff) return
+    const wasShown = shownBefore.current
+    shownBefore.current = onScreen
+    if (claudeOff || !onScreen) return
+    if (!wasShown && !claudeInFlight.current) void loadClaude({ quiet: true })
     const timer = setInterval(() => { if (!claudeInFlight.current) void loadClaude({ quiet: true }) }, HELD_REREAD_MS)
     return () => clearInterval(timer)
-  }, [claudeOff, loadClaude])
+  }, [claudeOff, loadClaude, onScreen])
   // Usage track MP8: the page closing stops its Codex stream in main, and a
   // fresh read under way with it: nothing is read for a page no one sees.
   useEffect(() => () => {

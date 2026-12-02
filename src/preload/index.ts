@@ -142,8 +142,9 @@ export interface ElectronAPI {
     refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string }>
     /** Credential generation (stat stamp + signed-in), never token contents. */
     credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
-    /** Per-profile credential state: forced-login countdown + identity cross-check. */
-    authInfo: () => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
+    /** Per-profile credential state: forced-login countdown + identity cross-check.
+     *  `quiet`: the duplicate warning is not logged again (a re-read). */
+    authInfo: (opts?: { quiet?: boolean }) => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
     globalEmail: () => Promise<string | null>
     captureDetected: (sessionId: string, name?: string) => Promise<import('../shared/account-types').AccountProfile | null>
     onAccountNewDetected: (cb: (data: { sessionId: string; profileId: string; email: string }) => void) => () => void
@@ -155,7 +156,7 @@ export interface ElectronAPI {
   accountUsage: {
     fetchAll: () => Promise<import('../shared/usage-types').AccountUsage[]>
     fetchAllStream: (onResult: (usage: import('../shared/usage-types').AccountUsage) => void) => Promise<void>
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => Promise<import('../shared/usage-types').AccountUsage | null>
+    fetchOne: (id: string) => Promise<import('../shared/usage-types').AccountUsage | null>
     /** The bucket labels of the saved and live figures (Settings). Cached
      *  data only: no network, no credential read. */
     knownLabels: () => Promise<string[]>
@@ -1068,7 +1069,7 @@ const electronAPI: ElectronAPI = {
     delete: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_DELETE, { id }),
     refreshIdentity: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id }),
     credentialStamp: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id }),
-    authInfo: () => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO),
+    authInfo: (opts?: { quiet?: boolean }) => (opts?.quiet === true ? ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO, { quiet: true }) : ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO)),
     globalEmail: () => ipcRenderer.invoke(IPC.ACCOUNT_GLOBAL_EMAIL_GET),
     captureDetected: (sessionId: string, name?: string) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_CAPTURE_DETECTED, { sessionId, name }),
     onAccountNewDetected: (cb: (data: { sessionId: string; profileId: string; email: string }) => void) =>
@@ -1090,7 +1091,7 @@ const electronAPI: ElectronAPI = {
         (reply) => !!reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true,
       )
     },
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id, noRefresh: opts?.noRefresh }),
+    fetchOne: (id: string) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id }),
     knownLabels: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_KNOWN_LABELS),
     lastKnown: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_LAST_KNOWN),
   },

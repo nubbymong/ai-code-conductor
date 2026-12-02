@@ -70,6 +70,7 @@ const LAYOUT = await import('../../../src/renderer/components/account-usage-layo
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 
 const profile = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: `${id}@x.com`, createdAt: 0, ...over })
 /** A reading: `percent` of the 5h window USED (the card shows it as used, #507). */
@@ -202,6 +203,34 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     latest().emit(usage('a', 55)); await flush()
     expect(container.textContent).toContain('55% used')
     latest().done()
+  })
+
+  // Review MINOR (#509): page tabs stay mounted behind the tab in front, and
+  // the page re-read every 10 s there too, each time logging the duplicate
+  // warning in main again.
+  it('re-reads only while on screen: none behind another tab, one as soon as it is shown again; each re-read asks quietly', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    list.mockResolvedValue([profile('a')])
+    const show = async (shown: boolean) => {
+      await act(async () => { root.render(<TabOnScreen shown={shown}><AccountUsagePanel onClose={() => {}} onReauthNavigate={() => {}} /></TabOnScreen>) })
+      await flush()
+    }
+    await show(true)
+    latest().emit(usage('a', 20)); latest().done(); await flush()
+    expect(fetchAllStream).toHaveBeenCalledTimes(1)
+    // The opening read is not quiet: its duplicate warning is logged once.
+    expect(authInfo.mock.calls).toEqual([[]])
+    await show(false)
+    await reread(); await reread(); await reread()
+    expect(fetchAllStream).toHaveBeenCalledTimes(1)
+    await show(true)
+    expect(fetchAllStream).toHaveBeenCalledTimes(2)
+    latest().done(); await flush()
+    await reread()
+    expect(fetchAllStream).toHaveBeenCalledTimes(3)
+    latest().done(); await flush()
+    expect(authInfo.mock.calls).toEqual([[], [{ quiet: true }], [{ quiet: true }]])
+    expect(container.textContent).toContain('20% used')
   })
 
   it('a re-read never starts while a load is in flight, so none supersedes another', async () => {
