@@ -54,7 +54,7 @@ import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { PLAIN_WHY, ROUTE_WHY } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
@@ -160,7 +160,10 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['SSH Persistent on a machine whose logind ends the user\'s processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, ROUTE_WHY.cleanUpOn],
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, ROUTE_WHY.container],
     ['a legacy docker post-command', { ...SSH_TAB, postCommand: 'sudo docker exec -it dev bash' }, true, MACHINE, ROUTE_WHY.container],
-    ['a post-connect command', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, MACHINE, ROUTE_WHY.postCommand],
+    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
+    // through the helper (below); these two keep the usual path.
+    ['a post-connect command with a sudo password saved for it', { ...SSH_TAB, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' }, true, MACHINE, ROUTE_WHY.sudo],
+    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, ROUTE_WHY.password],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, ROUTE_WHY.windowsHost],
     ['a machine not added', SSH_TAB, true, null, ROUTE_WHY.notAdded],
@@ -389,6 +392,69 @@ describe('a tab through the session helper: what goes to its host, and what it t
     expect(shown.join('')).not.toMatch(/nothing was typed/)
     // No SSH flow: the overlay reads none for this tab (pty-handlers answers 'through-helper').
     expect(getSshFlow(id)).toBeUndefined()
+    killPty(id)
+    await until(() => holder.ended)
+  })
+})
+
+describe('2.1.3-beta.26 (planning #486; ADR-030 D8): a Claude Code tab whose config has a post-connect command', () => {
+  let store = ''
+  afterEach(() => { if (store) rmSync(store, { recursive: true, force: true }); store = '' })
+
+  it('goes through the session helper: the CLI wrapper in its login shell in the home folder, the command in a variable, never in the argv, a log line or typed; the log says it runs first', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-d8-'))
+    const id = 'route-d8'
+    const command = 'source ~/env-d8-e2e && cd /srv'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => {
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+      bridge: () => holder.connect(),
+    }
+    captured = null
+    spawnPty(win, id, { ssh: { ...SSH_TAB, remotePath: '/srv/app', postCommand: command }, cols: 100, rows: 30, model: 'opus' })
+    // No node-pty: the usual path's overlay of buttons is not reached.
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const launch = holder.launch as { argv: string[]; cwd: string; env: Record<string, string> }
+    const folder = remoteHelperCommands(MACHINE, remoteSessionId(id)).folder
+    // Its provider's name for the line a tab shows when the CLI is not started (this test's provider is called Claude).
+    expect(launch.argv.slice(0, 9)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_CLI_WRAPPER, '/bin/bash', '/srv/app', `${folder}/bin`, 'Claude', MACHINE.claudePath])
+    expect(launch.argv.slice(9, 13)).toEqual(['--settings', `${folder}/settings.json`, '--mcp-config', `${folder}/mcp.json`])
+    expect(launch.cwd).toBe(MACHINE.home)
+    expect(launch.env[POST_CONNECT_ENV]).toBe(command)
+    expect(launch.argv.join(' ')).not.toContain('env-d8-e2e')
+    expect(logs.join('\n')).not.toContain('env-d8-e2e')
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on ops@rocky.lan:22`) && l.endsWith(', its post-connect command first'))).toBe(true)
+    // What the host's settings files were read for is the session's folder, as without the command.
+    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'bridge'])
+    await new Promise((r) => setTimeout(r, 50))
+    expect(Buffer.concat(holder.input).toString()).toBe('')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a tab with no command logs no such words', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-d8-'))
+    const id = 'route-d8-none'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => {
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+      bridge: () => holder.connect(),
+    }
+    spawnPty(win, id, { ssh: { ...SSH_TAB, postCommand: '   ' }, cols: 100, rows: 30 })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect((holder.launch as { argv: string[] }).argv[3]).not.toBe(POST_CONNECT_CLI_WRAPPER)
+    expect(logs.some((l) => l.includes('post-connect command'))).toBe(false)
     killPty(id)
     await until(() => holder.ended)
   })

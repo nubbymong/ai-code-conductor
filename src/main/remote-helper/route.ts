@@ -5,7 +5,7 @@
  *
  * Through the helper: the switch is on (Windows), the tab is a Claude Code
  * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key,
- * has no post-connect command, no container and no Windows host, and its
+ * has no container and no Windows host (a post-connect command: below), and its
  * host, port and user are a machine added on the Machines page, checked, and
  * holding this build's helper. The SSH branch refuses a provider it does not
  * run before this is asked, so the tab is Claude Code or a plain terminal here.
@@ -48,11 +48,23 @@
  * container keeps the usual path, as for every tab (PLAIN_WHY says it in a
  * plain terminal's words).
  *
+ * 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect command
+ * (Claude Code, Codex) goes through the helper too, as a step in its login
+ * shell before the CLI starts (./session.ts POST_CONNECT_CLI_WRAPPER), on the
+ * same two conditions as a Terminal only tab's: no saved sudo password for it
+ * and a login shell of the sh family. Every other check is the tab's own (an
+ * SSH Persistent one is kept, and so on). A third condition is a CLI tab's
+ * alone: a command read as opening a shell or a session of its own (su,
+ * sudo -i, ssh to another machine, a tmux attach: shared/post-connect-shape.ts)
+ * keeps the usual path, which starts the CLI inside that shell, where the
+ * helper would start it only after that shell ends.
+ *
  * This file imports nothing of Electron.
  */
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
+import { postCommandOpensShell } from '../../shared/post-connect-shape'
 import type { HolderKind } from './scripts'
 
 export type Route =
@@ -106,15 +118,18 @@ export const ROUTE_WHY = {
   cleanUpUnknown: 'its machine\'s last check did not read whether logind ends your processes when you log out; press Check on the Machines page',
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path',
   container: 'it runs Claude Code in a container',
-  postCommand: 'it runs a post-connect command',
-  /** 2.1.3-beta.26 (planning #485): a Terminal only tab's post-connect command
-   *  with a sudo password saved for it, which the usual path types at the
-   *  command's sudo prompt. */
+  /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
+   *  command with a sudo password saved for it, which the usual path types
+   *  at the command's sudo prompt. */
   sudo: 'its config saves a sudo password for its post-connect command, which the session helper does not type in this preview',
-  /** 2.1.3-beta.26 (planning #485): a Terminal only tab's post-connect command
-   *  on a machine whose login shell is not of the sh family (fish, tcsh), as
-   *  the machine's Check reads it (machines.ts shellIsSh). */
+  /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
+   *  command on a machine whose login shell is not of the sh family (fish,
+   *  tcsh), as the machine's Check reads it (machines.ts shellIsSh). */
   postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview',
+  /** 2.1.3-beta.26 (planning #486; D8, D14): a CLI tab's post-connect command
+   *  read as opening a shell or a session of its own (post-connect-shape.ts),
+   *  where the usual path starts the CLI inside it. */
+  postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends',
   password: 'it signs in with a password; the session helper uses key sign-in only in this preview',
   windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
@@ -128,8 +143,8 @@ export const ROUTE_WHY = {
  *  other reason reads as ROUTE_WHY says it. */
 export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
   container: 'it runs in a container, which the session helper does not take in this preview',
-  postCommand: 'it runs a post-connect command, which the session helper does not take in this preview',
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
+  postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it',
 }
 
 /** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
@@ -151,9 +166,9 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   cleanUpUnknown: 'press Check on the Machines page, then Restart',
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
-  postCommand: 'remove its config\'s post-connect command, then Restart',
   sudo: 'remove its config\'s saved sudo password, then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
+  postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   password: 'set its config to sign in with a key, then Restart',
   windowsHost: 'point its config at a Linux machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -195,14 +210,12 @@ export function routeSshTab(i: RouteInput): Route {
     if (i.standing?.configUnderTmux) return today('configUnderTmux')
   }
   if (isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)) return today('container')
+  // A post-connect command runs in the tab's login shell through the helper:
+  // a Terminal only tab's (ADR-030 D20), and a CLI tab's before its CLI (D8,
+  // planning #486). The usual path types a saved sudo password at the
+  // command's own sudo prompt; the helper types none.
   const postCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
-  if (postCommand) {
-    // A Terminal only tab's post-connect command runs in its login shell
-    // through the helper (ADR-030 D20); another tab's is the D8 step, not built yet.
-    if (!i.shellOnly) return today('postCommand')
-    // The usual path types a saved sudo password at the command's own sudo prompt; the helper types none.
-    if (ssh.sudoPassword) return today('sudo')
-  }
+  if (postCommand && ssh.sudoPassword) return today('sudo')
   if (ssh.password) return today('password')
   if (ssh.remoteOs === 'windows') return today('windowsHost')
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
@@ -210,8 +223,12 @@ export function routeSshTab(i: RouteInput): Route {
   const bundled = i.bundledSha256(i.machine.arch)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
-  // The post-connect wrapper is sh text (session.ts POST_CONNECT_WRAPPER).
+  // The post-connect wrappers are sh text (session.ts POST_CONNECT_WRAPPER, POST_CONNECT_CLI_WRAPPER).
   if (postCommand && !i.machine.shellIsSh) return today('postCommandShell')
+  // D8 runs a CLI tab's command as a step before the CLI: one that opens a
+  // shell of its own would hold the CLI back until that shell ends (D14: no
+  // saved shape worse off). A plain terminal's shell comes after it either way.
+  if (postCommand && !i.shellOnly && postCommandOpensShell(ssh.postCommand ?? '')) return today('postCommandOpens')
   // A new SSH Persistent session needs a machine that keeps it past a logout;
   // a marked one is held there already, and its holder answers for itself.
   if (persistent && !marked) {

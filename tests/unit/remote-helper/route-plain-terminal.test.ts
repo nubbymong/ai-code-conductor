@@ -119,11 +119,19 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   })
 })
 
-describe('route: a Claude Code tab is unchanged', () => {
-  it('its post-connect command keeps the usual path (D8 is not built yet), named as before, sudo or not', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommand })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommand })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommand })
+describe('route: a Claude Code tab', () => {
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its post-connect command runs
+  // through the helper too, before its CLI, on a Terminal only tab's two
+  // conditions, and one of its own: the attach a Terminal only tab takes
+  // through the helper (D20) keeps a Claude Code tab on the usual path, which
+  // starts Claude Code inside it (route-post-connect-cli.test.ts has the rest).
+  it('its post-connect command goes through the helper (D8); a saved sudo password for it, or a login shell outside the sh family, keeps the usual path with that reason; so does an attach', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
+    expect(shellTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(AWAY)
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.sudo })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(Object.keys(ROUTE_WHY)).not.toContain('postCommand')
   })
 
   it('a container is named in its own words, and a sudo password with no command changes nothing', () => {

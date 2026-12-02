@@ -80,8 +80,14 @@ describe('route: a marked tab never takes the usual path', () => {
     // Removed since its session was kept: no card is left to End it on
     // (2.1.3-beta.19 final-head review), so the step is to close the tab.
     ['its machine not added (removed since)', { machine: undefined }, ROUTE_WHY.notAdded, MARKED_STEP.removed],
-    ['a post-connect command added since', { ssh: { ...PERSISTENT, postCommand: 'cd /srv' } }, ROUTE_WHY.postCommand, MARKED_STEP.end],
+    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command
+    // added since goes through (its next launch runs it, below); one with a
+    // sudo password saved for it does not.
+    ['a post-connect command with a sudo password added since', { ssh: { ...PERSISTENT, postCommand: 'cd /srv', sudoPassword: 'pw' } }, ROUTE_WHY.sudo, MARKED_STEP.end],
   ]
+  it('a post-connect command added since: through the helper, still kept until it is ended', () => {
+    expect(route({ standing: MARKED, ssh: { ...PERSISTENT, postCommand: 'cd /srv' } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+  })
   for (const [name, over, why, step] of nothing) {
     it(`${name}: nothing starts, and the step is named`, () => {
       expect(route({ standing: MARKED, ...over })).toEqual({ via: 'nothing', why, step })

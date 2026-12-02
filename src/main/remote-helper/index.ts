@@ -454,11 +454,15 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   const notRead: RemoteHostFile[] = reads.map((r) => ({ from: r.from, path: r.path, content: null }))
   const first = via.launch(launchOptions, m, helper, notRead)
   if (first.files.length > 0) sessionFilesInput(first.files)
-  // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
-  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder)
   const provider = options.provider ?? DEFAULT_PROVIDER_ID
   // 2.1.3-beta.25 phase 2: its CLI's name, for the tab's notes.
   const name = tryGetProvider(provider)?.displayName
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its config's post-connect
+  // command, run in its login shell before the CLI (none when only spaces).
+  const postCommand = options.ssh?.postCommand
+  const preLaunch = postCommand !== undefined && postCommand.trim() !== '' ? { command: postCommand, name: name ?? 'Claude Code' } : undefined
+  // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
+  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch)
   return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
 }
 
@@ -641,7 +645,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // machine drew; a provider that reads no screen of its own does nothing.
   promptsSeen.delete(sessionId)
   openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
-  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}`)
+  // 2.1.3-beta.26 (planning #486): whether its post-connect command runs first; never the command.
+  const preStep = options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
+  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${preStep}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
   // there, in its folder there; never for the
@@ -1007,7 +1013,8 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     let held: { email?: string; method?: string } = {}
     try { held = d.profileSignIn?.(profileId) ?? {} } catch { held = {} }
     const signIn = { ...(held.email ? { email: held.email } : {}), ...(held.method ? { method: held.method } : {}) }
-    const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { configDir: accountFolder(m, profileId), signIn })
+    // A sign-in starts its CLI's sign-in, never the config's post-connect command (planning #486).
+    const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { configDir: accountFolder(m, profileId), signIn })
     pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', account: { profileId, via, signIn: true }, log: d.log })
   } catch (err) {
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)

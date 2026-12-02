@@ -264,25 +264,42 @@ export interface RemoteLaunchPlan {
  * the folder its first argument after the program), for a login shell of the
  * sh family; for one outside it, which runs no rc file here, in front of the
  * host account's PATH.
+ *
+ * 2.1.3-beta.26 (planning #486; ADR-030 D8): with its config's post-connect
+ * command (`preLaunch`), the launch is `<shell> -il -c
+ * POST_CONNECT_CLI_WRAPPER <shell> <folder> <stand-in folder or ''> <name>
+ * <program> <args>` in the home folder, the command in POST_CONNECT_ENV
+ * (never an argument). Throws for one on a login shell outside the sh family
+ * (the route keeps such a tab off the helper).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch): LaunchSpec {
   const bin = clipStandInFolder(m, cli, sessionFolder)
-  const argv = !m.shellIsSh
-    ? [cli.program, ...cli.args]
-    : bin
-      ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
-      : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command runs
+  // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
+  // only spaces. The route sends one only to a login shell of the sh family.
+  const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
+  if (command !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  const folder = remoteCwd(remotePath, m.home)
+  const argv = command !== undefined
+    ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', preLaunch?.name || 'the CLI', cli.program, ...cli.args]
+    : !m.shellIsSh
+      ? [cli.program, ...cli.args]
+      : bin
+        ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
+        : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
   const own: Record<string, string> = {
     ...hostAccountEnv(m),
     LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
   }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv)].map((k) => k.toUpperCase()))
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...(command !== undefined ? [POST_CONNECT_ENV] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv }
-  return { argv, cwd: remoteCwd(remotePath, m.home), env, cols, rows }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command } : {}) }
+  // The login shell starts in the home folder, where the command runs; the
+  // wrapper goes to the session's folder after it.
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows }
 }
 
 /** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
@@ -368,6 +385,66 @@ export const POST_CONNECT_WRAPPER = [
   forgetOnBash('exit logout'),
   'exec "$0" -i',
 ].join('; ')
+
+/**
+ * 2.1.3-beta.26 (planning #486; ADR-030 D8): the login shell's `-c` text for
+ * a CLI tab (Claude Code, Codex) whose config has a post-connect command,
+ * run as a step before the CLI starts. Its arguments: `$0` the login shell's
+ * path, `$1` the session's folder, `$2` the clipboard stand-in's folder or
+ * empty (CLIP_STAND_IN_WRAPPER's), `$3` the CLI's name for the tab, then the
+ * CLI's program and its arguments.
+ *
+ * After the rc files it takes the command from POST_CONNECT_ENV, unsets that
+ * and runs the command (`eval`) in the home folder, where the usual path
+ * types it at the login shell's first prompt. Then, when the command
+ * succeeded (status 0), it goes to the session's folder, as the usual path's
+ * setup line does after the command (`cd -- <remote folder>`), so the CLI,
+ * its settings and its conversation are the folder's whatever the command
+ * did; puts the stand-in first on PATH, after anything the command put
+ * there; and starts the CLI in its place (`exec`), with the variables the
+ * command exported. Every variable of the wrapper's own is unset first, and
+ * on bash its functions are forgotten (forgetOnBash), on this way out and
+ * the other.
+ *
+ * Where the CLI cannot be started after it (the command failed, Ctrl-C
+ * stopped it, the folder could not be opened) the tab says why in one line
+ * and starts the user's shell, interactive, in its place, where the usual
+ * path leaves a prompt and asks before any launch. D8 has the tab show the
+ * error and offer "Open a plain shell"; the shell is opened at once instead,
+ * with no button to press, as the usual path's prompt is there at once (the
+ * ADR's D8 note of 2026-12-02). `exit` or `logout` in the command ends the
+ * tab, as it ends the usual path's connection.
+ *
+ * The command is the user's own saved text, never an argument; this text is
+ * fixed.
+ */
+export const POST_CONNECT_CLI_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  // `$0` is a function's name inside one in zsh (FUNCTION_ARGZERO): read here.
+  'aicc_sh=$0',
+  'aicc_cli=$3',
+  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\\r\\n' "$1" "$aicc_cli"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_cli; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
+  postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" ;; esac`,
+  `cd -- "$1" || aicc_plain "The session's folder could not be opened"`,
+  `case $2 in '') ;; *) PATH="$2\${PATH:+:$PATH}"; export PATH ;; esac`,
+  'unset aicc_post_connect aicc_status aicc_sh aicc_cli',
+  forgetOnBash('exit logout aicc_plain'),
+  'shift 3',
+  'exec "$@"',
+].join('; ')
+
+/** 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect
+ *  command, the step before its CLI (POST_CONNECT_CLI_WRAPPER), and the CLI's
+ *  name for the line the tab is shown when the CLI is not started. */
+export interface PreLaunch {
+  readonly command: string
+  readonly name: string
+}
 
 /** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
 export interface PlainTerminal {

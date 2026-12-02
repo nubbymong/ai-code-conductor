@@ -157,6 +157,29 @@ Rows are numbered so that "does not own" can name the owner.
   shell, then starts the CLI in the same shell, so the folder, the environment
   and any prompt carry over. The button overlay goes. On failure the tab shows
   the error and offers "Open a plain shell".
+  **2.1.3-beta.26 (2026-12-02; planning #485, planning #486):** built for a Terminal
+  only tab (#485) and for a Claude Code or Codex tab (#486), on a machine whose login
+  shell is of the sh family and with no sudo password saved for the command (those
+  keep the usual SSH path, and a Codex tab starts nothing and says what to change).
+  The command reaches the machine in a variable of the launch, never in its argv,
+  and runs in the home folder, after the rc files, under a fixed wrapper (protocol
+  section 15, `POST_CONNECT_WRAPPER` and `POST_CONNECT_CLI_WRAPPER`). Three
+  deviations from the text above, each to match what the usual path does: the CLI
+  starts in the session's folder, not the folder the command left (the usual path's
+  setup line goes there after the command), so what carries over is what the command
+  exported; on failure, or when Ctrl-C stops the command, the tab says why in one
+  line and the plain shell is opened at once rather than offered behind a button (the
+  usual path's prompt is there at once too, and a button would need a new message);
+  and a prompt the command sets without exporting it does not carry over (the shell
+  or CLI after it is a new process). The command is not shown before it runs, as on
+  the usual path; change 10's "shown on the consent screen" waits for the pre-stable
+  adversarial pass (planning #320). A CLI tab's command read as opening a shell or a
+  session of its own (`su`, `sudo -i`, `ssh` on, a tmux attach, a container's or a
+  development environment's shell, `exec`; `src/shared/post-connect-shape.ts`) keeps
+  the usual path for Claude Code, which starts the CLI inside that shell, and starts
+  nothing for Codex, so no saved shape is worse off with the switch on (D14). One not
+  read that way runs the CLI only after that shell is left, on this machine as this
+  user: a known issue with a workaround in the Feature Guide.
 - **D9 Remote sessions on Logs and Tokenomics.** Included, as the last remote
   slice. The helper forwards the conversation file, and everything a host
   sends is treated as untrusted: size caps, checked content, no remote path

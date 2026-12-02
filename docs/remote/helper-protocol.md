@@ -592,8 +592,44 @@ outside the sh family, keeps the usual SSH path. Not built yet: change 10's
 "shown on the consent screen" (the command is not shown before it runs on
 the helper path, as it is not on the usual path, which types it at the first
 prompt); it goes with the pre-stable adversarial pass on the session helper
-(planning #320). A Claude Code tab's post-connect command (D8) is not built
-either: such a tab keeps the usual path.
+(planning #320).
+
+**A CLI tab's post-connect command, as a pre-launch step** (ADR-030 D8;
+from 2.1.3-beta.26, planning #486). A Claude Code or Codex tab through the
+helper whose config has a post-connect command is one `term.launch` too, with
+no new message, field or capability. Its `argv` is
+`[<shell>, '-il', '-c', <wrapper>, <shell>, <session folder>, <stand-in
+folder or empty>, <the CLI's name>, <program>, <arguments>...]`, where the
+program and its arguments are the CLI's launch exactly as without the
+command, and the wrapper is the app's fixed text (`POST_CONNECT_CLI_WRAPPER`):
+
+```
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; aicc_sh=$0; aicc_cli=$3; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\r\n' "$1" "$aicc_cli"; set -- "$aicc_sh"; unset aicc_post_connect aicc_status aicc_sh aicc_cli; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" ;; esac; cd -- "$1" || aicc_plain "The session's folder could not be opened"; case $2 in '') ;; *) PATH="$2${PATH:+:$PATH}"; export PATH ;; esac; unset aicc_post_connect aicc_status aicc_sh aicc_cli; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; shift 3; exec "$@"
+```
+
+Its `cwd` is the home folder, where the usual path types the command at the
+login shell's first prompt; its `env` is the CLI's, with the command as
+`AICC_POST_CONNECT` (never in `argv`, never in a log line), unset before the
+command runs. After the command it goes to the session's folder, as the
+usual path's setup line does after the command, so the CLI starts there with
+what the command exported, the clipboard stand-in's folder first on `PATH`
+after anything the command put there, and none of the wrapper's variables
+(nor, on bash, its functions). Where the CLI cannot start after it (the
+command failed, Ctrl-C stopped it, by the same stop guard as above, or the
+folder could not be opened), the tab says why in one line and the user's
+shell, interactive, takes its place at once (D8 offers "Open a plain
+shell" after the error; there is no button to press); `exit` in the command
+ends the tab with its status. A command with a sudo password saved for it,
+one on a login shell outside the sh family, and one the app reads as opening
+a shell or a session of its own (`src/shared/post-connect-shape.ts`: su,
+sudo -i, ssh on, a tmux attach, a container's or a development environment's
+shell, `exec`), which the CLI would wait behind until that shell ends, keep
+the usual SSH path for a Claude Code tab (it starts the CLI inside that
+shell), and start nothing for a Codex tab, which says what to change. Two
+deviations from D8's text: "the folder carries over" holds for the variables the
+command exports, not for its folder, because the usual path's setup line
+also goes to the session's folder after the command; and the plain shell is
+opened, not offered (ADR-030, the D8 note of 2026-12-02).
 
 - `probe.report`: OS, kernel, architecture, userland bitness and ARM version,
   login shell, home (section 1) and its filesystem type, the device and inode

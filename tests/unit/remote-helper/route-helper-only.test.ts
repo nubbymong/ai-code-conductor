@@ -36,7 +36,10 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   // goes through the helper too (route-plain-terminal.test.ts).
   ['container', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } }],
   ['container', { ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } }],
-  ['postCommand', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' } }],
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command is no
+  // reason any more; the two left with it are a Terminal only tab's.
+  ['sudo', { ssh: { ...PLAIN, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' } }],
+  ['postCommandShell', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' }, machine: { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false } }],
   ['password', { ssh: { ...PLAIN, password: 'pw' } }],
   ['windowsHost', { ssh: { ...PLAIN, remoteOs: 'windows' } }],
   ['notAdded', { machine: undefined }],
@@ -74,7 +77,10 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   it('kept by the helper (marked): the marked tab\'s step, never the usual path, in words that fit it', () => {
     const marked: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
     expect(codexTab({ ssh: PERSISTENT, standing: marked, switchOn: false })).toEqual({ via: 'nothing', why: ROUTE_WHY.off, step: MARKED_STEP.switchOff })
-    expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv' }, standing: marked })).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY.postCommand, step: MARKED_STEP.end })
+    // 2.1.3-beta.26 (planning #486): a post-connect command added since is
+    // run by its next launch; one with a sudo password saved for it is not.
+    expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv' }, standing: marked })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+    expect(codexTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv', sudoPassword: 'pw' }, standing: marked })).toEqual({ via: 'nothing', why: ROUTE_WHY.sudo, step: MARKED_STEP.end })
     expect(codexTab({ ssh: PERSISTENT, standing: marked, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: MARKED_STEP.removed })
   })
 

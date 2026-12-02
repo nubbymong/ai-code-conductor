@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e7953a0407e5b28e8c5c7cd9b8d547f93e23c8275293b9e64bf7f138d68524cc",
-  "manifestHead": "41358bc8dbfe5570063400cbba8a9343e30a8747",
+  "manifestPathDigest": "1ed735ae7adfc5366136ccc290d96880a40a9ff99009a8d20d6f693701cafdd8",
+  "manifestHead": "51d3e926520320827797f65082d9fa4d1d769ceb",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11527,6 +11527,18 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 (nubbymong/aicc_planning#485) test: the route and launch of a plain terminal (a Terminal only tab or a partner terminal) through the remote session helper, including a helper-only (Codex) config's plain terminals, which go through the helper as any plain terminal does (WP1.38, WP1.68); tests/unit/remote-helper/route-plain-terminal.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-post-connect-cli.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (nubbymong/aicc_planning#486) test: the route and launch of a Claude Code or Codex SSH tab whose config has a post-connect command, run as a pre-launch step in its login shell through the remote session helper (ADR-030 D8), and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) (WP1.38, WP1.68); tests/unit/remote-helper/route-post-connect-cli.test.ts",
       "note": ""
     },
     {

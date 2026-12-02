@@ -117,6 +117,9 @@ describe('which machine a tab runs on, and which saved config a sign-in tab star
     expect(signInConfigFor(ROCKY, [password, post, container, windows, elsewhere])).toBeNull()
     expect(signInConfigFor(ROCKY, [password, other, added])?.id).toBe('a')
     expect(signInConfigFor(ROCKY, [password, other])?.id).toBe('o')
+    // 2.1.3-beta.26 (planning #486): a post-connect command that is no container is taken (the tab takes the target only).
+    const steps = cfg('s', 'Rocky', { postCommand: 'cd /srv && source .venv/bin/activate' })
+    expect(signInConfigFor(ROCKY, [password, post, container, steps])?.id).toBe('s')
   })
 })
 

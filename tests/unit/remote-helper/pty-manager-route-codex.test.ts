@@ -50,7 +50,7 @@ import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
-import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { FakeSsh, result } from './fake-ssh'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY } from '../../../src/main/remote-helper/route'
@@ -140,7 +140,9 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, 'container'],
-    ['a post-connect command', { ...SSH_TAB, postCommand: 'cd /srv' }, true, MACHINE, 'postCommand'],
+    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes through, but not with a sudo password saved for it.
+    ['a post-connect command with a sudo password saved for it', { ...SSH_TAB, postCommand: 'cd /srv', sudoPassword: 'pw' }, true, MACHINE, 'sudo'],
+    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, 'windowsHost'],
     ['SSH Persistent on a machine whose logind ends your processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, 'cleanUpOn'],
   ]
@@ -324,6 +326,29 @@ describe('a Codex SSH tab through the session helper', () => {
     }
   }
   const tabWin = { webContents: { send() {} }, isDestroyed: () => false } as never
+
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its config's post-connect
+  // command runs first, in its login shell, where it started nothing before.
+  it('a Codex tab whose config has a post-connect command: through the helper, the CLI wrapper first, the command in a variable only, then Codex as without it', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-d8-'))
+    const id = 'cx-d8'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true)
+    hostFor(holder, false)
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, postCommand: 'export CX_D8_MARK=1' }, cols: 100, rows: 30, ...CODEX })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const launch = holder.launch as { argv: string[]; cwd: string; env: Record<string, string> }
+    expect(launch.argv.slice(0, 5)).toEqual([MACHINE.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, MACHINE.shell])
+    expect(launch.argv.slice(7, 13)).toEqual(['Codex', MACHINE.codex!.path, '-m', 'gpt-5.5', '--sandbox', 'workspace-write'])
+    expect(launch.env[POST_CONNECT_ENV]).toBe('export CX_D8_MARK=1')
+    expect(launch.cwd).toBe(MACHINE.home)
+    expect(launch.argv.join(' ')).not.toContain('CX_D8_MARK')
+    expect(logs.join('\n')).not.toContain('CX_D8_MARK')
+    killPty(id)
+    forgetRemoteHelperTab(id)
+    await until(() => holder.ended)
+  })
 
   // Fix round 1 (finding 3): Codex's events are named by its own six kinds,
   // PermissionRequest among them, which the nine Claude Code kinds a holder

@@ -1,0 +1,146 @@
+// HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present, running the post-connect wrappers) in a temporary home. [CI] [VM] only -- never run on the owner's machine.
+/**
+ * The post-connect wrappers (2.1.3-beta.26; planning #485 for a Terminal
+ * only tab's, planning #486 and ADR-030 D8 for a CLI tab's) on the real
+ * shells of the CI runners: /bin/sh (dash on Linux, bash in its POSIX mode
+ * on macOS), and bash, dash and zsh where each is installed. The live job
+ * (tests/live/remote-helper-device.live.ts) runs them on bash only, through
+ * the real helper; here every sh-family shell at hand runs the same text,
+ * started as the launch starts it but for `-il` (no rc file of the runner's
+ * is read, and no terminal: Ctrl-C needs one, so the live job has it).
+ *
+ * - POST_CONNECT_CLI_WRAPPER: the command runs in the home folder; on
+ *   success the CLI starts in the session's folder with what the command
+ *   exported, the stand-in's folder first on PATH after the command's own,
+ *   its arguments whole, and none of the wrapper's variables (the command's
+ *   variable, and the wrapper's own under an rc file's `set -a`); a failed
+ *   command, a status of 130 or a folder not there starts no CLI, says why
+ *   in one line and starts the user's shell, which reads what is typed next;
+ *   `exit` in the command ends it with its status.
+ * - POST_CONNECT_WRAPPER: the shell after the command has what it exported
+ *   and its folder, and not the command's variable; `exit` ends it.
+ * - Both, on bash under an rc file's `set -a` (BASH_ENV here): none of the
+ *   wrapper's functions reaches the CLI or the shell after the command
+ *   (forgetOnBash; planning #485, found with #486).
+ *
+ * Each run has only HOME, PATH and the command's variable (nothing of this
+ * process's own environment). All of it is skipped where there is no /bin/sh
+ * (Windows).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
+
+const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
+const SHELLS = POSIX ? ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/bin/zsh'].filter((s) => fs.existsSync(s)) : []
+/** zsh's interactive shell reading a pipe is not asked here: only what runs before it. */
+const isZsh = (sh: string): boolean => /zsh$/.test(sh)
+
+/** What the CLI prints: its folder, the command's export, the command's
+ *  variable and the wrapper's, the first PATH entry and its argument. */
+const CLI = 'printf "CLI:%s:%s:%s:%s:%s:%s\\n" "$(pwd)" "${AICC_E2E_MARK-unset}" "${AICC_POST_CONNECT-unset}" "${aicc_post_connect-unset}${aicc_status-}${aicc_sh-}${aicc_cli-}" "${PATH%%:*}" "$1"'
+
+let home = ''
+let folder = ''
+let bin = ''
+
+beforeAll(() => {
+  if (!POSIX) return
+  // Its real path: a shell started there reads its folder with any link resolved (macOS's /var).
+  home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-pc-home-')))
+  folder = path.join(home, 'work dir')
+  bin = path.join(home, 'sessions', 'bin')
+  fs.mkdirSync(folder)
+  fs.mkdirSync(bin, { recursive: true })
+})
+afterAll(() => { if (home) fs.rmSync(home, { recursive: true, force: true }) })
+
+/** `<sh> -c <wrapper> <sh> <args>` in the home folder with exactly HOME,
+ *  PATH, the command and `more`, `input` on standard input, given up after 20 s. */
+function run(sh: string, wrapper: string, args: string[], command: string, input = '', more: Record<string, string> = {}): { code: number | null; out: string; err: string } {
+  const r = spawnSync(sh, ['-c', wrapper, sh, ...args], { cwd: home, env: { HOME: home, PATH: '/usr/bin:/bin', [POST_CONNECT_ENV]: command, ...more }, input, encoding: 'utf8', timeout: 20_000 })
+  return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' }
+}
+const cli = (sh: string, command: string, o: { folder?: string; bin?: string; input?: string } = {}) =>
+  run(sh, POST_CONNECT_CLI_WRAPPER, [o.folder ?? folder, o.bin ?? '', 'Claude Code', '/bin/sh', '-c', CLI, 'cli', 'one arg'], command, o.input)
+
+describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26, planning #485 and #486)', () => {
+  it('has a shell to run them in', () => {
+    expect(SHELLS).toContain('/bin/sh')
+  })
+
+  for (const sh of SHELLS) {
+    describe(sh, () => {
+      it('CLI: the command in the home folder; then the CLI in the session\'s folder with what it exported, its argument whole, none of the wrapper\'s variables', () => {
+        const r = cli(sh, 'printf "RUN:%s\\n" "$(pwd)"; export AICC_E2E_MARK=from-command; cd /')
+        expect(r.out, r.err).toBe(`RUN:${home}\nCLI:${folder}:from-command:unset:unset:/usr/bin:one arg\n`)
+        expect(r.code).toBe(0)
+      })
+
+      it('CLI: the stand-in\'s folder first on PATH, after what the command put there', () => {
+        const r = cli(sh, 'PATH="/opt/aicc-e2e:$PATH"; export PATH', { bin })
+        expect(r.out, r.err).toBe(`CLI:${folder}:unset:unset:unset:${bin}:one arg\n`)
+      })
+
+      it('CLI: an rc file\'s `set -a` exports none of the wrapper\'s own variables to the CLI', () => {
+        const r = cli(sh, 'set -a; AICC_E2E_MARK=exported-by-set-a')
+        expect(r.out, r.err).toBe(`CLI:${folder}:exported-by-set-a:unset:unset:/usr/bin:one arg\n`)
+      })
+
+      it('CLI: `exit` in the command ends it with its status, the CLI not started and no line', () => {
+        const r = cli(sh, 'printf "RUN\\n"; exit 4')
+        expect(r.out, r.err).toBe('RUN\n')
+        expect(r.code).toBe(4)
+      })
+
+      it.skipIf(isZsh(sh))('CLI: a command that fails starts no CLI, says why in one line, and the user\'s shell reads what is typed next, in the home folder, the command\'s variable gone', () => {
+        const r = cli(sh, 'printf "RUN\\n"; false', { input: 'echo "AFTER:$(pwd):${AICC_POST_CONNECT-unset}"\nexit 0\n' })
+        expect(r.out, r.err).toContain('RUN\n')
+        expect(r.out).toContain('[The post-connect command failed (exit status 1), so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]')
+        expect(r.out).toContain(`AFTER:${home}:unset`)
+        expect(r.out).not.toContain('CLI:')
+      })
+
+      it.skipIf(isZsh(sh))('CLI: a status of 130 (a command stopped by Ctrl-C) is said as stopped', () => {
+        const r = cli(sh, '(exit 130)', { input: 'exit 0\n' })
+        expect(r.out, r.err).toContain('[The post-connect command was stopped, so Claude Code was not started.')
+        expect(r.out).not.toContain('CLI:')
+      })
+
+      it.skipIf(isZsh(sh))('CLI: a session\'s folder not there starts no CLI and says so', () => {
+        const r = cli(sh, 'true', { folder: path.join(home, 'no-such-folder'), input: 'exit 0\n' })
+        expect(r.out, r.err).toContain('[The session\'s folder could not be opened, so Claude Code was not started.')
+        expect(r.out).not.toContain('CLI:')
+      })
+
+      it.skipIf(isZsh(sh))('Terminal only: the shell after the command has what it exported and its folder, not the command\'s variable', () => {
+        const r = run(sh, POST_CONNECT_WRAPPER, [], 'export AICC_E2E_MARK=from-command; cd /', 'echo "AFTER:$(pwd):${AICC_E2E_MARK-unset}:${AICC_POST_CONNECT-unset}:${aicc_post_connect-unset}"\nexit 0\n')
+        expect(r.out, r.err).toContain('AFTER:/:from-command:unset:unset')
+      })
+
+      it('Terminal only: `exit` in the command ends it with its status', () => {
+        const r = run(sh, POST_CONNECT_WRAPPER, [], 'exit 5')
+        expect(r.code, r.err).toBe(5)
+      })
+
+      // bash run as /bin/sh (macOS) reads no BASH_ENV in its POSIX mode: bash by its own name only.
+      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` no function of the wrapper\'s reaches the CLI, or the shell after the command (planning #485, found with #486)', () => {
+        const rc = path.join(home, 'rc-set-a')
+        fs.writeFileSync(rc, 'set -a\n')
+        const started = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/usr/bin/env'], 'true', '', { BASH_ENV: rc })
+        expect(started.out, started.err).toContain(`HOME=${home}`)
+        expect(started.out).not.toMatch(/builtin (exit|logout)|aicc_plain/)
+        const notStarted = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/usr/bin/env'], 'false', '/usr/bin/env\nexit 0\n', { BASH_ENV: rc })
+        expect(notStarted.out, notStarted.err).toContain('so Claude Code was not started')
+        expect(notStarted.out).toContain(`HOME=${home}`)
+        expect(notStarted.out).not.toMatch(/builtin (exit|logout)|aicc_plain/)
+        const plain = run(sh, POST_CONNECT_WRAPPER, [], 'true', '/usr/bin/env\nexit 0\n', { BASH_ENV: rc })
+        expect(plain.out, plain.err).toContain(`HOME=${home}`)
+        expect(plain.out).not.toMatch(/builtin (exit|logout)/)
+      })
+    })
+  }
+})

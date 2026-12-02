@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T16:00:53.095Z",
-  "head": "41358bc8dbfe5570063400cbba8a9343e30a8747",
-  "tree": "2f3b071d9805ec1448aeda51a5ac4fc4d195520c",
+  "generatedAt": "2026-12-02T17:35:23.877Z",
+  "head": "51d3e926520320827797f65082d9fa4d1d769ceb",
+  "tree": "f2e4bb2825fb4c77062dba2e3b27e9a5d2d054a6",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4236,
-  "excludedFileCount": 700,
-  "scannedFileCount": 3536,
+  "trackedFileCount": 4241,
+  "excludedFileCount": 701,
+  "scannedFileCount": 3540,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1249,
-  "pathDigest": "e7953a0407e5b28e8c5c7cd9b8d547f93e23c8275293b9e64bf7f138d68524cc",
+  "matchedPathCount": 1250,
+  "pathDigest": "1ed735ae7adfc5366136ccc290d96880a40a9ff99009a8d20d6f693701cafdd8",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 196
+      "lineCount": 200
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -219,7 +219,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 41
+      "lineCount": 43
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -2644,7 +2644,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 5
     },
     {
       "path": "src/main/remote-helper/scripts.ts",
@@ -2658,7 +2658,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 12
+      "lineCount": 13
     },
     {
       "path": "src/main/remote-helper/signals.ts",
@@ -3998,7 +3998,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 288
+      "lineCount": 290
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 208
+      "lineCount": 210
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -8003,7 +8003,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 88
+      "lineCount": 93
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -8082,7 +8082,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 14
+      "lineCount": 15
     },
     {
       "path": "tests/unit/remote-helper/route-plain-terminal.test.ts",
@@ -8090,6 +8090,15 @@
         "P13"
       ],
       "lineCount": 8
+    },
+    {
+      "path": "tests/unit/remote-helper/route-post-connect-cli.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 20
     },
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",

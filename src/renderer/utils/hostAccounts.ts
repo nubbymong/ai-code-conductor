@@ -17,6 +17,7 @@ import type { HostAccountSignIn, HostAdoptResult, HostMachineAccounts, HostSignI
 import { HOST_LAUNCHABLE_STATES, NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import type { AccountProfile } from '../../shared/account-types'
 import type { SshConfig } from '../../shared/types'
+import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { TerminalConfig } from '../stores/configStore'
 
 /** The dot beside a line: signed in (`ok`), signed in as someone else
@@ -247,14 +248,18 @@ export function sshTarget(ssh: Pick<SshConfig, 'host' | 'port' | 'username'>): s
 /**
  * The saved SSH config a sign-in tab on `machine` starts from (phase 3's open
  * item): one whose target is the machine's and that the session helper takes
- * (key sign-in, no post-connect command, no container, not a Windows host),
- * the one the machine was added from first. Null when none is.
+ * (key sign-in, no container, not a Windows host), the one the machine was
+ * added from first. Null when none is. 2.1.3-beta.26 (planning #486): a
+ * config with a post-connect command is taken too (its tabs go through the
+ * helper now, and may need an account signed in there); the sign-in tab
+ * takes only its target, never its command. A legacy docker command is a
+ * container.
  */
 export function signInConfigFor(machine: Pick<HostMachineRef, 'target' | 'label'>, configs: readonly TerminalConfig[]): TerminalConfig | null {
   const usable = configs.filter((c) => {
     const s = c.sessionType === 'ssh' ? c.sshConfig : undefined
     if (!s || sshTarget(s) !== machine.target) return false
-    return s.hasPassword !== true && !s.postCommand?.trim() && !s.dockerContainer?.trim() && s.runtime?.type !== 'container' && s.remoteOs !== 'windows'
+    return s.hasPassword !== true && !isContainerRuntime(parseDockerPostCommand(s.postCommand ?? '') ?? undefined) && !s.dockerContainer?.trim() && s.runtime?.type !== 'container' && s.remoteOs !== 'windows'
   })
   return usable.find((c) => c.label === machine.label) ?? usable[0] ?? null
 }

@@ -70,6 +70,28 @@ instance of it. You can run many sessions from the same config.
   a sudo password for that command, or a machine whose login shell is not of
   the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), keeps the usual
   SSH path, which types the command at the first prompt.
+- **A post-connect command before Claude Code or Codex on another machine.**
+  With the same preview on, a Claude Code or Codex SSH tab whose config has an
+  *After connecting, run* command runs through the session helper too. The
+  command runs first, in the machine's login shell in your home folder, as the
+  usual path types it there. Claude Code or Codex then starts in the session's
+  folder with what the command exported (an activated environment, or a PATH
+  it set), with no *Run post-connect command?* or *launch anyway?* question.
+  The command is carried to the machine in a variable of the session, never on
+  a command line, and is not written to the app's logs. If the command fails,
+  or you stop it with Ctrl-C, the assistant is not started: the tab says why in
+  one line and leaves you at your shell on the machine; Restart tries again.
+  The same two cases as for a Terminal only tab keep the usual SSH path, and
+  so does a command that opens a shell or a session of its own (`su`,
+  `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
+  `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
+  where the helper would start it only once that shell ends. A Codex session
+  in any of those cases starts nothing and says what to change. A command
+  that opens a shell in a way the app does not recognise (a script of your
+  own, say) holds the assistant back until you leave that shell, and it then
+  starts on the machine you connected to, as your own user. Make such a
+  command one that ends, give the config the machine and the user the
+  assistant should run as, or use a Terminal only tab for that command.
 
 ### Naming the work in each window (rename)
 
