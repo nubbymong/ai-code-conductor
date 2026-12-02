@@ -128,8 +128,8 @@ describe('a 429 from the usage read pauses every account\'s read', () => {
     answer[USAGE] = { status: 429 }
     await fetchAccountUsage('profile-c-3')
     const until = usageHostPauses.pausedUntil(USAGE) as number
-    expect(until - Date.now()).toBeGreaterThanOrEqual(2 * 60_000 * 0.9)
-    expect(until - Date.now()).toBeLessThanOrEqual(2 * 60_000 * 1.1)
+    expect(until - Date.now()).toBeGreaterThanOrEqual(15 * 60_000 * 0.9)
+    expect(until - Date.now()).toBeLessThanOrEqual(15 * 60_000 * 1.1)
   })
 
   it('while it holds, each idle card carries when it ends, for its countdown', async () => {
@@ -145,20 +145,20 @@ describe('a 429 from the usage read pauses every account\'s read', () => {
 })
 
 describe('what a pause holds, and what it does not', () => {
-  // Review mutant V11 (nubbymong/aicc_planning#509): a check the pause stopped
-  // counted as the account's own failure, so it waited a back-off of its own.
-  it('a background check stopped by a rate limit is the host\'s, not the account\'s: it is due again as soon as the pause ends', async () => {
+  // A read that drew a 429 went out: it counts as that account's check (at
+  // most one per three hours). The other accounts sent nothing: they wait
+  // only the pause, then go one spacing apart.
+  it('a background check that drew a 429 counts for its account; the others wait the pause, then one per spacing', async () => {
     for (const p of profiles) signIn(p.id, NOW + 3_600_000)
-    // Each sign-in written before the check, so none reads as signed in again after it.
-    const before = new Date(NOW - 3_600_000)
-    for (const p of profiles) fs.utimesSync(path.join(tmpRoot, p.id, '.claude', '.credentials.json'), before, before)
-    answer[USAGE] = { status: 429, headers: { 'retry-after': '600' } }
+    answer[USAGE] = { status: 429, headers: { 'retry-after': '1800' } }
     const checker = _usageCheckerForTest()
     checker.start()
     await checker.turn()
     expect(requestedHosts).toEqual([USAGE])
-    expect(checker.dueAt('profile-a-1')).toBe(-Infinity)
-    expect(checker.queueNow().get('profile-a-1')).toEqual({ nextCheckAt: NOW + 600_000, rateLimitedUntil: NOW + 600_000 })
+    expect(checker.dueAt('profile-a-1')).toBe(NOW + 3 * 3_600_000)
+    const q = checker.queueNow()
+    expect(q.get('profile-b-2')).toEqual({ nextCheckAt: NOW + 1_800_000, rateLimitedUntil: NOW + 1_800_000 })
+    expect(q.get('profile-c-3')).toEqual({ nextCheckAt: NOW + 1_800_000 + 600_000, rateLimitedUntil: NOW + 1_800_000 })
   })
 
   it('a refusal that is not a rate limit pauses nothing', async () => {

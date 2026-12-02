@@ -1,12 +1,13 @@
 // @vitest-environment node
 //
 // nubbymong/aicc_planning#509: the background checker is the one thing that
-// asks Anthropic for an idle account's usage. On fake timers: one check at a
-// time, never a burst, at least CHECK_SPACING_MS between starts, each account
-// at most once per IDLE_CHECK_INTERVAL_MS and not while its reading is
-// younger, nothing while a rate limit pause holds (every caller waits), a
-// refusal that is not a rate limit backed off and never looped, and its timer
-// gone on stop.
+// asks for an idle account's usage. On fake timers: one check at a time,
+// never a burst, at least CHECK_SPACING_MS (10 minutes) between any two
+// starts, each account at most once per IDLE_CHECK_INTERVAL_MS (3 hours)
+// whatever a check came to, and not while its reading is younger; nothing
+// while a rate limit pause holds its host (every caller waits); a read the
+// service refused for its sign-in not tried again until that sign-in is
+// written; and its timer gone on stop.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { UsageChecker, CHECK_SPACING_MS, IDLE_CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, type CheckOutcome } from '../../../src/main/usage/usage-checker'
 
@@ -18,7 +19,8 @@ interface Rig {
   checker: UsageChecker
   starts: Array<{ id: string; at: number }>
   readings: Map<string, number>
-  pausedUntil: { value: number | null }
+  /** The pause each account's host is under (by account), or the one for all. */
+  pausedUntil: { value: number | null; byId: Map<string, number | null> }
   outcome: { value: (id: string) => CheckOutcome | Promise<CheckOutcome> }
   candidates: { value: string[] }
   /** When each account's sign-in was last written (epoch ms). */
@@ -28,7 +30,7 @@ interface Rig {
 function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
   const starts: Rig['starts'] = []
   const readings = new Map<string, number>()
-  const pausedUntil = { value: null as number | null }
+  const pausedUntil: Rig['pausedUntil'] = { value: null, byId: new Map() }
   const outcome: Rig['outcome'] = { value: () => 'ok' }
   const candidates = { value: [...ids] }
   const signIns = new Map<string, number>()
@@ -36,8 +38,7 @@ function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
     candidates: () => candidates.value,
     lastReadingAt: (id) => readings.get(id) ?? null,
     signInChangedSince: (id, at) => (signIns.get(id) ?? -Infinity) > at,
-    pausedUntil: () => pausedUntil.value,
-    random: () => 0.5,
+    pausedUntil: (id) => (pausedUntil.byId.has(id) ? pausedUntil.byId.get(id) ?? null : pausedUntil.value),
     check: async (id) => {
       starts.push({ id, at: Date.now() })
       if (opts.checkMs) await new Promise((r) => setTimeout(r, opts.checkMs))
@@ -51,6 +52,14 @@ function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
 
 beforeEach(() => { vi.useFakeTimers({ now: T0 }) })
 afterEach(() => { vi.useRealTimers() })
+
+describe('the fixed pace', () => {
+  it('ten minutes between any two checks; three hours between two of one account', () => {
+    expect(CHECK_SPACING_MS).toBe(10 * MIN)
+    expect(IDLE_CHECK_INTERVAL_MS).toBe(3 * HOUR)
+    expect(FIRST_CHECK_DELAY_MS).toBeGreaterThanOrEqual(CHECK_SPACING_MS)
+  })
+})
 
 describe('pace: one at a time, spaced, never a burst', () => {
   it('checks nothing before the first delay, then one account per spacing, never two together', async () => {
@@ -66,12 +75,12 @@ describe('pace: one at a time, spaced, never a burst', () => {
     expect(r.starts).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(2 * CHECK_SPACING_MS)
     expect(r.starts.map((s) => s.id)).toEqual(['a', 'b', 'c', 'd'])
-    for (let i = 1; i < r.starts.length; i++) expect(r.starts[i].at - r.starts[i - 1].at).toBeGreaterThanOrEqual(CHECK_SPACING_MS)
+    for (let i = 1; i < r.starts.length; i++) expect(r.starts[i].at - r.starts[i - 1].at).toBeGreaterThanOrEqual(10 * MIN)
     r.checker.stop()
   })
 
   it('never two checks at once: a turn while one runs starts nothing, even once the spacing has passed', async () => {
-    const r = rig(['a', 'b'], { checkMs: 10 * MIN })
+    const r = rig(['a', 'b'], { checkMs: 30 * MIN })
     r.checker.start()
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
     expect(r.checker.isRunning).toBe(true)
@@ -95,17 +104,19 @@ describe('pace: one at a time, spaced, never a burst', () => {
     r.checker.stop()
   })
 
-  it('in a day, starts are at least the spacing apart and each account is read at most every interval', async () => {
+  it('in a day, whatever each check comes to, starts are ten minutes apart and each account is read at most every three hours', async () => {
     const ids = Array.from({ length: 15 }, (_, i) => `p${i}`)
     const r = rig(ids)
+    const kinds: CheckOutcome[] = ['ok', 'failed', 'needs-login', 'ok', 'failed']
+    r.outcome.value = (id) => kinds[Number(id.slice(1)) % kinds.length]
     r.checker.start()
     await vi.advanceTimersByTimeAsync(24 * HOUR)
-    for (let i = 1; i < r.starts.length; i++) expect(r.starts[i].at - r.starts[i - 1].at).toBeGreaterThanOrEqual(CHECK_SPACING_MS)
+    expect(r.starts.length).toBeGreaterThan(15)
+    for (let i = 1; i < r.starts.length; i++) expect(r.starts[i].at - r.starts[i - 1].at).toBeGreaterThanOrEqual(10 * MIN)
     for (const id of ids) {
       const mine = r.starts.filter((s) => s.id === id)
-      for (let i = 1; i < mine.length; i++) expect(mine[i].at - mine[i - 1].at).toBeGreaterThanOrEqual(IDLE_CHECK_INTERVAL_MS)
+      for (let i = 1; i < mine.length; i++) expect(mine[i].at - mine[i - 1].at).toBeGreaterThanOrEqual(3 * HOUR)
     }
-    expect(r.starts.length).toBeLessThanOrEqual(15 * Math.ceil(24 * HOUR / IDLE_CHECK_INTERVAL_MS) + 15)
     r.checker.stop()
   })
 })
@@ -131,7 +142,7 @@ describe('which account, and when', () => {
     r.checker.stop()
   })
 
-  it('an account that is no longer a candidate (a session opened on it) is not checked', async () => {
+  it('an account that is no longer a candidate (a session opened on it, its token lapsed) is not checked', async () => {
     const r = rig(['a', 'b'])
     r.checker.start()
     r.candidates.value = ['b']
@@ -141,70 +152,127 @@ describe('which account, and when', () => {
   })
 })
 
-describe('refusals and rate limits', () => {
-  it('a refusal that is not a rate limit backs off and is never retried in a loop', async () => {
+describe('a read that failed', () => {
+  it('is not tried again for three hours: no retry, no quick back-off', async () => {
     const r = rig(['a'])
     r.outcome.value = () => 'failed'
     r.checker.start()
-    await vi.advanceTimersByTimeAsync(2 * HOUR)
-    // Without the back-off it would be tried every turn: 2 h / 3 min = 40.
-    expect(r.starts.length).toBeLessThanOrEqual(8)
-    const gaps = r.starts.slice(1).map((s, i) => s.at - r.starts[i].at)
-    // The gaps grow (2, 4, 8, 16, 30 min back-off, each rounded up to a turn).
-    for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeGreaterThanOrEqual(gaps[i - 1])
-    expect(gaps[gaps.length - 1]).toBeGreaterThanOrEqual(30 * MIN)
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(3 * HOUR - 1)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1)
+    expect(r.starts).toHaveLength(2)
+    expect(r.starts[1].at - r.starts[0].at).toBeGreaterThanOrEqual(3 * HOUR)
     r.checker.stop()
   })
 
-  it('a throw is a refusal: backed off the same way', async () => {
+  it('a throw is a failure: the same three hours', async () => {
     const r = rig(['a'])
     r.outcome.value = () => { throw new Error('boom') }
     r.checker.start()
-    await vi.advanceTimersByTimeAsync(2 * HOUR)
-    expect(r.starts.length).toBeLessThanOrEqual(8)
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 3 * HOUR - MIN)
+    expect(r.starts).toHaveLength(1)
     r.checker.stop()
   })
+})
 
+describe('rate limits: the whole host waits', () => {
   it('while a pause holds, no check starts; the next comes when it ends', async () => {
     const r = rig(['a', 'b'])
-    r.pausedUntil.value = T0 + 20 * MIN
+    r.pausedUntil.value = T0 + 40 * MIN
     r.checker.start()
-    await vi.advanceTimersByTimeAsync(20 * MIN - 1)
+    await vi.advanceTimersByTimeAsync(40 * MIN - 1)
     expect(r.starts).toHaveLength(0)
     const q = r.checker.queueNow()
-    expect(q.get('a')?.rateLimitedUntil).toBe(T0 + 20 * MIN)
-    expect(q.get('b')?.rateLimitedUntil).toBe(T0 + 20 * MIN)
+    expect(q.get('a')?.rateLimitedUntil).toBe(T0 + 40 * MIN)
+    expect(q.get('b')?.rateLimitedUntil).toBe(T0 + 40 * MIN)
     r.pausedUntil.value = null // the pause ended at its time
     await vi.advanceTimersByTimeAsync(2_000)
     expect(r.starts).toHaveLength(1)
-    expect(r.starts[0].at).toBeGreaterThanOrEqual(T0 + 20 * MIN)
+    expect(r.starts[0].at).toBeGreaterThanOrEqual(T0 + 40 * MIN)
     r.checker.stop()
   })
 
-  it('a check that ran into a rate limit is the host\'s, not the account\'s: it goes again once the pause ends', async () => {
-    const r = rig(['a'])
-    let first = true
-    r.outcome.value = () => {
-      if (first) { first = false; r.pausedUntil.value = Date.now() + 10 * MIN; return 'rate-limited' }
+  it('the account whose read drew the 429 was checked: it waits its three hours; the others wait the pause', async () => {
+    const r = rig(['a', 'b'])
+    r.outcome.value = (id) => {
+      if (id === 'a') { r.pausedUntil.value = Date.now() + 30 * MIN; return 'rate-limited' }
       return 'ok'
     }
     r.checker.start()
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.starts.map((s) => s.id)).toEqual(['a'])
+    expect(r.checker.dueAt('a')).toBe(T0 + FIRST_CHECK_DELAY_MS + 3 * HOUR)
+    await vi.advanceTimersByTimeAsync(30 * MIN - 1)
     expect(r.starts).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(10 * MIN - 1)
+    r.pausedUntil.value = null
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(r.starts.map((s) => s.id)).toEqual(['a', 'b'])
+    r.checker.stop()
+  })
+
+  it('a check the pause held back sent nothing: it is not counted, and goes once the pause ends', async () => {
+    const r = rig(['a'])
+    let first = true
+    r.outcome.value = () => {
+      if (first) { first = false; r.pausedUntil.value = Date.now() + 20 * MIN; return 'paused' }
+      return 'ok'
+    }
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.checker.dueAt('a')).toBe(-Infinity)
+    await vi.advanceTimersByTimeAsync(20 * MIN - 1)
     expect(r.starts).toHaveLength(1)
     r.pausedUntil.value = null
     await vi.advanceTimersByTimeAsync(2_000)
     expect(r.starts).toHaveLength(2)
     r.checker.stop()
   })
+
+  it('a pause holds only the accounts on its host: one on another host goes on', async () => {
+    const r = rig(['claude', 'codex'])
+    r.pausedUntil.byId.set('claude', T0 + 2 * HOUR)
+    r.pausedUntil.byId.set('codex', null)
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + CHECK_SPACING_MS)
+    expect(r.starts.map((s) => s.id)).toEqual(['codex'])
+    r.checker.stop()
+  })
 })
 
-// nubbymong/aicc_planning#509 (review MINOR): an account whose sign-in the
-// service refused as expired was checked again at each back-off step, and
-// each check posted its spent sign-in to the token address again.
+describe('a read refused for its sign-in', () => {
+  it('is not tried again, however long, until the sign-in is written', async () => {
+    const r = rig(['a'])
+    r.outcome.value = () => 'refused'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(24 * HOUR)
+    expect(r.starts).toHaveLength(1)
+    expect(r.checker.dueAt('a')).toBe(Infinity)
+    // It has no place in the queue the cards show.
+    expect(r.checker.queueNow().has('a')).toBe(false)
+    r.signIns.set('a', Date.now())
+    r.outcome.value = () => 'ok'
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
+    expect(r.starts).toHaveLength(2)
+    r.checker.stop()
+  })
+
+  it('a sign-in written before the refusal does not clear it', async () => {
+    const r = rig(['a'])
+    r.signIns.set('a', T0)
+    r.outcome.value = () => 'refused'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 12 * HOUR)
+    expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+})
+
 describe('an account that must sign in again', () => {
-  it('waits the interval, not the back-off: its sign-in is not tried again and again', async () => {
+  it('waits the interval: its sign-in is not tried again and again', async () => {
     const r = rig(['a'])
     r.outcome.value = () => 'needs-login'
     r.checker.start()
@@ -217,29 +285,18 @@ describe('an account that must sign in again', () => {
     r.checker.stop()
   })
 
-  // Review MINOR mutant V4: the wait ignored a sign-in again.
-  it('a sign-in written after the failure clears the wait: checked at the next turn', async () => {
+  it('a sign-in written after it clears the wait: checked at the next turn', async () => {
     const r = rig(['a'])
     r.outcome.value = () => 'needs-login'
     r.checker.start()
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
-    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await vi.advanceTimersByTimeAsync(30 * MIN)
     expect(r.starts).toHaveLength(1)
     r.signIns.set('a', Date.now())
     r.outcome.value = () => 'ok'
     await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
     expect(r.starts).toHaveLength(2)
     expect(r.checker.dueAt('a')).toBeGreaterThan(Date.now())
-    r.checker.stop()
-  })
-
-  it('a sign-in written before the failure does not clear it', async () => {
-    const r = rig(['a'])
-    r.signIns.set('a', T0)
-    r.outcome.value = () => 'needs-login'
-    r.checker.start()
-    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + HOUR)
-    expect(r.starts).toHaveLength(1)
     r.checker.stop()
   })
 })
@@ -250,12 +307,11 @@ describe('the queue the cards show', () => {
     r.readings.set('c', T0 - 1 * HOUR) // due in 2 h
     const q = r.checker.queueNow(T0)
     expect(q.get('a')?.nextCheckAt).toBe(T0)
-    expect(q.get('b')?.nextCheckAt).toBe(T0 + CHECK_SPACING_MS)
+    expect(q.get('b')?.nextCheckAt).toBe(T0 + 10 * MIN)
     expect(q.get('c')?.nextCheckAt).toBe(T0 - HOUR + IDLE_CHECK_INTERVAL_MS)
     expect(q.get('a')?.rateLimitedUntil).toBeUndefined()
   })
 
-  // Review MINOR mutant V6: every candidate was marked held by the pause.
   it('while a pause holds, only an account due before it ends is marked held by it', () => {
     const r = rig(['a', 'b'])
     r.readings.set('b', T0 - HOUR) // due in 2 h, long after the pause
@@ -263,6 +319,14 @@ describe('the queue the cards show', () => {
     const q = r.checker.queueNow(T0)
     expect(q.get('a')).toEqual({ nextCheckAt: T0 + 20 * MIN, rateLimitedUntil: T0 + 20 * MIN })
     expect(q.get('b')).toEqual({ nextCheckAt: T0 - HOUR + IDLE_CHECK_INTERVAL_MS })
+  })
+
+  it('the accounts a pause holds go one spacing apart after it ends', () => {
+    const r = rig(['a', 'b'])
+    r.pausedUntil.value = T0 + 20 * MIN
+    const q = r.checker.queueNow(T0)
+    expect(q.get('a')?.nextCheckAt).toBe(T0 + 20 * MIN)
+    expect(q.get('b')).toEqual({ nextCheckAt: T0 + 30 * MIN, rateLimitedUntil: T0 + 20 * MIN })
   })
 })
 
@@ -281,7 +345,6 @@ describe('stop', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  // Review MINOR mutant V5: a stop while a check ran left the timer its end set.
   it('stop while a check is under way: it finishes, nothing follows it, and no timer is left', async () => {
     const r = rig(['a', 'b'], { checkMs: 10 * MIN })
     r.checker.start()

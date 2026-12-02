@@ -1,0 +1,292 @@
+// @vitest-environment node
+//
+// nubbymong/aicc_planning#509: the background check main runs, end to end
+// with a faked network, on fake timers. It is a usage read only, and:
+//  - only an idle account whose stored access token is still valid is
+//    queued (the expiry is read from its credentials file, read only); an
+//    account a session uses, one whose token has lapsed and one with no
+//    sign-in are never read;
+//  - one request at a time, ten minutes apart, each account at most once in
+//    three hours;
+//  - a 429 pauses the whole queue until its Retry-After;
+//  - a read refused for its sign-in (401, 403) is not tried again until that
+//    account's credentials file is written again; for the primary, a newer
+//    sign-in in the user's own ~/.claude clears it too.
+//
+// No process starts and nothing goes on the network: https is faked, every
+// folder is a temp one, and every value is synthetic.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as fs from 'node:fs'
+import * as nodeOs from 'node:os'
+import * as path from 'node:path'
+import type { AccountProfile } from '../../src/shared/account-types'
+
+const h = vi.hoisted(() => ({
+  root: '',
+  profiles: [] as AccountProfile[],
+  /** Local sessions open, by profile. */
+  sessions: new Map<string, string[]>(),
+  /** Each request: its host, and when it was sent (fake time). */
+  requests: [] as Array<{ host: string; at: number }>,
+  status: 200,
+  headers: {} as Record<string, string>,
+  lines: [] as string[],
+}))
+
+vi.mock('../../src/main/account-profiles', () => ({
+  listProfiles: () => h.profiles,
+  getProfileConfigDir: (id: string) => path.join(h.root, 'homes', id),
+  profileClaudeConfigDir: (id: string) => path.join(h.root, 'homes', id, '.claude'),
+  readProfileAccountEmail: () => null,
+}))
+vi.mock('os', async (importOriginal) => {
+  const real = await importOriginal<typeof import('os')>()
+  const homedir = () => path.join(h.root, 'home')
+  return { ...real, homedir, default: { ...real, homedir } }
+})
+vi.mock('../../src/main/claude-account-identity', () => ({
+  isProfileInUseByLiveSession: () => false,
+  sessionsOnProfile: (id: string) => h.sessions.get(id) ?? [],
+  getClaudeProfileId: () => undefined,
+  noteRemoteSessionProfile: () => {},
+  remoteSessionsOnProfile: () => [],
+}))
+vi.mock('../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(), saveSnapshots: () => true }))
+vi.mock('../../src/main/debug-logger', () => ({
+  logWarn: (m: string) => { h.lines.push(m) },
+  logInfo: (m: string) => { h.lines.push(m) },
+}))
+vi.mock('https', () => {
+  const request = (opts: { hostname?: string }, cb: (res: unknown) => void) => {
+    h.requests.push({ host: opts?.hostname ?? '', at: Date.now() })
+    const body = h.status === 200 ? JSON.stringify({ five_hour: { utilization: 3, resets_at: null } }) : '{}'
+    const res = {
+      statusCode: h.status,
+      headers: h.headers,
+      on: (ev: string, fn: (arg?: unknown) => void) => { if (ev === 'data') fn(body); if (ev === 'end') fn(); return res },
+    }
+    cb(res)
+    return { on: () => ({}), write: () => {}, end: () => {}, destroy: () => {}, setTimeout: () => {} }
+  }
+  return { default: { request }, request }
+})
+
+const {
+  setClaudeAccountDataAllowed, accountUsageNow, startAccountUsageChecker, stopAccountUsageChecker,
+  _usageCheckerForTest, _resetUsageCheckerForTest, _resetSnapshotsForTest, _resetLiveUsageForTest,
+} = await import('../../src/main/usage/account-usage')
+const { CHECK_SPACING_MS, FIRST_CHECK_DELAY_MS, IDLE_CHECK_INTERVAL_MS } = await import('../../src/main/usage/usage-checker')
+
+const NOW = Date.parse('2026-12-02T09:00:00Z')
+const MIN = 60_000
+const HOUR = 60 * MIN
+
+const profile = (id: string, isPrimary = false): AccountProfile => ({ id, name: id, accountEmail: `${id}@example.test`, createdAt: 1, isPrimary } as AccountProfile)
+
+/** The file a sign-in lives in: a profile's own, or the user's ~/.claude. */
+const credsFile = (id: string | null) => id === null
+  ? path.join(h.root, 'home', '.claude', '.credentials.json')
+  : path.join(h.root, 'homes', id, '.claude', '.credentials.json')
+
+/** Write a synthetic sign-in whose access token expires at `expiresAt`, dated `writtenAt`. */
+function signIn(id: string | null, expiresAt: number, writtenAt = NOW - HOUR): void {
+  const file = credsFile(id)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: 'at-synthetic', refreshToken: 'rt-synthetic', expiresAt } }))
+  fs.utimesSync(file, new Date(writtenAt), new Date(writtenAt))
+}
+
+const queued = () => [...(_usageCheckerForTest().queueNow().keys())].sort()
+
+const PREFIX = 'ccc-usage-bg-'
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW })
+  h.root = fs.realpathSync.native(fs.mkdtempSync(path.join(nodeOs.tmpdir(), PREFIX)))
+  h.profiles = []
+  h.sessions.clear()
+  h.requests.length = 0
+  h.status = 200
+  h.headers = {}
+  h.lines.length = 0
+  setClaudeAccountDataAllowed(() => true)
+  _resetLiveUsageForTest()
+  _resetSnapshotsForTest()
+  _resetUsageCheckerForTest()
+})
+afterEach(() => {
+  stopAccountUsageChecker()
+  _resetUsageCheckerForTest()
+  vi.useRealTimers()
+  try { fs.rmSync(h.root, { recursive: true, force: true }) } catch { /* ignore */ }
+})
+
+describe('who is queued', () => {
+  it('only an idle account whose stored access token is still valid', () => {
+    h.profiles = [profile('p-valid'), profile('p-lapsed'), profile('p-none'), profile('p-in-use'), profile('p-nearly')]
+    signIn('p-valid', NOW + 2 * HOUR)
+    signIn('p-lapsed', NOW - MIN)
+    signIn('p-in-use', NOW + 2 * HOUR)
+    signIn('p-nearly', NOW + 30_000) // inside the 60 s guard: as good as lapsed
+    h.sessions.set('p-in-use', ['s1'])
+    expect(queued()).toEqual(['p-valid'])
+  })
+
+  it('a token that lapses while the app runs leaves the queue; a session that renews it brings it back', () => {
+    h.profiles = [profile('p-a')]
+    signIn('p-a', NOW + 20 * MIN)
+    expect(queued()).toEqual(['p-a'])
+    vi.setSystemTime(NOW + 20 * MIN)
+    expect(queued()).toEqual([])
+    // Claude Code renews it when a session opens: the file is written again.
+    signIn('p-a', NOW + 9 * HOUR, NOW + 20 * MIN + 1_000)
+    expect(queued()).toEqual(['p-a'])
+  })
+
+  it('the primary\'s sign-in may be the user\'s own ~/.claude one', () => {
+    h.profiles = [profile('p-main', true), profile('p-other')]
+    signIn(null, NOW + 2 * HOUR)
+    expect(queued()).toEqual(['p-main'])
+  })
+
+  it('an account with a lapsed token or a session on it is never sent a request, however long the app runs', async () => {
+    h.profiles = [profile('p-lapsed'), profile('p-in-use')]
+    signIn('p-lapsed', NOW - MIN)
+    signIn('p-in-use', NOW + 48 * HOUR)
+    h.sessions.set('p-in-use', ['s1'])
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(24 * HOUR)
+    expect(h.requests).toEqual([])
+  })
+
+  it('its card is an idle card with no request behind it', async () => {
+    h.profiles = [profile('p-lapsed')]
+    signIn('p-lapsed', NOW - MIN)
+    const card = await accountUsageNow('p-lapsed')
+    expect(card.inSession).toBeFalsy()
+    expect(h.requests).toEqual([])
+  })
+})
+
+describe('pace', () => {
+  it('one request at a time, ten minutes apart, each account once in three hours', async () => {
+    h.profiles = ['p-1', 'p-2', 'p-3'].map((id) => profile(id))
+    for (const p of h.profiles) signIn(p.id, NOW + 48 * HOUR)
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 2 * CHECK_SPACING_MS)
+    expect(h.requests.map((r) => r.at - NOW)).toEqual([FIRST_CHECK_DELAY_MS, FIRST_CHECK_DELAY_MS + 10 * MIN, FIRST_CHECK_DELAY_MS + 20 * MIN])
+    // Each was read: none again until its three hours are up.
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS - 2 * CHECK_SPACING_MS - MIN)
+    expect(h.requests).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(2 * CHECK_SPACING_MS + MIN)
+    expect(h.requests.length).toBeGreaterThan(3)
+    for (let i = 1; i < h.requests.length; i++) expect(h.requests[i].at - h.requests[i - 1].at).toBeGreaterThanOrEqual(10 * MIN)
+  })
+
+  it('stop leaves no timer behind', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    startAccountUsageChecker()
+    stopAccountUsageChecker()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(h.requests).toEqual([])
+  })
+})
+
+describe('a 429 pauses the whole queue', () => {
+  it('nothing more is sent until its Retry-After, however far off; then the next account goes', async () => {
+    h.profiles = ['p-1', 'p-2', 'p-3'].map((id) => profile(id))
+    for (const p of h.profiles) signIn(p.id, NOW + 48 * HOUR)
+    h.status = 429
+    h.headers = { 'retry-after': String(7 * 3600) } // seven hours: kept, no cap
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    h.status = 200
+    h.headers = {}
+    const paused = await accountUsageNow('p-2')
+    expect(paused.rateLimitedUntil).toBe(NOW + FIRST_CHECK_DELAY_MS + 7 * HOUR)
+    await vi.advanceTimersByTimeAsync(7 * HOUR - 1_000)
+    expect(h.requests).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(h.requests).toHaveLength(2)
+    // One line for the pause and one for its end; none names an account.
+    expect(h.lines.filter((l) => l.includes('rate limited by'))).toHaveLength(1)
+    expect(h.lines.filter((l) => l.includes('rate limit pause on'))).toHaveLength(1)
+    expect(h.lines.join('\n')).not.toMatch(/p-\d|example\.test|synthetic/)
+  })
+})
+
+describe('a read refused for its sign-in', () => {
+  it('is not tried again until the account\'s credentials file is written again', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    h.status = 401
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    h.status = 200
+    await vi.advanceTimersByTimeAsync(12 * HOUR)
+    expect(h.requests).toHaveLength(1)
+    // Claude Code writes the sign-in again (a session opened on it, then ended).
+    signIn('p-1', Date.now() + 9 * HOUR, Date.now())
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
+    expect(h.requests).toHaveLength(2)
+  })
+
+  it('403 too', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    h.status = 403
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 12 * HOUR)
+    expect(h.requests).toHaveLength(1)
+  })
+
+  it('the primary: a sign-in written to the user\'s own ~/.claude clears the wait too', async () => {
+    h.profiles = [profile('p-main', true)]
+    signIn('p-main', NOW + 48 * HOUR)
+    signIn(null, NOW + 48 * HOUR, NOW - 2 * HOUR)
+    h.status = 401
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    h.status = 200
+    await vi.advanceTimersByTimeAsync(6 * HOUR)
+    expect(h.requests).toHaveLength(1)
+    // A sign-in outside the app, in the user's own folder.
+    signIn(null, Date.now() + 9 * HOUR, Date.now())
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
+    expect(h.requests).toHaveLength(2)
+  })
+
+  it('another account\'s sign-in does not clear it', async () => {
+    h.profiles = [profile('p-1'), profile('p-2')]
+    signIn('p-1', NOW + 48 * HOUR)
+    signIn('p-2', NOW + 48 * HOUR, NOW - 4 * HOUR)
+    h.status = 401
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + CHECK_SPACING_MS)
+    expect(h.requests).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(MIN)
+    signIn('p-2', Date.now() + 9 * HOUR, Date.now())
+    signIn(null, Date.now() + 9 * HOUR, Date.now()) // not the primary's folder for p-1
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
+    expect(h.requests).toHaveLength(3) // p-2 only
+    await vi.advanceTimersByTimeAsync(6 * HOUR)
+    expect(h.requests).toHaveLength(3)
+  })
+})
+
+describe('the log', () => {
+  it('a failed read is one line per kind in a run, naming no account; no line per account per try', async () => {
+    h.profiles = ['p-1', 'p-2', 'p-3'].map((id) => profile(id))
+    for (const p of h.profiles) signIn(p.id, NOW + 48 * HOUR)
+    h.status = 500
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 2 * CHECK_SPACING_MS)
+    expect(h.requests).toHaveLength(3)
+    expect(h.lines.filter((l) => l.includes('background usage read failed'))).toHaveLength(1)
+    expect(h.lines.join('\n')).not.toMatch(/p-\d|example\.test|synthetic/)
+  })
+})

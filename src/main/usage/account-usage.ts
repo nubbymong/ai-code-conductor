@@ -720,10 +720,61 @@ function signInProblemsNow(): SignInProblemLookup | undefined {
   } catch { return undefined }
 }
 
+/** The kinds of failed usage read already logged in this run. */
+const readFailuresLogged = new Set<string>()
+
+/** One log line the first time a usage read fails in a way (an HTTP status,
+ *  or no answer) in this run, and none after it: never a line per account per
+ *  try, and never an account id, an email or a token (nubbymong/aicc_planning#509). */
+function noteReadFailed(httpStatus: number | null): void {
+  const kind = httpStatus === null ? 'no answer' : `HTTP ${httpStatus}`
+  if (readFailuresLogged.has(kind)) return
+  readFailuresLogged.add(kind)
+  try { logWarn(`[account-usage] a background usage read failed (${kind}); the account keeps its newest reading. Later failures of this kind are not logged.`) } catch { /* the log must not break a read */ }
+}
+
 /** A token within 60 s of its expiry is treated as unusable, so a request that
  *  would 401 is not spent. */
 function tokenUsableNow(creds: Pick<StoredCreds, 'token' | 'expiresAt'>): boolean {
   return !!creds.token && !(creds.expiresAt > 0 && creds.expiresAt < Date.now() + 60_000)
+}
+
+/** The credentials files a profile's sign-in is read from, in order: its own,
+ *  then, for the primary, the user's own ~/.claude (as readProfileToken). */
+function credentialFilesOf(profileId: string, isPrimary: boolean): string[] {
+  const files = [path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json')]
+  if (isPrimary) files.push(path.join(os.homedir(), '.claude', '.credentials.json'))
+  return files
+}
+
+/** What a credentials file said of its access token, by the file's size and
+ *  time: whether there is one, and its expiry. Nothing else of it is kept. */
+const storedExpiry = new Map<string, { stamp: string; token: boolean; expiresAt: number }>()
+
+/**
+ * Whether the profile's stored access token is still valid now
+ * (nubbymong/aicc_planning#509): the first of its credentials files there is,
+ * read for whether it holds an access token and when it expires, nothing
+ * more, and only again once the file changes. False with no file, one that
+ * cannot be read, or a token that has lapsed (the 60 s guard of
+ * tokenUsableNow). Read only, and sync, for the background check's queue: an
+ * account whose token lapsed is not queued, and its card is an estimate.
+ */
+function storedTokenValid(profileId: string, isPrimary: boolean): boolean {
+  for (const file of credentialFilesOf(profileId, isPrimary)) {
+    let stamp: string
+    try { const st = fs.statSync(file); stamp = `${st.size}:${st.mtimeMs}` } catch { continue }
+    let seen = storedExpiry.get(file)
+    if (!seen || seen.stamp !== stamp) {
+      try {
+        const oauth = (JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown } })?.claudeAiOauth
+        seen = { stamp, token: typeof oauth?.accessToken === 'string' && oauth.accessToken.length > 0, expiresAt: typeof oauth?.expiresAt === 'number' ? oauth.expiresAt : 0 }
+      } catch { return false }
+      storedExpiry.set(file, seen)
+    }
+    return tokenUsableNow({ token: seen.token ? 'present' : null, expiresAt: seen.expiresAt })
+  }
+  return false
 }
 
 /** An account's `off` result: names from the profile list only, nothing read. */
@@ -811,11 +862,25 @@ export function lastKnownUsage(): AccountUsage[] {
  * read at all: it shows that session's figure (inSessionUsage).
  */
 export async function fetchAccountUsage(profileId: string): Promise<AccountUsage> {
+  return (await readAccountUsage(profileId)).usage
+}
+
+/** One background check's result, with what went out for it: `tried` when
+ *  a usage read was asked for (signed in, a valid token), and `fetched` its
+ *  answer (undefined when a rate limit pause held it back). */
+interface AccountRead {
+  usage: AccountUsage
+  tried: boolean
+  fetched?: RawResult
+}
+
+async function readAccountUsage(profileId: string): Promise<AccountRead> {
+  const done = (usage: AccountUsage | Promise<AccountUsage>): Promise<AccountRead> => Promise.resolve(usage).then((u) => ({ usage: u, tried: false }))
   const profiles = listProfiles()
   const profile = profiles.find((p) => p.id === profileId)
   // D5: Claude Code switched off (or its setting unreadable) reads nothing:
   // before the credential file is located, before any GET.
-  if (!claudeAccountDataAllowed()) return offUsage(profile, profileId)
+  if (!claudeAccountDataAllowed()) return done(offUsage(profile, profileId))
   hydrateSnapshots()
   const isPrimary = !!profile?.isPrimary
   const active = profile ? isAccountActive(profile) : true
@@ -829,18 +894,18 @@ export async function fetchAccountUsage(profileId: string): Promise<AccountUsage
     buckets: [],
     fetchedAt: Date.now(),
   }
-  if (!profile) return { ...base, detail: 'unknown profile' }
+  if (!profile) return done({ ...base, detail: 'unknown profile' })
 
   // Parked account: list it, but send nothing: a request for a card that only
   // needs to say "inactive" burns one against the rate limit. Return before
   // readProfileToken/fetch so none of that runs.
-  if (!active) return { ...base, status: 'inactive' }
+  if (!active) return done({ ...base, status: 'inactive' })
 
   // An account a running session uses (plan P2; aicc_planning#378): its usage
   // is that session's own status line figure, so it is never fetched, the
   // primary as any other, whatever the figure's age, its credits or whether
   // one has arrived yet (inSessionUsage).
-  if (hasRunningSession(profileId)) return inSessionUsage(base, profileId, isPrimary)
+  if (hasRunningSession(profileId)) return done(inSessionUsage(base, profileId, isPrimary))
 
   const creds = await readProfileToken(profileId, isPrimary)
   const signedIn = creds.signedIn
@@ -854,16 +919,16 @@ export async function fetchAccountUsage(profileId: string): Promise<AccountUsage
   // account than its label, must be signed in again (as its own account): no
   // request. A profile with no sign-in at all says that first.
   const problem = signedIn ? signInProblemOf(profileId) : null
-  if (problem) return resolveUsageOutcome(base, { signedIn, tokenUsable: false, signInProblem: problem }, undefined)
+  if (problem) return done(resolveUsageOutcome(base, { signedIn, tokenUsable: false, signInProblem: problem }, undefined))
 
   let fetched: RawResult | undefined
+  const tried = signedIn && tokenUsable && !!token
   if (signedIn && tokenUsable && token) {
     const t = token
     fetched = await readUsageThroughPause(() => fetchUsageRaw(t))
-    // A rate limit has its one line for the pause (usage-rate-limit.ts).
-    if (fetched && !fetched.ok && fetched.httpStatus && fetched.httpStatus !== 401 && fetched.httpStatus !== 403 && fetched.httpStatus !== 429) {
-      logWarn(`[account-usage] fetch failed profile=${profileId} http=${fetched.httpStatus}`)
-    }
+    // A rate limit has its one line for the pause (usage-rate-limit.ts);
+    // any other failure one line per kind per run, naming no account.
+    if (fetched && !fetched.ok && fetched.httpStatus !== 429) noteReadFailed(fetched.httpStatus)
   }
 
   // A failed read falls back to the newest reading held, whatever brought it.
@@ -874,15 +939,27 @@ export async function fetchAccountUsage(profileId: string): Promise<AccountUsage
     rememberReading(profileId, snap, true)
     saveSnapshotsNow()
   }
-  return result
+  return fetched ? { usage: result, tried, fetched } : { usage: result, tried }
 }
 
 // -- What the page shows: what main holds, never a request (#509) --
 
-/** When the profile's credentials file was last written (epoch ms), or null
- *  when it cannot be read. Stat only: nothing in it is read. */
+/** When the profile's sign-in was last written (epoch ms), or null when no
+ *  credentials file of it can be read: its own file, and, for the primary,
+ *  the user's own ~/.claude one too, whichever was written later (a sign-in
+ *  outside the app is the primary's sign-in too; nubbymong/aicc_planning#509).
+ *  Stat only: nothing in them is read. */
 function signInWrittenAt(profileId: string): number | null {
-  try { return fs.statSync(path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json')).mtimeMs } catch { return null }
+  let isPrimary = false
+  try { isPrimary = !!listProfiles().find((p) => p.id === profileId)?.isPrimary } catch { isPrimary = false }
+  let newest: number | null = null
+  for (const file of credentialFilesOf(profileId, isPrimary)) {
+    try {
+      const m = fs.statSync(file).mtimeMs
+      if (Number.isFinite(m) && (newest === null || m > newest)) newest = m
+    } catch { /* not there */ }
+  }
+  return newest
 }
 
 /** Whether the profile's sign-in was written after `at`. */
@@ -985,28 +1062,35 @@ export async function streamAccountsUsageNow(
 
 // -- The background checker (#509) --
 
-/** The profiles the checker may read now: Claude Code on, active, and no
- *  session open on them. */
+/** The profiles the checker may read now (nubbymong/aicc_planning#509):
+ *  Claude Code on, active, no session open on them, and a stored access
+ *  token that is still valid (storedTokenValid). An account whose token has
+ *  lapsed is never queued: nothing renews it but Claude Code, when a session
+ *  opens on it. */
 function checkCandidates(): string[] {
   if (!claudeAccountDataAllowed()) return []
   hydrateSnapshots()
-  return listProfiles().filter((p) => isAccountActive(p) && !hasRunningSession(p.id)).map((p) => p.id)
+  return listProfiles()
+    .filter((p) => isAccountActive(p) && !hasRunningSession(p.id) && storedTokenValid(p.id, !!p.isPrimary))
+    .map((p) => p.id)
 }
 
-/** One check, as the checker counts it: a fresh reading is `ok`; an account
- *  that must sign in again (no sign-in, a duplicate or wrong-account
- *  profile) is `needs-login`, not checked again
- *  until its sign-in is written or IDLE_CHECK_INTERVAL_MS has passed; a check
- *  that ran into a rate limit pause is the host's, not the account's;
- *  anything else failed (the account's own back-off). An account that took a
- *  session meanwhile is not read and counts as `ok` until its next turn. */
+/** One check, as the checker counts it (usage-checker.ts CheckOutcome): a
+ *  fresh reading is `ok`; a read refused for its sign-in (HTTP 401 or 403)
+ *  is `refused`; one that drew a rate limit is `rate-limited`; one that
+ *  went out and failed otherwise is `failed`; an account that must sign in
+ *  again is `needs-login`; nothing sent because a pause held is `paused`;
+ *  an account that stopped being one to read (a session opened on it, its
+ *  token lapsed, it was parked or Claude Code switched off) is `skipped`. */
 async function checkOne(profileId: string): Promise<CheckOutcome> {
-  if (hasRunningSession(profileId)) return 'ok'
-  const r = await fetchAccountUsage(profileId)
-  if (r.status === 'ok' && !r.stale) return 'ok'
-  if (r.status === 'off' || r.status === 'inactive' || r.inSession) return 'ok'
+  if (hasRunningSession(profileId)) return 'skipped'
+  const { usage: r, tried, fetched } = await readAccountUsage(profileId)
   if (r.status === 'needs-login') return 'needs-login'
-  if (usageHostPauses.anyPausedUntil() !== null) return 'rate-limited'
+  if (!tried || r.inSession) return 'skipped'
+  if (!fetched) return 'paused'
+  if (fetched.ok) return r.status === 'ok' && !r.stale ? 'ok' : 'failed'
+  if (fetched.httpStatus === 401 || fetched.httpStatus === 403) return 'refused'
+  if (fetched.httpStatus === 429) return 'rate-limited'
   return 'failed'
 }
 
@@ -1019,7 +1103,8 @@ function checkerOf(): UsageChecker {
       lastReadingAt: (id) => newestFigure(id)?.fetchedAt ?? null,
       signInChangedSince,
       check: checkOne,
-      pausedUntil: () => usageHostPauses.anyPausedUntil(),
+      // Every Claude Code account reads from one host: its pause holds them all.
+      pausedUntil: () => usageHostPauses.pausedUntil(USAGE_HOST),
     })
   }
   return checker
@@ -1045,4 +1130,4 @@ function accountUsageQueue(): ReadonlyMap<string, CheckSchedule> {
 /** Test seam: the checker main would start, with its state. */
 export function _usageCheckerForTest(): UsageChecker { return checkerOf() }
 /** Test seam: drop the checker and every host pause. */
-export function _resetUsageCheckerForTest(): void { checker?.stop(); checker = null; usageHostPauses.reset() }
+export function _resetUsageCheckerForTest(): void { checker?.stop(); checker = null; usageHostPauses.reset(); storedExpiry.clear(); readFailuresLogged.clear() }
