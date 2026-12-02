@@ -17,7 +17,7 @@
  * never by an argument, and nothing of any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
@@ -121,11 +121,15 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ helperOnly: true, ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(AWAY)
   })
 
-  it('helperPostConnect: the command, then a Terminal only tab\'s container entry, joined by &&; none for spaces only', () => {
+  it('helperPostConnect: the command, then a Terminal only tab\'s container entry, joined by &&, then the one line after it; none for spaces only', () => {
     const runtime = { type: 'container' as const, container: 'dev', sudo: true }
-    expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, true)).toBe('cd /srv && sudo docker exec -it dev bash')
+    expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, true)).toBe(`cd /srv && sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
     expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, false)).toBe('cd /srv')
-    expect(helperPostConnect({ runtime }, true)).toBe('sudo docker exec -it dev bash')
+    expect(helperPostConnect({ runtime }, true)).toBe(`sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
+    // A legacy docker post-connect command is the command, as it is written: no line after it.
+    expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
+    // planning #488's review (NIT): the line is fixed, neutral text that any sh-family shell prints.
+    expect(CONTAINER_LEFT).toBe("printf '\\n[Back on the machine, outside the container.]\\n'")
     expect(helperPostConnect({ runtime }, false)).toBeUndefined()
     expect(helperPostConnect({ postCommand: ' \t ' }, true)).toBeUndefined()
     expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
@@ -207,6 +211,10 @@ describe('route: a Claude Code tab', () => {
     expect(HELPER_ONLY_STEP.containerUnread).toMatch(/Runtime settings/)
     expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('sudo')
     expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/post-connect command/)
+    // planning #488's review (NIT): a Terminal only tab's container entry is
+    // run as a post-connect step too, so the reason and its step name it.
+    expect(ROUTE_WHY.postCommandShell).toMatch(/runs a post-connect command or a container entry only in one of those/)
+    expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/for a Terminal only tab in a container, set its Runtime to On the host/)
   })
 })
 
@@ -324,10 +332,10 @@ describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its
   // joined by &&, as the usual path types the two.
   it('a Terminal only tab in a container: its entry, after its command; a partner never enters one', () => {
     const runtime = { type: 'container' as const, container: 'dev' }
-    expect(plainTerminalOf('s-1', { runtime })).toEqual({ partner: false, postCommand: 'docker exec -it dev bash' })
-    expect(plainTerminalOf('s-1', { runtime: { ...runtime, sudo: true, engine: 'podman' as const, containerDir: '/work' } })).toEqual({ partner: false, postCommand: 'sudo podman exec -it -w /work dev bash' })
-    expect(plainTerminalOf('s-1', { runtime: { ...runtime, mode: 'start' as const } })).toEqual({ partner: false, postCommand: 'docker start -ai dev' })
-    expect(plainTerminalOf('s-1', { postCommand: 'cd /srv', runtime })).toEqual({ partner: false, postCommand: 'cd /srv && docker exec -it dev bash' })
+    expect(plainTerminalOf('s-1', { runtime })).toEqual({ partner: false, postCommand: `docker exec -it dev bash; ${CONTAINER_LEFT}` })
+    expect(plainTerminalOf('s-1', { runtime: { ...runtime, sudo: true, engine: 'podman' as const, containerDir: '/work' } })).toEqual({ partner: false, postCommand: `sudo podman exec -it -w /work dev bash; ${CONTAINER_LEFT}` })
+    expect(plainTerminalOf('s-1', { runtime: { ...runtime, mode: 'start' as const } })).toEqual({ partner: false, postCommand: `docker start -ai dev; ${CONTAINER_LEFT}` })
+    expect(plainTerminalOf('s-1', { postCommand: 'cd /srv', runtime })).toEqual({ partner: false, postCommand: `cd /srv && docker exec -it dev bash; ${CONTAINER_LEFT}` })
     expect(plainTerminalOf('s-1', { postCommand: 'sudo docker exec -it dev sh' })).toEqual({ partner: false, postCommand: 'sudo docker exec -it dev sh' })
     expect(plainTerminalOf('s-1', { runtime: { type: 'host' } })).toEqual({ partner: false })
     expect(plainTerminalOf('s-1-partner', { runtime })).toEqual({ partner: true })

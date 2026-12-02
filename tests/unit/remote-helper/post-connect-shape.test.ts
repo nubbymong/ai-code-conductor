@@ -11,6 +11,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { callsSudoByName, postCommandOpensShell, simpleCommands } from '../../../src/shared/post-connect-shape'
+import { CONTAINER_LEFT } from '../../../src/main/remote-helper/route'
 
 const OPENS: Array<[string, string]> = [
   ['a login shell as root', 'sudo -i'],
@@ -178,6 +179,7 @@ const BY_NAME: Array<[string, string]> = [
   ['in backquotes', 'echo `sudo cat /etc/x`'],
   ['quoted (a function is still found by its name)', "'sudo' -v"],
   ['a container entry the app composes', 'cd /srv && sudo docker exec -it dev bash'],
+  ['a container entry the app composes, with its line after it', `cd /srv && sudo docker exec -it dev bash; ${CONTAINER_LEFT}`],
 ]
 const NOT_BY_NAME: Array<[string, string]> = [
   ['a script', './bring-up.sh'],
@@ -193,6 +195,7 @@ const NOT_BY_NAME: Array<[string, string]> = [
   ['an argument', 'echo sudo'],
   ['a comment', 'cd /srv # sudo -v'],
   ['make', 'make install'],
+  ['a container entry with no sudo, with its line after it', `./bring-up.sh && docker exec -it dev bash; ${CONTAINER_LEFT}`],
   ['nothing', '   '],
 ]
 

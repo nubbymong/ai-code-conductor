@@ -365,6 +365,9 @@ export class FakeHolder {
   private lastSudo = 0
   /** Each answer the app gave an open sudo ask, in order (`secret` undefined: declined). */
   readonly sudoAnswers: Array<{ ask: number; secret: string | undefined }> = []
+  /** planning #488 review: the caps each connection's hello.ack named, in
+   *  order, kept after it closes (an end's own link is gone once it ends). */
+  readonly acks: string[][] = []
 
   constructor(readonly sid: string, readonly label: string, readonly store: string) {
     this.endpoint = `\\\\.\\pipe\\aicc-helper-${sid}-${hex(16)}`
@@ -506,6 +509,7 @@ export class FakeHolder {
           if (m.t !== 'hello.ack') { conn.close(); return }
           conn.acked = true
           conn.ackedCaps = Array.isArray(m.caps) ? (m.caps as string[]) : []
+          this.acks.push([...conn.ackedCaps])
           continue
         }
         this.requests.push(m)

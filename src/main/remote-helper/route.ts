@@ -180,9 +180,10 @@ export const ROUTE_WHY = {
    *  would start it on the machine itself. */
   containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), so the usual SSH path refuses it and says why',
   /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
-   *  command on a machine whose login shell is not of the sh family (fish,
-   *  tcsh), as the machine's Check reads it (machines.ts shellIsSh). */
-  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview',
+   *  command, or (planning #488) a Terminal only tab's container entry, on a
+   *  machine whose login shell is not of the sh family (fish, tcsh), as the
+   *  machine's Check reads it (machines.ts shellIsSh). */
+  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview',
   /** 2.1.3-beta.26 (planning #486; D8, D14): a CLI tab's post-connect command
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
    *  where the usual path starts the CLI inside it. */
@@ -237,7 +238,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
   containerUnread: 'mend its config\'s Runtime settings (the container name or folder), then Restart',
-  postCommandShell: 'remove its config\'s post-connect command, then Restart',
+  postCommandShell: 'remove its config\'s post-connect command (and, for a Terminal only tab in a container, set its Runtime to On the host), then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
@@ -342,6 +343,17 @@ export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: bo
 }
 
 /**
+ * planning #488's review (NIT): the one line a Terminal only tab shows when
+ * its container entry returns, before its login shell on the machine takes
+ * the tab (the plain wrapper's exec), so leaving the container is not
+ * silent. Neutral: it holds whether the container's shell ended, the entry
+ * failed (the engine said why above it), or the command before it failed
+ * and the entry never ran. Fixed text with no quote, percent sign or
+ * backslash but printf's two line ends; printf is in every sh-family shell.
+ */
+export const CONTAINER_LEFT = "printf '\\n[Back on the machine, outside the container.]\\n'"
+
+/**
  * 2.1.3-beta.26 (planning #488): the text a tab's login shell runs through
  * the helper before its shell or its CLI (the post-connect wrappers'
  * AICC_POST_CONNECT): its config's own post-connect command and, when
@@ -352,12 +364,16 @@ export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: bo
  * it does not accept (the route keeps such a tab on the usual path, which
  * says so). Undefined when there is none (a command of spaces only is none).
  * A legacy docker post-connect command is the command, as it is written.
+ * planning #488's review (NIT): after an entry, CONTAINER_LEFT, whatever
+ * the two before it did.
  */
 export function helperPostConnect(ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>, entersContainer: boolean): string | undefined {
   const own = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
   const entry = entersContainer ? composeRuntimeCommand(ssh.runtime) : undefined
   const parts = [own, entry].filter((c): c is string => c !== undefined)
-  return parts.length > 0 ? parts.join(' && ') : undefined
+  if (parts.length === 0) return undefined
+  const text = parts.join(' && ')
+  return entry !== undefined ? `${text}; ${CONTAINER_LEFT}` : text
 }
 
 /** 2.1.3-beta.26 (planning #488): whether a config's container settings

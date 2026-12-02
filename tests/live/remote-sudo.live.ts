@@ -63,6 +63,7 @@ import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../
 import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
+import { CONTAINER_LEFT } from '../../src/main/remote-helper/route'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
 import type { SSHOptions } from '../../src/main/ssh-options'
 
@@ -217,7 +218,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     // The container is alpine, which has no bash: its Runtime names sh, as a legacy `... exec -it <name> sh` line does.
     const tab = plainTab(id, { runtime: { type: 'container', container: box, sudo: true, shell: 'sh' }, sudoPassword: password })
     try {
-      expect(tab.spec.env.AICC_POST_CONNECT).toBe(`sudo docker exec -it ${box} sh`)
+      expect(tab.spec.env.AICC_POST_CONNECT).toBe(`sudo docker exec -it ${box} sh; ${CONTAINER_LEFT}`)
       expect(tab.spec.argv.join(' ')).not.toContain(box)
       await typeUntil(tab.pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => tab.out().includes('inside-the-box'))
       const inside = tab.out().length
@@ -228,6 +229,9 @@ describe('sudo and containers through the session helper (planning #488)', () =>
       inUse = 0
     }
     note('box-shown', tab.out())
+    // planning #488's review (NIT): leaving the container says so, once, before the machine's shell.
+    expect(tab.out().split('[Back on the machine, outside the container.]').length - 1).toBe(1)
+    expect(tab.out().indexOf('[Back on the machine, outside the container.]')).toBeGreaterThan(tab.out().indexOf('inside-the-box'))
     expect(tab.out()).not.toContain('[sudo] password')
     expect(logs.some((l) => l === `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)).toBe(true)
   })

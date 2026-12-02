@@ -739,8 +739,12 @@ post-connect command, the config's command (if any), then `&&`, then the
 container's entry the app composes (`composeRuntimeCommand`,
 `src/shared/container-command.ts`: `[sudo ]<engine> exec -it [-w <dir>
 ]<name> <shell>`, or `[sudo ]<engine> start -ai <name>`), as the usual path
-types the two; the Runtime's own sudo is answered as above. Leaving the
-container leaves the tab at its login shell on the machine. A partner
+types the two; the Runtime's own sudo is answered as above. After the
+entry comes one fixed line (`CONTAINER_LEFT`, `route.ts`; planning #488's
+review), `printf` of `[Back on the machine, outside the container.]`, which
+holds whether the container's shell ended or the entry failed; then the
+tab's login shell on the machine takes it. A legacy docker post-connect
+command is the command as written, with no line after it. A partner
 terminal never enters it. A CLI tab whose config runs in a container keeps
 the usual SSH path (a Codex tab starts nothing): its CLI would run inside the
 container, where the helper, and with it the status line, hook events, tools

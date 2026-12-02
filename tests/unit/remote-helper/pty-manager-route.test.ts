@@ -53,7 +53,7 @@ import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-
 import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { CONTAINER_LEFT, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -729,7 +729,7 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     const id = 'route-plain-container'
     const { holder, launch } = await startPlain(id, { ...SSH_TAB, postCommand: 'cd /srv', runtime: { type: 'container', engine: 'podman', container: 'dev-box', containerDir: '/work' } })
     expect(launch.argv).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_WRAPPER, '/bin/bash'])
-    expect(launch.env[POST_CONNECT_ENV]).toBe('cd /srv && podman exec -it -w /work dev-box bash')
+    expect(launch.env[POST_CONNECT_ENV]).toBe(`cd /srv && podman exec -it -w /work dev-box bash; ${CONTAINER_LEFT}`)
     expect(launch.argv.join(' ')).not.toContain('dev-box')
     expect(logs.join('\n')).not.toContain('dev-box')
     // No saved sudo password: none of sudo's variables.
@@ -746,7 +746,7 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
   it('a saved sudo password: its launch carries a new token, the store, the session and the helper\'s path, never the password; its connection acks sudo; the first ask with that token is answered with it, once; nothing secret is logged', async () => {
     const id = 'route-plain-sudo'
     const { holder, launch } = await startSudo(id, { runtime: { type: 'container', container: 'dev', sudo: true } })
-    expect(launch.env[POST_CONNECT_ENV]).toBe('sudo -v && tmux attach && sudo docker exec -it dev bash')
+    expect(launch.env[POST_CONNECT_ENV]).toBe(`sudo -v && tmux attach && sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
     const token = launch.env.AICC_SUDO_TOKEN
     expect(token).toMatch(/^[0-9a-f]{64}$/)
     expect(launch.env.AICC_SUDO_SESSION).toBe(holder.sid)
@@ -784,7 +784,7 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
   it('a Terminal only tab in a container whose engine needs sudo, with no command of its own: its entry is the command, its launch carries a token, and the first ask with it is answered, once', async () => {
     const id = 'route-plain-box-sudo'
     const { holder, launch } = await startSudo(id, { postCommand: undefined, runtime: { type: 'container', container: 'dev', sudo: true } })
-    expect(launch.env[POST_CONNECT_ENV]).toBe('sudo docker exec -it dev bash')
+    expect(launch.env[POST_CONNECT_ENV]).toBe(`sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
     const token = launch.env.AICC_SUDO_TOKEN
     expect(token).toMatch(/^[0-9a-f]{64}$/)
     expect(JSON.stringify(launch)).not.toContain(SUDO_SECRET)

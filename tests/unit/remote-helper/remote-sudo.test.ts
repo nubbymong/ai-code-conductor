@@ -17,12 +17,17 @@
  *   the window; nothing secret is logged.
  */
 import { EventEmitter } from 'events'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { RemoteDriver, SUDO_ANSWER_WINDOW_MS, SUDO_ENV, SUDO_STEP, newSudoToken, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, sudoLaunchEnv, type SudoLaunch } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { HolderError } from '../../../src/main/session-helper/connection'
-import type { SudoAskFrame } from '../../../src/main/session-helper/protocol'
+import { readRecord, type SudoAskFrame } from '../../../src/main/session-helper/protocol'
+import { FakeHolder } from '../main/session-helper-fake-holder'
+import { FakeSsh, result } from './fake-ssh'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -245,5 +250,41 @@ describe('the driver answers its launch\'s sudo ask once', () => {
     expect(all).not.toContain(SECRET)
     expect(all).not.toContain(TOKEN)
     expect(all).not.toContain('[sudo] password')
+  })
+})
+
+// planning #488's review (NIT; the reviewer's mutant M4 drops `tabs &&` from
+// connectOnce's sudo ack): only the tab's own connection answers sudo asks.
+// A link of the driver's own (an end, a leftover's end, an end sent again)
+// acks no sudo, even while its answer is still to give, so an ask is never
+// passed to a link that does not watch for it.
+describe('a link that is not the tab\'s own acks no sudo', () => {
+  it('End over a link of its own, from a driver whose sudo answer is still to give: its hello.ack names no sudo', async () => {
+    const store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-sudo-end-'))
+    try {
+      const id = 'sudo-end-kept'
+      const holder = new FakeHolder(remoteSessionId(id), id, store)
+      holder.caps = [...holder.caps, 'sudo']
+      const rec = readRecord({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }, 'unix')
+      if (!rec) throw new Error('the test\'s own record does not read')
+      const ssh = new FakeSsh({
+        answer: (c) => (c.script === 'unsession' ? { stdout: result(c.values[0], {}) } : { code: 1 }),
+        bridge: () => (holder.ended ? null : holder.connect()),
+      })
+      const logs: string[] = []
+      const d = new RemoteDriver({
+        appPtyId: id, machine: MACHINE, installId: 'f'.repeat(32), runner: ssh, log: (l) => { logs.push(l) },
+        spec: { argv: ['/bin/bash', '-il'], cwd: '/home/dev', env: {}, cols: 80, rows: 24 },
+        sudo: { token: TOKEN, secret: SECRET },
+      })
+      expect(await d.endKept(rec)).toEqual({ ok: true })
+      expect(holder.ended).toBe(true)
+      expect(holder.acks.length).toBeGreaterThan(0)
+      for (const caps of holder.acks) expect(caps).not.toContain('sudo')
+      expect(holder.sudoAnswers).toEqual([])
+      expect(logs.join('\n')).not.toContain(SECRET)
+    } finally {
+      fs.rmSync(store, { recursive: true, force: true })
+    }
   })
 })
