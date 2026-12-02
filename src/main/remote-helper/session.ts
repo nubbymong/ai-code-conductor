@@ -301,6 +301,16 @@ const BASH_NOT_POSIX = '[ -n "${BASH_VERSION-}" ] && ! shopt -oq posix'
  *  function named after a special builtin when it parses the line. */
 const EXIT_AS_ASKED = `eval 'exit() { set -- "\${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "\${1-$?}"; trap - EXIT; builtin logout "$1"; }'`
 
+/** bash only: the wrapper's own functions (`names`) forgotten before the
+ *  shell takes its place. bash is the one sh-family shell that exports a
+ *  function, under an rc file's `set -a`, so without this `exit` and
+ *  `logout` would reach the shell after the command and every bash started
+ *  from it, where an `exit` would pass by a script's EXIT trap. bash run as
+ *  `sh` too: it exports functions in its POSIX mode as well. */
+export function forgetOnBash(names: string): string {
+  return `if [ -n "\${BASH_VERSION-}" ]; then unset -f ${names}; fi`
+}
+
 /**
  * 2.1.3-beta.26 (planning #485, its review fix round and recheck C2): the
  * `-c` text that runs `onStop` (fixed text of the app's) when Ctrl-C stops
@@ -345,15 +355,17 @@ export function postConnectStopGuard(onStop: string): string {
  * Ctrl-C while the command runs: postConnectStopGuard (the tab is left at an
  * interactive shell, as the usual path's typed line leaves a prompt). The
  * wrapper's own variable is unset on every way out (an rc file's `set -a`
- * would export it into the shell after).
+ * would export it into the shell after), and on bash its own functions are
+ * forgotten (forgetOnBash; planning #485, found with #486).
  */
 export const POST_CONNECT_WRAPPER = [
   `aicc_post_connect=$${POST_CONNECT_ENV}`,
   `unset ${POST_CONNECT_ENV}`,
-  postConnectStopGuard('unset aicc_post_connect; exec "$0" -i'),
+  postConnectStopGuard(`unset aicc_post_connect; ${forgetOnBash('exit logout')}; exec "$0" -i`),
   'eval "$aicc_post_connect"',
   'trap - INT EXIT HUP',
   'unset aicc_post_connect',
+  forgetOnBash('exit logout'),
   'exec "$0" -i',
 ].join('; ')
 

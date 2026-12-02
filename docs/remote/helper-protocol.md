@@ -569,7 +569,7 @@ pre-launch step in that same terminal, only on an sh-family login shell:
 the app's fixed text (`POST_CONNECT_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'unset aicc_post_connect; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'unset aicc_post_connect; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; exec "$0" -i
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'unset aicc_post_connect; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'unset aicc_post_connect; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i
 ```
 
 The command is the user's own saved text. It is carried in the launch's `env`
@@ -583,7 +583,11 @@ set only while the command runs: on bash outside its POSIX mode an EXIT trap,
 which its `-c` path runs after Ctrl-C, with `exit`, `logout` and the
 helper's hangup passing by it; on any other sh-family shell a trap on INT;
 planning #485 recheck C2). `exit` in the command ends the terminal with its
-status, as it ends the usual path's connection. A command with a sudo password saved for it, or on a login shell
+status, as it ends the usual path's connection. On bash the wrapper's own
+functions (`exit` and `logout`) are forgotten before the shell takes its
+place (`forgetOnBash`): bash exports a function under an rc file's `set -a`
+(in its POSIX mode too), and they would reach the shell after the command
+and every bash started from it (found with planning #486). A command with a sudo password saved for it, or on a login shell
 outside the sh family, keeps the usual SSH path. Not built yet: change 10's
 "shown on the consent screen" (the command is not shown before it runs on
 the helper path, as it is not on the usual path, which types it at the first

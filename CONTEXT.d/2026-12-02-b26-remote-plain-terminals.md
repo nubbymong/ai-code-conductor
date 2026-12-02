@@ -99,3 +99,10 @@ old SSH branch whatever the switch said, and a Codex config's plain terminals st
   `false; exit` end with 7 and 1, a hangup ends
   with 129, and the command's export and cd carry over. The known issue is gone; the live job
   now sends Ctrl-C to a loop too, and checks that `exit 3` in the command ends the tab with 3.
+- **Found with #486: the wrapper's own functions.** bash exports a function under an rc file's
+  `set -a` (in its POSIX mode too), so the wrapper's `exit` and `logout` reached the shell after
+  the command and every bash started from it, where an `exit` passed by a script's EXIT trap.
+  `forgetOnBash` (`session.ts`) unsets them on bash before the shell takes its place, on both
+  ways out (after the command, and from the stop guard). Probed under Git for Windows' bash
+  with `BASH_ENV` holding `set -a`: the functions were in the next shell's environment before,
+  and are not now.

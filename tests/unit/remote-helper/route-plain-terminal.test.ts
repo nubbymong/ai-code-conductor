@@ -17,7 +17,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { HELPER_ONLY_STEP, PLAIN_WHY, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
+import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
 import { HolderError } from '../../../src/main/session-helper/connection'
@@ -204,7 +204,18 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
   // command runs (the live job's Ctrl-C steps read both on a real host).
   it('the wrapper takes the command from its variable, unsets that before running it, sets the stop guard only while it runs, then starts the shell again, interactive, in its place', () => {
     expect(POST_CONNECT_ENV).toBe('AICC_POST_CONNECT')
-    expect(POST_CONNECT_WRAPPER).toBe(`aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; ${postConnectStopGuard('unset aicc_post_connect; exec "$0" -i')}; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; exec "$0" -i`)
+    const forget = 'if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi'
+    expect(POST_CONNECT_WRAPPER).toBe(`aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; ${postConnectStopGuard(`unset aicc_post_connect; ${forget}; exec "$0" -i`)}; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; ${forget}; exec "$0" -i`)
+  })
+
+  // Found with planning #486, a #485 fix: bash, outside its POSIX mode and
+  // in it, exports a function under an rc file's `set -a`, so the wrapper's
+  // exit and logout reached the shell after the command, and every bash
+  // started from it, where an exit passed by a script's EXIT trap. They are
+  // forgotten on bash before the shell takes its place, on both ways out
+  // (post-connect-sh.test.ts runs it on bash in CI, under BASH_ENV).
+  it('on bash the wrapper forgets its own functions before the shell takes its place; no other shell exports one', () => {
+    expect(forgetOnBash('exit logout')).toBe('if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi')
   })
 
   it('the stop guard: bash outside its POSIX mode by EXIT (exit, logout and a hangup pass by it), every other sh-family shell by INT', () => {
