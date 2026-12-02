@@ -1,25 +1,33 @@
 // The Account usage page as a grid (nubbymong/aicc_planning#445, the approved
-// mockup v1): each card's state and the figures it is sorted by, which band it
-// falls in, which account has the most room, the summary's counts, and the
-// rule that the order only changes once the readings have settled. Pure: no
-// React, no IPC, no store. The page (AccountUsagePanel.tsx) builds an entry
-// per card with `usageRowEntry` (a Claude Code profile's reading) or
-// `accountViewEntry` (a registry account's provider-neutral view) and draws
-// what `arrangeCards` gives back.
-import { USAGE_DETAIL_RENEWING, type AccountUsage, type UsageBucket } from '../../shared/usage-types'
-import type { ProfileAuthInfo } from '../../shared/account-auth'
+// mockup v1; regrouped by #510, read as used by #507, projected by #509): each
+// card's state and the figures it is sorted by, which group it falls in, which
+// free account has the most room, the summary's counts, and the rule that the
+// order only changes once the readings have settled. Pure: no React, no IPC,
+// no store. The page (AccountUsagePanel.tsx) builds an entry per card with
+// `usageRowEntry` (a Claude Code profile's reading) or `accountViewEntry` (a
+// registry account's provider-neutral view) and draws what `arrangeCards`
+// gives back.
+//
+// Every figure here is the share USED (0-100), as the meters show it. A window
+// whose reset time has passed reads 0% used: an account not used since has
+// used none of its new window, so the page projects that without a request
+// (#509). The windows are the ones the reading reports: an account with no 5h
+// window is measured by its weekly one, never pushed down for lacking one.
+import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { AccountView, ProviderAccountUsageView, ProviderId } from '../../shared/providers'
 import { isProviderId } from '../../shared/providers/ids'
 import { bucketPastReset, isModelBucket } from '../../shared/usage-labels'
 
 // --- Sort and filter, kept per viewer in the saved settings ---
 
-/** What the cards are sorted by: the 5h window left, the week left, or name. */
+/** What the cards are sorted by: the room left in the tightest window the
+ *  account reports (its 5h window, else its weekly one), the week, or name.
+ *  The saved keys are kept as they were ('5h' is the room sort). */
 export type UsageSortKey = '5h' | 'weekly' | 'name'
 export const USAGE_SORT_KEYS: readonly UsageSortKey[] = ['5h', 'weekly', 'name']
 export const USAGE_SORT_LABEL: Readonly<Record<UsageSortKey, string>> = Object.freeze({
-  '5h': '5h left',
-  weekly: 'Weekly left',
+  '5h': 'Room',
+  weekly: 'Weekly',
   name: 'Name',
 })
 export const DEFAULT_USAGE_SORT: UsageSortKey = '5h'
@@ -53,14 +61,12 @@ export function filterEntries<T extends { providerId: ProviderId }>(entries: rea
 // --- A card's state ---
 
 export type UsageCardState =
-  /** Usable, with a current reading. */
+  /** Usable, with a reading. */
   | 'ready'
-  /** Live from its open session. */
+  /** A session is open on it: read live from that session. */
   | 'in-use'
-  /** Renewing its sign-in by itself; its last reading is shown, dimmed. */
-  | 'refreshing'
-  /** Usable as far as the page knows, with no figure to show: no session yet,
-   *  billed per token, no limits reported, or a read that failed. */
+  /** Usable as far as the page knows, with no figure to show: no reading
+   *  yet, billed per token, no limits reported, or a read that failed. */
   | 'unread'
   /** No reading yet, and one is on its way (the first load only). */
   | 'pending'
@@ -73,9 +79,9 @@ export type UsageCardState =
   /** Its provider is off: nothing of it was read. */
   | 'off'
 
-const USABLE: ReadonlySet<UsageCardState> = new Set<UsageCardState>(['ready', 'in-use', 'refreshing', 'unread', 'pending'])
+const USABLE: ReadonlySet<UsageCardState> = new Set<UsageCardState>(['ready', 'in-use', 'unread', 'pending'])
 
-/** Whether a card in this state can be used now (the Most room and Some room bands). */
+/** Whether a card in this state can be used now. */
 export function isUsableState(state: UsageCardState): boolean {
   return USABLE.has(state)
 }
@@ -96,18 +102,24 @@ export function mainWindow(buckets: readonly UsageBucket[], group: 'session' | '
   return buckets.find((b) => b.group === group && !isModelBucket(b)) ?? null
 }
 
-/** The share of a bucket left, 0-100, whole. */
-export function percentLeft(bucket: Pick<UsageBucket, 'percent'>): number {
-  return Math.round(100 - Math.min(100, Math.max(0, bucket.percent)))
+/** The share of a bucket used, 0-100, whole. */
+export function percentUsed(bucket: Pick<UsageBucket, 'percent'>): number {
+  return Math.round(Math.min(100, Math.max(0, bucket.percent)))
 }
 
-/** The share of a group's account-wide window left, or null with no current
- *  figure: no such window, an unreadable figure, or a window past its reset
- *  (D2: it has no current figure). */
-export function windowLeft(buckets: readonly UsageBucket[], group: 'session' | 'weekly', now: number): number | null {
+/** The share of a bucket used now: 0 once its reset time has passed (#509:
+ *  the account has used none of its new window since, as far as the page
+ *  knows; nothing was read), else its reading. */
+export function usedNow(bucket: Pick<UsageBucket, 'percent' | 'resetsAt'>, now: number): number {
+  return bucketPastReset(bucket, now) ? 0 : percentUsed(bucket)
+}
+
+/** The share of a group's account-wide window used now, or null when the
+ *  reading reports no such window (or an unreadable figure for it). */
+export function windowUsed(buckets: readonly UsageBucket[], group: 'session' | 'weekly', now: number): number | null {
   const b = mainWindow(buckets, group)
-  if (!b || !Number.isFinite(b.percent) || bucketPastReset(b, now)) return null
-  return percentLeft(b)
+  if (!b || !Number.isFinite(b.percent)) return null
+  return usedNow(b, now)
 }
 
 /** The account-wide window that is used up with its reset still ahead, 5h
@@ -121,33 +133,23 @@ export function usedUpWindow(buckets: readonly UsageBucket[], now: number): Usag
   return null
 }
 
-/** The short-lived token behind the account's sessions has lapsed while its
- *  long-lived sign-in still holds: the app renews it by itself. From the
- *  stored credentials the page already reads (no network). */
-function accessTokenLapsed(auth: ProfileAuthInfo | undefined, now: number): boolean {
-  if (!auth || auth.credentialsMissing || auth.hasRefreshToken === false) return false
-  if (typeof auth.expiresAt !== 'number' || !Number.isFinite(auth.expiresAt) || auth.expiresAt > now) return false
-  const refreshExpiry = auth.refreshTokenExpiresAt
-  return !(typeof refreshExpiry === 'number' && Number.isFinite(refreshExpiry) && refreshExpiry > 0 && refreshExpiry <= now)
+/** Whether a Claude Code profile has a session open on it now: the card's In
+ *  use (its reading says so; a parked account never is). */
+export function usageRowInUse(row: AccountUsage | undefined, active: boolean): boolean {
+  return active && row?.status !== 'inactive' && row?.active !== false && row?.inSession === true
 }
 
 /**
  * A Claude Code profile's card state, from the verdicts the app already has:
- * the profile's active flag, its reading (`status`, `stale`, `inSession`) and
- * its stored credentials. "Sign in again" is the reading's own `needs-login`
- * verdict and nothing else: when that verdict is set is decided in main
- * (usage/account-usage.ts), not here.
- *
- * Refreshing: signed in, but the reading could not be taken fresh because
- * the sign-in is being renewed: main's renewing hint (its detail is the shared
- * USAGE_DETAIL_RENEWING, compared exactly), or a kept figure while the
- * short-lived token has lapsed. A kept figure for
- * any other reason (a rate limit, the network) stays an ordinary card that
- * says it could not refresh.
+ * the profile's active flag and its reading (`status`, `inSession`). "Sign in
+ * again" is the reading's own `needs-login` verdict and nothing else: when
+ * that verdict is set is decided in main (usage/account-usage.ts), not here.
+ * There is no Refreshing state: the page never reads an account itself
+ * (#509), so a card shows its last reading until main has a newer one.
  */
 export function usageRowState(
   row: AccountUsage | undefined,
-  opts: { active: boolean; auth?: ProfileAuthInfo; now: number; loading: boolean },
+  opts: { active: boolean; now: number; loading: boolean },
 ): UsageCardState {
   if (!opts.active || row?.status === 'inactive' || row?.active === false) return 'parked'
   if (!row) return opts.loading ? 'pending' : 'unread'
@@ -155,8 +157,6 @@ export function usageRowState(
   if (row.status === 'needs-login') return 'sign-in'
   if (row.status === 'ok' && usedUpWindow(row.buckets, opts.now)) return 'out'
   if (row.inSession) return 'in-use'
-  if (row.status === 'error' && row.detail === USAGE_DETAIL_RENEWING) return 'refreshing'
-  if (row.status === 'ok' && row.stale && accessTokenLapsed(opts.auth, opts.now)) return 'refreshing'
   if (row.status === 'ok' && row.buckets.length > 0) return 'ready'
   return 'unread'
 }
@@ -176,6 +176,12 @@ export function accountViewState(
   return view.buckets.length > 0 ? 'ready' : 'unread'
 }
 
+/** Whether a registry account has a session open on it now: its view is an
+ *  open session's (Codex's own in-use signal). */
+export function accountViewInUse(account: Pick<AccountView, 'lifecycle'>, view: ProviderAccountUsageView | undefined): boolean {
+  return account.lifecycle !== 'inactive' && view?.status === 'ok' && view.source === 'live'
+}
+
 // --- Entries ---
 
 /** One card as the grid places it. */
@@ -186,23 +192,27 @@ export interface UsageGridEntry {
   /** The name the card leads with (sorting by name reads it). */
   name: string
   state: UsageCardState
-  /** The share of the 5h window left, 0-100; null with no current figure. */
-  fiveHourLeft: number | null
-  /** The share of the week left; null with no current figure. */
-  weeklyLeft: number | null
+  /** A session is open on the account now (In use), whatever its state. */
+  inUse: boolean
+  /** The share of the 5h window used now, 0-100; null when the reading
+   *  reports no 5h window. */
+  fiveHourUsed: number | null
+  /** The share of the week used now; null when it reports no weekly window. */
+  weeklyUsed: number | null
   /** When an `out` card's window comes back (ISO); null otherwise or unknown. */
   backAt: string | null
 }
 
-function entryOf(providerId: ProviderId, id: string, name: string, state: UsageCardState, buckets: readonly UsageBucket[] | null, now: number): UsageGridEntry {
+function entryOf(providerId: ProviderId, id: string, name: string, state: UsageCardState, inUse: boolean, buckets: readonly UsageBucket[] | null, now: number): UsageGridEntry {
   const used = state === 'out' && buckets ? usedUpWindow(buckets, now) : null
   return {
     key: `${providerId}:${id}`,
     providerId,
     name,
     state,
-    fiveHourLeft: buckets ? windowLeft(buckets, 'session', now) : null,
-    weeklyLeft: buckets ? windowLeft(buckets, 'weekly', now) : null,
+    inUse,
+    fiveHourUsed: buckets ? windowUsed(buckets, 'session', now) : null,
+    weeklyUsed: buckets ? windowUsed(buckets, 'weekly', now) : null,
     backAt: used && used.resetsAt ? used.resetsAt : null,
   }
 }
@@ -213,10 +223,10 @@ export function usageRowEntry(
   profileId: string,
   name: string,
   row: AccountUsage | undefined,
-  opts: { active: boolean; auth?: ProfileAuthInfo; now: number; loading: boolean },
+  opts: { active: boolean; now: number; loading: boolean },
 ): UsageGridEntry {
   const state = usageRowState(row, opts)
-  return entryOf(providerId, profileId, name, state, row && row.status === 'ok' ? row.buckets : null, opts.now)
+  return entryOf(providerId, profileId, name, state, usageRowInUse(row, opts.active), row && row.status === 'ok' ? row.buckets : null, opts.now)
 }
 
 /** A registry account's entry. A signed-out view's last-seen bars count too. */
@@ -228,36 +238,44 @@ export function accountViewEntry(
 ): UsageGridEntry {
   const state = accountViewState(account, view, opts)
   const shown = view && (view.status === 'ok' || view.status === 'not-signed-in') ? view.buckets : null
-  return entryOf(account.providerId, account.id, name, state, shown, opts.now)
+  return entryOf(account.providerId, account.id, name, state, accountViewInUse(account, view), shown, opts.now)
 }
 
-// --- Sorting, bands and the most room ---
+// --- Sorting, groups and the most room ---
 
-/** The window a sort measures room by: the week for Weekly left, else 5h
- *  (a sort by name keeps 5h for the summary, the outline and the bold meter). */
-export function roomWindow(sort: UsageSortKey): '5h' | 'weekly' {
-  return sort === 'weekly' ? 'weekly' : '5h'
+/** The window a sort measures room by: the week for Weekly, else the tightest
+ *  window the account reports (a sort by name keeps that for the summary and
+ *  the bold meter). */
+export function roomWindow(sort: UsageSortKey): 'tightest' | 'weekly' {
+  return sort === 'weekly' ? 'weekly' : 'tightest'
 }
 
-function figure(e: UsageGridEntry, room: '5h' | 'weekly'): number | null {
-  return room === '5h' ? e.fiveHourLeft : e.weeklyLeft
+/** The share used of the window a sort measures room by: for the room sort,
+ *  the 5h window when the reading reports one, else the weekly one. */
+export function roomUsed(e: Pick<UsageGridEntry, 'fiveHourUsed' | 'weeklyUsed'>, room: 'tightest' | 'weekly'): number | null {
+  return room === 'weekly' ? e.weeklyUsed : (e.fiveHourUsed ?? e.weeklyUsed)
 }
 
-/** More left first; no figure after every figure. */
+/** The other window, the tie-break: the week after the tightest, the tightest after the week. */
+function otherUsed(e: UsageGridEntry, room: 'tightest' | 'weekly'): number | null {
+  return room === 'weekly' ? (e.fiveHourUsed ?? null) : (e.fiveHourUsed === null ? null : e.weeklyUsed)
+}
+
+/** Less used first (more room); no figure after every figure. */
 function byRoom(a: number | null, b: number | null): number {
   if (a === b) return 0
   if (a === null) return 1
   if (b === null) return -1
-  return b - a
+  return a - b
 }
 
 const NAMES = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
 /**
  * The entries in a sort's order. By room: the usable first, then out, to sign
- * in and parked; within a rank, the most of the sorted window left, then the
- * most of the other window left. By name: A to Z, ignoring case. Ties keep the
- * order the entries came in (the list's own order), always.
+ * in and parked; within a rank, the least used of the sorted window (the most
+ * room), then the least of the other. By name: A to Z, ignoring case. Ties
+ * keep the order the entries came in (the list's own order), always.
  */
 export function sortEntries(entries: readonly UsageGridEntry[], sort: UsageSortKey): UsageGridEntry[] {
   const indexed = entries.map((e, i) => ({ e, i }))
@@ -265,20 +283,17 @@ export function sortEntries(entries: readonly UsageGridEntry[], sort: UsageSortK
     indexed.sort((x, y) => NAMES.compare(x.e.name, y.e.name) || x.i - y.i)
   } else {
     const room = roomWindow(sort)
-    const other = room === '5h' ? 'weekly' : '5h'
     indexed.sort((x, y) =>
       stateRank(x.e.state) - stateRank(y.e.state)
-      || byRoom(figure(x.e, room), figure(y.e, room))
-      || byRoom(figure(x.e, other), figure(y.e, other))
+      || byRoom(roomUsed(x.e, room), roomUsed(y.e, room))
+      || byRoom(otherUsed(x.e, room), otherUsed(y.e, room))
       || x.i - y.i)
   }
   return indexed.map((x) => x.e)
 }
 
-/** At or above this share of the sorted window left, a usable card has the most room. */
-export const MOST_ROOM_AT = 50
-
-export type UsageBandId = 'most' | 'some' | 'not' | 'all'
+/** The page's groups (#510), in their order. */
+export type UsageBandId = 'in-use' | 'free' | 'not'
 
 export interface UsageBand {
   id: UsageBandId
@@ -288,54 +303,69 @@ export interface UsageBand {
   entries: UsageGridEntry[]
 }
 
-/** Which band a card falls in, for a sort by room. */
-export function bandOf(e: UsageGridEntry, room: '5h' | 'weekly'): 'most' | 'some' | 'not' {
-  if (!isUsableState(e.state)) return 'not'
-  const v = figure(e, room)
-  return v !== null && v >= MOST_ROOM_AT ? 'most' : 'some'
-}
+export const BAND_TITLE: Readonly<Record<UsageBandId, string>> = Object.freeze({
+  'in-use': 'In use',
+  free: 'Not in use',
+  not: 'Not usable now',
+})
 
 /**
- * Sorted entries in their bands. By room: Most room (50% or more of the
- * window left), Some room (under 50%; a usable card with no figure for the
- * window sits here too, and the note says so), Not usable now. An empty band
- * is left out. By name: one band, A to Z.
+ * Which group a card falls in: In use (a session is open on it now, even
+ * when it is used up: it is what is running), Not in use (free to start a
+ * session on), or Not usable now (out until a reset, signed out, parked, or
+ * its provider off).
  */
+export function bandOf(e: Pick<UsageGridEntry, 'state' | 'inUse'>): UsageBandId {
+  if (e.state === 'parked' || e.state === 'off' || e.state === 'sign-in') return 'not'
+  if (e.inUse) return 'in-use'
+  if (e.state === 'out') return 'not'
+  return 'free'
+}
+
+/** A group's note: one short line, in used words, never naming a window. */
+export function bandNote(id: UsageBandId, sort: UsageSortKey): string {
+  if (id === 'in-use') return 'a session is open on it now'
+  if (id === 'free') return sort === 'name' ? 'free to start on, A to Z' : 'free to start on, most room first'
+  return 'out until a reset, signed out or parked'
+}
+
+/** Sorted entries in their groups, in the sort's order within each. An empty
+ *  group is left out. */
 export function bandEntries(sorted: readonly UsageGridEntry[], sort: UsageSortKey): UsageBand[] {
   if (sorted.length === 0) return []
-  if (sort === 'name') return [{ id: 'all', title: 'All accounts', note: 'A to Z', entries: [...sorted] }]
-  const room = roomWindow(sort)
-  const word = room === '5h' ? '5h' : 'weekly'
-  const groups: Record<'most' | 'some' | 'not', UsageGridEntry[]> = { most: [], some: [], not: [] }
-  for (const e of sorted) groups[bandOf(e, room)].push(e)
-  const unread = groups.some.some((e) => figure(e, room) === null)
-  const bands: UsageBand[] = []
-  if (groups.most.length) bands.push({ id: 'most', title: 'Most room', note: `${MOST_ROOM_AT}% or more of ${word} left`, entries: groups.most })
-  if (groups.some.length) bands.push({ id: 'some', title: 'Some room', note: `under ${MOST_ROOM_AT}% of ${word} left${unread ? ', or no reading' : ''}`, entries: groups.some })
-  if (groups.not.length) bands.push({ id: 'not', title: 'Not usable now', note: 'out until a reset, signed out or parked', entries: groups.not })
-  return bands
+  const groups: Record<UsageBandId, UsageGridEntry[]> = { 'in-use': [], free: [], not: [] }
+  for (const e of sorted) groups[bandOf(e)].push(e)
+  const out: UsageBand[] = []
+  for (const id of ['in-use', 'free', 'not'] as const) {
+    if (groups[id].length) out.push({ id, title: BAND_TITLE[id], note: bandNote(id, sort), entries: groups[id] })
+  }
+  return out
 }
 
-/** The account with the most room for a window: the first, in a sort by it,
- *  that is ready or in use and has a figure for it. A card renewing its
- *  sign-in is not offered: its figure is the last one, not a current one. */
-export function mostRoom(entries: readonly UsageGridEntry[], room: '5h' | 'weekly'): UsageGridEntry | null {
-  return sortEntries(entries, room).find((e) => (e.state === 'ready' || e.state === 'in-use') && figure(e, room) !== null) ?? null
+/** The free account with the most room for a sort's window: the first, in a
+ *  sort by it, that is ready, not in use, and has a figure for it. */
+export function mostRoom(entries: readonly UsageGridEntry[], sort: UsageSortKey): UsageGridEntry | null {
+  const by: UsageSortKey = sort === 'name' ? '5h' : sort
+  const room = roomWindow(by)
+  return sortEntries(entries, by).find((e) => e.state === 'ready' && bandOf(e) === 'free' && roomUsed(e, room) !== null) ?? null
 }
 
-/** The summary line's details after the name: ", 91% of 5h and 64% of the
- *  week left." (the sorted window first). */
-export function mostRoomDetail(best: UsageGridEntry, room: '5h' | 'weekly'): string {
-  const h = best.fiveHourLeft !== null ? `${best.fiveHourLeft}% of 5h` : null
-  const w = best.weeklyLeft !== null ? `${best.weeklyLeft}% of the week` : null
-  const parts = (room === '5h' ? [h, w] : [w, h]).filter((p): p is string => p !== null)
-  return `, ${parts.join(' and ')} left.`
+/** The summary line's details after the name: ", 9% of 5h and 36% of the
+ *  week used." (the sorted window first; a window the account does not
+ *  report is not named). */
+export function mostRoomDetail(best: UsageGridEntry, sort: UsageSortKey): string {
+  const h = best.fiveHourUsed !== null ? `${best.fiveHourUsed}% of 5h` : null
+  const w = best.weeklyUsed !== null ? `${best.weeklyUsed}% of the week` : null
+  const parts = (roomWindow(sort) === 'weekly' ? [w, h] : [h, w]).filter((p): p is string => p !== null)
+  return `, ${parts.join(' and ')} used.`
 }
 
 export interface UsageCounts {
-  /** Ready or in use. */
-  ready: number
-  refreshing: number
+  /** A session open on it (In use), used up or not. */
+  inUse: number
+  /** Free to start on (Not in use). */
+  free: number
+  /** Out until a reset, not in use. */
   out: number
   /** The soonest an `out` card comes back (ISO); null with none known. */
   firstBack: string | null
@@ -345,10 +375,11 @@ export interface UsageCounts {
 
 /** The summary's counts. */
 export function countStates(entries: readonly UsageGridEntry[]): UsageCounts {
-  const c: UsageCounts = { ready: 0, refreshing: 0, out: 0, firstBack: null, signIn: 0, parked: 0 }
+  const c: UsageCounts = { inUse: 0, free: 0, out: 0, firstBack: null, signIn: 0, parked: 0 }
   for (const e of entries) {
-    if (e.state === 'ready' || e.state === 'in-use') c.ready++
-    else if (e.state === 'refreshing') c.refreshing++
+    const band = bandOf(e)
+    if (band === 'in-use') c.inUse++
+    else if (band === 'free') c.free++
     else if (e.state === 'sign-in') c.signIn++
     else if (e.state === 'parked') c.parked++
     else if (e.state === 'out') {
@@ -363,13 +394,13 @@ export function countStates(entries: readonly UsageGridEntry[]): UsageCounts {
 // --- Settle, then sort ---
 
 export interface UsageArrangement {
-  /** The bands in order, each with its cards in order. Empty before the
+  /** The groups in order, each with its cards in order. Empty before the
    *  first settle. */
   bands: UsageBand[]
-  /** Cards with no place yet, after the bands in the list's own order: every
+  /** Cards with no place yet, after the groups in the list's own order: every
    *  card before the first settle, and one that appeared during a load. */
   unplaced: UsageGridEntry[]
-  /** The card with the most room; null before the first settle or with none. */
+  /** The free card with the most room; null before the first settle or with none. */
   best: UsageGridEntry | null
 }
 
@@ -391,6 +422,17 @@ export function arrangeCards(live: readonly UsageGridEntry[], basis: readonly Us
   return {
     bands: bandEntries(sortEntries(placed, sort), sort),
     unplaced: live.filter((e) => !placedKeys.has(e.key)),
-    best: mostRoom(placed, roomWindow(sort)),
+    best: mostRoom(placed, sort),
   }
+}
+
+/** "4:32" (or "1:04:32" past an hour): the time until `until`, for the rate
+ *  limit countdown; "0:00" once it has come. */
+export function countdownText(until: number, now: number): string {
+  const total = Math.max(0, Math.ceil((until - now) / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }

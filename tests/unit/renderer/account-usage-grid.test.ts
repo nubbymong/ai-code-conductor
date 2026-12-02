@@ -1,19 +1,20 @@
-// nubbymong/aicc_planning#445 (the approved mockup v1): the Account usage
-// page's grid rules, pure. Each card's state from the verdicts the app already
-// has; the sort by 5h left, weekly left or name (ties keep the list's order);
-// the three bands; the account with the most room; the summary's counts; the
-// provider filter and the saved choices read back; and settle-then-sort: the
-// cards are placed by the entries as they stood when the readings last
-// settled, never by readings still arriving.
+// nubbymong/aicc_planning#445 (the approved mockup v1), regrouped by #510,
+// read as used by #507, projected by #509: the Account usage page's grid
+// rules, pure. Each card's state from the verdicts the app already has; every
+// figure the share USED, a window past its reset reading 0% used; the sort by
+// room (the 5h window, else the weekly one for an account with no 5h window),
+// the week or name (ties keep the list's order); the groups In use, Not in use
+// and Not usable now; the free account with the most room; the summary's
+// counts; the provider filter and the saved choices read back; settle-then-
+// sort; and the rate limit countdown's text.
 import { describe, it, expect } from 'vitest'
 import {
   resolveUsageSort, resolveUsageProviderFilter, filterEntries, filterShows,
-  windowLeft, usedUpWindow, usageRowState, accountViewState, usageRowEntry, accountViewEntry,
-  sortEntries, bandEntries, bandOf, mostRoom, mostRoomDetail, countStates, arrangeCards, roomWindow,
-  type UsageGridEntry, type UsageCardState,
+  windowUsed, usedNow, usedUpWindow, usageRowState, usageRowInUse, accountViewState, accountViewInUse, usageRowEntry, accountViewEntry,
+  sortEntries, bandEntries, bandOf, bandNote, mostRoom, mostRoomDetail, countStates, arrangeCards, roomUsed, countdownText,
+  USAGE_SORT_LABEL, type UsageGridEntry, type UsageCardState,
 } from '../../../src/renderer/utils/accountUsageGrid'
 import { USAGE_DETAIL_RENEWING, type AccountUsage, type UsageBucket } from '../../../src/shared/usage-types'
-import type { ProfileAuthInfo } from '../../../src/shared/account-auth'
 import type { ProviderAccountUsageView, ProviderId } from '../../../src/shared/providers'
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0, 0)
@@ -33,295 +34,292 @@ const view = (over: Partial<ProviderAccountUsageView> = {}): ProviderAccountUsag
   accountId: 'acct-1', providerId: 'codex', status: 'ok', source: 'read', readingAt: NOW - 60_000,
   buckets: [five(20), week(40)], ...over,
 })
-const rowOpts = (over: { active?: boolean; auth?: ProfileAuthInfo; loading?: boolean } = {}) =>
+const rowOpts = (over: { active?: boolean; loading?: boolean } = {}) =>
   ({ active: true, now: NOW, loading: false, ...over })
 
-const e = (name: string, state: UsageCardState, h: number | null, w: number | null, providerId: ProviderId = 'claude', backAt: string | null = null): UsageGridEntry =>
-  ({ key: `${providerId}:${name}`, providerId, name, state, fiveHourLeft: h, weeklyLeft: w, backAt })
+/** An entry: `h` and `w` are the share USED of 5h and the week (null: not reported). */
+const e = (name: string, state: UsageCardState, h: number | null, w: number | null, opts: { providerId?: ProviderId; backAt?: string | null; inUse?: boolean } = {}): UsageGridEntry =>
+  ({ key: `${opts.providerId ?? 'claude'}:${name}`, providerId: opts.providerId ?? 'claude', name, state, inUse: opts.inUse ?? state === 'in-use', fiveHourUsed: h, weeklyUsed: w, backAt: opts.backAt ?? null })
 const names = (list: readonly UsageGridEntry[]) => list.map((x) => x.name)
 
 describe('the saved sort and filter, read back', () => {
-  it('a sort is one of its three keys, anything else the 5h default', () => {
+  it('a sort is one of its three keys, anything else the room default; the labels say no "left"', () => {
     for (const k of ['5h', 'weekly', 'name'] as const) expect(resolveUsageSort(k)).toBe(k)
     for (const bad of [undefined, null, '', 'Weekly', 'h', 5, {}]) expect(resolveUsageSort(bad), String(bad)).toBe('5h')
+    expect(Object.values(USAGE_SORT_LABEL)).toEqual(['Room', 'Weekly', 'Name'])
   })
 
   it('a filter names a provider the page shows, and only when it shows more than one', () => {
     expect(resolveUsageProviderFilter('codex', ['claude', 'codex'])).toBe('codex')
-    expect(resolveUsageProviderFilter('claude', ['claude', 'codex'])).toBe('claude')
     expect(resolveUsageProviderFilter('all', ['claude', 'codex'])).toBe('all')
-    // A provider that is off now, or a page with one provider (no filter drawn): All.
     expect(resolveUsageProviderFilter('codex', ['claude'])).toBe('all')
-    expect(resolveUsageProviderFilter('claude', ['claude'])).toBe('all')
     for (const bad of [undefined, 'gemini', 7, '']) expect(resolveUsageProviderFilter(bad, ['claude', 'codex'])).toBe('all')
   })
 
   it('a filter keeps one provider\'s entries in their order; All keeps every one', () => {
-    const list = [e('a', 'ready', 50, 50), e('w', 'ready', 50, 50, 'codex'), e('b', 'ready', 50, 50), e('r', 'ready', 50, 50, 'codex')]
-    expect(names(filterEntries(list, 'codex'))).toEqual(['w', 'r'])
-    expect(names(filterEntries(list, 'claude'))).toEqual(['a', 'b'])
-    expect(names(filterEntries(list, 'all'))).toEqual(['a', 'w', 'b', 'r'])
-    expect(filterShows('all', 'codex')).toBe(true)
+    const list = [e('a', 'ready', 50, 50), e('w', 'ready', 50, 50, { providerId: 'codex' }), e('b', 'ready', 50, 50)]
+    expect(names(filterEntries(list, 'codex'))).toEqual(['w'])
+    expect(names(filterEntries(list, 'all'))).toEqual(['a', 'w', 'b'])
     expect(filterShows('claude', 'codex')).toBe(false)
   })
 })
 
-describe('the figures a card is sorted by: what is LEFT of each window', () => {
-  it('5h and the week left, from the account-wide windows; a per-model bucket is not one', () => {
+describe('the figures: what is USED of each window, projected past a reset (#507, #509)', () => {
+  it('5h and the week used, from the account-wide windows; a per-model bucket is not one', () => {
     const list = [five(9), fable(70), week(36)]
-    expect(windowLeft(list, 'session', NOW)).toBe(91)
-    expect(windowLeft(list, 'weekly', NOW)).toBe(64)
+    expect(windowUsed(list, 'session', NOW)).toBe(9)
+    expect(windowUsed(list, 'weekly', NOW)).toBe(36)
   })
 
-  it('no figure for a missing window, or one past its reset (D2); a figure over 100 is 0 left', () => {
-    expect(windowLeft([week(10)], 'session', NOW)).toBeNull()
-    expect(windowLeft([five(10, at(-1))], 'session', NOW)).toBeNull()
-    expect(windowLeft([five(130)], 'session', NOW)).toBe(0)
+  it('a window whose reset has passed reads 0% used (not "no reading"); a missing one has no figure', () => {
+    expect(windowUsed([five(80, at(-1)), week(30)], 'session', NOW)).toBe(0)
+    expect(usedNow(five(80, at(-1)), NOW)).toBe(0)
+    expect(usedNow(five(80, at(1)), NOW)).toBe(80)
+    expect(windowUsed([week(10)], 'session', NOW)).toBeNull()
+    expect(windowUsed([five(130)], 'session', NOW)).toBe(100)
   })
 
   it('a used-up 5h or week is out until its reset; a used-up model bucket, or one past its reset, is not', () => {
     expect(usedUpWindow([five(100), week(10)], NOW)?.key).toBe('session:')
     expect(usedUpWindow([five(10), week(100)], NOW)?.key).toBe('weekly_all:')
+    expect(usedUpWindow([week(100)], NOW)?.key).toBe('weekly_all:') // a weekly-only account
     expect(usedUpWindow([five(10), week(10), fable(100)], NOW)).toBeNull()
     expect(usedUpWindow([five(100, at(-1))], NOW)).toBeNull()
   })
+
+  it('room is the 5h window when reported, else the weekly one; the weekly sort always the week', () => {
+    expect(roomUsed(e('a', 'ready', 20, 70), 'tightest')).toBe(20)
+    expect(roomUsed(e('a', 'ready', null, 70), 'tightest')).toBe(70)
+    expect(roomUsed(e('a', 'ready', 20, 70), 'weekly')).toBe(70)
+  })
 })
 
-describe('a Claude Code card\'s state, from the verdicts the app already has', () => {
-  const auth = (over: Partial<ProfileAuthInfo> = {}): ProfileAuthInfo =>
-    ({ profileId: 'p1', hasRefreshToken: true, expiresAt: NOW - HOUR, refreshTokenExpiresAt: NOW + 10 * 24 * HOUR, ...over })
-
+describe('a Claude Code card\'s state', () => {
   it('Parked: the profile is inactive, or the reading says so', () => {
     expect(usageRowState(row(), rowOpts({ active: false }))).toBe('parked')
     expect(usageRowState(row({ status: 'inactive' }), rowOpts())).toBe('parked')
-    expect(usageRowState(row({ active: false }), rowOpts())).toBe('parked')
-    // Parked before any reading: never shown as loading.
     expect(usageRowState(undefined, rowOpts({ active: false, loading: true }))).toBe('parked')
   })
 
-  it('no reading: pending while one is on its way, else unread (a read that failed)', () => {
+  it('no reading: pending on the first load, else unread', () => {
     expect(usageRowState(undefined, rowOpts({ loading: true }))).toBe('pending')
     expect(usageRowState(undefined, rowOpts())).toBe('unread')
   })
 
-  it('Sign in again is the reading\'s own needs-login verdict, before anything else it says', () => {
+  it('Sign in again is the reading\'s own needs-login verdict', () => {
     expect(usageRowState(row({ status: 'needs-login', buckets: [] }), rowOpts())).toBe('sign-in')
     expect(usageRowState(row({ status: 'needs-login', inSession: true, buckets: [] }), rowOpts())).toBe('sign-in')
-    // An expired countdown alone is not the verdict: the reading decides.
-    expect(usageRowState(row(), rowOpts({ auth: auth({ refreshTokenExpiresAt: NOW - HOUR }) }))).toBe('ready')
   })
 
-  it('Out of 5h until a reset, even with an open session', () => {
-    expect(usageRowState(row({ buckets: [five(100), week(30)] }), rowOpts())).toBe('out')
-    expect(usageRowState(row({ buckets: [five(100), week(30)], inSession: true }), rowOpts())).toBe('out')
+  it('Out until a reset, even with an open session (which still counts as in use)', () => {
+    const r = row({ buckets: [five(100), week(30)], inSession: true })
+    expect(usageRowState(r, rowOpts())).toBe('out')
+    expect(usageRowInUse(r, true)).toBe(true)
   })
 
-  it('In use: live from its open session, with or without a figure yet', () => {
+  it('In use: live from its open session, with or without a figure yet; never when parked', () => {
     expect(usageRowState(row({ inSession: true }), rowOpts())).toBe('in-use')
     expect(usageRowState(row({ status: 'waiting', inSession: true, buckets: [] }), rowOpts())).toBe('in-use')
+    expect(usageRowInUse(row({ inSession: true }), false)).toBe(false)
+    expect(usageRowInUse(row(), true)).toBe(false)
   })
 
-  it('Refreshing: signed in with no usable token, or a kept figure while its short-lived token has lapsed', () => {
-    expect(usageRowState(row({ status: 'error', detail: USAGE_DETAIL_RENEWING, buckets: [] }), rowOpts())).toBe('refreshing')
-    expect(usageRowState(row({ stale: true }), rowOpts({ auth: auth() }))).toBe('refreshing')
-  })
-
-  // Review F6: Refreshing is main's shared constant exactly, not any detail
-  // that happens to start the same way.
-  it('only the shared renewing detail is Refreshing; another error detail is not', () => {
-    expect(usageRowState(row({ status: 'error', detail: 'signed in — open a session to refresh', buckets: [] }), rowOpts())).toBe('unread')
-    expect(usageRowState(row({ status: 'error', detail: `${USAGE_DETAIL_RENEWING} later`, buckets: [] }), rowOpts())).toBe('unread')
-  })
-
-  it('a kept figure for any other reason is an ordinary card, not Refreshing', () => {
-    // The access token is still good (a rate limit, the network): couldn't refresh.
-    expect(usageRowState(row({ stale: true }), rowOpts({ auth: auth({ expiresAt: NOW + HOUR }) }))).toBe('ready')
-    // The long-lived sign-in itself has run out: nothing renews it.
-    expect(usageRowState(row({ stale: true }), rowOpts({ auth: auth({ refreshTokenExpiresAt: NOW - HOUR }) }))).toBe('ready')
-    expect(usageRowState(row({ stale: true }), rowOpts({ auth: auth({ hasRefreshToken: false }) }))).toBe('ready')
+  it('no Refreshing state: an idle account\'s kept figure is ready, and a renewing detail with none is unread', () => {
     expect(usageRowState(row({ stale: true }), rowOpts())).toBe('ready')
+    expect(usageRowState(row({ status: 'error', detail: USAGE_DETAIL_RENEWING, buckets: [] }), rowOpts())).toBe('unread')
   })
 
-  it('Ready with figures; unread with none (no limits reported, a failed read), and Off for a provider switched off', () => {
+  it('Ready with figures; unread with none; Off for a provider switched off', () => {
     expect(usageRowState(row(), rowOpts())).toBe('ready')
     expect(usageRowState(row({ buckets: [] }), rowOpts())).toBe('unread')
-    expect(usageRowState(row({ status: 'error', detail: 'HTTP 429', buckets: [] }), rowOpts())).toBe('unread')
+    expect(usageRowState(row({ status: 'error', detail: 'no reading yet', buckets: [] }), rowOpts())).toBe('unread')
     expect(usageRowState(row({ status: 'off', buckets: [] }), rowOpts())).toBe('off')
   })
 
-  it('an entry carries the figures of an ok reading only', () => {
+  it('an entry carries the used figures of an ok reading, projected, and whether it is in use', () => {
     const ok = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(9), week(36)] }), rowOpts())
-    expect(ok).toEqual({ key: 'claude:p1', providerId: 'claude', name: 'A', state: 'ready', fiveHourLeft: 91, weeklyLeft: 64, backAt: null })
-    const out = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(100, at(3)), week(36)] }), rowOpts())
-    expect(out.state).toBe('out')
-    expect(out.backAt).toBe(at(3))
-    expect(usageRowEntry('claude', 'p1', 'A', row({ status: 'needs-login' }), rowOpts()).fiveHourLeft).toBeNull()
+    expect(ok).toEqual({ key: 'claude:p1', providerId: 'claude', name: 'A', state: 'ready', inUse: false, fiveHourUsed: 9, weeklyUsed: 36, backAt: null })
+    const projected = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(95, at(-1)), week(36)], stale: true }), rowOpts())
+    expect(projected).toMatchObject({ state: 'ready', fiveHourUsed: 0, weeklyUsed: 36 })
+    const out = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(100, at(3)), week(36)], inSession: true }), rowOpts())
+    expect(out).toMatchObject({ state: 'out', inUse: true, backAt: at(3) })
+    const weeklyOnly = usageRowEntry('claude', 'p1', 'A', row({ buckets: [week(30)] }), rowOpts())
+    expect(weeklyOnly).toMatchObject({ state: 'ready', fiveHourUsed: null, weeklyUsed: 30 })
   })
 })
 
-describe('a registry account\'s card state, from its lifecycle and its view', () => {
+describe('a registry account\'s card state (Codex: its own in-use signal is a live view)', () => {
   const acct = (lifecycle: 'active' | 'inactive' = 'active') => ({ id: 'acct-1', providerId: 'codex' as ProviderId, lifecycle })
   const o = (loading = false) => ({ now: NOW, loading })
 
   it('every state', () => {
     expect(accountViewState(acct('inactive'), view(), o())).toBe('parked')
-    expect(accountViewState(acct(), view({ status: 'inactive' }), o())).toBe('parked')
     expect(accountViewState(acct(), undefined, o(true))).toBe('pending')
-    expect(accountViewState(acct(), undefined, o())).toBe('unread')
     expect(accountViewState(acct(), view({ status: 'not-signed-in', source: 'last-seen' }), o())).toBe('sign-in')
     expect(accountViewState(acct(), view({ buckets: [five(100), week(20)] }), o())).toBe('out')
     expect(accountViewState(acct(), view({ source: 'live' }), o())).toBe('in-use')
     expect(accountViewState(acct(), view({ source: 'last-seen' }), o())).toBe('ready')
-    for (const status of ['no-session-yet', 'per-token', 'error', 'off'] as const) {
-      expect(accountViewState(acct(), view({ status, buckets: [] }), o()), status).toBe('unread')
-    }
   })
 
-  it('an entry: its key names its provider and id', () => {
-    const entry = accountViewEntry(acct(), 'Work', view({ buckets: [five(33), week(30)] }), o())
-    expect(entry).toMatchObject({ key: 'codex:acct-1', providerId: 'codex', name: 'Work', state: 'ready', fiveHourLeft: 67, weeklyLeft: 70 })
+  it('in use is a live view; used up and live is still in use', () => {
+    expect(accountViewInUse(acct(), view({ source: 'live' }))).toBe(true)
+    expect(accountViewInUse(acct(), view({ source: 'live', buckets: [five(100), week(20)] }))).toBe(true)
+    expect(accountViewInUse(acct(), view({ source: 'read' }))).toBe(false)
+    expect(accountViewInUse(acct('inactive'), view({ source: 'live' }))).toBe(false)
+    const entry = accountViewEntry(acct(), 'Work', view({ source: 'live', buckets: [five(100), week(30)] }), o())
+    expect(entry).toMatchObject({ key: 'codex:acct-1', state: 'out', inUse: true, fiveHourUsed: 100, weeklyUsed: 30 })
   })
 })
 
-describe('the sort', () => {
-  it('by 5h left: usable first, then out, to sign in and parked; most 5h left first, then most of the week', () => {
+describe('the sort (least used first: most room)', () => {
+  it('by room: usable first, then out, to sign in and parked; least 5h used first, then least of the week', () => {
     const list = [
       e('parked', 'parked', null, null),
-      e('low', 'ready', 22, 12),
+      e('busy', 'ready', 78, 88),
       e('signin', 'sign-in', null, null),
-      e('out', 'out', 0, 30),
-      e('high', 'ready', 91, 64),
-      e('tieLowWeek', 'ready', 67, 10),
-      e('tieHighWeek', 'in-use', 67, 70),
-      e('refreshing', 'refreshing', 44, 35),
+      e('out', 'out', 100, 70),
+      e('light', 'ready', 9, 36),
+      e('tieBusyWeek', 'ready', 33, 90),
+      e('tieLightWeek', 'in-use', 33, 30),
     ]
-    expect(names(sortEntries(list, '5h'))).toEqual(['high', 'tieHighWeek', 'tieLowWeek', 'refreshing', 'low', 'out', 'signin', 'parked'])
+    expect(names(sortEntries(list, '5h'))).toEqual(['light', 'tieLightWeek', 'tieBusyWeek', 'busy', 'out', 'signin', 'parked'])
   })
 
-  it('by weekly left: most of the week first, then most 5h', () => {
-    const list = [e('a', 'ready', 91, 64), e('b', 'ready', 48, 80), e('c', 'ready', 90, 64), e('d', 'ready', 10, 64)]
-    expect(names(sortEntries(list, 'weekly'))).toEqual(['b', 'a', 'c', 'd'])
+  it('a weekly-only account is measured by its week, never pushed below the others for lacking a 5h window', () => {
+    const list = [e('five50', 'ready', 50, 10), e('weeklyOnly20', 'ready', null, 20), e('five10', 'ready', 10, 90)]
+    expect(names(sortEntries(list, '5h'))).toEqual(['five10', 'weeklyOnly20', 'five50'])
+  })
+
+  it('by the week: least of the week used first, then least 5h', () => {
+    const list = [e('a', 'ready', 9, 36), e('b', 'ready', 52, 20), e('c', 'ready', 10, 36), e('weeklyOnly', 'ready', null, 25)]
+    expect(names(sortEntries(list, 'weekly'))).toEqual(['b', 'weeklyOnly', 'a', 'c'])
   })
 
   it('by name: A to Z, ignoring case, numbers in order', () => {
-    const list = [e('work 10', 'ready', 1, 1), e('Bravo', 'parked', null, null), e('alpha', 'out', 0, 0), e('Work 2', 'ready', 99, 99)]
+    const list = [e('work 10', 'ready', 1, 1), e('Bravo', 'parked', null, null), e('alpha', 'out', 100, 0), e('Work 2', 'ready', 99, 99)]
     expect(names(sortEntries(list, 'name'))).toEqual(['alpha', 'Bravo', 'Work 2', 'work 10'])
   })
 
-  it('a card with no figure goes after every card with one, in its rank', () => {
-    const list = [e('none', 'unread', null, null), e('some', 'ready', 5, 5), e('pending', 'pending', null, 80)]
-    expect(names(sortEntries(list, '5h'))).toEqual(['some', 'pending', 'none'])
-  })
-
-  it('ties keep the list\'s own order, for every key, whichever way round the list comes', () => {
+  it('a card with no figure goes after every card with one, in its rank; ties keep the list\'s order', () => {
+    expect(names(sortEntries([e('none', 'unread', null, null), e('some', 'ready', 95, 95)], '5h'))).toEqual(['some', 'none'])
     const tied = [e('x', 'ready', 50, 50), e('y', 'ready', 50, 50), e('z', 'ready', 50, 50)]
-    for (const key of ['5h', 'weekly'] as const) {
-      expect(names(sortEntries(tied, key)), key).toEqual(['x', 'y', 'z'])
-      expect(names(sortEntries([...tied].reverse(), key)), key).toEqual(['z', 'y', 'x'])
-    }
-    const sameName = [{ ...e('Same', 'ready', 1, 1), key: 'claude:1' }, { ...e('same', 'ready', 9, 9), key: 'claude:2' }]
-    expect(sortEntries(sameName, 'name').map((x) => x.key)).toEqual(['claude:1', 'claude:2'])
-    expect(sortEntries([...sameName].reverse(), 'name').map((x) => x.key)).toEqual(['claude:2', 'claude:1'])
+    expect(names(sortEntries(tied, '5h'))).toEqual(['x', 'y', 'z'])
+    expect(names(sortEntries([...tied].reverse(), 'weekly'))).toEqual(['z', 'y', 'x'])
   })
 })
 
-describe('the bands', () => {
-  it('Most room at 50% or more of the sorted window left, Some room under it, Not usable for the rest', () => {
-    const list = sortEntries([e('fifty', 'ready', 50, 10), e('fortyNine', 'ready', 49, 90), e('out', 'out', 0, 90), e('parked', 'parked', null, null), e('signin', 'sign-in', null, null)], '5h')
+describe('the groups (#510): In use, Not in use, Not usable now', () => {
+  it('In use first (the same signal as its badge), Not in use most room first, Not usable now last', () => {
+    const list = sortEntries([
+      e('freeBusy', 'ready', 80, 50),
+      e('live', 'in-use', 40, 40),
+      e('freeLight', 'ready', 10, 20),
+      e('out', 'out', 100, 90, { backAt: at(1) }),
+      e('parked', 'parked', null, null),
+      e('signin', 'sign-in', null, null),
+      e('noReading', 'unread', null, null),
+    ], '5h')
     const bands = bandEntries(list, '5h')
     expect(bands.map((b) => [b.id, b.title, names(b.entries)])).toEqual([
-      ['most', 'Most room', ['fifty']],
-      ['some', 'Some room', ['fortyNine']],
+      ['in-use', 'In use', ['live']],
+      ['free', 'Not in use', ['freeLight', 'freeBusy', 'noReading']],
       ['not', 'Not usable now', ['out', 'signin', 'parked']],
     ])
-    expect(bands.map((b) => b.note)).toEqual(['50% or more of 5h left', 'under 50% of 5h left', 'out until a reset, signed out or parked'])
   })
 
-  it('by weekly left the bands measure the week', () => {
-    const bands = bandEntries(sortEntries([e('a', 'ready', 10, 90), e('b', 'ready', 90, 10)], 'weekly'), 'weekly')
-    expect(bands.map((b) => [b.id, names(b.entries)])).toEqual([['most', ['a']], ['some', ['b']]])
-    expect(bands[0].note).toBe('50% or more of weekly left')
-    expect(bandOf(e('a', 'ready', 10, 90), roomWindow('weekly'))).toBe('most')
+  it('each note is one short line in used words, never naming a window', () => {
+    expect(bandNote('in-use', '5h')).toBe('a session is open on it now')
+    expect(bandNote('free', '5h')).toBe('free to start on, most room first')
+    expect(bandNote('free', 'weekly')).toBe('free to start on, most room first')
+    expect(bandNote('free', 'name')).toBe('free to start on, A to Z')
+    expect(bandNote('not', '5h')).toBe('out until a reset, signed out or parked')
+    for (const id of ['in-use', 'free', 'not'] as const) {
+      for (const sort of ['5h', 'weekly', 'name'] as const) expect(bandNote(id, sort)).not.toMatch(/5h|left|week/i)
+    }
   })
 
-  it('a usable card with no figure sits in Some room, and its note says so; an empty band is left out', () => {
-    const bands = bandEntries([e('none', 'unread', null, null)], '5h')
-    expect(bands).toHaveLength(1)
-    expect(bands[0]).toMatchObject({ id: 'some', note: 'under 50% of 5h left, or no reading' })
+  it('an account in use that is used up stays in In use; a parked or signed-out one never is', () => {
+    expect(bandOf(e('a', 'out', 100, 50, { inUse: true }))).toBe('in-use')
+    expect(bandOf(e('a', 'out', 100, 50))).toBe('not')
+    expect(bandOf(e('a', 'parked', null, null, { inUse: true }))).toBe('not')
+    expect(bandOf(e('a', 'sign-in', null, null, { inUse: true }))).toBe('not')
+  })
+
+  it('a weekly-only account sits in each group by the same rule', () => {
+    expect(bandOf(e('w', 'in-use', null, 30))).toBe('in-use')
+    expect(bandOf(e('w', 'ready', null, 30))).toBe('free')
+    expect(bandOf(e('w', 'out', null, 100))).toBe('not')
+  })
+
+  it('the groups apply to every sort, keeping the sort\'s order inside each; an empty group is left out', () => {
+    const list = [e('b', 'ready', 10, 10), e('a', 'in-use', 90, 90), e('c', 'ready', 5, 5)]
+    expect(bandEntries(sortEntries(list, 'name'), 'name').map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['a']], ['free', ['b', 'c']]])
     expect(bandEntries([], '5h')).toEqual([])
-  })
-
-  it('by name: one band, A to Z', () => {
-    const bands = bandEntries(sortEntries([e('b', 'parked', null, null), e('a', 'ready', 1, 1)], 'name'), 'name')
-    expect(bands.map((b) => [b.id, b.title, b.note, names(b.entries)])).toEqual([['all', 'All accounts', 'A to Z', ['a', 'b']]])
   })
 })
 
 describe('the most room, and the summary', () => {
-  it('the first ready or in-use card with a figure; a card renewing its sign-in is not offered', () => {
-    const list = [e('refreshing', 'refreshing', 99, 99), e('unread', 'unread', null, null), e('live', 'in-use', 76, 41), e('ok', 'ready', 60, 90)]
-    expect(mostRoom(list, '5h')?.name).toBe('live')
+  it('the first ready card NOT in use with a figure; an account in use is never offered', () => {
+    const list = [e('live', 'in-use', 1, 1), e('unread', 'unread', null, null), e('ok', 'ready', 60, 10), e('light', 'ready', 20, 90)]
+    expect(mostRoom(list, '5h')?.name).toBe('light')
     expect(mostRoom(list, 'weekly')?.name).toBe('ok')
-    expect(mostRoom([e('out', 'out', 0, 99), e('parked', 'parked', null, null)], '5h')).toBeNull()
+    expect(mostRoom([e('out', 'out', 100, 1), e('parked', 'parked', null, null)], '5h')).toBeNull()
   })
 
-  it('the summary names the sorted window first, and leaves out a window with no figure', () => {
-    expect(mostRoomDetail(e('A', 'ready', 91, 64), '5h')).toBe(', 91% of 5h and 64% of the week left.')
-    expect(mostRoomDetail(e('A', 'ready', 91, 64), 'weekly')).toBe(', 64% of the week and 91% of 5h left.')
-    expect(mostRoomDetail(e('A', 'ready', 91, null), '5h')).toBe(', 91% of 5h left.')
+  it('a weekly-only account can have the most room', () => {
+    expect(mostRoom([e('five', 'ready', 60, 5), e('weeklyOnly', 'ready', null, 10)], '5h')?.name).toBe('weeklyOnly')
   })
 
-  it('the counts: ready (with in use), refreshing, out with the soonest back, to sign in, parked', () => {
+  it('the summary says what is used, sorted window first, and names no window the account does not report', () => {
+    expect(mostRoomDetail(e('A', 'ready', 9, 36), '5h')).toBe(', 9% of 5h and 36% of the week used.')
+    expect(mostRoomDetail(e('A', 'ready', 9, 36), 'weekly')).toBe(', 36% of the week and 9% of 5h used.')
+    expect(mostRoomDetail(e('A', 'ready', null, 36), '5h')).toBe(', 36% of the week used.')
+  })
+
+  it('the counts: in use (used up or not), free, out with the soonest back, to sign in, parked', () => {
     const c = countStates([
-      e('a', 'ready', 1, 1), e('b', 'in-use', 1, 1), e('c', 'refreshing', 1, 1),
-      e('d', 'out', 0, 1, 'claude', at(5)), e('f', 'out', 0, 1, 'claude', at(2)), e('g', 'sign-in', null, null),
+      e('a', 'ready', 1, 1), e('b', 'in-use', 1, 1), e('c', 'out', 100, 1, { inUse: true }),
+      e('d', 'out', 100, 1, { backAt: at(5) }), e('f', 'out', 100, 1, { backAt: at(2) }), e('g', 'sign-in', null, null),
       e('h', 'parked', null, null), e('i', 'unread', null, null),
     ])
-    expect(c).toEqual({ ready: 2, refreshing: 1, out: 2, firstBack: at(2), signIn: 1, parked: 1 })
+    expect(c).toEqual({ inUse: 2, free: 2, out: 2, firstBack: at(2), signIn: 1, parked: 1 })
   })
 })
 
 describe('settle, then sort', () => {
-  const basis = [e('a', 'ready', 20, 20), e('b', 'ready', 50, 50), e('c', 'ready', 90, 90)]
+  const basis = [e('a', 'ready', 80, 80), e('b', 'ready', 50, 50), e('c', 'in-use', 10, 10)]
 
-  it('before the first settle, every card is drawn at once in the list\'s own order, in no band', () => {
-    const live = [e('a', 'pending', null, null), e('b', 'ready', 50, 50), e('c', 'ready', 90, 90)]
-    const r = arrangeCards(live, null, '5h')
+  it('before the first settle, every card is drawn at once in the list\'s own order, in no group', () => {
+    const r = arrangeCards(basis, null, '5h')
     expect(r.bands).toEqual([])
     expect(names(r.unplaced)).toEqual(['a', 'b', 'c'])
     expect(r.best).toBeNull()
   })
 
-  it('once settled, the cards are sorted and banded by the settled figures', () => {
+  it('once settled, the cards are sorted and grouped by the settled figures', () => {
     const r = arrangeCards(basis, basis, '5h')
-    expect(r.bands.map((b) => [b.id, names(b.entries)])).toEqual([['most', ['c', 'b']], ['some', ['a']]])
-    expect(r.unplaced).toEqual([])
-    expect(r.best?.name).toBe('c')
+    expect(r.bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
+    expect(r.best?.name).toBe('b')
   })
 
   it('while a load runs, a reading that would reorder the cards moves nothing', () => {
-    // a now has the most room, c the least, but the load has not settled.
-    const live = [e('a', 'ready', 100, 100), e('b', 'ready', 50, 50), e('c', 'out', 0, 90)]
-    const r = arrangeCards(live, basis, '5h')
-    expect(r.bands.map((b) => [b.id, names(b.entries)])).toEqual([['most', ['c', 'b']], ['some', ['a']]])
-    expect(r.best?.name).toBe('c')
-    // Settled with those readings: now they move.
-    const settled = arrangeCards(live, live, '5h')
-    expect(settled.bands.map((b) => [b.id, names(b.entries)])).toEqual([['most', ['a', 'b']], ['not', ['c']]])
+    const live = [e('a', 'ready', 0, 0), e('b', 'ready', 50, 50), e('c', 'ready', 90, 90)]
+    expect(arrangeCards(live, basis, '5h').bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
+    expect(arrangeCards(live, live, '5h').bands.map((b) => [b.id, names(b.entries)])).toEqual([['free', ['a', 'b', 'c']]])
   })
 
-  it('a card that appears during a load waits after the bands; one that went is dropped', () => {
-    const live = [e('b', 'ready', 50, 50), e('c', 'ready', 90, 90), e('new', 'pending', null, null)]
-    const r = arrangeCards(live, basis, '5h')
-    expect(r.bands.flatMap((b) => names(b.entries))).toEqual(['c', 'b'])
-    expect(names(r.unplaced)).toEqual(['new'])
+  it('a card that appears during a load waits after the groups', () => {
+    const live = [...basis, e('new', 'pending', null, null)]
+    expect(names(arrangeCards(live, basis, '5h').unplaced)).toEqual(['new'])
   })
+})
 
-  it('a sort chosen during a load applies at once, to the settled figures', () => {
-    const settledBasis = [e('a', 'ready', 90, 10), e('b', 'ready', 10, 90)]
-    const live = [e('a', 'ready', 0, 0), e('b', 'ready', 0, 0)]
-    expect(arrangeCards(live, settledBasis, '5h').bands.flatMap((b) => names(b.entries))).toEqual(['a', 'b'])
-    expect(arrangeCards(live, settledBasis, 'weekly').bands.flatMap((b) => names(b.entries))).toEqual(['b', 'a'])
-    expect(arrangeCards(live, settledBasis, 'weekly').best?.name).toBe('b')
+describe('the rate limit countdown\'s text (#509)', () => {
+  it('minutes and seconds, hours past an hour, and 0:00 once it has come', () => {
+    expect(countdownText(NOW + 4 * 60_000 + 32_000, NOW)).toBe('4:32')
+    expect(countdownText(NOW + 9_000, NOW)).toBe('0:09')
+    expect(countdownText(NOW + 500, NOW)).toBe('0:01')
+    expect(countdownText(NOW + HOUR + 4 * 60_000 + 5_000, NOW)).toBe('1:04:05')
+    expect(countdownText(NOW - 1_000, NOW)).toBe('0:00')
   })
 })

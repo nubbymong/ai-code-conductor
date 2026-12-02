@@ -9,7 +9,7 @@ import { ProviderMark } from './sidebar/Badges'
 import { RowMenu, type MenuItem } from './ui/RowMenu'
 import { describeAuthWindow, type AuthWindowTone, type ProfileAuthInfo } from '../../shared/account-auth'
 import { accountPlanLabel } from '../../shared/account-plan'
-import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type AccountUsage, type AllowanceCredits, type UsageBucket, type UsageSignInProblem } from '../../shared/usage-types'
+import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type AccountUsage, type AllowanceCredits, type UsageBucket, type UsageSignInProblem } from '../../shared/usage-types'
 import { bucketPastReset, isModelBucket, relAgo } from '../../shared/usage-labels'
 import { isAccountActive, type AccountProfile } from '../../shared/account-types'
 import type { AccountsSnapshot, AccountView, ProviderAccountUsageView, ProviderId } from '../../shared/providers'
@@ -24,8 +24,8 @@ import {
 } from '../stores/providerAccountsStore'
 import {
   USAGE_SORT_KEYS, USAGE_SORT_LABEL, DEFAULT_USAGE_SORT, resolveUsageSort, resolveUsageProviderFilter, filterEntries, filterShows,
-  usageRowState, accountViewState, usageRowEntry, accountViewEntry, arrangeCards, countStates, mostRoomDetail,
-  mainWindow, percentLeft, roomWindow, usedUpWindow,
+  usageRowState, usageRowInUse, accountViewState, accountViewInUse, usageRowEntry, accountViewEntry, arrangeCards, countStates, mostRoomDetail,
+  mainWindow, usedNow, roomWindow, usedUpWindow, countdownText,
   type UsageSortKey, type UsageProviderFilter, type UsageCardState, type UsageGridEntry, type UsageBand,
 } from '../utils/accountUsageGrid'
 import {
@@ -50,8 +50,15 @@ export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 /** nubbymong/aicc_planning#445 (the approved mockup v1): the lines a card
  *  and the page foot say. */
 export const PARKED_LINE = 'Parked, not polled. Reactivate this account in Settings › Accounts to use it again.'
-export const RENEWAL_LINE = 'An account whose reading is old renews its own sign-in in the background. You are asked to sign in only when its sign-in has truly run out. The countdown is the date that happens.'
+export const RENEWAL_LINE = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads idle accounts every few hours to catch use elsewhere and renews their sign-in by itself; you are asked to sign in only when a sign-in has truly run out. The countdown is the date that happens.'
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
+/** nubbymong/aicc_planning#509: an idle account with no reading at all yet. */
+export const NO_READING_LINE = 'No reading yet. The background check reads it.'
+/** #509: an account in use whose session has not reported yet. */
+export const WAITING_FIRST_LINE = 'Waiting for its session’s first reading'
+/** #509: a figure delivered by the account's open session is shown as live,
+ *  and this old or older adds its age ("· 10 min ago"). */
+const LIVE_AGE_AFTER_MS = 2 * 60_000
 const EXPIRED_NOTE = 'Its long-lived sign-in ran out, so Claude Code needs you to sign in once.'
 const MISSING_NOTE = 'This account has no sign-in stored, so Claude Code needs you to sign in once.'
 /** nubbymong/aicc_planning#444 review P4-1: what a duplicate or wrong-account
@@ -62,7 +69,6 @@ const wrongAccountNote = (labelledAs: string | null) =>
   labelledAs ? `Sign it in again as ${labelledAs}, the account it is labelled with.` : 'Sign it in again as the account it is labelled with.'
 const DUPLICATE_ACTION = 'Sign in as its own account'
 const SIGNED_OUT_NOTE = 'It needs signing in again before its usage can be read.'
-const RENEWING_LINE = 'Renewing its sign-in by itself'
 /** 2.1.3-beta.20 section 5 (frame 1): the foot's line while Linux machines
  *  are added. Lend from this computer is not built yet, so it is not named. */
 export const MACHINES_FOOT_LINE = 'Accounts you add in Settings › Accounts are on every machine. Signed in on a machine: the sign-in is kept on that machine.'
@@ -84,6 +90,13 @@ export const SETTLE_CAP_MS = 20_000
  *  "1 min ago"): ages are in whole minutes, so a reading never shows more
  *  than half a minute behind. */
 const AGE_TICK_MS = 30_000
+/** nubbymong/aicc_planning#509: while a card counts down to a rate limit's
+ *  end, the page re-renders every second. */
+const COUNTDOWN_TICK_MS = 1_000
+/** #509: how often an open page takes main's figures again (an open session's
+ *  newest reading, a background check's): a read of what main holds, never a
+ *  request to Anthropic. */
+export const HELD_REREAD_MS = 10_000
 /** In the registry-change bookkeeping: the stream read this account, before
  *  its sign-in state was known here. */
 const READ_BY_STREAM = 'read-by-stream'
@@ -167,12 +180,15 @@ const withId = (set: ReadonlySet<string>, id: string): Set<string> => new Set(se
 // than a slide-in right-bar, so it matches Tokenomics/Memory and lives in the
 // `panels` typography region -- which (with rem sizing below) lets Font & Size
 // scale it. nubbymong/aicc_planning#445 (the approved mockup v1): one grid of
-// every provider's cards, filtered by provider, sorted by 5h left, weekly left
-// or name, in three bands; every card is drawn at once and its meters animate
-// until its fresh reading lands, and the cards move only once the readings
-// have settled. Claude Code's accounts are read directly, no session needed;
-// Codex's show an open session's figure, else the last one in the account's
-// own history.
+// every provider's cards, filtered by provider, sorted by room, the week or
+// name, in three groups (#510: In use, Not in use, Not usable now); every card
+// is drawn at once and the cards move only once the readings have settled.
+// Every meter reads what is USED (#507). The page never asks Anthropic for a
+// Claude Code account's usage (#509): it shows what main holds (an account in
+// use live from its session, an idle one its last reading, projected past its
+// resets) and takes main's figures again every HELD_REREAD_MS; main's own
+// background check reads idle accounts. Codex's show an open session's figure,
+// else the last one in the account's own history.
 export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTokenomics }: {
   onClose: () => void
   /** Switch the app to the sessions view so the user sees the login shell. */
@@ -216,7 +232,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   const [lastOkAt, setLastOkAt] = useState<Record<string, number>>(() => (claudeOff ? {} : memory.lastOkAt))
   // Which accounts this load has read fresh. A card with no fresh reading
   // while its provider streams animates its meters (its last reading, dimmed,
-  // or placeholders); a card's "Read usage again" animates it alone.
+  // or placeholders); a Codex card's "Read usage again" animates it alone.
   const [freshClaude, setFreshClaude] = useState<ReadonlySet<string>>(() => new Set())
   const [readingClaude, setReadingClaude] = useState<ReadonlySet<string>>(() => new Set())
   // True while a stream is in flight: a profile with no result yet is loading
@@ -239,6 +255,9 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   // off never re-asks Claude Code, and the other way round.
   const claudeGen = useRef(0)
   const codexGen = useRef(0)
+  // A Claude Code load is under way: the quiet re-read of main's figures
+  // waits for it, so it never supersedes a load (or another re-read) in flight.
+  const claudeInFlight = useRef(false)
   // The Codex accounts (and each one's sign-in state) as of the last stream
   // or the last registry change handled, so a change after it reads that
   // account again.
@@ -263,9 +282,15 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
     // and the credential state are both local file reads, so they resolve at
     // once and independently of the network usage fetch -- one slow account
     // must not hold back the others' cards or the forced-login countdown.
-    if (!opts.quiet) setFreshClaude(new Set())
+    // A quiet re-read (#509) neither animates the cards nor unsettles them:
+    // the page does not say it is reading, and a figure that moved places its
+    // card at once.
+    claudeInFlight.current = true
+    if (!opts.quiet) {
+      setFreshClaude(new Set())
+      setStreaming(true)
+    }
     setLoadError(false)
-    setStreaming(true)
     try {
       const [profs, auth, last] = await Promise.all([
         window.electronAPI.accountProfiles.list(),
@@ -312,12 +337,16 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
       // and an empty list reads as an error rather than "No accounts found".
       if (claudeGen.current === gen) { setLoadError(true); setProfiles((prev) => prev ?? []) }
     } finally {
-      if (claudeGen.current === gen) setStreaming(false)
+      if (claudeGen.current === gen) {
+        setStreaming(false)
+        claudeInFlight.current = false
+      }
     }
   }, [claudeOff])
 
   // `read` (MP8 round 2, ADR-022 bound 7): a closed Codex account is read
-  // afresh only when the page opens or on Refresh; the window-focus reload
+  // afresh only when the page opens or by its card's "Read usage again"
+  // (there is no page Refresh since #509); the window-focus reload
   // shows the live, kept or last-seen figure only.
   const loadCodex = useCallback(async (opts: { quiet?: boolean; read?: boolean } = {}) => {
     const gen = ++codexGen.current
@@ -347,21 +376,22 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
 
   useEffect(() => { void loadClaude() }, [loadClaude])
   useEffect(() => { void loadCodex() }, [loadCodex])
+  // #509: main's figures again, quietly, while the page is open: a read of
+  // what main holds (an open session's newest reading, the background check's
+  // last), never a request to Anthropic, so it is safe at any pace.
+  useEffect(() => {
+    if (claudeOff) return
+    const timer = setInterval(() => { if (!claudeInFlight.current) void loadClaude({ quiet: true }) }, HELD_REREAD_MS)
+    return () => clearInterval(timer)
+  }, [claudeOff, loadClaude])
   // Usage track MP8: the page closing stops its Codex stream in main, and a
   // fresh read under way with it: nothing is read for a page no one sees.
   useEffect(() => () => {
     try { void window.electronAPI?.providerAccounts?.usageStreamStop?.(CODEX)?.catch(() => {}) } catch { /* the page is going anyway */ }
   }, [])
-  // Refresh (and a window focus) reloads both.
-  const load = useCallback(async (opts: { quiet?: boolean } = {}) => {
-    await Promise.all([loadClaude(opts), loadCodex(opts)])
-  }, [loadClaude, loadCodex])
-
   // Coming back to the window reloads Codex, quietly (the figures stay until
-  // each new one lands), at most once per FOCUS_REFRESH_MS. Codex only: its
-  // views are read locally, while Claude Code's closed accounts call a
-  // rate-limited endpoint, so Claude Code keeps its own cadence (the page
-  // opening, Refresh, a card's "Read usage again").
+  // each new one lands), at most once per FOCUS_REFRESH_MS. Codex only:
+  // Claude Code's figures are main's, taken again every HELD_REREAD_MS (#509).
   const lastFocusLoad = useRef(Date.now())
   useEffect(() => {
     const onFocus = () => {
@@ -374,6 +404,8 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
     return () => window.removeEventListener('focus', onFocus)
   }, [loadCodex])
 
+  // One account's figure again from main (after a sign-in again): what main
+  // holds, never a request to Anthropic (#509).
   const refreshOne = useCallback(async (profileId: string) => {
     setReadingClaude((prev) => withId(prev, profileId))
     try {
@@ -497,8 +529,10 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
   }, [usageByProfile, codexViews])
   useRenderAtNextReset(resets)
   // Each card's "Updated <age>" ages while the page stays open (P4.11; it
-  // kept "Updated just now" until new data or the next reset re-rendered it).
-  useRenderEvery(AGE_TICK_MS)
+  // kept "Updated just now" until new data or the next reset re-rendered it),
+  // and a rate limit's countdown moves every second while one shows (#509).
+  const counting = !claudeOff && Object.values(usageByProfile).some((u) => typeof u.rateLimitedUntil === 'number' && u.rateLimitedUntil > Date.now())
+  useRenderEvery(counting ? COUNTDOWN_TICK_MS : AGE_TICK_MS)
   const now = Date.now()
 
   // Which providers have cards: Claude Code while it is on (its list may still
@@ -532,7 +566,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
       const identity = identityOf(snapshot, accountForLegacyId(snapshot, CLAUDE, p.id))
       const email = row?.email || p.accountEmail || null
       const { title } = claudeCardName(identity, email, row?.name || p.name)
-      const entry = usageRowEntry(CLAUDE, p.id, title, row, { active: isAccountActive(p), auth: authInfo[p.id], now, loading })
+      const entry = usageRowEntry(CLAUDE, p.id, title, row, { active: isAccountActive(p), now, loading })
       cards.push({
         entry,
         render: (best) => (
@@ -550,7 +584,6 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
             lastReadingAt={lastOkAt[p.id]}
             providerName={providerName(CLAUDE)}
             onSignIn={() => onSignIn(p.id, row?.name || p.name, row?.status === 'needs-login' ? usageSignInProblem(row.signInProblem) : null)}
-            onReadAgain={() => void refreshOne(p.id)}
             machines={machineLinesFor(p.id)}
             nameOf={claudeTitleOf}
           />
@@ -663,16 +696,8 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
           testId="account-usage-sort"
         />
       )}
-      <button
-        type="button"
-        onClick={() => { void load(); void useHostAccountsStore.getState().load() }}
-        className="text-xs px-2 min-h-6 rounded hover:text-text hover:bg-surface0 transition-colors focus-ring"
-        style={{ color: MUTED }}
-        title="Read every account again"
-        data-testid="account-usage-refresh"
-      >
-        Refresh
-      </button>
+      {/* No Refresh (nubbymong/aicc_planning#509): the page never asks
+          Anthropic for a reading. It takes main's figures again by itself. */}
     </>
   )
 
@@ -691,7 +716,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
           <p className="text-[0.8125rem] mb-3" style={{ color: MUTED }} data-testid="account-usage-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
         )}
         {loadError && (
-          <p className="text-[0.8125rem] mb-3" style={{ color: MUTED }} data-testid="account-usage-load-error">{'Couldn’t load account usage. Use Refresh to try again.'}</p>
+          <p className="text-[0.8125rem] mb-3" style={{ color: MUTED }} data-testid="account-usage-load-error">{'Couldn’t load account usage. The page tries again by itself.'}</p>
         )}
         {hostProblem && (
           <p className="text-[0.8125rem] mb-3 text-red" role="alert" data-testid="account-usage-host-problem">{hostProblem}</p>
@@ -699,7 +724,7 @@ export default function AccountUsagePanel({ onClose, onReauthNavigate, onOpenTok
         {(live.length > 0 || placeholders > 0) && (
           <UsageSummary
             best={arrangement.best}
-            room={roomWindow(sort)}
+            sort={sort}
             placed={placed}
             reading={arrangement.bands.length === 0}
             machineSignIns={machineSignIns}
@@ -758,11 +783,12 @@ function Segmented<T extends string>({ label, showLabel, options, value, onChang
   )
 }
 
-// The line above the bands: the account with the most room, and how many
-// cards are in each state. Before the first settle it says the page is reading.
-function UsageSummary({ best, room, placed, reading, machineSignIns = 0 }: {
+// The line above the groups: the free account with the most room, and how
+// many cards are in each group. Before the first settle it says the page is
+// reading.
+function UsageSummary({ best, sort, placed, reading, machineSignIns = 0 }: {
   best: UsageGridEntry | null
-  room: '5h' | 'weekly'
+  sort: UsageSortKey
   placed: UsageGridEntry[]
   reading: boolean
   /** 2.1.3-beta.20 section 5 (frame 1): accounts (Claude Code's, and from 2.1.3-beta.25 Codex's) not signed in on
@@ -775,8 +801,8 @@ function UsageSummary({ best, room, placed, reading, machineSignIns = 0 }: {
     if (n > 0) parts.push(<span key={key} data-testid={`account-usage-count-${key}`}><i className="not-italic font-semibold text-text">{n}</i> {what}</span>)
   }
   if (!reading) {
-    count(counts.ready, 'ready', 'ready')
-    count(counts.refreshing, 'refreshing', 'refreshing')
+    count(counts.inUse, 'in use', 'in-use')
+    count(counts.free, 'free', 'free')
     count(counts.out, counts.firstBack ? (counts.out === 1 ? `out until ${formatResetTime(counts.firstBack)}` : `out, the first back at ${formatResetTime(counts.firstBack)}`) : 'out', 'out')
     count(counts.signIn, 'to sign in', 'sign-in')
     count(counts.parked, 'parked', 'parked')
@@ -790,8 +816,8 @@ function UsageSummary({ best, room, placed, reading, machineSignIns = 0 }: {
         {reading
           ? 'Reading each account’s usage…'
           : best
-            ? <>Most room now: <b className="font-semibold">{best.name}</b>{mostRoomDetail(best, room)}</>
-            : 'No account has room right now.'}
+            ? <>Most room now: <b className="font-semibold">{best.name}</b>{mostRoomDetail(best, sort)}</>
+            : 'No free account has room right now.'}
       </span>
       {parts.length > 0 && (
         <span className="ml-auto flex flex-wrap gap-2.5 text-[0.71875rem] text-subtext0" data-testid="account-usage-counts">{parts}</span>
@@ -863,39 +889,37 @@ function fillColour(percentUsed: number): string {
   return used >= 90 ? 'var(--color-red)' : used >= 70 ? 'var(--color-peach)' : used >= 50 ? 'var(--color-yellow)' : 'var(--color-green)'
 }
 
-// One meter (the approved mockup): "5h  91% left  resets 4:10 pm" over a bar
-// of what is left. The meter being sorted on is bold; a per-model bucket
-// (Fable) is small. D2: a window whose reset has passed has no current
-// figure, so it says when it reset and shows no bar.
+// One meter (nubbymong/aicc_planning#507): "5h  9% used  resets 4:10 pm" over
+// a bar that fills with use, coloured by use, as claude.ai and Claude Code's
+// own usage screens show it: 100% used is a full red bar, 0% used an empty
+// track. The meter being sorted on is bold; a per-model bucket (Fable) is
+// small. #509: a window whose reset has passed reads 0% used (projected: the
+// account has used none of its new window as far as the app knows, and
+// nothing was read) and says when it reset.
 function Meter({ bucket, now, bold, small, usedUp, loading }: { bucket: UsageBucket; now: number; bold: boolean; small: boolean; usedUp: boolean; loading: boolean }) {
   const text = small ? 'text-[0.71875rem]' : 'text-[0.75rem]'
-  if (bucketPastReset(bucket, now)) {
-    return (
-      <div className={`flex items-baseline gap-1.5 ${text}`} data-testid="account-usage-past-reset">
-        <span className="text-subtext0 shrink-0" style={{ minWidth: '2.75rem' }}>{bucket.label}</span>
-        <span className="ml-auto text-[0.6875rem]" style={{ color: MUTED }}>Reset {formatResetTime(bucket.resetsAt)}, no reading since</span>
-      </div>
-    )
-  }
-  const left = percentLeft(bucket)
+  const projected = bucketPastReset(bucket, now)
+  const used = usedNow(bucket, now)
+  const when = projected ? 'reset' : usedUp ? 'back at' : 'resets'
   return (
-    <div data-testid="account-usage-meter" data-bold={bold ? 'true' : undefined}>
+    <div data-testid="account-usage-meter" data-bold={bold ? 'true' : undefined} data-projected={projected ? 'true' : undefined}>
       <div className={`flex items-baseline gap-1.5 mb-1 ${text}`}>
         <span className="text-subtext0 shrink-0" style={{ minWidth: '2.75rem' }}>{bucket.label}</span>
-        <span className={`ml-auto tabular-nums ${bold ? 'text-text font-semibold' : 'text-subtext1'}`} data-testid="account-usage-left">{left}% left</span>
+        <span className={`ml-auto tabular-nums ${bold ? 'text-text font-semibold' : 'text-subtext1'}`} data-testid="account-usage-used">{used}% used</span>
         {bucket.resetsAt && (
-          <span className="text-[0.6875rem] shrink-0" style={{ color: MUTED }}>{usedUp ? 'back at' : 'resets'} {formatResetTime(bucket.resetsAt)}</span>
+          <span className="text-[0.6875rem] shrink-0" style={{ color: MUTED }} data-testid="account-usage-reset">{when} {formatResetTime(bucket.resetsAt)}</span>
         )}
       </div>
       <span
         className={`block ${small ? 'h-[5px]' : bold ? 'h-[9px]' : 'h-[7px]'} rounded-full bg-surface1 overflow-hidden${loading ? ' statusline-pending-track' : ''}`}
         role="progressbar"
-        aria-label={`${bucket.label} left`}
-        aria-valuenow={left}
+        aria-label={`${bucket.label} used`}
+        aria-valuenow={used}
+        aria-valuetext={`${used}% used`}
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <span className="block h-full rounded-full transition-[width] duration-300" style={{ width: `${left}%`, backgroundColor: fillColour(bucket.percent) }} />
+        <span className="block h-full rounded-full transition-[width] duration-300" data-testid="account-usage-fill" style={{ width: `${used}%`, backgroundColor: fillColour(used) }} />
       </span>
     </div>
   )
@@ -913,7 +937,9 @@ function Meters({ buckets, now, sort, usedUp, dim, loading, credits }: {
   loading: boolean
   credits?: React.ReactNode
 }) {
-  const boldKey = mainWindow(buckets, roomWindow(sort) === '5h' ? 'session' : 'weekly')?.key
+  // The window the sort measures room by: the week for Weekly, else the
+  // tightest the reading reports (its 5h window, else its weekly one).
+  const boldKey = (roomWindow(sort) === 'weekly' ? mainWindow(buckets, 'weekly') : (mainWindow(buckets, 'session') ?? mainWindow(buckets, 'weekly')))?.key
   return (
     <div
       className={`flex flex-col gap-2${dim ? ' opacity-50' : ''}`}
@@ -929,16 +955,11 @@ function Meters({ buckets, now, sort, usedUp, dim, loading, credits }: {
 }
 
 // A small rounded label on a card's heading: the plan, Primary, Default,
-// Inactive (`account-usage-pill`); the state (In use, Refreshing) and Most
-// room carry their own test ids and tones.
-function CardPill({ children, tone = 'plain', testId = 'account-usage-pill' }: { children: React.ReactNode; tone?: 'plain' | 'plan' | 'live' | 'refreshing' | 'best'; testId?: string }) {
-  const cls = tone === 'live'
-    ? 'text-green border-green/35 inline-flex items-center gap-1'
-    : tone === 'refreshing'
-      ? 'text-blue border-blue/40 inline-flex items-center gap-[5px]'
-      : tone === 'best'
-        ? 'text-green border-green/50'
-        : 'border-surface1'
+// Inactive (`account-usage-pill`); In use carries its own test id and tone.
+// No Refreshing and no Most room pill (#509, #510): the page never reads an
+// account itself, and the groups and the summary already say which has room.
+function CardPill({ children, tone = 'plain', testId = 'account-usage-pill' }: { children: React.ReactNode; tone?: 'plain' | 'plan' | 'live'; testId?: string }) {
+  const cls = tone === 'live' ? 'text-green border-green/35 inline-flex items-center gap-1' : 'border-surface1'
   return (
     <span
       className={`text-[0.625rem] font-normal border rounded-full px-1.5 leading-4 shrink-0 ${cls}`}
@@ -946,17 +967,33 @@ function CardPill({ children, tone = 'plain', testId = 'account-usage-pill' }: {
       data-testid={testId}
     >
       {tone === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-green" aria-hidden="true" />}
-      {tone === 'refreshing' && <span className="w-[9px] h-[9px] rounded-full border-[1.5px] border-blue/30 border-t-blue animate-spin motion-reduce:animate-none" aria-hidden="true" />}
       {children}
     </span>
   )
 }
 
-/** The pills a card's state adds: In use, or Refreshing. */
-function statePill(state: UsageCardState): React.ReactNode {
-  if (state === 'in-use') return <CardPill tone="live" testId="account-usage-state-pill">In use</CardPill>
-  if (state === 'refreshing') return <CardPill tone="refreshing" testId="account-usage-state-pill">{'Refreshing…'}</CardPill>
-  return null
+/** The pill a card adds while a session is open on its account: In use
+ *  (also on a used-up card whose account a session still runs on). */
+function inUsePill(inUse: boolean): React.ReactNode {
+  return inUse ? <CardPill tone="live" testId="account-usage-state-pill">In use</CardPill> : null
+}
+
+/** #509: an idle card waiting out a rate limit says so, with the time left
+ *  until the background check can read again, while it keeps its reading. */
+function RateLimitedLine({ until, now }: { until: number; now: number }) {
+  return (
+    <p className="text-[0.71875rem] text-peach tabular-nums" role="status" data-testid="account-usage-rate-limited">
+      Rate limited · next check in {countdownText(until, now)}
+    </p>
+  )
+}
+
+/** #509: when an account in use's figure is from: live from its open
+ *  session (with its age once that is a couple of minutes or more), or,
+ *  before the session's first report, that it waits for it. */
+function inSessionLine(row: AccountUsage, now: number): string {
+  if (row.sessionReading === false) return `${WAITING_FIRST_LINE} · last reading ${relAgo(row.fetchedAt, now)}`
+  return now - row.fetchedAt >= LIVE_AGE_AFTER_MS ? `Live from its open session · ${relAgo(row.fetchedAt, now)}` : 'Live from its open session'
 }
 
 // A card's frame, its border and fill from its state: the account with the
@@ -1161,13 +1198,15 @@ function signInNowDetail(days: number | null): string {
 /**
  * A Claude Code account's card (the approved mockup v1). Drawn from the
  * profile before its reading arrives (its meters animate until it does), then
- * from the reading: the identity's chip, name and email, the plan from the
- * stored sign-in, Primary, and the state (In use, Refreshing, Out of 5h until,
- * Sign in again, Parked); its meters show what is LEFT; the foot says when the
- * figure is from and when a sign-in is forced. The menu holds "Read usage
- * again" and "Sign in again now". A parked account offers neither (opening a
- * login shell for an account the user parked bypasses the switcher's own
- * active-guard) and is never read.
+ * from the reading: the identity's chip, name and email, the plan name the
+ * account reports (#511), Primary, and the state (In use, Out of 5h until,
+ * Sign in again, Parked); its meters show what is USED (#507); the foot says
+ * when the figure is from (live from its open session, or its last reading)
+ * and when a sign-in is forced; a rate limit holding its background check
+ * counts down (#509). The menu holds "Sign in again now"; there is no "Read
+ * usage again", since the page never reads an account itself (#509). A
+ * parked account offers nothing (opening a login shell for an account the
+ * user parked bypasses the switcher's own active-guard) and is never read.
  */
 /**
  * Why a Claude Code card must sign in again, from its reading's own detail
@@ -1223,7 +1262,6 @@ export function AccountCard({
   lastReadingAt,
   providerName = PROVIDER_NAMES[CLAUDE],
   onSignIn,
-  onReadAgain,
   machines,
   nameOf,
 }: {
@@ -1243,14 +1281,14 @@ export function AccountCard({
   now?: number
   /** A fresh reading is on its way: the meters animate. */
   loading?: boolean
-  /** The account with the most room: outlined, with the "Most room" pill. */
+  /** The free account with the most room: outlined (no pill since #510; the
+   *  summary names it). */
   best?: boolean
   sort?: UsageSortKey
   /** When it last had a reading with figures (the sign-in card's "Last reading"). */
   lastReadingAt?: number
   providerName?: string
   onSignIn: () => void
-  onReadAgain?: () => void
   /** 2.1.3-beta.20 section 5 (frame 1): its lines for each added machine;
    *  absent while no machine is added (or the helper switch is off). */
   machines?: CardMachines
@@ -1265,8 +1303,9 @@ export function AccountCard({
   // Parked: an undefined active is treated as active (a main process that
   // predates the field never greys a card).
   const active = profile ? isAccountActive(profile) : row?.active !== false
-  const state = usageRowState(row, { active, auth, now, loading })
+  const state = usageRowState(row, { active, now, loading })
   const quiet = state === 'parked' || state === 'off'
+  const inUse = usageRowInUse(row, active)
   const isPrimary = row?.isPrimary ?? profile?.isPrimary ?? false
   // Computed at render; the calculation itself is pure and lives in shared/
   // so main and renderer cannot disagree about what a credential state means.
@@ -1277,35 +1316,31 @@ export function AccountCard({
   const ok = row?.status === 'ok' ? row : null
   const usedUp = ok ? usedUpWindow(ok.buckets, now) : null
   const age = (ts: number) => relAgo(ts, now)
+  // #509: an idle card whose background check waits out a rate limit.
+  const limitedUntil = !quiet && !inUse && typeof row?.rateLimitedUntil === 'number' && row.rateLimitedUntil > now ? row.rateLimitedUntil : null
 
   const items: MenuItem[] = []
-  if (!quiet && onReadAgain && !loading) items.push({ key: 'read-again', label: 'Read usage again', onSelect: onReadAgain })
-  if (!quiet && state !== 'sign-in') items.push({ key: 'sign-in-now', label: 'Sign in again now', detail: signInNowDetail(window_?.daysUntilForcedLogin ?? null), onSelect: onSignIn, separated: items.length > 0 })
+  if (!quiet && state !== 'sign-in') items.push({ key: 'sign-in-now', label: 'Sign in again now', detail: signInNowDetail(window_?.daysUntilForcedLogin ?? null), onSelect: onSignIn })
 
   const pills = (
     <>
       {state === 'parked'
         ? <CardPill>Inactive</CardPill>
-        : plan && <CardPill tone="plan">{plan}</CardPill>}
-      {statePill(state)}
+        : plan && <CardPill tone="plan" testId="account-usage-plan">{plan}</CardPill>}
+      {inUsePill(inUse && !quiet)}
       {isPrimary && <CardPill>Primary</CardPill>}
-      {best && <CardPill tone="best" testId="account-usage-best">Most room</CardPill>}
     </>
   )
 
   let left: React.ReactNode = null
-  if (state === 'pending' || (loading && row)) {
-    left = ok ? `Last reading ${age(ok.fetchedAt)} · reading again` : 'Reading usage…'
-  } else if (state === 'refreshing') {
-    left = ok ? `${RENEWING_LINE} · last reading ${age(ok.fetchedAt)}` : RENEWING_LINE
+  if (state === 'pending' || (loading && row && !ok)) {
+    left = 'Reading usage…'
   } else if (state === 'out' && usedUp) {
     left = <span className="text-red" data-testid="account-usage-out">{outLine(usedUp)}</span>
+  } else if (ok && inUse) {
+    left = <span data-testid="account-usage-from">{inSessionLine(ok, now)}</span>
   } else if (ok) {
-    // An account a session uses is not fetched, so an old figure was not
-    // updated since; nothing failed to refresh.
-    left = ok.inSession
-      ? (ok.stale ? `Last updated ${age(ok.fetchedAt)}` : 'Live from its open session')
-      : ok.stale ? `Last updated ${age(ok.fetchedAt)} · couldn't refresh` : `Updated ${age(ok.fetchedAt)}`
+    left = <span data-testid="account-usage-from">{`Updated ${age(ok.fetchedAt)}`}</span>
   }
 
   return (
@@ -1367,7 +1402,7 @@ export function AccountCard({
               now={now}
               sort={sort}
               usedUp={usedUp}
-              dim={state === 'refreshing' || loading}
+              dim={loading}
               loading={loading}
               credits={ok.credits && <CreditsRow value={creditsText(ok.credits) + (typeof ok.creditsFetchedAt === 'number' ? ` · as of ${relAgo(ok.creditsFetchedAt, now)}` : '')} muted={!ok.credits.enabled} />}
             />
@@ -1376,17 +1411,20 @@ export function AccountCard({
             ? <MetersPending />
             : ok
               ? <p className="text-[0.78125rem]" style={{ color: MUTED }}>No usage limits reported.</p>
-              // A running session uses the account and has not reported yet:
-              // the account is never fetched while a session uses it
-              // (aicc_planning#378).
+              // A session is open on the account and has not reported yet:
+              // its reading comes from that session only (#509).
               : row?.status === 'waiting'
-                ? <p className="text-[0.78125rem]" style={{ color: MUTED }}>Waiting for this account&apos;s session.</p>
-                : row?.status === 'error' && state !== 'refreshing'
-                  ? <p className="text-[0.78125rem]" style={{ color: MUTED }}>{`Couldn't load usage${row.detail ? ` (${row.detail})` : ''}.`}</p>
-                  : !row
-                    ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-unavailable">{UNAVAILABLE_LINE}</p>
-                    : null
+                ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-waiting">{`${WAITING_FIRST_LINE}.`}</p>
+                : row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING
+                  ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-no-reading">{NO_READING_LINE}</p>
+                  : row?.status === 'error'
+                    ? <p className="text-[0.78125rem]" style={{ color: MUTED }}>{`Couldn't load usage${row.detail ? ` (${row.detail})` : ''}.`}</p>
+                    : !row
+                      ? <p className="text-[0.78125rem]" style={{ color: MUTED }} data-testid="account-usage-unavailable">{UNAVAILABLE_LINE}</p>
+                      : null
       )}
+
+      {limitedUntil !== null && <RateLimitedLine until={limitedUntil} now={now} />}
 
       {!quiet && state !== 'sign-in' && machines && <MachineLines machines={machines} signedInHere />}
 
@@ -1414,7 +1452,7 @@ function readingLine(view: ProviderAccountUsageView, now: number): string | null
  * A Codex account's card (usage track MP4; the approved mockup v1): the
  * identity's chip (or "~" for this computer's own sign-in), the account's
  * name, its email and how it signs in, the plan and Default; its meters of
- * what is left; when the figure is from. Never a sign-in countdown: its only
+ * what is used (#507); when the figure is from. Never a sign-in countdown: its only
  * source would be the credential file, which the app never reads. A
  * signed-out account offers "Sign in again" (in Settings, Accounts); the menu
  * holds "Read usage again".
@@ -1483,9 +1521,8 @@ export function CodexAccountCard({
   const pills = (
     <>
       {parked ? <CardPill>Inactive</CardPill> : plan ? <CardPill tone="plan">{plan}</CardPill> : null}
-      {statePill(state)}
+      {inUsePill(accountViewInUse(account, view))}
       {!parked && account.isProviderDefault && <CardPill>Default</CardPill>}
-      {best && <CardPill tone="best" testId="account-usage-best">Most room</CardPill>}
     </>
   )
 

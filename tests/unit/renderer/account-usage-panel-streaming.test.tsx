@@ -7,9 +7,12 @@
 // fresh reading lands, and the cards are sorted and banded only once every
 // reading has settled. These mount the real panel with the streaming IPC
 // mocked and assert: cards render before any usage lands, each fills
-// independently as its result arrives, a Refresh keeps each card in place
-// and re-streams, the sort applies once the readings settle, and the sort
-// and the provider filter are kept in the saved settings.
+// independently as its result arrives, the sort applies once the readings
+// settle, and the sort and the provider filter are kept in the saved
+// settings. nubbymong/aicc_planning#509: there is no Refresh; the stream is
+// main's held figures (never a request to Anthropic), taken again quietly
+// every HELD_REREAD_MS, one re-read at a time. #507: every meter reads what
+// is USED; #510: the groups are In use, Not in use and Not usable now.
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -62,14 +65,14 @@ Object.defineProperty(window, 'electronAPI', {
   },
 })
 
-const { default: AccountUsagePanel, FOCUS_REFRESH_MS, SETTLE_CAP_MS, forgetAccountUsagePage, RENEWAL_LINE } = await import('../../../src/renderer/components/AccountUsagePanel')
+const { default: AccountUsagePanel, FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, forgetAccountUsagePage, RENEWAL_LINE } = await import('../../../src/renderer/components/AccountUsagePanel')
 const LAYOUT = await import('../../../src/renderer/components/account-usage-layout')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
 
 const profile = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: `${id}@x.com`, createdAt: 0, ...over })
-/** A reading: `percent` of the 5h window USED (the card shows what is left). */
+/** A reading: `percent` of the 5h window USED (the card shows it as used, #507). */
 const usage = (profileId: string, percent: number, weekly?: number): AccountUsage => ({
   profileId, email: `${profileId}@x.com`, name: profileId, isPrimary: false, active: true,
   status: 'ok',
@@ -92,7 +95,8 @@ const order = () => cards().map((c) => c.getAttribute('data-account-key'))
 const bandIds = () => Array.from(container.querySelectorAll('[data-testid^="account-usage-band-"]')).filter((b) => b.tagName === 'SECTION').map((b) => b.getAttribute('data-testid'))
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
 const click = async (el: Element | null) => { await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) }) }
-const refresh = () => click(one('account-usage-refresh'))
+/** The page's quiet re-read of main's figures comes round (fake setInterval). */
+const reread = async () => { await act(async () => { vi.advanceTimersByTime(HELD_REREAD_MS) }); await flush() }
 /** Picks a card's menu item (the menu is portalled onto document.body). */
 async function pickMenu(card: Element, key: string) {
   await click(card.querySelector('[data-testid="account-usage-menu"]'))
@@ -135,14 +139,14 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     latest().emit(usage('a', 41))
     await flush()
     expect(loading()).toHaveLength(2)
-    expect(container.textContent).toContain('59% left')
+    expect(container.textContent).toContain('41% used')
 
     // Stream the rest.
     latest().emit(usage('b', 12)); latest().emit(usage('c', 7))
     await flush()
     expect(loading()).toHaveLength(0)
-    expect(container.textContent).toContain('88% left')
-    expect(container.textContent).toContain('93% left')
+    expect(container.textContent).toContain('12% used')
+    expect(container.textContent).toContain('7% used')
     latest().done()
   })
 
@@ -177,45 +181,41 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     latest().done()
   })
 
-  it('a Refresh keeps each card in place with its last reading dimmed, and re-streams', async () => {
+  // #509: no Refresh. The page takes main's figures again by itself, quietly:
+  // the card keeps its figure, undimmed and unanimated, until the new one lands.
+  it('there is no Refresh; main\'s figures are taken again quietly every HELD_REREAD_MS', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 20)); latest().done(); await flush()
-    expect(container.textContent).toContain('80% left')
-    expect(loading()).toHaveLength(0)
+    expect(container.textContent).toContain('20% used')
+    expect(one('account-usage-refresh')).toBeNull()
+    expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent)).not.toContain('Refresh')
 
-    await refresh()
-    await flush()
-    // The card keeps its last figure, dimmed and animating, until the new one lands.
+    await act(async () => { vi.advanceTimersByTime(HELD_REREAD_MS - 1) })
+    expect(fetchAllStream).toHaveBeenCalledTimes(1)
+    await reread()
     expect(fetchAllStream).toHaveBeenCalledTimes(2)
-    expect(loading()).toHaveLength(1)
-    expect(loading()[0].className).toContain('opacity-50')
-    expect(container.textContent).toContain('80% left')
-    latest().emit(usage('a', 55)); await flush()
-    expect(container.textContent).toContain('45% left')
     expect(loading()).toHaveLength(0)
+    expect(one('account-usage-lead')?.textContent).not.toMatch(/Reading/)
+    expect(container.textContent).toContain('20% used')
+    latest().emit(usage('a', 55)); await flush()
+    expect(container.textContent).toContain('55% used')
     latest().done()
   })
 
-  it('ignores a late result from a stream a Refresh superseded (generation guard)', async () => {
+  it('a re-read never starts while a load is in flight, so none supersedes another', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     await mount()
-    const old = latest() // stream #1
-
-    // Refresh before #1 delivered anything -> stream #2.
-    await refresh()
-    await flush()
+    const first = latest() // the opening's stream, still running
+    await reread(); await reread()
+    expect(streams.length).toBe(1)
+    // It is still the current one: its result fills the card.
+    first.emit(usage('a', 7)); first.done(); await flush()
+    expect(container.textContent).toContain('7% used')
+    await reread()
     expect(streams.length).toBe(2)
-
-    // A late result from the SUPERSEDED stream must not fill the card.
-    old.emit(usage('a', 99))
-    await flush()
-    expect(container.textContent).not.toContain('1% left')
-    expect(loading()).toHaveLength(1) // still waiting on stream #2
-
-    // The current stream fills it.
-    latest().emit(usage('a', 7)); await flush()
-    expect(container.textContent).toContain('93% left')
     latest().done()
   })
 
@@ -228,7 +228,8 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     expect(loading()).toHaveLength(0)
   })
 
-  it('a stream that fails mid-way turns the unread cards terminal, and "Read usage again" reads that one', async () => {
+  it('a stream that fails mid-way turns the unread cards terminal, and the next re-read fills them', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     latest().emit(usage('a', 33)) // a resolves
@@ -239,15 +240,19 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     latest().reject(new Error('stream died'))
     await flush()
     expect(loading()).toHaveLength(0) // no endless animation
-    expect(container.textContent).toContain('67% left') // a kept its reading
+    expect(container.textContent).toContain('33% used') // a kept its reading
     expect(all('account-usage-unavailable')).toHaveLength(1) // b terminal
+    // #509: a Claude Code card has nothing to read again; the page does it.
+    const b = cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!
+    await click(b.querySelector('[data-testid="account-usage-menu"]'))
+    expect(document.body.querySelector('[data-testid="account-usage-menu-read-again"]')).toBeNull()
+    await click(b.querySelector('[data-testid="account-usage-menu"]'))
 
-    // "Read usage again" in b's menu fetches just that account.
-    fetchOne.mockResolvedValueOnce(usage('b', 44))
-    await pickMenu(cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!, 'read-again')
-    await flush()
-    expect(fetchOne).toHaveBeenCalledWith('b')
-    expect(container.textContent).toContain('56% left')
+    await reread()
+    latest().emit(usage('b', 44)); latest().done(); await flush()
+    expect(fetchOne).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('44% used')
+    expect(all('account-usage-unavailable')).toHaveLength(0)
   })
 
   it('the card menu: "Sign in again now" opens the sign-in for that account and goes to the sessions', async () => {
@@ -276,19 +281,18 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     expect(reauth).toHaveBeenCalledWith({ id: 'a', name: 'a' }, expect.any(Function), dup)
   })
 
-  it('a card\'s "Read usage again" animates that card alone while it reads', async () => {
+  it('after a sign-in again, that card takes main\'s figure for its account alone', async () => {
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     latest().emit(usage('a', 20)); latest().emit(usage('b', 30)); latest().done(); await flush()
-    let resolveOne!: (u: AccountUsage) => void
-    fetchOne.mockReturnValueOnce(new Promise<AccountUsage>((r) => { resolveOne = r }))
-    await pickMenu(cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!, 'read-again')
-    expect(loading()).toHaveLength(1)
-    expect(cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!.getAttribute('aria-busy')).toBe('true')
-    await act(async () => { resolveOne(usage('b', 5)) })
+    await pickMenu(cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!, 'sign-in-now')
+    const signedIn = reauth.mock.calls[0][1] as () => void
+    fetchOne.mockResolvedValueOnce(usage('b', 5))
+    await act(async () => { signedIn() })
     await flush()
-    expect(loading()).toHaveLength(0)
-    expect(container.textContent).toContain('95% left')
+    expect(fetchOne.mock.calls).toEqual([['b']])
+    expect(fetchAllStream).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('5% used')
   })
 
   it('opening the page again draws every card from the last readings at once, in their last places', async () => {
@@ -305,8 +309,8 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     await act(async () => { root.render(<AccountUsagePanel onClose={() => {}} onReauthNavigate={() => {}} />) })
     expect(skeletons()).toHaveLength(0)
     expect(order()).toEqual(['claude:b', 'claude:a'])
-    expect(container.textContent).toContain('90% left')
-    expect(container.textContent).toContain('20% left')
+    expect(container.textContent).toContain('10% used')
+    expect(container.textContent).toContain('80% used')
     // Their meters animate until the fresh readings land.
     resolveList([profile('a'), profile('b')])
     await flush()
@@ -326,25 +330,27 @@ describe('the first opening draws each card from its last known reading (aicc_pl
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     expect(lastKnown).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain('70% left')
-    // Not fresh: both cards still read, a's last reading dimmed.
+    expect(container.textContent).toContain('30% used')
+    // Not fresh: both cards still read, a's last reading dimmed, with its age.
     expect(loading()).toHaveLength(2)
-    expect(cards()[0].querySelector('[data-testid="account-usage-card-foot"]')?.textContent).toBe('Last reading 3 h ago · reading again')
+    expect(cards()[0].querySelector('[data-testid="account-usage-card-foot"]')?.textContent).toBe('Updated 3 h ago')
     latest().emit(usage('a', 10)); await flush()
-    expect(container.textContent).toContain('90% left')
-    expect(container.textContent).not.toContain('70% left')
+    expect(container.textContent).toContain('10% used')
+    expect(container.textContent).not.toContain('30% used')
     expect(loading()).toHaveLength(1)
     latest().done()
   })
 
   it('a last known figure never replaces a newer reading this run already has', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     lastKnown.mockResolvedValue([old('a', 30, 3 * 3_600_000)])
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 10)); latest().done(); await flush()
-    await refresh(); await flush()
-    expect(container.textContent).toContain('90% left')
-    expect(container.textContent).not.toContain('70% left')
+    await reread()
+    expect(lastKnown).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain('10% used')
+    expect(container.textContent).not.toContain('30% used')
     latest().done()
   })
 
@@ -364,7 +370,7 @@ describe('the first opening draws each card from its last known reading (aicc_pl
     expect(cards()).toHaveLength(1)
     expect(loading()).toHaveLength(1)
     latest().emit(usage('a', 10)); latest().done(); await flush()
-    expect(container.textContent).toContain('90% left')
+    expect(container.textContent).toContain('10% used')
   })
 })
 
@@ -385,7 +391,7 @@ describe('the page draws with the layout constants the e2e spec measures (aicc_p
 })
 
 describe('settle, then sort (aicc_planning#445)', () => {
-  it('nothing reorders while the readings arrive; once they settle the cards sort and band', async () => {
+  it('nothing reorders while the readings arrive; once they settle the cards sort and group', async () => {
     list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
     await mount()
     // a has the least room, c the most; they land in the list's order.
@@ -397,48 +403,58 @@ describe('settle, then sort (aicc_planning#445)', () => {
 
     latest().done(); await flush()
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
-    expect(bandIds()).toEqual(['account-usage-band-most', 'account-usage-band-some'])
-    expect(one('account-usage-band-most')?.querySelector('[data-testid="account-usage-band-count"]')?.textContent).toBe('2')
-    // The account with the most room: outlined, its pill, and the summary.
+    expect(bandIds()).toEqual(['account-usage-band-free'])
+    expect(one('account-usage-band-free')?.querySelector('[data-testid="account-usage-band-count"]')?.textContent).toBe('3')
+    // The account with the most room: outlined, and the summary names it.
     expect(cards()[0].getAttribute('data-best')).toBe('true')
     expect(cards().filter((c) => c.getAttribute('data-best'))).toHaveLength(1)
-    expect(one('account-usage-lead')?.textContent).toBe('Most room now: c@x.com, 90% of 5h left.')
-    expect(one('account-usage-counts')?.textContent).toBe('3 ready')
+    expect(one('account-usage-lead')?.textContent).toBe('Most room now: c@x.com, 10% of 5h used.')
+    expect(one('account-usage-counts')?.textContent).toBe('3 free')
   })
 
-  it('a Refresh keeps the order while it reads, then sorts by the new readings once they settle', async () => {
+  // #509: a quiet re-read does not unsettle the page: no "Reading" line, and
+  // a card whose figure moved takes its place at once.
+  it('a re-read places a card whose figure moved at once, saying nothing of reading', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
     await mount()
     latest().emit(usage('a', 80)); latest().emit(usage('b', 50)); latest().emit(usage('c', 10)); latest().done()
     await flush()
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
 
-    await refresh(); await flush()
+    await reread()
+    expect(one('account-usage-lead')?.textContent).toBe('Most room now: c@x.com, 10% of 5h used.')
     latest().emit(usage('a', 0)); latest().emit(usage('b', 60)); latest().emit(usage('c', 100))
     await flush()
-    // Every reading is in, but the stream has not finished: nothing moves.
-    expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
-    latest().done(); await flush()
     expect(order()).toEqual(['claude:a', 'claude:b', 'claude:c'])
-    expect(bandIds()).toEqual(['account-usage-band-most', 'account-usage-band-some', 'account-usage-band-not'])
+    expect(bandIds()).toEqual(['account-usage-band-free', 'account-usage-band-not'])
     expect(cards()[2].getAttribute('data-state')).toBe('out')
+    latest().done()
   })
 
-  it('every state lands in its band: Most room, Some room, and Not usable now', async () => {
+  it('every state lands in its group: In use (used up or not), Not in use, and Not usable now', async () => {
     const soon = new Date(Date.now() + 3_600_000).toISOString()
-    list.mockResolvedValue([profile('ok'), profile('low'), profile('out'), profile('gone'), profile('parked', { active: false })])
+    const fiveOut = { key: 'session:', label: '5h', group: 'session', percent: 100, resetsAt: soon, severity: 'normal' as const }
+    list.mockResolvedValue([profile('ok'), profile('low'), profile('live'), profile('liveOut'), profile('out'), profile('gone'), profile('parked', { active: false })])
     await mount()
     latest().emit(usage('ok', 10))
     latest().emit(usage('low', 70))
-    latest().emit({ ...usage('out', 100), buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 100, resetsAt: soon, severity: 'normal' }] })
+    latest().emit({ ...usage('live', 40), inSession: true })
+    latest().emit({ ...usage('liveOut', 100), inSession: true, buckets: [fiveOut] })
+    latest().emit({ ...usage('out', 100), buckets: [fiveOut] })
     latest().emit({ ...usage('gone', 0), status: 'needs-login', buckets: [], detail: 'not signed in' })
     latest().emit({ ...usage('parked', 0), status: 'inactive', active: false, buckets: [] })
     latest().done(); await flush()
-    const band = (id: string) => Array.from(one(`account-usage-band-${id}`)?.querySelectorAll('[data-account-key]') ?? []).map((c) => c.getAttribute('data-state'))
-    expect(band('most')).toEqual(['ready'])
-    expect(band('some')).toEqual(['ready'])
-    expect(band('not')).toEqual(['out', 'sign-in', 'parked'])
-    expect(one('account-usage-counts')?.textContent).toMatch(/^2 ready1 out until .+1 to sign in1 parked$/)
+    const band = (id: string) => Array.from(one(`account-usage-band-${id}`)?.querySelectorAll('[data-account-key]') ?? []).map((c) => c.getAttribute('data-account-key'))
+    expect(bandIds()).toEqual(['account-usage-band-in-use', 'account-usage-band-free', 'account-usage-band-not'])
+    expect(band('in-use')).toEqual(['claude:live', 'claude:liveOut'])
+    expect(band('free')).toEqual(['claude:ok', 'claude:low'])
+    expect(band('not')).toEqual(['claude:out', 'claude:gone', 'claude:parked'])
+    const note = (id: string) => one(`account-usage-band-${id}`)?.querySelector('[data-testid="account-usage-band-note"]')?.textContent
+    expect([note('in-use'), note('free'), note('not')]).toEqual(['a session is open on it now', 'free to start on, most room first', 'out until a reset, signed out or parked'])
+    expect(one('account-usage-counts')?.textContent).toMatch(/^2 in use2 free1 out until .+1 to sign in1 parked$/)
+    // The most room is a free account, never one in use.
+    expect(one('account-usage-lead')?.textContent).toBe('Most room now: ok@x.com, 10% of 5h used.')
   })
 })
 
@@ -458,7 +474,7 @@ describe('a stream that never ends (aicc_planning#445, review F8)', () => {
     expect(bandIds()).toEqual([])
     await act(async () => { vi.advanceTimersByTime(1_000) })
     expect(order()).toEqual(['claude:b', 'claude:a'])
-    expect(bandIds()).toEqual(['account-usage-band-most', 'account-usage-band-some'])
+    expect(bandIds()).toEqual(['account-usage-band-free'])
   })
 
   it('each new reading starts the wait again', async () => {
@@ -496,7 +512,8 @@ describe('the sort and the provider filter, kept per viewer (aicc_planning#445)'
     await click(one('account-usage-sort-name'))
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b'])
-    expect(bandIds()).toEqual(['account-usage-band-all'])
+    expect(bandIds()).toEqual(['account-usage-band-free'])
+    expect(one('account-usage-band-free')?.querySelector('[data-testid="account-usage-band-note"]')?.textContent).toBe('free to start on, A to Z')
     expect(configSave).toHaveBeenLastCalledWith('settings', expect.objectContaining({ accountUsageSort: 'name' }))
   })
 
@@ -518,6 +535,7 @@ describe('the sort and the provider filter, kept per viewer (aicc_planning#445)'
 // Claude Code back on loads the page as before.
 describe('AccountUsagePanel with Claude Code off (D5)', () => {
   it('calls neither authInfo nor the usage stream, and shows only the D5 line', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false }, isLoaded: true })
     list.mockResolvedValue([profile('a')])
     await mount()
@@ -529,9 +547,8 @@ describe('AccountUsagePanel with Claude Code off (D5)', () => {
     expect(cards()).toHaveLength(0)
     expect(container.textContent).not.toContain('a@x.com')
     expect(container.textContent).not.toMatch(/countdown/i)
-    // Refresh while off reads nothing either.
-    await refresh()
-    await flush()
+    // No re-read while off either.
+    await reread()
     expect(authInfo).not.toHaveBeenCalled()
     expect(fetchAllStream).not.toHaveBeenCalled()
   })
@@ -569,7 +586,7 @@ describe('AccountUsagePanel with Claude Code off (D5)', () => {
     expect(fetchAllStream).toHaveBeenCalled()
     latest().emit(usage('a', 12))
     await flush()
-    expect(container.textContent).toContain('88% left')
+    expect(container.textContent).toContain('12% used')
   })
 })
 
@@ -645,7 +662,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await flush()
     expect(loading()).toHaveLength(1)
     expect(container.textContent).toContain('Name w')
-    expect(container.textContent).toContain('82% left')
+    expect(container.textContent).toContain('18% used')
     latestCx().emit(cxView('r', 6))
     latestCx().done({ ok: true, provider: 'on', accounts: 2 })
     await flush()
@@ -668,9 +685,11 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
     expect(container.textContent).toContain('a@x.com')
-    expect(container.textContent).toContain('82% left')
-    // Settled: sorted across providers by 5h left.
+    expect(container.textContent).toContain('18% used')
+    // Settled: Codex w has an open session (a live view), so it leads, In use;
+    // then the free accounts across providers, least used first.
     expect(order()).toEqual(['codex:w', 'claude:a', 'claude:b'])
+    expect(bandIds()).toEqual(['account-usage-band-in-use', 'account-usage-band-free'])
     expect(cards()[0].querySelector('[data-testid="provider-mark-codex"]')).not.toBeNull()
   })
 
@@ -721,23 +740,25 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await flush()
     // A card's "Read usage again" reads afresh (MP8 round 2).
     expect(usageOne).toHaveBeenCalledWith('w', { read: true })
-    expect(container.textContent).toContain('56% left')
+    expect(container.textContent).toContain('44% used')
   })
 
-  it('ignores a late Codex view from a stream a Refresh superseded', async () => {
+  it('ignores a late Codex view from a stream a window-focus reload superseded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
     const old = latestCx()
-    await refresh()
+    vi.setSystemTime(Date.now() + FOCUS_REFRESH_MS + 1)
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
     await flush()
     expect(providerStreams.length).toBe(2)
     old.emit(cxView('w', 99))
     await flush()
-    expect(container.textContent).not.toContain('1% left')
+    expect(container.textContent).not.toContain('99% used')
     expect(loading()).toHaveLength(1)
     latestCx().emit(cxView('w', 7)); latestCx().done()
     await flush()
-    expect(container.textContent).toContain('93% left')
+    expect(container.textContent).toContain('7% used')
   })
 
   it('a Codex that main answers is off has no cards', async () => {
@@ -776,14 +797,13 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latest().done(); latestCx().done()
   })
 
-  it('Refresh reloads both providers', async () => {
+  // #509: the page has no Refresh for either provider.
+  it('there is no Refresh with both providers either', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     await mount()
-    await refresh()
-    await flush()
-    expect(fetchAllStream).toHaveBeenCalledTimes(2)
-    expect(usageStream).toHaveBeenCalledTimes(2)
+    expect(one('account-usage-refresh')).toBeNull()
+    expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent)).not.toContain('Refresh')
     latest().done(); latestCx().done()
   })
 
@@ -798,7 +818,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await act(async () => { useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('w'), cxAccount('n'), cxAccount('q', { lifecycle: 'inactive' })]), loaded: true }) })
     await flush()
     expect(usageOne.mock.calls.map((c) => c[0])).toEqual(['n'])
-    expect(container.textContent).toContain('67% left')
+    expect(container.textContent).toContain('33% used')
     expect(usageStream).toHaveBeenCalledTimes(1)
   })
 
@@ -812,7 +832,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
     expect(usageOne.mock.calls.map((c) => c[0])).toEqual(['n'])
-    expect(container.textContent).toContain('67% left')
+    expect(container.textContent).toContain('33% used')
   })
 
   it('an account signed back in reads again', async () => {
@@ -826,7 +846,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await flush()
     // A registry change shows what is there; it does not read afresh.
     expect(usageOne).toHaveBeenCalledWith('w', { read: false })
-    expect(container.textContent).toContain('56% left')
+    expect(container.textContent).toContain('44% used')
     expect(container.textContent).not.toContain('Sign in again')
   })
 
@@ -852,8 +872,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     expect(list).toHaveBeenCalledTimes(1)
     expect(authInfo).toHaveBeenCalledTimes(1)
     // Quiet: the figures stay, and do not animate, while the new stream runs.
-    expect(container.textContent).toContain('80% left')
-    expect(container.textContent).toContain('82% left')
+    expect(container.textContent).toContain('20% used')
+    expect(container.textContent).toContain('18% used')
     expect(loading()).toHaveLength(0)
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     expect(usageStream).toHaveBeenCalledTimes(2)
@@ -872,8 +892,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().done()
     await flush()
     expect(usageOne).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('82% left')
-    expect(container.textContent).toContain('94% left')
+    expect(container.textContent).toContain('18% used')
+    expect(container.textContent).toContain('6% used')
   })
 
   // MP4 review F3: what a terminal card offers names its account.
@@ -920,7 +940,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     expect(all('account-usage-unavailable')).toHaveLength(1)
   })
 
-  it('a window that resets while the page is open turns to "no reading since" (D2)', async () => {
+  // #509: a window whose reset passes while the page is open reads 0% used.
+  it('a window that resets while the page is open turns to 0% used, with the time it reset', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
@@ -928,10 +949,12 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().emit({ ...cxView('w', 18), buckets: [{ key: 'codex/300:', label: '5h', group: 'session', percent: 18, resetsAt: soon, severity: 'normal' }] })
     latestCx().done()
     await flush()
-    expect(container.textContent).toContain('82% left')
+    expect(container.textContent).toContain('18% used')
     await act(async () => { vi.advanceTimersByTime(61_000) })
-    expect(container.textContent).not.toContain('82% left')
-    expect(container.textContent).toMatch(/no reading since/)
+    expect(container.textContent).not.toContain('18% used')
+    expect(one('account-usage-used')?.textContent).toBe('0% used')
+    expect(one('account-usage-reset')?.textContent).toMatch(/^reset /)
+    expect(container.textContent).not.toMatch(/no reading since/)
   })
 })
 
@@ -951,7 +974,26 @@ describe('AccountUsagePanel: the age line ages while the page stays open (P4.11)
     await act(async () => { vi.advanceTimersByTime(2 * 60_000 + 1_000) })
     expect(container.textContent).toContain('Updated 2 min ago')
     expect(container.textContent).not.toContain('Updated just now')
-    expect(fetchAllStream).toHaveBeenCalledTimes(1)
+    // The opening's stream, and one quiet re-read of main's figures (still
+    // running here, so no other starts beside it).
+    expect(fetchAllStream).toHaveBeenCalledTimes(2)
+  })
+
+  // #509: an idle card waiting out a rate limit counts down every second.
+  it('[host] a rate limit countdown ticks every second while it shows', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit({ ...usage('a', 41), rateLimitedUntil: Date.now() + 4 * 60_000 + 32_000 })
+    latest().done()
+    await flush()
+    const line = () => one('account-usage-rate-limited')?.textContent ?? ''
+    expect(line()).toMatch(/next check in 4:32$/)
+    await act(async () => { vi.advanceTimersByTime(1_000) })
+    expect(line()).toMatch(/next check in 4:31$/)
+    await act(async () => { vi.advanceTimersByTime(3_000) })
+    expect(line()).toMatch(/next check in 4:28$/)
+    expect(container.textContent).toContain('41% used')
   })
 
   it('[host] a Codex card: the same', async () => {

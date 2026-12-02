@@ -184,6 +184,7 @@ function RateLimitBar({ label, pct, resets, showReset, compact }: { label: strin
         style={{ width: compact ? '46px' : '64px', height: '6px' }}
         role="progressbar"
         aria-valuenow={clamped}
+        aria-valuetext={`${pctText} used`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label={`${label} rate limit utilisation`}

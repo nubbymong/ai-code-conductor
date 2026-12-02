@@ -8,14 +8,14 @@
 // shows the parked message; an active row still does.
 //
 // nubbymong/aicc_planning#445 (the approved mockup v1): "Refresh sign-in"
-// moved into the card's menu as "Sign in again now", the blue button reads
-// "Sign in again", and every meter says what is LEFT.
+// moved into the card's menu as "Sign in again now" and the blue button reads
+// "Sign in again". #507: every meter says what is USED.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountCard, CodexAccountCard, codexCreditsText, PARKED_LINE } from '../../../src/renderer/components/AccountUsagePanel'
-import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_WRONG_ACCOUNT, type AccountUsage, type UsageBucket } from '../../../src/shared/usage-types'
+import { USAGE_DETAIL_NO_READING, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_WRONG_ACCOUNT, type AccountUsage, type UsageBucket } from '../../../src/shared/usage-types'
 import type { AccountView, ProviderAccountUsageView } from '../../../src/shared/providers'
 import { resolveIdentityColor } from '../../../src/shared/identity-colors'
 import { formatResetTime } from '../../../src/renderer/utils/terminalFormatting'
@@ -131,14 +131,14 @@ describe('AccountCard: identity, D2 and ages (usage track MP4)', () => {
   afterEach(() => { vi.useRealTimers() })
 
   // MP4 review F5: the canvas Errors state, exactly as the component words it.
-  // nubbymong/aicc_planning#445: signed in with no usable token is the Refreshing state now: the app
-  // renews the sign-in by itself.
-  it('an account signed in with no usable token is Refreshing; one whose read failed says so exactly', () => {
-    const signedIn = render(<AccountCard row={row({ status: 'error', detail: USAGE_DETAIL_RENEWING })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(q(signedIn.container, 'account-usage-state-pill')?.textContent).toBe('Refreshing…')
-    expect(q(signedIn.container, 'account-usage-card-foot')?.textContent).toBe('Renewing its sign-in by itself')
-    expect(signedIn.container.textContent).not.toMatch(/open a session|Couldn't load/)
-    signedIn.unmount()
+  // nubbymong/aicc_planning#509: no Refreshing state; an idle account with no
+  // reading yet waits for the background check, which the page never starts.
+  it('an account with no reading yet says the background check reads it; one whose read failed says so exactly', () => {
+    const none = render(<AccountCard row={row({ status: 'error', detail: USAGE_DETAIL_NO_READING })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(none.container, 'account-usage-no-reading')?.textContent).toBe('No reading yet. The background check reads it.')
+    expect(q(none.container, 'account-usage-state-pill')).toBeNull()
+    expect(none.container.textContent).not.toMatch(/Refreshing|Renewing|open a session|Couldn't load/)
+    none.unmount()
     const limited = render(<AccountCard row={row({ status: 'error', detail: 'HTTP 429' })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
     expect(limited.container.querySelector('p')?.textContent).toBe("Couldn't load usage (HTTP 429).")
     limited.unmount()
@@ -147,7 +147,7 @@ describe('AccountCard: identity, D2 and ages (usage track MP4)', () => {
   // MP4 review F6: each bar names its bucket.
   it('each bar names the window it measures', () => {
     const r = render(<AccountCard row={row({ buckets: [bucket('5h', 34, at(15, 10)), bucket('Weekly', 58, at(9, 0, 30))] })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(Array.from(r.container.querySelectorAll('[role="progressbar"]')).map((b) => b.getAttribute('aria-label'))).toEqual(['5h left', 'Weekly left'])
+    expect(Array.from(r.container.querySelectorAll('[role="progressbar"]')).map((b) => b.getAttribute('aria-label'))).toEqual(['5h used', 'Weekly used'])
     r.unmount()
   })
 
@@ -168,35 +168,52 @@ describe('AccountCard: identity, D2 and ages (usage track MP4)', () => {
     }
   })
 
-  it('a window past its reset shows "Reset <time>, no reading since" and no figure; the others keep theirs (D2)', () => {
+  // nubbymong/aicc_planning#509: a window past its reset is projected: 0% used
+  // (an empty track) with the time it reset; nothing was read for it.
+  it('a window past its reset reads 0% used, an empty bar, and the time it reset; the others keep theirs', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     const past = at(9, 40)
     const r = render(<AccountCard row={row({ buckets: [bucket('5h', 34, past), bucket('Weekly', 58, at(9, 0, 30))] })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(r.container.textContent).toContain(`Reset ${formatResetTime(past)}, no reading since`)
-    expect(r.container.textContent).not.toContain('66% left')
-    expect(r.container.textContent).toContain('42% left')
-    expect(r.container.querySelectorAll('[role="progressbar"]')).toHaveLength(1)
+    const meters = Array.from(r.container.querySelectorAll('[data-testid="account-usage-meter"]'))
+    expect(meters.map((m) => m.querySelector('[data-testid="account-usage-used"]')?.textContent)).toEqual(['0% used', '58% used'])
+    expect(meters.map((m) => m.getAttribute('data-projected'))).toEqual(['true', null])
+    expect(meters[0].querySelector('[data-testid="account-usage-reset"]')?.textContent).toBe(`reset ${formatResetTime(past)}`)
+    expect((meters[0].querySelector('[data-testid="account-usage-fill"]') as HTMLElement).style.width).toBe('0%')
+    expect(r.container.textContent).not.toMatch(/no reading since|34% used/)
+    expect(r.container.querySelectorAll('[role="progressbar"]')).toHaveLength(2)
     r.unmount()
   })
 
   it('an age reads in hours and days, not minutes', () => {
     const r = render(<AccountCard row={row({ buckets: [bucket('Weekly', 5, at(9, 0, 30))], stale: true, fetchedAt: NOW - 5 * 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(r.container.textContent).toMatch(/Last updated 5 h ago . couldn't refresh/)
+    // #509: an idle card's last reading, with its age; nothing failed.
+    expect(q(r.container, 'account-usage-from')?.textContent).toBe('Updated 5 h ago')
+    expect(r.container.textContent).not.toMatch(/couldn't refresh/i)
     r.unmount()
     const d = render(<AccountCard row={row({ buckets: [bucket('Weekly', 5, at(9, 0, 30))], stale: true, fetchedAt: NOW - 26 * 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(d.container.textContent).toMatch(/Last updated 1 day ago/)
+    expect(q(d.container, 'account-usage-from')?.textContent).toBe('Updated 1 day ago')
     d.unmount()
   })
 })
 
 // aicc_planning#378: an account a running session uses is never fetched, so
 // its card shows that session's figure and never says a refresh failed.
+// #509: it is live from that session, however long since its last report
+// (a quiet session reports nothing new), never "Last updated".
 describe('AccountCard: an account a running session uses', () => {
-  it('an old figure reads "Last updated <age>" and never "couldn\'t refresh"', () => {
+  it('a figure some minutes old is still live from its session, with its age; never "Last updated" or "couldn\'t refresh"', () => {
     const r = render(<AccountCard row={row({ buckets: [bucket('Weekly', 5, at(9, 0, 30))], stale: true, inSession: true, fetchedAt: NOW - 5 * 60_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(r.container.textContent).toContain('Last updated 5 min ago')
-    expect(r.container.textContent).not.toMatch(/couldn't refresh/i)
+    expect(q(r.container, 'account-usage-from')?.textContent).toBe('Live from its open session · 5 min ago')
+    expect(q(r.container, 'account-usage-state-pill')?.textContent).toBe('In use')
+    expect(r.container.textContent).not.toMatch(/Last updated|Updated|couldn't refresh/i)
+    r.unmount()
+  })
+
+  it('before its session\'s first report it waits for it, and shows the last reading with its age', () => {
+    const r = render(<AccountCard row={row({ buckets: [bucket('Weekly', 5, at(9, 0, 30))], inSession: true, sessionReading: false, fetchedAt: NOW - 3 * 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(r.container, 'account-usage-from')?.textContent).toMatch(/^Waiting for its session.s first reading . last reading 3 h ago$/)
+    expect(r.container.textContent).toContain('5% used')
     r.unmount()
   })
 
@@ -208,9 +225,9 @@ describe('AccountCard: an account a running session uses', () => {
     r.unmount()
   })
 
-  it('with no figure yet it waits for the session, and says nothing failed', () => {
+  it('with no figure yet it waits for the session\'s first reading, and says nothing failed', () => {
     const r = render(<AccountCard row={row({ status: 'waiting', inSession: true, detail: "waiting for this account's session" })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(r.container.textContent).toContain("Waiting for this account's session.")
+    expect(q(r.container, 'account-usage-waiting')?.textContent).toMatch(/^Waiting for its session.s first reading\.$/)
     expect(r.container.textContent).not.toMatch(/Couldn't load|No usage limits|open a session/)
     expect(r.container.querySelectorAll('[role="progressbar"]')).toHaveLength(0)
     expect(openMenu(r.container)).toEqual(['Sign in again now'])
@@ -265,7 +282,7 @@ function cxCard(o: { account?: Partial<AccountView>; view?: Partial<ProviderAcco
 describe('CodexAccountCard (usage track MP4)', () => {
   afterEach(() => { vi.useRealTimers() })
 
-  it('an account with an open session: name, sign-in method, plan and Default, In use, its bars of what is left, "Updated just now", and nothing to sign in', () => {
+  it('an account with an open session: name, sign-in method, plan and Default, In use, its bars of what is used, "Updated just now", and nothing to sign in', () => {
     const r = cxCard({ account: { isProviderDefault: true } })
     expect(q(r.container, 'account-usage-name')?.textContent).toBe('Work')
     expect(q(r.container, 'account-usage-sub')?.textContent).toBe('ChatGPT sign-in')
@@ -273,8 +290,8 @@ describe('CodexAccountCard (usage track MP4)', () => {
     // The mockup's order: the plan first, then Default.
     expect(Array.from(r.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual(['Plus', 'Default'])
     expect(q(r.container, 'account-usage-state-pill')?.textContent).toBe('In use')
-    expect(r.container.textContent).toContain('82% left')
-    expect(r.container.textContent).toContain('53% left')
+    expect(r.container.textContent).toContain('18% used')
+    expect(r.container.textContent).toContain('47% used')
     expect(r.container.textContent).toContain('Updated just now, from its open session')
     expect(openMenu(r.container)).toEqual([])
     expect(buttonTexts(r.container)).toEqual([])
@@ -289,15 +306,25 @@ describe('CodexAccountCard (usage track MP4)', () => {
     r.unmount()
   })
 
-  it('a window past its reset reads "no reading since" (D2)', () => {
+  it('a window past its reset reads 0% used, with the time it reset (#509)', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     const past = at(11, 40)
     const r = cxCard({ view: { source: 'last-seen', buckets: [bucket('5h', 12, past), bucket('Weekly', 41, at(18, 0, 30))] } })
-    expect(r.container.textContent).toContain(`Reset ${formatResetTime(past)}, no reading since`)
-    expect(r.container.textContent).not.toContain('88% left')
-    expect(r.container.textContent).toContain('59% left')
+    expect(Array.from(r.container.querySelectorAll('[data-testid="account-usage-used"]')).map((u) => u.textContent)).toEqual(['0% used', '41% used'])
+    expect(r.container.textContent).toContain(`reset ${formatResetTime(past)}`)
+    expect(r.container.textContent).not.toMatch(/no reading since|12% used/)
     r.unmount()
+  })
+
+  it('a used-up account with an open session is still In use (#510: its own in-use signal)', () => {
+    const r = cxCard({ view: { source: 'live', buckets: [bucket('5h', 100, at(14, 45)), bucket('Weekly', 47, at(18, 0, 30))] } })
+    expect(q(r.container, 'account-usage-codex-card')?.getAttribute('data-state')).toBe('out')
+    expect(q(r.container, 'account-usage-state-pill')?.textContent).toBe('In use')
+    r.unmount()
+    const read = cxCard({ view: { source: 'read' } })
+    expect(q(read.container, 'account-usage-state-pill')).toBeNull()
+    read.unmount()
   })
 
   it('no session yet, and an API-key account, each say so and show no bars', () => {
@@ -436,8 +463,8 @@ describe('the credits row (P3.14)', () => {
 
     it('a card with credits keeps every other part of the card: the bars, the plan and the age line', () => {
       const r = cxCard({ view: withCredits({ hasCredits: true, unlimited: false, balance: 1250 }) })
-      expect(r.container.textContent).toContain('82% left')
-      expect(r.container.textContent).toContain('53% left')
+      expect(r.container.textContent).toContain('18% used')
+      expect(r.container.textContent).toContain('47% used')
       expect(r.container.textContent).toContain('Plus')
       expect(r.container.textContent).toContain('Updated just now')
       r.unmount()
@@ -526,22 +553,26 @@ describe('the credits row (P3.14)', () => {
 })
 
 // nubbymong/aicc_planning#445 (the approved mockup v1): each card state as
-// the card draws it, the meters as what is LEFT (the sorted-on one bold), the
-// plan pill from the stored sign-in, Most room, the loading meters, and the
-// card menu wired to the page's actions.
+// the card draws it, the meters as what is USED (#507; the sorted-on one
+// bold), the plan pill from the plan name the account reports (#511), the
+// most room outline with no pill (#510), the loading meters, the rate limit
+// countdown (#509), and the card menu wired to the page's actions.
 describe('the card states (aicc_planning#445)', () => {
   const card = (c: HTMLElement) => c.querySelector('[data-testid="account-usage-card"]') as HTMLElement
   const auth = (over: Record<string, unknown> = {}) => ({ profileId: 'profile-x-1', hasRefreshToken: true, expiresAt: NOW - 3_600_000, refreshTokenExpiresAt: NOW + 19 * 86_400_000 + 60_000, ...over })
   const okRow = (over: Partial<AccountUsage> = {}) => row({ buckets: [bucket('5h', 9, at(16, 10)), bucket('Weekly', 36, at(9, 0, 30))], fetchedAt: NOW - 2 * 60_000, ...over })
 
-  it('Ready: meters say what is left with their reset, the 5h one bold; the foot ages and counts down', () => {
+  it('Ready: meters say what is used with their reset, the 5h one bold; the foot ages and counts down', () => {
     const r = render(<AccountCard row={okRow()} auth={auth({ expiresAt: NOW + 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
     expect(card(r.container).getAttribute('data-state')).toBe('ready')
     const meters = Array.from(r.container.querySelectorAll('[data-testid="account-usage-meter"]'))
-    expect(meters.map((m) => m.querySelector('[data-testid="account-usage-left"]')?.textContent)).toEqual(['91% left', '64% left'])
+    expect(meters.map((m) => m.querySelector('[data-testid="account-usage-used"]')?.textContent)).toEqual(['9% used', '36% used'])
     expect(meters[0].textContent).toContain(`resets ${formatResetTime(at(16, 10))}`)
     expect(meters.map((m) => m.getAttribute('data-bold'))).toEqual(['true', null])
-    expect(Array.from(r.container.querySelectorAll('[role="progressbar"]')).map((b) => b.getAttribute('aria-valuenow'))).toEqual(['91', '64'])
+    expect(Array.from(r.container.querySelectorAll('[role="progressbar"]')).map((b) => b.getAttribute('aria-valuenow'))).toEqual(['9', '36'])
+    expect(Array.from(r.container.querySelectorAll('[role="progressbar"]')).map((b) => b.getAttribute('aria-valuetext'))).toEqual(['9% used', '36% used'])
+    expect(Array.from(r.container.querySelectorAll('[data-testid="account-usage-fill"]')).map((b) => (b as HTMLElement).style.width)).toEqual(['9%', '36%'])
+    expect(r.container.textContent).not.toMatch(/left/)
     expect(q(r.container, 'account-usage-card-foot')?.textContent).toBe('Updated 2 min agoForced sign-in in 19 days')
     r.unmount()
   })
@@ -567,31 +598,75 @@ describe('the card states (aicc_planning#445)', () => {
   it('the plan pill is the plan name the account reports, whatever it is; with none, no pill', () => {
     for (const name of ['Ultra', 'Zephyr Plus']) {
       const r = render(<AccountCard row={okRow()} auth={auth({ planDisplayName: name })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-      expect(Array.from(r.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual([name])
+      expect(q(r.container, 'account-usage-plan')?.textContent).toBe(name)
       r.unmount()
     }
     const tierOnly = render(<AccountCard row={okRow({ isPrimary: true })} auth={auth({ subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(tierOnly.container, 'account-usage-plan')).toBeNull()
     expect(Array.from(tierOnly.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual(['Primary'])
     expect(tierOnly.container.textContent).not.toMatch(/Max/)
     tierOnly.unmount()
   })
 
-  it('Refreshing: the spinner pill, the last reading dimmed, and the foot says it renews itself', () => {
+  // #509: no Refreshing state: an idle card shows its last reading as it is,
+  // with its age, while main's background check reads it again in its time.
+  it('an idle card with an old reading keeps it, undimmed, with its age and no pill', () => {
     const r = render(<AccountCard row={okRow({ stale: true, fetchedAt: NOW - 3 * 3_600_000 })} auth={auth()} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(card(r.container).getAttribute('data-state')).toBe('refreshing')
-    expect(q(r.container, 'account-usage-state-pill')?.textContent).toBe('Refreshing…')
-    expect(q(r.container, 'account-usage-meters')?.className).toContain('opacity-50')
-    expect(r.container.textContent).toContain('91% left')
-    expect(q(r.container, 'account-usage-card-foot')?.textContent).toBe('Renewing its sign-in by itself · last reading 3 h agoForced sign-in in 19 days')
+    expect(card(r.container).getAttribute('data-state')).toBe('ready')
+    expect(q(r.container, 'account-usage-state-pill')).toBeNull()
+    expect(q(r.container, 'account-usage-meters')?.className).not.toContain('opacity-50')
+    expect(r.container.textContent).toContain('9% used')
+    expect(q(r.container, 'account-usage-card-foot')?.textContent).toBe('Updated 3 h agoForced sign-in in 19 days')
+    expect(r.container.textContent).not.toMatch(/Refreshing|Renewing/)
     r.unmount()
   })
 
   it('In use: the live pill and "Live from its open session"', () => {
-    const r = render(<AccountCard row={okRow({ inSession: true })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    const r = render(<AccountCard row={okRow({ inSession: true, fetchedAt: NOW - 10_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
     expect(card(r.container).getAttribute('data-state')).toBe('in-use')
     expect(q(r.container, 'account-usage-state-pill')?.textContent).toBe('In use')
     expect(q(r.container, 'account-usage-card-foot')?.textContent).toBe('Live from its open session')
     r.unmount()
+  })
+
+  it('In use and used up: Out, and still the In use pill', () => {
+    const r = render(<AccountCard row={okRow({ inSession: true, buckets: [bucket('5h', 100, at(18, 40)), bucket('Weekly', 70, at(9, 0, 30))] })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(card(r.container).getAttribute('data-state')).toBe('out')
+    expect(q(r.container, 'account-usage-state-pill')?.textContent).toBe('In use')
+    r.unmount()
+  })
+
+  // #507: the bar fills with use, coloured by use: green, yellow from 50,
+  // peach from 70, red from 90; 100% used a full red bar, 0% an empty track.
+  it('each bar fills to the share used, coloured by it', () => {
+    const cases: Array<[number, string, string]> = [
+      [0, '0%', 'green'], [49, '49%', 'green'], [50, '50%', 'yellow'], [69, '69%', 'yellow'],
+      [70, '70%', 'peach'], [89, '89%', 'peach'], [90, '90%', 'red'], [100, '100%', 'red'],
+    ]
+    for (const [used, width, colour] of cases) {
+      const r = render(<AccountCard row={okRow({ buckets: [bucket('Weekly', used, at(9, 0, 30))] })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+      const fill = q(r.container, 'account-usage-fill')!
+      expect(fill.style.width, String(used)).toBe(width)
+      expect(fill.style.backgroundColor, String(used)).toBe(`var(--color-${colour})`)
+      expect(q(r.container, 'account-usage-used')?.textContent).toBe(`${used}% used`)
+      r.unmount()
+    }
+  })
+
+  // #509: an idle card whose check waits out a rate limit says so, with the
+  // time left, and keeps its reading; an account in use never shows it.
+  it('Rate limited: "next check in m:ss" under the kept reading; never on a card in use or once it has passed', () => {
+    const until = NOW + 4 * 60_000 + 32_000
+    const r = render(<AccountCard row={okRow({ rateLimitedUntil: until })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(r.container, 'account-usage-rate-limited')?.textContent).toMatch(/^Rate limited . next check in 4:32$/)
+    expect(r.container.textContent).toContain('9% used')
+    r.unmount()
+    const live = render(<AccountCard row={okRow({ rateLimitedUntil: until, inSession: true })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(live.container, 'account-usage-rate-limited')).toBeNull()
+    live.unmount()
+    const over = render(<AccountCard row={okRow({ rateLimitedUntil: NOW - 1 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(over.container, 'account-usage-rate-limited')).toBeNull()
+    over.unmount()
   })
 
   it('Out of 5h until <time>: the used-up meter says when it is back', () => {
@@ -599,7 +674,10 @@ describe('the card states (aicc_planning#445)', () => {
     const r = render(<AccountCard row={okRow({ buckets: [bucket('5h', 100, back), bucket('Weekly', 70, at(9, 0, 30))] })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
     expect(card(r.container).getAttribute('data-state')).toBe('out')
     expect(q(r.container, 'account-usage-out')?.textContent).toBe(`Out of 5h until ${formatResetTime(back)}`)
-    expect(r.container.querySelector('[data-testid="account-usage-meter"]')?.textContent).toBe(`5h0% leftback at ${formatResetTime(back)}`)
+    expect(r.container.querySelector('[data-testid="account-usage-meter"]')?.textContent).toBe(`5h100% usedback at ${formatResetTime(back)}`)
+    const fill = q(r.container, 'account-usage-fill')!
+    expect(fill.style.width).toBe('100%')
+    expect(fill.style.backgroundColor).toBe('var(--color-red)')
     r.unmount()
   })
 
@@ -697,11 +775,12 @@ describe('the card states (aicc_planning#445)', () => {
     r.unmount()
   })
 
-  it('the account with the most room is outlined with the "Most room" pill', () => {
+  it('the account with the most room is outlined, with no "Most room" pill (#510)', () => {
     const r = render(<AccountCard row={okRow()} theme="dark" onSignIn={vi.fn()} now={NOW} best />)
     expect(card(r.container).getAttribute('data-best')).toBe('true')
     expect(card(r.container).className).toContain('border-green/55')
-    expect(q(r.container, 'account-usage-best')?.textContent).toBe('Most room')
+    expect(q(r.container, 'account-usage-best')).toBeNull()
+    expect(r.container.textContent).not.toContain('Most room')
     r.unmount()
     const plain = render(<AccountCard row={okRow()} theme="dark" onSignIn={vi.fn()} now={NOW} />)
     expect(q(plain.container, 'account-usage-best')).toBeNull()
@@ -725,24 +804,23 @@ describe('the card states (aicc_planning#445)', () => {
     const meters = q(r.container, 'account-usage-loading')!
     expect(meters.className).toContain('opacity-50')
     expect(meters.querySelector('[role="progressbar"]')?.className).toContain('statusline-pending-track')
-    expect(r.container.textContent).toContain('91% left')
-    expect(q(r.container, 'account-usage-card-foot')?.textContent).toBe('Last reading 3 h ago · reading again')
+    expect(r.container.textContent).toContain('9% used')
+    expect(q(r.container, 'account-usage-card-foot')?.textContent).toBe('Updated 3 h ago')
     r.unmount()
   })
 
-  it('the menu: "Read usage again", then "Sign in again now" with what it resets; each calls its action', () => {
+  // #509: the page never reads a Claude Code account itself, so its menu has
+  // no "Read usage again"; only "Sign in again now".
+  it('the menu: "Sign in again now" with what it resets, and no "Read usage again"', () => {
     const onSignIn = vi.fn()
-    const onReadAgain = vi.fn()
-    const r = render(<AccountCard row={okRow()} auth={auth({ expiresAt: NOW + 3_600_000, refreshTokenExpiresAt: NOW + 5.5 * 86_400_000 })} theme="dark" onSignIn={onSignIn} onReadAgain={onReadAgain} now={NOW} />)
+    const r = render(<AccountCard row={okRow()} auth={auth({ expiresAt: NOW + 3_600_000, refreshTokenExpiresAt: NOW + 5.5 * 86_400_000 })} theme="dark" onSignIn={onSignIn} now={NOW} />)
     expect(q(r.container, 'account-usage-menu')?.getAttribute('aria-label')).toBe('More actions for x@example.com')
-    expect(openMenu(r.container)).toEqual(['Read usage again', 'Sign in again now'])
-    expect(menuDetails(r.container)).toEqual(['', 'Resets the 5-day forced sign-in countdown. Opens a terminal for this account.'])
+    expect(openMenu(r.container)).toEqual(['Sign in again now'])
+    expect(menuDetails(r.container)).toEqual(['Resets the 5-day forced sign-in countdown. Opens a terminal for this account.'])
     const pick = (key: string) => {
       act(() => { q(r.container, 'account-usage-menu')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
       act(() => { (document.body.querySelector(`[data-testid="account-usage-menu-${key}"]`) as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     }
-    pick('read-again')
-    expect(onReadAgain).toHaveBeenCalledTimes(1)
     pick('sign-in-now')
     expect(onSignIn).toHaveBeenCalledTimes(1)
     r.unmount()
