@@ -21,7 +21,7 @@ import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
-import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import type { LeaseOptions, SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 
 const SHA = 'a'.repeat(64)
@@ -262,6 +262,40 @@ describe('remote machines: a config that keeps a password (2.1.3-beta.26, planni
     expect(retried).toEqual([PI, PI])
     await m.check('0'.repeat(32))
     expect(retried).toEqual([PI, PI])
+  })
+
+  it('an Add\'s first connection says whether the config it is from keeps a password; nothing else is a first connection', async () => {
+    const seen: Array<{ probe: boolean; o: LeaseOptions }> = []
+    const ssh = new FakeSsh(linuxHost())
+    ssh.signIn = { problem: () => null, lease: async (_t, _v, o) => { seen.push({ probe: ssh.calls.length === 0, o: o ?? {} }); return null }, retry: () => {}, close: async () => {} }
+    const m = machines(ssh)
+    const add = async (configId: string) => {
+      const q = await m.prepare(CONFIGS, configId)
+      if (!q.ok) throw new Error(q.message)
+      expect((await m.add(q.token)).ok).toBe(true)
+    }
+    await add('cfg-key')
+    expect(seen[0]).toEqual({ probe: true, o: { firstConnection: true } })
+    expect(seen.length).toBeGreaterThan(1)
+    expect(seen.slice(1).every((x) => !x.probe && x.o.firstConnection === undefined && x.o.ownPassword === undefined)).toBe(true)
+    seen.length = 0
+    ssh.calls.length = 0
+    await add('cfg-pass')
+    expect(seen[0]).toEqual({ probe: true, o: { firstConnection: true, ownPassword: true } })
+    // A Check is no first connection.
+    seen.length = 0
+    expect((await m.check(m.list()[0].did)).ok).toBe(true)
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((x) => x.o.firstConnection === undefined)).toBe(true)
+  })
+
+  it('the Add list asks the sign-in about the config\'s own machine, so configs that keep different passwords say so', () => {
+    const asked: Array<SshTarget | undefined> = []
+    const ssh = new FakeSsh(linuxHost())
+    ssh.signIn = { problem: (t) => { asked.push(t); return t ? 'two or more of its saved configs keep different passwords' : null }, lease: async () => null, retry: () => {}, close: async () => {} }
+    const c = machines(ssh).candidates(CONFIGS)
+    expect(c.find((x) => x.configId === 'cfg-pass')).toMatchObject({ addable: false, why: 'It signs in with a password, which the session helper cannot use from this app now: two or more of its saved configs keep different passwords.' })
+    expect(asked).toEqual([{ host: 'pi.lan', port: 22, user: 'pi' }])
   })
 })
 

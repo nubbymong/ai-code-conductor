@@ -5,13 +5,15 @@
  * and password sign-in only, and takes only a host key already known (a
  * first connection's included); its environment adds the lease's askpass
  * variables to the allow-list's and nothing else; the lease ends with how
- * ssh ended, and its words name a sign-in it caused; where the sign-in
- * cannot run, no ssh starts (an exec or a bridge) and the words say why. A
- * machine with no saved password is exactly as before.
+ * ssh ended, and its words name a sign-in it caused; where its saved
+ * password cannot be used now, that ssh (an exec or a bridge) signs in by
+ * key exactly as before and a Permission denied says why. A machine with no
+ * saved password is exactly as before, and so is a key config's Add whose
+ * machine another config keeps a password for.
  */
 import { describe, it, expect } from 'vitest'
 import { KEY_SIGN_IN_REFUSED, PASSWORD_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
-import type { SignInAnswer, SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { ASKPASS_TEXT, AskpassBroker, savedPasswordFor, type LeaseOptions, type SignInAnswer, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ChildProcess } from 'child_process'
 import { FakeChild, FakeSsh } from './fake-ssh'
 
@@ -25,14 +27,16 @@ const SID = `rm${'3'.repeat(30)}`
 const ASKPASS_ENV = { SSH_ASKPASS: 'C:\\aicc\\aicc-helper.exe', SSH_ASKPASS_REQUIRE: 'force', AICC_ASKPASS_ENDPOINT: '\\\\.\\pipe\\aicc-askpass-x', AICC_ASKPASS_TOKEN: 'f'.repeat(64) }
 
 /** A sign-in that answers `answer` for every target, and keeps each lease's end. */
-function signIn(answer: 'lease' | 'none' | { refused: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]> } {
+function signIn(answer: 'lease' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
   const ends: Array<{ code: number | null; stderr: string }> = []
   const asked: Array<[SshTarget, [number, number] | null]> = []
+  const options: LeaseOptions[] = []
   return {
-    ends, asked,
+    ends, asked, options,
     problem: () => null,
-    lease: async (t, v): Promise<SignInAnswer> => {
+    lease: async (t, v, o): Promise<SignInAnswer> => {
       asked.push([t, v])
+      options.push(o ?? {})
       if (answer === 'none') return null
       if (answer !== 'lease') return answer
       return { env: { ...ASKPASS_ENV }, end: (r) => { ends.push(r); return note } }
@@ -97,14 +101,38 @@ describe('an exec to a machine whose saved config keeps a password', () => {
     expect(none.calls[0].args).toContain('StrictHostKeyChecking=accept-new')
   })
 
-  it('a sign-in it cannot run: no ssh starts, the words say why, and nothing tries it again by itself', async () => {
+  it('a saved password it cannot use now: ssh signs in by key exactly as before, and only a Permission denied carries the reason', async () => {
+    const plain = new FakeSsh({ answer: ok })
+    await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA], { firstConnection: true })
     const ssh = new FakeSsh({ answer: ok })
-    ssh.signIn = signIn({ refused: 'it signs in with a password, and the reason' })
-    const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
-    expect(ssh.calls).toHaveLength(0)
-    expect(r).toEqual({ code: null, stdout: '', stderr: '', timedOut: false, signInRefused: 'it signs in with a password, and the reason' })
-    expect(sshFailure(r)).toBe('it signs in with a password, and the reason')
-    expect(isFinalSshFailure(r)).toBe(true)
+    ssh.signIn = signIn({ keyOnly: 'the reason' })
+    const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA], { firstConnection: true })
+    expect(ssh.calls[0].args).toEqual(plain.calls[0].args)
+    expect(ssh.calls[0].env).toEqual(plain.calls[0].env)
+    expect(r.code).toBe(0)
+    expect(r).not.toHaveProperty('signInNote')
+    const denied = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Permission denied (publickey).' }) })
+    denied.signIn = signIn({ keyOnly: 'the reason' })
+    const d = await runScript(denied, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(d.signInNote).toBe('the reason')
+    expect(sshFailure(d)).toBe('the reason')
+    expect(isFinalSshFailure(d)).toBe(true)
+    // Another failure keeps its own words.
+    const refused = new FakeSsh({ answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 2222: Connection refused' }) })
+    refused.signIn = signIn({ keyOnly: 'the reason' })
+    const c = await runScript(refused, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(c).not.toHaveProperty('signInNote')
+    expect(sshFailure(c)).toBe('it refused the connection')
+  })
+
+  it('tells the sign-in what the ssh is for: an Add\'s first connection, and whether its config keeps a password', async () => {
+    const ssh = new FakeSsh({ answer: ok })
+    const s = signIn('none')
+    ssh.signIn = s
+    await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA], { firstConnection: true })
+    await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA], { firstConnection: true, ownPassword: true })
+    await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(s.options).toEqual([{ firstConnection: true }, { firstConnection: true, ownPassword: true }, {}])
   })
 
   it('a bad target is refused before its saved password is asked for', async () => {
@@ -138,6 +166,61 @@ describe('an exec to a machine whose saved config keeps a password', () => {
   })
 })
 
+describe('a key config\'s ssh, where another config of its machine keeps a password (the real askpass server)', () => {
+  const KEY = { id: 'cfg-key', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev' } }
+  const PASSWORD = { id: 'cfg-pw', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev', hasPassword: true } }
+  const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+  const ok = () => ({ stdout: 'fine\n', code: 0 })
+  /** ssh as a key config started it before planning #487: no sign-in at all. */
+  async function keyArgv(o: { firstConnection?: boolean } = {}, version: [number, number] = [9, 5]): Promise<{ args: string[]; env?: Record<string, string> }> {
+    const plain = new FakeSsh({ answer: ok })
+    plain.version = async () => version
+    await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA], o)
+    return { args: plain.calls[0].args, env: plain.calls[0].env }
+  }
+  async function withBroker(program: string, version: [number, number], o: { firstConnection?: boolean; ownPassword?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = ok) {
+    const broker = new AskpassBroker({ platform: process.platform, program: () => program, exists: () => true, password: (t) => savedPasswordFor([KEY, PASSWORD], t, () => 'the sibling password'), log: () => {} })
+    const ssh = new FakeSsh({ answer })
+    ssh.version = async () => version
+    ssh.signIn = broker
+    try {
+      const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA], o)
+      return { r, call: ssh.calls[0] }
+    } finally {
+      await broker.close()
+    }
+  }
+
+  it('a folder name outside ASCII, or an ssh older than 8.4: ssh starts with the key argv, as before, and a Permission denied says why', async () => {
+    const before = await keyArgv({ firstConnection: true })
+    const a = await withBroker(nonAscii, [9, 5], { firstConnection: true })
+    expect(a.call, 'an ssh started').toBeDefined()
+    expect(a.call.args).toEqual(before.args)
+    expect(a.r.code).toBe(0)
+    const old = await keyArgv({}, [8, 1])
+    const b = await withBroker('C:\\aicc\\aicc-helper.exe', [8, 1])
+    expect(b.call, 'an ssh started').toBeDefined()
+    expect(b.call.args).toEqual(old.args)
+    expect(b.call.env).toEqual(old.env)
+    const later = await keyArgv()
+    const c = await withBroker(nonAscii, [9, 5], {}, () => ({ code: 255, stderr: 'Permission denied (publickey,password).' }))
+    expect(c.call.args).toEqual(later.args)
+    expect(sshFailure(c.r)).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.nonAscii))
+  })
+
+  it('with no problem at all, its Add keeps accept-new and BatchMode on: a first connection from a key config takes no saved password', async () => {
+    const before = await keyArgv({ firstConnection: true })
+    const a = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true })
+    expect(a.call.args).toEqual(before.args)
+    expect(a.call.args).toContain('StrictHostKeyChecking=accept-new')
+    expect(a.call.args).toContain('BatchMode=yes')
+    // From the config that keeps it: the password's argv.
+    const own = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true, ownPassword: true })
+    expect(own.call.args).toContain('StrictHostKeyChecking=yes')
+    expect(own.call.args).toContain('BatchMode=no')
+  })
+})
+
 describe('a session\'s bridge to a machine whose saved config keeps a password', () => {
   it('runs with the lease, and its end ends the lease', async () => {
     const ssh = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
@@ -154,13 +237,35 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
     expect(s.ends).toEqual([{ code: 3, stderr: '' }])
   })
 
-  it('a sign-in it cannot run: no ssh starts, and the failure is final', async () => {
-    const ssh = new FakeSsh({ answer: () => ({ code: 1 }) })
-    ssh.signIn = signIn({ refused: 'it signs in with a password, and the reason' })
-    const err = await openScriptStream(ssh, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then(() => null, (e: Error & { final?: boolean }) => e)
-    expect(ssh.calls).toHaveLength(0)
-    expect(err?.message).toBe('it signs in with a password, and the reason')
+  it('a saved password it cannot use now: the bridge signs in by key as before, and a Permission denied is final and says why', async () => {
+    const plain = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
+    await openScriptStream(plain, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then((o) => o.result)
+    const ssh = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
+    ssh.signIn = signIn({ keyOnly: 'the reason' })
+    const opened = await openScriptStream(ssh, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000)
+    await opened.result
+    expect(ssh.calls[0].args).toEqual(plain.calls[0].args)
+    expect(ssh.calls[0].env).toEqual(plain.calls[0].env)
+    const denied = new FakeSsh({ answer: () => ({ code: 1 }) })
+    denied.signIn = signIn({ keyOnly: 'the reason' })
+    denied.spawn = (() => {
+      const c = new FakeChild(41001)
+      setImmediate(() => { c.stderr.write('dev@rocky.lan: Permission denied (publickey).\r\n'); setImmediate(() => c.finish(255)) })
+      return c as unknown as ChildProcess
+    }) as unknown as FakeSsh['spawn']
+    const err = await openScriptStream(denied, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then(() => null, (e: Error & { final?: boolean }) => e)
+    expect(err?.message).toBe('the reason')
     expect(err?.final).toBe(true)
+  })
+
+  it('a bridge whose ssh cannot be started ends its lease, once', async () => {
+    const ssh = new FakeSsh({ answer: () => ({ code: 1 }) })
+    const s = signIn('lease')
+    ssh.signIn = s
+    ssh.spawn = (() => { throw new Error('spawn ssh ENOENT') }) as unknown as FakeSsh['spawn']
+    const err = await openScriptStream(ssh, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then(() => null, (e: Error & { final?: boolean }) => e)
+    expect(err?.final).toBe(false)
+    expect(s.ends).toEqual([{ code: null, stderr: '' }])
   })
 
   it('a Permission denied the sign-in caused: the lease\'s words, final; a link cut with no Permission denied keeps ssh\'s own', async () => {

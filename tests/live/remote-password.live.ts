@@ -32,9 +32,9 @@
  * prompt, with BatchMode off, one password prompt and a known host key
  * only; Check; a Terminal only tab held by the helper, typed into and
  * answered, its bridge's ssh signed in the same way; a wrong password:
- * Check says the machine did not take it, the next automatic ssh starts
- * nothing and says why, the next Check tries it again, and the right one
- * signs in; a name of the machine whose host key is not known here: no
+ * Check says the machine did not take it, the next automatic ssh signs in by
+ * key only (no askpass, so no password goes) and says why, the next Check
+ * tries it again, and the right one signs in; a name of the machine whose host key is not known here: no
  * password released and known_hosts unchanged; Remove. The password is in
  * no argument and no environment variable of any ssh started, and in no log
  * line.
@@ -217,19 +217,26 @@ describe('password sign-in through the session helper (planning #487)', () => {
     for (const e of ends.slice(before)) expect(e.released && !e.failed).toBe(true)
   })
 
-  it('a wrong password: Check says the machine did not take it, the next automatic ssh starts nothing, the next Check tries it again, and the right one signs in', async () => {
+  it('a wrong password: Check says the machine did not take it, the next automatic ssh signs in by key only and says why, the next Check tries it again, and the right one signs in', async () => {
     saved = `${password}-wrong`
     const first = await machines.check(machine.did)
     note('wrong-check', first)
     expect(first.ok).toBe(false)
     expect(String((first as { message?: string }).message)).toContain(ASKPASS_TEXT.passwordRefused)
     expect(ends[ends.length - 1]).toEqual({ host: target.host, released: true, refusedPrompts: 0, failed: true })
-    // An automatic step (here an exec of the helper's version): no ssh starts, and the words say why.
+    // An automatic step (here an exec of the helper's version): its ssh signs
+    // in by key only, as before planning #487 (no askpass, BatchMode on), so
+    // no password goes; this sshd takes no key, and the words say why.
     const count = started.length
+    const releasedBefore = ends.filter((e) => e.released).length
     const auto = await runScript(runner, target, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256])
-    expect(started.length).toBe(count)
-    expect(auto.signInRefused).toBe(ASKPASS_TEXT.refusedBefore)
-    expect(sshFailure(auto)).toBe(ASKPASS_TEXT.refusedBefore)
+    expect(started.length).toBe(count + 1)
+    const keyOnly = started[started.length - 1]
+    expect(keyOnly.args).toContain('BatchMode=yes')
+    expect(keyOnly.env.SSH_ASKPASS).toBeUndefined()
+    expect(ends.filter((e) => e.released).length).toBe(releasedBefore)
+    expect(auto.code).toBe(255)
+    expect(sshFailure(auto)).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.refusedBefore))
     // The user's own press tries it again.
     const again = await machines.check(machine.did)
     expect(again.ok).toBe(false)

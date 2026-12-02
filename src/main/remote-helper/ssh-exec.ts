@@ -25,8 +25,9 @@
  * password is reached with the app's askpass (./askpass.ts): the runner's
  * `signIn` gives that ssh its askpass variables, and its argv asks for key
  * and password sign-in only, one password prompt, and a host key already
- * known (execArgv `password`). Where the sign-in cannot run (signIn's
- * refusal), no ssh starts and the result says why (`signInRefused`).
+ * known (execArgv `password`). Where the saved password cannot be used now
+ * (signIn's `keyOnly`), that ssh signs in by key exactly as before, and a
+ * Permission denied says why (`signInNote`).
  *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
@@ -36,7 +37,7 @@ import type { ChildProcess, SpawnOptions } from 'child_process'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
 import { scriptCommand, type ScriptName } from './scripts'
-import type { SignInLease, SshSignIn } from './askpass'
+import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -171,13 +172,10 @@ export interface ExecResult {
    *  before it had a process id. Set by the app alone, never read from
    *  anything ssh or the host printed. */
   notStarted?: true
-  /** 2.1.3-beta.26 (planning #487): no ssh started, because the machine's
-   *  saved password cannot be used now; why, in plain words (./askpass.ts).
-   *  Set by the app alone. */
-  signInRefused?: string
   /** 2.1.3-beta.26 (planning #487): why the sign-in failed, as the app's
    *  askpass saw it (a password the machine refused, a prompt it did not
-   *  answer); read for a Permission denied. Set by the app alone. */
+   *  answer, a saved password that could not be used, so ssh signed in by
+   *  key); only on a Permission denied. Set by the app alone. */
   signInNote?: string
 }
 
@@ -249,8 +247,7 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
 }
 
 /** Why an exec's ssh failed, in plain words; null when ssh itself did not fail. */
-export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInRefused' | 'signInNote'>): string | null {
-  if (r.signInRefused) return r.signInRefused
+export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote'>): string | null {
   if (r.notStarted) return SSH_NOT_STARTED
   if (r.timedOut) return 'the machine did not answer in time'
   if (r.code !== 255) return null
@@ -287,21 +284,27 @@ export function exitText(r: Pick<ExecResult, 'code' | 'signal'>): string {
 /** sshFailure's words for a key sign-in the machine did not take. */
 export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (the session helper asks for no key passphrase: a key with a passphrase works only while the ssh agent holds it; a config that keeps a password signs in with it)'
 
-/** An authentication or host key failure, or a sign-in the app would not
- *  start: never tried again by itself (section 11). */
-export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signInRefused'>): boolean {
-  if (r.signInRefused) return true
+/** An authentication or host key failure: never tried again by itself (section 11). */
+export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
   return r.code === 255 && /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr)
 }
 
-/** The askpass of one ssh to `target` (SshRunner.signIn): a lease, a
- *  refusal's words, or none (key sign-in). */
-async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null): Promise<{ lease: SignInLease | null; refused?: string }> {
-  if (!runner.signIn) return { lease: null }
-  const a = await runner.signIn.lease(target, version)
-  if (a === null) return { lease: null }
-  if ('refused' in a) return { lease: null, refused: a.refused }
-  return { lease: a }
+/** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
+ *  (key sign-in as before), with the words a Permission denied of that key
+ *  sign-in says when a saved password could not be used. */
+async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null, o: LeaseOptions): Promise<{ lease: SignInLease | null; keyNote: string | null }> {
+  if (!runner.signIn) return { lease: null, keyNote: null }
+  const a = await runner.signIn.lease(target, version, o)
+  if (a === null) return { lease: null, keyNote: null }
+  if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly }
+  return { lease: a, keyNote: null }
+}
+
+/** The note an ssh's end carries: its lease's, or, for one that signed in by
+ *  key, the reason its saved password was not given, on a Permission denied only. */
+function endNote(lease: SignInLease | null, keyNote: string | null, code: number | null, stderr: string): string | null {
+  if (lease) return lease.end({ code, stderr })
+  return keyNote !== null && code === 255 && /Permission denied/i.test(stderr) ? keyNote : null
 }
 
 /**
@@ -314,7 +317,7 @@ export async function runScript(
   target: SshTarget,
   script: ScriptName,
   values: readonly string[],
-  opts: { firstConnection?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal } = {},
+  opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal } = {},
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
@@ -322,9 +325,7 @@ export async function runScript(
   const version = await runner.version()
   // The target is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version }, command)
-  const signIn = await signInFor(runner, target, version)
-  if (signIn.refused !== undefined) return { code: null, stdout: '', stderr: '', timedOut: false, signInRefused: signIn.refused }
-  const lease = signIn.lease
+  const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
   const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
@@ -358,7 +359,7 @@ export async function runScript(
       settled = true
       clearTimeout(timer)
       opts.signal?.removeEventListener('abort', stop)
-      const note = lease?.end({ code, stderr: err }) ?? null
+      const note = endNote(lease, keyNote, code, err)
       resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}) })
     }
     // A spawn that failed (no process id) never started ssh.
@@ -558,10 +559,7 @@ export async function openScriptStream(
   const command = scriptCommand(script, values)
   const version = await runner.version()
   execArgv(target, { version }, command)
-  const signIn = await signInFor(runner, target, version)
-  // A saved password that cannot be used now: nothing starts, and no new try mends it by itself.
-  if (signIn.refused !== undefined) throw Object.assign(new Error(signIn.refused), { final: true })
-  const lease = signIn.lease
+  const { lease, keyNote } = await signInFor(runner, target, version, {})
   const args = execArgv(target, { version, password: lease !== null }, command)
   let child: ChildProcess
   try {
@@ -578,7 +576,7 @@ export async function openScriptStream(
     const settle = (code: number | null, notStarted = false, signal?: string | null) => {
       if (done) return
       done = true
-      const note = lease?.end({ code, stderr: err }) ?? null
+      const note = endNote(lease, keyNote, code, err)
       resolve({ code, stdout: '', stderr: err, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}) })
     }
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))

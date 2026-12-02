@@ -59,6 +59,7 @@ import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remo
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
@@ -289,13 +290,16 @@ describe('the launch carries the app\'s light or dark scheme, as the usual SSH l
 describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-beta.26, planning #487)', () => {
   const PASSWORD_TAB: SSHOptions = { ...SSH_TAB, password: 'pw' }
   /** The app's password sign-in, answering `problem` for the route. */
-  const signInOf = (problem: () => string | null): SshSignIn => ({ problem, lease: async () => null, retry: () => {}, close: async () => {} })
+  const signInOf = (problem: (t?: SshTarget) => string | null): SshSignIn => ({ problem, lease: async () => null, retry: () => {}, close: async () => {} })
 
   it('where the app can run its sign-in: through the session helper, as a key tab, and node-pty is not reached', async () => {
     forgetRemoteHelperTab('route-password')
     plugIn(true)
-    ssh.signIn = signInOf(() => null)
+    const problem = vi.fn((_t?: SshTarget): string | null => null)
+    ssh.signIn = signInOf(problem)
     expect(spawnSsh('route-password', PASSWORD_TAB)).toBeNull()
+    // Asked about the tab's own machine, so its configs' own reasons count (askpass.ts problem).
+    expect(problem).toHaveBeenCalledWith({ host: 'rocky.lan', port: 22, user: 'ops' })
     expect(isRemoteHelperTab('route-password')).toBe(true)
     expect(logs.some((l) => l.startsWith('[remote-helper] route-password: through the session helper on ops@rocky.lan:22'))).toBe(true)
     await until(() => ssh.calls.length > 0)

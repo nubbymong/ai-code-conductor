@@ -4,10 +4,12 @@
  * machine gets, when the askpass server releases it (only at ssh's own
  * password prompt for that machine, once per ssh, never at a passphrase, a
  * host key question, a code or a keyboard-interactive prompt), when it is
- * refused before ssh starts (no askpass program, one in a folder whose name
- * has a letter outside ASCII, an ssh older than 8.4, a password ssh cannot
- * take), and that a password the machine refused is not sent again by
- * itself until the user presses Check or Add. The server is this run's real
+ * not given to ssh, which then signs in by key exactly as before with the
+ * reason as its note (no askpass program, one in a folder whose name has a
+ * letter outside ASCII, an ssh older than 8.4, a password ssh cannot take,
+ * an Add's first connection from a config that keeps none), and that a
+ * password the machine refused is not sent again by itself until the user
+ * presses Check or Add. The server is this run's real
  * one (a named pipe on Windows, a socket in a private folder elsewhere),
  * reached as the askpass reaches it; no ssh and no host.
  */
@@ -49,9 +51,12 @@ function broker(over: Partial<AskpassDeps> = {}, saved: SavedPassword = { passwo
 
 async function leaseOf(b: AskpassBroker, target: SshTarget = T, version: [number, number] | null = [9, 5]): Promise<SignInLease> {
   const l = await b.lease(target, version)
-  if (l === null || 'refused' in l) throw new Error(`no lease: ${JSON.stringify(l)}`)
+  if (l === null || 'keyOnly' in l) throw new Error(`no lease: ${JSON.stringify(l)}`)
   return l
 }
+
+/** What a saved password that cannot be used now gives ssh: key sign-in, with why as its note. */
+const keyOnly = (why: string) => ({ keyOnly: ASKPASS_TEXT.notSent(why) })
 
 const ask = (b: AskpassBroker, l: SignInLease, prompt: string) => b.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${hex(prompt)}`)
 const released = (password: string) => `ok ${hex(password)}\n`
@@ -78,6 +83,8 @@ describe('ssh\'s own password prompt', () => {
       "dev@rocky.lan's password: x",
       "dev@rocky lan's password: ",
       "dev@'s password: ",
+      // Another user whose name is as long as the target's: the user is checked, not only skipped over.
+      "bob@rocky.lan's password: ",
     ]) expect(passwordPromptHost(p, 'dev'), p).toBeNull()
   })
 })
@@ -96,6 +103,12 @@ describe('which saved password a machine gets', () => {
 
   it('only a config of that host, port and user, of the SSH kind', () => {
     expect(savedPasswordFor([ssh('c', { host: 'pi.lan' }), ssh('c', { port: 22 }), ssh('c', { username: 'root' }), { ...ssh('c'), sessionType: 'local' }, ssh('a')], T, load)).toEqual({ password: 'one' })
+  })
+
+  it('a config that names no port is port 22\'s, and only port 22\'s', () => {
+    const noPort = { id: 'a', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', username: 'dev', hasPassword: true } }
+    expect(savedPasswordFor([noPort], { ...T, port: 22 }, load)).toEqual({ password: 'one' })
+    expect(savedPasswordFor([noPort], T, load)).toEqual({ none: true })
   })
 
   it('different passwords: none, and why; one that does not read: why, unless another reads', () => {
@@ -153,6 +166,33 @@ describe('the askpass server: what it releases', () => {
     expect(await ask(b, l, PROMPT)).toBe('no\n')
   })
 
+  it('the fourth prompt is still read: the password prompt then is answered', async () => {
+    const { b } = broker()
+    const l = await leaseOf(b)
+    for (let i = 0; i < ASKPASS_PROMPTS_MAX - 1; i++) expect(await ask(b, l, 'Verification code: ')).toBe('no\n')
+    expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
+  })
+
+  it('the target\'s host is matched whatever its letter case in the config', async () => {
+    const { b } = broker()
+    const l = await leaseOf(b, { ...T, host: 'Rocky.LAN' })
+    expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
+  })
+
+  it('two prompts on one ssh while its names are read: the password goes once', async () => {
+    let read!: (names: string[]) => void
+    const { b } = broker({ names: () => new Promise<string[]>((r) => { read = r }) })
+    const l = await leaseOf(b)
+    const prompt = "dev@10.0.0.5's password: "
+    const first = ask(b, l, prompt)
+    const second = ask(b, l, prompt)
+    await new Promise((r) => setImmediate(r))
+    read(['10.0.0.5'])
+    const replies = await Promise.all([first, second])
+    expect(replies.filter((x) => x === released(SECRET))).toHaveLength(1)
+    expect(replies.filter((x) => x === 'no\n')).toHaveLength(1)
+  })
+
   it('nothing for a token it did not give, a line it does not take, or an ssh that ended', async () => {
     const { b } = broker()
     const l = await leaseOf(b)
@@ -190,24 +230,40 @@ describe('the askpass server: what it releases', () => {
   })
 })
 
-describe('the askpass server: refused before ssh starts', () => {
+describe('the askpass server: a saved password that is not given to ssh', () => {
   it('no saved password: no lease, key sign-in as before', async () => {
     const { b } = broker({}, { none: true })
     expect(await b.lease(T, [9, 5])).toBeNull()
   })
 
-  it('a reason its configs give, an askpass program that is not there, a folder name outside ASCII, an ssh older than 8.4', async () => {
-    expect(await broker({}, { problem: ASKPASS_TEXT.differ }).b.lease(T, [9, 5])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.differ}` })
-    expect(await broker({ exists: () => false }).b.lease(T, [9, 5])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.noProgram}` })
-    expect(await broker({ program: () => null }).b.lease(T, [9, 5])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.noProgram}` })
+  it('a reason its configs give, an askpass program that is not there, a folder name outside ASCII, an ssh older than 8.4: key sign-in as before, the reason its note', async () => {
+    expect(await broker({}, { problem: ASKPASS_TEXT.differ }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.differ))
+    expect(await broker({ exists: () => false }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.noProgram))
+    expect(await broker({ program: () => null }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.noProgram))
     const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
-    expect(await broker({ program: () => nonAscii }).b.lease(T, [9, 5])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.nonAscii}` })
-    expect(await broker().b.lease(T, [8, 1])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.oldSsh([8, 1])}` })
-    expect(await broker().b.lease(T, [8, 4])).not.toHaveProperty('refused')
+    expect(await broker({ program: () => nonAscii }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+    expect(await broker().b.lease(T, [8, 1])).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
+    expect(await broker().b.lease(T, [8, 4])).toHaveProperty('env')
   })
 
-  it('the same reasons for the route, at once, with an ssh version not read yet not counted', () => {
+  it('an Add\'s first connection from a config that keeps no password: key sign-in as before, whatever another config of that machine keeps', async () => {
+    const { b } = broker()
+    expect(await b.lease(T, [9, 5], { firstConnection: true })).toBeNull()
+    expect(await b.lease(T, [9, 5], { firstConnection: true, ownPassword: false })).toBeNull()
+    // From a config that keeps it: a lease (its argv takes only a known host key).
+    expect(await b.lease(T, [9, 5], { firstConnection: true, ownPassword: true })).toHaveProperty('env')
+    // Every later step of that machine: the saved password, as before.
+    expect(await b.lease(T, [9, 5], { ownPassword: false })).toHaveProperty('env')
+  })
+
+  it('the same reasons for the route, at once, with an ssh version not read yet not counted; with a target, also its configs\' own', () => {
     expect(broker().b.problem()).toBeNull()
+    expect(broker().b.problem(T)).toBeNull()
+    expect(broker({}, { problem: ASKPASS_TEXT.differ }).b.problem()).toBeNull()
+    expect(broker({}, { problem: ASKPASS_TEXT.differ }).b.problem(T)).toBe(ASKPASS_TEXT.differ)
+    expect(broker({ password: () => { throw new Error('the store broke') } }).b.problem(T)).toBe(ASKPASS_TEXT.unreadable)
+    expect(broker({}, { password: 'x'.repeat(1025) }).b.problem(T)).toBe(ASKPASS_TEXT.tooLong)
+    expect(broker({}, { none: true }).b.problem(T)).toBeNull()
     expect(broker({ exists: () => false }).b.problem()).toBe(ASKPASS_TEXT.noProgram)
     expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe` }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     const { b } = broker()
@@ -218,22 +274,22 @@ describe('the askpass server: refused before ssh starts', () => {
   })
 
   it('a password longer than 1024 bytes, or holding a line break, which ssh\'s prompt cannot take', async () => {
-    expect(await broker({}, { password: 'x'.repeat(1025) }).b.lease(T, [9, 5])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.tooLong}` })
-    expect(await broker({}, { password: 'a\nb' }).b.lease(T, [9, 5])).toEqual({ refused: `it signs in with a password, and ${ASKPASS_TEXT.tooLong}` })
-    expect(await broker({}, { password: 'x'.repeat(1024) }).b.lease(T, [9, 5])).not.toHaveProperty('refused')
+    expect(await broker({}, { password: 'x'.repeat(1025) }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.tooLong))
+    expect(await broker({}, { password: 'a\nb' }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.tooLong))
+    expect(await broker({}, { password: 'x'.repeat(1024) }).b.lease(T, [9, 5])).toHaveProperty('env')
   })
 })
 
 describe('a password the machine refused', () => {
   const denied = { code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey,password).\r\n' }
 
-  it('is not sent again by itself: the next ssh to that machine starts nothing, and says why', async () => {
+  it('is not sent again by itself: the next ssh to that machine signs in by key only, and its note says why', async () => {
     const { b, logs, seen } = broker()
     const l = await leaseOf(b)
     expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
     expect(l.end(denied)).toBe(ASKPASS_TEXT.passwordRefused)
     expect(seen).toEqual([{ released: true, refusedPrompts: 0, failed: true }])
-    expect(await b.lease(T, [9, 5])).toEqual({ refused: ASKPASS_TEXT.refusedBefore })
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
     expect(logs.join('\n')).not.toContain(SECRET)
     expect(logs.some((m) => m.includes('it refused the saved password'))).toBe(true)
   })
@@ -244,13 +300,13 @@ describe('a password the machine refused', () => {
     const l = await leaseOf(b)
     await ask(b, l, PROMPT)
     l.end(denied)
-    expect(await b.lease({ ...T, port: 22 }, [9, 5])).not.toHaveProperty('refused')
+    expect(await b.lease({ ...T, port: 22 }, [9, 5])).toHaveProperty('env')
     saved = { password: 'another' }
-    expect(await b.lease(T, [9, 5])).not.toHaveProperty('refused')
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
     saved = { password: SECRET }
-    expect(await b.lease(T, [9, 5])).toEqual({ refused: ASKPASS_TEXT.refusedBefore })
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
     b.retry(T)
-    expect(await b.lease(T, [9, 5])).not.toHaveProperty('refused')
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
   })
 
   it('a Permission denied with nothing released is not that: the words say which prompt it did not answer, and nothing is held back', async () => {
@@ -258,13 +314,13 @@ describe('a password the machine refused', () => {
     const l = await leaseOf(b)
     expect(await ask(b, l, "Enter passphrase for key 'id_ed25519': ")).toBe('no\n')
     expect(l.end(denied)).toBe(ASKPASS_TEXT.otherPrompt)
-    expect(await b.lease(T, [9, 5])).not.toHaveProperty('refused')
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
     const quiet = await leaseOf(b)
     expect(quiet.end(denied)).toBeNull()
     const fine = await leaseOf(b)
     await ask(b, fine, PROMPT)
     expect(fine.end({ code: 0, stderr: '' })).toBeNull()
-    expect(await b.lease(T, [9, 5])).not.toHaveProperty('refused')
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
   })
 })
 

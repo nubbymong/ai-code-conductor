@@ -25,8 +25,22 @@ const h = vi.hoisted(() => {
     runnerArgs: [] as unknown[][],
     creds: {} as Record<string, string>,
     helperAsked: [] as unknown[],
+    /** Each `ssh -G` the askpass server's names asked for: the program and its arguments. */
+    named: [] as Array<{ file: string; args: string[] }>,
+    /** What `ssh -G` prints. */
+    sshG: '',
   }
 })
+
+// `ssh -G` for the askpass server's names: the runner's own ssh, answered here.
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  execFile: (file: string, args: string[], _o: unknown, cb: (err: Error | null, stdout: string) => void) => { h.named.push({ file, args: [...args] }); setImmediate(() => cb(null, h.sshG)) },
+}))
+vi.mock('../../../src/main/ssh-program', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ssh-program')>()),
+  sshProgram: () => 'C:\\Windows\\System32\\OpenSSH\\ssh.exe',
+}))
 
 vi.mock('../../../src/main/config-manager', () => ({
   readConfig: (name: string) => (name === 'settings' ? h.settings : name === 'configs' ? h.configs : null),
@@ -82,6 +96,8 @@ beforeEach(() => {
   h.runnerArgs = []
   h.creds = { 'cfg-pw': SECRET }
   h.helperAsked = []
+  h.named = []
+  h.sshG = ''
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   h.ssh = ssh
 })
@@ -116,6 +132,19 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     next.end({ code: 0, stderr: '' })
     // A key config's machine gets no lease: key sign-in as before.
     expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5])).toBeNull()
+  })
+
+  it('a prompt naming the host name ssh\'s configuration gives the machine (an ~/.ssh/config alias) is answered: its names are read by the runner\'s own ssh -G', async () => {
+    h.configs = [...CONFIGS, { id: 'cfg-alias', label: 'Alias', sessionType: 'ssh', sshConfig: { host: 'pibox', port: 22, username: 'pi', hasPassword: true } }]
+    h.creds = { 'cfg-pw': SECRET, 'cfg-alias': SECRET }
+    h.sshG = 'user pi\nhostname 10.0.0.9\nport 22\nhostkeyalias none\n'
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    const l = (await signIn.lease({ host: 'pibox', port: 22, user: 'pi' }, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    expect(await signIn.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("pi@10.0.0.9's password: ").toString('hex')}`)).toBe(`ok ${Buffer.from(SECRET).toString('hex')}\n`)
+    l.end({ code: 0, stderr: '' })
+    expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pibox'] }])
   })
 
   it('the local ssh\'s version is read for it while the switch is on, and not while it is off', async () => {

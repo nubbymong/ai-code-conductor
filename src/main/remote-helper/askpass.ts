@@ -15,7 +15,8 @@
  * and ssh's prompt, and prints what this server answers. Nothing here logs a
  * password or a token.
  *
- * What is released (protocol section 3's rules, narrowed for this preview):
+ * What is released (protocol section 3's rules, narrowed for this preview;
+ * the saved password is dropped from the lease as it is released):
  *   - only the saved password of the configs whose host, port and user are
  *     the target's; configs for one target that keep different passwords
  *     release none, and say so;
@@ -30,17 +31,24 @@
  *     for such an ssh, a first connection's accept-new included);
  *   - not again for that machine and that password once the machine refused
  *     it (Permission denied after it was released), until the user presses
- *     Check or Add (retry), or the saved password changes: so a run of
- *     automatic steps (a reconnect, the start-up list) cannot lock an account.
+ *     Check or Add (retry), or the saved password changes: so automatic
+ *     steps that run one after another (a reconnect, then the next) send a
+ *     refused password once in all, not once each. ssh started at the same
+ *     moment (several tabs re-attaching at start-up, the start-up list) can
+ *     each send it once before the first refusal is known.
  *
  * A config that keeps a password signs in with it wherever its machine is
- * reached through the helper. Not here: the in-process SSH library P2's
- * decision line named (the probe's one failure, an askpass in a folder whose
- * name has a letter outside ASCII, is refused instead, with its reason: the
- * route then keeps such a tab on the usual SSH path), and a key's
- * passphrase (the ssh agent holds such a key; every step on a machine is a
- * connection of its own, so a passphrase asked each time would be asked many
- * times).
+ * reached through the helper, except on a machine's first connection from a
+ * config that keeps none (an Add from a key config: key sign-in as before,
+ * accept-new included). Where the saved password cannot be used now (no
+ * askpass program, one in a folder whose name has a letter outside ASCII,
+ * an ssh older than 8.4, configs that keep different passwords, one that
+ * does not read or is too long, one the machine refused this run), no
+ * askpass is given: that ssh signs in by key exactly as before (BatchMode,
+ * accept-new on a first connection), and the reason is only the note a
+ * Permission denied shows (SignInAnswer `keyOnly`). The route keeps a tab
+ * whose own config keeps such a password on the usual SSH path, and says
+ * why (problem with a target).
  *
  * This file imports nothing of Electron.
  */
@@ -82,16 +90,29 @@ export interface SignInLease {
   end(r: { code: number | null; stderr: string }): string | null
 }
 
-/** A lease, a refusal (nothing starts: why), or null (no password: key sign-in as before). */
-export type SignInAnswer = SignInLease | { refused: string } | null
+/** A lease; key sign-in exactly as before, with the note a Permission denied
+ *  shows (`keyOnly`: why a saved password was not given to that ssh); or
+ *  null (key sign-in as before). */
+export type SignInAnswer = SignInLease | { keyOnly: string } | null
+
+/** What one ssh is for (ssh-exec.ts runScript's options). */
+export interface LeaseOptions {
+  /** The machine's first connection (Add). */
+  firstConnection?: boolean
+  /** With firstConnection: the config the Add is from keeps a password
+   *  itself. Otherwise that first connection signs in by key, as before. */
+  ownPassword?: boolean
+}
 
 /** What the remote module's ssh runner asks (ssh-exec.ts SshRunner.signIn). */
 export interface SshSignIn {
   /** Why no password sign-in runs from this app now, or null; synchronous,
-   *  for the route (route.ts). An ssh version not read yet is not counted. */
-  problem(): string | null
+   *  for the route (route.ts) and the Add list. With a target, also why its
+   *  configs' saved password cannot be used (different passwords, one that
+   *  does not read or is too long). An ssh version not read yet is not counted. */
+  problem(target?: SshTarget): string | null
   /** For one ssh to `target`, with the local ssh's version. */
-  lease(target: SshTarget, version: [number, number] | null): Promise<SignInAnswer>
+  lease(target: SshTarget, version: [number, number] | null, o?: LeaseOptions): Promise<SignInAnswer>
   /** The user pressed Check or Add for `target`: a password it refused may be tried again. */
   retry(target: SshTarget): void
   /** Stop the server (tests; the app's lasts its run). */
@@ -126,7 +147,9 @@ export const ASKPASS_TEXT = {
   differ: 'two or more of its saved configs for that machine keep different passwords, so none is used; make them the same, or remove the wrong one',
   unreadable: 'its saved password could not be read on this computer (the credential store did not open it); save it again in the config',
   tooLong: 'its saved password is longer than 1024 bytes or holds a line break, which ssh\'s password prompt cannot take',
-  refusedBefore: 'it refused the saved password of its config at an earlier try this run, so the app does not send it again by itself; correct the password in the config, or press Check on the Machines page to try it again',
+  refusedBefore: 'the machine refused that password at an earlier try this run, so the app does not send it again by itself; correct it in the config, or press Check on the Machines page to try it again',
+  /** A Permission denied on an ssh that signed in by key because its machine's saved password could not be used. */
+  notSent: (why: string) => `it did not take a key sign-in, and its config's saved password was not sent: ${why}`,
   passwordRefused: 'it did not take the saved password of its config (correct it in the config, then press Check on the Machines page)',
   otherPrompt: 'it did not take a key sign-in, and asked for something the session helper does not answer (a key\'s passphrase, a code, or a question other than ssh\'s own password prompt); a key with a passphrase works only while the ssh agent holds it',
   noEndpoint: (why: string) => `the app could not open its password sign-in for ssh (${why})`,
@@ -170,7 +193,7 @@ export class AskpassBroker implements SshSignIn {
 
   constructor(private readonly d: AskpassDeps) {}
 
-  problem(): string | null {
+  problem(target?: SshTarget): string | null {
     const program = this.d.program()
     const exists = this.d.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
     if (!program || !exists(program)) return ASKPASS_TEXT.noProgram
@@ -180,27 +203,45 @@ export class AskpassBroker implements SshSignIn {
     if (!/^[\x20-\x7e]+$/.test(program)) return ASKPASS_TEXT.nonAscii
     const v = this.version
     if (v && (v[0] < ASKPASS_MIN_SSH[0] || (v[0] === ASKPASS_MIN_SSH[0] && v[1] < ASKPASS_MIN_SSH[1]))) return ASKPASS_TEXT.oldSsh(v)
+    if (target) {
+      const saved = this.saved(target)
+      if ('problem' in saved) return saved.problem
+    }
     return null
   }
 
-  async lease(target: SshTarget, version: [number, number] | null): Promise<SignInAnswer> {
+  /** The saved password for a target as ssh can take it: a password, none, or why not. */
+  private saved(target: SshTarget): SavedPassword {
     let saved: SavedPassword
     try { saved = this.d.password(target) } catch { saved = { problem: ASKPASS_TEXT.unreadable } }
-    if ('none' in saved) return null
-    if ('problem' in saved) return { refused: `it signs in with a password, and ${saved.problem}` }
+    if ('password' in saved && (Buffer.byteLength(saved.password, 'utf8') > ASKPASS_PASSWORD_MAX || /[\r\n\0]/.test(saved.password))) return { problem: ASKPASS_TEXT.tooLong }
+    return saved
+  }
+
+  async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
     if (version) this.version = version
+    // A machine's first connection from a config that keeps no password (an
+    // Add from a key config): key sign-in exactly as before, accept-new
+    // included, whatever another config of that machine keeps.
+    if (o.firstConnection && o.ownPassword !== true) return null
+    const saved = this.saved(target)
+    if ('none' in saved) return null
+    // The machine's configs keep a password. Where it cannot be used now,
+    // that ssh signs in by key exactly as before; the reason is only the
+    // note a Permission denied shows.
+    const keyOnly = (why: string): SignInAnswer => ({ keyOnly: ASKPASS_TEXT.notSent(why) })
+    if ('problem' in saved) return keyOnly(saved.problem)
     const problem = this.problem()
-    if (problem) return { refused: `it signs in with a password, and ${problem}` }
+    if (problem) return keyOnly(problem)
     const password = saved.password
-    if (Buffer.byteLength(password, 'utf8') > ASKPASS_PASSWORD_MAX || /[\r\n\0]/.test(password)) return { refused: `it signs in with a password, and ${ASKPASS_TEXT.tooLong}` }
     const key = targetKey(target)
     const print = createHash('sha256').update(this.salt).update(key).update('\0').update(password, 'utf8').digest('hex')
-    if (this.failed.get(key)?.has(print)) return { refused: ASKPASS_TEXT.refusedBefore }
+    if (this.failed.get(key)?.has(print)) return keyOnly(ASKPASS_TEXT.refusedBefore)
     let endpoint: string
     try {
       endpoint = await this.endpoint()
     } catch (err) {
-      return { refused: `it signs in with a password, and ${ASKPASS_TEXT.noEndpoint((err as Error).message)}` }
+      return keyOnly(ASKPASS_TEXT.noEndpoint((err as Error).message))
     }
     const token = randomBytes(32).toString('hex')
     const l: Lease = { target, password, released: false, prompts: 0, refusedPrompts: 0, ended: false, print, names: null }
@@ -322,9 +363,13 @@ export class AskpassBroker implements SshSignIn {
       return 'no\n'
     }
     // Ended while its names were read: nothing goes to an ssh that is gone.
+    // Released already by another prompt that waited on the same names: not twice.
     if (l.ended || l.released) return 'no\n'
     l.released = true
-    return `ok ${Buffer.from(l.password, 'utf8').toString('hex')}\n`
+    const reply = `ok ${Buffer.from(l.password, 'utf8').toString('hex')}\n`
+    // Not kept for the rest of that ssh's life (a bridge's can be hours).
+    l.password = ''
+    return reply
   }
 
   /** Whether a prompt's host is the target's: its own name, or the host name

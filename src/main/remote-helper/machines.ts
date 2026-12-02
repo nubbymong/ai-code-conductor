@@ -565,6 +565,9 @@ interface Pending {
   label: string
   offered: Partial<Record<LinuxArch, string>>
   expires: number
+  /** 2.1.3-beta.26 (planning #487): the config keeps a password itself; else
+   *  the Add's first connection signs in by key as before (askpass.ts). */
+  ownPassword: boolean
 }
 
 /** The question asked before anything is sent, as the card of the machine
@@ -680,7 +683,8 @@ export class RemoteMachines {
       const problem = targetProblem(target)
       // 2.1.3-beta.26 (planning #487): a saved password signs in through the
       // app's askpass, where the app can run it now (askpass.ts).
-      const password = s.hasPassword === true ? this.passwordProblem() : null
+      // A target that breaks its patterns has its own reason first.
+      const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
       const why = problem ? `It cannot be added: ${problem}.`
         : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
           : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux machines only.'
@@ -692,11 +696,13 @@ export class RemoteMachines {
   }
 
   /** 2.1.3-beta.26 (planning #487): why a config that keeps a password cannot
-   *  sign in through the helper from this app now, or null when it can. */
-  private passwordProblem(): string | null {
+   *  sign in through the helper from this app now, or null when it can: the
+   *  app's reasons, and its machine's (configs that keep different
+   *  passwords, one that does not read or is too long). */
+  private passwordProblem(target: SshTarget): string | null {
     const signIn = this.deps.runner.signIn
     if (!signIn) return PASSWORD_SIGN_IN_ABSENT
-    try { return signIn.problem() } catch (err) { return (err as Error).message }
+    try { return signIn.problem(target) } catch (err) { return (err as Error).message }
   }
 
   /** Step 1: the question, with a one-time token. Nothing reaches the machine. */
@@ -710,7 +716,7 @@ export class RemoteMachines {
     const target: SshTarget = { host: s.host as string, port: s.port as number, user: s.username as string }
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
-    this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS })
+    this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true })
     return { ok: true, token, target: cand.target, details: consentDetails(b.helpers) }
   }
 
@@ -733,7 +739,7 @@ export class RemoteMachines {
       const now = hashesOf(b.helpers)
       for (const [arch, sha256] of Object.entries(p.offered)) if (now[arch as LinuxArch] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       const did = this.rand()
-      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, addedAt: this.now() })
+      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, ownPassword: p.ownPassword, addedAt: this.now() })
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message }
       const f = this.load()
@@ -863,7 +869,7 @@ export class RemoteMachines {
    * first connection (a host key not known yet is kept); a failure then
    * removes what this Add made.
    */
-  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
+  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
     const { did, target } = a
     const install = this.installId()
     // 2.1.3-beta.23: set once the probe answered, so every refusal after it
@@ -879,7 +885,9 @@ export class RemoteMachines {
     }
     // 2. probe
     let nonce = newNonce()
-    const probed = await runScript(this.deps.runner, target, 'probe', [nonce, did, install], { firstConnection: a.first })
+    // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
+    // password only from the config it is from (askpass.ts LeaseOptions).
+    const probed = await runScript(this.deps.runner, target, 'probe', [nonce, did, install], { firstConnection: a.first, ...(a.first && a.ownPassword ? { ownPassword: true } : {}) })
     const pf = this.sshFailed(target.host, probed)
     // Its ssh reached nothing (no answer, no route, refused, a name not
     // found): the card reads Not reachable. One this computer could not start,

@@ -133,12 +133,14 @@ export interface RemoteWatchdogDeps {
 let deps: RemoteHelperDeps | null = null
 
 /** 2.1.3-beta.26 (planning #487): the route's password sign-in input: why the
- *  runner's askpass cannot run a saved password now, or null when it can;
- *  nothing when the runner has none (such a tab keeps the usual path). */
-function passwordSignInOf(d: RemoteHelperDeps): { passwordSignIn?: string | null } {
+ *  runner's askpass cannot run the saved password of the tab's machine now
+ *  (the app's reasons, and its configs': different passwords, one that does
+ *  not read or is too long), or null when it can; nothing when the runner
+ *  has none (such a tab keeps the usual path). */
+function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null } {
   const signIn = d.runner.signIn
   if (!signIn) return {}
-  try { return { passwordSignIn: signIn.problem() } } catch (err) { return { passwordSignIn: (err as Error).message } }
+  try { return { passwordSignIn: signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) } } catch (err) { return { passwordSignIn: (err as Error).message } }
 }
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
@@ -590,7 +592,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       ...(standing ? { standing } : {}),
       helperOnly,
       // 2.1.3-beta.26 (planning #487): a saved password signs in through the app's askpass.
-      ...passwordSignInOf(d),
+      ...passwordSignInOf(d, ssh),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
@@ -1009,7 +1011,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   let route: Route
   try {
     // As a plain SSH tab: the sign-in ends with its tab, and no tmux question applies.
-    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d) })
+    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
   }
