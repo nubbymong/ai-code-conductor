@@ -247,7 +247,16 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   link to it in the user's run folder (`/tmp/aicc-<uid>/wl-<sid>`, the
   folder checked and set back to 0700 first, as for the holder's own
   socket); only a link that names the same socket is ever replaced or
-  removed, and anything else in its place is left and no socket is made. It serves a seat with no
+  removed, and anything else in its place is left and no socket is made.
+  The holder makes the link again (after a cleaner of /tmp) only in a run
+  folder that is still a real folder of the user's own, open to nobody else,
+  as its clients check it. The CLI's own connect through the link makes no
+  such check: if a cleaner of /tmp took the run folder and another user made
+  one of that name first, that user would control the name the CLI
+  connects to and could serve it a picture of their choosing. That needs a
+  hostile program of another local user and a cleaner removing a folder
+  whose contents are marked as used every hour; it is recorded, not
+  guarded, and a home folder of 23 bytes or less never uses the link. It serves a seat with no
   capabilities and the two data-control managers, no compositor, so no
   window can be drawn; it offers only the session's current picture, and only
   a PNG, read with the stand-in's checks, and writes it only into the
@@ -262,11 +271,14 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   desktop services through the session bus. The commands the CLI runs
   inherit both variables: they have no session bus, they find a Wayland
   display with no compositor (`wl-paste` reads the picture, as `xclip` does
-  through the stand-in), and one that holds a connection open (such as
-  `wl-paste --watch`) holds the one client's turn and delays the CLI's paste
-  by up to 60 s at a time. That is a nuisance the session's own commands can
-  cause, not a way in; Codex's `shell_environment_policy` can take
-  `WAYLAND_DISPLAY` from its commands alone, which the app side decides.
+  through the stand-in), and while one holds a connection open it holds the
+  one client's turn: each of the CLI's connections in that time waits 2 s
+  and is then closed unread, so a paste then finds no picture (refused, not
+  delayed). A quiet connection (such as `wl-paste --watch`) is closed after
+  10 s with no request, one that keeps sending requests after 60 s. That is
+  a nuisance the session's own commands can cause, not a way in; Codex's
+  `shell_environment_policy` can take `WAYLAND_DISPLAY` from its commands
+  alone, which the app side decides.
 
 ### 3.4 Other users, shared homes and containers
 

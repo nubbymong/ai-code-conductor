@@ -2137,8 +2137,11 @@ at most 56 bytes. A link there that names the same socket (a holder of the
 session killed before its end) is taken away first; anything else there is
 left, and the answer says `in-the-way`. The holder keeps the link as it keeps
 its own socket in that folder: made again within a tick when it is gone (a
-cleaner of /tmp), and marked as used every hour. It goes with the socket at
-the session's end.
+cleaner of /tmp), but only while the run folder is still a real folder of
+the user's own and open to nobody else, as the holder's clients check it;
+and marked as used every hour. It goes with the socket at the session's
+end. The program's own connect through the link checks nothing of the
+folder (threat model 3.3).
 
 What it serves is the least of Wayland PR2 found Codex needs, and nothing
 more: three globals, `wl_seat` version 7 (no capabilities, named `seat0`;
@@ -2205,13 +2208,17 @@ display with no compositor: GUI toolkits, `xdg-open`, `pinentry` and
 `wl-copy` or `wl-paste` take their Wayland path, and the first three fail
 there where they would have had no display at all before; `wl-paste` reads
 the session's picture, as the `xclip` stand-in gives it to Claude Code's
-commands. A command that holds a connection open (`wl-paste --watch`, or any
-long-lived Wayland client) holds the one client's turn, and Codex's next
-paste waits for it, up to 60 s at a time. The app side can rule both out for
-commands alone, with Codex's own `shell_environment_policy` (removing
-`WAYLAND_DISPLAY`, and restoring the bus address if wanted, for the commands
-Codex runs, not for Codex), and is expected to decide that when it sends the
-field.
+commands. While a command holds a connection open, it holds the one
+client's turn: each of Codex's connections in that time waits 2 s and is
+then closed unread (the second-client refusal, above), so a paste then finds
+no picture. The paste is refused, not held back and made later. A quiet
+connection (`wl-paste --watch`, which sends no request while it waits) is
+closed after 10 s with no request; one that keeps sending requests is closed
+after 60 s. The app side can rule both out for commands alone, with Codex's
+own `shell_environment_policy` (removing `WAYLAND_DISPLAY`, and restoring the
+bus address if wanted, for the commands Codex runs, not for Codex), and is
+expected to decide that when it sends the field; its paste route should
+expect a paste that brings no `[Image #N]` while a command holds the socket.
 
 The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests

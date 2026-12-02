@@ -19,8 +19,11 @@ offered; either alone works), so the holder now serves the picture a remote Code
   `/proc/self/fd`), and `WAYLAND_DISPLAY` names a short link to it, `/tmp/aicc-<uid>/wl-<sid>`, in
   the run folder the holder's own socket uses (checked and set back to 0700 first). Only a link
   that names the same socket is ever replaced or removed; the holder's clock makes it again if a
-  cleaner of /tmp takes it and marks it as used every hour, as it does its own socket; it goes
-  with the socket at the end. `path-too-long` is now only for a session folder whose own name is
+  cleaner of /tmp takes it (only in a run folder that is still the user's own, a real folder open
+  to nobody else) and marks it as used every hour, as it does its own socket; it goes with the
+  socket at the end. Codex's own connect through the link checks nothing of the folder; another
+  user making the run folder first after a cleaner took it is recorded in the threat model, not
+  guarded. `path-too-long` is now only for a session folder whose own name is
   over about 80 bytes, which no session id a holder takes can be.
 - **What it serves.** `wl_seat` (v7, no capabilities), the ext manager (v1) and the zwlr manager
   (v2); no compositor. The selection is the session's current picture when it is a PNG (the
@@ -40,11 +43,14 @@ offered; either alone works), so the holder now serves the picture a remote Code
   manager, rootless containers' run folder, agent sockets). Cost: no session bus for Codex and its
   commands in such a tab (no secret-service keyring, no D-Bus notifications). The commands Codex
   runs also inherit `WAYLAND_DISPLAY`: they find a display with no compositor (GUI toolkits,
-  `xdg-open`, `pinentry` fail there; `wl-paste` reads the picture), and one that holds a
-  connection (`wl-paste --watch`) holds the one client's turn, delaying Codex's paste by up to
-  60 s at a time. The app side can take `WAYLAND_DISPLAY` from Codex's commands alone (and give
-  them the bus back) with Codex's `shell_environment_policy`; it decides that when it sends the
-  field.
+  `xdg-open`, `pinentry` fail there; `wl-paste` reads the picture). While one of them holds a
+  connection open it holds the one client's turn: each of Codex's connections in that time waits
+  2 s and is then closed unread, so a paste then finds no picture (refused, not delayed). A quiet
+  connection (`wl-paste --watch`) is closed after 10 s with no request; one that keeps sending
+  requests is closed after 60 s. The app side can take `WAYLAND_DISPLAY` from Codex's commands
+  alone (and give them the bus back) with Codex's `shell_environment_policy`; it decides that when
+  it sends the field, and its paste route should expect a paste with no `[Image #N]` while a
+  command holds the socket.
 - **Proof.** `helper/tests/wayland.rs` (18 tests: the server alone with a wire-level client, and
   behind `hold --detach`, a home folder too deep for a socket's address, a busy client past its
   lifetime and a client that never reads its events among them) and unit tests in `wayland.rs`, `request.rs` and `serve.rs`, each red
