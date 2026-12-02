@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T04:40:24.678Z",
-  "head": "1c48f430cfd31d7ecd9bf456ef5d7cf04124b221",
-  "tree": "2bfab916de22231015cbe72d80fc0bea52a16876",
+  "generatedAt": "2026-12-02T06:06:28.386Z",
+  "head": "3a9f82632ed9e86fa27d800cbcb04165c1ec78b6",
+  "tree": "78111d4ba4277226577b564095776cb40e5300fd",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4219,
-  "excludedFileCount": 695,
-  "scannedFileCount": 3524,
+  "trackedFileCount": 4225,
+  "excludedFileCount": 700,
+  "scannedFileCount": 3525,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1231,
-  "pathDigest": "067f48f937335e74411b63d3d947ca3351ab357b13668163d023df55a00678d2",
+  "matchedPathCount": 1243,
+  "pathDigest": "221d3c57d362fe460257e3a144decbac303a707a8524d6afa9fad77a1fb4ff77",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -148,7 +148,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 100
+      "lineCount": 112
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -219,7 +219,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 31
+      "lineCount": 41
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -2083,6 +2083,13 @@
       "lineCount": 19
     },
     {
+      "path": "src/main/paste/helper-route.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "src/main/path-utils.ts",
       "predicates": [
         "P14"
@@ -2437,7 +2444,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 164
+      "lineCount": 204
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2590,7 +2597,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 97
+      "lineCount": 100
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -2622,7 +2629,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 22
+      "lineCount": 23
     },
     {
       "path": "src/main/remote-helper/machines.ts",
@@ -2644,14 +2651,21 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 11
+      "lineCount": 12
     },
     {
       "path": "src/main/remote-helper/session.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 12
+    },
+    {
+      "path": "src/main/remote-helper/signals.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/main/review-request.ts",
@@ -2755,7 +2769,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/main/session-helper/manager.ts",
@@ -2763,6 +2777,13 @@
         "P14"
       ],
       "lineCount": 36
+    },
+    {
+      "path": "src/main/session-helper/protocol.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/main/session-input/enter-delay.ts",
@@ -2802,6 +2823,13 @@
     },
     {
       "path": "src/main/stale-folder-sweep.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/main/statusline-watcher.ts",
       "predicates": [
         "P14"
       ],
@@ -3165,7 +3193,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 50
+      "lineCount": 52
     },
     {
       "path": "src/renderer/components/SettingsPage.tsx",
@@ -3605,6 +3633,13 @@
         "P11"
       ],
       "lineCount": 8
+    },
+    {
+      "path": "src/renderer/lib/remoteHelperAccountText.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 6
     },
     {
       "path": "src/renderer/lib/session-capabilities.ts",
@@ -4086,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 202
+      "lineCount": 204
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5207,6 +5242,15 @@
         "P13"
       ],
       "lineCount": 43
+    },
+    {
+      "path": "tests/live/remote-paste.live.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 89
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -6391,6 +6435,13 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/main/paste-helper-route.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/main/paste-linux-clipboard-tool.test.ts",
       "predicates": [
         "P13"
@@ -6991,6 +7042,13 @@
       "lineCount": 22
     },
     {
+      "path": "tests/unit/main/statusline-helper-account.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 27
+    },
+    {
       "path": "tests/unit/main/terminal-query-responder-xterm.test.ts",
       "predicates": [
         "P13"
@@ -7531,7 +7589,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 160
+      "lineCount": 200
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -7880,6 +7938,20 @@
       "lineCount": 3
     },
     {
+      "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "tests/unit/remote-helper/clip-stand-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",
@@ -7889,7 +7961,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 86
+      "lineCount": 96
     },
     {
       "path": "tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
@@ -7912,7 +7984,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 18
+      "lineCount": 28
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
@@ -7924,7 +7996,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 80
+      "lineCount": 83
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -7933,6 +8005,17 @@
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-codex-paste.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 73
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
@@ -7958,6 +8041,13 @@
     },
     {
       "path": "tests/unit/remote-helper/remote-launch.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-paste-tab.test.ts",
       "predicates": [
         "P13"
       ],
@@ -8227,7 +8317,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 34
+      "lineCount": 43
     },
     {
       "path": "tests/unit/renderer/codex-canvas-notices.test.tsx",
@@ -9112,7 +9202,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 15
     },
     {
       "path": "tests/unit/renderer/session-status-strip-surface.test.tsx",
@@ -9583,7 +9673,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 20
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
@@ -9666,7 +9756,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 544,
+      "lineCount": 559,
       "truncated": true
     },
     {

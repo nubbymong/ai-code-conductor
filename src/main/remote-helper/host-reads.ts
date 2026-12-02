@@ -48,7 +48,7 @@ export interface HostReadsContext {
   log: (message: string) => void
   /** The tab's status line and header (signals.ts RemoteSignals.account):
    *  told the account read at every start that read one. */
-  signals?: { account(read: HostAccountRead): void }
+  signals?: { account(read: HostAccountRead, options?: RemoteLaunchPlan['options']): void }
 }
 
 /** The most standard output a host read's exec keeps: every file at its
@@ -152,7 +152,7 @@ export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunch
   const [filesDone, accountRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account])
   if (!filesDone.ok) throw filesDone.err
   if (accountRead) {
-    try { ctx.signals?.account(accountRead) } catch { /* the app's own */ }
+    try { ctx.signals?.account(accountRead, plan.options) } catch { /* the app's own */ }
   }
   return accountRead ? { files: filesDone.f, account: accountRead } : { files: filesDone.f }
 }

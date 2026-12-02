@@ -57,6 +57,16 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 const core = vi.hoisted(() => ({ profiles: 0, usage: [] as unknown[][] }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => { core.profiles++; return [{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }] } }))
 vi.mock('../../../src/main/usage/account-usage', () => ({ fetchAccountUsage: async (...args: unknown[]) => { core.usage.push(args); return { profileId: 'profile-core', email: 'me@example.com', name: 'Core', isPrimary: false, active: true, status: 'ok', fetchedAt: 1, buckets: [{ key: 'weekly:Core', label: 'Core', group: 'weekly', percent: 5, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' }] } } }))
+// Fix round 1: this computer's Codex accounts and their usage, as the accounts
+// service gives them, for Codex's own usage source (providers/codex/remote-launch.ts
+// codexAccountUsage): its account list, and one account's usage view.
+const acct = vi.hoisted(() => ({ accounts: [] as unknown[], view: null as Record<string, unknown> | null }))
+vi.mock('../../../src/main/provider-accounts', () => ({
+  getAccountsService: () => ({
+    snapshot: () => ({ registry: { mode: 'ready' }, identities: [], accounts: acct.accounts }),
+    readAccountUsage: async () => (acct.view ? { ok: true, usage: acct.view } : { ok: false, reason: 'not-found' }),
+  }),
+}))
 
 const {
   dispatchHelperStatus, dispatchSSHStatuslineUpdate, setHelperAccount, endHelperAccount, _resetHelperUsageForTest,
@@ -67,6 +77,7 @@ const {
 const { readHostForStart } = await import('../../../src/main/remote-helper/host-reads')
 const { RemoteSignals } = await import('../../../src/main/remote-helper/signals')
 const { claudeRemoteLaunch } = await import('../../../src/main/providers/claude/remote-launch')
+const { codexAccountUsage } = await import('../../../src/main/providers/codex/remote-launch')
 const { FakeSsh } = await import('../remote-helper/fake-ssh')
 
 const bucket = (label: string, group: string, percent: number): UsageBucket => ({ key: `${group}:${label}`, label, group, percent, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' })
@@ -304,6 +315,85 @@ describe('the bars\' source is the provider package\'s', () => {
     expect(last()).toMatchObject({ sessionId: 'tab-a', usageBuckets: BUCKETS })
     dispatchHelperStatus('tab-b', { model: 'Opus' })
     expect(last()).toMatchObject({ sessionId: 'tab-b', usageBuckets: [bucket('Other', 'weekly', 9)] })
+  })
+})
+
+// 2.1.3-beta.25 plan phase 5 (the phase 4 leftover): a provider whose
+// accounts on this computer carry no email (Codex) names the tab's account
+// by the folder its CLI runs in on the machine (RemoteAccountUsage.account).
+describe('a usage source that names the tab\'s account (Codex)', () => {
+  const codexProfiles = [{ id: 'acct-00000000000000a1' }, { id: 'acct-00000000000000a2' }]
+  const named = (account: string): RemoteAccountUsage => ({ account, profiles: async () => codexProfiles, usage: (id) => { reads.push(id); return answer(id) } })
+
+  it('bars for that account, though no account here has an email: the label is the host\'s read, the reading this computer\'s of that account', async () => {
+    setHelperAccount('tab-codex', { account: 'work@example.com' }, named('acct-00000000000000a2'))
+    await settle()
+    expect(reads).toEqual(['acct-00000000000000a2'])
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', usageBuckets: BUCKETS })
+    expect(last().remoteUsageNotShown).toBeUndefined()
+  })
+
+  it('an account this computer no longer lists: "not available", and nothing is read', async () => {
+    setHelperAccount('tab-codex', { account: 'work@example.com' }, named('acct-00000000000000ff'))
+    await settle()
+    expect(reads).toEqual([])
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', remoteUsageNotShown: 'own-sign-in', usageBuckets: [] })
+  })
+
+  it('end to end: each start\'s read hands the provider the start\'s launch options, and the source it gives for them is the one read', async () => {
+    const SHA = 'a'.repeat(64)
+    const machine = {
+      did: '0123456789abcdef0123456789abcdef', host: 'linux-box.lan', port: 22, user: 'dev', label: 'Linux box', addedAt: 1,
+      os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null,
+      path: '/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+    } as unknown as RemoteMachineRecord
+    const ssh = new FakeSsh({ answer: (c) => (c.script === 'field' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nwork@example.com\n`, code: 0 } : { code: 1 }) })
+    const given: unknown[] = []
+    const options = { reconnect: false, cwd: '/home/dev', settings: null, tools: false, configDir: '/home/dev/.aicc/accounts/acct-00000000000000a1' }
+    const via = { ...claudeRemoteLaunch, accountField: () => ({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' }), accountUsage: (o?: unknown) => { given.push(o); return named('acct-00000000000000a1') } }
+    const tab = new RemoteSignals({
+      appPtyId: 'tab-codex', provider: 'codex', via, launch: { statusKeep: [], hookKeep: [] }, tools: false, log: () => {},
+      deps: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, account: (id, read, usage) => setHelperAccount(id, read, usage) },
+    })
+    const plan = { via, options, reads: [] } as unknown as RemoteLaunchPlan
+    await readHostForStart({ runner: ssh, machine, installId: 'f'.repeat(32), log: () => {}, signals: tab }, plan, 'rs-tab-codex')
+    await settle()
+    expect(given).toEqual([options])
+    expect(reads).toEqual(['acct-00000000000000a1'])
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', usageBuckets: BUCKETS })
+  })
+})
+
+// Fix round 1 (review MAJOR 2): Codex's own source, through the accounts
+// service. The machine's own status line already carries the account's live
+// five-hour and weekly figures; the last reading in this computer's own
+// history never sees the machine's sessions, so drawn in their place it showed
+// a figure days old (Weekly 10% for the machine's 60%).
+describe('Codex\'s own usage source: only a current reading of the tab\'s account is drawn', () => {
+  const ACCOUNT = 'acct-00000000000000a1'
+  const OPTIONS = { reconnect: false, cwd: '/home/dev', settings: null, tools: false, configDir: `/home/dev/.aicc/accounts/${ACCOUNT}` } as never
+  const OLD = [bucket('5h', 'session', 3), bucket('Weekly', 'weekly', 10)]
+  beforeEach(() => {
+    acct.accounts = [{ id: ACCOUNT, providerId: 'codex', identityId: 'id-work', lifecycle: 'active', operationalState: 'ready', external: false }]
+    acct.view = null
+  })
+
+  it('the last reading in this computer\'s own history: no bar of it, the machine\'s own five-hour and weekly bars stay, and the note says why', async () => {
+    acct.view = { accountId: ACCOUNT, providerId: 'codex', status: 'ok', source: 'last-seen', readingAt: Date.now() - 3 * 24 * 3600_000, buckets: OLD }
+    setHelperAccount('tab-codex', { account: 'work@example.com' }, codexAccountUsage(OPTIONS))
+    await settle()
+    dispatchHelperStatus('tab-codex', { rateLimitCurrent: 40, rateLimitWeekly: 60 })
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', accountEmail: 'work@example.com', rateLimitCurrent: 40, rateLimitWeekly: 60, remoteUsageNotShown: 'no-reading', usageBuckets: [] })
+  })
+
+  it('an open Codex session\'s figure on this computer, taken just now: its bars, the limits by model among them', async () => {
+    const NOW_BARS = [bucket('5h', 'session', 41), bucket('Weekly', 'weekly', 60), bucket('Spark Weekly', 'weekly', 7)]
+    acct.view = { accountId: ACCOUNT, providerId: 'codex', status: 'ok', source: 'live', readingAt: Date.now() - 1_000, buckets: NOW_BARS }
+    setHelperAccount('tab-codex', { account: 'work@example.com' }, codexAccountUsage(OPTIONS))
+    await settle()
+    dispatchHelperStatus('tab-codex', { rateLimitCurrent: 40, rateLimitWeekly: 60 })
+    expect(last()).toMatchObject({ sessionId: 'tab-codex', usageBuckets: NOW_BARS })
+    expect(last().remoteUsageNotShown).toBeUndefined()
   })
 })
 

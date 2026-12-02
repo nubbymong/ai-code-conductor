@@ -42,7 +42,7 @@ import type { HookEventFrame } from '../session-helper/protocol'
 import type { HostAccountRead } from './host-reads'
 import { wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
 import type { ProviderId } from '../../shared/providers/ids'
-import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteStatusLine } from '../providers/types'
+import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
 
 /** What a remote tab's status line, hook events and tool streams need of the app. */
@@ -121,10 +121,12 @@ export class RemoteSignals {
   }
 
   /** The account a start of the tab read on its host (./host-reads.ts), for
-   *  the app's side, with the provider package's usage source for it. */
-  account(read: HostAccountRead): void {
+   *  the app's side, with the provider package's usage source for it: for
+   *  the launch options of that start (2.1.3-beta.25 plan phase 5: a Codex
+   *  tab's account, by the folder it runs in). */
+  account(read: HostAccountRead, options?: RemoteLaunchOptions): void {
     try {
-      this.o.deps.account?.(this.o.appPtyId, read, this.o.via.accountUsage?.())
+      this.o.deps.account?.(this.o.appPtyId, read, this.o.via.accountUsage?.(options))
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account read did not reach the tab (${(err as Error).message})`)
     }

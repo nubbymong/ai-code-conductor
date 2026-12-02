@@ -74,7 +74,7 @@ const picture = (png = PNG, jpg = JPG) => ({ isEmpty: () => png.length === 0, to
  */
 const SHOTS = join(parse(process.cwd()).root, 'res', 'screenshots')
 
-let tab: { standIn: boolean; key: PasteKey | undefined; put: (b: Buffer, k: 'png' | 'jpg') => Promise<{ name: string; sha256: string }> } | null
+let tab: { standIn: boolean; key: PasteKey | undefined; dataControl?: boolean; notAvailable?: string; put: (b: Buffer, k: 'png' | 'jpg') => Promise<{ name: string; sha256: string }> } | null
 let puts: Array<{ bytes: Buffer; kind: string }>
 let putError: Error | null
 let onClipboard: NativeImage | null
@@ -397,5 +397,43 @@ describe('through the paste module\'s seam', () => {
     expect(saves).toBe(1)
     expect(puts).toEqual([])
     expect(door).toEqual([])
+  })
+})
+
+// 2.1.3-beta.25 plan phase 5 (ADR-032 R4): a Codex tab on a Linux machine,
+// whose CLI reads the picture from the session's data-control socket. The
+// chain through the real driver and Codex's composer rule is
+// tests/unit/remote-helper/remote-codex-paste.test.ts's.
+describe('a helper tab served by the session\'s data-control socket (Codex)', () => {
+  it('a picture whose PNG is over the cap is too large there: no JPEG is sent (the socket serves a PNG only), nothing typed', async () => {
+    tab = { ...tab!, dataControl: true }
+    onClipboard = picture(Buffer.alloc(PASTE_PICTURE_MAX + 1, 1), JPG)
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: route.HELPER_TOO_LARGE_NOTE })
+    expect(puts).toEqual([])
+    expect(door).toEqual([])
+    // One within the cap goes as its PNG, as any tab's.
+    onClipboard = picture()
+    expect(await press('image', false)).toEqual({ outcome: 'sent' })
+    expect(puts).toEqual([{ bytes: PNG, kind: 'png' }])
+  })
+
+  it('no placeholder within the door\'s wait: the hint says Codex did not show it in time, plainly; any other tab\'s hint is as before', async () => {
+    doorAnswer = { outcome: 'no-placeholder' }
+    tab = { ...tab!, dataControl: true }
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_CODEX_NO_PLACEHOLDER_NOTE })
+    expect(route.HELPER_CODEX_NO_PLACEHOLDER_NOTE).toBe('The picture was sent to the session\'s machine, but Codex did not show it within 10 seconds, so nothing more was typed. A command Codex is running may be reading its clipboard there: press Alt+V again once it finishes.')
+    tab = { ...tab!, dataControl: false }
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_NO_PLACEHOLDER_NOTE })
+  })
+
+  it('a tab that says why image paste is not available there: that line, by a press and by Snap, and nothing sent or typed; with no reason, the paste module\'s own', async () => {
+    const why = 'Image paste is not available in this tab: something else is where the socket Codex reads pictures from goes on that machine.'
+    tab = { ...tab!, standIn: false, notAvailable: why }
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: why })
+    expect(await snap()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: why })
+    expect(puts).toEqual([])
+    expect(door).toEqual([])
+    tab = { ...tab!, notAvailable: undefined }
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
   })
 })

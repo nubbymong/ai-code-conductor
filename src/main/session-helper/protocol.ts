@@ -431,6 +431,28 @@ export const HOOK_KINDS_OFFERED_WITH = STATUS_CAP
  *  away clock; an attach that names it puts it in place of the one before.
  *  Only offered; the app sends the field and acks nothing for it. */
 export const APP_CAP = 'app'
+/** 2.1.3-beta.25 plan phase 5 (ADR-032 R4; helper/src/serve.rs WAYLAND_CAP;
+ *  docs/remote/helper-protocol.md, the data-control socket): the capability
+ *  whose offer says a holder on Linux takes `wayland` in a launch, the ask
+ *  for the session's private Wayland data-control socket, which Codex reads
+ *  a picture from. Only offered; the app sends the field and acks nothing
+ *  for it. A holder from before it refuses the field (`bad-field`), so the
+ *  app sends it only to a holder that offers this. */
+export const WAYLAND_CAP = 'wayland'
+/** What `term.launched` says of the socket a launch asked for: `ok`, or why
+ *  there is none (the program still started, without `WAYLAND_DISPLAY`). */
+export const WAYLAND_ANSWERS = ['ok', 'path-too-long', 'not-private', 'in-the-way', 'io'] as const
+export type WaylandAnswer = (typeof WAYLAND_ANSWERS)[number]
+/** The variables the holder sets for a launch that asks for the socket: a
+ *  launch whose `env` names either (in any case) is refused, so it is not
+ *  asked then. */
+export const WAYLAND_SET_ENV_RE = /^(?:WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$/i
+
+/** The socket's answer in a reply to a launch that asked for it, or null
+ *  when the reply carries none, or one that is not one of its words. */
+export function readWaylandAnswer(value: unknown): WaylandAnswer | null {
+  return typeof value === 'string' && (WAYLAND_ANSWERS as readonly string[]).includes(value) ? (value as WaylandAnswer) : null
+}
 /** The variables a held session's launch names its hook mode by when its CLI
  *  runs that mode from its own environment (2.1.3-beta.18, ADR-030 S12: its
  *  provider's hook forwarder reads the same three): the helper copy, its

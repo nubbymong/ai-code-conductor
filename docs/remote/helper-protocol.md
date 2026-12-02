@@ -2268,17 +2268,52 @@ then closed unread (the second-client refusal, above), so a paste then finds
 no picture. The paste is refused, not held back and made later. A quiet
 connection (`wl-paste --watch`, which sends no request while it waits) is
 closed after 10 s with no request; one that keeps sending requests is closed
-after 60 s. The app side can rule both out for commands alone, with Codex's
-own `shell_environment_policy` (removing `WAYLAND_DISPLAY`, and restoring the
-bus address if wanted, for the commands Codex runs, not for Codex), and is
-expected to decide that when it sends the field; its paste route should
-expect a paste that brings no `[Image #N]` while a command holds the socket.
+after 60 s.
+
+The app leaves Codex's `shell_environment_policy` as it is (2.1.3-beta.25
+plan phase 5 decided it): the commands Codex runs keep both variables. A
+`-c shell_environment_policy.exclude=[...]` on Codex's command line would
+replace the whole array the user's own Codex config on that machine sets,
+dropping the user's own exclusions (some of which may keep secrets from
+commands), and the app reads no Codex config on a machine to merge them
+(nor does it let a config's extra arguments carry `-c`). What it would keep
+from those commands is the session's own picture, which they can read
+through the socket as Claude Code's commands read it through the `xclip`
+stand-in: the same reach, for a picture the user sent into that session.
+What it would spare is bounded by the holder (a held connection ends after
+10 s quiet or 60 s), and the app's paste route says it plainly: a paste that
+shows no `[Image #N]` within 10 s says Codex did not show the picture, that
+a command Codex is running may be reading its clipboard there, and to press
+Alt+V again once it finishes, and types nothing more. A user who wants the
+commands without them sets `shell_environment_policy` in Codex's own config
+on that machine.
 
 The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
-`helper/tests/wayland.rs`. Not built yet: the app's side (the launch field,
-Ctrl+V on the holder's screen and the tab's paste route for Codex), and a
-run with a real Codex through a holder (`tests/live/remote-paste.live.ts`).
+`helper/tests/wayland.rs`.
+
+The app's side (2.1.3-beta.25 plan phase 5, aicc_planning#481): a Codex
+session's launch on a Linux machine asks for the socket (`wayland: true`)
+only from a holder whose hello offers `wayland`, and only when its `env`
+names neither variable the holder sets; otherwise it goes without the
+field, as before, and starts. It reads `term.launched.wayland`: with `ok`
+the tab's paste is served through the socket, and with any other answer, or
+none, the session still runs and a paste says image paste is not available
+in it, and why (the paste hint). An attach to a session kept for the tab
+sends no launch, so it reads whether that session's `wl` is there with the
+`wlsock` fixed script: `wl ok` only for a socket of the user's own, mode
+0600 and no link, in the session's private folder; it writes nothing and
+connects to nothing, and any other answer, or none, is not available. The
+paste route sends the picture by `file.put` as a PNG only (the socket
+offers no JPEG: a picture whose PNG is over 20 MiB is too large to send),
+presses Ctrl+V, Codex's own key there, on the holder's screen, and types
+the sentence and Enter once Codex's composer shows `[Image #N]` there, by
+Codex's run screen's stricter check (the footer names the tab's model).
+Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
+readKeptWayland), `src/main/paste/helper-route.ts`; tests:
+`tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a
+real Codex 0.157.1 through a holder in `tests/live/remote-paste.live.ts`
+(CI's `remote-helper-e2e` job).
 
 **Change.** The `hold` and `list` command lines and their exit codes, the
 record and the listing are frozen within version 1; new fields need a new

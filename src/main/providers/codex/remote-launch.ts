@@ -45,7 +45,11 @@
 //   events, also reads the end of Codex's one session file for the
 //   conversation and posts its numbers and labels (CODEX_STATUS_FROM_ENV,
 //   helper/src/codex_status.rs), cut to CODEX_REMOTE_STATUS_KEEP. The account
-//   label and image paste come with later phases of the plan.
+//   label (the field mode's read of the email claim in Codex's own sign-in
+//   file there: codexAccountField), the bars of its limits by model (this
+//   computer's current reading of the tab's account, else the machine's own
+//   five-hour and weekly figures: codexAccountUsage) and image paste (the
+//   session's data-control socket: `wayland`, Ctrl+V) are plan phase 5's.
 // - Its account (2.1.3-beta.25 plan phase 4, aicc_planning#482): as Claude
 //   Code's accounts on a machine since 2.1.3-beta.20. A tab whose Codex
 //   account (its registry id, `providerAccountId`) is signed in on the
@@ -75,8 +79,10 @@ import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { isOpaqueId } from '../../../shared/providers/ids'
+import type { AccountUsage } from '../../../shared/usage-types'
 import type { ConductorToolSwitches } from './conductor-tools'
-import type { ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
+import { codexImagePasteKey } from './clipboard-paste'
+import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts, RemoteHelperCommands, RemoteHostField, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
 
@@ -258,6 +264,22 @@ async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; s
     })
 }
 
+/** 2.1.3-beta.25 plan phase 5: this computer's archived Codex accounts
+ *  (RemoteAccounts.archived), each with its name as codexHostProfiles names
+ *  one. Off every machine list, still on this computer (Settings, Accounts,
+ *  Archived), so a tab on one says it needs attention. */
+async function codexArchivedAccounts(): Promise<Array<{ id: string; name?: string }>> {
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  const snap = service?.snapshot()
+  if (!snap || snap.registry.mode !== 'ready') throw new Error('the Codex accounts of this computer did not read')
+  return snap.accounts
+    .filter((a) => a.providerId === CODEX_PROVIDER && a.lifecycle === 'archived' && !a.external && isOpaqueId(a.id, 'account'))
+    .map((a) => {
+      const name = snap.identities.find((i) => i.id === a.identityId)?.friendlyName?.trim() || a.providerLabel?.trim()
+      return { id: a.id, ...(name ? { name } : {}) }
+    })
+}
+
 /** Codex's provider id, as the registry names its accounts. */
 const CODEX_PROVIDER = 'codex' as const
 
@@ -273,6 +295,7 @@ export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   owns: (folderName: string) => isOpaqueId(folderName, 'account'),
   accountOption: 'providerAccountId' as const,
   profiles: codexHostProfiles,
+  archived: codexArchivedAccounts,
   files: {
     own: { identity: `.codex/${CODEX_SIGN_IN_FILE}`, credentials: `.codex/${CODEX_SIGN_IN_FILE}` },
     folder: { identity: CODEX_SIGN_IN_FILE, credentials: CODEX_SIGN_IN_FILE },
@@ -286,6 +309,86 @@ export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   cliName: 'Codex',
   endItThere: 'in your ChatGPT account settings on chatgpt.com',
 })
+
+/** 2.1.3-beta.25 plan phase 5 (the phase 4 leftover): the field that names
+ *  the account Codex is signed in as on the machine, for the tab's status
+ *  line and header: the email claim of the ID token in the `auth.json` of
+ *  the folder Codex runs in (the claim read the phase 4 Check makes,
+ *  CODEX_SIGN_IN_KEYS), through the helper's field mode, which reads that one
+ *  claim and never a token. The account's own folder there, as a path under
+ *  the home folder; the machine's own (`~/.codex/auth.json`) for a tab on
+ *  the machine's own sign-in. None for a sign-in tab, or a folder that is not
+ *  under the home folder the Check read. */
+export function codexAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
+  if (o.signIn) return null
+  if (o.configDir === undefined) return { file: CODEX_REMOTE_ACCOUNTS.files.own.identity, key: CODEX_SIGN_IN_KEYS.identity }
+  const home = `${m.home.replace(/\/+$/, '')}/`
+  return o.configDir.startsWith(home) && o.configDir.length > home.length
+    ? { file: `${o.configDir.slice(home.length).replace(/\/+$/, '')}/${CODEX_SIGN_IN_FILE}`, key: CODEX_SIGN_IN_KEYS.identity }
+    : null
+}
+
+/** The registry account a tab runs on: the account folder its Codex runs in
+ *  on the machine (core names it `~/.aicc/accounts/<account id>`), or none
+ *  (the machine's own sign-in, or a sign-in tab). */
+function codexTabAccount(o: RemoteLaunchOptions | undefined): string | undefined {
+  if (!o || o.signIn || o.configDir === undefined) return undefined
+  const id = o.configDir.replace(/\/+$/, '').split('/').pop() ?? ''
+  return isOpaqueId(id, 'account') ? id : undefined
+}
+
+/** How far a reading of a Codex account on this computer may be from now and
+ *  still stand for the account's use now: Claude Code's bound for a running
+ *  session's figure (usage/account-usage.ts LIVE_USAGE_MAX_AGE_MS; not
+ *  imported, because that module reaches Electron and this one must not). */
+export const CODEX_REMOTE_USAGE_CURRENT_MS = 90_000
+
+/** 2.1.3-beta.25 plan phase 5: this computer's own usage reading of one Codex
+ *  account (the accounts service's, as the Account usage page shows it),
+ *  never a fresh read. A reading that is not `ok` (not signed in here,
+ *  inactive, an error) draws no bar. Codex's credits are a count, not money,
+ *  so no extra usage is drawn from them.
+ *
+ *  Fix round 1: a reading stands for the account's use now only when it is
+ *  current: an open Codex session's figure on this computer (`live`), or a
+ *  read of the account that the Account usage page keeps for a minute
+ *  (`read`), taken at most CODEX_REMOTE_USAGE_CURRENT_MS from now. The last
+ *  one seen in this computer's own history (`last-seen`) never sees the
+ *  machine's sessions, so it can be days behind the account's use there: it
+ *  is marked `stale`, as Claude Code's source marks an idle session's last
+ *  figure, so the strip draws none of it and keeps the machine's own
+ *  five-hour and weekly bars beside its note (usage/remote-tab-usage.ts
+ *  usageViewOf). */
+async function codexAccountUsageRead(accountId: string): Promise<AccountUsage> {
+  const none: AccountUsage = { profileId: accountId, email: null, name: '', isPrimary: false, status: 'error', buckets: [], fetchedAt: 0 }
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  if (!service) return none
+  const read = await service.readAccountUsage({ accountId }, { read: false })
+  if (!read.ok || read.usage.status !== 'ok') return none
+  const u = read.usage
+  const at = typeof u.readingAt === 'number' && Number.isFinite(u.readingAt) ? u.readingAt : null
+  const current = (u.source === 'live' || u.source === 'read') && at !== null && Math.abs(Date.now() - at) <= CODEX_REMOTE_USAGE_CURRENT_MS
+  return { ...none, status: 'ok', buckets: u.buckets, fetchedAt: at ?? 0, ...(current ? {} : { stale: true }) }
+}
+
+/** One usage source per account, so one reading serves every tab on it. */
+const CODEX_ACCOUNT_USAGE = new Map<string, RemoteAccountUsage>()
+
+/** 2.1.3-beta.25 plan phase 5: the source of a Codex session's bars of its
+ *  limits by model: this computer's own current reading of the account the
+ *  tab runs on (its folder there), read only while this computer lists that
+ *  account. None for a tab on the machine's own sign-in, which no account of
+ *  this computer names. */
+export function codexAccountUsage(o?: RemoteLaunchOptions): RemoteAccountUsage | undefined {
+  const account = codexTabAccount(o)
+  if (!account) return undefined
+  let source = CODEX_ACCOUNT_USAGE.get(account)
+  if (!source) {
+    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead })
+    CODEX_ACCOUNT_USAGE.set(account, source)
+  }
+  return source
+}
 
 /** The conversation one hook event names: Codex's `session_id`, when it is a
  *  conversation id of Codex's own shape. */
@@ -306,6 +409,11 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   statusLine: (payload) => codexRemoteStatusLine(payload),
   // 2.1.3-beta.25 plan phase 4: Codex's accounts sign in on hosts, each in a folder of its own.
   accounts: () => CODEX_REMOTE_ACCOUNTS,
+  // Plan phase 5: the account label (the email claim of the sign-in there) and
+  // the bars of its limits by model (this computer's current reading of the
+  // tab's account).
+  accountField: codexAccountField,
+  accountUsage: codexAccountUsage,
   // 2.1.3-beta.25 plan phase 4: a Codex session asks for a Claude Code review
   // on its machine, run there (claude-review-remote.ts).
   reviewsOnMachine: true,
@@ -324,6 +432,12 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // Plan phase 3 fix round 1: Codex's composer rule types by reading the
       // holder's screen there, so the tab's connection asks for it.
       readsScreen: true,
+      // Plan phase 5 (ADR-032 R4): Codex reads a picture from a Wayland
+      // compositor's data-control protocol, so the launch asks the holder for
+      // the session's private socket (core asks only a Linux holder that takes
+      // it), and the app's image paste presses Codex's own key there, Ctrl+V.
+      wayland: true,
+      imagePasteKey: codexImagePasteKey('linux'),
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
       // then Codex's own /plan is typed at its first ready prompt, by the
       // composer rule reading the holder's screen there (remote-helper/index.ts).

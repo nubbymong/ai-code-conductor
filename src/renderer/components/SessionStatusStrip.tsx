@@ -16,7 +16,7 @@ import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
+import { resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
 import { switchItemHint } from '../utils/switchAccountItems'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
@@ -34,8 +34,8 @@ import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
-import type { RemoteUsageNotShown } from '../../shared/types'
-import { REMOTE_USAGE_NOT_SHOWN_TEXT } from '../lib/remoteHelperAccountText'
+import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
+import { remoteUsageNotShownText } from '../lib/remoteHelperAccountText'
 import {
   STRIP_CLASS,
   STRIP_TELEMETRY_CLASS,
@@ -82,13 +82,22 @@ export const CODEX_NOTE_MS = 6000
 /** 2.1.3-beta.19 section 3 (aicc_planning#434): the strip's note for a tab
  *  through the session helper, in place of the per-model weekly bars and
  *  extra usage it cannot show (main's reason, session.remoteUsageNotShown),
- *  or nothing. Never an empty or zero bar. */
-function RemoteUsageNote({ why }: { why: RemoteUsageNotShown | undefined }) {
-  const text = why ? REMOTE_USAGE_NOT_SHOWN_TEXT[why] : undefined
+ *  or nothing. Never an empty or zero bar. In the words of the tab's
+ *  provider (2.1.3-beta.25 plan phase 5 fix round 1: a Codex session's has no
+ *  extra usage to speak of). */
+function RemoteUsageNote({ why, provider }: { why: RemoteUsageNotShown | undefined; provider: ProviderId | undefined }) {
+  const text = why ? remoteUsageNotShownText(why, provider) : undefined
   if (!text) return null
   return (
     <span className={REMOTE_USAGE_NOTE_CLASS} style={{ color: 'var(--text-muted)' }} title={text.title} data-testid="remote-usage-not-shown">{text.label}</span>
   )
+}
+
+/** An account named by its email alone, as the header names a remote one:
+ *  its profile name or alias, else the email cut in the middle. */
+function nameByEmail(email: string, profiles: Parameters<typeof resolveAccountNameByEmail>[1], aliases: Record<string, string> | undefined): string {
+  const r = resolveAccountNameByEmail(email, profiles, aliases)
+  return r === email ? middleTruncateEmail(email) : r
 }
 
 // SessionStatusStrip (v2 shell, UAT R2): the per-session telemetry + controls
@@ -161,8 +170,11 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // Usage track MP6: a session of an account-attributed provider (Codex) is
   // billed by its registry account: the one it runs under, else the provider
   // default. An API-key account is billed per token and reports no allowance.
-  // A session on another machine runs on that machine's own sign-in, never
-  // on an account of this computer (2.1.3-beta.25 phase 2): none.
+  // A session on another machine is billed by no account of this computer
+  // (2.1.3-beta.25 phase 2): it runs on the account its record names, signed
+  // in on that machine (or on the machine's own sign-in), and this computer
+  // reads no allowance for it here, so it is never per-token here. Its chip
+  // is providerAccountChip's (machineSessionAccount).
   const perToken = useProviderAccountsStore((s) => {
     if (isClaude || !session) return false
     return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'
@@ -356,8 +368,14 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // session.accountEmail immediately shows the right name/colour. Override
   // wins over the spawn-time colour key.
   // A Codex session's is its registry account's (providerChip, above).
+  // 2.1.3-beta.25 plan phase 5 fix round 1 (the phase 4 leftover): one on
+  // another machine is named as Claude Code's remote tab is: its account's
+  // chip when its record names one (the email Codex there is signed in as in
+  // the title), else, on the machine's own sign-in, by that email, which its
+  // start read on the machine (session.accountEmail).
+  const machineEmail = !isClaude && !providerChip && session.sessionType === 'ssh' ? session.accountEmail : undefined
   const accountName = !isClaude
-    ? (providerChip?.name ?? null)
+    ? (providerChip?.name ?? (machineEmail ? nameByEmail(machineEmail, profiles, accountAliases) : null))
     : session.accountEmail
       ? resolveAccountNameByEmail(session.accountEmail, profiles, accountAliases)
       : null
@@ -606,7 +624,7 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
           inside, at 1280 px only its first letter showed. Shown where the
           rate-limit meters are on and no per-model bars are shown. */}
       {sl.showRateLimits && !(session.usageBuckets && session.usageBuckets.length > 0) && (
-        <RemoteUsageNote why={session.remoteUsageNotShown} />
+        <RemoteUsageNote why={session.remoteUsageNotShown} provider={session.provider} />
       )}
       </>
       ) : (

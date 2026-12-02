@@ -148,6 +148,17 @@ export interface HelperPtyDriver {
    *  which cannot see this process, or one whose hello does not offer
    *  `app`). */
   appPid?(conn: HolderConnection): number | undefined
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the launch on `conn`, with
+   *  `env` as it goes, asks its holder for the session's private Wayland
+   *  data-control socket (`wayland`: true), for a CLI that reads a picture
+   *  from it (Codex on Linux). False or absent: the frame as before. Only
+   *  true for a holder whose hello offers `wayland` and an `env` that names
+   *  neither variable the holder sets (protocol.ts WAYLAND_SET_ENV_RE), so a
+   *  launch is never refused for it. */
+  launchWayland?(conn: HolderConnection, env: Readonly<Record<string, string>>): boolean
+  /** What the holder's `term.launched` said of that socket (`wayland`, as it
+   *  came: the driver reads it), for a launch that asked; never otherwise. */
+  waylandLaunched?(answer: unknown): void
   /** 2.1.3-beta.24 (aicc_planning#473): a tab's terminal on this computer
    *  whose holder was gone when it went to attach again (its connection had
    *  dropped, and the holder ended meanwhile). Set: the tab is told, just
@@ -690,12 +701,19 @@ export class HelperPty implements IPty {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
     const appPid = this.appPidFor(conn, 'the launch')
+    const env = hooks ? hooks.env : this.spec.env
+    let wayland = false
+    try {
+      wayland = this.driver.launchWayland?.(conn, env) === true
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     try {
       const launched = await conn.request({
         t: 'term.launch',
         argv: start.argv,
         cwd: this.spec.cwd,
-        env: hooks ? hooks.env : this.spec.env,
+        env,
         cols: sent.cols,
         rows: sent.rows,
         // The Windows fields, only when the spec gives them: a launch without
@@ -707,8 +725,18 @@ export class HelperPty implements IPty {
         ...(hooks ? { hookKinds: [...hooks.hookKinds] } : {}),
         // 2.1.3-beta.24: only for a holder on this computer that takes it.
         ...(appPid !== undefined ? { appPid } : {}),
+        // 2.1.3-beta.25 plan phase 5: only for a launch that asks for the
+        // data-control socket, to a holder that takes it.
+        ...(wayland ? { wayland: true } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
+      if (wayland) {
+        try {
+          this.driver.waylandLaunched?.(launched.wayland)
+        } catch (err) {
+          this.driver.log(`[session-helper] ${this.sid}: after the launch: ${(err as Error).message}`)
+        }
+      }
     } catch (err) {
       this.fallBack(`the holder refused the launch: ${(err as Error).message}`, record, conn)
       return

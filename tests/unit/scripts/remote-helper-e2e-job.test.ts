@@ -210,8 +210,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.env?.REMOTE_REVIEW_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
     expect(run.env?.REMOTE_HELPER_FAKE_CLI).toBeUndefined()
     // One install of Claude Code in the job, the paste check's, before the machine is added and Checked.
+    // 2.1.3-beta.25 plan phase 5: and one of Codex, the paste check's Codex case's (below).
     expect(names().filter((n) => /^Install Claude Code/.test(n))).toHaveLength(1)
-    expect(job.steps.filter((s) => /npm install\b/.test(String(s.run ?? '')))).toHaveLength(1)
+    expect(names().filter((n) => /^Install Codex/.test(n))).toHaveLength(1)
+    expect(job.steps.filter((s) => /npm install\b/.test(String(s.run ?? '')))).toHaveLength(2)
     expect(at('Run the review check on the machine')).toBeGreaterThan(at('Locate the installed Claude Code'))
     expect(String(run.run)).not.toContain('npm')
     const live = read('tests/live/remote-review.live.ts')
@@ -261,7 +263,27 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Run the clipboard paste check on the machine')).toBeGreaterThan(at('Fail the review check when no test ran'))
     expect(at('Fail the paste check when no test ran')).toBeGreaterThan(at('Run the clipboard paste check on the machine'))
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the paste check when no test ran'))
-    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASTE_CLAUDE']) expect(read('tests/live/remote-paste.live.ts')).toContain(v)
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASTE_CLAUDE', 'REMOTE_PASTE_CODEX']) expect(read('tests/live/remote-paste.live.ts')).toContain(v)
+  })
+
+  // 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): the paste
+  // check's Codex case runs a real Codex 0.157.1, installed into a prefix of
+  // its own with scripts off and named by path, never on the login PATH (the
+  // review check's stand-in Codex stays there).
+  it('the paste check\'s Codex case: real Codex 0.157.1 with scripts off into its own prefix, named to the check by path, never put on the login PATH', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const install = step('Install Codex 0.157.1 into its own prefix')
+    expect(String(install.run).trim()).toBe('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
+    expect(install.env?.CODEX_VERSION).toBe('0.157.1')
+    expect(install.env?.PREFIX).toBe('${{ runner.temp }}/rh-codex')
+    const run = step('Run the clipboard paste check on the machine')
+    expect(run.env?.REMOTE_PASTE_CODEX).toBe('${{ runner.temp }}/rh-codex/bin/codex')
+    expect(at('Run the clipboard paste check on the machine')).toBeGreaterThan(at('Install Codex 0.157.1'))
+    expect(at('Run the remote helper device check')).toBeGreaterThan(at('Install Codex 0.157.1'))
+    expect(String(step('Give the account rc files').run)).not.toContain('rh-codex')
+    const live = read('tests/live/remote-paste.live.ts')
+    expect(live).toContain("const CODEX_VERSION = '0.157.1'")
+    expect(live).toContain("codex = need('REMOTE_PASTE_CODEX')")
   })
 
   it('fails the job when no test ran or one did not pass, even after a red check step', () => {

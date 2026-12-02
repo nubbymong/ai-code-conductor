@@ -54,7 +54,11 @@
  * clipboard stand-in's two scripts the `files` script writes there
  * (CLIP_STAND_IN); it goes with the folder. From 2.1.3-beta.25
  * (aicc_planning#484) a start that attaches to a kept session reads whether
- * they are still there (`standin`, which writes nothing).
+ * they are still there (`standin`, which writes nothing). From 2.1.3-beta.25
+ * plan phase 5 (ADR-032 R4) a session's folder may also hold `wl`, the
+ * session's private Wayland data-control socket, which the holder itself
+ * makes for a launch that asks (Codex's); a start that attaches to a kept
+ * session reads whether it is there (`wlsock`, which writes nothing).
  *
  * From 2.1.3-beta.20 (section 3, Sign in on this machine) each account
  * signed in on the machine has a folder of its own,
@@ -922,6 +926,31 @@ const SPECS = {
       'pv "$B" || sn no-bin',
       'for t in xclip wl-paste; do [ -f "$B/$t" ] && [ ! -L "$B/$t" ] && [ -x "$B/$t" ] || sn no-script; grep -q -F -e "$X" -- "$B/$t" 2>/dev/null || sn other-session; done',
       'r clip ok',
+      'r end ok',
+    ]),
+  },
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): whether the data-control
+   *  socket a kept session's holder made for its launch (`wl` in the
+   *  session's folder, docs/remote/helper-protocol.md, the data-control
+   *  socket) is still there, read when a start attaches to that session (an
+   *  attach sends no launch, so no answer names it). `wl ok` when the
+   *  session's folder is a private real folder of the user's and `wl` in it
+   *  is a socket of the user's, not a link; else `wl <why>`. Writes nothing,
+   *  and never connects to the socket. */
+  wlsock: {
+    values: [SESSION],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4',
+      ...CHECKS,
+      ...EXISTING,
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
+      'Q=$A/sessions/$X; W=$Q/wl',
+      'sn() { r wl "$1"; r end ok; exit 0; }',
+      'pv "$Q" || sn no-session-folder',
+      'set -- $(ls -ldn "$W" 2>/dev/null)',
+      'case "$1" in srw-------|srw-------.) ;; s*) sn not-private;; l*) sn link;; "") sn no-socket;; *) sn not-a-socket;; esac',
+      '[ "$3" = "$u" ] || sn other-user',
+      'r wl ok',
       'r end ok',
     ]),
   },

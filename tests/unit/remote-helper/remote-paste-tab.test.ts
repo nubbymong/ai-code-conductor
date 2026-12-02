@@ -178,6 +178,28 @@ describe('a helper tab whose CLI reads pictures through the stand-in', () => {
     await pty.ended
   })
 
+  // 2.1.3-beta.25 plan phase 5: the data-control socket is Codex's; a
+  // Claude Code tab's paste is the stand-in's, exactly as before.
+  it('a holder that offers the data-control socket: a Claude Code launch never asks for it, and its paste is the stand-in\'s alone', async () => {
+    plugIn()
+    const id = 'paste-tab-no-socket'
+    const holder = holderFor(id)
+    holder.caps = [...OFFERS, 'wayland']
+    host(holder, {})
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(holder.launch).not.toHaveProperty('wayland')
+    expect(ssh.scripts()).not.toContain('wlsock')
+    const tab = remoteTabPaste(id)!
+    expect(tab.standIn).toBe(true)
+    expect(tab).not.toHaveProperty('dataControl')
+    expect(tab).not.toHaveProperty('notAvailable')
+    expect(pty.pasteByDataControl).toBe(false)
+    expect(logs.filter((l) => l.includes('data-control'))).toEqual([])
+    pty.kill()
+    await pty.ended
+  })
+
   it('the host account\'s rebound key: the chord its keybindings file binds, read at the tab\'s start', async () => {
     plugIn()
     const id = 'paste-tab-rebound'

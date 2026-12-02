@@ -287,7 +287,11 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     try { profiles = await source.profiles() } catch { profiles = [] }
     const now = helperAccounts.get(appPtyId)
     if (!now || now.gen !== gen) return
-    const id = heldProfileFor(email, profiles)
+    // 2.1.3-beta.25 plan phase 5: a source that names the tab's account (a
+    // provider whose accounts here carry no email: Codex) is that account,
+    // while this computer still lists it; else the profile with that email.
+    const named = typeof source.account === 'string' && source.account !== '' ? source.account : undefined
+    const id = named !== undefined ? (profiles.some((p) => p.id === named) ? named : undefined) : heldProfileFor(email, profiles)
     if (!id) {
       now.usageNotShown = 'own-sign-in'
       deliverHelperAccount(appPtyId)

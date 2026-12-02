@@ -90,10 +90,12 @@ export function chipColourKeyForEmail(email: string | undefined, sources: ChipSo
  * another provider, nor an archived default.
  *
  * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a session on another
- * machine (`sessionType` 'ssh') runs on that machine's own sign-in, never
- * under an account of this computer, so it has none here (Codex accounts on
- * a machine are plan phase 4). A caller that names no `sessionType` asks
- * about a session on this computer, as before.
+ * machine (`sessionType` 'ssh') is billed by no account of this computer. It
+ * runs on the account its record names, signed in on that machine (or on the
+ * machine's own sign-in), and this computer reads no allowance for it here,
+ * so it has none to name. Its chip is providerAccountChip's
+ * (machineSessionAccount). A caller that names no `sessionType` asks about a
+ * session on this computer, as before.
  */
 export function sessionProviderAccount(
   session: { provider?: ProviderId; providerAccountId?: string; sessionType?: 'local' | 'ssh' },
@@ -118,21 +120,44 @@ export interface ProviderAccountChip {
   title: string
 }
 
+/** The registry account a session on another machine runs on (2.1.3-beta.25
+ *  plan phases 4 and 5, aicc_planning#481): the one its record names, of its
+ *  provider, whose own folder there it runs in. Never the provider default
+ *  (a record that names none runs on the machine's own sign-in), nor this
+ *  computer's own sign-in, which no machine signs in. */
+function machineSessionAccount(
+  session: { provider?: ProviderId; providerAccountId?: string },
+  snapshot: AccountsSnapshot | null,
+): AccountView | undefined {
+  if (!snapshot || !session.provider || !session.providerAccountId) return undefined
+  return snapshot.accounts.find((a) => a.id === session.providerAccountId && a.providerId === session.provider && !a.external)
+}
+
 /** The chip of a session that runs under a registry account (Codex): its
  *  account's identity name and colour. Null for a session of the provider
- *  whose chips go by email (Claude Code), a terminal-only tab, a session on
- *  another machine (its machine's own sign-in: sessionProviderAccount), or
- *  when the account list cannot name the account. */
+ *  whose chips go by email (Claude Code), a terminal-only tab, or when the
+ *  account list cannot name the account.
+ *
+ *  2.1.3-beta.25 plan phase 5 fix round 1 (the phase 4 leftover): a session
+ *  on another machine runs on the account its record names, in that
+ *  account's folder there (machineSessionAccount), so it carries that
+ *  account's chip, its title the email Codex there is signed in as
+ *  (`accountEmail`, read at each start on that machine) when one was read.
+ *  One that names none runs on the machine's own sign-in: no chip here (the
+ *  strip names it by that email). Its billing line still reads no account of
+ *  this computer (sessionProviderAccount). */
 export function providerAccountChip(
-  session: { provider?: ProviderId; providerAccountId?: string; shellOnly?: boolean; sessionType?: 'local' | 'ssh' },
+  session: { provider?: ProviderId; providerAccountId?: string; shellOnly?: boolean; sessionType?: 'local' | 'ssh'; accountEmail?: string },
   snapshot: AccountsSnapshot | null,
   displayName: (snapshot: AccountsSnapshot | null, account: AccountView) => string,
 ): ProviderAccountChip | null {
   if (session.shellOnly || (session.provider ?? 'claude') === 'claude') return null
-  const account = sessionProviderAccount(session, snapshot)
+  const onMachine = session.sessionType === 'ssh'
+  const account = onMachine ? machineSessionAccount(session, snapshot) : sessionProviderAccount(session, snapshot)
   if (!account) return null
   const name = displayName(snapshot, account)
-  return { accountId: account.id, name, colourKey: identityColourOf(snapshot, account) ?? 'mauve', title: account.providerLabel?.trim() || name }
+  const machineEmail = onMachine ? session.accountEmail?.trim() : undefined
+  return { accountId: account.id, name, colourKey: identityColourOf(snapshot, account) ?? 'mauve', title: machineEmail || account.providerLabel?.trim() || name }
 }
 
 /**

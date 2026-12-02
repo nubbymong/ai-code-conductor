@@ -41,7 +41,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
-import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
+import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { scriptText } from '../../../../src/main/remote-helper/scripts'
 import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
@@ -403,8 +403,160 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     }
   })
 
+  // 2.1.3-beta.25 plan phase 5: the archived ones are off the machine lists
+  // but still on this computer, so a tab on one says it needs attention.
+  it('this computer\'s archived Codex accounts are listed apart, each named as the app names it; none of its own ~/.codex and none of Claude Code\'s', async () => {
+    const snapshot = {
+      registry: { mode: 'ready' },
+      identities: [{ id: 'idn-1', friendlyName: ' Work ', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],
+      accounts: [
+        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false },
+        { id: 'acct-00000000000000a4', providerId: 'codex', identityId: 'idn-1', lifecycle: 'archived', external: false },
+        { id: 'acct-00000000000000a5', providerId: 'codex', identityId: 'idn-2', lifecycle: 'archived', external: false, providerLabel: 'Old' },
+        { id: 'acct-00000000000000a6', providerId: 'codex', identityId: 'idn-2', lifecycle: 'archived', external: false },
+        { id: 'acct-00000000000000a7', providerId: 'codex', identityId: 'idn-1', lifecycle: 'archived', external: true },
+        { id: 'acct-00000000000000a8', providerId: 'claude', identityId: 'idn-1', lifecycle: 'archived', external: false },
+        { id: 'acct-00000000000000a9', providerId: 'codex', identityId: 'idn-2', lifecycle: 'inactive', external: false },
+      ],
+    }
+    const pa = await import('../../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ snapshot: () => snapshot } as never)
+    try {
+      expect(await CODEX_REMOTE_ACCOUNTS.archived!()).toEqual([
+        { id: 'acct-00000000000000a4', name: 'Work' },
+        { id: 'acct-00000000000000a5', name: 'Old' },
+        { id: 'acct-00000000000000a6' },
+      ])
+      // The machine lists still leave every archived one out.
+      expect((await CODEX_REMOTE_ACCOUNTS.profiles()).map((p) => p.id)).toEqual(['acct-00000000000000a1', 'acct-00000000000000a9'])
+      spy.mockReturnValue({ snapshot: () => ({ ...snapshot, registry: { mode: 'recovery', reason: 'unreadable' } }) } as never)
+      await expect(CODEX_REMOTE_ACCOUNTS.archived!()).rejects.toThrow(/did not read/)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('is helper-only: a Codex session has no usual SSH path', () => {
     expect(codexRemoteLaunch.helperOnly).toBe(true)
     expect(new CodexProvider().remoteLaunch).toBe(codexRemoteLaunch)
   })
+})
+
+// 2.1.3-beta.25 plan phase 5 (aicc_planning#481): image paste on a Linux
+// machine, and (the phase 4 leftover) the account label and weekly bars.
+describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 plan phase 5)', () => {
+  const FOLDER = '/home/dev/.aicc/accounts/acct-00000000000000a1'
+
+  it('a session\'s launch asks for the data-control socket and gives Ctrl+V, Codex\'s own key there, naming neither variable the holder sets; a sign-in tab asks for neither', () => {
+    resources()
+    for (const o of [opts({ permissionsPreset: 'standard' }), opts({ permissionsPreset: 'standard' }, { configDir: FOLDER })]) {
+      const l = codexRemoteLaunch.launch(o, MACHINE, HELPER, [])
+      expect(l.wayland).toBe(true)
+      expect(l.imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
+      expect(Object.keys(l.env).filter((k) => /^(wayland_display|dbus_session_bus_address)$/i.test(k))).toEqual([])
+      expect(l.clipStandIn).toBeUndefined()
+    }
+    const signIn = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: { email: 'a@b.c' } }), MACHINE, HELPER, [])
+    expect(signIn.wayland).toBeUndefined()
+    expect(signIn.imagePasteKey).toBeUndefined()
+  })
+
+  it('the account field is the email claim of the sign-in Codex runs on there: the account folder\'s auth.json, or the machine\'s own; none for a sign-in tab or a folder outside the home folder', () => {
+    expect(codexRemoteLaunch.accountField).toBe(codexAccountField)
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }), MACHINE)).toEqual({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' })
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }), MACHINE)).toEqual({ file: '.codex/auth.json', key: 'tokens.id_token.email' })
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: {} }), MACHINE)).toBeNull()
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: '/srv/other/acct-00000000000000a1' }), MACHINE)).toBeNull()
+    // The field mode reads that claim of a Codex sign-in, never a token.
+    expect(CODEX_REMOTE_ACCOUNTS.keys.identity).toBe('tokens.id_token.email')
+  })
+
+  it('the weekly bars\' source names the tab\'s account by its folder there, one source per account; none on the machine\'s own sign-in or for a sign-in tab', () => {
+    expect(codexRemoteLaunch.accountUsage).toBe(codexAccountUsage)
+    const source = codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }))
+    expect(source?.account).toBe('acct-00000000000000a1')
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: `${FOLDER}/` }))).toBe(source)
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: '/home/dev/.aicc/accounts/acct-00000000000000a2' }))?.account).toBe('acct-00000000000000a2')
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }))).toBeUndefined()
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: {} }))).toBeUndefined()
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: '/home/dev/.aicc/accounts/profile-x' }))).toBeUndefined()
+    expect(codexAccountUsage()).toBeUndefined()
+  })
+
+  it('its reading is this computer\'s own of that account, never a fresh read: an ok reading\'s bars; any other, no bar', async () => {
+    const source = codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }))!
+    const buckets = [{ key: 'session:5h', label: '5h', group: 'session', percent: 12, resetsAt: '', severity: 'normal' }]
+    const asked: unknown[] = []
+    const NOW = 1_800_000_000_000
+    let view: Record<string, unknown> = { accountId: 'acct-00000000000000a1', providerId: 'codex', status: 'ok', source: 'live', buckets, readingAt: NOW - 1234, credits: { balance: 5 } }
+    const pa = await import('../../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ readAccountUsage: async (input: unknown, o: unknown) => { asked.push([input, o]); return { ok: true, usage: view } } } as never)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    try {
+      expect(await source.usage('acct-00000000000000a1')).toEqual({ profileId: 'acct-00000000000000a1', email: null, name: '', isPrimary: false, status: 'ok', buckets, fetchedAt: NOW - 1234 })
+      expect(asked).toEqual([[{ accountId: 'acct-00000000000000a1' }, { read: false }]])
+      for (const status of ['not-signed-in', 'inactive', 'error', 'off']) {
+        view = { ...view, status }
+        expect(await source.usage('acct-00000000000000a1'), status).toMatchObject({ status: 'error', buckets: [] })
+      }
+      spy.mockReturnValue({ readAccountUsage: async () => ({ ok: false, reason: 'not-found' }) } as never)
+      expect(await source.usage('acct-00000000000000a1')).toMatchObject({ status: 'error', buckets: [] })
+      spy.mockReturnValue(null)
+      expect(await source.usage('acct-00000000000000a1')).toMatchObject({ status: 'error', buckets: [] })
+    } finally {
+      vi.useRealTimers()
+      spy.mockRestore()
+    }
+  })
+
+  // Fix round 1 (review MAJOR 2): the last reading in this computer's own
+  // history never sees the machine's sessions, so it can be days behind the
+  // account's use there; drawn, it put an old Weekly figure in place of the
+  // machine's live one. Only a current reading stands for the account now.
+  it('only a current reading stands for the account now: an open session\'s figure here or a kept read, at most 90 s from now; the last one in this computer\'s history, or an older one, is stale', async () => {
+    const source = codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }))!
+    const buckets = [{ key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 10, resetsAt: '', severity: 'normal' }]
+    const NOW = 1_800_000_000_000
+    let view: Record<string, unknown> = {}
+    const pa = await import('../../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ readAccountUsage: async () => ({ ok: true, usage: view }) } as never)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    const read = async (over: Record<string, unknown>) => {
+      view = { accountId: 'acct-00000000000000a1', providerId: 'codex', status: 'ok', buckets, ...over }
+      return source.usage('acct-00000000000000a1')
+    }
+    try {
+      expect(CODEX_REMOTE_USAGE_CURRENT_MS).toBe(90_000)
+      for (const over of [
+        { source: 'live', readingAt: NOW - 1_000 },
+        { source: 'read', readingAt: NOW - 59_000 },
+        { source: 'live', readingAt: NOW - CODEX_REMOTE_USAGE_CURRENT_MS },
+        // A reading a second ahead of this computer's clock is still current.
+        { source: 'read', readingAt: NOW + 1_000 },
+      ]) {
+        const u = await read(over)
+        expect(u, JSON.stringify(over)).toMatchObject({ status: 'ok', buckets, fetchedAt: over.readingAt })
+        expect(u.stale, JSON.stringify(over)).toBeUndefined()
+      }
+      for (const over of [
+        // Three days old, from this computer's own history.
+        { source: 'last-seen', readingAt: NOW - 3 * 24 * 3600_000 },
+        // From history, however new: it is not a reading of the account now.
+        { source: 'last-seen', readingAt: NOW - 1_000 },
+        { source: 'live', readingAt: NOW - CODEX_REMOTE_USAGE_CURRENT_MS - 1 },
+        { source: 'read', readingAt: NOW - 3_600_000 },
+        { source: 'live' },
+        { source: 'live', readingAt: Number.NaN },
+        {},
+      ]) {
+        expect(await read(over), JSON.stringify(over)).toMatchObject({ status: 'ok', stale: true })
+      }
+    } finally {
+      vi.useRealTimers()
+      spy.mockRestore()
+    }
+  })
+
 })
