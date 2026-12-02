@@ -32,7 +32,7 @@ import {
 import { resolvePickedModelId } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
-import { typeIntoCodexComposer, type CodexTyping } from '../lib/codexComposer'
+import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { RemoteUsageNotShown } from '../../shared/types'
 import { REMOTE_USAGE_NOT_SHOWN_TEXT } from '../lib/remoteHelperAccountText'
@@ -192,9 +192,14 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // on, and is dropped when the strip is re-pointed or goes away.
   const pendingCodexCommand = useRef<CodexTyping | null>(null)
   const [commandNote, setCommandNote] = useState<string | null>(null)
+  // 2.1.3-beta.25 plan phase 3: the tab the strip shows now, for main's answer
+  // to a press on a Codex session on another machine (null once it goes).
+  const shownSession = useRef<string | null>(sessionId)
+  shownSession.current = sessionId
   useEffect(() => () => {
     pendingCodexCommand.current?.cancel()
     pendingCodexCommand.current = null
+    shownSession.current = null
     setCommandNote(null)
   }, [sessionId])
   useEffect(() => {
@@ -213,6 +218,18 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   }
   const onCompact = () => {
     if (isClaude) { typeForClaude('/compact\n'); return }
+    // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on another machine
+    // main types it, reading the holder's screen there with the stricter
+    // check (lib/codexComposer.ts typeCodexCommandOnMachine); its answer is
+    // said only while the strip still shows the tab it was pressed on.
+    if (codexOnAnotherMachine(session)) {
+      const pressedOn = sessionId
+      setCommandNote(null)
+      void typeCodexCommandOnMachine(sessionId, '/compact').then((note) => {
+        if (shownSession.current === pressedOn) setCommandNote(note)
+      })
+      return
+    }
     const typing = typeIntoCodexComposer(sessionId, '/compact')
     if (typing.typed) {
       pendingCodexCommand.current = typing

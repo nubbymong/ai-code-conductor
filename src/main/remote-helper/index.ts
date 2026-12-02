@@ -51,14 +51,14 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC } from '../../shared/ipc-channels'
+import { IPC, ptyPlanModeNoteChannel } from '../../shared/ipc-channels'
 import { SSH_THROUGH_HELPER, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
-import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions } from '../providers/types'
+import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
@@ -100,6 +100,11 @@ export interface RemoteHelperDeps {
    *  readDetachedRemotesRegistry), read at an SSH Persistent tab's start for
    *  its config's tmux entries (2.1.3-beta.19). Absent: none. */
   registry?: () => readonly DetachedRemote[]
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the session input
+   *  module's door for a launch's command at its CLI's first ready prompt
+   *  (session-input submitFirstCommand), given by
+   *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
+  typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -238,6 +243,8 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   keptShown.delete(sessionId)
   clockShown.delete(sessionId)
   conversations.delete(sessionId)
+  statusModels.delete(sessionId)
+  promptsSeen.delete(sessionId)
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
@@ -528,6 +535,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   }
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
+  let firstCommand: string | undefined
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -560,13 +568,21 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       spec: plan.spec,
       plan,
       kind,
-      ...(d.signals ? { signals: remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals } : {}),
+      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
       log: d.log,
     })
+    firstCommand = plan.first.firstCommand
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the doors that type into
+  // the tab (session-input: the Watchdog's retry, prompt buttons and
+  // broadcast, canvas notes) read its holder's screen there, by its
+  // provider's composer rule with the stricter check for a screen a remote
+  // machine drew; a provider that reads no screen of its own does nothing.
+  promptsSeen.delete(sessionId)
+  openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
   d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
@@ -604,7 +620,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   })
   // 2.1.3-beta.19 fix round: the Watchdog arms once the CLI runs in the
   // holder (the tab's first attach), as an SSH tab's: the pane is drawn by
-  // the host, so its retry needs Claude Code's own chrome on screen.
+  // the host, so its retry needs the CLI's own chrome on screen (2.1.3-beta.25
+  // plan phase 3: a Codex session's too, with Codex's own detectors).
   pty.onRunning(() => {
     if (over) return
     try {
@@ -612,6 +629,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     } catch (err) {
       d.log(`[remote-helper] ${sessionId}: the Watchdog could not be armed (${(err as Error).message})`)
     }
+    // 2.1.3-beta.25 plan phase 3: a launch that names a command for the
+    // CLI's first ready prompt (a Codex Plan mode launch's /plan) has it
+    // typed there, once, by the run screen's rule; never on an attach to a
+    // session kept for the tab, which launched nothing.
+    if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25,
   // aicc_planning#484) one with the away clock's, for its next start's --continue.
@@ -654,6 +676,128 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
       signals.event(appPtyId, e)
     },
   }
+}
+
+/** 2.1.3-beta.25 plan phase 3: the model each open tab's status line last
+ *  reported, by app session id, until the tab is closed: one of the models
+ *  its run screen's stricter check reads its footer by (openRemoteRunScreen). */
+const statusModels = new Map<string, string>()
+/** 2.1.3-beta.25 plan phase 3: the tabs whose hook events showed a prompt
+ *  sent since their latest start, by app session id: a command for the CLI's
+ *  first ready prompt is then no longer typed (typeFirstCommand). */
+const promptsSeen = new Set<string>()
+/** A model as a status line names one, kept for the footer check. */
+const STATUS_MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/
+
+/** 2.1.3-beta.25 plan phase 3: a tab's signals, noting for the typing doors
+ *  the model its status line names (statusModels) and a prompt its hook
+ *  events say was sent (promptsSeen), while the tab is open. */
+function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
+  return {
+    ...signals,
+    status: (appPtyId, line) => {
+      if (typeof line.model === 'string' && STATUS_MODEL_RE.test(line.model) && lastPath.has(appPtyId)) statusModels.set(appPtyId, line.model)
+      signals.status(appPtyId, line)
+    },
+    event: (appPtyId, e) => {
+      if (e.kind === 'UserPromptSubmit') promptsSeen.add(appPtyId)
+      signals.event(appPtyId, e)
+    },
+  }
+}
+
+/** The models a tab's footer must name, where known: its config's model and
+ *  the one its status line last reported; null when neither is known. */
+function tabModels(sessionId: string, options: RemoteSpawnOptions): readonly string[] | null {
+  const own = [options.codexOptions?.model, statusModels.get(sessionId)].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
+  return own.length > 0 ? [...new Set(own)] : null
+}
+
+/** 2.1.3-beta.25 plan phase 3: the tab's run screen, from its provider's
+ *  package (reached through the registry): its holder's screen there, read
+ *  each time a door looks, never a pane (no byte of the tab's output is
+ *  parsed for it), current while the tab's terminal is this one. A provider
+ *  that reads no screen of its own does nothing; a throw is logged. */
+function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, cols: number, rows: number, log: (m: string) => void): void {
+  const screen = provider.runScreen
+  if (!screen) return
+  try {
+    screen.open(sessionId, {
+      cols,
+      rows,
+      write: (data) => pty.write(data),
+      current: () => startedThroughHelper.get(sessionId) === pty,
+      // Required of every open; never used here: no pane is opened for a remote run.
+      clamp: (data) => data,
+      remote: {
+        read: () => {
+          const read = pty.screenRead
+          return read ? read() : Promise.reject(new Error('the tab reads no screen of its holder now'))
+        },
+        models: () => tabModels(sessionId, options),
+      },
+    })
+  } catch (err) {
+    log(`[remote-helper] ${sessionId}: its run screen could not be opened (${(err as Error).message})`)
+  }
+}
+
+/** How long a command for the CLI's first ready prompt waits for it: as long
+ *  as the renderer's Plan mode launch waits on this computer (the user may be
+ *  answering the folder-trust or the hooks review prompt first). */
+export const REMOTE_FIRST_COMMAND_WAIT_MS = 120_000
+
+/** 2.1.3-beta.25 plan phase 3: a launch's command for its CLI's first ready
+ *  prompt (RemoteLaunch.firstCommand: a Codex Plan mode launch's /plan),
+ *  through the session input module's door (RemoteHelperDeps.typeFirstCommand:
+ *  the run screen's rule, as one of the CLI's commands, at its ready, empty
+ *  composer only), within REMOTE_FIRST_COMMAND_WAIT_MS, and only while no
+ *  prompt was sent since the start (the tab's hook events) and the tab's
+ *  terminal is this one. Fix round 1: at the FIRST ready prompt only, as on
+ *  this computer: once its screen shows the prompt taken first (the user's
+ *  typing, a turn running), the door gives up (`interrupted`). One log line
+ *  says what came of it, and when it was not sent while the tab is still this
+ *  one, the tab is told why (pty:planModeNote), so the note above its terminal
+ *  says Plan mode is not on and the session started read-only, as a Plan mode
+ *  launch on this computer says. */
+function typeFirstCommand(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, pty: RemoteHelperPty, command: string): void {
+  const type = d.typeFirstCommand
+  if (typeof type !== 'function') return
+  let taken = false
+  const current = (): boolean => startedThroughHelper.get(sessionId) === pty
+  const wanted = (): boolean => !promptsSeen.has(sessionId) && current()
+  const log = d.log
+  const tell = (why: RemotePlanModeWhy): void => {
+    if (!current() || win.isDestroyed()) return
+    try { win.webContents.send(ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
+  }
+  let typed: Promise<SubmitTextResult>
+  try {
+    typed = type(sessionId, command, { readyWaitMs: REMOTE_FIRST_COMMAND_WAIT_MS, stillWanted: wanted, interrupted: () => { taken = true } })
+  } catch (err) {
+    typed = Promise.reject(err)
+  }
+  void typed.then(
+    (r) => {
+      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was ${r.delivered ? 'typed and sent' : `not sent (${taken ? 'the prompt was taken first' : r.reason})`}`)
+      if (!r.delivered) tell(firstCommandWhy(r.reason, taken || promptsSeen.has(sessionId)))
+    },
+    () => {
+      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was not sent`)
+      tell('not-sent')
+    },
+  )
+}
+
+/** Why a launch's command for the first prompt was not sent, in the words of
+ *  the tab's Plan mode note: the prompt taken first (`taken`: the user's
+ *  typing or a turn on screen, or a prompt sent by the hook events), the wait
+ *  run out, a question of the CLI's up, or anything else. */
+function firstCommandWhy(reason: SubmitNotDeliveredReason, taken: boolean): RemotePlanModeWhy {
+  if (taken) return 'interrupted'
+  if (reason === 'busy-timeout') return 'timeout'
+  if (reason === 'prompt-on-screen') return 'blocked'
+  return 'not-sent'
 }
 
 /** The conversation id a restored tab's spawn carries (RemoteSpawnOptions.resume),

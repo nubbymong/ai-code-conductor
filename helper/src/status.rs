@@ -69,7 +69,16 @@ fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let input = read_stdin()?;
     let payload = payload_from(&input)?;
     let rec = store::read(&store_dir, &sid)?.ok()?;
-    let mut client = Client::to_record(&rec, left(deadline)?).ok()?;
+    post(&rec, payload, deadline)
+}
+
+/// One status to the session's holder of `rec`: connect with the helper's
+/// own client, ack `core` and `status`, send one `status.set`, and wait for
+/// its reply, by `deadline`. Nothing is sent to a holder whose hello does
+/// not offer `status`. Also the hook mode's, for a Codex session's status
+/// from its session file (2.1.3-beta.25 plan phase 3, `codex_status.rs`).
+pub(crate) fn post(rec: &store::Record, payload: Value, deadline: Instant) -> Option<()> {
+    let mut client = Client::to_record(rec, left(deadline)?).ok()?;
     if !client.hello.caps.iter().any(|c| c.as_str() == STATUS_CAP) {
         return None;
     }

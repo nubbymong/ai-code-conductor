@@ -38,8 +38,13 @@
 //   keeps the helper copy those commands name while the session is kept
 //   (remote-helper/scripts.ts SWEEP_EARLIER_HELPERS keeps an earlier copy that
 //   a kept session's folder names), as Claude Code's settings.json does.
-// - What of a hook event the app keeps: its kind and Codex's conversation id
-//   (the resume above). The full keep-list, the status line, the account
+// - What of a hook event the app keeps (2.1.3-beta.25 plan phase 3,
+//   ./remote-status.ts): its kind, Codex's conversation id (the resume
+//   above), and the turn, tool and call ids the attention mark reads, each of
+//   its own shape. The status line: the hook mode, at each of Codex's hook
+//   events, also reads the end of Codex's one session file for the
+//   conversation and posts its numbers and labels (CODEX_STATUS_FROM_ENV,
+//   helper/src/codex_status.rs), cut to CODEX_REMOTE_STATUS_KEEP. The account
 //   label and image paste come with later phases of the plan.
 // - No account: a Codex session runs on the machine's own Codex sign-in. Codex
 //   accounts signed in on a machine, each in a folder of its own as
@@ -56,12 +61,20 @@ import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion } from './cli-contrac
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries } from './session-flags'
+import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import type { ConductorToolSwitches } from './conductor-tools'
 import type { ProviderRemoteLaunch, RemoteHelperCommands, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
-/** What of a hook event the app keeps for a Codex session on another machine in
- *  this phase: its kind, and the conversation it is in (codexRemoteConversation). */
-export const CODEX_REMOTE_HOOK_KEEP: readonly string[] = ['hook_event_name', 'session_id']
+export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
+
+/** 2.1.3-beta.25 plan phase 3: the variable that has the helper's hook mode
+ *  post the session's status after each event, from Codex's session file
+ *  (helper/src/codex_status.rs STATUS_FROM_ENV, and its one value). */
+export const CODEX_STATUS_FROM_ENV = { name: 'AICC_HELPER_STATUS_FROM', value: 'codex-session-file' } as const
+
+/** Codex's own command that turns on its Plan mode, typed at a Plan mode
+ *  launch's first ready prompt (plan phase 3). */
+export const CODEX_PLAN_COMMAND = '/plan'
 
 /** The session's one file in its own folder on the host (see the top of this file). */
 export const CODEX_REMOTE_LAUNCH_FILE = 'codex-launch.json'
@@ -144,14 +157,16 @@ export function codexRemoteLaunchFile(o: Pick<RemoteLaunchOptions, 'tools'>, hel
 }
 
 /** The CLI's own variables: the session helper's store and the holder's
- *  session, which its hook mode reads (HOOK_MODE_ENV). Throws for a store
+ *  session, which its hook mode reads (HOOK_MODE_ENV), and (plan phase 3)
+ *  the switch that has the hook mode post the session's status from Codex's
+ *  session file after each event (CODEX_STATUS_FROM_ENV). Throws for a store
  *  that is not an absolute path or a session id that breaks the helper's
  *  pattern. */
 export function codexRemoteEnv(helper: RemoteHelperCommands): Record<string, string> {
   if (!helper.store.startsWith('/') || CONTROL_RE.test(helper.store) || !SID_RE.test(helper.sid)) {
     throw new Error('the session helper\'s store or session on the host cannot be named to Codex\'s hooks safely')
   }
-  return { [HOOK_MODE_ENV.store]: helper.store, [HOOK_MODE_ENV.session]: helper.sid }
+  return { [HOOK_MODE_ENV.store]: helper.store, [HOOK_MODE_ENV.session]: helper.sid, [CODEX_STATUS_FROM_ENV.name]: CODEX_STATUS_FROM_ENV.value }
 }
 
 /** The conversation one hook event names: Codex's `session_id`, when it is a
@@ -167,6 +182,10 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // Codex reads its own config on the host; the app reads nothing there first.
   hostReads: () => [],
   conversationOf: codexRemoteConversation,
+  // Plan phase 3: each kept hook field of its own shape, and the status line
+  // from the numbers and labels the hook mode reads from Codex's session file.
+  hookFields: codexRemoteHookFields,
+  statusLine: (payload) => codexRemoteStatusLine(payload),
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands): RemoteLaunch => {
     // Phase 4 seam: an account's own folder there (as CODEX_HOME), and its
     // sign-in, are not built yet; never run either on the machine's own.
@@ -177,9 +196,16 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       args: codexRemoteArgs(o, helper),
       env: codexRemoteEnv(helper),
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
-      statusKeep: [],
+      statusKeep: CODEX_REMOTE_STATUS_KEEP,
       hookKeep: CODEX_REMOTE_HOOK_KEEP,
       hookKinds: CODEX_HOOK_EVENTS,
+      // Plan phase 3 fix round 1: Codex's composer rule types by reading the
+      // holder's screen there, so the tab's connection asks for it.
+      readsScreen: true,
+      // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
+      // then Codex's own /plan is typed at its first ready prompt, by the
+      // composer rule reading the holder's screen there (remote-helper/index.ts).
+      ...(o.codexOptions?.permissionsPreset === 'plan' ? { firstCommand: CODEX_PLAN_COMMAND } : {}),
     }
   },
 }

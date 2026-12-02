@@ -107,6 +107,7 @@ import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MA
 import { remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
+import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
@@ -297,6 +298,18 @@ const statusPayload = (name: string, n: number) => ({
   not_kept: { secret: 'never kept' },
 })
 
+/** 2.1.3-beta.25 plan phase 3: Codex's one session file for `conversation`,
+ *  as Codex writes it, the conversation's text among its lines (which the
+ *  hook mode never posts). */
+const codexRollout = (conversation: string): string => [
+  { timestamp: '2026-12-02T00:59:00.000Z', type: 'session_meta', payload: { id: conversation, cwd: '/home/someone/work', instructions: 'secret instructions' } },
+  { timestamp: '2026-12-02T00:59:01.000Z', type: 'event_msg', payload: { type: 'task_started', model_context_window: 258400 } },
+  { timestamp: '2026-12-02T00:59:01.100Z', type: 'turn_context', payload: { cwd: '/home/someone/work', model: 'gpt-5.5', effort: 'high', summary: 'auto' } },
+  { timestamp: '2026-12-02T00:59:02.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'a secret question' }] } },
+  { timestamp: '2026-12-02T01:00:00.000Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 12000, cached_input_tokens: 4000, output_tokens: 3000, reasoning_output_tokens: 1000, total_tokens: 15000 }, last_token_usage: { input_tokens: 9000, output_tokens: 1000 }, model_context_window: 200000 }, rate_limits: { limit_id: 'codex', plan_type: 'plus', primary: { used_percent: 12.4, window_minutes: 300, resets_at: 1764640000 }, secondary: { used_percent: 40.6, window_minutes: 10080, resets_at: 1765000000 } } } },
+  { timestamp: '2026-12-02T01:00:01.000Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'the answer' }] } },
+].map((l) => JSON.stringify(l)).join(String.fromCharCode(10)) + String.fromCharCode(10)
+
 /** A runner whose execs wait while it is held: a tab's new link is held back,
  *  so a cut lasts until the test ends it. */
 function gatedRunner(): { runner: SshRunner; hold(): void; release(): void } {
@@ -456,7 +469,7 @@ describe('remote helper on a real Linux host', () => {
     const q = await machines.prepare(configs, 'e2e')
     expect(q.ok, JSON.stringify(q)).toBe(true)
     if (!q.ok) return
-    note('consent', q.text)
+    note('consent', q.details)
     const r = await machines.add(q.token)
     note('add', r)
     expect(r.ok, r.message).toBe(true)
@@ -1198,7 +1211,11 @@ describe('remote helper on a real Linux host', () => {
   // environment, a hook
   // event its hook command posts reaches the app's side cut to the Codex
   // keep-list, a dropped link comes back with its replay, and End ends it.
-  it('a Codex tab (SSH Persistent) on a stand-in Codex: its package\'s launch, a hook event, a dropped link back with its replay, and End (2.1.3-beta.25 phase 2)', async () => {
+  // Plan phase 3 (fix round 1): its own connection reads its holder's screen,
+  // the hook mode posts its status line from Codex's session file under the
+  // CODEX_HOME it is given (numbers and labels only), and Codex's composer
+  // rule types a prompt into the screen the holder there drew.
+  it('a Codex tab (SSH Persistent) on a stand-in Codex: its package\'s launch, a hook event, its screen read, its status line from its session file, a prompt typed by its composer rule, a dropped link back with its replay, and End (2.1.3-beta.25 phases 2 and 3)', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const m: RemoteMachineRecord = { ...machine, codex: { path: `${d}/aicc-fake-cli`, version: '0.157.1' }, check: { at: Date.now(), ok: true } }
@@ -1230,6 +1247,51 @@ describe('remote helper on a real Linux host', () => {
       expect([posted.code, posted.out], posted.err).toEqual([0, ''])
       await until('the hook event', () => eventsOf(id).some((e) => e.kind === 'SessionStart'))
       expect(eventsOf(id).find((e) => e.kind === 'SessionStart')!.payload).toEqual({ hook_event_name: 'SessionStart', session_id: conversation })
+      // 2.1.3-beta.25 plan phase 3, fix round 1: the tab's own connection
+      // reads its holder's screen (the Codex launch's readsScreen), which
+      // Codex's composer rule types by.
+      expect(pty.screenRead, "the tab's connection acked screen and title").toBeDefined()
+      const shown = await pty.screenRead!()
+      expect(shown.lines.some((l) => l.text.includes(`env AICC_HELPER_SESSION=${plan.helper.sid}`))).toBe(true)
+      // Plan phase 3: the status line from Codex's one session file for the
+      // conversation, under the CODEX_HOME the hook's environment names, read
+      // by the hook mode at a hook event: numbers and labels only, never the
+      // conversation's text or a path.
+      const home = `${d}/codex-home`
+      const sessionFile = `${home}/sessions/2026/12/02/rollout-2026-12-02T00-59-00-${conversation}.jsonl`
+      const wrote = sshRun(`umask 077; mkdir -p "${home}/sessions/2026/12/02" && cat > "${sessionFile}"`, Buffer.from(codexRollout(conversation)))
+      expect(wrote.code, wrote.err).toBe(0)
+      const statusBefore = statusOf(id).length
+      const stop = sshRun(`AICC_HELPER_STORE='${plan.helper.store}' AICC_HELPER_SESSION=${plan.helper.sid} AICC_HELPER_STATUS_FROM=codex-session-file CODEX_HOME='${home}' '${plan.helper.helperPath}' hook`, Buffer.from(JSON.stringify({ hook_event_name: 'Stop', session_id: conversation, turn_id: 'turn-1', transcript_path: sessionFile, last_assistant_message: 'never kept' })))
+      expect([stop.code, stop.out], stop.err).toEqual([0, ''])
+      await until('the status line from the session file', () => statusOf(id).length > statusBefore)
+      const line = statusOf(id).at(-1)!
+      note('codex-status', line)
+      expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 12000, outputTokens: 3000, contextWindowSize: 200000 })
+      for (const never of [d, home, 'never kept', 'secret', 'the answer', '.jsonl']) expect(JSON.stringify(line)).not.toContain(never)
+      await until('the Stop event', () => eventsOf(id).some((e) => e.kind === 'Stop'))
+      expect(eventsOf(id).find((e) => e.kind === 'Stop')!.payload).toEqual({ hook_event_name: 'Stop', session_id: conversation, turn_id: 'turn-1' })
+      // Plan phase 3: a prompt button's text, typed by Codex's composer rule
+      // into the screen the holder there drew (the stand-in drawing Codex's
+      // ready composer, its footer naming the tab's model), read over the
+      // tab's own connection; then its Enter, which the stand-in echoes.
+      pty.write('draw-codex e2e-model\r')
+      const prompt = 'say hello from the e2e'
+      let shot: Awaited<ReturnType<NonNullable<typeof pty.screenRead>>> | null = null
+      const typed = await submitToCodexComposer(prompt, {
+        settle: async () => { try { shot = await pty.screenRead!() } catch { shot = null } return shot !== null },
+        readScreen: () => shot?.lines ?? null,
+        readTitle: () => shot?.title ?? null,
+        size: () => ({ cols: shot?.cols ?? 100, rows: shot?.rows ?? 30 }),
+        write: (data) => pty.write(data),
+        live: () => true,
+        models: ['e2e-model'],
+        now: () => Date.now(),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      }, { readyWaitMs: 15_000 })
+      note('codex-typed', typed)
+      expect(typed).toEqual({ delivered: true })
+      await until('the typed prompt and its Enter', () => out.includes(`echo: ${prompt}`))
       // A dropped link: the tab comes back by itself, and what is typed after reaches the same program.
       pty.write('before\r')
       await until('the echo', () => out.includes('echo: before'))

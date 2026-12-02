@@ -54,6 +54,7 @@ export const IPC = {
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
   PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data (aicc_planning#392)
+  PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens (aicc_planning#473)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
   PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder (aicc_planning#423), an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
@@ -300,6 +301,12 @@ export const IPC = {
   // (session-input submitPrompt) and reads the Send or Type it only setting
   // itself; the renderer never sends the Enter.
   PTY_SUBMIT_PROMPT: 'pty:submitPrompt', // renderer -> main: { sessionId, text } -> PromptButtonResult
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+  // strip) or the model pill (the command bar) on a Codex session on another
+  // machine through the session helper. Main types the command by the run
+  // screen's rule, reading the holder's screen there (session-input
+  // submitCliCommand); only /compact and /model are taken.
+  PTY_SUBMIT_COMMAND: 'pty:submitCommand', // renderer -> main: { sessionId, command } -> SubmitTextResult
 
   // Tokenomics v2 — SQLite-backed summary/sessions/detail + index push
   TOKENOMICS2_SUMMARY: 'tokenomics2:summary',
@@ -619,4 +626,11 @@ export function ptyExitChannel(sessionId: string): string {
  *  its replay at the holder's size (shared/replay-at-holder-size.ts). */
 export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
   return `${IPC.PTY_REPLAY_AT_HOLDER_SIZE}:${sessionId}`
+}
+
+/** 2.1.3-beta.25 plan phase 3, fix round 1: the per-session channel a Codex
+ *  tab on another machine hears on why main could not type its Plan mode
+ *  launch's /plan (RemotePlanModeWhy). */
+export function ptyPlanModeNoteChannel(sessionId: string): string {
+  return `${IPC.PTY_PLAN_MODE_NOTE}:${sessionId}`
 }

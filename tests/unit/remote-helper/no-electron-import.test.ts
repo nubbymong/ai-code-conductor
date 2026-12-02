@@ -72,6 +72,9 @@ describe('the modules the remote helper device check imports', () => {
       // shares with the launch here.
       import('../../../src/main/providers/codex/remote-launch'),
       import('../../../src/main/providers/codex/session-flags'),
+      // 2.1.3-beta.25 plan phase 3, fix round 1: Codex's composer rule, which
+      // the live file types a prompt by into the screen the holder drew.
+      import('../../../src/main/providers/codex/composer-submit'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')
@@ -89,6 +92,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[17].claudePromptImages).toBe('function')
     expect(typeof modules[18].codexRemoteLaunch.launch).toBe('function')
     expect(typeof modules[19].codexLeadingFlags).toBe('function')
+    expect(typeof modules[20].submitToCodexComposer).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -119,6 +123,8 @@ describe('the modules the remote helper device check imports', () => {
     expect(imported).toEqual([
       '../../src/main/providers/claude/remote-launch',
       // 2.1.3-beta.25 plan phase 2: a Codex tab on a stand-in Codex.
+      // 2.1.3-beta.25 plan phase 3, fix round 1: Codex's composer rule.
+      '../../src/main/providers/codex/composer-submit',
       '../../src/main/providers/codex/remote-launch',
       '../../src/main/remote-helper',
       '../../src/main/remote-helper/host-accounts',

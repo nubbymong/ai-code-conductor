@@ -210,6 +210,79 @@ describe("Compact on a Codex tab runs Codex's own /compact, only at its ready pr
   })
 })
 
+// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a Codex session on another
+// machine through the session helper. Its screen here is one that machine
+// drew, so Compact has main type /compact by the run screen's rule, reading
+// the holder's screen there with the stricter check (pty:submitCommand):
+// nothing is written from this computer's copy of the screen, and main's
+// answer, when it is not sent, is said for a moment.
+describe('Compact on a Codex session on another machine goes through main', () => {
+  const onMachine = (over: Record<string, unknown> = {}) => codex({ sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' }, ...over })
+  let submitCommand: ReturnType<typeof vi.fn>
+  let answer: (r: unknown) => void
+  beforeEach(() => {
+    submitCommand = vi.fn(() => new Promise((resolve) => { answer = resolve }))
+    ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
+    sessionState.sessions = [onMachine()]
+  })
+  /** Main's answer, and the promise turns that carry it to the strip. */
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+  const settle = async (r: unknown) => { await act(async () => { answer(r); await flush() }) }
+
+  it("asks main for /compact and writes nothing itself, whatever this computer's copy of the screen shows", async () => {
+    screens.set('s1', S.TRUST)
+    render()
+    act(() => { button('Compact the conversation')!.click() })
+    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's1', command: '/compact' }]])
+    await settle({ delivered: true })
+    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS * 3) })
+    expect(writes()).toEqual([])
+    expect(note()).toBeNull()
+  })
+
+  it("says why when main did not send it, for a moment", async () => {
+    render()
+    act(() => { button('Compact the conversation')!.click() })
+    await settle({ delivered: false, reason: 'busy-timeout' })
+    expect(note()).toMatch(/not at its prompt/)
+    act(() => { vi.advanceTimersByTime(CODEX_NOTE_MS) })
+    expect(note()).toBeNull()
+    expect(writes()).toEqual([])
+  })
+
+  it('a second press while main is on it asks nothing more, and says so', async () => {
+    render()
+    act(() => { button('Compact the conversation')!.click() })
+    await act(async () => { button('Compact the conversation')!.click(); await flush() })
+    expect(submitCommand).toHaveBeenCalledTimes(1)
+    expect(note()).toMatch(/already on its way/)
+    await settle({ delivered: true })
+    act(() => { button('Compact the conversation')!.click() })
+    expect(submitCommand).toHaveBeenCalledTimes(2)
+    // Its answer, so no press of this test is left on its way for the next.
+    await settle({ delivered: true })
+  })
+
+  it("main's answer for a tab no longer shown is not said on the tab shown now", async () => {
+    live('s2', S.READY)
+    sessionState.sessions = [onMachine(), onMachine({ id: 's2' })]
+    render('s1')
+    act(() => { button('Compact the conversation')!.click() })
+    expect(submitCommand).toHaveBeenCalledTimes(1)
+    render('s2')
+    await settle({ delivered: false, reason: 'busy-timeout' })
+    expect(note()).toBeNull()
+  })
+
+  it('a Codex session on this computer keeps its own reading of the screen and never asks main', () => {
+    sessionState.sessions = [codex()]
+    render()
+    act(() => { button('Compact the conversation')!.click() })
+    expect(submitCommand).not.toHaveBeenCalled()
+    expect(writes()).toEqual([['s1', '/compact']])
+  })
+})
+
 describe("Claude's Compact keeps its one write", () => {
   // Typed only at Claude Code's own ready prompt (src/shared/claude-screen.ts;
   // its screens are covered in session-status-strip-claude-compact.test.tsx).

@@ -15,6 +15,12 @@
 //!                         flood done
 //! title <text>        ->  the window title set to <text> (OSC 0), then
 //!                         title set
+//! draw-codex <model>  ->  the screen cleared and drawn as Codex's ready,
+//!                         empty composer (its prompt glyph on the top row,
+//!                         its footer naming <model> two rows under it), the
+//!                         cursor left just after the glyph and its space, so
+//!                         what is typed next shows in that composer (the
+//!                         terminal's own echo), and no newline
 //! quit                ->  FAKE-CLI BYE, exit 0
 //! exit <n>            ->  exit with code n
 //! ```
@@ -104,6 +110,13 @@ fn main() {
             // The window title, set as a CLI sets it: OSC 0, ended by BEL.
             let _ = write!(out, "\x1b]0;{title}\x07");
             let _ = writeln!(out, "title set");
+        } else if let Some(model) = text.strip_prefix("draw-codex ") {
+            // 2.1.3-beta.25 plan phase 3: a screen Codex's composer rule reads
+            // as ready (the app's remote-helper-e2e case types into it).
+            let model: String = model.trim().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':')).take(64).collect();
+            let _ = write!(out, "\x1b[0m\x1b[2J\x1b[3;1H  {model} medium \u{b7} ~/work\x1b[1;1H\u{203a} ");
+            let _ = out.flush();
+            continue;
         } else if let Some(n) = text.strip_prefix("flood ") {
             let n: u32 = n.trim().parse().unwrap_or(0);
             let mut all = String::with_capacity(n as usize * 13 + 16);

@@ -566,6 +566,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unsubData: (() => void) | null = null
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
+    let unsubPlanNote: (() => void) | null = null
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
@@ -1404,7 +1405,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // Codex's start-up is), within a bounded wait; a note above the
                 // terminal says so when it is not, and that the session is
                 // read-only.
-                if (!nothingStarted && provider === 'codex' && !shellOnly && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
+                // 2.1.3-beta.25 plan phase 3: on another machine main types it
+                // instead (remote-helper/index.ts), by the composer rule
+                // reading the session helper's screen there, and says when it
+                // could not (pty:planModeNote, listened to below).
+                if (!nothingStarted && provider === 'codex' && !shellOnly && !ssh && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
                   planModeWait?.cancel()
                   planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
                     timeoutMs: CODEX_PLAN_MODE_WAIT_MS,
@@ -1909,6 +1914,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (line) writeAppLine(line)
         markExited(null)
       })
+      // 2.1.3-beta.25 plan phase 3, fix round 1: a Codex Plan mode launch on
+      // another machine, whose /plan main types (remote-helper/index.ts), is
+      // told here when it could not be; the note above the terminal says so,
+      // and that the session started read-only, as a launch here says it.
+      // Listened to from the view's start, so a note never comes before it;
+      // main sends it only for a launch that names such a command.
+      if (!shellOnly && ssh && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
+        unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
+          if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why)))
+        })
+      }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
         // aicc_planning#473: what was decided when this terminal was lost
         // (utils/heldTerminalLost.ts), read at its exit whether this view
@@ -2147,6 +2163,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (hiddenOutputRef.current === hiddenOutput) hiddenOutputRef.current = null
       unsubExit?.()
       unsubSpawnEnd?.()
+      unsubPlanNote?.()
       // DON'T kill PTY here - it survives HMR remounts.
       term?.dispose()
       terminalRef.current = null

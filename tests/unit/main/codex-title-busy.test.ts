@@ -175,9 +175,9 @@ describe('the Watchdog\'s send gate for a Codex pane reads the title too', () =>
     expect(CODEX_DETECTORS.hasInputChrome('', ready, SPIN)).toBe(false)
   })
 
-  // requireClaudeChrome true: the gate's other branch (an SSH pane), which
+  // requireCliChrome true: the gate's other branch (an SSH pane), which
   // reads input chrome first; it hands the title to both checks as well.
-  it.each([false, true])('a retry due while the title spins is deferred with no attempt spent, then typed once the reply ends (requireClaudeChrome %s)', (requireClaudeChrome) => {
+  it.each([false, true])('a retry due while the title spins is deferred with no attempt spent, then typed once the reply ends (requireCliChrome %s)', (requireCliChrome) => {
     const limit = [
       `${String.fromCharCode(0x25a0)} You've hit your usage limit. Upgrade to Pro, visit the usage page to`,
       '  purchase more credits or try again at 3:05 PM.',
@@ -197,7 +197,7 @@ describe('the Watchdog\'s send gate for a Codex pane reads the title too', () =>
       log: () => {},
       onStateChange: () => {},
       detectors: CODEX_DETECTORS,
-      requireClaudeChrome,
+      requireCliChrome,
     }
     const wd = new SessionWatchdog('cx', adapter, { rateLimitEnabled: true, retryMessage: 'continue', marginSeconds: 60 })
     wd.feed()

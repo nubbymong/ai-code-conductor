@@ -12,6 +12,7 @@ pub mod capture;
 pub mod clip;
 pub mod client;
 pub mod cmdline;
+pub mod codex_status;
 pub mod consoles;
 pub mod detach;
 pub mod field;

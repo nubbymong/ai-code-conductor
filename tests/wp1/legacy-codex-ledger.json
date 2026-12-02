@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "18200fb83724d88039c31d7d05163d309afd28685d7a3c29fbdd7d1e8f4fbdf3",
-  "manifestHead": "ae353af9b379a6a7ef2ff2172996f0b9d815a1b3",
+  "manifestPathDigest": "bf8a6c94df7097edea234d7fead7c914c726b3127a317ce630af739846f8bf02",
+  "manifestHead": "cdc8cecc0596d1f3e7b7c6d4b2692043cd2d8f4f",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1790,6 +1790,48 @@
       "note": "the real Codex is proven on hosts by PV1; the review argv passes --ignore-user-config, so a real Codex review cannot be pointed at a loopback model in CI"
     },
     {
+      "path": "helper/src/bin/aicc-fake-cli.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 fix round 1 (nubbymong/aicc_planning#481): the helper's stand-in CLI for its tests and probes gains one line, draw-codex <model>, which draws a ready, empty composer as Codex draws it (its prompt glyph, its footer naming the model), so the CI device test types into it by Codex's composer rule through the holder's screen; no real CLI is run or named by path (WP1.68); tests/live/remote-helper-device.live.ts",
+      "note": "P14: the draw-codex line and its comment name Codex as the CLI whose screen it stands in for"
+    },
+    {
+      "path": "helper/src/codex_status.rs",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) helper module (helper/src/codex_status.rs): for a Codex session on another machine whose launch sets AICC_HELPER_STATUS_FROM, the hook mode reads the end of Codex's one session file for the event's conversation under CODEX_HOME (else ~/.codex) and posts only numbers and labels (model, effort, token counts, context window, limits, the reading's time) as the session's status; the four folders and the file the user's own and no link, at most 1 GiB, the last 512 KiB read, a line over 64 KiB not parsed (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts; fix round 1: a CODEX_HOME reached through a link is matched and walked by its resolved folder too, as Codex resolves the CODEX_HOME it is given (WP1.68); helper/src/codex_status.rs (a_linked_codex_home_is_matched_by_its_resolved_folder), tests/live/remote-helper-device.live.ts",
+      "note": "P04: the name of the variable that names Codex's home folder, read from the session's own environment (never set or written by the helper)"
+    },
+    {
+      "path": "helper/src/hook.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): the hook mode, for a session whose launch asked, also posts the status read from Codex's session file after the event (codex_status.rs, status::post); a hook event is passed on as before (WP1.68); the helper status integration test (a_codex_hook_event_posts_the_status_from_its_session_file) and the helper hooks tests, tests/unit/providers/codex/remote-signals.test.ts",
+      "note": ""
+    },
+    {
+      "path": "helper/src/lib.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): the library lists the codex_status module (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
+      "note": ""
+    },
+    {
       "path": "helper/src/serve.rs",
       "predicates": [
         "P14"
@@ -1800,6 +1842,16 @@
       "note": "the holder's capabilities comment"
     },
     {
+      "path": "helper/src/status.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): the status mode's posting is status::post, which the hook mode uses too for a Codex session's status from its session file; the status mode is unchanged (WP1.68); the helper status integration test (a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
+      "note": ""
+    },
+    {
       "path": "helper/tests/screen.rs",
       "predicates": [
         "P14"
@@ -1808,6 +1860,17 @@
       "disposition": "added",
       "evidence": "ADR-030 slice S13, the holder keeps the session screen (2.1.3-beta.12 section A3): the helper test that feeds every recording of the screen corpus to the holder screen and compares the rows tests/unit/shared/screen-corpus.test.ts committed for xterm.js; it names one Codex recording in its list of rows that differ only by a character width; test code only, never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67)",
       "note": "test code: a corpus recording named by its file name; no Codex code path"
+    },
+    {
+      "path": "helper/tests/status.rs",
+      "predicates": [
+        "P04",
+        "P14"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex hook event run through the hook mode with the launch's variable posts the status read from its session file to a connection that acked status, with no conversation text, and none without the variable (WP1.68); the helper status integration test (a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
+      "note": "P04: sets CODEX_HOME to the test's own folder for the hook mode it runs"
     },
     {
       "path": "package.json",
@@ -3432,7 +3495,7 @@
       ],
       "category": "LAUNCH",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) module in the Codex package (src/main/providers/codex/remote-launch.ts), reached from its entry point (CodexProvider.remoteLaunch): core's ProviderRemoteLaunch for a Codex session on another machine through the session helper there, helper-only (never the usual SSH path), pure; its program is where the machine's Check found Codex, version-gated by cli-contract.ts; its arguments the launch here's (session-flags.ts) less its Windows shapes, the conductor server the helper's relay, the hooks the helper's hook mode; the conversation resumed by the id its hook events named; no account on the machine yet (phase 4) (WP1.38, WP1.68); tests/unit/providers/codex/remote-launch.test.ts, tests/unit/remote-helper/pty-manager-route-codex.test.ts, tests/live/remote-helper-device.live.ts",
+      "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) module in the Codex package (src/main/providers/codex/remote-launch.ts), reached from its entry point (CodexProvider.remoteLaunch): core's ProviderRemoteLaunch for a Codex session on another machine through the session helper there, helper-only (never the usual SSH path), pure; its program is where the machine's Check found Codex, version-gated by cli-contract.ts; its arguments the launch here's (session-flags.ts) less its Windows shapes, the conductor server the helper's relay, the hooks the helper's hook mode; the conversation resumed by the id its hook events named; no account on the machine yet (phase 4) (WP1.38, WP1.68); tests/unit/providers/codex/remote-launch.test.ts, tests/unit/remote-helper/pty-manager-route-codex.test.ts, tests/live/remote-helper-device.live.ts; 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): the hook keep-list and the status keep-list and status line (remote-status.ts), the switch that has the hook mode post the status from Codex's session file, and a Plan mode launch's /plan as its first command (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts, tests/unit/remote-helper/remote-codex-typing.test.ts",
       "note": "P04: CODEX_HOME is named only to say no account folder is set yet (phase 4), and the test that the launch sets none"
     },
     {
@@ -3446,6 +3509,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 (nubbymong/aicc_planning#446) module in the Codex package (src/main/providers/codex/remote-review.ts), reached from its entry point (review.remote): core's ProviderRemoteReview for a review on another machine, pure; the argv is cli-runner.ts codexReviewArgs, the output the package's own exec event reader, the version cli-contract.ts's, the model list the runner's models constant in a fresh empty CODEX_HOME and model-catalogue.ts's parse (WP1.38, WP1.68); tests/unit/main/codex-review-remote.test.ts, tests/unit/remote-helper/remote-review.test.ts",
       "note": "the P04 hit is the name of the config variable the remote model list read sets to a fresh, empty folder on the host (never an account folder or ~/.codex)"
+    },
+    {
+      "path": "src/main/providers/codex/remote-status.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) module in the Codex package (src/main/providers/codex/remote-status.ts), reached from its remote launch: the keep-lists of a Codex session on another machine (hook events: kind, conversation, turn, tool and call ids, each of its own shape; status: the numbers and labels the helper posts) and its status line mapped as telemetry.ts maps the local session file, with no cost, usage buckets or path; pure (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts",
+      "note": ""
     },
     {
       "path": "src/main/providers/codex/resume-picker.ts",
@@ -3678,7 +3752,7 @@
       ],
       "category": "LAUNCH",
       "disposition": "added",
-      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): core asks the tab's provider's remote launch whether it is helper-only and, for one that is (Codex), never answers null (the usual SSH path): every reason the helper cannot take the tab starts nothing and says the step; the conversation the tab's hook events name (the provider's conversationOf) is kept across a Restart and handed to the next launch; a Codex tab's own options reach its launch. No provider name is compared (WP1.38, WP1.68); tests/unit/remote-helper/pty-manager-route-codex.test.ts",
+      "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): core asks the tab's provider's remote launch whether it is helper-only and, for one that is (Codex), never answers null (the usual SSH path): every reason the helper cannot take the tab starts nothing and says the step; the conversation the tab's hook events name (the provider's conversationOf) is kept across a Restart and handed to the next launch; a Codex tab's own options reach its launch. No provider name is compared (WP1.38, WP1.68); tests/unit/remote-helper/pty-manager-route-codex.test.ts; 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): core opens the tab's provider's run screen at its start, read from its holder there (never a pane) with the tab's own model for the footer check, and types a launch's first command at the first ready prompt; no provider name is compared (WP1.38, WP1.68); tests/unit/remote-helper/remote-codex-typing.test.ts",
       "note": "P07/P14: the codexOptions field and comments naming Codex as the helper-only provider"
     },
     {
@@ -4075,6 +4149,16 @@
       "note": "created by WP2 PR 3 P3.10"
     },
     {
+      "path": "src/main/watchdog/remote-helper-tab.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): the Watchdog of a tab through the session helper is armed as such (helper: true), so a Codex tab there is watched with Codex's detectors and the remote send gate (WP1.33); tests/unit/main/watchdog/codex-remote-watchdog.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/main/watchdog/session-watchdog.ts",
       "predicates": [
         "P14"
@@ -4092,7 +4176,7 @@
       ],
       "category": "OTHER",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); Codex sessions are watchdog-ineligible by design (later work package); WP2 PR 3 P3.10: (row 43) a local Codex session is watched with Codex's own detectors (never an SSH Codex session); its retry is typed, then Enter 300 ms later only when the pane shows exactly it typed at Codex's ready composer, in the same watcher; erased (its own characters only) when the composer still holds it and no prompt is up; never through the Claude submit path; Claude sessions unchanged (WP1.68); tests/unit/main/watchdog/codex-watchdog-submit.test.ts, tests/unit/main/watchdog/watchdog-manager.test.ts",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); Codex sessions are watchdog-ineligible by design (later work package); WP2 PR 3 P3.10: (row 43) a local Codex session is watched with Codex's own detectors (never an SSH Codex session); its retry is typed, then Enter 300 ms later only when the pane shows exactly it typed at Codex's ready composer, in the same watcher; erased (its own characters only) when the composer still holds it and no prompt is up; never through the Claude submit path; Claude sessions unchanged (WP1.68); tests/unit/main/watchdog/codex-watchdog-submit.test.ts, tests/unit/main/watchdog/watchdog-manager.test.ts; 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481): a Codex session through the session helper on another machine (helper: true) is watched too, with Codex's detectors and the remote send gate (its own chrome required, the dim companion not read); an SSH Codex session not through the helper still never is (WP1.33); tests/unit/main/watchdog/codex-remote-watchdog.test.ts",
       "note": ""
     },
     {
@@ -7265,7 +7349,9 @@
     {
       "path": "tests/live/remote-helper-device.live.ts",
       "predicates": [
+        "P04",
         "P07",
+        "P10",
         "P13"
       ],
       "category": "TEST",
@@ -7943,6 +8029,16 @@
       "note": "created by WP2 PR 3 P3.13 round 1 (ADR-009 lens B probe adopted); node-pty faked, the project gate never answers, own temp folders removed"
     },
     {
+      "path": "tests/unit/main/cli-command-ipc.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: pty:submitCommand, the IPC side of Compact and the model pill on a Codex session on another machine, is answered only to the app's own window with a strict payload (only /compact and /model), hands the command to main's door (session-input submitCliCommand) and never writes it raw, refuses a partner terminal's id, and the preload bridge invokes exactly that channel (WP1.33, WP1.68); tests/unit/main/cli-command-ipc.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/clipboard-paste-tables.test.ts",
       "predicates": [
         "P07",
@@ -8199,6 +8295,29 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the realm skills staging (WP1.33); tests/unit/main/codex-realm-skills.test.ts; WP2 PR 4 P4.1 re-review (RA-1, 56200cd5): the realm skills follow the master switch only, as Claude's --plugin-dir does, and a skill that cannot be written is logged while the others are still staged; one skill that cannot be written, at each write (WP1.33); tests/unit/main/codex-realm-skills.test.ts; WP2 PR 4 lane A round 2 (9e200c0a, the provider port; no behaviour change): staging writes only into the <home>/skills folder (WP1.33); tests/unit/main/codex-realm-skills.test.ts; WP2 PR 4 ADR-009 round 2 (b441add5): changed by the pass's fixes (WP1.33); tests/unit/main/codex-realm-skills.test.ts; WP2 PR 4 owner answers review fix pass (aaa6990e): a folder carrying a changed mark is the app's, and what the app's own removal can leave part-way is swept (WP1.33); tests/unit/main/codex-realm-skills.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-remote-screen.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex session on another machine is read from its holder from its open (no pane), a failed read is no reading, the footer must name the tab's own model where known, and a command is confirmed with its popup (WP1.33, WP1.68); tests/unit/main/codex-remote-screen.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-remote-tool-doors.test.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: every Conductor tool over the relay for a Codex tab on another machine is served as the tab's own session: canvas, browser, vision, and claude_review, which runs nothing on this computer for it (WP1.38, WP1.68); tests/unit/main/codex-remote-tool-doors.test.ts",
       "note": ""
     },
     {
@@ -9573,6 +9692,16 @@
       "note": "created by the clipboard paste; fake ports and a fake clock, no process"
     },
     {
+      "path": "tests/unit/main/session-input-first-command.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: the session input module's doors for a launch's first command (a Plan mode launch's /plan on another machine) and for a command from the status strip or the command bar (Compact, the model pill) go to the run screen's submit primitive as a command, with their own waits; a provider with no submit member takes nothing (WP1.33, WP1.68); tests/unit/main/session-input-first-command.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/session-input-ownership.test.ts",
       "predicates": [
         "P13"
@@ -9735,6 +9864,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.1-beta.2 test (tests/unit/main/usage-account-folders-complete.test.ts): the account folder list waits while an account's folder cannot be found yet and names every folder once found; the wait is bounded, after which the list goes without that folder and says so once, a later list neither waits for it nor says so again, and an account archived while the list waits is not waited for (WP1.33); tests/unit/main/usage-account-folders-complete.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/watchdog/codex-remote-watchdog.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex tab through the session helper is armed at its first attach with Codex's detectors and the remote send gate; an SSH Codex session not through the helper never is; no retry into a pane that is not Codex's (WP1.33); tests/unit/main/watchdog/codex-remote-watchdog.test.ts",
       "note": ""
     },
     {
@@ -10462,6 +10602,20 @@
       "note": "P04: asserts the launch sets no CODEX_HOME"
     },
     {
+      "path": "tests/unit/providers/codex/remote-signals.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex hook event from another machine keeps only its kind, conversation and turn, tool and call ids, each of its own shape (hostile fields dropped), the attention mark reads them, and a status becomes the tab's status line as the local tail shows one, a hostile one showing none of it (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts",
+      "note": "P04: the sessions folder of a hook event's transcript path, which the test checks never reaches the app"
+    },
+    {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
       "predicates": [
         "P01",
@@ -10966,6 +11120,34 @@
       "note": "P05: the source check names the Codex stop line"
     },
     {
+      "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 fix round 1 (nubbymong/aicc_planning#481) test: a Codex tab through the session helper on another machine, through the real remote driver and Codex's real run screen against a fake holder whose screen a fake Codex draws: its own connection acks screen and title (the launch's readsScreen) at a launch and at an attach to a kept session, the run screen's read goes to the holder, a prompt's text reaches the holder then its Enter, and a footer naming another model gets nothing typed (WP1.33, WP1.68); tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-codex-typing.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: core opens a remote tab's run screen at its start read from its holder (never a pane), with the tab's own model for the footer check, and types a Plan mode launch's first command once, as a command, while the tab is open; a prompt sent first (its UserPromptSubmit event) leaves it untyped, and the model a status line reports joins the footer's models while one of another shape does not (WP1.33, WP1.68); tests/unit/remote-helper/remote-codex-typing.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/remote-launch.test.ts",
       "predicates": [
         "P13"
@@ -11349,6 +11531,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the canvas page's Codex notices (WP1.33); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 review fixes (758cb407): changed by those fixes (WP1.33); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 (c1c34f1f): changed by those commits (WP1.33); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 owner answers review fix pass (aaa6990e): the line covers a link at a skill's name, and a copy that could not be rebuilt reads as not put in (WP1.33); tests/unit/renderer/codex-canvas-notices.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-command-on-machine.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: which Codex sessions run on another machine (an SSH Codex session), main's answer to Compact or the model pill there in words, one command on its way per session, and a failing door that never rejects (WP1.33, WP1.68); tests/unit/renderer/codex-command-on-machine.test.ts",
       "note": ""
     },
     {

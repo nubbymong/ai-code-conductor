@@ -166,6 +166,8 @@ type Settle = { resolve: (v?: unknown) => void; reject: (e: unknown) => void }
 const settles: Settle[] = []
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise((resolve, reject) => { settles.push({ resolve, reject }) }))
 let fireExit: ((code: number) => void) | null = null
+/** Main's Plan mode note for a Codex tab on another machine, by the session it was listened for. */
+const planNotes = new Map<string, (why: string) => void>()
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
 ;(globalThis as any).window.electronAPI = {
@@ -176,6 +178,7 @@ let sendData: ((data: string) => void) | null = null
     spawn,
     onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { fireExit = cb; return () => { if (fireExit === cb) fireExit = null } }),
+    onPlanModeNote: vi.fn((id: string, cb: (why: string) => void) => { planNotes.set(id, cb); return () => { if (planNotes.get(id) === cb) planNotes.delete(id) } }),
   },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
@@ -497,6 +500,46 @@ describe('a Codex session on another machine', () => {
     expect(opts.codexOptions).toEqual({ permissionsPreset: 'standard' })
     expect(opts.providerAccountId).toBeUndefined()
     expect(opts.acknowledgeRealmOnly).toBeUndefined()
+  })
+
+  // 2.1.3-beta.25 plan phase 3: on another machine main types a Plan mode
+  // launch's /plan (remote-helper/index.ts, reading the holder's screen
+  // there); the renderer's own wait, which reads this computer's copy of the
+  // screen, never starts for it.
+  it("a Plan mode launch there leaves /plan to main: the renderer's own wait never starts", async () => {
+    planWait.calls.length = 0
+    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(planWait.calls).toHaveLength(0)
+  })
+
+  // Fix round 1: main says when it could not type that /plan, and the note
+  // above the terminal says so in the words a launch here uses; listened to
+  // from the view's start, and no longer once the view is gone.
+  it("main's word that /plan was not typed there shows the Plan mode note; nothing before it, and no listener once the view is gone", async () => {
+    planNotes.clear()
+    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    expect(planNotes.has('s-1')).toBe(true)
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(switchNote()).toBeNull()
+    await act(async () => { planNotes.get('s-1')!('interrupted') })
+    await settle()
+    const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
+    expect(switchNote()).toBe(planModeNote('interrupted'))
+    act(() => { root.render(React.createElement('div')) })
+    expect(planNotes.has('s-1')).toBe(false)
+  })
+
+  it('a Codex tab on this computer listens for no such note', async () => {
+    planNotes.clear()
+    mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    expect(planNotes.size).toBe(0)
   })
 })
 

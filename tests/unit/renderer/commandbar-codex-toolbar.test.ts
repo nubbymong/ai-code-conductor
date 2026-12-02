@@ -313,6 +313,29 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
     }
   })
 
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on a Codex session on
+  // another machine through the session helper, the pill has main type
+  // /model by the run screen's rule, reading the holder's screen there with
+  // the stricter check (pty:submitCommand); nothing is written from this
+  // computer's copy of the screen, and a not sent answer is said.
+  it('on a session on another machine, a press asks main for /model and writes nothing itself', async () => {
+    const S = await import('./codex-composer-screens')
+    screen = S.TRUST
+    off = registerScreenReader('s-1', () => screen as never)
+    markSpawned('s-1')
+    const write = vi.fn()
+    let answer: (r: unknown) => void = () => {}
+    const submitCommand = vi.fn(() => new Promise((resolve) => { answer = resolve }))
+    ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
+    mockSessions = [liveCodex({ sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' } })]
+    show()
+    act(() => { pill()!.click() })
+    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's-1', command: '/model' }]])
+    await act(async () => { answer({ delivered: false, reason: 'prompt-on-screen' }); for (let i = 0; i < 6; i++) await Promise.resolve() })
+    expect(container.querySelector('[data-testid="codex-model-note"]')!.textContent).toMatch(/not at its prompt/)
+    expect(write).not.toHaveBeenCalled()
+  })
+
   it('a stopped session keeps the select, applied at the next start; its hint goes with the Restart (J4)', () => {
     mockSessions = [{ ...mkStopped(), createdAt: 1000 }]
     show()

@@ -35,7 +35,7 @@ const hasClaudeInputChrome = vi.mocked(patterns.hasClaudeInputChrome)
 const parseResetTime = vi.mocked(timeParser.parseResetTime)
 const calculateWaitMs = vi.mocked(timeParser.calculateWaitMs)
 
-function makeAdapter(opts: { requireClaudeChrome?: boolean } = {}) {
+function makeAdapter(opts: { requireCliChrome?: boolean } = {}) {
   let currentNow = 0
   let tail = ''
   let alive = true
@@ -45,7 +45,7 @@ function makeAdapter(opts: { requireClaudeChrome?: boolean } = {}) {
   const adapter: WatchdogAdapter = {
     getTail: () => tail,
     isSessionAlive: () => alive,
-    requireClaudeChrome: opts.requireClaudeChrome,
+    requireCliChrome: opts.requireCliChrome,
     send: (text: string) => sent.push(text),
     now: () => currentNow,
     log: (level, msg) => logs.push({ level, msg }),
@@ -973,11 +973,11 @@ describe('the send gate (#266 BLOCKER-2 / MAJOR-3) — no automated line into a 
 
 // Adversarial pass (2026-08-31): over SSH the pane is drawn by a REMOTE host and
 // may be a shell, pager, REPL, or auth/confirm prompt — none of which canSendNow
-// (a denylist of Claude chrome) refuses. An SSH watchdog (requireClaudeChrome)
+// (a denylist of Claude chrome) refuses. An SSH watchdog (requireCliChrome)
 // must require positive Claude input chrome before it types, and must read the
 // gate RAW (the dim companion is remote-controlled). These pin BLOCKER-2 and
 // MAJOR-2 (claude-exited-to-shell).
-describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
+describe('SessionWatchdog — SSH send hardening (requireCliChrome)', () => {
   function drivenToDue(t: ReturnType<typeof makeAdapter>, wd: SessionWatchdog) {
     isRateLimited.mockReturnValue(true)
     isWorking.mockReturnValue(false)
@@ -989,18 +989,18 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   }
 
   it('does NOT send when the remote pane shows no Claude chrome (a bare shell / auth prompt), even though the retry is due', () => {
-    const t = makeAdapter({ requireClaudeChrome: true })
+    const t = makeAdapter({ requireCliChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(false) // e.g. "developer@rocky:~$ "
     drivenToDue(t, wd)
     wd.tick()
     expect(t.sent).toHaveLength(0)
     expect(wd.getState().attempts).toBe(0) // deferred, no attempt consumed
-    expect(t.logs.some((l) => l.msg.includes('not showing Claude'))).toBe(true)
+    expect(t.logs.some((l) => l.msg.includes("not showing the session's CLI"))).toBe(true)
   })
 
   it('DOES send when Claude chrome is present and the pane is sendable', () => {
-    const t = makeAdapter({ requireClaudeChrome: true })
+    const t = makeAdapter({ requireCliChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(true)
     canSendNow.mockReturnValue({ ok: true })
@@ -1012,7 +1012,7 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   })
 
   it('reads the gate RAW over SSH — canSendNow is called WITHOUT the remote-controlled non-dim companion', () => {
-    const t = makeAdapter({ requireClaudeChrome: true })
+    const t = makeAdapter({ requireCliChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(true)
     drivenToDue(t, wd)
@@ -1022,7 +1022,7 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   })
 
   it('a local session is unchanged: no chrome precondition, non-dim companion still used', () => {
-    const t = makeAdapter() // requireClaudeChrome undefined
+    const t = makeAdapter() // requireCliChrome undefined
     const wd = new SessionWatchdog('local1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(false) // must be IGNORED for local
     drivenToDue(t, wd)
