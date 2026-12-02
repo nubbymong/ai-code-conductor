@@ -226,8 +226,11 @@ export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md']
  *  label). This computer knows no email of a Codex account: a machine's
  *  folder is taken as its account's by the folder (folderMatch). Throws
  *  while the registry does not read, so a launch says so rather than "not
- *  on this computer". */
-async function codexHostProfiles(): Promise<Array<{ id: string; name?: string }>> {
+ *  on this computer". Fix round 2: one that starts no session here now
+ *  (made inactive, or blocked until its sign-in here is confirmed) is listed
+ *  `stopped`, so a tab on it starts none there either, as a launch here,
+ *  Switch Account and the notice's list refuse it. */
+async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; stopped?: true }>> {
   const service = (await import('../../provider-accounts')).getAccountsService()
   const snap = service?.snapshot()
   if (!snap || snap.registry.mode !== 'ready') throw new Error('the Codex accounts of this computer did not read')
@@ -235,7 +238,8 @@ async function codexHostProfiles(): Promise<Array<{ id: string; name?: string }>
     .filter((a) => a.providerId === CODEX_PROVIDER && a.lifecycle !== 'archived' && !a.external && isOpaqueId(a.id, 'account'))
     .map((a) => {
       const name = snap.identities.find((i) => i.id === a.identityId)?.friendlyName?.trim() || a.providerLabel?.trim()
-      return name ? { id: a.id, name } : { id: a.id }
+      const stopped = a.lifecycle !== 'active' || a.operationalState === 'blocked'
+      return { id: a.id, ...(name ? { name } : {}), ...(stopped ? { stopped: true as const } : {}) }
     })
 }
 

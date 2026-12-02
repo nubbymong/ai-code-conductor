@@ -46,10 +46,11 @@ interface Props {
   onMachine?: boolean
   /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on another machine, the
    *  Codex account it runs on there (each signs in on the machine from the
-   *  Machines page), or '' for the machine's own Codex sign-in. Fix round 1:
-   *  `stopped`, the account chosen is the one an edited config was saved on,
-   *  and it cannot start a session now. */
-  machineAccount?: { value: string; options: ReadonlyArray<{ id: string; name: string }>; stopped?: boolean; onChange: (id: string) => void }
+   *  Machines page), or '' for the machine's own Codex sign-in. Fix round 2:
+   *  `notice`, what the user must act on about the account chosen (the one
+   *  an edited config was saved on, which starts no session now: a tab on it
+   *  starts nothing), said as the local picker says it. */
+  machineAccount?: { value: string; options: ReadonlyArray<{ id: string; name: string }>; notice?: AccountNotice; onChange: (id: string) => void }
 }
 
 /** The machine account choice's words for the machine's own sign-in. */
@@ -143,13 +144,17 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
             <option value="">{MACHINE_OWN_SIGN_IN}</option>
             {machineAccount.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
-          <div className="mt-1 text-xs leading-snug text-[var(--text-muted)]" data-testid="codex-machine-sign-in">
-            {machineAccount.stopped
-              ? 'This config was saved on this account, which cannot start a session now: make it active again in Settings, Accounts, or pick another account.'
-              : machineAccount.value
+          {machineAccount.notice ? (
+            <div className="mt-2 rounded-[9px] border p-3 text-xs leading-snug" style={warnBox} data-testid="codex-machine-account-notice">
+              {notice(machineAccount.notice)}
+            </div>
+          ) : (
+            <div className="mt-1 text-xs leading-snug text-[var(--text-muted)]" data-testid="codex-machine-sign-in">
+              {machineAccount.value
                 ? 'Sign this account in on that machine first, on the Machines page; a session on it there starts only once it is signed in there.'
                 : 'Sign Codex in on that machine before you start this config.'}
-          </div>
+            </div>
+          )}
         </div>
       )}
       {account?.available && !account.noAccount && !onMachine && (

@@ -132,12 +132,12 @@ function answer(c: ExecCall): FakeAnswer {
   }
 }
 
-function plugIn(): void {
+function plugIn(machines?: RemoteMachines): void {
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({ remoteSessionsThroughHelper: true }),
-    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    machines: machines ?? { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -157,6 +157,7 @@ async function until(ok: () => boolean, ms = 4000): Promise<void> {
 
 const launchOf = () => holder.launch as { argv?: string[]; env?: Record<string, string> } | null
 const notices = () => sent.filter(([ch]) => ch === IPC.REMOTE_ACCOUNT_NOTICE).map(([, d]) => d as HostAccountNotice)
+const shown = (id: string) => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
 const CODEX_TAB = { provider: 'codex' as const, codexOptions: { permissionsPreset: 'standard' as const } }
 
 function start(id: string, extra: Record<string, unknown> = {}): IPty {
@@ -229,6 +230,41 @@ describe('a Codex tab\'s account on its machine', () => {
     expect(ssh.scripts()).not.toContain('accounts')
     expect(ssh.scripts()).not.toContain('account')
     expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // Plan phase 4 fix round 2: an account this computer starts no session on
+  // now (made inactive, or blocked) starts none on a machine either, even
+  // while it is signed in there.
+  it('on an account that needs attention on this computer: nothing starts though it is signed in there, the machine is not read, and the tab says why with no notice', async () => {
+    codexHeld = CODEX_PROFILES.map((p) => (p.id === WORK ? { ...p, stopped: true as const } : p))
+    const id = 'codex-on-parked-work'
+    start(id, { providerAccountId: WORK })
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    await until(() => shown(id).includes(note))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts()).toEqual([])
+    expect(launchOf()).toBeNull()
+    expect(notices()).toEqual([])
+    forgetRemoteHelperTab(id)
+  })
+
+  it('on such an account, a session kept for the tab there is still attached, and nothing is launched', async () => {
+    const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+    plugIn({ findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines)
+    codexHeld = CODEX_PROFILES.map((p) => (p.id === WORK ? { ...p, stopped: true as const } : p))
+    const id = 'codex-kept-parked'
+    holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launch = { t: 'term.launch' }
+    holder.child = 'running'
+    kept = [{ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }]
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, ...CODEX_TAB, providerAccountId: WORK }, 100, 30) as IPty
+    expect(pty).not.toBeNull()
+    await until(() => holder.attaches > 0)
+    expect(ssh.scripts()).toEqual(['list', 'bridge'])
+    expect(notices()).toEqual([])
+    expect(holder.launch).toEqual({ t: 'term.launch' })
     pty.kill()
     forgetRemoteHelperTab(id)
   })

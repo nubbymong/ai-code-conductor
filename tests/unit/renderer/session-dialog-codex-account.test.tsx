@@ -38,7 +38,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
-import { snapshot, provider, work, old, local, parked } from './accounts-snapshot-harness'
+import { snapshot, provider, work, old, local, parked, gone } from './accounts-snapshot-harness'
 import LaunchAckConfirm, { LAUNCH_ACK_ARM_MS } from '../../../src/renderer/components/LaunchAckConfirm'
 import { useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
@@ -358,21 +358,56 @@ describe('F9: what holds a new Codex config back', () => {
 
   // Plan phase 4 fix round 1 (review MINOR): an edit keeps the machine account
   // a config was saved on, as an edit of a local config keeps what is stored,
-  // even while that account cannot start a session; the dialog shows it.
+  // even while that account cannot start a session. Fix round 2: the dialog
+  // says so in the local picker's words, and a tab on it starts nothing
+  // (launch-account.test.ts, host-accounts-codex.test.ts).
+  const onMachineConfig = (providerAccountId: string) => ({ id: 'c-m', provider: 'codex', sessionType: 'ssh', label: 'codex-remote', workingDirectory: '', color: '', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId })
+  const machineSelect = () => container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+  const machineNotice = () => container.querySelector('[data-testid="codex-machine-account-notice"]')
   it.each([
     ['made inactive', parked.id, 'Parked'],
-    ['needing attention', old.id, 'Old'],
-  ])('an edit of a Codex config on another machine whose account is %s keeps that account when only its name changes', (_why, id, name) => {
-    const onMachine = { id: 'c-m', provider: 'codex', sessionType: 'ssh', label: 'codex-remote', workingDirectory: '', color: '', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId: id }
-    const onConfirm = render({ initial: onMachine })
-    const sel = container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+    ['blocked until its sign-in here is confirmed', old.id, 'Old'],
+    ['archived', gone.id, 'Gone'],
+  ])('an edit of a Codex config on another machine whose account is %s says it needs attention, and keeps that account when only its name changes', (_why, id, name) => {
+    const onConfirm = render({ initial: onMachineConfig(id) })
+    const sel = machineSelect()
     expect(sel.value).toBe(id)
-    expect(sel.selectedOptions[0].textContent).toBe(`${name} (cannot start now)`)
-    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toBe('This config was saved on this account, which cannot start a session now: make it active again in Settings, Accounts, or pick another account.')
+    expect(sel.selectedOptions[0].textContent).toBe(`${name} (Needs attention)`)
+    expect(machineNotice()!.textContent).toBe('This account needs attention. Open Accounts.')
+    expect(machineNotice()!.querySelector('button')!.textContent).toBe('Open Accounts')
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')).toBeNull()
     setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-remote-renamed')
     submit()
     expect(onConfirm).toHaveBeenCalledTimes(1)
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ label: 'codex-remote-renamed', provider: 'codex', sessionType: 'ssh', providerAccountId: id })
+  })
+
+  it('before the accounts snapshot arrives, the saved machine account is listed but not judged; once it arrives, an inactive one is said to need attention and an active one is not', () => {
+    useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+    render({ initial: onMachineConfig(work.id) })
+    expect(machineSelect().value).toBe(work.id)
+    expect(machineSelect().selectedOptions[0].textContent).toBe('The saved account')
+    expect(machineNotice()).toBeNull()
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toMatch(/^Sign this account in on that machine first/)
+    // It arrives: the account is active, so it is offered by its name, with nothing to act on.
+    act(() => { useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true }) })
+    expect(machineSelect().selectedOptions[0].textContent).toBe('Work')
+    expect(machineNotice()).toBeNull()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+    render({ initial: onMachineConfig(parked.id) })
+    expect(machineSelect().selectedOptions[0].textContent).toBe('The saved account')
+    expect(machineNotice()).toBeNull()
+    act(() => { useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true }) })
+    expect(machineSelect().selectedOptions[0].textContent).toMatch(/ \(Needs attention\)$/)
+    expect(machineNotice()!.textContent).toBe('This account needs attention. Open Accounts.')
+  })
+
+  it('a saved machine account the snapshot no longer holds is named as removed and needs attention', () => {
+    render({ initial: onMachineConfig('acc-removed') })
+    expect(machineSelect().selectedOptions[0].textContent).toBe('An account that was removed (Needs attention)')
+    expect(machineNotice()!.textContent).toBe('This account needs attention. Open Accounts.')
   })
 
   it('an edit of a Codex config on another machine re-pointed to the machine\'s own sign-in saves no account', () => {

@@ -324,7 +324,7 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     expect(a?.settingsCopy).toBeUndefined()
   })
 
-  it('this computer\'s Codex accounts are every registry Codex account not archived and not its own ~/.codex, named as the app names them', async () => {
+  it('this computer\'s Codex accounts are every registry Codex account not archived and not its own ~/.codex, named as the app names them; one that starts no session now is marked so', async () => {
     const snapshot = {
       registry: { mode: 'ready' },
       identities: [{ id: 'idn-1', friendlyName: ' Work ', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],
@@ -335,6 +335,9 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
         { id: 'acct-00000000000000a4', providerId: 'codex', identityId: 'idn-1', lifecycle: 'archived', external: false },
         { id: 'acct-00000000000000a5', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: true },
         { id: 'acct-00000000000000a6', providerId: 'claude', identityId: 'idn-1', lifecycle: 'active', external: false },
+        // Fix round 2: listed, but marked as starting no session now.
+        { id: 'acct-00000000000000a7', providerId: 'codex', identityId: 'idn-2', lifecycle: 'inactive', external: false, providerLabel: 'Parked' },
+        { id: 'acct-00000000000000a8', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', operationalState: 'blocked', external: false, providerLabel: 'Held' },
       ],
     }
     const pa = await import('../../../../src/main/provider-accounts')
@@ -344,6 +347,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
         { id: 'acct-00000000000000a1', name: 'Work' },
         { id: 'acct-00000000000000a2', name: 'Second' },
         { id: 'acct-00000000000000a3' },
+        { id: 'acct-00000000000000a7', name: 'Parked', stopped: true },
+        { id: 'acct-00000000000000a8', name: 'Held', stopped: true },
       ])
       // A registry that does not read is said as such, never as no accounts.
       spy.mockReturnValue({ snapshot: () => ({ ...snapshot, registry: { mode: 'recovery', reason: 'unreadable' } }) } as never)

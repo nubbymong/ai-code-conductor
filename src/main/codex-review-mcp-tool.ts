@@ -15,7 +15,7 @@ import { isHomeOrAncestor } from './path-utils'
 import { tryGetProviderPackage } from './providers/core'
 import type { AccountsService, ProviderRemoteReview, ProviderReviewOperations, ReviewUsage, ReviewRunResult } from './providers/core'
 import { getAccountsService } from './provider-accounts'
-import { providerLaunchRefusal } from './provider-launch-gate'
+import { providerLaunchRefusal, providerProbeRefusal } from './provider-launch-gate'
 import type { ProviderId, ProviderLaunchRefusal } from '../shared/providers'
 import { recordReview } from './codex-review-usage'
 import { logInfo } from './debug-logger'
@@ -644,11 +644,13 @@ function runningAppRemoteClaudeDeps(host: RemoteReviewHost | null): RemoteReview
  *  its machine's record names Claude Code (its last Check found it there).
  *  Fix round 1: and Claude Code is on here, by main's one launch rule, as the
  *  local offer (reviewReady) and the other direction (codexEnabled) are
- *  gated: a call while it is off would only be refused. */
+ *  gated: a call while it is off would only be refused. Fix round 2: asked
+ *  in its silent form (providerProbeRefusal), since an offer starts nothing:
+ *  a connection made while Claude Code is off logs no launch refusal. */
 export function remoteClaudeReviewReady(
   target: RemoteReviewTarget | null,
   host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost,
-  launchRefusal: (providerId: ProviderId) => ProviderLaunchRefusal | null = providerLaunchRefusal,
+  launchRefusal: (providerId: ProviderId) => ProviderLaunchRefusal | null = providerProbeRefusal,
 ): boolean {
   if (launchRefusal('claude') !== null) return false
   return remoteClaudeReviewOffered(target, host)

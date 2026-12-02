@@ -450,10 +450,11 @@ export function removeListing(acc: HostMachineAccounts | undefined, nameOf: (pro
 /** 2.1.3-beta.25 plan phase 4: two providers' Remove listings as one, since
  *  Remove signs out every provider's folders there: `b` (another provider's,
  *  Codex's) joins `a` only once it was read; the folders of accounts this
- *  computer no longer holds are one counted item. Fix round 1: it counts as
- *  read only when both were read (Remove's not-answering question says each
- *  provider's part in its own words: removeNotAnsweringText), and it names
- *  each provider's machine-own account. */
+ *  computer no longer holds are one counted item. Fix round 1: it names each
+ *  provider's machine-own account. Fix round 2: its `read` is `a`'s (a `b`
+ *  never read is not joined); whether each provider was read is said by
+ *  Remove's not-answering question from each part's own listing
+ *  (RemovePart, removeNotAnsweringText), never from this one. */
 export function joinListings(a: RemoveListing, b: RemoveListing): RemoveListing {
   if (!b.read) return a
   const othersOf = (l: RemoveListing): number => l.signedIn.find((x) => x.key === 'others')?.count ?? 0
@@ -465,7 +466,7 @@ export function joinListings(a: RemoveListing, b: RemoveListing): RemoveListing 
     signedIn: others > 0 ? [...named, { key: 'others', name: notHeldName(others), count: others }] : named,
     own: owns.length > 0 ? joinNames(owns.map((l) => l.own as string)) : null,
     ...(ownCount > 1 ? { ownCount } : {}),
-    read: a.read && b.read,
+    read: a.read,
     elsewhere: a.elsewhere + b.elsewhere,
     earlier: [...a.earlier, ...b.earlier],
     oldMarker: [...a.oldMarker, ...b.oldMarker],

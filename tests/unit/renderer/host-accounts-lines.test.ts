@@ -448,9 +448,11 @@ describe('each provider\'s own words for its sign-in on a machine', () => {
     expect(removeNotAnsweringText('Pi', [claude, { ...unread, holdsNone: true }])).not.toContain('Codex')
   })
 
-  it('two listings joined count as read only when both were read, and name each machine\'s own sign-in', () => {
+  it('two listings joined keep the first one\'s read (each provider\'s not-read sentence comes from its own part), never join one not read, and name each machine\'s own sign-in', () => {
     expect(joinListings(listing({ read: false }), listing({ signedIn: [{ key: 'acct-1', name: 'Spare' }] })).read).toBe(false)
     expect(joinListings(listing(), listing({ signedIn: [{ key: 'acct-1', name: 'Spare' }] })).read).toBe(true)
+    const first = listing({ signedIn: [{ key: 'p1', name: 'Work' }] })
+    expect(joinListings(first, listing({ read: false, signedIn: [{ key: 'acct-1', name: 'Spare' }] }))).toBe(first)
     const both = joinListings(listing({ own: 'Work' }), listing({ own: 'Spare' }))
     expect(both).toMatchObject({ own: 'Work and Spare', ownCount: 2 })
     expect(ownStaysText(both.own as string, 'Rocky', both.ownCount)).toBe('Work and Spare are signed in there by Rocky\'s own sign-ins, which Remove leaves as they are.')

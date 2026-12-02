@@ -195,6 +195,34 @@ export function accountFieldState(snapshot: AccountsSnapshot | null, providerId:
   return { options, unlisted, selected, needsAck: !!selected && launchNeedsAcknowledgement(selected), notice }
 }
 
+/**
+ * Plan phase 4 fix round 2 (aicc_planning#482): a registry account (Codex)
+ * that a tab on another machine is saved on, judged as a launch here judges
+ * it (describeLaunchFailure): NEEDS_ATTENTION while it starts no session now
+ * (made inactive or archived, or blocked until its sign-in here is
+ * confirmed), as a launch here, Switch Account and the notice's list refuse
+ * it. Null when it may start, and before the snapshot has arrived: nothing
+ * is judged then. An id the snapshot does not hold, or this computer's own
+ * sign-in, is main's to refuse: it says the account is not on this computer
+ * and offers the accounts signed in on that machine.
+ */
+export function machineAccountNotice(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string | undefined): AccountNotice | null {
+  if (!snapshot || !accountId) return null
+  const a = snapshot.accounts.find((x) => x.id === accountId && x.providerId === providerId)
+  if (!a || a.external) return null
+  return a.lifecycle !== 'active' || a.operationalState === 'blocked' ? NEEDS_ATTENTION : null
+}
+
+/** The line a tab on another machine starts nothing with for its saved
+ *  account (machineAccountNotice), as a launch here says it; null to spawn
+ *  (main checks again, and refuses the same). Null while the provider is off
+ *  or not set up: main's refusal says why, as for a launch here. */
+export function machineAccountLaunchRefusal(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string | undefined): string | null {
+  if (providerOffForLaunch(providerId, snapshot)) return null
+  const n = machineAccountNotice(snapshot, providerId, accountId)
+  return n ? `Not started: ${noticeText(n)}` : null
+}
+
 /** "Codex 0.150.2 is too old for this app..." for a CLI discovery found and
  *  judged too old. Main keeps the CLI it proved until it checks again, so
  *  updating alone does not reach a restarted session. "Check again" in

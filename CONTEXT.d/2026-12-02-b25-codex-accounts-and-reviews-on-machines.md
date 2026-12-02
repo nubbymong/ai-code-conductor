@@ -40,3 +40,13 @@ session there can ask for a Claude review that runs on the machine.
   A Check reads the version of Claude Code there, and a Claude review there is refused while
   that version is unread or older than the app runs. Switch Account's Feature Guide text and
   tip cover Codex sessions, and the usage page counts Codex accounts to sign in on a machine.
+- **Fix round 2.** A tab on another machine on a Codex account that starts no session on
+  this computer now (made inactive or archived, or blocked until its sign-in here is
+  confirmed) starts nothing there either, as a launch here and Switch Account already refuse
+  one: the renderer refuses it before the spawn, in the words a launch here uses (once the
+  accounts snapshot has arrived), and main refuses it too (the Codex package lists an
+  inactive or blocked account `stopped`, and an archived one not at all, as before; the tab's
+  note says why, with no notice, and an attach to a session kept for the tab still goes on).
+  The session dialog judges a saved machine account only once the snapshot has arrived, and
+  marks one it does not offer (Needs attention). The remote
+  `claude_review` offer asks the silent form of the launch rule, so an offer logs no refusal.

@@ -38,11 +38,17 @@ const prepareLaunch = vi.hoisted(() => vi.fn(async () => ({ ok: false, code: 'no
 vi.mock('../../../src/main/provider-accounts', () => ({
   getAccountsService: () => ({ reviewReady: () => true, prepareLaunch }),
 }))
-// A provider switched off here: main's one launch rule refuses it (a test sets it).
-const offHere = vi.hoisted(() => ({ ids: new Set<string>() }))
+// A provider switched off here: main's one launch rule refuses it (a test sets
+// it), in both its forms; the logged form's refusals are kept, as the app log
+// would keep them (fix round 2: an offer asks the silent form).
+const offHere = vi.hoisted(() => ({ ids: new Set<string>(), logged: [] as string[] }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({
-  providerLaunchRefusal: (id: string) => (offHere.ids.has(id) ? { code: 'disabled', message: `${id} is off.` } : null),
-  providerProbeRefusal: () => null,
+  providerLaunchRefusal: (id: string) => {
+    if (!offHere.ids.has(id)) return null
+    offHere.logged.push(id)
+    return { code: 'disabled', message: `${id} is off.` }
+  },
+  providerProbeRefusal: (id: string) => (offHere.ids.has(id) ? { code: 'disabled', message: `${id} is off.` } : null),
 }))
 vi.mock('../../../src/main/providers/core', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/providers/core')>()
@@ -127,6 +133,7 @@ const links: FakeLink[] = []
 beforeEach(async () => {
   machine.value = MACHINE
   offHere.ids.clear()
+  offHere.logged.length = 0
   runningProof.value = null
   run.mockClear()
   read.mockClear()
@@ -241,6 +248,8 @@ describe('claude_review for a Codex session through the session helper', () => {
     const link = stream('rr-mcp-c3', 'codex')
     expect((await link.tools()).map((t) => t.name)).not.toContain('claude_review')
     expect(run).not.toHaveBeenCalled()
+    // Fix round 2 (review NIT): an offer starts nothing, so it logs no launch refusal.
+    expect(offHere.logged).toEqual([])
   })
 
   it('is not offered while the machine\'s record names no Claude Code', async () => {

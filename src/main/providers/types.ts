@@ -335,8 +335,11 @@ export interface RemoteAccounts {
    *  `profileId`. */
   readonly accountOption?: 'profileId' | 'providerAccountId'
   /** The provider's accounts on this computer, in their order, each with
-   *  the email it is signed in as, when this computer knows it. */
-  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string }>>
+   *  the email it is signed in as, when this computer knows it. Plan phase 4
+   *  fix round 2: `stopped`, an account this computer starts no session on
+   *  now (Codex: made inactive, or blocked until its sign-in here is
+   *  confirmed); it is still listed, and a tab on it starts nothing there. */
+  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true }>>
   /** A sign-in's files: the host's own, and an account folder's. */
   readonly files: { readonly own: RemoteSignInFiles; readonly folder: RemoteSignInFiles }
   /** The keys of a sign-in's fields: the account its identity file names,

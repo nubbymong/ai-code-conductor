@@ -40,7 +40,7 @@ import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
@@ -1267,6 +1267,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             startSpawn(resolvedProfileId, step.fields, failure)
           }
+          // Plan phase 4 fix round 2: a tab on another machine on a registry
+          // account this computer starts no session on now (made inactive,
+          // archived or blocked) starts nothing, saying so as a launch here
+          // does; main refuses the same. Judged once the snapshot has arrived.
+          const launchOnMachineAccount = async (resolvedProfileId: string | undefined, account: LaunchAccountFields) => {
+            const snapshot = await accountsSnapshotWhenLoaded()
+            if (disposed) return
+            const refusal = provider ? machineAccountLaunchRefusal(snapshot, provider, account.providerAccountId) : null
+            if (refusal) { settleOwnStart('nothing-started', refusal); return }
+            startSpawn(resolvedProfileId, account, {})
+          }
           const doSpawn = (resolvedProfileId: string | undefined) => {
             if (provider === 'codex' && !shellOnly && !ssh) { void launchCodex(resolvedProfileId); return }
             // 2.1.3-beta.25 plan phase 4: a tab on another machine of a provider
@@ -1274,7 +1285,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // its account as such; main binds it to that account's own sign-in
             // there (a sign-in tab's too). With none, the machine's own sign-in.
             // Nothing of this computer's sign-in is resolved or confirmed for it.
-            startSpawn(resolvedProfileId, remoteSpawnAccount(session, provider, !!ssh), {})
+            const onMachine = remoteSpawnAccount(session, provider, !!ssh)
+            // A sign-in tab starts no session on the account: it is not judged.
+            if (onMachine.providerAccountId && !session?.remoteAccountSignIn) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }
+            startSpawn(resolvedProfileId, onMachine, {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted
           // account gate leaves the session unspawned and re-gates on remount.

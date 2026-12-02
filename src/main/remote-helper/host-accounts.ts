@@ -58,8 +58,9 @@ export interface HostAccountsContext {
   now?: () => number
 }
 
-/** One of this computer's accounts, as the provider package lists it. */
-export type HostProfile = { id: string; accountEmail?: string; name?: string }
+/** One of this computer's accounts, as the provider package lists it
+ *  (`stopped`: RemoteAccounts.profiles). */
+export type HostProfile = { id: string; accountEmail?: string; name?: string; stopped?: true }
 
 /** What one read found: the machine's own sign-in (null: none), each
  *  account folder's there that holds this install's marker, by profile id,
@@ -390,6 +391,20 @@ export function accountAliasesOf(settings: Readonly<Record<string, unknown>> | n
 export function accountNamer(profiles: readonly HostProfile[], aliases?: Readonly<Record<string, string>>): (profileId: string) => string {
   const nameOf = hostAccountNamer(profiles, aliases)
   return (id) => stripSpoofableText(nameOf(id), 120)
+}
+
+/**
+ * Plan phase 4 fix round 2: why a tab on account `profileId` starts nothing
+ * on its machine, on this computer's own word, before the machine is read:
+ * its provider lists it `stopped` (Codex: made inactive, or blocked until its
+ * sign-in here is confirmed), so it starts no session here either, and a
+ * Switch Account and the notice's list never offer it. Null otherwise. Said
+ * in the tab only: no notice, since signing it in there does not help.
+ */
+export function stoppedAccountText(profiles: readonly HostProfile[] | null, profileId: string, aliases?: Readonly<Record<string, string>>): string | null {
+  if (!profiles?.some((p) => p.id === profileId && p.stopped === true)) return null
+  const who = sentenceStart(accountNamer(profiles, aliases)(profileId))
+  return `${who} needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.`
 }
 
 /**

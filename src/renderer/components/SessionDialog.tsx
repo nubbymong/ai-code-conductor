@@ -15,8 +15,8 @@ import { secretValueProblem, secretPlacementProblem } from '../../shared/command
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { parseDockerPostCommand } from '../../shared/container-command'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
-import { useProviderAccountsStore, externalSignInRetiring } from '../stores/providerAccountsStore'
-import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail } from '../utils/launchAccount'
+import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
+import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION } from '../utils/launchAccount'
 import { ClaudeGlyph, CodexGlyph } from './sidebar/Badges'
 import { CLAUDE_OFF_LAUNCH_REASON, CODEX_OFF_LAUNCH_REASON, CODEX_NOT_SET_UP_LAUNCH_REASON } from '../hooks/useLaunchConfig'
 import { PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
@@ -290,12 +290,20 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const [machineAccountPick, setMachineAccountPick] = useState<string | null>(null)
   // Fix round 1: an edit of a config saved on another machine keeps the
   // account it was saved on, as an edit of a local one keeps what is stored,
-  // even while that account cannot start a session (made inactive, or it
-  // needs attention): it is listed, marked so, and never dropped unasked.
+  // even while that account cannot start a session: it is listed and never
+  // dropped unasked. Fix round 2: judged only once the snapshot has arrived,
+  // as the local picker judges (accountFieldState); one the machine's list
+  // does not offer then is "(Needs attention)", in the local picker's words,
+  // and a tab on it starts nothing (machineAccountLaunchRefusal, and main).
   const savedOnMachine = isEdit && initial?.sessionType === 'ssh' && initial.providerAccountId ? initial.providerAccountId : undefined
-  const savedStopped = !!savedOnMachine && !machineActive.some((a) => a.id === savedOnMachine)
-  const machineAccounts = savedStopped && savedOnMachine
-    ? [...machineActive, { id: savedOnMachine, name: `${machineListed.find((a) => a.id === savedOnMachine)?.name ?? 'The saved account'} (cannot start now)` }]
+  const savedUnoffered = !!savedOnMachine && !machineActive.some((a) => a.id === savedOnMachine)
+  const savedNeedsAttention = savedUnoffered && !!accountsSnapshot
+  const savedView = savedOnMachine ? accountsSnapshot?.accounts.find((a) => a.id === savedOnMachine && a.providerId === uiProvider) : undefined
+  const savedLabel = !accountsSnapshot
+    ? 'The saved account'
+    : `${savedView ? accountDisplayName(accountsSnapshot, savedView) : 'An account that was removed'} (Needs attention)`
+  const machineAccounts = savedUnoffered && savedOnMachine
+    ? [...machineActive, { id: savedOnMachine, name: savedLabel }]
     : machineActive
   // Untouched: the account it was saved on, when a machine offers it; else the machine's own.
   const machineAccountId = machineAccountPick ?? savedOnMachine ?? (machineActive.some((a) => a.id === initial?.providerAccountId) ? initial?.providerAccountId ?? '' : '')
@@ -1404,7 +1412,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       }}
                       tooOld={codexTooOld}
                       onMachine={codexOnMachine}
-                      machineAccount={{ value: machineAccountId, options: machineAccounts, stopped: savedStopped && machineAccountId === savedOnMachine, onChange: (id) => setMachineAccountPick(id) }}
+                      machineAccount={{ value: machineAccountId, options: machineAccounts, ...(savedNeedsAttention && machineAccountId === savedOnMachine ? { notice: NEEDS_ATTENTION } : {}), onChange: (id) => setMachineAccountPick(id) }}
                       account={{
                         available: !!accountsSnapshot,
                         value: codexAccountId,
