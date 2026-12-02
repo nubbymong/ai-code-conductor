@@ -133,11 +133,9 @@ uses, so treat it as shared across accounts. Isolation also stops at this
 machine: a usual SSH session uses the remote's own login, and a Claude Code tab
 through the session helper (preview) uses its account's own sign-in on that
 machine. CCC does not sign an account in for you: Claude Code signs in from the
-account's own stored login exactly as it does in a normal terminal. The one
-exception is renewal: for a Claude Code account that nothing on this computer is
-using, the app's slow background check of idle accounts renews a sign-in that is
-still valid, at the address Claude Code itself uses (PRIVACY.md lists it).
-Opening the Usage page renews nothing.
+account's own stored login exactly as it does in a normal terminal. The app
+never renews a sign-in itself either: Claude Code renews an account's sign-in
+when a session opens on it.
 
 ## Choosing your assistants (Claude Code and Codex)
 
@@ -646,11 +644,13 @@ as the allowance is used and says how much is used, as claude.ai does. Each
 Codex account shows its 5-hour and weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);
-- otherwise, for an account signed in with ChatGPT, from a short check CCC
-  asks Codex to run in that account's own folder when you open the page
-  or use the card's **Read usage again** (about a second, one account
-  at a time). It never runs for an API-key account, for *This computer's
-  Codex*, or for an account a session or review is using;
+- otherwise, for an account signed in with ChatGPT, from a short check
+  that CCC's slow background check of idle accounts asks Codex to run in
+  that account's own folder (about a second; one request at a time, at
+  least 10 minutes apart, each account at most once every 3 hours).
+  Opening the page asks for nothing. It never runs for an API-key account,
+  for *This computer's Codex*, or for an account a session or review is
+  using;
 - otherwise from the account's latest session, marked **As of** with its age.
 
 An account with no session yet says its allowance shows after the first one;
