@@ -1,4 +1,5 @@
 import React from 'react'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import type { CustomCommand } from '../../stores/commandStore'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
@@ -28,6 +29,7 @@ export default function ArgsPopover({ cmd, rect, onRun, onSetDefault, onClose }:
   }, [cmd.lastCustomArgs, cmd.defaultArgs])
 
   const [checked, setChecked] = React.useState<Set<string>>(initialChecked)
+  useMenuOccludesNativePanes()
   const [customArgs, setCustomArgs] = React.useState<string[]>([])
   const [inputVal, setInputVal] = React.useState('')
   const popoverRef = React.useRef<HTMLDivElement>(null)

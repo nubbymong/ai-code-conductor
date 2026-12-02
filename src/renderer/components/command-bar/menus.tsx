@@ -1,5 +1,5 @@
 import React from 'react'
-import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import type { CustomCommand, CommandSection, CommandBand } from '../../stores/commandStore'
 import type { CoreToolId, CommandBarOverflow } from '../../stores/commandBarStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
@@ -40,6 +40,7 @@ export function Menu({ x, y, onClose, children, ariaLabel, returnFocusTo, testId
   returnFocusTo?: HTMLElement | null; testId?: string
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
   const pos = usePlacement(x, y, ref)
   React.useEffect(() => {
     const el = ref.current

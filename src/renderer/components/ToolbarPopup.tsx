@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 
 interface PopupSection {
   title: string
@@ -24,6 +25,7 @@ interface Props {
 
 export default function ToolbarPopup({ sections, onSelect, onClose, alignRight }: Props) {
   const popupRef = useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {

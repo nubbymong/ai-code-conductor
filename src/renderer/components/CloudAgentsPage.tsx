@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCloudAgentStore, setupCloudAgentListener, agentProviderOf, agentLaunchBlockedReason } from '../stores/cloudAgentStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import type { CloudAgent, CloudAgentStatus } from '../types/electron'
 import { StatusDot, type SessionState } from './ui/StatusDot'
@@ -114,6 +115,7 @@ function ContextMenu({ x, y, agent, onClose }: {
   // provider is switched off.
   const retryBlocked = useRetryBlocked(agent)
   const menuRef = useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
   const isRunning = agent.status === 'running' || agent.status === 'pending'
 
   useEffect(() => {

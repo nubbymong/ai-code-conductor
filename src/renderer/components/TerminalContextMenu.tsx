@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 
 // Explicit right-click menu for terminals — the fail-safe half of the
 // right-click fix. It appears exactly when a blind action would be wrong:
@@ -25,6 +26,7 @@ interface Props {
 
 export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onPaste, onRepaint, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
 
   // Clamp into the viewport after first paint (below-right of the pointer when
   // it fits; flipped/pinned otherwise). Rendered transparent until positioned.

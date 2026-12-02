@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useGitHubStore } from '../stores/githubStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useClaudeOff, CLAUDE_OFF_ACCOUNTS_LINE } from '../lib/claudeOff'
 import { usesCodex } from '../onboarding/provider-choice'
 import { formatCredits, formatBilledUsd, selectUsagePool } from '../lib/ai-usage-format'
@@ -136,6 +137,7 @@ function AiUsagePopoverBody({
   anchor?: { right: number; bottom: number } | null
 }) {
   const aiUsage = useGitHubStore((s) => s.aiUsage)
+  useMenuOccludesNativePanes()
   const aiUsageStatus = useGitHubStore((s) => s.aiUsageStatus)
   const aiUsageCycle = useGitHubStore((s) => s.aiUsageCycle)
   const loadAiUsage = useGitHubStore((s) => s.loadAiUsage)

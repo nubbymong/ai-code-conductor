@@ -1,5 +1,6 @@
 import React, { useRef } from 'react'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { MULTI_SPAWN_POPOVER_WIDTH, placeMultiSpawnPopover, type PopoverAnchor } from '../../utils/multiSpawn'
 
 export interface MultiSpawnPopoverProps {
@@ -40,6 +41,8 @@ export default function MultiSpawnPopover({
 }: MultiSpawnPopoverProps) {
   const ref = useRef<HTMLDivElement>(null)
   useClickOutside(ref, onClose)
+  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
+  useMenuOccludesNativePanes()
   const { left, top, above } = placeMultiSpawnPopover(anchor, {
     width: typeof window === 'undefined' ? 1024 : window.innerWidth,
     height: typeof window === 'undefined' ? 768 : window.innerHeight,

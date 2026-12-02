@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Session } from '../../stores/sessionStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { placeMenu, type MenuPlacement } from '../../utils/menuPlacement'
 import type { SwitchAccountItem } from '../../utils/switchAccountItems'
 import { pinMenuLabel, PIN_WHILE_RUNNING_HINT, WATCHDOG_CHECK_ITEMS, WATCHDOG_RUNTIME_HINT, WATCHDOG_UNAVAILABLE_HINT } from './sessionsPanelState'
@@ -76,6 +77,8 @@ export default function SessionContextMenu({
 }: SessionContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
   useClickOutside(menuRef, onDismiss)
+  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
+  useMenuOccludesNativePanes()
   const [accountOpen, setAccountOpen] = useState(false)
 
   const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1 && !!onSwitchAccount

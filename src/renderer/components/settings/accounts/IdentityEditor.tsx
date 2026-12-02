@@ -20,6 +20,7 @@ import { canonicaliseEmail } from '../../../../shared/account-chip-color'
 import { useResolvedTheme } from '../../../hooks/useThemeController'
 import { useSettingsStore } from '../../../stores/settingsStore'
 import { useAccountProfilesStore } from '../../../stores/accountProfilesStore'
+import { useMenuOccludesNativePanes } from '../../../stores/paneOcclusionStore'
 import {
   providerAccountActions, providerView, identityOf, linkedAccounts, linkedAccountLabel, linkCandidates, canLinkIdentity, accountDisplayName,
 } from '../../../stores/providerAccountsStore'
@@ -82,6 +83,7 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
 }) {
   const theme = useResolvedTheme()
   const panelRef = useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
   const nameRef = useRef<HTMLInputElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
