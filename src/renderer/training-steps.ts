@@ -94,14 +94,14 @@ export const trainingSteps: TrainingStep[] = [
       highlights: [
         'Pick a **starting model** per config; the dropdown lists what is currently available, newest first',
         '**Starting effort** is a config field, with the levels the config\'s model runs; on a running Codex session the **model pill** opens Codex\'s own model and effort picker. The card shows the current level',
-        'Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default); a Terminal only config can also connect over **SSH**',
+        'Codex sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default); a Terminal only config can also connect over **SSH**',
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       ],
       bullets: [
         'Create **saved configs** with custom working directories and models',
         'Effort is a config field; on a running Codex session the **model pill** opens Codex\'s own model and effort picker',
-        'Codex sessions run on this computer, or on a Linux machine through the session helper (a preview, off by default); a Terminal only config can connect over **SSH**',
+        'Codex sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default); a Terminal only config can connect over **SSH**',
       ],
     },
     screenshotFilename: 'step-session-options.jpg',
@@ -262,7 +262,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'Codex sessions run on this computer, and, as a preview that is off by default, on a Linux machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
+      'Codex sessions run on this computer, and, as a preview in the app on Windows that is off by default, on a Linux machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
       'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
@@ -604,7 +604,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.4.0',
     section: 'productivity',
     summary:
-      'Capture a region of any screen and hand it straight to the agent. Snap puts the picture on your clipboard and presses the assistant\x27s own paste key, so a session on this computer gets it as the assistant\x27s own pasted image ([Image #1]) with a short sentence, and no file path is typed; a session through the session helper on a Linux machine (a preview) gets it the same way, and an SSH tab on the usual path fetches the image over the Conductor MCP tunnel.',
+      'Capture a region of any screen and hand it straight to the agent. Snap puts the picture on your clipboard and presses the assistant\x27s own paste key, so a session on this computer gets it as the assistant\x27s own pasted image ([Image #1]) with a short sentence, and no file path is typed; a session through the session helper on a Linux machine (a preview in the app on Windows) gets it the same way, and an SSH tab on the usual path fetches the image over the Conductor MCP tunnel.',
     highlights: [
       'On Windows, Snap\'s Rectangle shows the app\'s own overlay: drag an area and press Enter, or pick Whole screen (no drawing tools). **Settings → Custom Commands → Snap**, Snap on Windows: **Previous** brings back the earlier Snap, with its magnifier, mosaic, brush and redo / undo, which macOS and Linux use; it also opens by itself for any press the new one cannot take',
       'Window capture mode -- pick from a thumbnail list of any open window',
@@ -807,7 +807,7 @@ export const trainingSteps: TrainingStep[] = [
       'Every preference you can set lives here, organised in a left rail. Sandboxed renderer + signed updates + zod-validated IPC keep the app safe; the visible knobs let you tune everything else.',
     highlights: [
       'General -- default working dir, machine name, update channel, security toggles, and the Tokenomics switch (the usage index can be switched off)',
-      'General, under Terminal -- previews, each off by default. **Plain terminals through the session helper** keeps local Terminal only tabs and local partner terminals running on Windows if the app crashes, or through an update when you choose **Save sessions**. **Claude Code and Codex sessions through the session helper** runs local Claude Code and Codex sessions inside the helper. The **Machines** page shows the helper and what it holds. On Windows a third preview, **Remote sessions through the session helper**, runs a Claude Code SSH tab to a Linux machine you added on the Machines page through the helper there, with its status line, its hooks and the Conductor\'s tools, and keeps an SSH Persistent tab there until you end it, through a quit or an update',
+      'General, under Terminal -- previews, each off by default. **Plain terminals through the session helper** keeps local Terminal only tabs and local partner terminals running on Windows if the app crashes, or through an update when you choose **Save sessions**. **Claude Code and Codex sessions through the session helper** runs local Claude Code and Codex sessions inside the helper. The **Machines** page shows the helper and what it holds. On Windows a third preview, **Remote sessions through the session helper**, runs a Claude Code SSH tab, or a Codex config\'s tab, to a Linux machine you added on the Machines page through the helper there, with its status line, its hooks and the Conductor\'s tools, and keeps an SSH Persistent tab there until you end it, through a quit or an update',
       'Accounts -- the Providers card (Claude Code and Codex on or off) and every Claude and Codex account',
       'Status Line -- toggle each element of the in-terminal status bar + font + size',
       'Shortcuts -- rebind every keyboard shortcut',

@@ -549,13 +549,14 @@ describe('Hello Codex: the pages', () => {
   // the dialog offers SSH for Codex and says how it runs there.
   it('AC8 (amended): the first page says Codex sessions run on this computer and, as a preview, on a Linux machine; the launch page says SSH runs Codex through the session helper only and the dialog says so', async () => {
     await render(h(HelloCodex, { onFinish: vi.fn() }))
-    expect(pageText()).toContain('Codex sessions run on this computer, and, as a preview that is off by default, on a Linux machine through the session helper.')
-    expect(byTest('hc-local-note')!.textContent).toBe('Local sessions; other machines in preview')
+    // 2.1.3-beta.25 release review: the remote preview is in the Windows app only.
+    expect(pageText()).toContain('Codex sessions run on this computer, and, as a preview in the app on Windows that is off by default, on a Linux machine through the session helper.')
+    expect(byTest('hc-local-note')!.textContent).toBe('Local sessions; other machines in a Windows preview')
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')
-    expect(pageText()).toContain('Other machines in preview. SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so.')
+    expect(pageText()).toContain('Other machines in preview. In the app on Windows, SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so.')
     expect(pageText()).not.toContain('The SSH options are off for Codex')
-    expect(byTest('hc-art-launch')!.textContent).toContain('SSHThrough the session helper (preview)')
+    expect(byTest('hc-art-launch')!.textContent).toContain('SSHThrough the session helper (Windows preview)')
     // And the dialog does say so, in the words the page points at.
     expect(src('src/renderer/components/SessionDialog.tsx')).toContain("On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\\'s own Codex sign-in)")
   })

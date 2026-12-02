@@ -1195,7 +1195,7 @@ Raspberry Pi arm64 test login.
 | P15 (a Windows console terminal outlives ssh) | PASS with job breakaway; an exec's shell is cmd.exe | The holder makes the console terminal itself on a Windows host |
 | The macOS prompt list, PR3, PV1, PV2, P14 | Owed: the Pi's test login did not accept the VM's key, and the Mac screen checks need the owner | Scripts are committed with their decision lines and have not run |
 
-Codex sessions as built (2.1.3-beta.25, 2026-12-02; aicc_planning#481 and #482). The Codex package
+Codex sessions as built (2.1.3-beta.25, 2026-12-02; aicc_planning#481 and aicc_planning#482). The Codex package
 has a remote launch beside Claude Code's, marked helper-only: a Codex config on another machine runs
 through the helper and never on the usual SSH path, and where the helper cannot take it nothing starts
 and the tab says what to change. Linux hosts only. The launch is the local launch's arguments less its

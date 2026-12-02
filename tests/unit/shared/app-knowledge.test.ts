@@ -246,8 +246,9 @@ describe('app knowledge and tips after P3.15', () => {
     // ADR-032 (2.1.3-beta.21): the assistant's own clipboard paste, in a session on this computer or a helper tab; no path typed anywhere.
     expect(t.body).toMatch(/Press \*\*Alt\+V\*\* in a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(\*\*Option\+V\*\* on a Mac\)\. The app never types the image's path: it presses the assistant's own paste key, and the assistant reads the clipboard itself, so the image shows as \[Image #1\] in its prompt/)
     expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
-    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there too.
-    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine \(a preview\) works the same way: the image goes to the machine first/)
+    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there too
+    // (release review: a preview in the app on Windows only).
+    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine \(a preview in the app on Windows\) works the same way: the image goes to the machine first/)
     // Over SSH on the usual path (ADR-032 decision 9) the fetch request stays, from outside the terminal.
     expect(t.body).toMatch(/On an SSH tab that does not run through the session helper, press \*\*Alt\+V\*\* with focus outside the terminal and the app asks Claude to fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
@@ -2908,7 +2909,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
     expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview in the app on Windows), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")

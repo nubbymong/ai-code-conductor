@@ -12,6 +12,8 @@
  * - A canvas note sent just as an SSH Persistent tab is closed, quit or
  *   restarted is sent (its Enter goes before the tab lets go of its
  *   session): its known issue (the line left unsent at the prompt) is gone.
+ *   The app update path does not wait for that Enter, so a narrower entry
+ *   names that case alone, with its workaround (release review).
  */
 import { describe, it, expect } from 'vitest'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -38,5 +40,13 @@ describe('the helper-tab defects fixed in 2.1.3-beta.25 are not known issues any
     const k = body('known-issues')
     expect(k).not.toContain('an Agent Canvas note sent just as you close, quit or restart an SSH Persistent tab can stay typed, unsent')
     expect(k).not.toContain('press Enter there to send that line')
+  })
+
+  it('a canvas note sent in the moment an update closes the app: a known issue names that case alone, with its workaround', () => {
+    const k = issue('Remote sessions through the session helper (preview): an Agent Canvas note sent in the moment an update closes the app')!
+    expect(k).toBeDefined()
+    expect(k).toContain("can be left typed, unsent, at an SSH Persistent tab's prompt, because the update does not wait for the note's Enter.")
+    expect(k).toContain('Closing or restarting the tab, or quitting the app, does wait for it.')
+    expect(k).toContain('Workaround: after the update, when the tab is back, look at its prompt, and if the note is there, press Enter to send it.')
   })
 })

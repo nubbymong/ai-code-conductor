@@ -82,7 +82,7 @@ export function LaunchArt() {
         </div>
         <div className="hc-field"><span>Account</span><span>work@example</span></div>
         <div className="hc-field"><span>Permissions</span><span>Standard</span></div>
-        <div className="hc-field"><span>SSH</span><span>Through the session helper (preview)</span></div>
+        <div className="hc-field"><span>SSH</span><span>Through the session helper (Windows preview)</span></div>
       </div>
       <div className="hc-vig">
         <div className="hc-tui">

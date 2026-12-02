@@ -296,6 +296,27 @@ describe('F9: what holds a new Codex config back', () => {
     expect(container.textContent).not.toMatch(/this computer only|can't run over SSH/)
   })
 
+  // 2.1.3-beta.25 release review: the remote sessions preview is in the app on
+  // Windows only (Settings draws its switch there alone), so on macOS and
+  // Linux the note does not send the user to a setting that is not shown.
+  it('on macOS and Linux, says the remote preview is in the app on Windows and to choose Local', () => {
+    for (const platform of ['darwin', 'linux']) {
+      ;(window as any).electronPlatform = platform
+      try {
+        act(() => { root.unmount() })
+        root = createRoot(container)
+        render()
+        act(() => { card('Provider', 'Codex').click() })
+        act(() => { card('Connection', 'SSH').click() })
+        const note = container.querySelector('[data-testid="codex-ssh-note"]')!.textContent
+        expect(note, platform).toBe('On another machine Codex runs through the session helper only, a preview in the app on Windows. On this computer such a config starts nothing and its tab says so: choose Local to run Codex here.')
+        expect(note, platform).not.toContain('Settings, General')
+      } finally {
+        ;(window as any).electronPlatform = 'win32'
+      }
+    }
+  })
+
   it('a Codex config on another machine with no Codex account here runs on that machine\'s own sign-in: nothing of this computer holds it back, and no account is saved', () => {
     // No Codex account here, and a Codex too old here: neither is about the machine.
     useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [], providers: [provider({ providerId: 'codex', displayName: 'Codex', compatibility: 'too-old', version: '0.100.0' })] }), loaded: true })

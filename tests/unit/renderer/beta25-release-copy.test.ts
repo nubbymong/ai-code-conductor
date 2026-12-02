@@ -9,7 +9,13 @@
 //     a machine since plan phase 4);
 //   - a Check names the ended sessions' files it removes (aicc_planning#475);
 //   - the tips library gains a Codex-on-a-machine tip and a right-click tip
-//     (aicc_planning#481, #497), and the Feature Guide cards carry both.
+//     (aicc_planning#481, #497), and the Feature Guide cards carry both;
+//   - release review: the remote sessions preview is in the app on Windows
+//     only (Settings draws its switch there alone), so every surface a Mac or
+//     Linux user also reads names Codex on a Linux machine as a Windows
+//     preview; the user guide no longer says there is no Codex over SSH; and a
+//     right-click pastes on the rows of a box only where a program draws one
+//     (Claude Code), not for Codex, which draws none.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -111,6 +117,68 @@ describe('the Feature Guide cards', () => {
     const c = text('codex-provider')
     expect(c).toContain('On a Linux machine, a Codex session has its terminal')
     expect(c).toContain('**Trust all and continue**')
+  })
+})
+
+describe('the remote Codex preview is named as one in the app on Windows', () => {
+  // Each sentence that tells every user, on any system, that Codex runs on a
+  // Linux machine, with the Windows limit beside it.
+  const PINS: Array<[string, string]> = [
+    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview in the app on Windows that is off by default, on a Linux machine through the session helper.'],
+    ['src/renderer/onboarding/hello-codex.ts', 'In the app on Windows, SSH and SSH Persistent run Codex through the session helper only'],
+    ['src/renderer/onboarding/hello-codex.ts', "'Through the session helper (Windows preview)'"],
+    ['src/renderer/onboarding/codex-art.tsx', 'Through the session helper (Windows preview)'],
+    ['src/renderer/onboarding/AssistantsStep.tsx', 'through the session helper (a preview in the app on Windows, off by default).'],
+    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'through the session helper (a preview in the app on Windows, off by default).'],
+    ['src/renderer/onboarding/showcase-pages.ts', 'through the session helper as a preview in the app on Windows (off by default).'],
+    ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview in the app on Windows, on a Linux machine through the session helper'"],
+    ['src/renderer/components/GuidedTour.tsx', 'Codex on a Linux machine through the session helper, a preview in the app on Windows'],
+    ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview in the app on Windows).'],
+    ['src/renderer/training-steps.ts', 'as a preview in the app on Windows that is off by default, on a Linux machine through the session helper, on its Codex account'],
+    ['README.md', 'a Codex config runs on a Linux machine through the session helper only (a preview in the app on Windows, off by default)'],
+    ['README.md', 'Sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default'],
+  ]
+  for (const [file, pin] of PINS) {
+    it(`${file}: ${pin.slice(0, 50)}`, () => {
+      expect(read(file)).toContain(pin)
+    })
+  }
+
+  it('no surface keeps the wording that left the Windows limit out', () => {
+    expect(read('src/renderer/onboarding/hello-codex.ts')).not.toContain('as a preview that is off by default, on a Linux machine')
+    expect(read('src/renderer/training-steps.ts')).not.toContain('as a preview that is off by default, on a Linux machine')
+    expect(read('src/renderer/training-steps.ts')).not.toContain('through the session helper (a preview, off by default)')
+    expect(read('src/renderer/onboarding/AssistantsStep.tsx')).not.toContain('through the session helper (a preview, off by default)')
+    expect(read('src/renderer/onboarding/CodexReconfirmPage.tsx')).not.toContain('through the session helper (a preview, off by default)')
+    expect(read('README.md')).not.toContain('through the session helper only (a preview, off by default)')
+    expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only (a preview, off by default)')
+  })
+
+  it('the Feature Guide reference says the preview is in the Windows app only', () => {
+    expect(ALL_KNOWLEDGE).toContain('The preview is in the app on Windows only: on a Mac or a Linux computer, a Codex config for another machine starts nothing, and its tab says so.')
+  })
+})
+
+describe('the user guide', () => {
+  it('no longer says there is no Codex over SSH, and names the Windows preview, Linux machines and arm64 not tried', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).not.toContain('No Codex over SSH in this release')
+    expect(g).toContain('**Codex on another machine is a preview in the app on Windows, for Linux machines only.**')
+    expect(g).toContain('A Codex session on an arm64 machine, such as a Raspberry Pi, has not been tried yet, and Windows and macOS machines are not taken.')
+  })
+
+  it('the hooks bullet says Codex asks again after an update brings a new session helper to a machine', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).not.toContain('**Codex asks once per account to review the app\'s hooks.**')
+    expect(g).toContain('and again for the first session after an app update brings a new session helper to that machine.')
+  })
+})
+
+describe('the right-click tip names the box only where a program draws one', () => {
+  it('Claude Code draws a box around its prompt, Codex draws none', () => {
+    const body = tip('tip.right-click-paste')!.variants.primary.body
+    expect(body).not.toContain('for Claude Code and Codex the rows of the box')
+    expect(body).toContain('for a program that draws a box around its prompt, such as Claude Code, the rows of that box')
   })
 })
 

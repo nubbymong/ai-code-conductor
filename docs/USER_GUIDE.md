@@ -525,7 +525,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   be installed and signed in on the machine, and its last Check must have found
   it. The reply's last line names the machine, the model and the effort. An
   arm64 machine refuses with a reason until it is proven there, and a tab on the
-  usual SSH path is refused.
+  usual SSH path is refused. A Codex session through the session helper on such
+  a machine can ask for a Claude review the same way: it runs there, on the
+  machine's own Claude Code sign-in, when its last Check found Claude Code.
 
 ## Known issues with Codex
 
@@ -540,14 +542,26 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   CCC leaves API keys in its environment out of every Codex session, so a
   session signs in only as the account you picked. Add a Codex account with
   **Use an API key** instead; the key goes to Codex, and CCC never stores it.
-- **No Codex over SSH in this release.** Use a Claude Code config for a remote
-  machine, or run Codex from a local config.
-- **Codex asks once per account to review the app's hooks.** The first Codex
-  session on an account opens on Codex's own *Hooks need review* screen;
-  choose *Trust all and continue*. Without them the session works, but the
-  attention dot does not light up for Codex's approvals or finished turns (see
-  the Feature Guide's known issues for what the hooks send and how to trust
-  them later).
+- **Codex on another machine is a preview in the app on Windows, for Linux
+  machines only.** With *Remote sessions through the session helper* on (off by
+  default: Settings, General), a Codex config can run on a Linux machine you
+  added on the Machines page, through the session helper only. On a Mac or a
+  Linux computer the app has no such setting, and a Codex config for another
+  machine starts nothing and its tab says so: run Codex from a local config
+  there. A Codex session on an arm64 machine, such as a Raspberry Pi, has not
+  been tried yet, and Windows and macOS machines are not taken. Where the
+  helper cannot take a Codex config, nothing starts and the tab says what to
+  change. See the Feature Guide's known issues (Codex on another machine) for
+  what it has so far and the workarounds.
+- **Codex asks you to review the app's hooks.** The first Codex session on an
+  account opens on Codex's own *Hooks need review* screen; choose *Trust all
+  and continue*. On a Linux machine through the session helper it asks for
+  each account there, and again for the first session after an app update
+  brings a new session helper to that machine. Without them the session works,
+  but the attention dot does not light up for Codex's approvals or finished
+  turns, and on a machine its status line stays empty and Restart may not carry
+  on with its conversation (see the Feature Guide's known issues for what the
+  hooks send and how to trust them later).
 - **One tab at a time per Codex conversation.** *Restart and pick a
   conversation* marks a conversation another tab has open (*open in another
   tab*). With Codex 0.155.1, picking it shows Codex's own lock screen, which
