@@ -25,9 +25,42 @@
  * it reads as 100 - N used; "N% context", "N% used", "N% ctx", "context: N%"
  * and "N% | $" read as used; a figure outside 0-100 is a match with no
  * reading). The view uses the match only as the trigger of its cost and limit
- * parse, as it always did, and sets no context share from it.
+ * parse, as it always did, and sets no context share from it. That parse sets
+ * a terminal-only session's figures alone (terminalTextIsStatusSource).
  */
 import type { StatuslineData } from '../../../shared/types'
+
+/**
+ * Whether a session's terminal text may set its cost and its 5h and 7d
+ * figures (planning #508): only a terminal-only session's. An agent session
+ * takes them from its status line alone, as it takes its context share, and
+ * every agent session has one that carries them:
+ *
+ * - Claude Code on this computer: the bridge's update
+ *   (providers/claude/statusline.ts: cost.total_cost_usd and
+ *   rate_limits.five_hour / seven_day, the usage gather filling a gap).
+ * - Claude Code over SSH on the usual path: the remote shim's update, by the
+ *   /status tunnel or the CMSTATUS sentinel (providers/claude/ssh-shim.ts),
+ *   the same fields.
+ * - Claude Code through the session helper: claudeRemoteStatusLine
+ *   (providers/claude/remote-launch.ts), the same fields.
+ * - Codex on this computer: its rollout telemetry
+ *   (providers/codex/telemetry.ts): the cost from this computer's price list,
+ *   the 5h and 7d from the validated allowance (withAllowance).
+ * - Codex on another machine, through the helper only (remote-helper/route.ts):
+ *   codexRemoteStatusLine gives the 5h and 7d and, by design, no cost. Codex
+ *   shows no dollar figure of its own, so a "$" in its terminal is never its
+ *   cost either.
+ *
+ * None of those figures is printed into an agent's terminal (the bridge and
+ * the shim print one space, the helper's status mode prints nothing), so a
+ * "$5" or "5h: 80%" there is the conversation's: a reply, an agent's output, a
+ * page under review. Taking it painted the session's cost and its 5h and 7d
+ * bars with another thing's figures until the next status line.
+ */
+export function terminalTextIsStatusSource(view: { shellOnly?: boolean }): boolean {
+  return view.shellOnly === true
+}
 
 /** The context fields of a session record, as one reading sets them. */
 export interface StatusContextReading {

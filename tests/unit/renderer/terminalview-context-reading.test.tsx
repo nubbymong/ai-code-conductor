@@ -8,8 +8,10 @@
  * The cause: the view read the terminal's text for a context figure on every
  * session, and a Claude Code terminal's text is the conversation (the bridge
  * prints one space where Claude Code's status line would be), so "100% used"
- * in an agent's output or a reply became the session's reading. This file
- * mounts the REAL TerminalView (xterm and IPC mocked, after
+ * in an agent's output or a reply became the session's reading. The same
+ * parse set the session's cost and its 5h and 7d figures from that text
+ * ("$5", "5h: 80%"), which an agent session's status line carries already.
+ * This file mounts the REAL TerminalView (xterm and IPC mocked, after
  * terminalview-hidden-output.test.tsx) and feeds it that output.
  */
 import React from 'react'
@@ -205,6 +207,20 @@ const contextWrites = () => updateSession.mock.calls
   .filter(([id, u]) => id === 's-1' && u && Object.prototype.hasOwnProperty.call(u, 'contextPercent'))
   .map(([, u]) => u.contextPercent)
 
+const STATUS_FIELDS = ['costUsd', 'rateLimitCurrent', 'rateLimitWeekly'] as const
+/** Every cost, 5h and 7d figure the view wrote to the session record. */
+const statusWrites = () => updateSession.mock.calls
+  .filter(([id, u]) => id === 's-1' && u && STATUS_FIELDS.some((k) => Object.prototype.hasOwnProperty.call(u, k)))
+  .map(([, u]) => Object.fromEntries(STATUS_FIELDS.filter((k) => Object.prototype.hasOwnProperty.call(u, k)).map((k) => [k, u[k]])))
+
+/** The session's cost and limits as its status line left them. */
+const statusFigures = { costUsd: 1.25, rateLimitCurrent: 12, rateLimitWeekly: 30 }
+
+/** A workflow agent's line about the usage page in the conversation: a
+ *  context-shaped figure, which triggers the parse, beside the page's cost
+ *  and 5h and 7d figures. None of them is this session's. */
+const agentUsageLine = 'Agent (usage review): the Max card reads 100% used, $5.00 this week, 5h: 80% and 7d: 60%.\r\n'
+
 beforeEach(() => {
   rafQueue = []
   installRaf()
@@ -253,10 +269,38 @@ describe('the context meter and the terminal text (planning #508)', () => {
     expect(contextWrites()).toEqual([])
   })
 
-  it('a context-shaped figure still triggers the cost parse, as it always did', async () => {
+  it("a terminal-only session's context-shaped figure still triggers its cost, 5h and 7d parse, as it always did", async () => {
     await mount({ shellOnly: true }, { shellOnly: true })
-    send('build step 3 | 45% context | $0.12\r\n')
+    send('build step 3 | 45% context | $0.12 | 5h: 80% | 7d: 60%\r\n')
     advance(PARSE_MS)
-    expect(updateSession.mock.calls.filter(([id]) => id === 's-1').map(([, u]) => u.costUsd)).toEqual([0.12])
+    expect(statusWrites()).toEqual([{ costUsd: 0.12, rateLimitCurrent: 80, rateLimitWeekly: 60 }])
+  })
+})
+
+describe("an agent session's cost and 5h and 7d figures are its status line's (planning #508)", () => {
+  it("a Claude Code session: an agent's \"$5.00\" and \"5h: 80%\" in its terminal change neither figure", async () => {
+    await mount({ provider: 'claude', ...reading, ...statusFigures }, { provider: 'claude' })
+    send(agentUsageLine)
+    advance(PARSE_MS)
+    expect(statusWrites()).toEqual([])
+    expect(contextWrites()).toEqual([])
+  })
+
+  it('a Claude Code session over SSH (the usual path, its status line by the sentinel): the same', async () => {
+    const sshConfig = { host: 'build-box', port: 22, username: 'dev', remotePath: '/srv/app' }
+    await mount({ provider: 'claude', sessionType: 'ssh', sshConfig, ...reading, ...statusFigures }, { provider: 'claude', ssh: sshConfig })
+    send(agentUsageLine)
+    advance(PARSE_MS)
+    expect(statusWrites()).toEqual([])
+  })
+
+  it("a Codex session: the conversation's \"$5.00\" and \"5h: 80%\" beside its footer change neither figure", async () => {
+    await mount({ provider: 'codex', contextPercent: 12, inputTokens: 30_000, contextWindowSize: 258_400, ...statusFigures }, { provider: 'codex' })
+    // The conversation's line, then the footer ("N% context left") that
+    // Codex redraws on every turn, which triggers the parse.
+    send(`The plan costs $5.00 a month; the 5h: 80% and 7d: 60% bars are the page's.\r\n${ESC}[2mtab to queue message${ESC}[22m${ESC}[145X${ESC}[2m${ESC}[145C88% context left${ESC}[22m  `)
+    advance(PARSE_MS)
+    expect(statusWrites()).toEqual([])
+    expect(contextWrites()).toEqual([])
   })
 })

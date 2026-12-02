@@ -52,7 +52,7 @@ import { getTerminalTheme } from './terminal/terminalTheme'
 import { installTerminalKeybindings } from './terminal/terminalKeybindings'
 import { registerRepainter, requestResync } from './terminal/repaintRegistry'
 import { registerScreenReader, readXtermScreen, keepTerminalTitle } from './terminal/screenRegistry'
-import { readContextPercent, stripTerminalControls } from './terminal/contextPercent'
+import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource } from './terminal/contextPercent'
 import { typeWhenCodexComposerReady, planModeNote, CODEX_PLAN_MODE_WAIT_MS } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
@@ -1617,20 +1617,25 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // (terminal/contextPercent.ts). A figure in a Claude Code or Codex
           // terminal is the conversation's (a reply, a sub-agent's output),
           // which painted 100% beside "194k / 1.0m", and a terminal-only
-          // session shows no context figure at all.
+          // session shows no context figure at all. Nor does an agent
+          // session's text set its cost or its 5h and 7d figures: its status
+          // line carries them (terminalTextIsStatusSource), and an agent's
+          // "$5 ... 5h: 80%" in the conversation is not this session's.
           const contextReading = readContextPercent(contextBuffer)
           if (contextReading) {
-            const updates: Record<string, any> = {}
+            if (terminalTextIsStatusSource({ shellOnly })) {
+              const updates: Record<string, any> = {}
 
-            const costMatch = contextBuffer.match(/\$(\d+(?:\.\d+)?)/)
-            if (costMatch) updates.costUsd = parseFloat(costMatch[1])
-            const rl5hMatch = contextBuffer.match(/5h[:\s]*(\d+)%/)
-            if (rl5hMatch) updates.rateLimitCurrent = parseInt(rl5hMatch[1])
-            const rl7dMatch = contextBuffer.match(/7d[:\s]*(\d+)%/)
-            if (rl7dMatch) updates.rateLimitWeekly = parseInt(rl7dMatch[1])
+              const costMatch = contextBuffer.match(/\$(\d+(?:\.\d+)?)/)
+              if (costMatch) updates.costUsd = parseFloat(costMatch[1])
+              const rl5hMatch = contextBuffer.match(/5h[:\s]*(\d+)%/)
+              if (rl5hMatch) updates.rateLimitCurrent = parseInt(rl5hMatch[1])
+              const rl7dMatch = contextBuffer.match(/7d[:\s]*(\d+)%/)
+              if (rl7dMatch) updates.rateLimitWeekly = parseInt(rl7dMatch[1])
 
-            if (Object.keys(updates).length > 0) {
-              updateSession(sessionId, updates)
+              if (Object.keys(updates).length > 0) {
+                updateSession(sessionId, updates)
+              }
             }
             contextBuffer = ''
           }

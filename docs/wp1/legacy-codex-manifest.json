@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T14:29:10.812Z",
-  "head": "618b53ed07735b8220bb2cd41b219ef84bb0e2ff",
-  "tree": "eb0af0f538982d0091381f100a0f107d1dedc0dd",
+  "generatedAt": "2026-12-02T15:40:25.781Z",
+  "head": "b115780a72cb54b73ebe316bc72bec7c31ac5554",
+  "tree": "149f68ddedd79bd3cd373b200a0d308b0c7a3614",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -3513,7 +3513,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 7
+      "lineCount": 11
     },
     {
       "path": "src/renderer/components/terminal/screenRegistry.ts",
@@ -9420,7 +9420,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",
