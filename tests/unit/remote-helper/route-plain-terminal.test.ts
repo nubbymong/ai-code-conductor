@@ -17,9 +17,10 @@
  */
 import { describe, it, expect } from 'vitest'
 import { HELPER_ONLY_STEP, PLAIN_WHY, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_ENV, POST_CONNECT_WRAPPER, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
+import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
+import { HolderError } from '../../../src/main/session-helper/connection'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -194,13 +195,25 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
     expect(remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: '  ' }, env, '~', 100, 30).env).not.toHaveProperty(POST_CONNECT_ENV)
   })
 
-  // Review fix round: Ctrl-C in the command (a tail -f, a watch) leaves the
-  // tab at an interactive shell, as the usual path's typed line does: the
-  // shell's own trap on INT, set only while the command runs, and from it the
-  // interactive shell (the live job's Ctrl-C step reads it on a real host).
-  it('the wrapper takes the command from its variable, unsets that before running it, traps INT only while it runs, then starts the shell again, interactive, in its place', () => {
+  // Review fix round, and recheck C2 (planning #485): Ctrl-C in the command
+  // (a tail -f, a watch, a loop) leaves the tab at an interactive shell, as
+  // the usual path's typed line does. bash: its EXIT trap, which its -c path
+  // runs after Ctrl-C anywhere in the command (a trap on INT would let a loop
+  // end with no trap run), with exit, logout and the helper's hangup passing
+  // by it; any other sh-family shell: its own trap on INT. Set only while the
+  // command runs (the live job's Ctrl-C steps read both on a real host).
+  it('the wrapper takes the command from its variable, unsets that before running it, sets the stop guard only while it runs, then starts the shell again, interactive, in its place', () => {
     expect(POST_CONNECT_ENV).toBe('AICC_POST_CONNECT')
-    expect(POST_CONNECT_WRAPPER).toBe(`aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; trap 'unset aicc_post_connect; exec "$0" -i' INT; eval "$aicc_post_connect"; trap - INT; unset aicc_post_connect; exec "$0" -i`)
+    expect(POST_CONNECT_WRAPPER).toBe(`aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; ${postConnectStopGuard('unset aicc_post_connect; exec "$0" -i')}; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; exec "$0" -i`)
+  })
+
+  it('the stop guard: bash outside its POSIX mode by EXIT (exit, logout and a hangup pass by it), every other sh-family shell by INT', () => {
+    expect(postConnectStopGuard('S')).toBe(
+      'if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then '
+      + "trap 'S' EXIT; trap 'trap - EXIT; exit 129' HUP; "
+      + "eval 'exit() { set -- \"${1-$?}\"; trap - EXIT; builtin exit \"$1\"; }; logout() { set -- \"${1-$?}\"; trap - EXIT; builtin logout \"$1\"; }'; "
+      + "else trap 'S' INT; fi",
+    )
   })
 
   it('a post-connect command on a login shell outside the sh family is refused (the route never sends one)', () => {
@@ -221,5 +234,28 @@ describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its
     expect(plainTerminalOf('s-1', {})).toEqual({ partner: false })
     expect(plainTerminalOf('s-1', { postCommand: ATTACH })).toEqual({ partner: false, postCommand: ATTACH })
     expect(plainTerminalOf('s-1', { postCommand: ' \t ' })).toEqual({ partner: false })
+  })
+})
+
+// planning #485 recheck C1: a partner's launch goes to its home folder only
+// when the holder itself said it could not start the program, on a
+// connection still open (the RemoteDriver's retry asks this).
+describe('heldLaunchFailed: the holder\'s own answer, never an io of this computer\'s', () => {
+  const open = { isClosed: false }
+  const closed = { isClosed: true }
+  const held = new HolderError('io', `${HOLDER_LAUNCH_FAILED}: No such file or directory (os error 2)`)
+
+  it('the holder\'s answer on an open connection', () => {
+    expect(HOLDER_LAUNCH_FAILED).toBe('could not start the program')
+    expect(heldLaunchFailed(held, open)).toBe(true)
+  })
+
+  it('not on a connection that closed since, not a closed or dropped link, not a failed write, not another code, not a plain error', () => {
+    expect(heldLaunchFailed(held, closed)).toBe(false)
+    expect(heldLaunchFailed(new HolderError('io', 'the connection is closed'), open)).toBe(false)
+    expect(heldLaunchFailed(new HolderError('io', 'the connection closed'), open)).toBe(false)
+    expect(heldLaunchFailed(new HolderError('io', 'write EPIPE'), open)).toBe(false)
+    expect(heldLaunchFailed(new HolderError('busy', `${HOLDER_LAUNCH_FAILED}: x`), open)).toBe(false)
+    expect(heldLaunchFailed(new Error(`${HOLDER_LAUNCH_FAILED}: x`), open)).toBe(false)
   })
 })

@@ -291,6 +291,45 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
  *  environment), and unset before the command runs. */
 export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
 
+/** The `-c` test for a bash login shell outside its POSIX mode (bash run as
+ *  `sh` keeps the other shells' guard). Every sh-family shell parses it. */
+const BASH_NOT_POSIX = '[ -n "${BASH_VERSION-}" ] && ! shopt -oq posix'
+
+/** bash only: `exit` and `logout` while the post-connect command runs clear
+ *  the EXIT trap first, so the shell ends as the command asked (the status
+ *  it would have had kept). Defined through `eval` because dash refuses a
+ *  function named after a special builtin when it parses the line. */
+const EXIT_AS_ASKED = `eval 'exit() { set -- "\${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "\${1-$?}"; trap - EXIT; builtin logout "$1"; }'`
+
+/**
+ * 2.1.3-beta.26 (planning #485, its review fix round and recheck C2): the
+ * `-c` text that runs `onStop` (fixed text of the app's) when Ctrl-C stops
+ * the post-connect command, set before the command and cleared after it
+ * (`trap - INT EXIT HUP`). An interactive shell gives up the rest of a typed
+ * line when its foreground job dies of SIGINT (bash's jobs.c:
+ * `executing_list`), so with nothing set the `-c` shell would exit and the
+ * tab end, where the usual path's typed line leaves a prompt.
+ *
+ * - Any sh-family shell but bash: a trap on INT, which the shell runs (dash,
+ *   zsh, any SIGINT the shell takes itself), so a loop in the command ends
+ *   there too. The command's programs get SIGINT as usual (a trapped signal
+ *   is reset in a child).
+ * - bash: no trap on INT. With one, bash ends a loop in the command with no
+ *   trap run (jobs.c, with SIGINT trapped and `loop_level` above 0), and with
+ *   none it gives the whole `-c` line up (a DISCARD to the top level); either
+ *   way its `-c` path then reaches exit_shell, which runs the EXIT trap. So
+ *   the EXIT trap runs `onStop`, after Ctrl-C anywhere in the command (a
+ *   loop, a list, a single program), and the rest of the command is given
+ *   up, as at the usual path's prompt. Two other ends would reach it too,
+ *   and pass by it: `exit` or `logout` in the command (EXIT_AS_ASKED), and
+ *   the helper's hangup when the tab is closed (bash runs the EXIT trap on a
+ *   fatal signal: the HUP trap clears it, so the session ends at once rather
+ *   than starting a shell its end then has to kill).
+ */
+export function postConnectStopGuard(onStop: string): string {
+  return `if ${BASH_NOT_POSIX}; then trap '${onStop}' EXIT; trap 'trap - EXIT; exit 129' HUP; ${EXIT_AS_ASKED}; else trap '${onStop}' INT; fi`
+}
+
 /**
  * 2.1.3-beta.26 (planning #485; ADR-030 D20, with D8's login shell and
  * protocol change 10's fixed wrapper): the login shell's `-c` text for a
@@ -303,21 +342,20 @@ export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
  * usual path (an attach that is detached from comes back to a shell). The
  * command is the user's own saved text; this text is fixed.
  *
- * Ctrl-C while the command runs (review fix round, planning #485): an
- * interactive shell running a command list gives up the rest of the list
- * when its foreground job dies of SIGINT (bash's jobs.c: `executing_list`),
- * so with no trap the `-c` shell would exit and the tab end, where the usual
- * path's typed line leaves a prompt. A trap on INT stops that: bash then goes
- * on to the `exec` after the command, and a shell that runs the trap (dash,
- * zsh, any SIGINT the shell takes itself) starts the interactive shell from
- * the trap at once, so a loop in the command is not kept going either. The
- * trap is the shell's own, so the command's programs get SIGINT as usual
- * (a trapped signal is reset in a child), and the interactive shell after it
- * has none (exec resets it). Left: Ctrl-C inside a loop in the command on a
- * bash login shell still ends the tab (bash ends a loop's list at once, with
- * no trap run, when SIGINT is trapped: app-knowledge's known issue).
+ * Ctrl-C while the command runs: postConnectStopGuard (the tab is left at an
+ * interactive shell, as the usual path's typed line leaves a prompt). The
+ * wrapper's own variable is unset on every way out (an rc file's `set -a`
+ * would export it into the shell after).
  */
-export const POST_CONNECT_WRAPPER = `aicc_post_connect=$${POST_CONNECT_ENV}; unset ${POST_CONNECT_ENV}; trap 'unset aicc_post_connect; exec "$0" -i' INT; eval "$aicc_post_connect"; trap - INT; unset aicc_post_connect; exec "$0" -i`
+export const POST_CONNECT_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  postConnectStopGuard('unset aicc_post_connect; exec "$0" -i'),
+  'eval "$aicc_post_connect"',
+  'trap - INT EXIT HUP',
+  'unset aicc_post_connect',
+  'exec "$0" -i',
+].join('; ')
 
 /** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
 export interface PlainTerminal {
@@ -511,6 +549,22 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
+}
+
+/** The holder's own words when it could not start a launch's program
+ *  (helper/src/serve.rs: an `io` error, "could not start the program: ...";
+ *  a later launch may try again, protocol section 15). */
+export const HOLDER_LAUNCH_FAILED = 'could not start the program'
+
+/**
+ * 2.1.3-beta.26 (planning #485 recheck C1): whether a launch failed because
+ * the holder answered that it could not start the program, on a connection
+ * that is still open. Not a local `io` of this computer's (connection.ts: a
+ * connection that closed under the request, or a write that failed), which
+ * says nothing of the folder and would fail a second launch at once too.
+ */
+export function heldLaunchFailed(err: unknown, conn: Pick<HolderConnection, 'isClosed'>): err is HolderError {
+  return err instanceof HolderError && err.code === 'io' && !conn.isClosed && err.message.startsWith(HOLDER_LAUNCH_FAILED)
 }
 
 /** HelperPty's driver for a remote tab: every step is an exec over ssh. */
@@ -1243,8 +1297,12 @@ export class RemoteDriver implements HelperPtyDriver {
           // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
           // folder to fall back on (a partner terminal's) is made once more
           // there, as the usual path's failed cd left the partner at home.
+          // Only when the holder itself answered that it could not start the
+          // program (heldLaunchFailed; planning #485 recheck C1): a link that
+          // closed under the launch fails the same way at once, and its tab
+          // names the session's folder, not the home folder.
           const home = this.o.cwdFallback
-          if (home !== undefined && err instanceof HolderError && err.code === 'io' && msg.cwd !== home) {
+          if (home !== undefined && heldLaunchFailed(err, conn) && msg.cwd !== home) {
             const folder = typeof msg.cwd === 'string' ? msg.cwd : this.o.spec.cwd
             const why = stripSpoofableText(err.message, 200)
             this.o.log(`[remote-helper] ${record.session}: its folder there could not be opened; it is launched again in the home folder`)

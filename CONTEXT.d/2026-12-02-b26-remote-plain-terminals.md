@@ -76,3 +76,26 @@ old SSH branch whatever the switch said, and a Codex config's plain terminals st
   and a plain terminal holding no config under tmux on either path; the Codex route test pins
   `nothing` on every note start and its catch-up; the command bar pins the started-nothing note.
   The D20 live step's tmux server is killed in an outer finally.
+
+### Recheck fixes (same day)
+
+- **C1, a partner's second launch.** The home-folder retry now asks `heldLaunchFailed`: the
+  holder's own `io` answer ("could not start the program", `helper/src/serve.rs`) on a connection
+  that is still open. A link that closes under the launch fails it at once with an `io` of this
+  computer's (`connection.ts`: the connection is closed, closed, or a failed write); such a launch
+  is not made again, and the tab names the session's folder, never the home folder. The fake
+  holder gained `dropOnLaunch`.
+- **C2, Ctrl-C in a loop on bash.** `postConnectStopGuard` replaces the INT trap for bash outside
+  its POSIX mode with an EXIT trap: bash's `-c` path reaches exit_shell after Ctrl-C anywhere in
+  the command (with no INT trap the whole line is given up; with one, a loop ends with no trap
+  run), and exit_shell runs the EXIT trap, which starts the interactive shell. Two other ends
+  would reach it and pass by it: `exit` or `logout` in the command (shadow functions that clear
+  the trap first, defined through `eval` because dash refuses a function named after a special
+  builtin when it parses the line) and the helper's hangup when the tab closes (a HUP trap clears
+  it and exits 129). Every other sh-family shell keeps the INT trap. `BASH_COMMAND` cannot tell an
+  explicit `exit` apart (inside `eval` it reads the eval line), and `exec` runs no EXIT trap; both
+  probed. Probed on this PC under Git Bash's bash 5.2 and dash in ConPTY: a single program and a
+  loop stopped by Ctrl-C reach an interactive shell with the variable gone, `exit 7` and
+  `false; exit` end with 7 and 1, a hangup ends
+  with 129, and the command's export and cd carry over. The known issue is gone; the live job
+  now sends Ctrl-C to a loop too, and checks that `exit 3` in the command ends the tab with 3.

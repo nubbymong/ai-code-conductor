@@ -542,6 +542,32 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     await until(() => holder.ended)
   })
 
+  // planning #485 recheck C1: only the holder's own answer that it could not
+  // start the program sends a partner's launch to the home folder. A link
+  // that closes under the launch fails it at once, with an `io` of this
+  // computer's; such a launch is not made again, and the tab names the
+  // session's folder, never the home folder.
+  it('a partner whose link drops under its launch is not launched again in the home folder: one launch, and the tab names the session\'s folder', async () => {
+    const id = 'route-plain-drop-s1-partner'
+    store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.dropOnLaunch = true
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
+      bridge: () => holder.connect(),
+    }
+    let shown = ''
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) shown += String(d) } }, isDestroyed: () => false } as never
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, remotePath: '/srv/app' }, cols: 100, rows: 30, shellOnly: true })
+    await until(() => shown.includes('could not be started'))
+    expect(shown).toContain(`its login shell could not be started in /srv/app on ${MACHINE.host}: the connection closed`)
+    expect(shown).not.toContain('home folder')
+    expect(logs.some((l) => l.includes('launched again in the home folder'))).toBe(false)
+    expect(holder.requests.filter((r) => r.t === 'term.launch').map((r) => r.cwd)).toEqual(['/srv/app'])
+    killPty(id)
+  })
+
   it('a Terminal only tab whose login shell cannot start in the home folder is not launched again: one launch, and the tab says why', async () => {
     const id = 'route-plain-gone-shell'
     store = mkdtempSync(join(tmpdir(), 'rh-plain-'))

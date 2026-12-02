@@ -55,8 +55,10 @@
  * interactive shell with the command's variable gone, the command on no
  * wrapper's command line, and the tmux session still running after the tab
  * closed (needs tmux on the host; the CI job installs it); a Terminal only
- * tab whose post-connect command is stopped by Ctrl-C: an interactive shell
- * in the home folder, the tab not ended; a tab in a project folder of a git
+ * tab whose post-connect command (a single program, then a loop: the #485
+ * recheck) is stopped by Ctrl-C: an interactive shell in the home folder,
+ * the tab not ended; one whose command exits: the tab ends with its status;
+ * a tab in a project folder of a git
  * checkout (2.1.3-beta.18): the project's and the checkout root's hooks in its
  * settings before the app's, and a settings file that is a link not read;
  * project files that are open to others, over the bound or (where sudo runs
@@ -855,19 +857,23 @@ describe('remote helper on a real Linux host', () => {
     }
   })
 
-  // Review fix round (planning #485): Ctrl-C while a Terminal only tab's
-  // post-connect command runs (a tail -f, a watch, an inner ssh waiting on a
-  // password) leaves the tab at an interactive shell in the home folder, as
-  // the usual path's typed line leaves a prompt, not ended. The real host's
-  // terminal turns the Ctrl-C into SIGINT for the command's foreground job;
-  // the wrapper's trap on INT (POST_CONNECT_WRAPPER) keeps its shell going on
-  // to the interactive shell after the command.
-  it('a Terminal only tab whose post-connect command is stopped by Ctrl-C: an interactive shell in the home folder, the command\'s variables gone, the tab not ended (planning #485)', async () => {
-    const id = 'e2e-plain-4'
-    const command = 'echo "T5:$((2+3))"; sleep 120'
+  // Review fix round (planning #485), and its recheck C2 for a loop: Ctrl-C
+  // while a Terminal only tab's post-connect command runs (a tail -f, a
+  // watch, an inner ssh waiting on a password, a loop) leaves the tab at an
+  // interactive shell in the home folder, as the usual path's typed line
+  // leaves a prompt, not ended. The real host's terminal turns the Ctrl-C
+  // into SIGINT for the command's foreground job; the wrapper's stop guard
+  // (postConnectStopGuard: bash's EXIT trap, any other shell's INT trap)
+  // starts the interactive shell. A loop is the case a trap on INT alone did
+  // not cover on bash (the CI runner's login shell).
+  const stopped: Array<[string, string, string]> = [
+    ['e2e-plain-4', 'a single program', 'echo "T5:$((2+3))"; sleep 120'],
+    ['e2e-plain-4-loop', 'a loop', 'echo "T5:$((2+3))"; while :; do sleep 120; done'],
+  ]
+  for (const [id, shape, command] of stopped) it(`a Terminal only tab whose post-connect command (${shape}) is stopped by Ctrl-C: an interactive shell in the home folder, the command's variables gone, the tab not ended (planning #485)`, async () => {
     const plain = plainTerminalOf(id, { postCommand: command })
     const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 100, 30)
-    note('plain-4-argv', spec.argv)
+    note(`${id}-argv`, spec.argv)
     inUse = 1
     const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
     let out = ''
@@ -894,7 +900,32 @@ describe('remote helper on a real Linux host', () => {
       pty.kill()
       await pty.ended
       inUse = 0
-      if (OUT) fs.writeFileSync(path.join(OUT, 'plain-4.txt'), out)
+      if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // Recheck C2 (planning #485): `exit` in the post-connect command ends the
+  // tab with its status, as it ends the usual path's connection; the stop
+  // guard (bash's EXIT trap) does not turn it into a shell.
+  it('a Terminal only tab whose post-connect command exits: the tab ends with its status, no shell started after it (planning #485)', async () => {
+    const id = 'e2e-plain-6'
+    const spec = remotePlainLaunchSpec(machine, plainTerminalOf(id, { postCommand: 'echo "T7:$((3+4))"; exit 3' }), {}, '~', 100, 30)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((x) => { out += x })
+    pty.onExit((e) => { exited = e.exitCode })
+    try {
+      await until('the post-connect command to run', () => out.includes('T7:7'))
+      await until('the terminal to end', () => exited !== undefined)
+      expect(exited).toBe(3)
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'plain-6.txt'), out)
     }
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })

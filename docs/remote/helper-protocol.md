@@ -569,7 +569,7 @@ pre-launch step in that same terminal, only on an sh-family login shell:
 the app's fixed text (`POST_CONNECT_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; trap 'unset aicc_post_connect; exec "$0" -i' INT; eval "$aicc_post_connect"; trap - INT; unset aicc_post_connect; exec "$0" -i
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'unset aicc_post_connect; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'unset aicc_post_connect; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; unset aicc_post_connect; exec "$0" -i
 ```
 
 The command is the user's own saved text. It is carried in the launch's `env`
@@ -578,8 +578,12 @@ a process's arguments, not its environment) and never in a log line; the
 wrapper unsets the variable before the command runs, runs it after the rc
 files as the usual path's typed line runs at the prompt, and then starts the
 user's shell again as an interactive shell in its place (`exec "$0" -i`), also
-when Ctrl-C stops the command (the trap on INT, set only while the command
-runs). A command with a sudo password saved for it, or on a login shell
+when Ctrl-C stops the command anywhere in it, a loop included (the stop guard,
+set only while the command runs: on bash outside its POSIX mode an EXIT trap,
+which its `-c` path runs after Ctrl-C, with `exit`, `logout` and the
+helper's hangup passing by it; on any other sh-family shell a trap on INT;
+planning #485 recheck C2). `exit` in the command ends the terminal with its
+status, as it ends the usual path's connection. A command with a sudo password saved for it, or on a login shell
 outside the sh family, keeps the usual SSH path. Not built yet: change 10's
 "shown on the consent screen" (the command is not shown before it runs on
 the helper path, as it is not on the usual path, which types it at the first

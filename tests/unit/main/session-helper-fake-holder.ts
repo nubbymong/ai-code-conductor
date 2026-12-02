@@ -286,6 +286,10 @@ export class FakeHolder {
    *  with the next of these first, as a holder whose program could not start
    *  answers one (`io`, and a later launch may try again, section 15). */
   readonly launchRefusals: Array<{ code: string; text: string }> = []
+  /** 2.1.3-beta.26 (planning #485 recheck C1): the next launch's connection
+   *  is closed as the launch arrives, with no answer, as a link that drops
+   *  under it. Once. */
+  dropOnLaunch = false
   /** Set: a term.end is carried out (and answered) only once this settles. */
   endGate: Promise<void> | null = null
   /** term.end requests that arrived, carried out or not yet. */
@@ -554,6 +558,11 @@ export class FakeHolder {
         return
       }
       case 'term.launch': {
+        if (this.dropOnLaunch) {
+          this.dropOnLaunch = false
+          conn.close()
+          return
+        }
         if (this.launch) return err('busy', 'this holder has launched its session already')
         const refusal = this.launchRefusals.shift()
         if (refusal) return err(refusal.code, refusal.text)
