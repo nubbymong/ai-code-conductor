@@ -130,6 +130,27 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
   the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
   hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
+- **Three older faults in the GitHub sign-in dialogs, fixed where they start.** They were there
+  before this branch, in code it changed. (1) `useFocusTrap` re-armed whenever it was handed a new
+  `onEscape`, and every caller passes an inline arrow, so each parent re-render moved focus to the
+  dialog's first control. In the Renew dialog that is its Close button: the account panel
+  re-renders on every statusline update while a session works, so focus left the token field every
+  few seconds, and the next Enter or Space closed the dialog and lost the typed token. The trap now
+  holds `onEscape` in a ref, arms only when `active` or the container changes, and Escape calls the
+  one passed last. (2) `OAuthDeviceFlow` cancels its device flow when it goes mid sign-in (its
+  Settings tab closed, the setup step left), once, and never after a sign-in that succeeded.
+  Before, main kept polling GitHub until the code expired, and a sign-in finished in the browser
+  saved, or replaced, an account with nothing on screen to say so. The cancel waits one turn of
+  the event loop, and React StrictMode's rehearsal remount (every development run) takes it back,
+  so the rehearsal cancels nothing. The card also asks main once per flow and reuses that answer on
+  the rehearsal's run: it used to start a second poll and then ignore the answer, so in development
+  a sign-in that succeeded stayed on Waiting. Cancel and Escape still cancel exactly once. (3) The
+  card keeps Tab inside it while it is on screen (`useContainFocus`): Copy, Cancel and Open GitHub
+  go round, where Tab used to walk out to the Settings controls behind the scrim or to the button
+  that opened the card. On the setup step the card is drawn inside the onboarding shell, whose own
+  containment did not see it (a dialog inside the shell counts as the shell's own, which the
+  introduction's page needs), so `useContainFocus` now gives way to an active containment drawn inside
+  its own surface: the innermost one wins, and Tab is never left uncontained.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).
