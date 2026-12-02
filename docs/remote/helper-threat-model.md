@@ -253,7 +253,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   as its clients check it. The CLI's own connect through the link makes no
   such check: if a cleaner of /tmp took the run folder and another user made
   one of that name first, that user would control the name the CLI
-  connects to and could serve it a picture of their choosing. That needs a
+  connects to and could serve it a picture of their choosing, and would
+  receive whatever the CLI or its commands copy through that name (`wl-copy`);
+  the holder's own socket cancels every copy. That needs a
   hostile program of another local user and a cleaner removing a folder
   whose contents are marked as used every hour; it is recorded, not
   guarded, and a home folder of 23 bytes or less never uses the link. It serves a seat with no
