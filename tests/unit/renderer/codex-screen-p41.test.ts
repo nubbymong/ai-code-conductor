@@ -94,6 +94,60 @@ describe('blocking screens added in P4.1: nothing is typed into them', () => {
   })
 })
 
+/**
+ * 2.1.3-beta.25: Codex 0.157.1's offer of a model newer than the session's,
+ * the screen after the hooks review in an account's first session. The rows
+ * are the real screen of the remote paste check's CI run (its holder's screen,
+ * the model stand-in's tab on gpt-5.5; the blank rows under it left out) with
+ * option `sel` selected: option 1 when it opens, option 2 once Down has moved
+ * the mark, as the same run's hooks review draws it.
+ */
+const modelOffer = (sel: 1 | 2): ScreenLine[] => [
+  plain(''),
+  plain('  Meet GPT-6 Sol'),
+  plain(''),
+  plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily'),
+  plain('  driver for complex tasks, especially coding.'),
+  plain(''),
+  plain(`${sel === 1 ? P : ' '} 1. Try new model`),
+  plain(`${sel === 2 ? P : ' '} 2. Use existing model`),
+  plain(''),
+  plain(`  enter/esc confirm ${DOT} ctrl+c quit`),
+]
+
+describe('the offer of a newer model is a blocking screen: nothing is typed into it, and a prompt sent meanwhile is told so', () => {
+  it.each([1, 2] as const)('reads as blocked, not as no prompt, with option %i selected', (sel) => {
+    expect(readCodexScreen(modelOffer(sel)).screen).toBe('blocked')
+    expect(rendererRead(modelOffer(sel)).screen).toBe('blocked')
+    expect(codexComposerState(modelOffer(sel))).toBe('not-ready')
+    expect(codexTextTyped(modelOffer(sel), 'anything')).toBe(false)
+    expect(codexCommandTyped(modelOffer(sel), '/plan')).toBe(false)
+  })
+
+  it('reads as blocked under the banner Codex draws above it, and by its option rows alone (the title is the model\'s name)', () => {
+    expect(readCodexScreen([...banner('0.157.1'), ...modelOffer(1)]).screen).toBe('blocked')
+    expect(readCodexScreen(modelOffer(2).slice(6, 8)).screen).toBe('blocked')
+    // Either option row alone is enough (a pane that clipped the other).
+    expect(readCodexScreen(modelOffer(1).slice(6, 7)).screen).toBe('blocked')
+    expect(readCodexScreen(modelOffer(2).slice(7, 8)).screen).toBe('blocked')
+    expect(readCodexScreen(modelOffer(1).slice(7, 8)).screen).toBe('blocked')
+  })
+
+  it('an ordinary ready composer is still ready when its words only resemble the offer\'s', () => {
+    const words = [
+      ...banner('0.157.1'),
+      plain('\u2022 You can use existing model settings, or try new model names from /model.'),
+      plain('  Use existing model for now; Try new model later.'),
+      plain('  1) Try new model, then 2) use existing model.'),
+      plain('  2. Use existing model settings until the review is done'),
+      plain('  The offer reads: pick 2. Use existing model'),
+      dimFrom(`${P} Ask Codex to do anything`, 2),
+      FOOTER,
+    ]
+    expect(readCodexScreen(words).screen).toBe('ready')
+  })
+})
+
 describe('the paste placeholder (PB9: from 1,001 code points)', () => {
   const folded = (n: number): ScreenLine[] => [...banner('0.155.1'), plain(`${P} [Pasted Content ${n} chars]`), FOOTER]
 
