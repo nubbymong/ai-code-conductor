@@ -300,7 +300,10 @@ path goes to ssh in ASCII letters only (P2's one failure): an app folder whose n
 a letter outside ASCII is given by its 8.3 short name, looked up once through cmd.exe.
 Where the app cannot run this (no helper program, no plain short name, an ssh before
 8.4), a tab whose config keeps a password keeps the usual SSH path and says why, and
-every ssh signs in by key as before.
+every ssh signs in by key as before and asks nothing, at a press of Check or Add too. A
+`Permission denied` of such an ssh says why: its saved password was not sent, or, for a
+machine whose configs keep no password, that the app cannot ask for a key's passphrase
+or a password here (`ASKPASS_TEXT.cannotAsk`), never to press Check.
 
 ## 4 Remote command lines
 

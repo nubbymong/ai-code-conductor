@@ -1157,7 +1157,8 @@ config keeps a password for included, and so does a machine reached through a ju
 built, and not measured by P2: a jump host and the app's ProxyCommand, a non-ASCII user name, a
 keyboard-interactive or one-time-code host (refused by the argv), a
 confirm prompt, and the cleaned text of a prompt in none of ssh's own forms (refused). An
-OpenSSH before 8.4 (the Windows 10 client is 8.1) keeps key sign-in as before and asks nothing.
+OpenSSH before 8.4 (the Windows 10 client is 8.1) keeps key sign-in as before and asks nothing,
+a press of Check included, and a Permission denied says the app cannot ask, and why.
 The Windows ssh client, the named pipe and the short name are unit tested only; the CI check
 (Linux) runs the saved password, the typed password and a passphrase key against real sshd.
 

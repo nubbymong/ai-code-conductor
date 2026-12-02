@@ -86,7 +86,10 @@
  * the app's own problem, which asks nothing of the user either; configs that
  * keep different passwords, one that does not read or is too long: that
  * machine's problem), no saved password goes to that ssh and the reason is the
- * note a Permission denied shows (SignInAnswer `keyOnly`). Where the machine's
+ * note a Permission denied shows (SignInAnswer `keyOnly`); with the app's own
+ * problem, a machine whose configs keep no password gets a note too, which says
+ * the app cannot ask for a passphrase or a password here (ASKPASS_TEXT.
+ * cannotAsk; the recheck at the lane merge, F2). Where the machine's
  * problem is the only one, an ssh started while the user is at that machine
  * still gets the user's own dialogs, a key's passphrase and a password typed
  * for it, exactly as for a machine that keeps none (the second recheck, F1: a
@@ -251,6 +254,11 @@ export const ASKPASS_TEXT = {
   refusedBefore: 'the machine refused that password at an earlier try this run, so the app does not send it again by itself; correct it in the config, or press Check on the Machines page to try it again',
   /** A Permission denied on an ssh that signed in by key because its machine's saved password could not be used. */
   notSent: (why: string) => `it did not take a key sign-in, and its config's saved password was not sent: ${why}`,
+  /** A Permission denied on an ssh to a machine whose configs keep no
+   *  password, where the app has a problem of its own (`why`: noProgram,
+   *  nonAscii, oldSsh), so it asks for nothing, a press of Check included
+   *  (planning #487's recheck at the lane merge, F2). */
+  cannotAsk: (why: string) => `it did not take a key sign-in, and the app cannot ask for a key's passphrase or a password here: ${why} (sign in with a key that has no passphrase, or one ssh-agent holds)`,
   passwordRefused: 'it did not take the saved password of its config (correct it in the config, then press Check on the Machines page)',
   otherPrompt: 'it did not take a key sign-in, and asked for something the app does not answer (a one-time code, or a question other than ssh\'s own password or key passphrase prompt)',
   /** An automatic step's ssh asked for a passphrase or a password, which the app asks the user only for a step they started. */
@@ -476,7 +484,14 @@ export class AskpassBroker implements SshSignIn {
     // own dialogs, a key's passphrase included (the second recheck, F1); what
     // it keeps is only the note a Permission denied shows.
     if (heldBack) return keyOnly(keyNote)
-    const user = appProblem ? { ask: false, any: false } : this.userMay(key)
+    // The app's own problem (no askpass program, one in a folder it cannot
+    // start, an ssh older than 8.4) asks nothing of the user either, a press
+    // of Check or Add included: a machine whose configs keep no password
+    // gets a note of its own all the same, so its Permission denied does not
+    // send the user to a Check that cannot ask (the recheck at the lane
+    // merge, F2). One whose configs keep a password says it was not sent.
+    if (appProblem) return keyNote !== null ? keyOnly(keyNote) : { keyOnly: ASKPASS_TEXT.cannotAsk(appProblem) }
+    const user = this.userMay(key)
     if (password === '' && !user.any) return keyOnly(keyNote)
     // Protocol section 3: a machine its ssh configuration reaches through a
     // jump host or a proxy command gets no askpass, and nor does one whose

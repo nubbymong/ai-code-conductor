@@ -411,10 +411,15 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(execArgv(T, { version: [9, 5], password: true, acceptNew: true }, 'true')).toContain('StrictHostKeyChecking=yes')
   })
 
-  it('where the app cannot run its askpass (an ssh older than 8.4), nothing is asked: key sign-in as before', async () => {
-    const { b } = broker()
+  it('where the app cannot run its askpass (an ssh older than 8.4), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
+    const { b, asked } = broker()
     b.retry(T)
-    expect(await b.lease(T, [8, 1])).toBeNull()
+    // The recheck at the lane merge, F2: not null (a Permission denied would
+    // then send the user to a Check that cannot ask), and not notSent (no
+    // saved password is kept for this machine).
+    expect(await b.lease(T, [8, 1])).toEqual({ keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.oldSsh([8, 1])) })
+    expect(ASKPASS_TEXT.cannotAsk('why')).not.toMatch(/saved password|press Check/)
+    expect(asked).toEqual([])
   })
 
   it('the server waits on the user past its line wait: the socket is not cut while the dialog is open', async () => {
@@ -454,7 +459,7 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
       await n.b.warm()
       expect(n.b.problem(), String(answer)).toBe(ASKPASS_TEXT.nonAscii)
       n.b.retry(T)
-      expect(await n.b.lease(T, [9, 5])).toBeNull()
+      expect(await n.b.lease(T, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii) })
     }
     const none = broker(undefined, { program: () => LONG })
     await none.b.warm()

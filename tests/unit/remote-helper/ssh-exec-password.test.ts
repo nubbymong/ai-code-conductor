@@ -294,6 +294,59 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
   })
 })
 
+// The recheck at the lane merge, F2: where the app has a sign-in problem of its
+// own, it asks nothing, a press of Check or Add included, so a key config's
+// Permission denied (a key with a passphrase ssh-agent does not hold) must not
+// say "press Check: the app asks you for it there".
+describe('a key config\'s ssh where the app has a sign-in problem of its own (the real askpass server)', () => {
+  const KEY = { id: 'cfg-key', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev' } }
+  const denied = () => ({ code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey,password).' })
+  async function keyMachine(version: [number, number], over: { program?: string; exists?: boolean } = {}, o: { firstConnection?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = denied) {
+    const asked: unknown[] = []
+    const broker = new AskpassBroker({ platform: process.platform, program: () => over.program ?? 'C:\\aicc\\aicc-helper.exe', exists: () => over.exists ?? true, password: (t) => savedPasswordFor([KEY], t, () => null), ask: async (q) => { asked.push(q); return { answer: 'x', keep: false } }, log: () => {} })
+    const ssh = new FakeSsh({ answer })
+    ssh.version = async () => version
+    ssh.signIn = broker
+    // The user is at that machine: the app's Check and Add press retry() first.
+    broker.retry(T)
+    try {
+      const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA], o)
+      return { r, call: ssh.calls[0], asked }
+    } finally {
+      await broker.close()
+    }
+  }
+
+  it('Windows 10\'s OpenSSH 8.1: a Check\'s and an Add\'s Permission denied say the app cannot ask, with why, and what to do', async () => {
+    const WORDS = 'it did not take a key sign-in, and the app cannot ask for a key\'s passphrase or a password here: the ssh on this computer (OpenSSH 8.1) is older than 8.4, which a password sign-in through the session helper needs (sign in with a key that has no passphrase, or one ssh-agent holds)'
+    const check = await keyMachine([8, 1])
+    expect(check.call.args).toContain('BatchMode=yes')
+    expect(check.call.env?.SSH_ASKPASS).toBeUndefined()
+    expect(check.r.signInNote).toBe(WORDS)
+    expect(sshFailure(check.r)).toBe(WORDS)
+    expect(sshFailure(check.r)).toBe(ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.oldSsh([8, 1])))
+    expect(sshFailure(check.r)).not.toBe(KEY_SIGN_IN_REFUSED)
+    expect(sshFailure(check.r)).not.toMatch(/press Check|Machines page/)
+    expect(isFinalSshFailure(check.r)).toBe(true)
+    expect(check.asked).toEqual([])
+    const add = await keyMachine([8, 1], {}, { firstConnection: true })
+    expect(add.call.args).toContain('StrictHostKeyChecking=accept-new')
+    expect(sshFailure(add.r)).toBe(WORDS)
+    // A key sign-in that works says nothing of it.
+    const fine = await keyMachine([8, 1], {}, {}, () => ({ code: 0, stdout: 'fine\n' }))
+    expect(fine.r.signInNote).toBeUndefined()
+    expect(sshFailure(fine.r)).toBeNull()
+  })
+
+  it('no askpass program, or one in a folder outside ASCII with no short name: the same note, with its own reason', async () => {
+    const gone = await keyMachine([9, 5], { exists: false })
+    expect(sshFailure(gone.r)).toBe(ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.noProgram))
+    const nonAscii = await keyMachine([9, 5], { program: `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe` })
+    expect(sshFailure(nonAscii.r)).toBe(ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii))
+    expect(nonAscii.asked).toEqual([])
+  })
+})
+
 describe('a session\'s bridge to a machine whose saved config keeps a password', () => {
   it('runs with the lease, and its end ends the lease', async () => {
     const ssh = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
