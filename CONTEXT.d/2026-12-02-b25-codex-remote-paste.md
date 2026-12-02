@@ -28,11 +28,21 @@ before; this is the app's side of it.
   Recorded in helper-protocol.md section 15, the threat model 3.3 and ADR-032.
 - **Account label and weekly bars (E4).** `codexRemoteLaunch` gains `accountField` (the email
   claim in Codex's auth.json: the account folder's when it is under the home folder, else
-  `~/.codex`'s; none for a sign-in tab) and `accountUsage` (this computer's last reading of the
-  tab's account, `readAccountUsage(..., { read: false })`, never a fresh read). Codex accounts here
+  `~/.codex`'s; none for a sign-in tab) and `accountUsage` (this computer's reading of the tab's
+  account, `readAccountUsage(..., { read: false })`, never a fresh read). Codex accounts here
   carry no email, so the usage source names its account (`RemoteAccountUsage.account`, the
   folder's basename) and the strip matches by that id while this computer lists it. The tab's
   start hands the provider its launch options for this.
+- **Fix round 1 (review).** The label now draws: the strip and the sidebar card give a Codex
+  session on a machine the chip of the registry account its record names
+  (`providerAccountChip`, the machine's email as its title), or, on the machine's own sign-in,
+  the email its start read there, cut in the middle. The header's account pill stays Claude
+  Code's alone, as for a local Codex session. Only a current reading draws bars: `live` or
+  `read`, within 90 s of now (Claude Code's bound for a running session's figure); a `last-seen`
+  reading (this computer's own history, which never sees the machine's sessions) is `stale`, so
+  the machine's own five-hour and weekly figures stay and the note shows. The note has Codex's
+  own titles (no extra usage). The image paste known issue says only what was tried: Claude
+  Code's paste on Linux x86-64, and for Codex only the helper's socket half.
 - **E5 MINOR.** An archived Codex account on an SSH Persistent tab is refused as an inactive one
   is (the needs-attention line, no "no longer on this computer", no notice), through a new
   `RemoteAccounts.archived()`; archived accounts stay off the machine lists.

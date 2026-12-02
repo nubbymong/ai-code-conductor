@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "486fadca4620fa13756aec6ddc2b3e909f34a4f9bceadd5377a00115cd79257c",
-  "manifestHead": "1c48f430cfd31d7ecd9bf456ef5d7cf04124b221",
+  "manifestPathDigest": "221d3c57d362fe460257e3a144decbac303a707a8524d6afa9fad77a1fb4ff77",
+  "manifestHead": "cded7e4e3b7256711f8810f205370ebf8f1e8b39",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5283,6 +5283,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.12 module (src/renderer/lib/log-index-text.ts): the onboarding card's text for what the logs index reads, by the assistants in use (WP1.35); tests/unit/renderer/onboarding-transparency-recap.test.tsx",
       "note": "created by WP2 PR 3 P3.12; pure"
+    },
+    {
+      "path": "src/renderer/lib/remoteHelperAccountText.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 5 fix round 1 (nubbymong/aicc_planning#481): a helper tab's usage note in its provider's own words (remoteUsageNotShownText, by the tab's provider id as a key, never a name compared): a Codex session on a machine has no extra usage and its five-hour and weekly bars are Codex's own there, so its titles speak of the limits by model alone; Claude Code's are unchanged (WP1.68); tests/unit/renderer/session-status-strip-remote-usage.test.tsx",
+      "note": "P11: the note's titles for a Codex session name Codex as the source of the bars beside it"
     },
     {
       "path": "src/renderer/lib/session-capabilities.ts",

@@ -132,6 +132,51 @@ describe('a helper tab\'s per-model weekly bars and extra usage', () => {
 })
 
 /**
+ * 2.1.3-beta.25 plan phase 5 fix round 1 (review MINOR 4): a Codex session on
+ * another machine shows the note too since it reads its account. Claude
+ * Code's titles spoke of extra usage, which Codex has none of (its credits are
+ * a count), and of what the machine signs in with; a Codex session's own say
+ * what is missing (the limits by model) and that the five-hour and weekly bars
+ * beside it are Codex's own on that machine.
+ */
+describe('a Codex session on another machine: the note in its own words', () => {
+  const codexTab = (extra: Record<string, unknown>) => helperTab({ provider: 'codex', ...extra })
+
+  it('no reading of the account on this computer: the machine\'s five-hour and weekly bars, and a note about the limits by model alone', () => {
+    codexTab({ rateLimitCurrent: 30, rateLimitWeekly: 40, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
+    draw()
+    expect(note()?.textContent).toBe('Model limits: not available')
+    const title = note()!.getAttribute('title')!
+    expect(title).toBe('Not available: the limits by model are read on this computer, which holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
+    expect(bars()).toEqual(['5h rate limit utilisation', 'Weekly rate limit utilisation'])
+  })
+
+  it('no current reading: says so, and that one comes from a Codex session on this computer', () => {
+    codexTab({ rateLimitCurrent: 30, rateLimitWeekly: 40, usageBuckets: [], remoteUsageNotShown: 'no-reading' })
+    draw()
+    expect(note()?.textContent).toBe('Model limits: not available')
+    expect(note()!.getAttribute('title')).toBe('Not available: this computer has no current reading of the account this tab runs as (it has one, for example, while a Codex session on this computer uses that account). The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
+  })
+
+  it('neither title speaks of extra usage, or of what the machine signs in with; a Claude Code tab keeps its own words', () => {
+    for (const why of ['own-sign-in', 'no-reading'] as const) {
+      codexTab({ rateLimitCurrent: 30, usageBuckets: [], remoteUsageNotShown: why })
+      draw()
+      const title = note()!.getAttribute('title')!
+      expect(title, why).not.toMatch(/extra usage/i)
+      expect(title, why).not.toContain('this machine uses its own sign-in')
+      expect(title, why).not.toMatch(/\bCodex tab\b/)
+      helperTab({ rateLimitCurrent: 30, usageBuckets: [], remoteUsageNotShown: why })
+      draw()
+      expect(note()!.getAttribute('title'), why).not.toContain('Codex')
+    }
+    helperTab({ rateLimitCurrent: 30, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
+    draw()
+    expect(note()!.getAttribute('title')).toBe('Not available: this machine uses its own sign-in. The weekly limits by model and the extra usage are read on this computer, which does not hold the account this tab runs as.')
+  })
+})
+
+/**
  * 2.1.3-beta.19 text smoke (#36): at 1280x768 with the sidebar open the note
  * showed only its first 7 px (an "M" between "Weekly: --%" and the model
  * pill): it sat inside the strip's middle row, which is flex-1, min-w-0 and

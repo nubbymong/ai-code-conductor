@@ -41,7 +41,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
-import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
+import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { scriptText } from '../../../../src/main/remote-helper/scripts'
 import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
@@ -484,11 +484,14 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     const source = codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }))!
     const buckets = [{ key: 'session:5h', label: '5h', group: 'session', percent: 12, resetsAt: '', severity: 'normal' }]
     const asked: unknown[] = []
-    let view: Record<string, unknown> = { accountId: 'acct-00000000000000a1', providerId: 'codex', status: 'ok', source: 'last-seen', buckets, readingAt: 1234, credits: { balance: 5 } }
+    const NOW = 1_800_000_000_000
+    let view: Record<string, unknown> = { accountId: 'acct-00000000000000a1', providerId: 'codex', status: 'ok', source: 'live', buckets, readingAt: NOW - 1234, credits: { balance: 5 } }
     const pa = await import('../../../../src/main/provider-accounts')
     const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ readAccountUsage: async (input: unknown, o: unknown) => { asked.push([input, o]); return { ok: true, usage: view } } } as never)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
     try {
-      expect(await source.usage('acct-00000000000000a1')).toEqual({ profileId: 'acct-00000000000000a1', email: null, name: '', isPrimary: false, status: 'ok', buckets, fetchedAt: 1234 })
+      expect(await source.usage('acct-00000000000000a1')).toEqual({ profileId: 'acct-00000000000000a1', email: null, name: '', isPrimary: false, status: 'ok', buckets, fetchedAt: NOW - 1234 })
       expect(asked).toEqual([[{ accountId: 'acct-00000000000000a1' }, { read: false }]])
       for (const status of ['not-signed-in', 'inactive', 'error', 'off']) {
         view = { ...view, status }
@@ -499,6 +502,56 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
       spy.mockReturnValue(null)
       expect(await source.usage('acct-00000000000000a1')).toMatchObject({ status: 'error', buckets: [] })
     } finally {
+      vi.useRealTimers()
+      spy.mockRestore()
+    }
+  })
+
+  // Fix round 1 (review MAJOR 2): the last reading in this computer's own
+  // history never sees the machine's sessions, so it can be days behind the
+  // account's use there; drawn, it put an old Weekly figure in place of the
+  // machine's live one. Only a current reading stands for the account now.
+  it('only a current reading stands for the account now: an open session\'s figure here or a kept read, at most 90 s from now; the last one in this computer\'s history, or an older one, is stale', async () => {
+    const source = codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }))!
+    const buckets = [{ key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 10, resetsAt: '', severity: 'normal' }]
+    const NOW = 1_800_000_000_000
+    let view: Record<string, unknown> = {}
+    const pa = await import('../../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ readAccountUsage: async () => ({ ok: true, usage: view }) } as never)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    const read = async (over: Record<string, unknown>) => {
+      view = { accountId: 'acct-00000000000000a1', providerId: 'codex', status: 'ok', buckets, ...over }
+      return source.usage('acct-00000000000000a1')
+    }
+    try {
+      expect(CODEX_REMOTE_USAGE_CURRENT_MS).toBe(90_000)
+      for (const over of [
+        { source: 'live', readingAt: NOW - 1_000 },
+        { source: 'read', readingAt: NOW - 59_000 },
+        { source: 'live', readingAt: NOW - CODEX_REMOTE_USAGE_CURRENT_MS },
+        // A reading a second ahead of this computer's clock is still current.
+        { source: 'read', readingAt: NOW + 1_000 },
+      ]) {
+        const u = await read(over)
+        expect(u, JSON.stringify(over)).toMatchObject({ status: 'ok', buckets, fetchedAt: over.readingAt })
+        expect(u.stale, JSON.stringify(over)).toBeUndefined()
+      }
+      for (const over of [
+        // Three days old, from this computer's own history.
+        { source: 'last-seen', readingAt: NOW - 3 * 24 * 3600_000 },
+        // From history, however new: it is not a reading of the account now.
+        { source: 'last-seen', readingAt: NOW - 1_000 },
+        { source: 'live', readingAt: NOW - CODEX_REMOTE_USAGE_CURRENT_MS - 1 },
+        { source: 'read', readingAt: NOW - 3_600_000 },
+        { source: 'live' },
+        { source: 'live', readingAt: Number.NaN },
+        {},
+      ]) {
+        expect(await read(over), JSON.stringify(over)).toMatchObject({ status: 'ok', stale: true })
+      }
+    } finally {
+      vi.useRealTimers()
       spy.mockRestore()
     }
   })

@@ -834,8 +834,6 @@ export class RemoteDriver implements HelperPtyDriver {
     return null
   }
 
-  /** The tab starts nothing for its account: its note, and the renderer's
-   *  notice, say why (an account stopped on this computer: its note only). */
   /** 2.1.3-beta.25 plan phase 5: an account the provider's list leaves out
    *  because it is archived here (RemoteAccounts.archived) is still on this
    *  computer, so the tab says it needs attention, as for a `stopped` one
@@ -850,6 +848,8 @@ export class RemoteDriver implements HelperPtyDriver {
     return it ? stoppedAccountText([...profiles, { ...it, stopped: true }], a.profileId, a.aliases) : null
   }
 
+  /** The tab starts nothing for its account: its note, and the renderer's
+   *  notice, say why (an account stopped on this computer: its note only). */
   private refuseForAccount(a: RemoteTabAccount, refused: AccountRefusal): never {
     this.accountRefused = refused
     this.o.log('stopped' in refused

@@ -46,8 +46,9 @@
 //   conversation and posts its numbers and labels (CODEX_STATUS_FROM_ENV,
 //   helper/src/codex_status.rs), cut to CODEX_REMOTE_STATUS_KEEP. The account
 //   label (the field mode's read of the email claim in Codex's own sign-in
-//   file there: codexAccountField) and the weekly bars (this computer's last
-//   reading of the tab's account: codexAccountUsage) and image paste (the
+//   file there: codexAccountField), the bars of its limits by model (this
+//   computer's current reading of the tab's account, else the machine's own
+//   five-hour and weekly figures: codexAccountUsage) and image paste (the
 //   session's data-control socket: `wayland`, Ctrl+V) are plan phase 5's.
 // - Its account (2.1.3-beta.25 plan phase 4, aicc_planning#482): as Claude
 //   Code's accounts on a machine since 2.1.3-beta.20. A tab whose Codex
@@ -336,28 +337,48 @@ function codexTabAccount(o: RemoteLaunchOptions | undefined): string | undefined
   return isOpaqueId(id, 'account') ? id : undefined
 }
 
+/** How far a reading of a Codex account on this computer may be from now and
+ *  still stand for the account's use now: Claude Code's bound for a running
+ *  session's figure (usage/account-usage.ts LIVE_USAGE_MAX_AGE_MS; not
+ *  imported, because that module reaches Electron and this one must not). */
+export const CODEX_REMOTE_USAGE_CURRENT_MS = 90_000
+
 /** 2.1.3-beta.25 plan phase 5: this computer's own usage reading of one Codex
  *  account (the accounts service's, as the Account usage page shows it),
- *  never a fresh read: a reading kept from the page's last read, a running
- *  session's figure, or the last one seen in its history. A reading that is
- *  not `ok` (not signed in here, inactive, an error) draws no bar. Codex's
- *  credits are a count, not money, so no extra usage is drawn from them. */
+ *  never a fresh read. A reading that is not `ok` (not signed in here,
+ *  inactive, an error) draws no bar. Codex's credits are a count, not money,
+ *  so no extra usage is drawn from them.
+ *
+ *  Fix round 1: a reading stands for the account's use now only when it is
+ *  current: an open Codex session's figure on this computer (`live`), or a
+ *  read of the account that the Account usage page keeps for a minute
+ *  (`read`), taken at most CODEX_REMOTE_USAGE_CURRENT_MS from now. The last
+ *  one seen in this computer's own history (`last-seen`) never sees the
+ *  machine's sessions, so it can be days behind the account's use there: it
+ *  is marked `stale`, as Claude Code's source marks an idle session's last
+ *  figure, so the strip draws none of it and keeps the machine's own
+ *  five-hour and weekly bars beside its note (usage/remote-tab-usage.ts
+ *  usageViewOf). */
 async function codexAccountUsageRead(accountId: string): Promise<AccountUsage> {
   const none: AccountUsage = { profileId: accountId, email: null, name: '', isPrimary: false, status: 'error', buckets: [], fetchedAt: 0 }
   const service = (await import('../../provider-accounts')).getAccountsService()
   if (!service) return none
   const read = await service.readAccountUsage({ accountId }, { read: false })
   if (!read.ok || read.usage.status !== 'ok') return none
-  return { ...none, status: 'ok', buckets: read.usage.buckets, fetchedAt: read.usage.readingAt ?? 0 }
+  const u = read.usage
+  const at = typeof u.readingAt === 'number' && Number.isFinite(u.readingAt) ? u.readingAt : null
+  const current = (u.source === 'live' || u.source === 'read') && at !== null && Math.abs(Date.now() - at) <= CODEX_REMOTE_USAGE_CURRENT_MS
+  return { ...none, status: 'ok', buckets: u.buckets, fetchedAt: at ?? 0, ...(current ? {} : { stale: true }) }
 }
 
 /** One usage source per account, so one reading serves every tab on it. */
 const CODEX_ACCOUNT_USAGE = new Map<string, RemoteAccountUsage>()
 
-/** 2.1.3-beta.25 plan phase 5: the source of a Codex session's weekly bars: this
- *  computer's own reading of the account the tab runs on (its folder there),
- *  read only while this computer lists that account. None for a tab on the
- *  machine's own sign-in, which no account of this computer names. */
+/** 2.1.3-beta.25 plan phase 5: the source of a Codex session's bars of its
+ *  limits by model: this computer's own current reading of the account the
+ *  tab runs on (its folder there), read only while this computer lists that
+ *  account. None for a tab on the machine's own sign-in, which no account of
+ *  this computer names. */
 export function codexAccountUsage(o?: RemoteLaunchOptions): RemoteAccountUsage | undefined {
   const account = codexTabAccount(o)
   if (!account) return undefined
@@ -389,7 +410,8 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // 2.1.3-beta.25 plan phase 4: Codex's accounts sign in on hosts, each in a folder of its own.
   accounts: () => CODEX_REMOTE_ACCOUNTS,
   // Plan phase 5: the account label (the email claim of the sign-in there) and
-  // the weekly bars (this computer's own reading of the tab's account).
+  // the bars of its limits by model (this computer's current reading of the
+  // tab's account).
   accountField: codexAccountField,
   accountUsage: codexAccountUsage,
   // 2.1.3-beta.25 plan phase 4: a Codex session asks for a Claude Code review

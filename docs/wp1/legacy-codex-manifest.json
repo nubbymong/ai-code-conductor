@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T05:15:53.037Z",
-  "head": "1c48f430cfd31d7ecd9bf456ef5d7cf04124b221",
-  "tree": "2bfab916de22231015cbe72d80fc0bea52a16876",
+  "generatedAt": "2026-12-02T05:47:03.578Z",
+  "head": "cded7e4e3b7256711f8810f205370ebf8f1e8b39",
+  "tree": "07ce929f75d35935badd728ac47c2b6f2fe27caa",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1242,
-  "pathDigest": "486fadca4620fa13756aec6ddc2b3e909f34a4f9bceadd5377a00115cd79257c",
+  "matchedPathCount": 1243,
+  "pathDigest": "221d3c57d362fe460257e3a144decbac303a707a8524d6afa9fad77a1fb4ff77",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2444,7 +2444,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 199
+      "lineCount": 204
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3193,7 +3193,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 50
+      "lineCount": 52
     },
     {
       "path": "src/renderer/components/SettingsPage.tsx",
@@ -3635,6 +3635,13 @@
       "lineCount": 8
     },
     {
+      "path": "src/renderer/lib/remoteHelperAccountText.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "src/renderer/lib/session-capabilities.ts",
       "predicates": [
         "P05",
@@ -4015,7 +4022,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "src/renderer/utils/bootGates.ts",
@@ -7039,7 +7046,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 27
     },
     {
       "path": "tests/unit/main/terminal-query-responder-xterm.test.ts",
@@ -7582,7 +7589,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 194
+      "lineCount": 200
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -8310,7 +8317,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 34
+      "lineCount": 43
     },
     {
       "path": "tests/unit/renderer/codex-canvas-notices.test.tsx",
@@ -9195,7 +9202,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 15
     },
     {
       "path": "tests/unit/renderer/session-status-strip-surface.test.tsx",
@@ -9749,7 +9756,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 555,
+      "lineCount": 559,
       "truncated": true
     },
     {

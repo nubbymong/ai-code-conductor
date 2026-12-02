@@ -2836,7 +2836,14 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const m = body('machines')
     expect(m).toContain("A Codex session on a Linux machine takes pictures the same way: its picture goes to the machine as above, then the app presses Ctrl+V, Codex's own paste key there, and types the sentence only once Codex shows [Image #1] on the screen that machine drew.")
     expect(m).toContain('There a picture goes as a PNG of up to 20 MB, never as a JPEG.')
-    expect(body('remote-sessions')).toContain("Its status line also names the Codex account it runs on there, read at each start from the email in Codex's own sign-in file there (that one field, never the whole file)")
+    // Fix round 1 (review MAJOR 1 and 2): the strip and the card name it, and only a
+    // current reading of the account on this computer draws its bars.
+    expect(body('remote-sessions')).toContain("Its status line, and its card in the sidebar, also name the Codex account it runs on there: the name of your Codex account it runs on, with the email Codex there is signed in as when you point at it, or, on the machine's own Codex sign-in, that email, read at each start from Codex's own sign-in file there (that one field, never the whole file).")
+    expect(body('remote-sessions')).toContain("Its 5-hour and weekly bars are Codex's own figures from that machine. On one of your Codex accounts, while this computer has a current reading of that account (for example, while a Codex session on this computer uses it), they show that reading instead, with the account's limits by model, never read on the machine; otherwise a note beside them says Model limits: not available.")
+    expect(body('remote-sessions')).not.toContain('as this computer last read them')
+    // Fix round 1 (review NIT 5): only what was tried is said to be tried.
+    expect(k).toContain("Paste into a Claude Code tab there was tried on a Linux x86-64 machine. For a Codex session there, only the session helper's part (the socket Codex reads the picture from) was tried on such a machine; a whole paste from the app into Codex there has not been tried yet.")
+    expect(k).not.toContain('It was tried on a Linux x86-64 machine')
     for (const text of [codex, m, body('remote-sessions')]) {
       expect(text).not.toMatch(/—/)
       expect(text).not.toMatch(/\bCodex tab\b/)
@@ -2922,7 +2929,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): the account name and weekly bars, and
     // image paste and Snap, are there now, so nothing is left on the not-yet list.
     expect(k).not.toContain('Not there yet')
-    expect(k).toContain("It also has its account name and, on one of your Codex accounts, that account's weekly bars, and image paste and Snap (see The Machines page, Pictures and reviews).")
+    expect(k).toContain("It also has its account name, the limits by model of one of your Codex accounts while this computer has a current reading of that account, and image paste and Snap (see The Machines page, Pictures and reviews).")
+    // Fix round 1 (review MAJOR 2): never "weekly bars as this computer last read them".
+    expect(k).not.toContain("that account's weekly bars")
     expect(k).not.toContain('it is not enabled for that session')
     // Fix round 1: the note above the terminal when Plan mode's /plan was not typed is there now.
     expect(k).not.toContain("a note above the terminal when Plan mode's /plan could not be typed")
@@ -2958,7 +2967,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
     const m = body('machines')
-    expect(m).toContain("Pictures and reviews in a Claude Code tab through the helper (part of the remote sessions preview, from the Windows app to Linux machines).")
+    // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
+    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview, from the Windows app to Linux machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
+    expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
     expect(m).toContain('After an app update, press Check for the machine once')
@@ -3018,8 +3029,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
     // Plan phase 3 fix round 1: what a Codex config has there now.
     // Plan phase 5 (aicc_planning#481): its account name and weekly bars, and image paste
-    // and Snap, are there now too, so the not-yet list is gone.
-    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill, Plan mode, its account name and weekly bars, and image paste and Snap;")
+    // and Snap, are there now too, so the not-yet list is gone. Fix round 1 (review
+    // MAJOR 2): the bars of its limits by model are this computer's current reading only.
+    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill, Plan mode, its account name, the limits by model of its Codex account while this computer has a current reading of that account, and image paste and Snap;")
+    expect(tail).not.toContain('weekly bars')
     expect(tail).not.toContain('not yet its account name')
     expect(tail).not.toContain('or image paste;')
     expect(tail).not.toContain('Codex accounts or reviews')
