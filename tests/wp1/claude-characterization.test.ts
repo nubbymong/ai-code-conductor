@@ -81,6 +81,13 @@ const canvasLink = await import('../../src/main/canvas/canvas-session-link')
 // The fake provider's env is what pty-manager extends; mutable so a case can
 // pre-seed it (PATH dedupe, inherited CCC_SESSION_WORKTREE).
 let providerEnv: Record<string, string> = {}
+// 2.1.3-beta.25 (aicc_planning#481 phase 2): registration backs the real
+// package's `session.ssh` by its session's remoteLaunch.launch, so the fake
+// carries the real Claude session's remote launch. Only that: the rest of the
+// real session's declarations (its lifecycle, exit keys, sign-in tab) act on
+// a local spawn and its kill, which these cases fake; the remote launch is
+// read on the SSH path only, which no case here takes.
+const realClaude = createClaudePackage().session
 const fakeClaude = {
   // The local launch resolves Claude through the provider (WP2 PR 4).
   id: 'claude', displayName: 'Claude', resolveBinary: () => ({ cmd: 'claude', args: [] }),
@@ -88,6 +95,7 @@ const fakeClaude = {
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  remoteLaunch: realClaude.remoteLaunch,
 } as never
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
 
