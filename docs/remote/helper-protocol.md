@@ -252,7 +252,10 @@ refused password is not released again for that target until the user presses Ch
 or Add, or saves another password, and until then every ssh to that target signs in by
 key exactly as before (`BatchMode=yes`, no askpass), within an asking window or past
 it: nothing is asked for it, and no ssh reaches its password prompt, where one the
-askpass leaves unanswered would still be a password try. The user's: a key's passphrase (`Enter passphrase
+askpass leaves unanswered would still be a password try. A target whose configs keep a
+password the app cannot use (they keep different passwords, one does not read or is
+too long) signs in the same way, so the dialog below is only ever for a machine no
+config keeps a password for. The user's: a key's passphrase (`Enter passphrase
 for key '<file>': `) and a password no config of that machine keeps (the prompt
 above), typed in the app's dialog (main's `sign-in-dialog.ts`, the renderer's
 `RemoteSignInDialog`, `machines:remote:signInAsk` and `machines:remote:signInAnswer`,
@@ -266,14 +269,23 @@ so the next ssh of an Add, a Check or a tab's start (each its own connection) ta
 without asking again; and for the rest of the run when the user ticks Keep. A held
 answer the machine refuses is dropped at once. An automatic step (a reconnect, the
 start-up list, a restored tab) shows no dialog: it answers from what is held, or
-refuses, and ends as "sign-in needed". A typed password on a first connection goes
+refuses, and ends as "sign-in needed". Where no password answer can come to an ssh
+that is given no saved password (the user is not at that machine with a dialog to show,
+and no typed password is held for it), that ssh also runs with
+`PasswordAuthentication=no` (its `BatchMode=no` stays, so a held passphrase still
+answers), so it never reaches a password prompt it cannot answer: an askpass that
+fails there leaves ssh to send an empty password, which the machine counts as a failed
+try against the account, once per automatic step. Its `Permission denied (...)` list
+naming password ends it as "sign-in needed", as an unanswered prompt did. A typed
+password on a first connection goes
 after `accept-new`, and the dialog says so; a saved password never does. Refused, not
 shown: host-key questions, confirm prompts, keyboard-interactive and one-time-code
 prompts, and any other text. An ssh that may release a saved password runs with
 `BatchMode=no`, `NumberOfPasswordPrompts=1` and
 `PreferredAuthentications=publickey,password`; one whose askpass answers only what the
 user types or holds runs with `BatchMode=no`, `NumberOfPasswordPrompts=1` and
-`KbdInteractiveAuthentication=no`, keeping the sign-in methods the user's own ssh
+`KbdInteractiveAuthentication=no` (and `PasswordAuthentication=no` where no password
+answer can come to it, above), keeping the sign-in methods the user's own ssh
 configuration names (GSSAPI, host-based); every other ssh signs in by key exactly as
 before. A machine reached through a jump host signs in by key as before. The program's
 path goes to ssh in ASCII letters only (P2's one failure): an app folder whose name has

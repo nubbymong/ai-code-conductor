@@ -1128,15 +1128,18 @@ ssh signs in by key as before, and the tab and the Add list say why. Built: a co
 password (once per ssh, at ssh's own password prompt for the target's user and host or its
 `ssh -G` names, on a host key already known only, not again after a refusal until the user
 presses Check or Add or saves another password, and until then that machine's every ssh signs
-in by key as before and nothing is asked for it, within an asking window or past it); a key's
-passphrase and a password no config of
+in by key as before and nothing is asked for it, within an asking window or past it, as for a
+machine whose configs keep a password the app cannot use: different ones, one that does not read
+or is too long); a key's passphrase and a password no config of
 that machine keeps, typed by the user in the app's dialog, asked only for an ssh started while
 the user is at that machine (Add, Check, a tab opened or re-attached; a restored tab is not),
 shared by ssh asking the same at once, held in memory for the steps of what the user started
 there (to the end of that three-minute window, so one press asks once) and for the run only
 when the user ticks Keep, and dropped at once when the machine refuses it; such an ssh keeps the
-sign-in methods the user's own ssh configuration names and turns off only keyboard-interactive;
-an automatic step asks nothing, answers from what is held, and otherwise ends as "sign-in
+sign-in methods the user's own ssh configuration names and turns off only keyboard-interactive,
+and password sign-in too where no password answer can come to it (the user is not at that machine
+and none is held), so it never reaches a prompt nothing answers, which ssh would send empty as a
+failed try against the account; an automatic step asks nothing, answers from what is held, and otherwise ends as "sign-in
 needed". Every other ssh signs in by key exactly as before, a key config whose machine another
 config keeps a password for included, and so does a machine reached through a jump host. Not
 built, and not measured by P2: a jump host and the app's ProxyCommand, a non-ASCII user name, a
