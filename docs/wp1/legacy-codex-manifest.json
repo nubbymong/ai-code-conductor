@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T16:49:36.513Z",
-  "head": "5d4af09b25f2df4f3f8832fabb64eed6a41a0cae",
-  "tree": "7c39c1e7de4b683b02de10396ce6e14eea2bde09",
+  "generatedAt": "2026-12-02T17:15:21.796Z",
+  "head": "f8587dc3e54125e4fb22984a76f56fcc2a119ff0",
+  "tree": "ae8105924c0a9ee5386fbf02ae51d45f2beb933c",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -219,7 +219,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 41
+      "lineCount": 43
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -5250,7 +5250,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 112
+      "lineCount": 113
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -8022,7 +8022,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 89
+      "lineCount": 91
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
