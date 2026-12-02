@@ -52,7 +52,7 @@ import { getTerminalTheme } from './terminal/terminalTheme'
 import { installTerminalKeybindings } from './terminal/terminalKeybindings'
 import { registerRepainter, requestResync } from './terminal/repaintRegistry'
 import { registerScreenReader, readXtermScreen, keepTerminalTitle } from './terminal/screenRegistry'
-import { readContextPercent, stripTerminalControls, terminalTextIsContextSource } from './terminal/contextPercent'
+import { readContextPercent, stripTerminalControls } from './terminal/contextPercent'
 import { typeWhenCodexComposerReady, planModeNote, CODEX_PLAN_MODE_WAIT_MS } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
@@ -1611,18 +1611,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             contextBuffer = contextBuffer.slice(-CONTEXT_BUFFER_MAX)
           }
 
-          // P3.8 round 3 (CM): "N% context left" is the share left, and the
-          // meter shows the share used (terminal/contextPercent.ts).
+          // planning #508: a context-shaped figure in the text only triggers the
+          // cost and limit parse below, as it always did. It sets NO context
+          // share: the status line is the only writer of the context meter
+          // (terminal/contextPercent.ts). A figure in a Claude Code or Codex
+          // terminal is the conversation's (a reply, a sub-agent's output),
+          // which painted 100% beside "194k / 1.0m", and a terminal-only
+          // session shows no context figure at all.
           const contextReading = readContextPercent(contextBuffer)
           if (contextReading) {
             const updates: Record<string, any> = {}
-            // planning #508: only a terminal-only session's text is a context
-            // reading. A Claude Code or Codex session's is its status line's,
-            // and a figure in its terminal is the conversation's (a reply, a
-            // sub-agent's output), which painted 100% beside "194k / 1.0m".
-            if (contextReading.used !== null && terminalTextIsContextSource({ shellOnly })) {
-              updates.contextPercent = contextReading.used
-            }
 
             const costMatch = contextBuffer.match(/\$(\d+(?:\.\d+)?)/)
             if (costMatch) updates.costUsd = parseFloat(costMatch[1])

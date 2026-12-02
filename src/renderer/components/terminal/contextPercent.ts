@@ -3,42 +3,43 @@
  * shows how much context is USED (the status strip's bar and "N / window",
  * and the sidebar card's figure, all read the one session record).
  *
- * planning #508: a Claude Code or Codex session's reading is its status
- * line's alone, applied as one (statusContextReading); its terminal text is
- * never one (terminalTextIsContextSource). Only a terminal-only session's
- * text is still read (readContextPercent), as it was.
- *
- * The terminal's text (P3.8 round 3, CM): a CLI that prints "N% context left"
- * (or "N% remaining") gives the share LEFT, so it reads as 100 - N used;
- * "N% context", "N% used", "N% ctx", "context: N%" and "N% | $" read as used,
- * as they always have. A figure outside 0-100 is a match with no reading.
- */
-import type { StatuslineData } from '../../../shared/types'
-
-/**
- * Whether a session's terminal text may give its context meter a reading
- * (planning #508): only a terminal-only session's.
- *
- * A Claude Code or Codex session reports its context through its status line
+ * planning #508: the status line is the ONLY writer of that reading, applied
+ * as one (statusContextReading). A session's terminal text is never a reading:
+ * a Claude Code or Codex session reports its context through its status line
  * (Claude Code's context_window, through the bridge; Codex's rollout, through
- * its telemetry) as one reading: the share used, the tokens and the window it
- * was measured against. Its terminal never carries that reading. The bridge
- * prints one space where Claude Code's own status line would be
+ * its telemetry), and a terminal-only session shows no context figure
+ * anywhere (the strip returns early for it and the card hides the figure and
+ * the meter row), so a share read from its text would be written and never
+ * seen.
+ *
+ * The bridge prints one space where Claude Code's own status line would be
  * (providers/claude/statusline.ts), so a figure in a Claude Code terminal is
  * the conversation's: a reply, a sub-agent's or a workflow agent's output, a
  * pasted page. Taking "100% used" from such text painted 100% beside
  * "194k / 1.0m" until the next status line put 19% back. Codex's footer
  * ("N% context left") is a second reading, against Codex's own baseline, and
  * once before read as a full, red meter (wp2 completion plan, VM S5).
+ *
+ * readContextPercent still recognises a context-shaped figure in the text
+ * (P3.8 round 3, CM: "N% context left" or "N% remaining" is the share LEFT, so
+ * it reads as 100 - N used; "N% context", "N% used", "N% ctx", "context: N%"
+ * and "N% | $" read as used; a figure outside 0-100 is a match with no
+ * reading). The view uses the match only as the trigger of its cost and limit
+ * parse, as it always did, and sets no context share from it.
  */
-export function terminalTextIsContextSource(view: { shellOnly?: boolean }): boolean {
-  return view.shellOnly === true
-}
+import type { StatuslineData } from '../../../shared/types'
 
 /** The context fields of a session record, as one reading sets them. */
 export interface StatusContextReading {
   contextPercent: number
-  /** The tokens the share was measured from; undefined clears an older count. */
+  /**
+   * The tokens the share was measured from, the figure beside "N / window":
+   * the tokens occupying the window, so N and the share are one reading.
+   * Claude Code: the current usage's input + cache creation + cache read
+   * (statusline.ts). Codex: the last request's prompt + output
+   * (contextTokensInWindow), not its cumulative total. Undefined clears an
+   * older count.
+   */
   inputTokens: number | undefined
   contextWindowSize?: number
 }

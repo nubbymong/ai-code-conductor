@@ -64,6 +64,10 @@ const { useStatuslineSubscription } = await import('../../../src/renderer/hooks/
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
+// Codex's two producers, for the shapes its status line really has: its local
+// rollout tail and the status a session helper posts from another machine.
+const { mapTokenCountToStatusline } = await import('../../../src/main/providers/codex/telemetry')
+const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
 
 /** The owner's moment: Claude Code's status line for 194k of a 1.0m window
  *  (used_percentage 19), through the bridge. */
@@ -84,6 +88,21 @@ describe('statusContextReading: one update, one reading', () => {
 
   it('a share of 0 needs no window (Codex lets a conversation go): the last window stays beside it', () => {
     const r = statusContextReading({ contextUsedPercent: 0, inputTokens: 0 })
+    expect(r).toEqual({ contextPercent: 0, inputTokens: 0 })
+    expect(r && 'contextWindowSize' in r).toBe(false)
+  })
+
+  // A context that really is full is a reading, shown as full. Hiding 100
+  // would hide the one moment the meter exists for (planning #508 fixes the
+  // jump to 100 by taking ONE reading, not by refusing or capping 100).
+  it('a share of 100 against its own window is a reading: a context that really is full', () => {
+    expect(statusContextReading({ contextUsedPercent: 100, contextWindowSize: 200_000, inputTokens: 200_000 }))
+      .toEqual({ contextPercent: 100, inputTokens: 200_000, contextWindowSize: 200_000 })
+  })
+
+  it('a window of 0 is not a window', () => {
+    expect(statusContextReading({ contextUsedPercent: 50, contextWindowSize: 0, inputTokens: 100 })).toBeNull()
+    const r = statusContextReading({ contextUsedPercent: 0, contextWindowSize: 0, inputTokens: 0 })
     expect(r).toEqual({ contextPercent: 0, inputTokens: 0 })
     expect(r && 'contextWindowSize' in r).toBe(false)
   })
@@ -157,6 +176,14 @@ afterEach(() => {
   while (mounted.length) mounted.pop()!()
 })
 
+/** Codex's rollout at a few turns in: the cumulative usage (630k) is far past
+ *  its 258k window, the last request (prompt + output) occupies 59,432 of it,
+ *  23%. Its CLI footer would read 77% left. */
+const codexUsage = {
+  total_token_usage: { input_tokens: 600_000, cached_input_tokens: 540_000, output_tokens: 30_000, reasoning_output_tokens: 0, total_tokens: 630_000 },
+  last_token_usage: { input_tokens: 58_000, cached_input_tokens: 50_000, output_tokens: 1_432 },
+}
+
 describe('the session record, the strip and the card (planning #508)', () => {
   it('the owner\'s moment: "194k / 1.0m", 19%, in the strip and the card alike', () => {
     mountHook()
@@ -179,5 +206,45 @@ describe('the session record, the strip and the card (planning #508)', () => {
     tick({ sessionId: 's1', contextUsedPercent: 0, contextRemainingPercent: 100, contextWindowSize: 1_000_000 })
     expect(session().inputTokens).toBeUndefined()
     expect(shown()).toEqual({ stripTokens: null, stripPercent: '0%', cardPercent: '0%' })
+  })
+
+  it('a context that really is full is shown as full: "200k / 200k" and 100%, in the strip and the card alike', () => {
+    mountHook()
+    tick({ sessionId: 's1', model: 'Opus 4.8', contextUsedPercent: 100, contextRemainingPercent: 0, contextWindowSize: 200_000, inputTokens: 200_000 })
+    expect(session()).toMatchObject({ contextPercent: 100, inputTokens: 200_000, contextWindowSize: 200_000 })
+    expect(shown()).toEqual({ stripTokens: '200k / 200k', stripPercent: '100%', cardPercent: '100%' })
+  })
+
+  it("Codex's release update (a share of 0, no window) clears the figure and keeps the earlier window", () => {
+    mountHook()
+    tick(mainTick)
+    // providers/codex/telemetry.ts, when a conversation is let go.
+    tick({ sessionId: 's1', inputTokens: 0, outputTokens: 0, costUsd: 0, contextUsedPercent: 0, linesAdded: 0, linesRemoved: 0, totalDurationMs: 0 })
+    expect(session()).toMatchObject({ contextPercent: 0, inputTokens: 0, contextWindowSize: 1_000_000 })
+    expect(shown()).toEqual({ stripTokens: '0 / 1.0m', stripPercent: '0%', cardPercent: '0%' })
+  })
+
+  // The strip's "N / window" is inputTokens; the bar and the card are the
+  // share. Codex's cumulative input (600k) over its 258k window beside 23%
+  // was the same kind of mismatch as the ticket's.
+  it("a Codex session's rollout: the tokens in the window beside the share, not its cumulative input", () => {
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+    mountHook()
+    tick(mapTokenCountToStatusline(codexUsage, { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.157.1', timestamp: '' }, 's1', 258_400))
+    expect(shown()).toEqual({ stripTokens: '59k / 258k', stripPercent: '23%', cardPercent: '23%' })
+  })
+
+  it("a Codex session through its session helper on another machine: the same reading", () => {
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+    mountHook()
+    tick({
+      sessionId: 's1',
+      ...codexRemoteStatusLine({
+        model: 'gpt-5.5', window: 258_400,
+        tokens: { input: 600_000, cached: 540_000, output: 30_000, reasoning: 0, total: 630_000 },
+        last: { input: 58_000, output: 1_432 },
+      }),
+    })
+    expect(shown()).toEqual({ stripTokens: '59k / 258k', stripPercent: '23%', cardPercent: '23%' })
   })
 })

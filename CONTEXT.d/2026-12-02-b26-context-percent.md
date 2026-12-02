@@ -27,26 +27,39 @@ and the sidebar card read 100%, then both dropped back. 194k of 1.0m is 19%.
   `context_window`. (4) An image turn clamped to 100: the CLI's clamp binds only past the
   window, which "194k / 1.0m" is not. (5) The strip and the card share one field: real, and
   the reason both showed 100%.
-- **Fix.** `terminalTextIsContextSource` (terminal/contextPercent.ts): only a terminal-only
-  session's text is a context reading; a Claude Code or Codex session's is its status
-  line's. The rest of that parse (cost, rate limits, attention) is unchanged.
-  `statusContextReading` (same file): a status update sets the share, the tokens and the
-  window together or not at all; a share without its window, outside 0-100, or absent keeps
-  the last good reading; a count the update does not carry is cleared, not left beside the
-  new share. A share of 0 needs no window (Codex's release sends one).
+- **Fix.** The status line is the ONLY writer of the context meter. The terminal parse in
+  TerminalView no longer sets a context share for any session (`terminalTextIsContextSource`,
+  which let a terminal-only session's text through, is gone: the strip returns early for such a
+  session and the card hides its figure and meter row, so the share was written and never seen).
+  A context-shaped figure in the text still triggers the cost and limit parse, unchanged.
+  `statusContextReading` (terminal/contextPercent.ts): a status update sets the share, the
+  tokens and the window together or not at all; a share without its window, outside 0-100, or
+  absent keeps the last good reading; a count the update does not carry is cleared, not left
+  beside the new share. A share of 0 needs no window (Codex's release sends one); a real 100
+  against its window is a reading, shown as full.
 - **Codex.** Its footer ("N% context left") is no longer a reading either: its rollout
   telemetry is, through the same status line path. A fresh Codex tab shows no meter until
   its first turn reports, as a fresh Claude Code tab already does. The P3.8 test that read
-  the footer as 0 now expects no reading.
+  the footer as 0 now expects no reading. The strip's "N / window" text is the tokens in
+  the window the share is measured from: `mapTokenCountToStatusline` (rollout tail) and
+  `codexRemoteStatusLine` (a session helper on another machine) send
+  `contextTokensInWindow` (the last request's prompt + output, else the total) as
+  `inputTokens`, no longer the cumulative `input_tokens`, which passes the window after a few
+  turns ("600k / 258k" beside 23%). Cost and output tokens still use the cumulative counts.
+  Claude's producers already sent the in-window count.
 - **Tests.** `tests/unit/renderer/terminalview-context-reading.test.tsx` (the real
   TerminalView: an agent's "100% used" in a Claude Code terminal, Codex's footer, a
-  terminal-only session still read), `tests/unit/renderer/context-meter-one-reading.test.tsx`
-  (the reading rules; the real hook, store, strip and card: the owner's moment, a window
-  missing for one update, a reading with no count). Red on the old code with
+  terminal-only session's text sets no share, the cost parse still triggers),
+  `tests/unit/renderer/context-meter-one-reading.test.tsx` (the reading rules, a real 100 and a
+  window of 0; the real hook, store, strip and card: the owner's moment, a window missing for
+  one update, a reading with no count, a genuinely full context as "200k / 200k" and 100%,
+  Codex's release update, and Codex through its real rollout mapper and its helper mapper:
+  "59k / 258k" beside 23%), plus the two Codex mapper test files. Red on the old code with
   `contextPercent: 100`; each assertion red under its mutant. Four existing ticks gained the
   window every real status line carries; the hidden-output parse probe moved to a
   terminal-only SSH session.
 - **Open.** The same parse still reads cost and the 5h/7d figures from terminal text when a
-  context-shaped figure is present (left alone: the rate-limit bars belong to another
-  branch). Codex's strip text shows its cumulative input tokens over the window, while its
-  percentage is the last request's share.
+  context-shaped figure is present, so an agent's "100% used ... $5 ... 5h: 80%" still reaches
+  a session's cost chip and its 5h and 7d bars until the next status line update (left alone:
+  the rate-limit bars belong to another branch; the likely fix is to gate that whole block the
+  way the context share is, so the status line is the only writer for agent sessions).

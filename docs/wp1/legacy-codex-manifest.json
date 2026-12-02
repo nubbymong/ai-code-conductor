@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T13:55:05.909Z",
-  "head": "e2da7bc3ef4e750b8d4251332cc983f3e23b7865",
-  "tree": "1209e45779e7d095c0065154ee651bac4af62925",
+  "generatedAt": "2026-12-02T14:29:10.812Z",
+  "head": "618b53ed07735b8220bb2cd41b219ef84bb0e2ff",
+  "tree": "eb0af0f538982d0091381f100a0f107d1dedc0dd",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -7614,7 +7614,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 48
+      "lineCount": 51
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
@@ -8571,7 +8571,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 18
     },
     {
       "path": "tests/unit/renderer/context-percent.test.ts",

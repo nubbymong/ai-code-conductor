@@ -243,10 +243,20 @@ describe('the context meter and the terminal text (planning #508)', () => {
     expect(contextWrites()).toEqual([])
   })
 
-  it("a terminal-only session's text is still read, as before", async () => {
+  // The only sessions the old parse still gave a share (shellOnly) show no
+  // context figure anywhere: the strip returns early for them and the card
+  // hides the figure and the meter row. The status line is the only writer.
+  it("a terminal-only session's text sets no context share either: the status line is the only writer", async () => {
     await mount({ shellOnly: true }, { shellOnly: true })
     send('build step 3 | 45% context\r\n')
     advance(PARSE_MS)
-    expect(contextWrites()).toEqual([45])
+    expect(contextWrites()).toEqual([])
+  })
+
+  it('a context-shaped figure still triggers the cost parse, as it always did', async () => {
+    await mount({ shellOnly: true }, { shellOnly: true })
+    send('build step 3 | 45% context | $0.12\r\n')
+    advance(PARSE_MS)
+    expect(updateSession.mock.calls.filter(([id]) => id === 's-1').map(([, u]) => u.costUsd)).toEqual([0.12])
   })
 })

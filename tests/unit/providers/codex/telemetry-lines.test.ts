@@ -49,7 +49,8 @@ function dayOf(sessions: string, d: Date): string {
 /** The edit both supported versions recorded on the VM (answer 5): beta replaced by delta and epsilon. */
 const DIFF = '@@ -1,3 +1,4 @@\n alpha\n-beta\n+delta\n+epsilon\n gamma\n'
 const metaLine = (id: string, cwd: string, iso: string) => JSON.stringify({ timestamp: iso, type: 'session_meta', payload: { id, timestamp: iso, cwd, cli_version: '0.155.1' } })
-const tokenLine = (iso: string, input: number) => JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: input + 1 } }, rate_limits: null } })
+// planning #508: a token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
+const tokenLine = (iso: string, input: number) => JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 const editLine = (iso: string, changes: Record<string, unknown> = { 'C:\\p\\demo\\note.txt': { type: 'update', unified_diff: DIFF, move_path: null } }, status: unknown = 'completed') =>
   JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'item_completed', thread_id: ID, turn_id: 't-1', item: { type: 'FileChange', id: 'exec-1', changes, status, stdout: '', stderr: '' } } })
 const filler = (bytes: number) => {
