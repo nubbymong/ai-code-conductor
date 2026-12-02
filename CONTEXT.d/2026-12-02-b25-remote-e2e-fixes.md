@@ -30,10 +30,21 @@ failed four cases. Two causes.
   same screen. The second dispatch showed the next first-session screen: Codex's offer of a newer
   model than the tab's gpt-5.5 ("1. Try new model / 2. Use existing model"). The step answers it
   as probes P11 and b25-PR2 do on 0.157.1 (Use existing model, so the tab keeps the model the
-  stricter ready check reads in the footer), from one table of first screens, each answered once
-  and each read as not ready by the app.
+  stricter ready check reads in the footer), from one table of first screens, each answered once.
+- **The answer loop reads the live screen, and the offer reads as blocked (fix round).** Codex
+  draws in an inline viewport, so an answered menu's last frame can stay above the live one; the
+  loop took the topmost marked row and any title on screen, so a stale hooks frame above the offer
+  could have made it press Enter on "Try new model". It now takes the live screen and its marked
+  row from `liveFirstScreen` and `selectedRow` in `tests/e2e/helpers/codex-first-screens.ts` (the
+  lowest title; the last marked row of that menu), which gained a `model` rule for the offer. The
+  offer itself was read as no prompt, so a prompt sent while it was up was told Codex "was still
+  working"; `BLOCKING_RE` now names its option rows, so the user is told Codex was showing a
+  question of its own. Hello Codex and the Feature Guide say that Codex may also offer a newer
+  model in an account's first session, and either choice works.
 
 Tests: `tests/unit/remote-helper/end-folder-held.test.ts` (End after `held`: a gone holder, a
 holder that drops its record late, a record that stays, other refusals not retried; the three
-`held` cases fail with End's single try), a tab's-end case in `session-folders-6.3.test.ts`, and the
-live cases unchanged apart from the paste step's hooks answer.
+`held` cases fail with End's single try), a tab's-end case in `session-folders-6.3.test.ts`; the
+offer's rule and a stale hooks frame above it in `tests/wp1/mode-matrix.test.ts`, the offer's
+screen in `codex-screen-p41.test.ts` and `codex-composer-submit.test.ts`; and the live cases
+unchanged apart from the paste step's answers to the hooks review and the model offer.
