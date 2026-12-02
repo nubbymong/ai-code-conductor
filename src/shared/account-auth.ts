@@ -26,10 +26,16 @@ export interface ProfileAuthInfo {
   /** Refresh-token expiry, epoch ms. THIS is what forces an interactive login. */
   refreshTokenExpiresAt?: number
   subscriptionType?: string
-  /** The plan's usage tier beside it (`claudeAiOauth.rateLimitTier`, for
-   *  example `default_claude_max_20x`): the plan pill's "Max 20x". Not a
-   *  secret; display only (subscriptionPlanLabel). */
+  /** The plan's usage tier beside it (`claudeAiOauth.rateLimitTier`), a raw
+   *  code. Not a secret. Since nubbymong/aicc_planning#511 it no longer names
+   *  the plan pill: `planDisplayName` does. */
   rateLimitTier?: string
+  /** The plan's name as the account itself reports it (nubbymong/aicc_planning
+   *  #511): `oauthAccount.planDisplayName` in the profile's `.claude.json`,
+   *  which Claude Code writes from the plan name Anthropic's OAuth profile
+   *  answer carries (`organization.plan_display_name`). Display text, not a
+   *  secret, already checked by accountPlanLabel's shape rule. */
+  planDisplayName?: string
   /**
    * When the credentials file was last written, epoch ms. This is how a past
    * failure gets retired: a run that failed authentication is only still relevant
@@ -58,36 +64,10 @@ export interface ProfileAuthInfo {
   duplicateOfProfileIds?: string[]
 }
 
-// The plans a Claude sign-in's `subscriptionType` names, as the Account usage
-// page's plan pill says them (nubbymong/aicc_planning#445). An unknown value
-// shows no pill rather than a raw word (as planLabelFor does for ChatGPT plans).
-const SUBSCRIPTION_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  free: 'Free',
-  pro: 'Pro',
-  max: 'Max',
-  team: 'Team',
-  enterprise: 'Enterprise',
-})
-
-/** A Max tier as `rateLimitTier` names it: `<anything>_max_<n>x`, n 1 to 3 digits. */
-const MAX_TIER = /^[a-z0-9_]*_max_(\d{1,3})x$/
-
-/** The plan pill's text for a profile's `subscriptionType`, or null when it is
- *  missing or not one this build knows. Case and surrounding spaces do not
- *  matter. A Max plan whose `rateLimitTier` names its multiple says it, as
- *  the approved mockup does ("Max 20x"); any other tier leaves the plan's
- *  own name. */
-export function subscriptionPlanLabel(subscriptionType: unknown, rateLimitTier?: unknown): string | null {
-  if (typeof subscriptionType !== 'string') return null
-  const key = subscriptionType.trim().toLowerCase()
-  if (!Object.prototype.hasOwnProperty.call(SUBSCRIPTION_LABELS, key)) return null
-  const label = SUBSCRIPTION_LABELS[key]
-  if (key === 'max' && typeof rateLimitTier === 'string') {
-    const tier = MAX_TIER.exec(rateLimitTier.trim().toLowerCase())
-    if (tier) return `${label} ${Number(tier[1])}x`
-  }
-  return label
-}
+// The plan pill's text is the plan name the account itself reports
+// (`planDisplayName`, read at run time from the account record Claude Code
+// keeps), never a name this build maps from a tier code: see
+// shared/account-plan.ts (nubbymong/aicc_planning#511).
 
 export type AuthWindowTone = 'expired' | 'critical' | 'warning' | 'ok' | 'unknown'
 

@@ -25,7 +25,7 @@ import { readAllProfileAuthInfo, readProfileAuthInfo, signInProblemOf, readClaud
 
 function seed(
   id: string,
-  opts: { oauthEmail?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: number; noCreds?: boolean; rateLimitTier?: unknown } = {}
+  opts: { oauthEmail?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: number; noCreds?: boolean; rateLimitTier?: unknown; planDisplayName?: unknown } = {}
 ): void {
   const home = join(h.root, id)
   mkdirSync(join(home, '.claude'), { recursive: true })
@@ -44,8 +44,11 @@ function seed(
       })
     )
   }
-  if (opts.oauthEmail !== undefined) {
-    writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: opts.oauthEmail } }))
+  if (opts.oauthEmail !== undefined || opts.planDisplayName !== undefined) {
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: {
+      ...(opts.oauthEmail !== undefined ? { emailAddress: opts.oauthEmail } : {}),
+      ...(opts.planDisplayName !== undefined ? { planDisplayName: opts.planDisplayName } : {}),
+    } }))
   }
 }
 
@@ -69,8 +72,8 @@ describe('readProfileAuthInfo', () => {
     expect(info.oauthEmail).toBe('a@example.com')
   })
 
-  // nubbymong/aicc_planning#445 (review F5): the usage tier beside the plan
-  // (the Account usage page's "Max 20x"); a value that is not a string is none.
+  // nubbymong/aicc_planning#445 (review F5): the usage tier beside the plan, a
+  // raw code (no longer the plan pill since #511); a value that is not a string is none.
   it('reads the usage tier beside the plan, and only a string', () => {
     seed('p1', { rateLimitTier: 'default_claude_max_20x' })
     expect(readProfileAuthInfo('p1').rateLimitTier).toBe('default_claude_max_20x')
@@ -78,6 +81,20 @@ describe('readProfileAuthInfo', () => {
     expect(readProfileAuthInfo('p2').rateLimitTier).toBeUndefined()
     seed('p3')
     expect(readProfileAuthInfo('p3').rateLimitTier).toBeUndefined()
+  })
+
+  // nubbymong/aicc_planning#511: the plan name the account itself reports, as
+  // Claude Code records it beside the email; any name the data carries, read
+  // at run time, and nothing that is not a short string.
+  it('reads the plan name the account reports, whatever it is, and only a short string', () => {
+    seed('p1', { oauthEmail: 'a@example.com', planDisplayName: 'Zephyr Plan 7' })
+    expect(readProfileAuthInfo('p1').planDisplayName).toBe('Zephyr Plan 7')
+    seed('p2', { planDisplayName: 99 })
+    expect(readProfileAuthInfo('p2').planDisplayName).toBeUndefined()
+    seed('p3', { planDisplayName: 'x'.repeat(65) })
+    expect(readProfileAuthInfo('p3').planDisplayName).toBeUndefined()
+    seed('p4', { oauthEmail: 'd@example.com', rateLimitTier: 'default_claude_max_20x' })
+    expect(readProfileAuthInfo('p4').planDisplayName).toBeUndefined() // a tier code is not a plan name
   })
 
   it('flags missing credentials instead of throwing', () => {

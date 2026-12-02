@@ -7,7 +7,8 @@ import { formatResetTime } from '../utils/terminalFormatting'
 import PageFrame from './PageFrame'
 import { ProviderMark } from './sidebar/Badges'
 import { RowMenu, type MenuItem } from './ui/RowMenu'
-import { describeAuthWindow, subscriptionPlanLabel, type AuthWindowTone, type ProfileAuthInfo } from '../../shared/account-auth'
+import { describeAuthWindow, type AuthWindowTone, type ProfileAuthInfo } from '../../shared/account-auth'
+import { accountPlanLabel } from '../../shared/account-plan'
 import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type AccountUsage, type AllowanceCredits, type UsageBucket, type UsageSignInProblem } from '../../shared/usage-types'
 import { bucketPastReset, isModelBucket, relAgo } from '../../shared/usage-labels'
 import { isAccountActive, type AccountProfile } from '../../shared/account-types'
@@ -1270,7 +1271,8 @@ export function AccountCard({
   // Computed at render; the calculation itself is pure and lives in shared/
   // so main and renderer cannot disagree about what a credential state means.
   const window_ = auth && !quiet ? describeAuthWindow(auth, now) : null
-  const plan = quiet ? null : subscriptionPlanLabel(auth?.subscriptionType, auth?.rateLimitTier)
+  // #511: the plan name the account itself reports, or no pill.
+  const plan = quiet ? null : accountPlanLabel(auth?.planDisplayName)
   const duplicates = auth?.duplicateOfProfileIds ?? []
   const ok = row?.status === 'ok' ? row : null
   const usedUp = ok ? usedUpWindow(ok.buckets, now) : null

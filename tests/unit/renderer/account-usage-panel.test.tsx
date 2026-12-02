@@ -562,20 +562,18 @@ describe('the card states (aicc_planning#445)', () => {
     r.unmount()
   })
 
-  it('the plan pill comes from the stored sign-in\'s subscription type; an unknown one shows none', () => {
-    const max = render(<AccountCard row={okRow()} auth={auth({ subscriptionType: 'max' })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(Array.from(max.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual(['Max'])
-    max.unmount()
-    const odd = render(<AccountCard row={okRow({ isPrimary: true })} auth={auth({ subscriptionType: 'mystery' })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(Array.from(odd.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual(['Primary'])
-    odd.unmount()
-  })
-
-  // Review F5: the usage tier the stored sign-in carries beside its plan.
-  it('a Max plan names its usage tier, as the mockup does', () => {
-    const r = render(<AccountCard row={okRow()} auth={auth({ subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
-    expect(Array.from(r.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual(['Max 20x'])
-    r.unmount()
+  // #511: the plan name the account itself reports, read at run time; no
+  // name, no pill. The tier and subscription type no longer name a plan.
+  it('the plan pill is the plan name the account reports, whatever it is; with none, no pill', () => {
+    for (const name of ['Ultra', 'Zephyr Plus']) {
+      const r = render(<AccountCard row={okRow()} auth={auth({ planDisplayName: name })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+      expect(Array.from(r.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual([name])
+      r.unmount()
+    }
+    const tierOnly = render(<AccountCard row={okRow({ isPrimary: true })} auth={auth({ subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(Array.from(tierOnly.container.querySelectorAll('[data-testid="account-usage-pill"]')).map((p) => p.textContent)).toEqual(['Primary'])
+    expect(tierOnly.container.textContent).not.toMatch(/Max/)
+    tierOnly.unmount()
   })
 
   it('Refreshing: the spinner pill, the last reading dimmed, and the foot says it renews itself', () => {
