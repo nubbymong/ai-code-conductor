@@ -262,7 +262,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     const lines = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))
     expect(lines).toEqual([
       `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`,
-      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; declined: its one answer was given already, or its CLI has started`,
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; declined: its one answer was given already, or its CLI has started; it is asked in the terminal`,
     ])
   })
 
@@ -290,7 +290,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     const lines = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))
     expect(lines).toEqual([
       `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`,
-      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; declined: its one answer was given already, or its CLI has started`,
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; declined: its one answer was given already, or its CLI has started; it is asked in the terminal`,
     ])
   })
 

@@ -766,9 +766,9 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     await until(() => holder.sudoAnswers.length === 3)
     expect(holder.sudoAnswers[2]).toEqual({ ask: again, secret: undefined })
     expect(logs.filter((l) => l.includes('sudo in its post-connect command asked'))).toEqual([
-      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: the ask did not carry this launch's token`,
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: the ask did not carry this launch's token; it is asked in the terminal`,
       `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; the saved sudo password was given, once`,
-      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: its one answer was given already, or its CLI has started`,
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: its one answer was given already, or its CLI has started; it is asked in the terminal`,
     ])
     expect(logs.join('\n')).not.toContain(SUDO_SECRET)
     expect(logs.join('\n')).not.toContain(token)

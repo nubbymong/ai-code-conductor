@@ -905,7 +905,10 @@ export class RemoteDriver implements HelperPtyDriver {
     const inTime = left !== undefined && Date.now() < left.until
     const secret = left !== undefined && ours && inTime ? left.secret : null
     if (secret !== null) this.sudoLeft = undefined
-    const why = secret !== null ? 'the saved sudo password was given, once' : left === undefined ? 'declined: its one answer was given already, or its CLI has started' : !ours ? 'declined: the ask did not carry this launch\'s token' : 'declined: its time to answer is over'
+    // A declined ask is asked in the terminal next (helper/src/sudo.rs
+    // tty::ask), and the log says so (the recheck at the lane merge, F9).
+    const declined = (reason: string): string => `declined: ${reason}; it is asked in the terminal`
+    const why = secret !== null ? 'the saved sudo password was given, once' : declined(left === undefined ? 'its one answer was given already, or its CLI has started' : !ours ? 'the ask did not carry this launch\'s token' : 'its time to answer is over')
     this.o.log(`[remote-helper] ${this.o.appPtyId}: sudo in its post-connect command asked for a password on ${this.o.machine.host}; ${why}`)
     void conn.answerSudo(a.ask, secret).catch((err: unknown) => {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the sudo answer did not reach the holder (${err instanceof HolderError ? err.code : 'an error'})`)

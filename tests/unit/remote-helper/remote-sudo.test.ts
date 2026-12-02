@@ -170,7 +170,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
     expect(c.answers).toEqual([[1, SECRET], [2, null]])
     expect(logs).toEqual([
       `[remote-helper] sudo-tab: sudo in its post-connect command asked for a password on ${MACHINE.host}; the saved sudo password was given, once`,
-      `[remote-helper] sudo-tab: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: its one answer was given already, or its CLI has started`,
+      `[remote-helper] sudo-tab: sudo in its post-connect command asked for a password on ${MACHINE.host}; declined: its one answer was given already, or its CLI has started; it is asked in the terminal`,
     ])
   })
 
@@ -183,8 +183,8 @@ describe('the driver answers its launch\'s sudo ask once', () => {
     c.emit('sudoAsk', ask(3))
     await flush()
     expect(c.answers).toEqual([[1, null], [2, null], [3, SECRET]])
-    expect(logs[0]).toMatch(/declined: the ask did not carry this launch's token$/)
-    expect(logs[1]).toMatch(/declined: the ask did not carry this launch's token$/)
+    expect(logs[0]).toMatch(/declined: the ask did not carry this launch's token; it is asked in the terminal$/)
+    expect(logs[1]).toMatch(/declined: the ask did not carry this launch's token; it is asked in the terminal$/)
   })
 
   it('its CLI\'s first hook event ends the window', async () => {
@@ -220,7 +220,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
     c.emit('sudoAsk', ask(2))
     await flush()
     expect(c.answers).toEqual([[1, null], [2, SECRET]])
-    expect(logs[0]).toMatch(/declined: its time to answer is over$/)
+    expect(logs[0]).toMatch(/declined: its time to answer is over; it is asked in the terminal$/)
   })
 
   it('a driver with no sudo answer declines every ask; a connection that did not ack sudo is not watched', async () => {
