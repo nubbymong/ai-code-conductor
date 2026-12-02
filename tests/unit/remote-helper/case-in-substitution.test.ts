@@ -157,9 +157,10 @@ const TEXTS: Record<string, Array<[string, string]>> = {
   'src/main/ssh-tmux-stage.ts': [['tmux stage', buildTmuxStageScript('abc123')]],
 }
 
-/** A source file's text without its comment lines (`//`, `/*` and ` * `). */
+/** A source file's text without its comment lines (`//`, `/*` and ` * `). A
+ *  line that opens with `*)` is a case pattern in a template, not a comment. */
 function code(text: string): string {
-  return text.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n')
+  return text.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*(?!\)))/.test(l)).join('\n')
 }
 
 describe('no shell text the app runs on a host holds a case pattern without its ( inside a command substitution (bash 3.2, macOS /bin/sh)', () => {
@@ -196,6 +197,12 @@ describe('no shell text the app runs on a host holds a case pattern without its 
     expect(bareInSubstitutions('case "$(head -c 2 "$f")" in a*) return 0;; esac')).toEqual([])
     expect(bareInSubstitutions('x=$(echo ")" "a) b;;"; case $y in (a) ;; esac)')).toEqual([])
     expect(bareInSubstitutions('x=$(case $y in esac)')).toEqual([])
+  })
+
+  it('the source-file meta-check drops comment lines, and keeps a template line that opens with a case pattern (*) )', () => {
+    expect(code('/**\n * esac in a doc comment\n */\n// esac in a line comment\n/* esac in a block */')).toBe('')
+    expect(code('/**\n * esac in a doc comment\n */\n  *) x;; esac\nconst y = 1')).toBe('  *) x;; esac\nconst y = 1')
+    expect(/\besac\b/.test(code('const s = `\n*) x;; esac\n`'))).toBe(true)
   })
 
   it('every source file whose code holds a shell case has its texts on this guard\'s list, and each listed text holds one', () => {
