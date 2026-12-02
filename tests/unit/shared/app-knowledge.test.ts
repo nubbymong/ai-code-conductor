@@ -2994,14 +2994,14 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toBeDefined()
     expect(k).toContain("if a config set to a model (not Default: follows Codex) starts an account's first session there, Codex offers a newer model and you choose Try new model")
     expect(k).toContain('A config on Default: follows Codex names no model, so its sessions are not affected.')
-    expect(k).toContain("the app's prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
+    expect(k).toContain("the app's prompt buttons, canvas notes, Alt+V or Ctrl+V with the focus outside the terminal, Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
     // Integration recheck: a press in the terminal types the key at once (helper-route.ts passes
     // no sentence, session-screen.ts writes the key without a ready check), so Codex pastes the
     // picture, but codexComposerDraft reads null under the new model's footer and the app then
     // says Codex did not show it. The entry says so, and says not to press again.
     expect(k).toContain("A picture pasted with Alt+V or Ctrl+V in the terminal does reach Codex's prompt, but the app does not recognise the prompt either, so it says Codex did not show the picture: do not press Alt+V again, or the picture is pasted twice.")
     expect(k).not.toContain('picture paste (Alt+V, Ctrl+V)')
-    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact and the model pill work again')
+    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, Alt+V or Ctrl+V with the focus outside the terminal, Snap, Compact and the model pill work again')
     expect(k).toContain('next time, choose Use existing model.')
     // The Ask Conductor on Codex entry names the questions Codex can show as askConductor.ts does.
     expect(issue('Ask Conductor on Codex cannot pass on emoji')!).toContain('so you can first answer a question Codex shows (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval).')
