@@ -34,3 +34,49 @@ the password check's nine steps; the unit suite was green at that head.
   clearing it). The live step now checks both sides of the window and that nothing is asked.
 - ADR-009: this touches the askpass path; its pass stays deferred to the pre-stable round
   (planning #320), which lists the files.
+
+## 2026-12-02 -- the recheck of that fix round: an ssh nothing can answer never reaches a password prompt
+
+An independent recheck of the fix round above found one fault and two loose ends.
+
+- **F1 (a failed try nothing asked for).** Once the user ticked Keep on any key's passphrase
+  (on any machine), or a machine had needed the user, every automatic ssh to a machine the
+  app gives no saved password got the askpass with `BatchMode=no` and one password prompt.
+  At a password prompt nothing can answer, the askpass fails, OpenSSH's `read_passphrase`
+  returns an empty string, and ssh sends an empty password: sshd logs a failed password
+  (fail2ban counts it, an account lock can follow), once per automatic step, and the
+  machine was then marked as needing the user, so its later steps did the same. Before
+  planning #487 those steps ran with `BatchMode=yes` and made no password try. Fix: a lease
+  that gives no saved password and to which no password answer can come (the user is not at
+  that machine with a dialog to show, and no typed password is held for it) carries
+  `noPassword`, and its argv adds `PasswordAuthentication=no` (`BatchMode=no` stays, so a held
+  passphrase still answers; `ssh-exec.ts` execArgv, both call sites). Its failure keeps the
+  words "sign-in needed" when the machine's `Permission denied (...)` list names password
+  (`permissionDeniedMethods`), and the machine is marked as needing the user as before, but not
+  where a passphrase went to the ssh and was refused (that failure is the passphrase's, and it is
+  dropped). Inside the asking window with the dialog available, or with a typed password held
+  for that machine, nothing changes. A dialog the user cancels, or lets time out, at a press
+  of their own still ends in the one empty try, which the user started themselves.
+- **F2 (a header that contradicted the hold).** The `askpass.ts` header listed "one the machine
+  refused this run" among the cases that sign in "by key (or with what the user types)". Dropped:
+  a refused password's machine is held to key sign-in with nothing asked, as the header says above.
+- **F3 (a promise the code did not keep).** "A password no config of that machine keeps is asked
+  for in a dialog" did not hold for a machine whose configs keep a password the app cannot use
+  (different passwords, one unreadable, one too long): a Check opened the dialog there. Chosen:
+  keep the user-facing sentence as it stands and make the code keep it. Such a machine now gets
+  key sign-in as before with nothing asked, like a refused one, and a Permission denied says why
+  (`lease()`, `keepsPassword`). The same header sentence no longer says "or with what the user
+  types". No user-facing text changed.
+- **Tests.** `askpass-user.test.ts` and `ssh-exec-password.test.ts` (a passphrase kept on one
+  machine, then an automatic ssh to a key machine and to a machine that needed the user: each
+  argv has `PasswordAuthentication=no`; inside the window, with a typed password held, and with
+  no dialog to show, as the flag says), `askpass.test.ts` (F3), and the live file's typed-password
+  step (a held typed password keeps password sign-in on). Each red under its mutant (the flag
+  never set; a held password or the dialog dropped from the rule; the option never added, added
+  without its conditions, or dropped at the exec's or the bridge's call site; the end words and
+  the mark dropped, widened, or not read from the list; the F3 return dropped).
+- **ADR-009.** The askpass and ssh argv path again; its pass stays with the pre-stable round
+  (planning #320). Files touched by this round: `src/main/remote-helper/askpass.ts`,
+  `src/main/remote-helper/ssh-exec.ts`, `docs/remote/helper-protocol.md`,
+  `architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md`, and the
+  tests above.
