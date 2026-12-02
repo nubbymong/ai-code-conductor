@@ -46,8 +46,8 @@
  * asks nothing; Check asks once for all its ssh with Keep unticked, each of
  * them keeping the user's own sign-in methods with keyboard-interactive off,
  * and past that window an automatic step asks nothing again; with Keep a
- * later automatic step signs in with it and asks nothing (the recheck of
- * planning #487, F2 and F3); a key with a passphrase: an automatic step
+ * later automatic step signs in with it and asks nothing, its password
+ * sign-in left on (the recheck of planning #487, F1, F2 and F3); a key with a passphrase: an automatic step
  * asks nothing and its key sign-in fails, the user's press asks for that
  * key's passphrase and the ssh signs in with it, and without Keep the next
  * automatic step asks nothing again; Remove. The password and the passphrase
@@ -378,6 +378,12 @@ describe('password sign-in through the session helper (planning #487)', () => {
       note('typed-later', { code: later.code, failure: sshFailure(later) })
       expect(later.code).not.toBe(255)
       expect(asked).toHaveLength(2)
+      // The held answer can answer its password prompt, so that ssh keeps
+      // password sign-in on (an ssh no password answer can come to turns it
+      // off: the recheck of planning #487, F1; unit tested).
+      const last = started[started.length - 1]
+      expect(last.args).toContain('BatchMode=no')
+      expect(last.args).not.toContain('PasswordAuthentication=no')
     } finally {
       typed = false
       reply = () => null

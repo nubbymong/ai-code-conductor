@@ -300,6 +300,39 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await broker({}, { password: 'a\nb' }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.tooLong))
     expect(await broker({}, { password: 'x'.repeat(1024) }).b.lease(T, [9, 5])).toHaveProperty('env')
   })
+
+  // The recheck of planning #487, F3: "a password no config of that machine
+  // keeps is asked for in a dialog" held for a refused password only; a
+  // password the app cannot use (the configs keep different ones, one does not
+  // read or is too long) still got the dialog at the user's Check.
+  it('a machine whose configs keep a password the app cannot use is asked nothing either: key sign-in as before and why, at a press, with an answer held, and past it', async () => {
+    const other: SshTarget = { ...T, host: 'pi.lan', port: 22 }
+    const cases: Array<[string, Partial<AskpassDeps>]> = [
+      [ASKPASS_TEXT.differ, { password: (t) => (t.host === T.host ? { problem: ASKPASS_TEXT.differ } : { none: true }) }],
+      [ASKPASS_TEXT.unreadable, { password: (t) => { if (t.host === T.host) throw new Error('the store broke'); return { none: true } } }],
+      [ASKPASS_TEXT.tooLong, { password: (t) => (t.host === T.host ? { password: 'x'.repeat(1025) } : { none: true }) }],
+    ]
+    for (const [why, over] of cases) {
+      const asked: unknown[] = []
+      let clock = 1_000_000
+      const { b } = broker({ ...over, now: () => clock, ask: async (q) => { asked.push(q); return { answer: 'kept', keep: true } } })
+      // A passphrase kept on another machine, which has no password config: its dialog is the user's.
+      b.retry(other)
+      const first = await b.lease(other, [9, 5]) as SignInLease
+      expect(await ask(b, first, "Enter passphrase for key 'id_ed25519': "), why).toBe(released('kept'))
+      first.end({ code: 0, stderr: '' })
+      expect(asked, why).toHaveLength(1)
+      // The user's Check, or a tab they open, on the machine whose configs keep a password the app cannot use.
+      b.retry(T)
+      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
+      b.asking(T)
+      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
+      // Past the window, with that passphrase held for the run.
+      clock += ASKING_WINDOW_MS + 1
+      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
+      expect(asked, why).toHaveLength(1)
+    }
+  })
 })
 
 describe('a password the machine refused', () => {

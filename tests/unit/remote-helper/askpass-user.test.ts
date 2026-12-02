@@ -12,7 +12,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import * as net from 'net'
 import {
-  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passphrasePromptFile, windowsShortPath,
+  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passphrasePromptFile, permissionDeniedMethods, windowsShortPath,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import { SignInDialogs } from '../../../src/main/remote-helper/sign-in-dialog'
@@ -468,5 +468,126 @@ describe('an exec whose askpass waits on the user', () => {
     waiting = false
     const cut = await run(150)
     expect(cut.timedOut).toBe(true)
+  })
+})
+
+// The recheck of planning #487, F1: an ssh given no saved password still reached
+// ssh's password prompt when nothing could answer it. The askpass failing there
+// leaves ssh to send an empty password, a failed try the machine counts against
+// the account (fail2ban, a lock): once for every automatic step, on every
+// machine, as soon as the user ticked Keep on one key's passphrase anywhere.
+describe('an ssh to which no password answer can come', () => {
+  const OTHER: SshTarget = { ...T, host: 'pi.lan', port: 22 }
+  const listed = (methods: string) => ({ code: 255, stderr: `dev@rocky.lan: Permission denied (${methods}).\r\n` })
+
+  /** A broker whose dialog keeps what the user types for the run: an answer kept on OTHER first, its window over. */
+  async function keptOnOther(kind: 'passphrase' | 'password' = 'passphrase') {
+    const made = broker(() => ({ answer: 'kept answer', keep: true }))
+    made.b.retry(OTHER)
+    const first = await made.b.lease(OTHER, [9, 5]) as SignInLease
+    expect(await ask(made.b, first, kind === 'passphrase' ? PASSPHRASE_PROMPT : "dev@pi.lan's password: ")).toBe(ok('kept answer'))
+    first.end({ code: 0, stderr: '' })
+    made.later(ASKING_WINDOW_MS + 1)
+    return made
+  }
+
+  it('reads the list of what the machine takes from a Permission denied line, and nothing else', () => {
+    expect(permissionDeniedMethods('dev@rocky.lan: Permission denied (publickey,password).')).toEqual(['publickey', 'password'])
+    expect(permissionDeniedMethods('x: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password,keyboard-interactive).\r\n')).toEqual(['publickey', 'gssapi-keyex', 'gssapi-with-mic', 'password', 'keyboard-interactive'])
+    expect(permissionDeniedMethods('Permission denied (PublicKey, Password).')).toEqual(['publickey', 'password'])
+    for (const t of ['', 'Permission denied, please try again.', 'Permission denied ().', 'Connection closed by 10.0.0.5 port 22', 'a (publickey,password)']) expect(permissionDeniedMethods(t), t).toEqual([])
+  })
+
+  it('a passphrase kept on one machine: an automatic ssh to another machine, which its sign-in never asked for, has password sign-in off', async () => {
+    const { b } = await keptOnOther()
+    const l = await leaseOf(b)
+    expect(l.userOnly).toBe(true)
+    expect(l.noPassword).toBe(true)
+    // The held passphrase still answers: only the password prompt is out of reach.
+    expect(await ask(b, l, PASSPHRASE_PROMPT)).toBe(ok('kept answer'))
+  })
+
+  it('a machine whose sign-in needed the user: its automatic ssh has password sign-in off too, and says sign-in is needed when the machine takes a password', async () => {
+    const { b } = await keptOnOther()
+    const first = await leaseOf(b)
+    expect(first.noPassword).toBe(true)
+    // The machine takes passwords, so it is the user's to answer: sign-in is needed (as an unanswered prompt said before).
+    expect(first.end(listed('publickey,password'))).toBe(ASKPASS_TEXT.needed)
+    // Nothing is held now: the passphrase kept on the other machine is refused, and dropped.
+    const dropping = await b.lease(OTHER, [9, 5]) as SignInLease
+    expect(await ask(b, dropping, PASSPHRASE_PROMPT)).toBe(ok('kept answer'))
+    expect(dropping.end(listed('publickey'))).toBe(ASKPASS_TEXT.passphraseRefused)
+    expect(await b.lease(OTHER, [9, 5])).toBeNull()
+    // That machine's need is known: its next automatic ssh keeps an askpass, with password sign-in off, until one signs in.
+    const again = await leaseOf(b)
+    expect(again.userOnly).toBe(true)
+    expect(again.noPassword).toBe(true)
+    expect(again.end(listed('publickey,password'))).toBe(ASKPASS_TEXT.needed)
+    const signs = await leaseOf(b)
+    signs.end({ code: 0, stderr: '' })
+    expect(await b.lease(T, [9, 5])).toBeNull()
+  })
+
+  it('a machine that takes keys only, or an end that is not a Permission denied, is not sign-in needed, and its need is not marked', async () => {
+    const { b } = await keptOnOther()
+    expect((await leaseOf(b)).end({ code: 255, stderr: 'ssh: connect to host rocky.lan port 2222: Connection refused' })).toBeNull()
+    expect((await leaseOf(b)).end({ code: 0, stderr: '' })).toBeNull()
+    expect((await leaseOf(b)).end(listed('publickey'))).toBeNull()
+    // Nothing marked it: once the passphrase kept elsewhere is dropped, its next ssh signs in by key as before.
+    const dropping = await b.lease(OTHER, [9, 5]) as SignInLease
+    await ask(b, dropping, PASSPHRASE_PROMPT)
+    dropping.end(listed('publickey'))
+    expect(await b.lease(T, [9, 5])).toBeNull()
+  })
+
+  it('a passphrase that went to it and was refused: that failure is the passphrase\'s, it is dropped, and the machine is not marked as needing the user', async () => {
+    const { b } = await keptOnOther()
+    const l = await leaseOf(b)
+    expect(l.noPassword).toBe(true)
+    expect(await ask(b, l, PASSPHRASE_PROMPT)).toBe(ok('kept answer'))
+    expect(l.end(listed('publickey,password'))).toBe(ASKPASS_TEXT.passphraseRefused)
+    // Dropped, and nothing marked: both machines sign in by key as before.
+    expect(await b.lease(T, [9, 5])).toBeNull()
+    expect(await b.lease(OTHER, [9, 5])).toBeNull()
+  })
+
+  it('the user at that machine with a dialog to show: a password can be asked, so it is not turned off, and its Permission denied is not sign-in needed', async () => {
+    for (const open of [(b: AskpassBroker) => b.retry(T), (b: AskpassBroker) => b.asking(T)]) {
+      const { b } = await keptOnOther()
+      open(b)
+      const l = await leaseOf(b)
+      expect(l.userOnly).toBe(true)
+      expect(l).not.toHaveProperty('noPassword')
+      expect(l.end(listed('publickey,password'))).toBeNull()
+    }
+  })
+
+  it('a password the user typed and ticked Keep for answers a later automatic ssh to that machine, so it is not turned off; one kept for another machine does not', async () => {
+    const { b } = await keptOnOther('password')
+    // The password kept was for OTHER (`password dev@pi.lan:22`): T has nothing of the user's, so no askpass.
+    expect(await b.lease(T, [9, 5])).toBeNull()
+    const own = await b.lease(OTHER, [9, 5]) as SignInLease
+    expect(own.userOnly).toBe(true)
+    expect(own).not.toHaveProperty('noPassword')
+    expect(await ask(b, own, "dev@pi.lan's password: ")).toBe(ok('kept answer'))
+  })
+
+  it('with the user at that machine but no dialog to show, a password cannot be asked: turned off', async () => {
+    const { b } = broker(undefined, { ask: undefined })
+    b.retry(T)
+    const l = await leaseOf(b)
+    expect(l.userOnly).toBe(true)
+    expect(l.noPassword).toBe(true)
+    // The askpass itself still refuses a prompt it cannot answer, and says sign-in is needed.
+    expect(await ask(b, l, PROMPT)).toBe('no\n')
+    expect(l.end(listed('publickey,password'))).toBe(ASKPASS_TEXT.needed)
+  })
+
+  it('an ssh that gives a saved password is not turned off, and its words are its own', async () => {
+    const { b } = broker(undefined, {}, { password: 'pw' })
+    const l = await leaseOf(b)
+    expect(l).not.toHaveProperty('userOnly')
+    expect(l).not.toHaveProperty('noPassword')
+    expect(l.end(listed('publickey,password'))).toBeNull()
   })
 })
