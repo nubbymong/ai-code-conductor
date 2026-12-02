@@ -23,7 +23,9 @@
 //!   (`transcript_path`), and the file is exactly
 //!   `<home>/sessions/<4 digits>/<2 digits>/<2 digits>/rollout-<stamp>-<that conversation>.jsonl`,
 //!   the stamp only digits, `T` and `-`. `<home>` is `CODEX_HOME` when the
-//!   session's environment sets it to an absolute path of plain parts, else
+//!   session's environment sets it to an absolute path of plain parts, or
+//!   that folder resolved (Codex resolves the `CODEX_HOME` it is given, so a
+//!   home reached through a link names its files by the resolved path), else
 //!   `HOME` and `.codex`.
 //! - The four folders under the home folder are folders of this user's own,
 //!   none of them a link; the file is a regular file of this user's own, not
@@ -67,7 +69,20 @@ pub fn status_for_event(payload: &Value, env: impl Fn(&str) -> Option<String>) -
     let conversation = payload.get("session_id").and_then(Value::as_str).filter(|c| conversation_id(c))?;
     let named = payload.get("transcript_path").and_then(Value::as_str)?;
     let home = codex_home(&env)?;
-    let path = session_file(&home, named, conversation)?;
+    // Codex resolves a CODEX_HOME it is given (its find_codex_home), so the
+    // file it names is under the resolved folder when that differs (a home
+    // reached through a link, as /home to /var/home): the resolved one is
+    // matched too, and then walked.
+    let given_home = env(CODEX_HOME_ENV).is_some_and(|h| !h.is_empty());
+    let (home, path) = match session_file(&home, named, conversation) {
+        Some(path) => (home, path),
+        None if given_home => {
+            let real = resolved_home(&home)?;
+            let path = session_file(&real, named, conversation)?;
+            (real, path)
+        }
+        None => return None,
+    };
     #[cfg(unix)]
     {
         let tail = read_tail(&home, &path, crate::store::euid())?;
@@ -104,6 +119,15 @@ pub fn codex_home(env: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     }
     let user = env("HOME").filter(|h| plain_absolute(h))?;
     Some(Path::new(user.trim_end_matches('/')).join(".codex"))
+}
+
+/// `home` as Codex resolves a `CODEX_HOME` it is given (every link on the
+/// way followed): None when it does not resolve, is the same path, or is not
+/// an absolute path of plain parts.
+pub fn resolved_home(home: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(home).ok()?;
+    let text = real.to_str()?;
+    (real != home && plain_absolute(text)).then(|| PathBuf::from(text.trim_end_matches('/')))
 }
 
 /// The session file `named` is, when it is Codex's one file for
@@ -502,6 +526,42 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let c = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("a path with no NUL");
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo {}", path.display());
+    }
+
+    /// A CODEX_HOME reached through a link: Codex names its file by the
+    /// resolved folder, which is matched and walked; the given path still
+    /// works too, and a link to another folder than the one named is no way in.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_codex_home_is_matched_by_its_resolved_folder() {
+        use std::os::unix::fs::symlink;
+        let real = folder("resolved");
+        let file = file_in(&real);
+        std::fs::write(&file, rollout()).expect("write");
+        let link = std::env::temp_dir().join(format!("aicc-codex-status-link-{}", std::process::id()));
+        let _ = std::fs::remove_file(&link);
+        symlink(&real, &link).expect("a home link");
+        // Codex names its file by the resolved path (the temp folder itself may sit under a link).
+        let named = std::fs::canonicalize(&file).expect("resolved").to_str().expect("a UTF-8 path").to_string();
+        let link_s = link.to_str().expect("a UTF-8 path").to_string();
+        let env = move |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            CODEX_HOME_ENV => Some(link_s.clone()),
+            _ => None,
+        };
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&named))]);
+        let status = status_for_event(&payload, &env).expect("a status through the resolved home");
+        assert_eq!(status.get("model").and_then(Value::as_str), Some("gpt-5.5"));
+        // The file named through the link as given reads too.
+        let through = link.join("sessions/2026/12/02").join(file.file_name().expect("a name"));
+        let as_given = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(through.to_str().expect("a UTF-8 path")))]);
+        assert!(status_for_event(&as_given, &env).is_some(), "the given home");
+        // A file outside the home, resolved or given, is not read.
+        let outside = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str("/etc/sessions/2026/12/02/x.jsonl"))]);
+        assert_eq!(status_for_event(&outside, &env), None);
+        assert_eq!(resolved_home(&std::fs::canonicalize(&real).expect("resolved")), None, "the same path is no other home");
+        std::fs::remove_file(&link).expect("the link goes");
+        std::fs::remove_dir_all(&real).expect("clean up");
     }
 
     /// The refusals: a link in the file's place or a folder's, another
