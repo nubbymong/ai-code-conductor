@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T05:47:03.578Z",
-  "head": "cded7e4e3b7256711f8810f205370ebf8f1e8b39",
-  "tree": "07ce929f75d35935badd728ac47c2b6f2fe27caa",
+  "generatedAt": "2026-12-02T05:57:33.870Z",
+  "head": "9c279cd649a76abd03bdf8919810970ce3295c36",
+  "tree": "b13518e2afb95a08441ef45a880d95978cf065a5",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4022,7 +4022,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 5
+      "lineCount": 4
     },
     {
       "path": "src/renderer/utils/bootGates.ts",

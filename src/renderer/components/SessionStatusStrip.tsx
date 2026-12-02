@@ -170,8 +170,11 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // Usage track MP6: a session of an account-attributed provider (Codex) is
   // billed by its registry account: the one it runs under, else the provider
   // default. An API-key account is billed per token and reports no allowance.
-  // A session on another machine runs on that machine's own sign-in, never
-  // on an account of this computer (2.1.3-beta.25 phase 2): none.
+  // A session on another machine is billed by no account of this computer
+  // (2.1.3-beta.25 phase 2): it runs on the account its record names, signed
+  // in on that machine (or on the machine's own sign-in), and this computer
+  // reads no allowance for it here, so it is never per-token here. Its chip
+  // is providerAccountChip's (machineSessionAccount).
   const perToken = useProviderAccountsStore((s) => {
     if (isClaude || !session) return false
     return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'

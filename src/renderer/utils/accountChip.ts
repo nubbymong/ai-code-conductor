@@ -90,10 +90,12 @@ export function chipColourKeyForEmail(email: string | undefined, sources: ChipSo
  * another provider, nor an archived default.
  *
  * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a session on another
- * machine (`sessionType` 'ssh') runs on that machine's own sign-in, never
- * under an account of this computer, so it has none here (Codex accounts on
- * a machine are plan phase 4). A caller that names no `sessionType` asks
- * about a session on this computer, as before.
+ * machine (`sessionType` 'ssh') is billed by no account of this computer. It
+ * runs on the account its record names, signed in on that machine (or on the
+ * machine's own sign-in), and this computer reads no allowance for it here,
+ * so it has none to name. Its chip is providerAccountChip's
+ * (machineSessionAccount). A caller that names no `sessionType` asks about a
+ * session on this computer, as before.
  */
 export function sessionProviderAccount(
   session: { provider?: ProviderId; providerAccountId?: string; sessionType?: 'local' | 'ssh' },
