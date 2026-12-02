@@ -58,6 +58,7 @@ describe('Hello Codex: usage and the hooks prompt, as 2.1.1 ships them', () => {
       const hooks = launch.points.find((p) => p.lead === 'Trust the hooks once.')
       expect(hooks, 'the launch page names the hooks prompt').toBeDefined()
       expect(hooks!.rest).toContain('Trust all and continue')
+      expect(hooks!.rest).toContain('On another machine it asks again for the first session after an update brings a new session helper there.')
       expect(launch.points.length).toBeLessThanOrEqual(4)
     }
   })

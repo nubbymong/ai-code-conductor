@@ -23,6 +23,7 @@ import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/rem
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { trainingSteps } from '../../../src/renderer/training-steps'
+import { changelog } from '../../../src/renderer/changelog'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -193,9 +194,45 @@ describe('README and the Hello Codex page', () => {
     expect(r).toContain('and so does a Codex config (through the helper only)')
   })
 
+  it('README says Codex on an arm64 machine has not been tried yet, beside the Codex config line', () => {
+    expect(read('README.md')).toContain('and so does a Codex config (through the helper only), on Linux x86-64 so far; Codex on an arm64 machine has not been tried yet.')
+  })
+
+  it('the Hello Codex hooks line says Codex asks again after an update brings a new session helper to a machine', () => {
+    const h = read('src/renderer/onboarding/hello-codex.ts')
+    expect(h).toContain('choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there.')
+  })
+
   it('the Hello Codex launch page says an account signed in on the machine, not only its own sign-in', () => {
     const h = read('src/renderer/onboarding/hello-codex.ts')
     expect(h).toContain('on a Codex account signed in on that machine or on its own sign-in')
     expect(h).not.toContain("on that machine's own sign-in, and the dialog says so")
+  })
+})
+
+describe('a whole Codex session on a machine is named as not tried yet (cut condition, final recheck)', () => {
+  // ADR-030 "Codex sessions as built" and the parity fragment: only parts were
+  // tried on a Linux x86-64 machine; the host lines of plan phase 7 have not
+  // run. The picture-paste line already says so; the highlights, the first two
+  // Codex-on-a-machine changes and the Feature Guide reference say it the same
+  // way. Drop these when the host lines run.
+  const NOT_TRIED = 'a whole Codex session there from the app has not been tried yet'
+  const entry = changelog.find((e) => e.version === '2.1.3-beta.25')!
+  const change = (start: string) => entry.changes.find((c) => c.description.startsWith(start))!.description
+
+  it('the beta.25 highlights say it', () => {
+    expect(entry.highlights).toContain('So far only parts of this were tried on a Linux x86-64 machine, and ' + NOT_TRIED + '.')
+  })
+
+  it('the launch change says it', () => {
+    expect(change('A Codex config can now run on a Linux machine you added')).toContain('So far only parts of this were tried on a Linux x86-64 machine; ' + NOT_TRIED + '.')
+  })
+
+  it('the what-a-session-has change says it', () => {
+    expect(change('A Codex session on a machine now has what one on this computer has.')).toContain('So far only parts of this were tried on a Linux x86-64 machine; ' + NOT_TRIED + '.')
+  })
+
+  it('the Codex-on-another-machine known issue says it', () => {
+    expect(ALL_KNOWLEDGE).toContain('(see The Machines page, Pictures and reviews). So far only parts of this were tried on a Linux x86-64 machine, and ' + NOT_TRIED + '.')
   })
 })

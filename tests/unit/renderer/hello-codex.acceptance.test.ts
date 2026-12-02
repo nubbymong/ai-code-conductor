@@ -555,6 +555,7 @@ describe('Hello Codex: the pages', () => {
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')
     expect(pageText()).toContain('Other machines in preview. In the app on Windows, SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so.')
+    expect(pageText()).toContain("Trust the hooks once. For the attention dot, Codex asks once per account to review this app's hooks: choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there.")
     expect(pageText()).not.toContain('The SSH options are off for Codex')
     expect(byTest('hc-art-launch')!.textContent).toContain('SSHThrough the session helper (Windows preview)')
     // And the dialog does say so, in the words the page points at.
