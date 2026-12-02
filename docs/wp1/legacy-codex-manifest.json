@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T09:01:48.268Z",
-  "head": "007a2725657d2006ba72a0702ccc3d72b6e92329",
-  "tree": "006124bfa904499c8ec7cc4b8d850cd93680754c",
+  "generatedAt": "2026-12-02T12:14:43.018Z",
+  "head": "0f58d542aef89c285571d4069450dfc331ede322",
+  "tree": "961c4fc1ac9bd2121597d8d91a9ca6e8f883ceb4",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4234,
-  "excludedFileCount": 701,
-  "scannedFileCount": 3533,
+  "trackedFileCount": 4236,
+  "excludedFileCount": 697,
+  "scannedFileCount": 3539,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1247,
-  "pathDigest": "e9ad218d125fc3f28b853628a79081699b5cc381538e4c3eacb306d675a1b03e",
+  "matchedPathCount": 1248,
+  "pathDigest": "3e3d39e504e7146a0df425ed5512b10e6f7eb967c71647ccbc5e814f04c0489c",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2444,7 +2444,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 204
+      "lineCount": 205
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2984,7 +2984,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 90
+      "lineCount": 89
     },
     {
       "path": "src/renderer/components/AccountsPanel.tsx",
@@ -4023,6 +4023,13 @@
         "P11"
       ],
       "lineCount": 4
+    },
+    {
+      "path": "src/renderer/utils/accountUsageGrid.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/renderer/utils/bootGates.ts",
@@ -8104,21 +8111,21 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 11
     },
     {
       "path": "tests/unit/renderer/account-usage-panel-streaming.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 68
     },
     {
       "path": "tests/unit/renderer/account-usage-panel.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 31
     },
     {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
