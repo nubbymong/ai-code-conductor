@@ -9,8 +9,11 @@
 //!
 //! Each refusal has its test: another user's connection, a second client
 //! while the first holds on, an over-long message, string, object count,
-//! descriptor count or picture, a malformed request, an idle client and a
-//! reader that never reads.
+//! descriptor count or picture, a malformed request, an idle client, a busy
+//! client past its lifetime, a client that never reads its events and a
+//! reader that never reads the picture. A session folder too deep for a
+//! socket's address has its tests too: the socket is reached by a short
+//! link in the run folder.
 #![cfg(target_os = "linux")]
 #![allow(unsafe_code)]
 
@@ -22,9 +25,11 @@ use aicc_helper::paste::{self, Sha256};
 use aicc_helper::pids;
 use aicc_helper::store::Record;
 use aicc_helper::wayland::{self, Endpoint, Server, Unavailable};
+use std::ffi::CString;
 use std::fs;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -82,6 +87,44 @@ fn serve(folder: &Folder, sid: &str, picture: Option<Vec<u8>>) -> Arc<Endpoint> 
     let endpoint = Arc::new(Endpoint::open(&folder.session(sid)).expect("the socket"));
     Server::start(Arc::clone(&endpoint), Box::new(move || picture.clone())).expect("the server");
     endpoint
+}
+
+/// A session id of this test run's own, so that its short name in the
+/// user's run folder is no other run's.
+fn own_sid(name: &str) -> String {
+    format!("wl-{name}-{}", std::process::id())
+}
+
+/// The short name a session `sid` too deep for a socket's address is given
+/// in the user's run folder; a link there is removed when this is dropped.
+struct RunLink(PathBuf);
+
+impl RunLink {
+    fn of(sid: &str) -> RunLink {
+        RunLink(aicc_helper::transport::run_dir().join(format!("{}{sid}", wayland::LINK_PREFIX)))
+    }
+}
+
+impl Drop for RunLink {
+    fn drop(&mut self) {
+        if fs::symlink_metadata(&self.0).map_or(false, |md| md.file_type().is_symlink()) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+}
+
+/// Set a link's own times far in the past, as a link nobody used for years.
+fn age(link: &Path) {
+    let c = CString::new(link.as_os_str().as_bytes()).expect("a path");
+    let old = libc::timespec { tv_sec: 1_000_000_000, tv_nsec: 0 };
+    let times = [old, old];
+    assert_eq!(unsafe { libc::utimensat(libc::AT_FDCWD, c.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) }, 0, "age the link");
+}
+
+/// True when the link's own time is within the last minute.
+fn used_lately(link: &Path) -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the time").as_secs() as i64;
+    fs::symlink_metadata(link).map_or(false, |md| now - md.mtime() < 60)
 }
 
 // ── a test client that speaks the wire protocol ───────────────────────────
@@ -220,6 +263,23 @@ impl Wl {
                 Ok(n) => self.inbox.extend_from_slice(&buf[..n]),
                 Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => return None,
                 Err(_) => self.ended = true,
+            }
+        }
+    }
+
+    /// `wl_display.sync`: true when its `done` came, false when the
+    /// connection ended first.
+    fn try_roundtrip(&mut self) -> bool {
+        let callback = self.id();
+        if self.send(DISPLAY, 0, &[A::U(callback)]).is_err() {
+            self.ended = true;
+            return false;
+        }
+        loop {
+            match self.next_event(WAIT) {
+                Some(ev) if ev.obj == callback && ev.op == 0 => return true,
+                Some(_) => {}
+                None => return false,
             }
         }
     }
@@ -697,10 +757,135 @@ fn the_socket_is_made_0600_in_a_private_session_folder_and_only_its_own_file_is_
     std::os::unix::fs::symlink(&elsewhere, &linked).expect("a link");
     assert_eq!(Endpoint::open(&linked).err(), Some(Unavailable::NotPrivate));
     assert!(fs::read_dir(&elsewhere).expect("the folder").next().is_none(), "a socket was made through a link");
-    // A path too long for a socket's address gets none, and nothing is made.
-    let deep = folder.0.join("d".repeat(120));
-    assert_eq!(Endpoint::open(&deep.join("sessions").join("s")).err(), Some(Unavailable::PathTooLong));
+    // A session folder whose own name makes even a short name too long for
+    // a socket's address gets none, and nothing is made.
+    let deep = folder.0.join("deep");
+    assert_eq!(Endpoint::open(&deep.join("sessions").join("s".repeat(90))).err(), Some(Unavailable::PathTooLong));
     assert!(!deep.exists());
+}
+
+#[test]
+fn a_session_folder_too_deep_for_a_socket_address_is_reached_by_a_short_link_in_the_run_folder() {
+    // The run folder is the holders' too: not while a holder test runs.
+    let _serial = one_at_a_time();
+    let folder = Folder::new("link");
+    let deep = folder.0.join("d".repeat(80));
+    let sid = own_sid("link");
+    let session = deep.join("sessions").join(&sid);
+    let link = RunLink::of(&sid);
+    fs::create_dir(&deep).expect("a deep folder");
+    fs::set_permissions(&deep, fs::Permissions::from_mode(0o700)).expect("mode");
+    // A link a holder of this session left (killed before its end) is taken
+    // away, and the run folder is checked first: a mode that drifted is set
+    // back to 0700.
+    let run = aicc_helper::transport::run_dir();
+    aicc_helper::transport::prepare_run_dir(&run).expect("the run folder");
+    std::os::unix::fs::symlink(session.join("wl"), &link.0).expect("a stale link");
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o750)).expect("loosen the run folder");
+    let opened = Endpoint::open(&session);
+    let mode = fs::symlink_metadata(&run).map(|md| md.mode() & 0o777);
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).expect("the run folder back");
+    assert_eq!(mode.ok(), Some(0o700), "a short name was made in a run folder open to others");
+    let endpoint = Arc::new(opened.expect("the socket"));
+    let picture = png(2048);
+    let served = picture.clone();
+    Server::start(Arc::clone(&endpoint), Box::new(move || Some(served.clone()))).expect("the server");
+    assert!(endpoint.path().as_os_str().len() > wayland::MAX_PATH_BYTES, "the session folder is not deep enough");
+    assert_eq!(endpoint.path(), session.join("wl"));
+    let md = fs::symlink_metadata(endpoint.path()).expect("the socket file");
+    assert!(md.file_type().is_socket() && md.mode() & 0o777 == 0o600, "the socket is {:o}", md.mode() & 0o777);
+    assert_eq!(endpoint.name(), link.0.as_path(), "the name the child is given");
+    assert_eq!(fs::read_link(&link.0).ok(), Some(session.join("wl")), "the short name is not a link to the socket");
+    assert_eq!(paste(endpoint.name()).as_deref(), Some(&picture[..]), "a paste through the short name");
+    // A link taken away (a cleaner of /tmp) is made again, and a link's
+    // time is marked as used.
+    fs::remove_file(&link.0).expect("take the link away");
+    endpoint.keep();
+    assert_eq!(fs::read_link(&link.0).ok(), Some(session.join("wl")), "the link was not made again");
+    age(&link.0);
+    endpoint.touch();
+    assert!(used_lately(&link.0), "the link was not marked as used");
+    // The end takes both, and neither is made again after.
+    endpoint.remove();
+    assert!(fs::symlink_metadata(&link.0).is_err(), "the link outlived its socket");
+    assert!(fs::symlink_metadata(endpoint.path()).is_err(), "the socket was not removed");
+    endpoint.keep();
+    assert!(fs::symlink_metadata(&link.0).is_err(), "the link was made again after the end");
+    // A link of something else in its place is left at the end, and is in
+    // the way of the next socket, which is then not made.
+    let again = Endpoint::open(&session).expect("a socket again");
+    fs::remove_file(&link.0).expect("take the link away");
+    std::os::unix::fs::symlink(folder.0.join("elsewhere"), &link.0).expect("another link");
+    again.keep();
+    assert_eq!(fs::read_link(&link.0).ok(), Some(folder.0.join("elsewhere")), "a link not its own was replaced");
+    age(&link.0);
+    again.touch();
+    assert!(!used_lately(&link.0), "a link not its own was marked as used");
+    again.remove();
+    assert_eq!(fs::read_link(&link.0).ok(), Some(folder.0.join("elsewhere")), "a link not its own was removed");
+    assert_eq!(Endpoint::open(&session).err(), Some(Unavailable::InTheWay));
+    assert!(fs::symlink_metadata(session.join("wl")).is_err(), "a socket was made with its short name in the way");
+    fs::remove_file(&link.0).expect("remove the other link");
+    fs::write(&link.0, b"not a link").expect("a file");
+    assert_eq!(Endpoint::open(&session).err(), Some(Unavailable::InTheWay));
+    assert_eq!(fs::read(&link.0).expect("the file"), b"not a link");
+    fs::remove_file(&link.0).expect("remove the file");
+}
+
+#[test]
+fn a_busy_client_is_closed_at_its_lifetime_and_the_next_is_served() {
+    let folder = Folder::new("life");
+    let picture = png(32);
+    let endpoint = serve(&folder, "wl-life-01", Some(picture.clone()));
+    let started = Instant::now();
+    let mut wl = Wl::connect(endpoint.path());
+    // A round trip about every 700 ms, well inside its idle time, until the
+    // server ends the connection or long past its lifetime.
+    let give_up = wayland::LIFETIME + Duration::from_secs(5);
+    let mut trips = 0;
+    while started.elapsed() < give_up {
+        if !wl.try_roundtrip() {
+            break;
+        }
+        trips += 1;
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    let lived = started.elapsed();
+    assert!(wl.ended, "a busy client was served for {lived:?}, past its lifetime");
+    assert!(trips >= 3, "the client was hardly served ({trips} round trips)");
+    assert!(lived >= wayland::LIFETIME - Duration::from_millis(200) && lived < wayland::LIFETIME + Duration::from_secs(3), "closed after {lived:?}");
+    assert_eq!(paste(endpoint.path()).as_deref(), Some(&picture[..]), "the next client");
+}
+
+#[test]
+fn a_client_that_never_reads_its_events_is_closed_within_the_write_limit() {
+    let folder = Folder::new("deaf");
+    let picture = png(32);
+    let endpoint = serve(&folder, "wl-deaf-01", Some(picture.clone()));
+    let mut wl = Wl::connect(endpoint.path());
+    wl.s.set_write_timeout(Some(Duration::from_millis(500))).expect("a write timeout");
+    // Syncs, each answered with two events, sent and never read, until the
+    // server takes no more: its writes to this client are stuck.
+    let callback = wl.id();
+    let batch: Vec<u8> = (0..341).flat_map(|_| encode(DISPLAY, 0, &[A::U(callback)])).collect();
+    let give_up = Instant::now() + WAIT;
+    loop {
+        match wl.s.write(&batch) {
+            Ok(_) => assert!(Instant::now() < give_up, "the server took requests it could not answer"),
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => break,
+            Err(e) => panic!("the connection ended before its writes were stuck: {e}"),
+        }
+    }
+    let stuck = Instant::now();
+    // The server's end, seen without reading what it sent.
+    let mut p = libc::pollfd { fd: wl.s.as_raw_fd(), events: libc::POLLRDHUP, revents: 0 };
+    let within = wayland::EVENTS_WITHIN + Duration::from_secs(3);
+    let r = unsafe { libc::poll(&mut p, 1, within.as_millis() as libc::c_int) };
+    let waited = stuck.elapsed();
+    assert!(r == 1 && p.revents & (libc::POLLRDHUP | libc::POLLHUP) != 0, "a client that never read was still served {waited:?} after the server's writes were stuck");
+    assert!(waited >= wayland::EVENTS_WITHIN - Duration::from_secs(2), "closed after {waited:?}, before the write limit");
+    drop(wl);
+    assert_eq!(paste(endpoint.path()).as_deref(), Some(&picture[..]), "the next client");
 }
 
 // ── behind a holder ───────────────────────────────────────────────────────
@@ -965,20 +1150,65 @@ fn a_launch_that_does_not_ask_has_no_socket_and_neither_variable() {
 }
 
 #[test]
-fn a_launch_whose_socket_cannot_be_made_starts_without_one_and_with_the_bus_guard() {
+fn a_launch_in_a_session_folder_too_deep_for_a_socket_address_gets_its_socket_by_a_short_name() {
     let _serial = one_at_a_time();
     // A device folder deep enough that `sessions/<sid>/wl` is over 107 bytes.
     let folder = Folder::new("deep");
     let deep = Folder(folder.0.join("d".repeat(80)));
     fs::create_dir(&deep.0).expect("a deep folder");
     fs::set_permissions(&deep.0, fs::Permissions::from_mode(0o700)).expect("mode");
-    let sid = "wl-deep-01";
-    let held = Held(hold(&deep, sid));
+    let sid = own_sid("deep");
+    let link = RunLink::of(&sid);
+    let held = Held(hold(&deep, &sid));
     let mut app = App::connect(&held.0);
     let launched = launch(&mut app, &folder.0, true);
-    assert_eq!(launched.get("wayland").and_then(Value::as_str), Some("path-too-long"), "{}", launched.to_json());
-    assert_eq!(app.env("WAYLAND_DISPLAY"), None);
+    assert_eq!(launched.get("wayland").and_then(Value::as_str), Some("ok"), "{}", launched.to_json());
+    let socket = deep.session(&sid).join("wl");
+    assert!(socket.as_os_str().len() > wayland::MAX_PATH_BYTES, "the session folder is not deep enough");
+    assert_eq!(app.env("WAYLAND_DISPLAY").as_deref(), Some(link.0.to_str().expect("UTF-8")), "the child's name for the socket");
     assert_eq!(app.env("DBUS_SESSION_BUS_ADDRESS").as_deref(), Some(wayland::NO_SESSION_BUS));
+    assert_eq!(fs::read_link(&link.0).ok(), Some(socket.clone()), "the short name is not a link to the socket");
+    let md = fs::symlink_metadata(&socket).expect("the socket in the session folder");
+    assert!(md.file_type().is_socket() && md.mode() & 0o777 == 0o600);
+    let picture = png(3000);
+    app.put("paste-1.png", &picture);
+    assert_eq!(paste(&link.0).as_deref(), Some(&picture[..]), "a paste through the short name");
+    // The holder keeps the link: made again once a cleaner of /tmp takes
+    // it, and marked as used as its own socket is.
+    fs::remove_file(&link.0).expect("take the link away");
+    assert!(until(WAIT, || fs::read_link(&link.0).ok().as_ref() == Some(&socket)), "the holder did not make the link again");
+    age(&link.0);
+    assert!(until(WAIT, || used_lately(&link.0)), "the holder did not mark the link as used");
+    assert_eq!(paste(&link.0).as_deref(), Some(&picture[..]), "a paste through the link made again");
+    // The session's end takes the socket and its short name.
+    let id = app.id();
+    let ended = app.call(msg("term.end", id, vec![]));
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(until(WAIT, || !pids::alive(held.0.pid)), "the holder did not end");
+    assert!(fs::symlink_metadata(&link.0).is_err(), "the short name outlived its session");
+    assert!(fs::symlink_metadata(&socket).is_err(), "the socket outlived its session");
     drop(held);
     drop(deep);
+}
+
+#[test]
+fn a_launch_whose_socket_cannot_be_made_starts_without_one_and_with_the_bus_guard() {
+    let _serial = one_at_a_time();
+    // A file of the user's own where the socket goes.
+    let folder = Folder::new("inway");
+    let sid = "wl-inway-01";
+    let session = folder.session(sid);
+    for dir in [folder.0.join("sessions"), session.clone()] {
+        fs::create_dir(&dir).expect("a folder");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("mode");
+    }
+    fs::write(session.join("wl"), b"not a socket").expect("a file");
+    let held = Held(hold(&folder, sid));
+    let mut app = App::connect(&held.0);
+    let launched = launch(&mut app, &folder.0, true);
+    assert_eq!(launched.get("wayland").and_then(Value::as_str), Some("in-the-way"), "{}", launched.to_json());
+    assert_eq!(app.env("WAYLAND_DISPLAY"), None);
+    assert_eq!(app.env("DBUS_SESSION_BUS_ADDRESS").as_deref(), Some(wayland::NO_SESSION_BUS));
+    assert_eq!(fs::read(session.join("wl")).expect("the file"), b"not a socket", "the file in the way was changed");
+    drop(held);
 }

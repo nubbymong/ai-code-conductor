@@ -152,8 +152,11 @@
 //! (the socket's absolute path) and `DBUS_SESSION_BUS_ADDRESS`
 //! (`wayland::NO_SESSION_BUS`). `term.launched` then says `wayland`: `ok`,
 //! or why there is no socket (`wayland::Unavailable`), in which case the
-//! program starts without `WAYLAND_DISPLAY`, its bus address still set. The
-//! socket goes at the session's end. Over the socket the session's picture
+//! program starts without `WAYLAND_DISPLAY`, its bus address still set. A
+//! socket whose path is too long for a socket's address (a long home folder)
+//! is named in `WAYLAND_DISPLAY` by a short link in the run folder, which the
+//! clock keeps as it keeps the holder's own socket there. The socket and
+//! that link go at the session's end. Over the socket the session's picture
 //! is served from `paste/` to whoever asks; the holder still decides nothing
 //! from it.
 //!
@@ -173,7 +176,8 @@
 //! written under the gate of the connection it goes to, after the slot has
 //! marked it sent to that connection and been let go. The data-control
 //! socket's slot (`Serve::wayland`) is taken alone, never with another lock
-//! held.
+//! held; the socket's own lock (`wayland::Endpoint`) is taken alone, or
+//! after the slot.
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::hello::{self, Hello, PROTO_VERSIONS};
@@ -1744,6 +1748,12 @@ impl Serve {
             }
             #[cfg(unix)]
             self.keep_endpoint();
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(endpoint) = lock(&self.wayland).clone() {
+                    endpoint.keep();
+                }
+            }
             if last_touch.elapsed() >= TOUCH_EVERY {
                 self.touch_endpoint();
                 last_touch = Instant::now();
@@ -1752,8 +1762,15 @@ impl Serve {
     }
 
     /// Mark the endpoint as used now (`Listener::touch`): the socket bound
-    /// again, if there is one, else the first.
+    /// again, if there is one, else the first. The data-control socket's
+    /// short name in the run folder, when it has one, is marked with it.
     fn touch_endpoint(&self) {
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(endpoint) = lock(&self.wayland).clone() {
+                endpoint.touch();
+            }
+        }
         #[cfg(unix)]
         {
             if let Some(l) = lock(&self.rebound).clone() {
@@ -2400,8 +2417,10 @@ impl Serve {
         }
         let word = match self.wayland_endpoint() {
             Ok(endpoint) => {
-                // A UTF-8 path, checked when it was named (`wayland::socket_path`).
-                env.push((wayland::DISPLAY_VAR.to_string(), endpoint.path().to_string_lossy().into_owned()));
+                // The socket's path, or its short name in the run folder
+                // when that is too long; UTF-8, checked when it was named
+                // (`wayland::names`).
+                env.push((wayland::DISPLAY_VAR.to_string(), endpoint.name().to_string_lossy().into_owned()));
                 "ok"
             }
             Err(why) => why.word(),

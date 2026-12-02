@@ -9,6 +9,18 @@
 //! folder (`<store>/../sessions/<sid>/wl`), and the child's `WAYLAND_DISPLAY`
 //! names it by its absolute path. Nothing else of Wayland is served.
 //!
+//! A Unix socket's address holds at most `MAX_PATH_BYTES` bytes, and the
+//! session folder is deep (a home folder, then 84 bytes of `.aicc/<device
+//! id>/sessions/<sid>/wl`), so a home folder of more than 23 bytes would put
+//! the socket out of reach. Then the socket is still made in the session's
+//! folder (bound by a short name of that folder: its open descriptor under
+//! `/proc/self/fd`), and the child is given a short name for it: a link,
+//! `wl-<sid>`, in the user's run folder (`transport::run_dir`, 0700, where
+//! the holder's own sockets are), which a client's connect follows. The
+//! holder keeps that link as it keeps its own socket there: made again if a
+//! cleaner of /tmp takes it, and marked as used every `TOUCH_EVERY`
+//! (`serve.rs`). It goes at the session's end with the socket.
+//!
 //! What it serves is the least PR2 found Codex needs: three globals,
 //! `wl_seat` (version 7, no capabilities, named `seat0`),
 //! `ext_data_control_manager_v1` (version 1) and
@@ -58,8 +70,9 @@
 //! The socket goes at the session's end (`Endpoint::remove`, from the holder's
 //! end), and with the session folder (`unsession`; a Check's `sweep`). A
 //! socket the holder left in its place (a holder killed before its end) is
-//! taken away by the next holder of that session that is asked for one: only
-//! one holder of a session runs at a time.
+//! taken away by the next holder of that session that is asked for one, and
+//! so is a link in the run folder that names it: only one holder of a
+//! session runs at a time.
 //!
 //! The child's environment: the launch that asks also has
 //! `DBUS_SESSION_BUS_ADDRESS` set to `NO_SESSION_BUS`, a socket path that
@@ -74,11 +87,12 @@
 
 use crate::holder::lock;
 use std::collections::{HashMap, VecDeque};
+use std::ffi::CString;
 use std::fs;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,6 +114,10 @@ pub const NO_SESSION_BUS: &str = "unix:path=/dev/null";
 /// The longest socket path a client can connect to: a Unix socket's address
 /// holds 108 bytes on Linux, its ending NUL among them.
 pub const MAX_PATH_BYTES: usize = 107;
+/// The start of the socket's short name in the user's run folder,
+/// `wl-<sid>`: a link to the socket, given to the child when the socket's
+/// own path is over `MAX_PATH_BYTES`.
+pub const LINK_PREFIX: &str = "wl-";
 /// The type the picture is offered as.
 pub const PNG: &str = "image/png";
 /// The most one message may be, its header included: libwayland's own limit.
@@ -136,8 +154,9 @@ pub const WRITE_WITHIN_RELEASE: Duration = Duration::from_secs(10);
 pub const WRITE_WITHIN_TEST: Duration = Duration::from_secs(2);
 /// A picture must be taken by its reader in this time, in this build.
 pub const WRITE_WITHIN: Duration = if cfg!(debug_assertions) { WRITE_WITHIN_TEST } else { WRITE_WITHIN_RELEASE };
-/// Events to a client must be written in this time.
-const EVENTS_WITHIN: Duration = Duration::from_secs(5);
+/// Events to a client must be written in this time: a client that stops
+/// reading them is closed then.
+pub const EVENTS_WITHIN: Duration = Duration::from_secs(5);
 /// After an accept fails (out of descriptors, say), the next is tried this much later.
 const ACCEPT_AGAIN: Duration = Duration::from_millis(100);
 
@@ -169,12 +188,17 @@ pub const SOURCE_INVALID_OFFER: u32 = 1;
 /// carries in place of `ok`. The launch starts all the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unavailable {
-    /// The socket's path is over `MAX_PATH_BYTES` (a long home folder).
+    /// The socket's path is over `MAX_PATH_BYTES`, and so is its short name
+    /// in the run folder (a session folder's name of more than about 80
+    /// bytes: never one a holder takes, whose session id is at most 32).
     PathTooLong,
     /// The session's folder, or `sessions/`, is a link, another user's, or
-    /// open to other users.
+    /// open to other users; or so is the run folder, when the socket needs
+    /// a short name there.
     NotPrivate,
-    /// Something that is not a socket of this user's is where the socket goes.
+    /// Something that is not a socket of this user's is where the socket
+    /// goes, or something that is not a link to it is where its short name
+    /// goes.
     InTheWay,
     /// Anything else: the folder or the socket could not be made, the store
     /// names no folder, or the server could not start.
@@ -197,19 +221,63 @@ fn euid() -> u32 {
     crate::store::euid()
 }
 
-/// The socket's path in `session`, the session's own folder: `<session>/wl`,
-/// when a client can connect to it (an absolute path of at most
+/// Where the socket goes, and the short name the child is given for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    /// The socket: `wl` in the session's own folder.
+    pub socket: PathBuf,
+    /// When `socket` is over `MAX_PATH_BYTES`: a link to it in the user's
+    /// run folder, `wl-<sid>`, which the child is given in its place.
+    pub link: Option<PathBuf>,
+}
+
+/// The socket's names for `session`, the session's own folder: `<session>/wl`
+/// alone when a client can connect to it (an absolute path of at most
 /// `MAX_PATH_BYTES` bytes, in UTF-8 so that it can go into the child's
-/// environment).
-pub fn socket_path(session: &Path) -> Result<PathBuf, Unavailable> {
-    let path = session.join(SOCKET);
-    if !path.is_absolute() || path.to_str().is_none() {
+/// environment), else with a short name in the run folder, which must fit
+/// itself.
+pub fn names(session: &Path) -> Result<Names, Unavailable> {
+    let socket = session.join(SOCKET);
+    if !socket.is_absolute() {
         return Err(Unavailable::Io);
     }
-    if path.as_os_str().as_bytes().len() > MAX_PATH_BYTES {
+    if socket.as_os_str().as_bytes().len() <= MAX_PATH_BYTES {
+        if socket.to_str().is_none() {
+            return Err(Unavailable::Io);
+        }
+        return Ok(Names { socket, link: None });
+    }
+    let sid = session.file_name().and_then(|n| n.to_str()).ok_or(Unavailable::Io)?;
+    let link = crate::transport::run_dir().join(format!("{LINK_PREFIX}{sid}"));
+    if link.as_os_str().as_bytes().len() > MAX_PATH_BYTES {
         return Err(Unavailable::PathTooLong);
     }
-    Ok(path)
+    Ok(Names { socket, link: Some(link) })
+}
+
+fn private_or_io(e: io::Error) -> Unavailable {
+    if e.kind() == io::ErrorKind::PermissionDenied {
+        Unavailable::NotPrivate
+    } else {
+        Unavailable::Io
+    }
+}
+
+/// True when `link` is a link that names `socket`.
+fn links_to(link: &Path, socket: &Path) -> bool {
+    fs::read_link(link).map_or(false, |to| to == socket)
+}
+
+/// Bind the socket at `path`, in `session`. A path too long for a socket's
+/// address is bound by a short name of the same place: the session folder's
+/// open descriptor, `/proc/self/fd/<n>/wl` (the folder opened as itself,
+/// never through a link).
+fn bind_in(session: &Path, path: &Path) -> io::Result<UnixListener> {
+    if path.as_os_str().as_bytes().len() <= MAX_PATH_BYTES {
+        return UnixListener::bind(path);
+    }
+    let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW).open(session)?;
+    UnixListener::bind(format!("/proc/self/fd/{}/{SOCKET}", dir.as_raw_fd()))
 }
 
 /// The socket, bound and listening.
@@ -218,47 +286,125 @@ pub struct Endpoint {
     path: PathBuf,
     /// The socket file's device and inode, so only this one is ever removed.
     id: (u64, u64),
+    /// The short name the child is given, when `path` is too long (`Names`).
+    link: Option<PathBuf>,
+    /// True once `remove` ran: the short name is never made again after.
+    /// Taken alone, or after `Serve::wayland`.
+    removed: Mutex<bool>,
 }
 
 impl Endpoint {
     /// Bind the socket in `session`, the session's own folder: the folder
-    /// (and `sessions/` above it) made when missing and checked first, a
-    /// socket of this user's own left in its place taken away, then a new
-    /// socket, 0600.
+    /// (and `sessions/` above it) made when missing and checked first, and
+    /// the run folder too when the socket needs a short name; a socket of
+    /// this user's own left in its place taken away, and a link left in its
+    /// short name's place that names it; then a new socket, 0600, and its
+    /// short name, when it needs one.
     pub fn open(session: &Path) -> Result<Endpoint, Unavailable> {
-        let path = socket_path(session)?;
-        crate::paste::prepare_session(session).map_err(|e| if e.kind() == io::ErrorKind::PermissionDenied { Unavailable::NotPrivate } else { Unavailable::Io })?;
+        let Names { socket: path, link } = names(session)?;
+        crate::paste::prepare_session(session).map_err(private_or_io)?;
+        if let Some(link) = &link {
+            let run = link.parent().ok_or(Unavailable::Io)?;
+            crate::transport::prepare_run_dir(run).map_err(private_or_io)?;
+            match fs::symlink_metadata(link) {
+                Ok(_) if links_to(link, &path) => fs::remove_file(link).map_err(|_| Unavailable::Io)?,
+                Ok(_) => return Err(Unavailable::InTheWay),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => return Err(Unavailable::Io),
+            }
+        }
         match fs::symlink_metadata(&path) {
             Ok(md) if md.file_type().is_socket() && md.uid() == euid() => fs::remove_file(&path).map_err(|_| Unavailable::Io)?,
             Ok(_) => return Err(Unavailable::InTheWay),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(_) => return Err(Unavailable::Io),
         }
-        let listener = UnixListener::bind(&path).map_err(|_| Unavailable::Io)?;
+        let listener = bind_in(session, &path).map_err(|_| Unavailable::Io)?;
         // The folder is open to nobody else, so the socket was this user's
         // alone from its first moment; it is made 0600 as well.
         let made = fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).and_then(|()| fs::symlink_metadata(&path));
-        match made {
-            Ok(md) if md.file_type().is_socket() => Ok(Endpoint { listener, path, id: (md.dev(), md.ino()) }),
+        let id = match made {
+            Ok(md) if md.file_type().is_socket() => (md.dev(), md.ino()),
             _ => {
                 drop(listener);
                 let _ = fs::remove_file(&path);
-                Err(Unavailable::Io)
+                return Err(Unavailable::Io);
+            }
+        };
+        let endpoint = Endpoint { listener, path, id, link, removed: Mutex::new(false) };
+        if let Some(link) = &endpoint.link {
+            if std::os::unix::fs::symlink(&endpoint.path, link).is_err() {
+                endpoint.remove_files();
+                return Err(Unavailable::Io);
             }
         }
+        Ok(endpoint)
     }
 
-    /// The socket's absolute path, as the child's `WAYLAND_DISPLAY` names it.
+    /// The socket's own absolute path, in the session's folder.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Remove the socket file, if it is still the one bound here.
-    pub fn remove(&self) {
-        if let Ok(md) = fs::symlink_metadata(&self.path) {
-            if (md.dev(), md.ino()) == self.id {
-                let _ = fs::remove_file(&self.path);
+    /// The name the child's `WAYLAND_DISPLAY` carries: the socket's short
+    /// name in the run folder when it has one, else its own path. UTF-8
+    /// either way (`names`).
+    pub fn name(&self) -> &Path {
+        self.link.as_deref().unwrap_or(&self.path)
+    }
+
+    /// True while the file at the socket's path is the socket bound here.
+    fn still_bound(&self) -> bool {
+        fs::symlink_metadata(&self.path).map_or(false, |md| (md.dev(), md.ino()) == self.id)
+    }
+
+    /// Keep the short name, when there is one: made again once it is gone (a
+    /// cleaner of /tmp, a removal by hand), until `remove` runs. Anything in
+    /// its place is left (the link is never made over it). The holder calls
+    /// it every tick, just after it has bound its own socket in the run
+    /// folder again if that was gone, the folder made again with its checks
+    /// (`serve.rs`, `keep_endpoint`); while the folder is not there, the next
+    /// tick tries again.
+    pub fn keep(&self) {
+        let Some(link) = &self.link else { return };
+        let removed = lock(&self.removed);
+        if !*removed {
+            let _ = std::os::unix::fs::symlink(&self.path, link);
+        }
+    }
+
+    /// Mark the short name, when there is one and it still names the
+    /// socket, as used now, so a cleaner of old files in /tmp does not take
+    /// it from a long session. The holder calls it every `TOUCH_EVERY`, as it
+    /// marks its own socket.
+    pub fn touch(&self) {
+        let Some(link) = &self.link else { return };
+        if !links_to(link, &self.path) {
+            return;
+        }
+        if let Ok(c) = CString::new(link.as_os_str().as_bytes()) {
+            unsafe {
+                libc::utimensat(libc::AT_FDCWD, c.as_ptr(), std::ptr::null(), libc::AT_SYMLINK_NOFOLLOW);
             }
+        }
+    }
+
+    /// Remove the socket file, if it is still the one bound here, and its
+    /// short name, if it still names it; neither is made again after.
+    pub fn remove(&self) {
+        let mut removed = lock(&self.removed);
+        *removed = true;
+        self.remove_files();
+    }
+
+    fn remove_files(&self) {
+        if let Some(link) = &self.link {
+            if links_to(link, &self.path) {
+                let _ = fs::remove_file(link);
+            }
+        }
+        if self.still_bound() {
+            let _ = fs::remove_file(&self.path);
         }
     }
 }
@@ -554,7 +700,8 @@ enum Obj {
     Manager { wlr: bool, version: u32 },
     Device { wlr: bool, version: u32 },
     Source { wlr: bool, used: bool, offers: u32 },
-    Offer { picture: Option<Arc<Vec<u8>>> },
+    /// An offer of the session's picture: made only when there is one.
+    Offer { picture: Arc<Vec<u8>> },
 }
 
 /// One connection being served.
@@ -826,10 +973,11 @@ impl<'s> Client<'s> {
                         Some(fd) => fd,
                         None => return fatal(DISPLAY, INVALID_METHOD, "receive came with no file descriptor"),
                     };
-                    match picture {
-                        Some(bytes) if asked == PNG => self.server.give(fd, bytes),
+                    if asked == PNG {
+                        self.server.give(fd, picture);
+                    } else {
                         // Any other type: the reader gets nothing.
-                        _ => drop(fd),
+                        drop(fd);
                     }
                 }
                 // An id of the server's own: no delete_id for it.
@@ -856,7 +1004,7 @@ impl<'s> Client<'s> {
                     Some(n) => n,
                     None => return fatal(DISPLAY, NO_MEMORY, "no server id is left"),
                 };
-                self.objects.insert(offer, Obj::Offer { picture: Some(bytes) });
+                self.objects.insert(offer, Obj::Offer { picture: bytes });
                 self.event(device, 0, &[Arg::U(offer)]);
                 self.event(offer, 0, &[Arg::S(PNG)]);
                 self.event(device, 1, &[Arg::U(offer)]);
@@ -898,20 +1046,29 @@ mod tests {
     fn the_bounds_are_the_documented_ones() {
         assert_eq!((MAX_PATH_BYTES, MAX_MESSAGE, MAX_STRING, MAX_OBJECTS, MAX_FDS, MAX_SOURCE_OFFERS), (107, 4096, 256, 64, 4, 16));
         assert_eq!(MAX_PICTURE, crate::paste::MAX_PICTURE as usize);
-        assert_eq!((IDLE_RELEASE, LIFETIME_RELEASE, WRITE_WITHIN_RELEASE, SECOND_CLIENT_WAIT), (Duration::from_secs(10), Duration::from_secs(60), Duration::from_secs(10), Duration::from_secs(2)));
+        assert_eq!((IDLE_RELEASE, LIFETIME_RELEASE, WRITE_WITHIN_RELEASE, SECOND_CLIENT_WAIT, EVENTS_WITHIN), (Duration::from_secs(10), Duration::from_secs(60), Duration::from_secs(10), Duration::from_secs(2), Duration::from_secs(5)));
         assert_eq!(GLOBALS, [(1, "wl_seat", 7), (2, "ext_data_control_manager_v1", 1), (3, "zwlr_data_control_manager_v1", 2)]);
-        assert_eq!((CAP, SOCKET, DISPLAY_VAR, BUS_VAR, NO_SESSION_BUS), ("wayland", "wl", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null"));
+        assert_eq!((CAP, SOCKET, LINK_PREFIX, DISPLAY_VAR, BUS_VAR, NO_SESSION_BUS), ("wayland", "wl", "wl-", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null"));
     }
 
-    /// The socket's path fits a socket address or there is none: 107 bytes
-    /// with `/wl`, one more is too long.
+    /// The socket's own path when it fits a socket address (107 bytes with
+    /// `/wl`); one byte more and the child is given a short name in the run
+    /// folder; a session folder whose name makes even that too long gets
+    /// none; and a relative one gets none.
     #[test]
-    fn a_socket_path_over_107_bytes_is_too_long_and_a_relative_one_is_none() {
+    fn a_socket_path_over_107_bytes_gets_a_short_name_in_the_run_folder() {
         let fits = format!("/{}", "a".repeat(MAX_PATH_BYTES - 4));
-        assert_eq!(socket_path(Path::new(&fits)).map(|p| p.as_os_str().len()), Ok(107));
-        let over = format!("/{}", "a".repeat(MAX_PATH_BYTES - 3));
-        assert_eq!(socket_path(Path::new(&over)), Err(Unavailable::PathTooLong));
-        assert_eq!(socket_path(Path::new("sessions/rm0")), Err(Unavailable::Io));
+        let named = names(Path::new(&fits)).expect("a path that fits");
+        assert_eq!((named.socket.as_os_str().len(), named.link), (107, None));
+        // A home folder of 24 bytes, a device id and a session id of 32.
+        let deep = format!("/home/{}/.aicc/{}/sessions/ag{}", "u".repeat(18), "d".repeat(32), "0".repeat(30));
+        let named = names(Path::new(&deep)).expect("a path that does not fit");
+        assert_eq!(named.socket.as_os_str().len(), 108);
+        assert_eq!(named.link, Some(crate::transport::run_dir().join(format!("wl-ag{}", "0".repeat(30)))));
+        assert!(named.link.as_ref().map_or(0, |l| l.as_os_str().len()) <= MAX_PATH_BYTES);
+        let unnameable = format!("/{}/{}", "a".repeat(20), "s".repeat(90));
+        assert_eq!(names(Path::new(&unnameable)), Err(Unavailable::PathTooLong));
+        assert_eq!(names(Path::new("sessions/rm0")), Err(Unavailable::Io));
         let words: Vec<&str> = [Unavailable::PathTooLong, Unavailable::NotPrivate, Unavailable::InTheWay, Unavailable::Io].iter().map(|u| u.word()).collect();
         assert_eq!(words, ["path-too-long", "not-private", "in-the-way", "io"]);
     }
