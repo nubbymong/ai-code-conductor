@@ -3,7 +3,7 @@ import { useWebviewStore } from '../stores/webviewStore'
 import { useBrowserStore } from '../stores/browserStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { useNativePanesOccluded } from '../stores/paneOcclusionStore'
+import { useNativePaneCover } from '../stores/paneOcclusionStore'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
@@ -11,6 +11,14 @@ import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
 import heroUrl from '../assets/aicc-browser-http.svg'
 
 const ExcalidrawModal = lazy(() => import('./ExcalidrawModal'))
+
+/** How long a menu waits for the pane's still image before the pane hides
+ *  without one (#501): any longer and the menu sits behind the view. */
+const STILL_CAPTURE_BUDGET_MS = 150
+/** How long the still image stays under the returning view. Main re-attaches
+ *  the view before it answers, but its first frame back can take a moment;
+ *  the image underneath covers that moment instead of a blank. */
+const STILL_RELEASE_DELAY_MS = 100
 
 interface Props {
   sessionId: string
@@ -140,10 +148,40 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   // May the native view paint? The session must be the active tab AND nothing
   // may be on top of the session area: a page tab (Settings, Tokenomics, ...),
-  // a dialog, the tour -- `paneOcclusionStore`. Native views ignore CSS
+  // a dialog, the tour, a menu -- `paneOcclusionStore`. Native views ignore CSS
   // stacking, so this one flag is what parks an open and what hides a view.
-  const occluded = useNativePanesOccluded()
-  const shown = isActive && !occluded
+  const cover = useNativePaneCover()
+  const shown = isActive && cover === 'none'
+  // Only menus or popovers are over the session area (#501): the view steps
+  // aside behind a still image of itself, so the page does not blank out
+  // beside the menu. A dialog or a page tab keeps the plain hide.
+  const menuOver = isActive && cover === 'menu'
+  /** The still image standing in for the hidden view, and which view it shows. */
+  const [still, setStill] = useState<{ image: string; mode: 'page' | 'account' } | null>(null)
+  const stillRef = useRef(still)
+  useEffect(() => { stillRef.current = still }, [still])
+  /** This menu's capture has settled (an image, or none in time): the view may hide. */
+  const [menuStillSettled, setMenuStillSettled] = useState(false)
+  // While the capture is in flight (at most STILL_CAPTURE_BUDGET_MS) the view
+  // keeps painting, so the image and the hide land together.
+  const holdForStill = menuOver && !menuStillSettled
+  const stillReleaseTimerRef = useRef<number | null>(null)
+  /** The view is back over the image: drop the image a moment later. */
+  const releaseStill = useCallback(() => {
+    if (stillReleaseTimerRef.current !== null) window.clearTimeout(stillReleaseTimerRef.current)
+    stillReleaseTimerRef.current = window.setTimeout(() => {
+      stillReleaseTimerRef.current = null
+      setStill(null)
+    }, STILL_RELEASE_DELAY_MS)
+  }, [])
+  useEffect(() => () => {
+    if (stillReleaseTimerRef.current !== null) window.clearTimeout(stillReleaseTimerRef.current)
+  }, [])
+  // A dialog or a page tab took over, or the session went to the back: the
+  // pane hides plainly there, as it always has, and keeps no picture.
+  useEffect(() => {
+    if (cover === 'full' || !isActive) setStill(null)
+  }, [cover, isActive])
 
   // Track latest `shown` in a ref so the bounds-reporting helpers and the
   // rAF retry loop can read it without re-firing the lifecycle effect on
@@ -304,6 +342,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // visibility effect hides the native view while a freeze is up) with no
     // modal on screen to dismiss — the freeze belonged to the ordinary view.
     setFrozenImage(null)
+    // Likewise a menu's still image of the ordinary view (#501).
+    setStill(null)
 
     // Same older-preload tolerance as the Artifacts tool's accountWeb?. calls.
     // A Codex account's view opens through its own registry-checked channel;
@@ -433,9 +473,69 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   useEffect(() => {
     if (!state?.isOpen || !accountModeKey) return
+    if (holdForStill) return // a menu's still image is on its way; the hide waits for it
     const visible = shown && !frozenImage
-    void window.electronAPI.accountWeb?.paneVisible?.({ sessionId, visible }).catch(() => { /* noop */ })
-  }, [sessionId, shown, state?.isOpen, accountModeKey, frozenImage])
+    // Back from behind a menu's still image: bounds first (main left the hidden
+    // view at 1x1), then the view, then the image goes.
+    const restoring = visible && stillRef.current?.mode === 'account'
+    const paneApi = window.electronAPI.accountWeb
+    if (restoring && accountReadyRef.current) {
+      const b = measure()
+      if (b && b.width >= 1 && b.height >= 1) void paneApi?.paneBounds?.({ sessionId, bounds: b }).catch(() => { /* noop */ })
+    }
+    void paneApi?.paneVisible?.({ sessionId, visible })
+      .then(() => { if (restoring) releaseStill() })
+      .catch(() => { if (restoring) releaseStill() })
+  }, [sessionId, shown, state?.isOpen, accountModeKey, frozenImage, holdForStill, measure, releaseStill])
+
+  // ── Menus over the pane (#501) ────────────────────────────────────────
+  // A menu or popover opened over the session area (the sidebar's session
+  // menu beside the artifacts pane, say): photograph the view, put the photo
+  // in the placeholder, and only then hide the view, so the menu draws over a
+  // picture of the page instead of being cut off behind the live view or
+  // blanking it. A capture that fails, or takes longer than
+  // STILL_CAPTURE_BUDGET_MS, hides without the photo rather than keep the menu
+  // behind the view any longer; a photo that arrives after that is dropped.
+  useEffect(() => {
+    if (!menuOver || !state?.isOpen) return
+    // A new menu: a release still pending from the last one must not take
+    // this one's image away.
+    if (stillReleaseTimerRef.current !== null) {
+      window.clearTimeout(stillReleaseTimerRef.current)
+      stillReleaseTimerRef.current = null
+    }
+    const mode: 'page' | 'account' = accountModeKey ? 'account' : 'page'
+    let settled = false
+    let timer: number | null = null
+    const settle = (image: string | null) => {
+      if (settled) return
+      settled = true
+      if (timer !== null) window.clearTimeout(timer)
+      setStill(image ? { image, mode } : null)
+      setMenuStillSettled(true)
+    }
+    timer = window.setTimeout(() => settle(null), STILL_CAPTURE_BUDGET_MS)
+    const capture = (): Promise<string | null> => {
+      if (mode === 'account') {
+        // Older preloads have no account capture: hide without the image.
+        const paneCapture = window.electronAPI.accountWeb?.paneCapture
+        if (!accountReadyRef.current || typeof paneCapture !== 'function') return Promise.resolve(null)
+        return paneCapture(sessionId).then((r) => (r && r.ok && typeof r.image === 'string' && r.image ? r.image : null))
+      }
+      if (!viewReadyRef.current) return Promise.resolve(null)
+      return window.electronAPI.webview.capture(sessionId)
+    }
+    try {
+      capture().then((image) => settle(typeof image === 'string' && image ? image : null), () => settle(null))
+    } catch {
+      settle(null)
+    }
+    return () => {
+      settled = true
+      if (timer !== null) window.clearTimeout(timer)
+      setMenuStillSettled(false)
+    }
+  }, [menuOver, state?.isOpen, sessionId, accountModeKey])
 
   // ── Bounds tracking ───────────────────────────────────────────────────
   // ResizeObserver + window resize for real size changes, plus a 500 ms
@@ -476,12 +576,22 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // native view layer), and a view whose session IS active paints over any
   // page tab or dialog on top of it. While the freeze-annotate modal is up we
   // ALSO force the live view hidden — native WebContentsView always paints
-  // above HTML.
+  // above HTML. Under a menu alone, the hide waits for the still image (#501).
   useEffect(() => {
     if (!state?.isOpen || !currentUrl) return
+    if (holdForStill) return // a menu's still image is on its way; the hide waits for it
     const visible = shown && !frozenImage
-    window.electronAPI.webview.setVisible(sessionId, visible).catch(() => { /* noop */ })
-  }, [sessionId, shown, state?.isOpen, currentUrl, frozenImage])
+    // Back from behind a menu's still image: bounds first (main left the hidden
+    // view at 1x1), then the view, then the image goes.
+    const restoring = visible && stillRef.current?.mode === 'page'
+    if (restoring && viewReadyRef.current) {
+      const b = measure()
+      if (b && b.width >= 1 && b.height >= 1) window.electronAPI.webview.setBounds(sessionId, b).catch(() => { /* noop */ })
+    }
+    window.electronAPI.webview.setVisible(sessionId, visible)
+      .then(() => { if (restoring) releaseStill() })
+      .catch(() => { if (restoring) releaseStill() })
+  }, [sessionId, shown, state?.isOpen, currentUrl, frozenImage, holdForStill, measure, releaseStill])
 
   if (!state || !state.isOpen) return null
 
@@ -526,8 +636,11 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             Close
           </button>
         </div>
-        {/* Placeholder rectangle for the account WebContentsView. */}
-        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)]" data-testid="account-pane-viewport" />
+        {/* Placeholder rectangle for the account WebContentsView; holds the
+            view's still image while a menu is over it (#501). */}
+        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="account-pane-viewport">
+          {still?.mode === 'account' && <PaneStill src={still.image} />}
+        </div>
         {/* Same always-reachable escape hatch as the ordinary view. */}
         <button
           onClick={() => { closeAccountPaneStore(sessionId); setOpen(sessionId, false) }}
@@ -718,8 +831,11 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
       {currentUrl ? (
         // Placeholder for the WebContentsView — the main process attaches a
-        // real Chrome view at this rectangle. We just reserve space.
-        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)]" data-testid="browser-viewport" />
+        // real Chrome view at this rectangle. We just reserve space, and hold
+        // the view's still image while a menu is over it (#501).
+        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-viewport">
+          {still?.mode === 'page' && <PaneStill src={still.image} />}
+        </div>
       ) : (
         <StartPage
           favourites={favourites}
@@ -757,6 +873,24 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         </Suspense>
       )}
     </div>
+  )
+}
+
+/**
+ * The pane's still image (#501): a photo of the native view, shown in its
+ * placeholder while a menu is over the pane and the view itself is hidden.
+ * Decorative, and never in the way of a click.
+ */
+function PaneStill({ src }: { src: string }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className="absolute inset-0 w-full h-full pointer-events-none select-none"
+      data-testid="browser-pane-still"
+    />
   )
 }
 

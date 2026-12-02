@@ -455,6 +455,7 @@ export const IPC = {
   ACCOUNT_WEB_PANE_VISIBLE: 'accountWeb:paneVisible',
   ACCOUNT_WEB_PANE_RELOAD: 'accountWeb:paneReload',
   ACCOUNT_WEB_PANE_GET_STATE: 'accountWeb:paneGetState',
+  ACCOUNT_WEB_PANE_CAPTURE: 'accountWeb:paneCapture', // #501: still image (PNG data URL) of the session's account view, for a menu over it
   ACCOUNT_WEB_PANE_STATE: 'accountWeb:paneState', // main → renderer: AccountPaneState
   ACCOUNT_WEB_PANE_CLOSED: 'accountWeb:paneClosed', // main → renderer: main force-closed the surface (sign-out/delete/crash)
   // A Codex account's chatgpt.com web session (WP2 PR 4, P4.6, row 58), keyed
