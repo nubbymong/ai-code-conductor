@@ -766,27 +766,24 @@ fn the_socket_is_made_0600_in_a_private_session_folder_and_only_its_own_file_is_
 
 #[test]
 fn a_session_folder_too_deep_for_a_socket_address_is_reached_by_a_short_link_in_the_run_folder() {
-    // The run folder is the holders' too: not while a holder test runs.
-    let _serial = one_at_a_time();
     let folder = Folder::new("link");
     let deep = folder.0.join("d".repeat(80));
-    let sid = own_sid("link");
-    let session = deep.join("sessions").join(&sid);
-    let link = RunLink::of(&sid);
-    fs::create_dir(&deep).expect("a deep folder");
-    fs::set_permissions(&deep, fs::Permissions::from_mode(0o700)).expect("mode");
+    let sid = "wl-link-01";
+    let session = deep.join("sessions").join(sid);
+    // A run folder of the test's own, so that the user's is never loosened.
+    let run = folder.0.join("run");
+    let link = run.join(format!("{}{sid}", wayland::LINK_PREFIX));
+    for dir in [&deep, &run] {
+        fs::create_dir(dir).expect("a folder");
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).expect("mode");
+    }
     // A link a holder of this session left (killed before its end) is taken
     // away, and the run folder is checked first: a mode that drifted is set
     // back to 0700.
-    let run = aicc_helper::transport::run_dir();
-    aicc_helper::transport::prepare_run_dir(&run).expect("the run folder");
-    std::os::unix::fs::symlink(session.join("wl"), &link.0).expect("a stale link");
+    std::os::unix::fs::symlink(session.join("wl"), &link).expect("a stale link");
     fs::set_permissions(&run, fs::Permissions::from_mode(0o750)).expect("loosen the run folder");
-    let opened = Endpoint::open(&session);
-    let mode = fs::symlink_metadata(&run).map(|md| md.mode() & 0o777);
-    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).expect("the run folder back");
-    assert_eq!(mode.ok(), Some(0o700), "a short name was made in a run folder open to others");
-    let endpoint = Arc::new(opened.expect("the socket"));
+    let endpoint = Arc::new(Endpoint::open_in(&session, &run).expect("the socket"));
+    assert_eq!(fs::symlink_metadata(&run).map(|md| md.mode() & 0o777).ok(), Some(0o700), "a short name was made in a run folder open to others");
     let picture = png(2048);
     let served = picture.clone();
     Server::start(Arc::clone(&endpoint), Box::new(move || Some(served.clone()))).expect("the server");
@@ -794,42 +791,48 @@ fn a_session_folder_too_deep_for_a_socket_address_is_reached_by_a_short_link_in_
     assert_eq!(endpoint.path(), session.join("wl"));
     let md = fs::symlink_metadata(endpoint.path()).expect("the socket file");
     assert!(md.file_type().is_socket() && md.mode() & 0o777 == 0o600, "the socket is {:o}", md.mode() & 0o777);
-    assert_eq!(endpoint.name(), link.0.as_path(), "the name the child is given");
-    assert_eq!(fs::read_link(&link.0).ok(), Some(session.join("wl")), "the short name is not a link to the socket");
+    assert_eq!(endpoint.name(), link.as_path(), "the name the child is given");
+    assert_eq!(fs::read_link(&link).ok(), Some(session.join("wl")), "the short name is not a link to the socket");
     assert_eq!(paste(endpoint.name()).as_deref(), Some(&picture[..]), "a paste through the short name");
     // A link taken away (a cleaner of /tmp) is made again, and a link's
     // time is marked as used.
-    fs::remove_file(&link.0).expect("take the link away");
+    fs::remove_file(&link).expect("take the link away");
     endpoint.keep();
-    assert_eq!(fs::read_link(&link.0).ok(), Some(session.join("wl")), "the link was not made again");
-    age(&link.0);
+    assert_eq!(fs::read_link(&link).ok(), Some(session.join("wl")), "the link was not made again");
+    age(&link);
     endpoint.touch();
-    assert!(used_lately(&link.0), "the link was not marked as used");
+    assert!(used_lately(&link), "the link was not marked as used");
     // The end takes both, and neither is made again after.
     endpoint.remove();
-    assert!(fs::symlink_metadata(&link.0).is_err(), "the link outlived its socket");
+    assert!(fs::symlink_metadata(&link).is_err(), "the link outlived its socket");
     assert!(fs::symlink_metadata(endpoint.path()).is_err(), "the socket was not removed");
     endpoint.keep();
-    assert!(fs::symlink_metadata(&link.0).is_err(), "the link was made again after the end");
-    // A link of something else in its place is left at the end, and is in
-    // the way of the next socket, which is then not made.
-    let again = Endpoint::open(&session).expect("a socket again");
-    fs::remove_file(&link.0).expect("take the link away");
-    std::os::unix::fs::symlink(folder.0.join("elsewhere"), &link.0).expect("another link");
+    assert!(fs::symlink_metadata(&link).is_err(), "the link was made again after the end");
+    // A link of something else in its place is neither replaced, marked nor
+    // removed, and is in the way of the next socket, which is then not made.
+    let again = Endpoint::open_in(&session, &run).expect("a socket again");
+    fs::remove_file(&link).expect("take the link away");
+    std::os::unix::fs::symlink(folder.0.join("elsewhere"), &link).expect("another link");
     again.keep();
-    assert_eq!(fs::read_link(&link.0).ok(), Some(folder.0.join("elsewhere")), "a link not its own was replaced");
-    age(&link.0);
+    assert_eq!(fs::read_link(&link).ok(), Some(folder.0.join("elsewhere")), "a link not its own was replaced");
+    age(&link);
     again.touch();
-    assert!(!used_lately(&link.0), "a link not its own was marked as used");
+    assert!(!used_lately(&link), "a link not its own was marked as used");
     again.remove();
-    assert_eq!(fs::read_link(&link.0).ok(), Some(folder.0.join("elsewhere")), "a link not its own was removed");
-    assert_eq!(Endpoint::open(&session).err(), Some(Unavailable::InTheWay));
+    assert_eq!(fs::read_link(&link).ok(), Some(folder.0.join("elsewhere")), "a link not its own was removed");
+    assert_eq!(Endpoint::open_in(&session, &run).err(), Some(Unavailable::InTheWay));
     assert!(fs::symlink_metadata(session.join("wl")).is_err(), "a socket was made with its short name in the way");
-    fs::remove_file(&link.0).expect("remove the other link");
-    fs::write(&link.0, b"not a link").expect("a file");
-    assert_eq!(Endpoint::open(&session).err(), Some(Unavailable::InTheWay));
-    assert_eq!(fs::read(&link.0).expect("the file"), b"not a link");
-    fs::remove_file(&link.0).expect("remove the file");
+    fs::remove_file(&link).expect("remove the other link");
+    fs::write(&link, b"not a link").expect("a file");
+    assert_eq!(Endpoint::open_in(&session, &run).err(), Some(Unavailable::InTheWay));
+    assert_eq!(fs::read(&link).expect("the file"), b"not a link");
+    fs::remove_file(&link).expect("remove the file");
+    // A run folder that is a link gets no short name, and no socket is made.
+    let linked_run = folder.0.join("linked-run");
+    std::os::unix::fs::symlink(&run, &linked_run).expect("a link to a folder");
+    assert_eq!(Endpoint::open_in(&session, &linked_run).err(), Some(Unavailable::NotPrivate));
+    assert!(fs::symlink_metadata(session.join("wl")).is_err(), "a socket was made with no private run folder");
+    assert!(fs::read_dir(&run).expect("the run folder").next().is_none(), "a short name was made through a link");
 }
 
 #[test]

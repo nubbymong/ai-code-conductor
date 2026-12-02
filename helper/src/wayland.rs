@@ -234,9 +234,9 @@ pub struct Names {
 /// The socket's names for `session`, the session's own folder: `<session>/wl`
 /// alone when a client can connect to it (an absolute path of at most
 /// `MAX_PATH_BYTES` bytes, in UTF-8 so that it can go into the child's
-/// environment), else with a short name in the run folder, which must fit
-/// itself.
-pub fn names(session: &Path) -> Result<Names, Unavailable> {
+/// environment), else with a short name in `run`, the user's run folder,
+/// which must fit itself.
+pub fn names(session: &Path, run: &Path) -> Result<Names, Unavailable> {
     let socket = session.join(SOCKET);
     if !socket.is_absolute() {
         return Err(Unavailable::Io);
@@ -248,7 +248,7 @@ pub fn names(session: &Path) -> Result<Names, Unavailable> {
         return Ok(Names { socket, link: None });
     }
     let sid = session.file_name().and_then(|n| n.to_str()).ok_or(Unavailable::Io)?;
-    let link = crate::transport::run_dir().join(format!("{LINK_PREFIX}{sid}"));
+    let link = run.join(format!("{LINK_PREFIX}{sid}"));
     if link.as_os_str().as_bytes().len() > MAX_PATH_BYTES {
         return Err(Unavailable::PathTooLong);
     }
@@ -299,12 +299,18 @@ impl Endpoint {
     /// the run folder too when the socket needs a short name; a socket of
     /// this user's own left in its place taken away, and a link left in its
     /// short name's place that names it; then a new socket, 0600, and its
-    /// short name, when it needs one.
+    /// short name, when it needs one, in the user's run folder
+    /// (`transport::run_dir`).
     pub fn open(session: &Path) -> Result<Endpoint, Unavailable> {
-        let Names { socket: path, link } = names(session)?;
+        Endpoint::open_in(session, &crate::transport::run_dir())
+    }
+
+    /// The same, with `run` as the run folder a short name goes in: a test
+    /// gives a folder of its own, so that it never loosens the user's.
+    pub fn open_in(session: &Path, run: &Path) -> Result<Endpoint, Unavailable> {
+        let Names { socket: path, link } = names(session, run)?;
         crate::paste::prepare_session(session).map_err(private_or_io)?;
         if let Some(link) = &link {
-            let run = link.parent().ok_or(Unavailable::Io)?;
             crate::transport::prepare_run_dir(run).map_err(private_or_io)?;
             match fs::symlink_metadata(link) {
                 Ok(_) if links_to(link, &path) => fs::remove_file(link).map_err(|_| Unavailable::Io)?,
@@ -1058,17 +1064,18 @@ mod tests {
     #[test]
     fn a_socket_path_over_107_bytes_gets_a_short_name_in_the_run_folder() {
         let fits = format!("/{}", "a".repeat(MAX_PATH_BYTES - 4));
-        let named = names(Path::new(&fits)).expect("a path that fits");
+        let run = Path::new("/tmp/aicc-1000");
+        let named = names(Path::new(&fits), run).expect("a path that fits");
         assert_eq!((named.socket.as_os_str().len(), named.link), (107, None));
         // A home folder of 24 bytes, a device id and a session id of 32.
         let deep = format!("/home/{}/.aicc/{}/sessions/ag{}", "u".repeat(18), "d".repeat(32), "0".repeat(30));
-        let named = names(Path::new(&deep)).expect("a path that does not fit");
+        let named = names(Path::new(&deep), run).expect("a path that does not fit");
         assert_eq!(named.socket.as_os_str().len(), 108);
-        assert_eq!(named.link, Some(crate::transport::run_dir().join(format!("wl-ag{}", "0".repeat(30)))));
+        assert_eq!(named.link, Some(run.join(format!("wl-ag{}", "0".repeat(30)))));
         assert!(named.link.as_ref().map_or(0, |l| l.as_os_str().len()) <= MAX_PATH_BYTES);
         let unnameable = format!("/{}/{}", "a".repeat(20), "s".repeat(90));
-        assert_eq!(names(Path::new(&unnameable)), Err(Unavailable::PathTooLong));
-        assert_eq!(names(Path::new("sessions/rm0")), Err(Unavailable::Io));
+        assert_eq!(names(Path::new(&unnameable), run), Err(Unavailable::PathTooLong));
+        assert_eq!(names(Path::new("sessions/rm0"), run), Err(Unavailable::Io));
         let words: Vec<&str> = [Unavailable::PathTooLong, Unavailable::NotPrivate, Unavailable::InTheWay, Unavailable::Io].iter().map(|u| u.word()).collect();
         assert_eq!(words, ["path-too-long", "not-private", "in-the-way", "io"]);
     }
