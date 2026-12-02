@@ -90,7 +90,7 @@ pub fn status_for_event(payload: &Value, env: impl Fn(&str) -> Option<String>) -
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = (home, path);
         None
     }
 }
