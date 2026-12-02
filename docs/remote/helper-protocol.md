@@ -257,22 +257,27 @@ the answer from the app window's main frame only). The dialog is shown only for 
 started while the user is at that machine: within three minutes of Add, Check, or
 opening or re-attaching a tab there. Several ssh asking the same thing at once share
 one dialog; it waits 90 s (the askpass waits 120 s, and the exec's own timer waits
-while it is open). The answer goes to that ssh, and is held in main's memory for the
-rest of the run only when the user ticks Keep; a held answer the machine refuses is
-dropped at once. An automatic step (a reconnect, the start-up list, a restored tab)
-shows no dialog: it answers from what is held, or refuses, and ends as "sign-in
-needed". A typed password on a first connection goes after `accept-new`, and the
-dialog says so; a saved password never does. Refused, not shown: host-key questions,
-confirm prompts, keyboard-interactive and one-time-code prompts (the argv asks for key
-and password sign-in only), and any other text. An ssh that may use any of this runs
-with `BatchMode=no`, `NumberOfPasswordPrompts=1` and
-`PreferredAuthentications=publickey,password`; every other ssh signs in by key exactly
-as before. The program's path goes to ssh in ASCII letters only (P2's one failure):
-an app folder whose name has a letter outside ASCII is given by its 8.3 short name,
-looked up once through cmd.exe. Where the app cannot run this (no helper program, no
-plain short name, an ssh before 8.4), a tab whose config keeps a password keeps the
-usual SSH path and says why, and every ssh signs in by key as before. Not built: jump
-hosts.
+while it is open). The answer is held in main's memory for what the user started on
+that machine, to the end of its three-minute window as it stood when they answered,
+so the next ssh of an Add, a Check or a tab's start (each its own connection) take it
+without asking again; and for the rest of the run when the user ticks Keep. A held
+answer the machine refuses is dropped at once. An automatic step (a reconnect, the
+start-up list, a restored tab) shows no dialog: it answers from what is held, or
+refuses, and ends as "sign-in needed". A typed password on a first connection goes
+after `accept-new`, and the dialog says so; a saved password never does. Refused, not
+shown: host-key questions, confirm prompts, keyboard-interactive and one-time-code
+prompts, and any other text. An ssh that may release a saved password runs with
+`BatchMode=no`, `NumberOfPasswordPrompts=1` and
+`PreferredAuthentications=publickey,password`; one whose askpass answers only what the
+user types or holds runs with `BatchMode=no`, `NumberOfPasswordPrompts=1` and
+`KbdInteractiveAuthentication=no`, keeping the sign-in methods the user's own ssh
+configuration names (GSSAPI, host-based); every other ssh signs in by key exactly as
+before. A machine reached through a jump host signs in by key as before. The program's
+path goes to ssh in ASCII letters only (P2's one failure): an app folder whose name has
+a letter outside ASCII is given by its 8.3 short name, looked up once through cmd.exe.
+Where the app cannot run this (no helper program, no plain short name, an ssh before
+8.4), a tab whose config keeps a password keeps the usual SSH path and says why, and
+every ssh signs in by key as before.
 
 ## 4 Remote command lines
 

@@ -13,8 +13,9 @@ unbuilt half; both are fixed on this branch.
   connection takes a saved password only from the config it is from.
 - Built: a key's passphrase and a password no config keeps are asked in an app
   dialog, only for an ssh the user started (Add, Check, a tab opened or
-  re-attached), shared by ssh asking at once, held for the run only on Keep and
-  dropped when refused. Automatic steps ask nothing and say sign-in is needed.
+  re-attached), shared by ssh asking at once, held for the run on Keep (and,
+  since the recheck below, for the rest of what the user started) and dropped
+  when refused. Automatic steps ask nothing and say sign-in is needed.
 - Built: an app folder whose name has a letter outside ASCII is given to ssh by its
   8.3 short name (cmd.exe, looked up once); password sign-in stays off only where
   there is no plain short name.
@@ -23,8 +24,18 @@ unbuilt half; both are fixed on this branch.
   Persistent re-attach and a Claude Code tab are not run over the password sshd.
 - Decision still open (owner): the ASCII-path askpass route instead of the
   in-process SSH library (ADR-030, the P2 result's as-built note).
-- Not built: jump hosts, keyboard-interactive and one-time-code hosts.
+- Not built: keyboard-interactive and one-time-code hosts. A machine reached
+  through a jump host signs in by key as before.
+- Recheck (an independent Opus pass) fixes: one answer now serves every ssh of
+  what the user started (an Add, a Check, a tab's start) for the rest of its
+  asking window, so one press asks once; Keep still holds it for the run, and a
+  refusal drops it. An ssh whose askpass answers only what the user types or
+  holds keeps the sign-in methods the user's own ssh configuration names and
+  turns off only keyboard-interactive. A queued dialog question now goes at its
+  wait from when it arrived. The preload's two sign-in channels are pinned, and
+  the tab and sign-in-tab asking windows are pinned by mutant-checked tests.
 - Rust: helper/src/askpass.rs waits 120 s now; no cargo on the authoring PC, so
   CI's Helper job is its first compile.
 - ADR-009: the change touches IPC and preload and the askpass path; its
-  adversarial pass is deferred to the pre-stable round (planning #320).
+  adversarial pass is deferred to the pre-stable round (planning #320), which
+  lists the files the recheck fixes touched.

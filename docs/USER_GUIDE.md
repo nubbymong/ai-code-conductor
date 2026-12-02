@@ -112,11 +112,14 @@ instance of it. You can run many sessions from the same config.
   you press Add or Check on the Machines page or open (or re-attach) a tab
   there. Tick **Keep** to have the app hold it in memory for the rest of the
   run, so a reconnect can use it; nothing is written to disk, and an answer
-  the machine refuses is dropped at once. A step the app takes by itself (a
-  reconnect, a tab brought back at start-up) never asks: without a kept
-  answer it says sign-in is needed. A machine that asks only for
-  keyboard-interactive sign-in or a one-time code is not signed in by the
-  helper.
+  the machine refuses is dropped at once. Without Keep, one answer still
+  serves every step of what you started (an Add, a Check, or a tab's start,
+  each a connection of its own) for up to three minutes, so you are asked
+  once. A step the app takes by itself (a reconnect, a tab brought back at
+  start-up) never asks: without a kept answer it says sign-in is needed. A
+  machine that asks only for keyboard-interactive sign-in or a one-time code
+  is not signed in by the helper, and a machine your ssh configuration
+  reaches through a jump host signs in by key as before.
 
 ### Naming the work in each window (rename)
 

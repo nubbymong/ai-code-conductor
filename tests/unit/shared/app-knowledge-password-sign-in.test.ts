@@ -5,9 +5,10 @@
 // sessions section says how a saved password is used; the known issues name
 // each gap that ships with a workaround (a passphrase key, a folder name
 // outside ASCII or an ssh before 8.4, a host key not yet known, a
-// keyboard-interactive or one-time-code host); the tip and the user guide say
-// a saved password is taken; the host sign-in notice no longer says key
-// sign-in only.
+// keyboard-interactive or one-time-code host, a machine reached through a
+// jump host); the tip and the user guide say a saved password is taken, and
+// the guide that one answer serves every step of what the user started; the
+// host sign-in notice no longer says key sign-in only.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -54,6 +55,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). In those two cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead')
     expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password must have its host key known on this computer before Add, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
     expect(ALL_KNOWLEDGE).toContain('Workaround: open an SSH tab to it once with the setting off and accept its key; for the other two, sign in to that machine with a key.')
+    // The recheck of planning #487, F7: described only as key sign-in as before.
+    expect(ALL_KNOWLEDGE).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before: the app sends no saved password there and asks for no key passphrase (Add or Check says so when the key sign-in fails). Workaround: sign in to that machine with a key that has no passphrase, or one the ssh agent holds')
   })
 
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
@@ -65,6 +68,9 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
     expect(guide).toContain('A key with a passphrase, or a password no config of that machine keeps, is asked for in a dialog when you press Add or Check on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
     expect(guide).not.toContain('passphrase works only while the ssh agent holds it')
+    // The recheck of planning #487, F2 and F7.
+    expect(guide).toContain('Without Keep, one answer still serves every step of what you started (an Add, a Check, or a tab\'s start, each a connection of its own) for up to three minutes, so you are asked once.')
+    expect(guide).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before.')
     expect(read('src/renderer/utils/hostSignIn.ts')).toContain('No saved SSH config that the session helper can use reaches')
   })
 })

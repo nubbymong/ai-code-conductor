@@ -289,7 +289,7 @@ cut over.
 | Persistence, resume and update | Nothing survives the main process | A tmux ladder on POSIX hosts; Windows hosts have no re-attach | The holder survives an update, a crash and a dropped link on every system; replay by offset; tabs re-open and re-attach; the CLI's own resume only after a machine restart |
 | Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines |
 | Containers and sudo | Not applicable | A typed entry command and a typed sudo password | Container entry as a helper step; sudo through askpass frames |
-| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password. A key's passphrase, and a password no config keeps, typed in the app's dialog for an ssh the user started (Add, Check, a tab opened or re-attached), kept in memory for the run only on Keep and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before. Not built: jump hosts, keyboard-interactive and one-time-code hosts, confirm prompts |
+| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password. A key's passphrase, and a password no config keeps, typed in the app's dialog for an ssh the user started (Add, Check, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
 | Remote host kinds | Not applicable | Live packs for Linux and macOS hosts and a prototype Windows path | The helper on Linux (x64, arm64, 32-bit ARM), macOS and Windows hosts (D10); anything else is a labelled plain terminal |
 | App accounts | Windows and Linux, by moving the home folder; off on macOS | The host's own login | D7: Token or Standard login per account; remote by Token in the launch frame, or the host's own login by the per-machine switch |
@@ -1130,12 +1130,15 @@ password (once per ssh, at ssh's own password prompt for the target's user and h
 presses Check or Add or saves another password); a key's passphrase and a password no config of
 that machine keeps, typed by the user in the app's dialog, asked only for an ssh started while
 the user is at that machine (Add, Check, a tab opened or re-attached; a restored tab is not),
-shared by ssh asking the same at once, held in memory for the run only when the user ticks Keep,
-and dropped at once when the machine refuses it; an automatic step asks nothing, answers from
-what is held, and otherwise ends as "sign-in needed". Every other ssh signs in by key exactly as
-before, a key config whose machine another config keeps a password for included. Not built,
-and not measured by P2: a jump host and the app's ProxyCommand, a non-ASCII user name, a
-keyboard-interactive or one-time-code host (refused by the argv: key and password only), a
+shared by ssh asking the same at once, held in memory for the steps of what the user started
+there (to the end of that three-minute window, so one press asks once) and for the run only
+when the user ticks Keep, and dropped at once when the machine refuses it; such an ssh keeps the
+sign-in methods the user's own ssh configuration names and turns off only keyboard-interactive;
+an automatic step asks nothing, answers from what is held, and otherwise ends as "sign-in
+needed". Every other ssh signs in by key exactly as before, a key config whose machine another
+config keeps a password for included, and so does a machine reached through a jump host. Not
+built, and not measured by P2: a jump host and the app's ProxyCommand, a non-ASCII user name, a
+keyboard-interactive or one-time-code host (refused by the argv), a
 confirm prompt, and the cleaned text of a prompt in none of ssh's own forms (refused). An
 OpenSSH before 8.4 (the Windows 10 client is 8.1) keeps key sign-in as before and asks nothing.
 The Windows ssh client, the named pipe and the short name are unit tested only; the CI check
@@ -1237,7 +1240,7 @@ Raspberry Pi arm64 test login.
 |---|---|---|
 | PR2 (Codex pastes from a private data-control socket) | PASS on the Linux x86-64 host: the picture attached with the same pixels in 3 of 3 runs. The Pi leg and the CI leg did not run | The holder serves the socket (built in 2.1.3-beta.25) |
 | P5 (sudo answered without a terminal) | PASS | Sudo through askpass frames is unblocked for 2.1.3-beta.26 |
-| P2 (Windows ssh asks the app's askpass) | FAIL on one cause: an askpass in a folder with a non-ASCII letter is never started; a space, a UNC path and the 8.3 short path all work | Built in 2.1.3-beta.26 (planning #487) on the ASCII-path askpass (the 8.3 short name), awaiting the owner's confirmation; the in-process SSH library stays the fallback. Not built: jump hosts, keyboard-interactive and one-time-code hosts |
+| P2 (Windows ssh asks the app's askpass) | FAIL on one cause: an askpass in a folder with a non-ASCII letter is never started; a space, a UNC path and the 8.3 short path all work | Built in 2.1.3-beta.26 (planning #487) on the ASCII-path askpass (the 8.3 short name), awaiting the owner's confirmation; the in-process SSH library stays the fallback. Not built: keyboard-interactive and one-time-code hosts (a machine reached through a jump host signs in by key as before) |
 | P3 on a clean-up host (Linux) | FAIL: no holder survives KillUserProcesses=yes without linger; with linger only a holder in a user scope of its own does | The Check's refusal of SSH Persistent where logind cleans up stays |
 | P3 on macOS | PASS: the holder outlives the ssh logout | None needed |
 | P6 on macOS | FAIL: an exec's PATH lacks what zsh -l adds | CLI paths come from the Check's login-shell lookup |
