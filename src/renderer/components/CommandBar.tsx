@@ -20,6 +20,7 @@ import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shared/command-secret'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
+import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
 import { typeIntoCodexComposer, codexPlanModeShown, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
@@ -447,6 +448,13 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // createdAt: a Restart or Retry gives the partner a new connection, and main
   // does not announce its 'connecting'. A ref for the state: it is read only
   // at a press, for the note.
+  //
+  // 2.1.3-beta.26 (planning #485): a partner through the session helper on
+  // its machine reports SSH_THROUGH_HELPER instead, at its start, and never
+  // a sign-in prompt: the helper signs in by key with no prompt in the
+  // terminal, and its terminal is the login shell itself, which takes a line
+  // typed before its prompt shows once its rc files are read. So that state
+  // is its shell, as 'shell-only' is.
   const partnerRemote = caps.partnerRunsOn === 'remote'
   const partnerFlowState = useRef<string>('connecting')
   const sessionCreatedAt = session?.createdAt
@@ -458,7 +466,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (partnersAtShell.get(partnerSessionId) !== partnerConnection) partnersAtShell.delete(partnerSessionId)
     const note = (state: string) => {
       partnerFlowState.current = state
-      if (state === 'shell-only') partnersAtShell.set(partnerSessionId, partnerConnection)
+      if (state === 'shell-only' || state === SSH_THROUGH_HELPER) partnersAtShell.set(partnerSessionId, partnerConnection)
       else if (state !== 'claude-running') partnersAtShell.delete(partnerSessionId)
     }
     let cancelled = false

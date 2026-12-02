@@ -285,6 +285,63 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   return { argv, cwd: remoteCwd(remotePath, m.home), env, cols, rows }
 }
 
+/** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
+ *  tab's post-connect command to POST_CONNECT_WRAPPER: never an argument
+ *  (another user of the machine can read a process's arguments, not its
+ *  environment), and unset before the command runs. */
+export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
+
+/**
+ * 2.1.3-beta.26 (planning #485; ADR-030 D20, with D8's login shell and
+ * protocol change 10's fixed wrapper): the login shell's `-c` text for a
+ * Terminal only tab with a post-connect command. After the rc files it takes
+ * the command from POST_CONNECT_ENV, unsets that, runs the command (`eval`,
+ * as the usual path's typed line runs at the login shell's prompt), then
+ * starts the user's shell again (`$0`, the login shell's path) as an
+ * interactive shell in its place, so the folder and what the command exported
+ * carry over and the tab is a terminal after the command, as it is on the
+ * usual path (an attach that is detached from comes back to a shell). The
+ * command is the user's own saved text; this text is fixed.
+ */
+export const POST_CONNECT_WRAPPER = `aicc_post_connect=$${POST_CONNECT_ENV}; unset ${POST_CONNECT_ENV}; eval "$aicc_post_connect"; unset aicc_post_connect; exec "$0" -i`
+
+/** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
+export interface PlainTerminal {
+  /** A session's partner terminal (its PTY id ends in `-partner`): it opens in
+   *  the session's folder there, as the usual path's typed `cd` line takes it
+   *  there. Otherwise a Terminal only tab: it opens in the home folder, as the
+   *  usual path opens it. */
+  partner: boolean
+  /** A Terminal only tab's post-connect command (D20), run first; none when
+   *  it is only spaces. The route sends one only to a machine whose login
+   *  shell is of the sh family (route.ts postCommandShell). */
+  postCommand?: string
+}
+
+/**
+ * 2.1.3-beta.26 (planning #485; ADR-030 parity rows Plain terminal and
+ * Partner terminal, D20): a plain terminal's launch on machine `m`: the host
+ * user's login shell itself (`-il` for one of the sh family, `-l` for any
+ * other, as sshd starts it as a login shell on the usual path), with the host
+ * account's variables, LANG, TERM and the terminal's own (`terminalEnv`), as
+ * remoteLaunchSpec gives a CLI. With a post-connect command (a Terminal only
+ * tab's, D20): `<shell> -il -c POST_CONNECT_WRAPPER <shell>`, the command in
+ * POST_CONNECT_ENV. Nothing of any provider: no CLI, no session files, no
+ * status line, hooks or tools. Throws for a post-connect command on a login
+ * shell outside the sh family (the route keeps such a tab on the usual path).
+ */
+export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number): LaunchSpec {
+  const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
+  if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
+  const own: Record<string, string> = {
+    ...hostAccountEnv(m),
+    LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
+  }
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand } : {}) }
+  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows }
+}
+
 class Emitter<T> {
   private listeners: Array<(e: T) => void> = []
   readonly event: IEvent<T> = (listener: (e: T) => unknown): IDisposable => {
@@ -418,6 +475,10 @@ export interface RemoteSessionOptions {
    *  read first, the session's files written before the launch and removed at
    *  its end, and the keep-lists. Absent: none of that, the spec alone. */
   plan?: RemoteLaunchPlan
+  /** 2.1.3-beta.26 (planning #485): what the program it launches is called in
+   *  its notes when it has no plan (a plain terminal's login shell). Absent:
+   *  its plan's name, else Claude Code. */
+  programName?: string
   /** Where the tab's status line, hook events and tool streams go. Absent:
    *  its connections ask for none of them. */
   signals?: RemoteSignalDeps
@@ -1159,7 +1220,7 @@ export class RemoteDriver implements HelperPtyDriver {
         return await request(msg, onReply)
       } catch (err) {
         if (msg.t === 'term.launch') {
-          this.why = `${this.current.plan?.name ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
+          this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
         }
         if (msg.t !== 'term.end' || !this.closed || !(err instanceof HolderError) || err.code !== 'io') throw err
         this.o.log(`[remote-helper] ${record.session}: the link dropped as the tab closed; its end goes once more on a new link`)

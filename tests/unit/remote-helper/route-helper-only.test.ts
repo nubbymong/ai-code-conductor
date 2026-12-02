@@ -32,7 +32,8 @@ const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win3
 const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   ['off', { switchOn: false }],
   ['platform', { platform: 'darwin' }],
-  ['shellOnly', { shellOnly: true }],
+  // 2.1.3-beta.26 (planning #485): a plain terminal is no reason any more: it
+  // goes through the helper too (route-plain-terminal.test.ts).
   ['container', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } }],
   ['container', { ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } }],
   ['postCommand', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' } }],

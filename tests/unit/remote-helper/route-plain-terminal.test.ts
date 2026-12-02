@@ -1,0 +1,221 @@
+/**
+ * 2.1.3-beta.26 (planning #485; ADR-030 D20, parity rows Plain terminal and
+ * Partner terminal): the route and the launch for a plain terminal, a
+ * Terminal only tab or a partner terminal. With the switch on it goes through
+ * the session helper on the same checks as a Claude Code tab, never kept (it
+ * ends with its tab, as its plain connection does on the usual path, whatever
+ * its config's Connection says), so no tmux standing or logind read holds it
+ * back. A Terminal only tab's post-connect command (the attach to a session
+ * started elsewhere, D20) goes too, run first in its login shell, except
+ * where its config saves a sudo password for it (the usual path types that
+ * at the command's sudo prompt) or its machine's login shell is not of the
+ * sh family. A container keeps the usual path, said in a plain terminal's
+ * words. A Claude Code tab's route is unchanged. The launch is the login
+ * shell itself, in the home folder for a Terminal only tab and in the
+ * session's folder for a partner, with the command carried by a variable and
+ * never by an argument, and nothing of any provider.
+ */
+import { describe, it, expect } from 'vitest'
+import { HELPER_ONLY_STEP, PLAIN_WHY, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { POST_CONNECT_ENV, POST_CONNECT_WRAPPER, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
+import { plainTerminalOf } from '../../../src/main/remote-helper'
+import { checkLaunch } from '../../../src/main/session-helper/protocol'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+
+const SHA = 'a'.repeat(64)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'linux-box.lan', port: 22, user: 'dev', label: 'Linux box', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
+  path: '/usr/local/bin:/usr/bin:/bin', lang: 'en_GB.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+}
+const FISH: RemoteMachineRecord = { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }
+/** A config that never chose a Connection: SSH Persistent. */
+const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work' }
+const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
+const ATTACH = 'tmux attach -t main'
+const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+
+const shellTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PERSISTENT, shellOnly: true, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
+const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
+
+describe('route: a plain terminal goes through the session helper, never kept', () => {
+  it('a Terminal only tab, SSH or SSH Persistent, and a partner terminal (its block has persistence off): through the helper with the away clock', () => {
+    expect(shellTab()).toEqual(AWAY)
+    expect(shellTab({ ssh: PLAIN })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, detachable: true } })).toEqual(AWAY)
+  })
+
+  it('no tmux standing and no logind read holds it back: it keeps nothing past its tab', () => {
+    expect(shellTab({ standing: { ...NEW, sessionUnderTmux: true } })).toEqual(AWAY)
+    expect(shellTab({ standing: { ...NEW, configUnderTmux: true } })).toEqual(AWAY)
+    expect(shellTab({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })
+    expect(shellTab({ machine: { ...MACHINE, logind: undefined } })).toMatchObject({ via: 'helper', kind: 'away' })
+    expect(shellTab({ machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })).toMatchObject({ via: 'helper', kind: 'away' })
+  })
+
+  it('a saved mark (a forged or stale remoteVia) does not make it kept, and the helper not taking it sends it the usual way, never to nothing', () => {
+    const marked: PersistentStanding = { ...NEW, marked: true }
+    expect(shellTab({ standing: marked })).toEqual(AWAY)
+    expect(shellTab({ standing: marked, machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
+    expect(shellTab({ standing: marked, switchOn: false })).toEqual({ via: 'today', why: ROUTE_WHY.off })
+  })
+
+  it('persistentTab: SSH Persistent only for a tab that is not a plain terminal', () => {
+    expect(persistentTab({}, false)).toBe(true)
+    expect(persistentTab({ detachable: true }, false)).toBe(true)
+    expect(persistentTab({ detachable: false }, false)).toBe(false)
+    expect(persistentTab({}, true)).toBe(false)
+    expect(persistentTab({ detachable: true }, true)).toBe(false)
+  })
+
+  it('a Terminal only tab with a post-connect command (D20, the attach shape): through the helper, the away clock', () => {
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ATTACH } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source env' } })).toEqual(AWAY)
+  })
+
+  it('a post-connect command with a sudo password saved for it keeps the usual path, which types that password; one with none goes through', () => {
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'sudo -i', sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.sudo })
+    // A saved sudo password with no command is typed nowhere on the usual path either.
+    expect(shellTab({ ssh: { ...PERSISTENT, sudoPassword: 'pw' } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'sudo -i' } })).toEqual(AWAY)
+  })
+
+  it('a post-connect command on a machine whose login shell is not of the sh family keeps the usual path; a plain terminal there goes through', () => {
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(shellTab({ machine: FISH })).toEqual({ ...AWAY, machine: FISH })
+    // A command of spaces only is no command, as on the usual path.
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '   ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
+  })
+
+  const usual: Array<[string, Partial<RouteInput>, string]> = [
+    ['the switch off', { switchOn: false }, ROUTE_WHY.off],
+    ['the app not on Windows', { platform: 'darwin' }, ROUTE_WHY.platform],
+    ['a container (its Runtime)', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } } }, PLAIN_WHY.container!],
+    ['a container (a legacy docker post-connect command)', { ssh: { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash' } }, PLAIN_WHY.container!],
+    ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, ROUTE_WHY.password],
+    ['a Windows host', { ssh: { ...PERSISTENT, remoteOs: 'windows' } }, ROUTE_WHY.windowsHost],
+    ['a machine not added', { machine: undefined }, ROUTE_WHY.notAdded],
+    ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked],
+    ['no helper for its architecture', { bundledSha256: () => null }, ROUTE_WHY.noHelper],
+    ['another helper there', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } }, ROUTE_WHY.oldHelper],
+  ]
+  for (const [name, over, why] of usual) {
+    it(`${name}: the usual path, saying why`, () => {
+      expect(shellTab(over)).toEqual({ via: 'today', why })
+    })
+  }
+
+  it('the reasons a plain terminal keeps the usual path never call it a Claude Code tab', () => {
+    for (const [, over] of usual) {
+      const r = shellTab(over)
+      expect(r.via).toBe('today')
+      expect(r.via === 'today' ? r.why : '').not.toMatch(/Claude Code/)
+    }
+    expect(Object.keys(ROUTE_WHY)).not.toContain('shellOnly')
+  })
+})
+
+describe('route: a Claude Code tab is unchanged', () => {
+  it('its post-connect command keeps the usual path (D8 is not built yet), named as before, sudo or not', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommand })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommand })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommand })
+  })
+
+  it('a container is named in its own words, and a sudo password with no command changes nothing', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
+    expect(claudeTab({ ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(AWAY)
+  })
+
+  it('SSH Persistent is still kept until it is ended', () => {
+    expect(claudeTab({ ssh: PERSISTENT, standing: NEW })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+  })
+
+  it('the new reasons have a helper-only step', () => {
+    expect(HELPER_ONLY_STEP.sudo).toMatch(/sudo password/)
+    expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/post-connect command/)
+  })
+})
+
+describe('route: a plain terminal of a helper-only (Codex) config', () => {
+  // Its provider has no usual path, so before planning #485 its Terminal only
+  // tab and its partner terminal started nothing at all.
+  const codexShell = (o: Partial<RouteInput> = {}) => shellTab({ helperOnly: true, ...o })
+
+  it('goes through the session helper as any plain terminal does, never kept', () => {
+    expect(codexShell()).toEqual(AWAY)
+    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: ATTACH } })).toEqual(AWAY)
+  })
+
+  it('where the helper cannot take it, nothing starts and the step that mends it is said', () => {
+    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: 'sudo -i', sudoPassword: 'pw' } })).toEqual({ via: 'nothing', why: ROUTE_WHY.sudo, step: HELPER_ONLY_STEP.sudo })
+    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'nothing', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
+    expect(codexShell({ machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+  })
+})
+
+describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
+  const env = { COLORFGBG: '0;15' }
+
+  it('a Terminal only tab: the login shell itself, interactive and login, in the home folder (as the usual path opens it), its config\'s folder not used', () => {
+    const spec = remotePlainLaunchSpec(MACHINE, { partner: false }, env, '~/work', 100, 30)
+    expect(spec).toEqual({
+      argv: ['/bin/bash', '-il'],
+      cwd: '/home/dev',
+      env: { HOME: '/home/dev', USER: 'dev', LOGNAME: 'dev', SHELL: '/bin/bash', PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'en_GB.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', COLORFGBG: '0;15' },
+      cols: 100, rows: 30,
+    })
+    expect(checkLaunch(spec, 'unix')).toBeNull()
+  })
+
+  it('a partner terminal: the same, in the session\'s folder there, with no typed cd line', () => {
+    expect(remotePlainLaunchSpec(MACHINE, { partner: true }, env, '~/work', 100, 30)).toMatchObject({ argv: ['/bin/bash', '-il'], cwd: '/home/dev/work' })
+    expect(remotePlainLaunchSpec(MACHINE, { partner: true }, env, '/srv/app', 100, 30).cwd).toBe('/srv/app')
+    expect(remotePlainLaunchSpec(MACHINE, { partner: true }, env, '~', 100, 30).cwd).toBe('/home/dev')
+  })
+
+  it('a login shell outside the sh family is started as a login shell with -l', () => {
+    expect(remotePlainLaunchSpec(FISH, { partner: false }, env, '~', 80, 24).argv).toEqual(['/usr/bin/fish', '-l'])
+    expect(remotePlainLaunchSpec(FISH, { partner: false, postCommand: ' ' }, env, '~', 80, 24).argv).toEqual(['/usr/bin/fish', '-l'])
+  })
+
+  it('a post-connect command (D20): the fixed wrapper in the login shell, the shell after it as $0, and the command in a variable, never an argument', () => {
+    const spec = remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: ATTACH }, env, '~/work', 100, 30)
+    expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_WRAPPER, '/bin/bash'])
+    expect(spec.argv.join(' ')).not.toContain('tmux')
+    expect(spec.env[POST_CONNECT_ENV]).toBe(ATTACH)
+    expect(spec.cwd).toBe('/home/dev')
+    expect(checkLaunch(spec, 'unix')).toBeNull()
+    // A command of spaces only is none.
+    expect(remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: '  ' }, env, '~', 100, 30)).toMatchObject({ argv: ['/bin/bash', '-il'] })
+    expect(remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: '  ' }, env, '~', 100, 30).env).not.toHaveProperty(POST_CONNECT_ENV)
+  })
+
+  it('the wrapper takes the command from its variable, unsets that before running it, then starts the shell again, interactive, in its place', () => {
+    expect(POST_CONNECT_ENV).toBe('AICC_POST_CONNECT')
+    expect(POST_CONNECT_WRAPPER).toBe('aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; eval "$aicc_post_connect"; unset aicc_post_connect; exec "$0" -i')
+  })
+
+  it('a post-connect command on a login shell outside the sh family is refused (the route never sends one)', () => {
+    expect(() => remotePlainLaunchSpec(FISH, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).toThrow(/not of the sh family/)
+  })
+
+  it('nothing of any provider: no CLI, no session folder on PATH, no variable of the app', () => {
+    const spec = remotePlainLaunchSpec(MACHINE, { partner: true, postCommand: ATTACH }, env, '~', 100, 30)
+    expect(Object.keys(spec.env).filter((k) => /TOKEN|SECRET|KEY|^CCC_|^ANTHROPIC|^CLAUDE|^CODEX/i.test(k))).toEqual([])
+    expect(spec.env.PATH).toBe(MACHINE.path)
+    expect(spec.argv).not.toContain(MACHINE.claudePath)
+  })
+})
+
+describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its command', () => {
+  it('reads each', () => {
+    expect(plainTerminalOf('s-1-partner', {})).toEqual({ partner: true })
+    expect(plainTerminalOf('s-1', {})).toEqual({ partner: false })
+    expect(plainTerminalOf('s-1', { postCommand: ATTACH })).toEqual({ partner: false, postCommand: ATTACH })
+    expect(plainTerminalOf('s-1', { postCommand: ' \t ' })).toEqual({ partner: false })
+  })
+})

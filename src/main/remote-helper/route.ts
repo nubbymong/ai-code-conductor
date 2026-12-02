@@ -4,11 +4,11 @@
  * SSH path unchanged, and the log says why in one line.
  *
  * Through the helper: the switch is on (Windows), the tab is a Claude Code
- * tab (not a plain terminal), it signs in by key, has no post-connect
- * command, no container and no Windows host, and its host, port and user are
- * a machine added on the Machines page, checked, and holding this build's
- * helper. The SSH branch refuses a provider it does not run before this is
- * asked, so the tab is Claude Code or a plain terminal here.
+ * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key,
+ * has no post-connect command, no container and no Windows host, and its
+ * host, port and user are a machine added on the Machines page, checked, and
+ * holding this build's helper. The SSH branch refuses a provider it does not
+ * run before this is asked, so the tab is Claude Code or a plain terminal here.
  *
  * Its saved config's Connection decides the holder's kind (2.1.3-beta.19
  * section 1.2; ADR-030 S25's second kind, D13). SSH (an explicit `detachable:
@@ -33,6 +33,20 @@
  * it (HELPER_ONLY_STEP), whatever the reason; its session never runs under
  * tmux, so its own standing there is not asked (its config's is: a config
  * that has one under tmux is held to it until that one is ended).
+ *
+ * 2.1.3-beta.26 (planning #485; ADR-030 D20, parity rows Plain terminal and
+ * Partner terminal): a plain terminal (a Terminal only tab or a partner
+ * terminal) goes through the helper too, on the same checks, as a login
+ * shell on its machine (./session.ts remotePlainLaunchSpec). It is never
+ * kept: it ends with its tab, as its plain connection ends on the usual
+ * path, whatever its config's Connection says, so no tmux standing or logind
+ * read is asked for it. A Terminal only tab's post-connect command (D20: the
+ * attach to a session started elsewhere) runs first in that login shell; it
+ * keeps the usual path where its config saves a sudo password for it (the
+ * usual path types it at the command's sudo prompt; the helper types none
+ * yet) and where its machine's login shell is not of the sh family. A
+ * container keeps the usual path, as for every tab (PLAIN_WHY says it in a
+ * plain terminal's words).
  *
  * This file imports nothing of Electron.
  */
@@ -64,6 +78,8 @@ export interface RouteInput {
   platform: NodeJS.Platform
   switchOn: boolean
   ssh: SSHOptions
+  /** A plain terminal: a Terminal only tab or a partner terminal (2.1.3-beta.26,
+   *  planning #485: through the helper too, never kept). */
   shellOnly: boolean
   /** The machine added for this tab's host, port and user, if any. */
   machine: RemoteMachineRecord | undefined
@@ -84,7 +100,6 @@ export interface RouteInput {
 export const ROUTE_WHY = {
   off: 'the remote sessions switch is off',
   platform: 'remote sessions through the session helper run from Windows only in this preview',
-  shellOnly: 'it is a plain terminal (a Terminal only tab or a partner terminal), not a Claude Code tab',
   sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
   configUnderTmux: 'its config has a session under tmux (left running, or open in another tab); End it to move this config to the helper',
   cleanUpOn: 'its machine\'s logind ends your processes when you log out (KillUserProcesses), so an SSH Persistent session could not outlive its connection there',
@@ -92,6 +107,13 @@ export const ROUTE_WHY = {
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path',
   container: 'it runs Claude Code in a container',
   postCommand: 'it runs a post-connect command',
+  /** 2.1.3-beta.26 (planning #485): a Terminal only tab's post-connect command
+   *  with a sudo password saved for it, which the usual path types at the
+   *  command's sudo prompt. */
+  sudo: 'its config saves a sudo password for its post-connect command, which the session helper does not type in this preview',
+  /** 2.1.3-beta.26 (planning #485): a Terminal only tab's post-connect command
+   *  on a machine whose login shell is not of the sh family (fish, tcsh). */
+  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, dash, ksh), and the session helper runs a post-connect command only in one of those in this preview',
   password: 'it signs in with a password; the session helper uses key sign-in only in this preview',
   windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
@@ -104,10 +126,16 @@ export const ROUTE_WHY = {
  *  where ROUTE_WHY's words name Claude Code or the usual SSH path; every
  *  other reason reads as ROUTE_WHY says it. */
 export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
-  shellOnly: 'it is a plain terminal (a Terminal only tab or a partner terminal), not an assistant tab',
   container: 'it runs in a container, which the session helper does not take in this preview',
   postCommand: 'it runs a post-connect command, which the session helper does not take in this preview',
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
+}
+
+/** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
+ *  or a partner terminal) keeps the usual path, where ROUTE_WHY's words name
+ *  Claude Code; every other reason reads as ROUTE_WHY says it. */
+export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
+  container: 'it opens its terminal in a container, which the session helper does not take in this preview',
 }
 
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
@@ -116,7 +144,6 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
 export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
   off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
   platform: 'start it from the app on Windows, or use a config that runs on this computer',
-  shellOnly: 'start it from its saved config',
   sessionUnderTmux: 'End that session, then Restart',
   configUnderTmux: 'End that session, then Restart',
   cleanUpOn: 'set its config\'s Connection to SSH, or have that machine keep your processes when you log out and press Check on the Machines page, then Restart',
@@ -124,6 +151,8 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
   postCommand: 'remove its config\'s post-connect command, then Restart',
+  sudo: 'remove its config\'s saved sudo password, then Restart',
+  postCommandShell: 'remove its config\'s post-connect command, then Restart',
   password: 'set its config to sign in with a key, then Restart',
   windowsHost: 'point its config at a Linux machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -144,27 +173,35 @@ export const MARKED_STEP = {
 
 export function routeSshTab(i: RouteInput): Route {
   const ssh = i.ssh
-  const persistent = ssh.detachable !== false
+  // 2.1.3-beta.26 (planning #485): a plain terminal is never kept, whatever
+  // its config's Connection says (persistentTab).
+  const persistent = persistentTab(ssh, i.shellOnly)
   const marked = persistent && i.standing?.marked === true
   const helperOnly = i.helperOnly === true
   // A marked tab never takes the usual path: it would start a second CLI
   // under tmux beside the one its holder keeps. A helper-only tab has none
   // (decided Q1): its note says the step that mends it.
   const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end): Route => {
-    const why = helperOnly ? HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason] : ROUTE_WHY[reason]
+    const why = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
     if (marked) return { via: 'nothing', why, step }
     return helperOnly ? { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] } : { via: 'today', why }
   }
   if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
   if (i.platform !== 'win32') return today('platform')
-  if (i.shellOnly) return today('shellOnly')
   if (persistent && !marked) {
     // A helper-only tab's own session never runs under tmux.
     if (!helperOnly && i.standing?.sessionUnderTmux) return today('sessionUnderTmux')
     if (i.standing?.configUnderTmux) return today('configUnderTmux')
   }
   if (isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)) return today('container')
-  if (ssh.postCommand && ssh.postCommand.trim()) return today('postCommand')
+  const postCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
+  if (postCommand) {
+    // A Terminal only tab's post-connect command runs in its login shell
+    // through the helper (ADR-030 D20); another tab's is the D8 step, not built yet.
+    if (!i.shellOnly) return today('postCommand')
+    // The usual path types a saved sudo password at the command's own sudo prompt; the helper types none.
+    if (ssh.sudoPassword) return today('sudo')
+  }
   if (ssh.password) return today('password')
   if (ssh.remoteOs === 'windows') return today('windowsHost')
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
@@ -172,6 +209,8 @@ export function routeSshTab(i: RouteInput): Route {
   const bundled = i.bundledSha256(i.machine.arch)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
+  // The post-connect wrapper is sh text (session.ts POST_CONNECT_WRAPPER).
+  if (postCommand && !i.machine.shellIsSh) return today('postCommandShell')
   // A new SSH Persistent session needs a machine that keeps it past a logout;
   // a marked one is held there already, and its holder answers for itself.
   if (persistent && !marked) {
@@ -181,4 +220,12 @@ export function routeSshTab(i: RouteInput): Route {
     if (cleanUp === 'unread') return today('cleanUpUnread')
   }
   return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away' }
+}
+
+/** Whether a tab is SSH Persistent as the route counts it: its config's
+ *  Connection (no `detachable` value, or true), and not a plain terminal
+ *  (2.1.3-beta.26, planning #485: a Terminal only tab or a partner terminal
+ *  ends with its tab, as its plain connection does on the usual path). */
+export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: boolean): boolean {
+  return ssh.detachable !== false && !shellOnly
 }

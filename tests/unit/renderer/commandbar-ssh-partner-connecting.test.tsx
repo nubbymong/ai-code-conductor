@@ -365,6 +365,50 @@ describe("main's claude UI latch on an SSH partner (anything printing a rounded 
   })
 })
 
+// 2.1.3-beta.26 (planning #485): a partner through the session helper on its
+// machine reports 'through-helper' at its start (its terminal is the login
+// shell there, with no sign-in prompt in it), and never 'shell-only'.
+describe('a partner through the session helper on its machine', () => {
+  it('is at its shell once main reports through-helper: the press types the line, with no note', async () => {
+    render(true)
+    await settle()
+    push('through-helper')
+    press()
+    expect(partnerWrites()).toEqual([['s-1-partner', 'make dist\r']])
+    expect(noteText()).toBe('')
+  })
+
+  it('caught up as through-helper when the bar mounts: opened, then the line', async () => {
+    FLOW = { 's-1-partner': 'through-helper' }
+    render(false)
+    await settle()
+    press()
+    expect(onTogglePartner).toHaveBeenCalledTimes(1)
+    pastTheDelay()
+    expect(partnerWrites()).toEqual([['s-1-partner', 'make dist\r']])
+    expect(noteText()).toBe('')
+  })
+
+  it('before main reports it (the press that opens it) nothing is typed, as on the usual path; a Restart is a new connection again', async () => {
+    render(false)
+    await settle()
+    press()
+    pastTheDelay()
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(noteText()).toContain('connecting to box')
+    render(true)
+    push('through-helper')
+    press()
+    expect(partnerWrites()).toHaveLength(1)
+    SESSION = { ...SSH_SESSION, createdAt: ++GEN }
+    render(true)
+    await settle()
+    press()
+    pastTheDelay()
+    expect(partnerWrites()).toHaveLength(1)
+  })
+})
+
 describe('a partner on this PC', () => {
   it('is typed into as before: opened, then the line 100 ms later, with no flow state read', async () => {
     SESSION = {}

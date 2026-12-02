@@ -53,7 +53,8 @@ import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-
 import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { PLAIN_WHY, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
@@ -77,7 +78,7 @@ const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
   did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'ops', label: 'Rocky', addedAt: 1,
   os: 'Linux', arch: 'x86_64', home: '/home/ops', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
-  path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
 
@@ -195,11 +196,28 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     expect(isRemoteHelperTab('route-no-launch')).toBe(false)
   })
 
-  it('a Terminal only tab takes the usual path too', () => {
-    plugIn(true)
-    expect(spawnSsh('route-shell', SSH_TAB, { shellOnly: true })).not.toBeNull()
-    expect(logs).toContain(`[remote-helper] route-shell: the usual SSH path, because ${ROUTE_WHY.shellOnly}`)
-  })
+  // 2.1.3-beta.26 (planning #485): a Terminal only tab goes through the
+  // helper (below) except where the helper cannot take it; then it is
+  // exactly as before, and the log says why in a plain terminal's words.
+  const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
+    ['in a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, MACHINE, PLAIN_WHY.container!],
+    ['whose post-connect command has a sudo password saved for it', { ...SSH_TAB, postCommand: 'sudo -i', sudoPassword: 'pw' }, MACHINE, ROUTE_WHY.sudo],
+    ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
+    ['that signs in with a password', { ...SSH_TAB, password: 'pw' }, MACHINE, ROUTE_WHY.password],
+  ]
+  for (const [name, tab, machine, why] of shellCases) {
+    it(`a Terminal only tab ${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
+      forgetRemoteHelperTab('route-shell')
+      setRemoteHelperDeps(null)
+      const before = spawnSsh('route-shell', tab, { shellOnly: true })
+      expect(before, 'the usual path reached node-pty').not.toBeNull()
+      plugIn(true, machine)
+      expect(spawnSsh('route-shell', tab, { shellOnly: true })).toEqual(before)
+      expect(ssh.calls).toHaveLength(0)
+      expect(logs).toContain(`[remote-helper] route-shell: the usual SSH path, because ${why}`)
+      expect(isRemoteHelperTab('route-shell')).toBe(false)
+    })
+  }
 
   // Off by default: only a switch saved exactly true turns it on.
   const offBy: Array<[string, Record<string, unknown> | null]> = [
@@ -373,6 +391,115 @@ describe('a tab through the session helper: what goes to its host, and what it t
     expect(getSshFlow(id)).toBeUndefined()
     killPty(id)
     await until(() => holder.ended)
+  })
+})
+
+describe('2.1.3-beta.26 (planning #485): a plain terminal through the session helper', () => {
+  let store = ''
+  afterEach(() => { if (store) rmSync(store, { recursive: true, force: true }); store = '' })
+  // Nothing of the app's side of an assistant tab is asked: no status line,
+  // hook event, tool stream, tools question or end of its hook state.
+  afterEach(() => { expect(signalCalls).toEqual([]) })
+
+  /** A plain terminal's start against a holder that takes it: what the holder
+   *  got, what the tab was sent, and what node-pty got (nothing). */
+  async function startPlain(id: string, tab: SSHOptions) {
+    store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }) })
+    ssh.host = {
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
+      bridge: () => holder.connect(),
+    }
+    const sent: Array<[string, unknown]> = []
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false } as never
+    captured = null
+    spawnPty(tabWin, id, { ssh: tab, cols: 100, rows: 30, shellOnly: true })
+    const nodePty = captured
+    await until(() => holder.attached !== null && holder.launch !== null)
+    return { holder, sent, nodePty, launch: holder.launch as { argv: string[]; cwd: string; env: Record<string, string> } }
+  }
+
+  it('a Terminal only tab (its config SSH Persistent): no node-pty; its login shell in the home folder, held with the away clock; no host reads, account read or session files; typed input reaches it; closing it ends it', async () => {
+    const id = 'route-plain-shell'
+    const { holder, sent, nodePty, launch } = await startPlain(id, { ...SSH_TAB, detachable: undefined, remotePath: '~/work' })
+    expect(nodePty).toBeNull()
+    expect(launch.argv).toEqual(['/bin/bash', '-il'])
+    expect(launch.cwd).toBe('/home/ops')
+    expect(launch.env.COLORFGBG).toBe('0;15')
+    expect(launch.env).not.toHaveProperty(POST_CONNECT_ENV)
+    // Only the hold and its link: nothing read on the host, no files written there.
+    expect(ssh.scripts()).toEqual(['hold', 'bridge'])
+    // Never kept: the hold asked for the away clock, whatever the config's Connection says.
+    expect(ssh.calls[0].values.at(-1)).toBe('away')
+    expect(sent.filter(([ch]) => ch === `ssh:flowState:${id}`)).toEqual([[`ssh:flowState:${id}`, { state: SSH_THROUGH_HELPER }]])
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: a Terminal only tab through the session helper on ops@rocky.lan:22`))).toBe(true)
+    expect(isRemoteHelperTab(id)).toBe(true)
+    expect(remoteTabsOn(MACHINE.did)).toBe(1)
+    writePty(id, 'ls -la\r')
+    await until(() => Buffer.concat(holder.input).toString() === 'ls -la\r')
+    expect(getSshFlow(id)).toBeUndefined()
+    killPty(id)
+    await until(() => holder.ended)
+    expect(remoteTabsOn(MACHINE.did)).toBe(0)
+    expect(isRemoteHelperTab(id)).toBe(false)
+  })
+
+  it('a partner terminal: its login shell in the session\'s folder there, with no cd line typed into it', async () => {
+    const id = 'route-plain-s1-partner'
+    const { holder, launch } = await startPlain(id, { ...SSH_TAB, remotePath: '/srv/app' })
+    expect(launch.argv).toEqual(['/bin/bash', '-il'])
+    expect(launch.cwd).toBe('/srv/app')
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: a partner terminal through the session helper on ops@rocky.lan:22`))).toBe(true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(Buffer.concat(holder.input).toString()).toBe('')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a Terminal only tab with a post-connect command (D20, the attach shape): the fixed wrapper in its login shell, the command in a variable, never in the argv or the log', async () => {
+    const id = 'route-plain-attach'
+    const command = 'tmux attach -t work-e2e'
+    const { holder, launch } = await startPlain(id, { ...SSH_TAB, postCommand: command })
+    expect(launch.argv).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_WRAPPER, '/bin/bash'])
+    expect(launch.env[POST_CONNECT_ENV]).toBe(command)
+    expect(launch.cwd).toBe('/home/ops')
+    expect(launch.argv.join(' ')).not.toContain('work-e2e')
+    expect(logs.join('\n')).not.toContain('work-e2e')
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: a Terminal only tab (its post-connect command first) through the session helper`))).toBe(true)
+    // Nothing typed: the command is the launch's, not a line.
+    expect(Buffer.concat(holder.input).toString()).toBe('')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a launch the holder refuses (a partner\'s folder not there, say) names its login shell and the folder, never Claude Code, and ends the tab', async () => {
+    const id = 'route-plain-refused-partner'
+    store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
+      // Its hello says the session is new; then it refuses the launch.
+      bridge: () => { const end = holder.connect(); holder.launch = { t: 'term.launch' }; return end },
+    }
+    let shown = ''
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) shown += String(d) } }, isDestroyed: () => false } as never
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, remotePath: '/srv/gone' }, cols: 100, rows: 30, shellOnly: true })
+    await until(() => shown.includes('could not be started'))
+    expect(shown).toContain(`its login shell could not be started in /srv/gone on ${MACHINE.host}: this holder has launched its session already`)
+    expect(shown).not.toContain('Claude Code')
+    await until(() => holder.ended)
+  })
+
+  it('the switch off: a Terminal only tab gets the usual path exactly as before', () => {
+    forgetRemoteHelperTab('route-plain-off')
+    setRemoteHelperDeps(null)
+    const before = spawnSsh('route-plain-off', SSH_TAB, { shellOnly: true })
+    plugIn(false)
+    expect(spawnSsh('route-plain-off', SSH_TAB, { shellOnly: true })).toEqual(before)
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] route-plain-off: the usual SSH path, because ${ROUTE_WHY.off}`)
   })
 })
 

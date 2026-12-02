@@ -66,8 +66,9 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
-import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
+import { HELPER_ONLY_STEP, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type Route } from './route'
+import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
+import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { ACCOUNT_PROFILE_RE } from './scripts'
@@ -499,7 +500,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   } catch {
     settings = null
   }
-  const persistent = ssh.detachable !== false
+  // 2.1.3-beta.26 (planning #485): a plain terminal is never kept (route.ts persistentTab).
+  const persistent = persistentTab(ssh, options.shellOnly === true)
   // A tab's mark (2.1.3-beta.19): its saved record's, or its last start's this run.
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')
   // Launched again on its conversation when its kept session is gone: only a
@@ -573,6 +575,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   if (route.via === 'today') return usualPath(route.why)
   const m = route.machine
   const kind: HolderKind = route.kind
+  // 2.1.3-beta.26 (planning #485): a plain terminal is its machine's login shell, with nothing of its provider.
+  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake)
   if (!provider?.remoteLaunch) {
     const why = `its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`
     return marked ? startsNothing({ via: 'nothing', why, step: 'End it on the Machines page' }) : usualPath(why)
@@ -589,7 +593,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // else the one a restored tab was saved on (kept at the top). Review
     // round 2: a Restart and pick a conversation opens its CLI's own list
     // there instead, never that one.
-    const pick = !!remote.conversationOf && options.useResumePicker === true && options.shellOnly !== true
+    const pick = !!remote.conversationOf && options.useResumePicker === true
     const conversation = remote.conversationOf && !pick ? conversations.get(sessionId)?.id : undefined
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
       remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) })
@@ -637,7 +641,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // the session's (the tool host's unregister at the session's teardown);
   // whether the tool is offered is decided per connection, from the
   // machine's record.
-  if (remote.reviewsOnMachine === true && options.shellOnly !== true) {
+  if (remote.reviewsOnMachine === true) {
     const reviewCwd = remoteCwd(ssh.remotePath, m.home)
     if (!registerRemoteReviewSession(sessionId, { did: m.did, cwd: reviewCwd }, m.home)) {
       d.log(`[remote-helper] ${sessionId}: a review on its machine is NOT registered: its folder on ${m.host} resolves to the home folder or above it. Set a real project folder to enable review.`)
@@ -701,6 +705,68 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     noteShown()
+    kill(signal)
+  }
+  return pty
+}
+
+/** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper
+ *  is, from its tab: a partner terminal by its PTY id, else a Terminal only
+ *  tab, with its config's post-connect command (D20). */
+export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand'>): PlainTerminal {
+  const postCommand = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
+  return { partner: isPartnerPtyId(sessionId), ...(postCommand !== undefined ? { postCommand } : {}) }
+}
+
+/**
+ * 2.1.3-beta.26 (planning #485; ADR-030 parity rows Plain terminal and
+ * Partner terminal, D20): a Terminal only tab or a partner terminal the route
+ * sent through the helper on machine `m`: its login shell there
+ * (remotePlainLaunchSpec), held with the away clock, so it ends when its tab
+ * is closed or the app quits, as its plain connection ends on the usual path,
+ * and a dropped connection comes back with what it missed. It has no
+ * provider's launch: no session files, no status line, hook events or tools,
+ * no Watchdog, run screen or review; image paste in it is the program's own
+ * key (the renderer sends Alt+V there as a key). Its post-connect command is
+ * never logged. Where its launch cannot be made, `cannotTake` decides, as for
+ * any tab.
+ */
+function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null): IPty | null {
+  const plain = plainTerminalOf(sessionId, ssh)
+  let pty: RemoteHelperPty
+  try {
+    const spec = remotePlainLaunchSpec(m, plain, remoteTerminalEnv(settings, d.systemPrefersDark), ssh.remotePath, cols, rows)
+    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', log: d.log })
+  } catch (err) {
+    return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
+  }
+  const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? 'a Terminal only tab (its post-connect command first)' : 'a Terminal only tab'
+  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}`)
+  openTabs.set(sessionId, pty)
+  startedThroughHelper.set(sessionId, pty)
+  // It holds nothing under tmux, whatever a restore said of it.
+  todayTabs.delete(sessionId)
+  lastPath.set(sessionId, 'clock')
+  keptOn.delete(sessionId)
+  // Its SSH flow overlay hides now, also over a card the usual path left on it.
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  let over = false
+  pty.onData((data) => {
+    if (over || win.isDestroyed()) return
+    // Counted as every other tab's output is, for the Services page's byte gap.
+    d.onOutput(sessionId, data.length)
+    win.webContents.send(`pty:data:${sessionId}`, data)
+  })
+  pty.onExit(() => {
+    over = true
+    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+  })
+  // A Restart or a close: its late output never reaches the tab's next terminal.
+  const kill = pty.kill.bind(pty)
+  pty.kill = (signal?: string) => {
+    over = true
+    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     kill(signal)
   }
   return pty

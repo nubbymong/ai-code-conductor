@@ -1973,11 +1973,13 @@ jobs:
           node scripts/write-helper-manifest.mjs --only-present
           cp helper/target/helper-manifest/manifest.json helper/target/remote-helper-e2e/manifest.json
 
+      # tmux (2.1.3-beta.26, planning #485): the attach step's tmux session,
+      # which a Terminal only tab's post-connect command attaches to (D20).
       - name: Provision an ephemeral key-auth sshd
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd
+          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd tmux
           # Unlock the password-locked runner account for key sign-in (sshd with
           # UsePAM no refuses a locked account); password sign-in stays off.
           echo "$(whoami):ci-remote-helper-$(date +%s)" | sudo chpasswd
