@@ -3409,7 +3409,12 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(all).toContain('idle accounts show their last reading and reset to 0% at their reset times.')
     expect(all).toContain('A slow background check reads usage only, for idle accounts still signed in: one request at a time, at least 10 minutes apart, and each account at most every 3 hours.')
     expect(all).toContain('for the time it names or for a wait that grows from 15 minutes to 4 hours, and the cards say Rate limited with the time to the next check.')
-    expect(all).toContain('Opening the Accounts page no longer asks Codex for a reading either.')
+    // The page is the Usage page (its rail label and title read Account usage); the Accounts
+    // name belongs to Settings, Accounts. The Codex line says no "either": CHANGELOG.md and the
+    // release notes group it under Changed, ahead of the Anthropic line under Fixed.
+    expect(all).toContain('Opening the Usage page no longer asks Codex for a reading.')
+    expect(all).not.toContain('asks Codex for a reading either')
+    expect(all).not.toContain('Accounts page')
     expect(all).not.toContain('renews a lapsed sign-in')
     expect(all).not.toContain('about 2 minutes to 30')
   })
