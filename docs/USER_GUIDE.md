@@ -81,6 +81,10 @@ instance of it. You can run many sessions from the same config.
   a command line, and is not written to the app's logs. If the command fails,
   or you stop it with Ctrl-C, the assistant is not started: the tab says why in
   one line and leaves you at your shell on the machine; Restart tries again.
+  Restart runs the command again, so a command whose last step can fail for a
+  harmless reason (a file it reads only when there, `nvm use` with no
+  `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
+  assistant then starts all the same; the line in the tab says so too.
   The same two cases as for a Terminal only tab keep the usual SSH path, and
   so does a command that opens a shell or a session of its own (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
