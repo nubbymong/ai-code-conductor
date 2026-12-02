@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T06:56:13.154Z",
-  "head": "1de4852f63cfb5e091de96c438242c747773baaf",
-  "tree": "c481d3a0fc9c43e94f1761a8946cca41e496d639",
+  "generatedAt": "2026-12-02T07:17:07.204Z",
+  "head": "95786886fac3ccc60627d231c3f5aec20333acf4",
+  "tree": "75261fd7af8fcff236e187f9b84640126c22cda1",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4232,
-  "excludedFileCount": 701,
-  "scannedFileCount": 3531,
+  "trackedFileCount": 4229,
+  "excludedFileCount": 697,
+  "scannedFileCount": 3532,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1246,
-  "pathDigest": "7315088bd5485fa6236e398230fa72313f389deb3ff88e091508f3e93bea5cac",
+  "matchedPathCount": 1247,
+  "pathDigest": "e9ad218d125fc3f28b853628a79081699b5cc381538e4c3eacb306d675a1b03e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3998,14 +3998,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 271
+      "lineCount": 290
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 128
+      "lineCount": 129
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 204
+      "lineCount": 206
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -8254,6 +8254,14 @@
       "lineCount": 30
     },
     {
+      "path": "tests/unit/renderer/beta25-release-copy.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 40
+    },
+    {
       "path": "tests/unit/renderer/boot-gates.test.ts",
       "predicates": [
         "P13"
@@ -8949,7 +8957,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 14
     },
     {
       "path": "tests/unit/renderer/providers-card-check-again.test.tsx",
@@ -9406,7 +9414,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 33
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",

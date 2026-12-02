@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "7315088bd5485fa6236e398230fa72313f389deb3ff88e091508f3e93bea5cac",
-  "manifestHead": "1de4852f63cfb5e091de96c438242c747773baaf",
+  "manifestPathDigest": "e9ad218d125fc3f28b853628a79081699b5cc381538e4c3eacb306d675a1b03e",
+  "manifestHead": "95786886fac3ccc60627d231c3f5aec20333acf4",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11749,6 +11749,17 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "existing test retained; WP2 PR 4 P4.3 (row 53): the dock badge and the notice lines (WP1.33); tests/unit/renderer/ask-conductor-ui.test.tsx; WP2 PR 4 P4.3 review fix (9167f9a9): Past discussions opens the picker on a Codex Ask (the P07 hit is that case's codexOptions); a revive clears what a restart clears (WP1.33); tests/unit/renderer/ask-conductor-ui.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/beta25-release-copy.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.25 plan phase 7 (the user-facing sweep, nubbymong/aicc_planning#481) test: the Settings help, app-knowledge, the tips library, the Feature Guide cards, README and the Hello Codex launch page say that a Codex config runs on a Linux machine through the session helper on an account signed in on that machine, and no longer say Restart on a helper tab starts a new conversation or list Codex sessions as not through the helper (WP1.68); tests/unit/renderer/beta25-release-copy.test.ts",
       "note": ""
     },
     {
