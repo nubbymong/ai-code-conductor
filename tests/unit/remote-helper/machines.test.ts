@@ -21,7 +21,7 @@ import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
-import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
@@ -310,22 +310,24 @@ describe('remote machines: a key with a passphrase, asked once for what the user
   /** The app's real askpass server for a key config, its dialog answering
    *  without Keep, and a host whose every ssh asks for the key's passphrase
    *  (no agent): an ssh with no askpass, or one the askpass tells no, is
-   *  refused; one given the passphrase goes on to the host's answer. */
-  function passphraseHost() {
+   *  refused; one given the passphrase goes on to the host's answer. `saved`
+   *  is what the configs of that machine keep (none, or, as the second
+   *  recheck's F1 has it, another config's password the app cannot use). */
+  function passphraseHost(saved: SavedPassword = { none: true }, hostOver: Parameters<typeof linuxHost>[0] = {}) {
     let clock = 5_000_000
     const asked: RemoteSignInQuestion[] = []
     const broker = new AskpassBroker({
       platform: process.platform,
       program: () => PROGRAM,
       exists: () => true,
-      password: () => ({ none: true }),
+      password: () => saved,
       log: () => {},
       now: () => clock,
       ask: async (q) => { asked.push(q); return { answer: 'the passphrase', keep: false } },
     })
     const signedIn: string[] = []
     const ssh = new FakeSsh({
-      ...linuxHost(),
+      ...linuxHost(hostOver),
       signIn: async (c) => {
         const token = c.env?.[ASKPASS_TOKEN_ENV]
         if (!token) return DENIED
@@ -373,6 +375,58 @@ describe('remote machines: a key with a passphrase, asked once for what the user
       expect(auto.code).toBe(255)
       expect(sshFailure(auto)).toBe(KEY_SIGN_IN_REFUSED)
       expect(asked).toHaveLength(2)
+    } finally {
+      await broker.close()
+    }
+  })
+
+  // The second recheck of planning #487, F1: an Add from a key config whose
+  // key has a passphrase, on a machine where another config keeps a password
+  // the app cannot use. Its probe is a first connection and was asked for the
+  // passphrase; its install was not, and ran with key sign-in only (the
+  // machine was held to it), so the key could not load and the Add failed
+  // after the user had answered. Such a machine is not held back.
+  it('an Add from a key config with a passphrase, on a machine where another config keeps a password the app cannot use, asks once and every ssh of it signs in with that passphrase; so does a Check later', async () => {
+    for (const saved of [{ problem: ASKPASS_TEXT.unreadable }, { problem: ASKPASS_TEXT.differ }, { password: 'x'.repeat(1025) }] satisfies SavedPassword[]) {
+      const { broker, ssh, asked, signedIn, later } = passphraseHost(saved)
+      try {
+        const m = machines(ssh)
+        const q = await m.prepare(CONFIGS, 'cfg-key')
+        if (!q.ok) throw new Error(q.message)
+        const added = await m.add(q.token)
+        expect(added.ok, added.message).toBe(true)
+        expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
+        // The probe is the first connection; every later step is not, and each got the passphrase with no second dialog.
+        expect(signedIn).toEqual(ssh.scripts())
+        expect(asked).toEqual([{ kind: 'passphrase', machine: 'dev@rocky.lan:22', subject: KEY_FILE, firstConnection: true }])
+        for (const call of ssh.calls) expect(call.args).toContain('BatchMode=no')
+        // A Check later is another press: asked once for all its ssh.
+        later(ASKING_WINDOW_MS + 1)
+        ssh.calls.length = 0
+        signedIn.length = 0
+        const checked = await m.check(m.list()[0].did)
+        expect(checked.ok, checked.message).toBe(true)
+        expect(signedIn).toEqual(ssh.scripts())
+        expect(asked).toHaveLength(2)
+        expect(asked[1]).toMatchObject({ kind: 'passphrase', firstConnection: false })
+      } finally {
+        await broker.close()
+      }
+    }
+  })
+
+  it('an Add from that key config that fails after its probe cleans up over ssh that sign in with the same passphrase, asked once', async () => {
+    const { broker, ssh, asked, signedIn } = passphraseHost({ problem: ASKPASS_TEXT.unreadable }, { install: (c) => ({ stdout: result(c.values[0], { hash: 'b'.repeat(64) }) }) })
+    try {
+      const m = machines(ssh)
+      const q = await m.prepare(CONFIGS, 'cfg-key')
+      if (!q.ok) throw new Error(q.message)
+      const r = await m.add(q.token)
+      expect(r).toEqual({ ok: false, message: MACHINE_TEXT.hashMismatch('b'.repeat(64)) })
+      expect(ssh.scripts()).toEqual(['probe', 'install', 'discard', 'remove'])
+      expect(signedIn).toEqual(ssh.scripts())
+      expect(asked).toHaveLength(1)
+      expect(m.list()).toEqual([])
     } finally {
       await broker.close()
     }

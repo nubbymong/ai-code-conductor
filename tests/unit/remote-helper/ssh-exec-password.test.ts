@@ -14,7 +14,8 @@
  * keeps the user's own sign-in methods and turns off only
  * keyboard-interactive, and, where no password answer can come to it (the
  * recheck, F1), password sign-in too, so it never reaches a prompt nothing
- * answers.
+ * answers. A password question the user cancels ends that ssh before its
+ * askpass answers (the second recheck, F3), in an exec and in a bridge.
  */
 import { describe, it, expect } from 'vitest'
 import { KEY_SIGN_IN_REFUSED, NO_PASSWORD_OPTION, PASSWORD_OPTIONS, USER_ONLY_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -470,5 +471,89 @@ describe('an automatic ssh to a machine nothing can answer a password for (the r
     const pressed = await exec(broker)
     expect(opt(pressed.args, NO_PASSWORD_OPTION)).toBe(true)
     await broker.close()
+  })
+})
+
+// The second recheck of planning #487, F3: a password question the user
+// cancelled, or let time out, at their own press still ended in one empty
+// password: the askpass said no, OpenSSH's read_passphrase gave an empty
+// string, and ssh sent it (sshd logs a failed password; fail2ban counts it).
+// ssh is blocked on the askpass until it replies, so the app ends it first.
+describe('a password question the user cancels (the real askpass server, an ssh that sends an empty password if it is given no answer)', () => {
+  const PROGRAM = 'C:\\aicc\\aicc-helper.exe'
+  const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+  const PASSWORD = "dev@rocky.lan's password: "
+  const PASSPHRASE = "Enter passphrase for key 'C:\\Users\\dev/.ssh/id_ed25519': "
+  const refusedText = 'dev@rocky.lan: Permission denied (publickey,password).\r\n'
+
+  /** An ssh that asks `prompt` of the askpass once it starts and, given no answer, sends an empty password, which the machine refuses. */
+  function host(prompt: string) {
+    const broker = new AskpassBroker({
+      platform: process.platform, program: () => PROGRAM, exists: () => true, password: () => ({ none: true }), log: () => {}, now: () => 1_000_000,
+      ask: async () => null,
+    })
+    const seen: string[] = []
+    const ssh = new FakeSsh({ answer: () => ({ code: 0 }) })
+    ssh.signIn = broker
+    ssh.spawn = ((_file: string, _args: readonly string[], opts?: { env?: Record<string, string> }) => {
+      const c = new FakeChild(43000)
+      setImmediate(() => {
+        void broker.answer(`AICC-ASKPASS 1 ${opts?.env?.[ASKPASS_TOKEN_ENV]} ${hex(prompt)}`).then((reply) => {
+          // Whether ssh was already ended on this computer when the askpass's reply reached it.
+          seen.push(`reply ${reply.trim()}, ssh ended ${c.killed}`)
+          if (c.killed) return
+          c.stderr.write(refusedText)
+          setImmediate(() => c.finish(255))
+        })
+      })
+      return c as unknown as ChildProcess
+    }) as unknown as FakeSsh['spawn']
+    return { broker, ssh, seen }
+  }
+
+  it('an exec: ssh is ended before the reply, nothing is sent, and its failure is final and says the sign-in was cancelled', async () => {
+    const { broker, ssh, seen } = host(PASSWORD)
+    broker.retry(T)
+    const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(seen).toEqual(['reply no, ssh ended true'])
+    expect(r.signInCancelled).toBe(true)
+    expect(r.code).toBeNull()
+    expect(r.stderr).not.toMatch(/Permission denied/)
+    expect(sshFailure(r)).toBe(ASKPASS_TEXT.cancelled)
+    expect(isFinalSshFailure(r)).toBe(true)
+    await broker.close()
+  })
+
+  it('a bridge: the same, and its error is final with those words', async () => {
+    const { broker, ssh, seen } = host(PASSWORD)
+    broker.retry(T)
+    const err = await openScriptStream(ssh, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then(() => null, (e: Error & { final?: boolean }) => e)
+    expect(seen).toEqual(['reply no, ssh ended true'])
+    expect(err?.message).toBe(ASKPASS_TEXT.cancelled)
+    expect(err?.final).toBe(true)
+    await broker.close()
+  })
+
+  it('a passphrase question that is cancelled ends nothing: ssh goes on, and a Permission denied says it was cancelled', async () => {
+    const { broker, ssh, seen } = host(PASSPHRASE)
+    broker.retry(T)
+    const r = await runScript(ssh, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(seen).toEqual(['reply no, ssh ended false'])
+    expect(r.signInCancelled).toBeUndefined()
+    expect(r.code).toBe(255)
+    expect(sshFailure(r)).toBe(ASKPASS_TEXT.cancelled)
+    expect(isFinalSshFailure(r)).toBe(true)
+    await broker.close()
+  })
+
+  it('an ssh ended by the app is a failure of its own kind: the cancelled words, final, and nothing else reads it as a remote command\'s exit', () => {
+    const cut: ExecResult = { code: null, signal: 'SIGTERM', stdout: '', stderr: '', timedOut: false, signInCancelled: true, signInNote: ASKPASS_TEXT.cancelled }
+    expect(sshFailure(cut)).toBe(ASKPASS_TEXT.cancelled)
+    expect(isFinalSshFailure(cut)).toBe(true)
+    // Without the mark the same end is not a failure of ssh's sign-in.
+    expect(sshFailure({ ...cut, signInCancelled: undefined })).toBeNull()
+    expect(isFinalSshFailure({ ...cut, signInCancelled: undefined })).toBe(false)
+    // Without words, a refused sign-in's own.
+    expect(sshFailure({ ...cut, signInNote: undefined })).toBe(KEY_SIGN_IN_REFUSED)
   })
 })

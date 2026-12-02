@@ -301,36 +301,43 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await broker({}, { password: 'x'.repeat(1024) }).b.lease(T, [9, 5])).toHaveProperty('env')
   })
 
-  // The recheck of planning #487, F3: "a password no config of that machine
-  // keeps is asked for in a dialog" held for a refused password only; a
-  // password the app cannot use (the configs keep different ones, one does not
-  // read or is too long) still got the dialog at the user's Check.
-  it('a machine whose configs keep a password the app cannot use is asked nothing either: key sign-in as before and why, at a press, with an answer held, and past it', async () => {
-    const other: SshTarget = { ...T, host: 'pi.lan', port: 22 }
+  // The second recheck of planning #487, F1: holding a machine whose configs
+  // keep a password the app cannot use (the configs keep different ones, one
+  // does not read or is too long) to key sign-in with nothing asked also
+  // turned off the key passphrase's dialog at the user's own press, so an Add
+  // from a key config with a passphrase asked for it at its probe and then
+  // failed at its install. Only a password the machine refused is held back.
+  it('a machine whose configs keep a password the app cannot use is not held back: at a press its ssh gets the passphrase dialog and a typed password\'s, an automatic one has password sign-in off, and a Permission denied says why', async () => {
+    const denied = { code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey).\r\n' }
     const cases: Array<[string, Partial<AskpassDeps>]> = [
       [ASKPASS_TEXT.differ, { password: (t) => (t.host === T.host ? { problem: ASKPASS_TEXT.differ } : { none: true }) }],
       [ASKPASS_TEXT.unreadable, { password: (t) => { if (t.host === T.host) throw new Error('the store broke'); return { none: true } } }],
       [ASKPASS_TEXT.tooLong, { password: (t) => (t.host === T.host ? { password: 'x'.repeat(1025) } : { none: true }) }],
     ]
     for (const [why, over] of cases) {
-      const asked: unknown[] = []
+      const asked: string[] = []
       let clock = 1_000_000
-      const { b } = broker({ ...over, now: () => clock, ask: async (q) => { asked.push(q); return { answer: 'kept', keep: true } } })
-      // A passphrase kept on another machine, which has no password config: its dialog is the user's.
-      b.retry(other)
-      const first = await b.lease(other, [9, 5]) as SignInLease
-      expect(await ask(b, first, "Enter passphrase for key 'id_ed25519': "), why).toBe(released('kept'))
-      first.end({ code: 0, stderr: '' })
-      expect(asked, why).toHaveLength(1)
-      // The user's Check, or a tab they open, on the machine whose configs keep a password the app cannot use.
+      const { b } = broker({ ...over, now: () => clock, ask: async (q) => { asked.push(q.kind); return { answer: 'typed', keep: q.kind === 'passphrase' } } })
+      // Nothing of the user's: key sign-in as before, and why is the note a Permission denied shows.
+      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
+      // The user's Check: a lease of the user's own, with no saved password given, that asks the key's passphrase and a password.
       b.retry(T)
-      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
+      const press = await b.lease(T, [9, 5]) as SignInLease
+      expect(press, why).toMatchObject({ userOnly: true })
+      expect(press, why).not.toHaveProperty('noPassword')
+      expect(await ask(b, press, "Enter passphrase for key 'id_ed25519': "), why).toBe(released('typed'))
+      expect(await ask(b, press, PROMPT), why).toBe(released('typed'))
+      expect(asked, why).toEqual(['passphrase', 'password'])
+      expect(press.end({ code: 0, stderr: '' }), why).toBeNull()
+      // A tab opened there asks too.
       b.asking(T)
-      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
-      // Past the window, with that passphrase held for the run.
+      expect(await b.lease(T, [9, 5]), why).toHaveProperty('userOnly', true)
+      // Past the window, with that passphrase held for the run: an automatic ssh keeps an askpass, but no password can be answered.
       clock += ASKING_WINDOW_MS + 1
-      expect(await b.lease(T, [9, 5]), why).toEqual(keyOnly(why))
-      expect(asked, why).toHaveLength(1)
+      const auto = await b.lease(T, [9, 5]) as SignInLease
+      expect(auto, why).toMatchObject({ userOnly: true, noPassword: true })
+      expect(auto.end(denied), why).toBe(ASKPASS_TEXT.notSent(why))
+      expect(asked, why).toEqual(['passphrase', 'password'])
     }
   })
 })

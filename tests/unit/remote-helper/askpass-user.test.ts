@@ -288,6 +288,94 @@ describe('a key config\'s ssh, and what the user types', () => {
     }
   })
 
+  // The second recheck of planning #487, F3: a password question the user
+  // cancelled (or let time out) at their own press still ended in one empty
+  // password. The askpass said no, OpenSSH's read_passphrase gave an empty
+  // string and ssh sent it: sshd logs a failed password, fail2ban counts it,
+  // and several ssh sharing one dialog each sent one. ssh is blocked on the
+  // askpass until it replies, so the app ends it first.
+  it('a cancelled password question ends that ssh before the askpass answers, and its failure says it was cancelled; a passphrase that is not given ends nothing', async () => {
+    for (const reply of [null, { answer: 'two\nlines', keep: true }, { answer: '', keep: false }]) {
+      const { b, asked } = broker(() => reply)
+      b.retry(T)
+      const events: string[] = []
+      const pw = await leaseOf(b)
+      pw.setAbort?.(() => events.push('ssh ended'))
+      events.push(`reply ${(await ask(b, pw, PROMPT)).trim()}`)
+      expect(events).toEqual(['ssh ended', 'reply no'])
+      // Ended on this computer, as a killed ssh is: no exit status of the machine's, and no Permission denied.
+      expect(pw.end({ code: null, stderr: '' })).toBe(ASKPASS_TEXT.cancelled)
+      // A passphrase that is not given only fails the key's load: nothing goes to the machine, so that ssh is left to say so.
+      const pp = await leaseOf(b)
+      pp.setAbort?.(() => events.push('ssh ended again'))
+      expect(await ask(b, pp, PASSPHRASE_PROMPT)).toBe('no\n')
+      expect(events).toEqual(['ssh ended', 'reply no'])
+      expect(pp.end(denied)).toBe(ASKPASS_TEXT.cancelled)
+      expect(asked.map((q) => q.kind)).toEqual(['password', 'passphrase'])
+    }
+  })
+
+  it('a password question nobody answers in time ends that ssh the same way', async () => {
+    const { b } = broker(() => new Promise<RemoteSignInReply>(() => {}))
+    b.retry(T)
+    const l = await leaseOf(b)
+    const events: string[] = []
+    l.setAbort?.(() => events.push('ssh ended'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const reply = ask(b, l, PROMPT)
+    await vi.advanceTimersByTimeAsync(REMOTE_SIGN_IN_WAIT_MS + 5_001)
+    expect(await reply).toBe('no\n')
+    expect(events).toEqual(['ssh ended'])
+    expect(l.end({ code: null, stderr: '' })).toBe(ASKPASS_TEXT.cancelled)
+  })
+
+  it('ssh sharing one cancelled password dialog are each ended; one that ended while it was open is not, and one given its way after it ended is ignored', async () => {
+    let release: (r: RemoteSignInReply | null) => void = () => {}
+    const { b } = broker(() => new Promise<RemoteSignInReply | null>((r) => { release = r }))
+    b.retry(T)
+    const one = await leaseOf(b)
+    const two = await leaseOf(b)
+    const gone = await leaseOf(b)
+    const events: string[] = []
+    one.setAbort?.(() => events.push('one'))
+    two.setAbort?.(() => events.push('two'))
+    gone.setAbort?.(() => events.push('gone'))
+    const replies = [ask(b, one, PROMPT), ask(b, two, PROMPT), ask(b, gone, PROMPT)]
+    await new Promise((r) => setImmediate(r))
+    expect(gone.end({ code: 255, stderr: '' })).toBeNull()
+    gone.setAbort?.(() => events.push('late'))
+    release(null)
+    expect(await Promise.all(replies)).toEqual(['no\n', 'no\n', 'no\n'])
+    expect(events.slice().sort()).toEqual(['one', 'two'])
+    expect(one.end({ code: null, stderr: '' })).toBe(ASKPASS_TEXT.cancelled)
+    expect(two.end({ code: null, stderr: '' })).toBe(ASKPASS_TEXT.cancelled)
+  })
+
+  it('an ssh the app ended itself says nothing of whether the machine takes it: a machine that needed the user still does, whatever status the ended ssh gave', async () => {
+    const { b, later } = broker((q) => (q.kind === 'passphrase' ? { answer: 'pp', keep: true } : null))
+    b.retry(T)
+    const first = await leaseOf(b)
+    expect(await ask(b, first, PASSPHRASE_PROMPT)).toBe(ok('pp'))
+    first.end({ code: 0, stderr: '' })
+    later(ASKING_WINDOW_MS + 1)
+    // An automatic ssh asks for a password nothing holds: the machine needs the user.
+    const auto = await leaseOf(b)
+    expect(await ask(b, auto, PROMPT)).toBe('no\n')
+    expect(auto.end(denied)).toBe(ASKPASS_TEXT.needed)
+    // The held passphrase is refused and dropped: nothing is held, the need is all that is known.
+    const refused = await leaseOf(b)
+    expect(await ask(b, refused, PASSPHRASE_PROMPT)).toBe(ok('pp'))
+    expect(refused.end(denied)).toBe(ASKPASS_TEXT.passphraseRefused)
+    // The user's Check: they cancel the password question and the app ends that ssh (a Windows one ends with status 1).
+    b.retry(T)
+    const press = await leaseOf(b)
+    press.setAbort?.(() => {})
+    expect(await ask(b, press, PROMPT)).toBe('no\n')
+    expect(press.end({ code: 1, stderr: '' })).toBe(ASKPASS_TEXT.cancelled)
+    later(ASKING_WINDOW_MS + 1)
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
+  })
+
   it('ssh asking the same thing at once share one dialog, and each waits while it is open', async () => {
     let release: (r: RemoteSignInReply) => void = () => {}
     const { b, asked } = broker(() => new Promise<RemoteSignInReply>((r) => { release = r }))
