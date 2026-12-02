@@ -41,6 +41,15 @@
 // A layer no case covers is a failure, unless its component is on the
 // allow-list below with its reason. An allow-list entry or a pin that no longer
 // names what it says fails too, so neither list can rot.
+//
+// PORTALS. A registration holds only while its tab is on screen (TabOnScreen
+// in the store: a drawer left open on a page the user switched away from
+// holds nothing). A portal onto document.body leaves its tab's box, so it
+// stays on screen when the tab is hidden and its hold must stay too. So every
+// `createPortal` call either wraps its content in `<PortalOnScreen>` or sits
+// in a component that registers with `{ onBody: true }`; and `{ onBody: true }`
+// is accepted only from a component that portals, so it cannot be used to
+// dodge the tab rule.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -219,6 +228,28 @@ const pascalNameOf = (el: N): string | undefined => {
   return name?.type === 'JSXIdentifier' && isPascal(name.name) ? name.name : undefined
 }
 
+/** A call made at a place in a component: a portal, or a hold with `{ onBody: true }`. */
+interface Site { file: string; component: string; line: number }
+interface Portal extends Site {
+  /** Its content is a `<PortalOnScreen>` element. */
+  wrapped: boolean
+}
+/** Every `createPortal(...)` call under src/renderer (filled by scan()). */
+const portals: Portal[] = []
+/** Every registration hook called with `{ onBody: true }` (filled by scan()). */
+const onBodyHolds: Site[] = []
+
+const isCreatePortal = (callee: N | undefined): boolean =>
+  (callee?.type === 'Identifier' && callee.name === 'createPortal') ||
+  (callee?.type === 'MemberExpression' && callee.property?.type === 'Identifier' && callee.property.name === 'createPortal')
+
+/** `{ onBody: true }`, written as an object literal. */
+const saysOnBody = (arg: N | undefined): boolean =>
+  arg?.type === 'ObjectExpression' && (arg.properties ?? []).some((p: N) =>
+    p.type === 'ObjectProperty' &&
+    ((p.key?.type === 'Identifier' && p.key.name === 'onBody') || (p.key?.type === 'StringLiteral' && p.key.value === 'onBody')) &&
+    p.value?.type === 'BooleanLiteral' && p.value.value === true)
+
 interface Scanned extends Owner {
   /** How the owner calls the hooks. */
   calls: Calls
@@ -240,6 +271,14 @@ function scan(): Scanned[] {
       if (FUNCTIONS.has(n.type)) {
         const name = functionName(n, ancestors)
         if (isPascal(name)) components.push({ name, calls: hookCalls(n) !== 'none', renders: rendered(n) })
+      }
+      if (n.type !== 'CallExpression') return
+      const site = { file, component: ownerOf(ancestors)?.name ?? '(module)', line: n.loc?.start.line ?? 0 }
+      if (isCreatePortal(n.callee)) {
+        const content = n.arguments?.[0]
+        portals.push({ ...site, wrapped: content?.type === 'JSXElement' && pascalNameOf(content) === 'PortalOnScreen' })
+      } else if (n.callee?.type === 'Identifier' && HOOKS.has(n.callee.name) && saysOnBody(n.arguments?.[1])) {
+        onBodyHolds.push(site)
       }
     })
     walk(program, (n, ancestors) => {
@@ -349,5 +388,34 @@ describe('menus, popovers and backdrops register over the native panes', () => {
     const stale = Object.keys(PINNED).filter((k) => !live.has(k))
     expect(stale, 'remove these pins: the component no longer rests on a hook called with a state, or draws no layer').toEqual([])
     for (const [k, n] of Object.entries(PINNED)) expect(Number.isInteger(n) && n > 0, k).toBe(true)
+  })
+})
+
+describe('a portal onto document.body keeps its hold when its tab is hidden', () => {
+  const siteKey = (s: Site) => `${s.file}#${s.component}`
+  const at = (s: Site) => `${siteKey(s)} (line ${s.line})`
+
+  it('the scan finds the portals it must (a broken scan cannot pass empty)', () => {
+    const keys = new Set(portals.map(siteKey))
+    for (const k of [
+      'src/renderer/components/ui/RowMenu.tsx#RowMenu',
+      'src/renderer/components/settings/accounts/accounts-ui.tsx#AccountsModal',
+    ]) expect(keys.has(k), k).toBe(true)
+    expect(onBodyHolds.map(siteKey)).toContain('src/renderer/components/ui/RowMenu.tsx#RowMenu')
+  })
+
+  it('every portal wraps its content in <PortalOnScreen>, or its component registers with { onBody: true }', () => {
+    const onBody = new Set(onBodyHolds.map(siteKey))
+    const loose = portals.filter((p) => !p.wrapped && !onBody.has(siteKey(p))).map(at)
+    expect(
+      loose,
+      'a portal stays on screen when its tab is hidden: wrap its content in <PortalOnScreen> (a registering component inside it), or pass { onBody: true } to the hook of the component that portals',
+    ).toEqual([])
+  })
+
+  it('{ onBody: true } comes only from a component that portals what it draws', () => {
+    const portalling = new Set(portals.map(siteKey))
+    const stray = onBodyHolds.filter((h) => !portalling.has(siteKey(h))).map(at)
+    expect(stray, 'drop { onBody: true }: this component draws in its tab, so its hold must follow the tab').toEqual([])
   })
 })

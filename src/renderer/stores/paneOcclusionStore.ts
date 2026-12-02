@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { createContext, createElement, useContext, useEffect, type ReactElement, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { ViewType } from '../types/views'
 
@@ -37,8 +37,14 @@ import type { ViewType } from '../types/views'
  * `useMenuOccludesNativePanes()`, from its own component, for as long as it is
  * open. tests/unit/architecture/menus-register-over-native-panes.test.ts fails
  * a component that draws a menu, popover or backdrop without registering.
- * Session-switching is NOT this store's job: that stays on the `isActive`
- * prop, per session.
+ *
+ * A registration counts only while what it draws can be seen. Page tabs and
+ * sessions stay mounted while another tab shows (display: none), so a drawer
+ * or popover left open in one is still mounted after a keyboard tab switch
+ * (Ctrl+Tab, Ctrl+1-9); App.tsx marks each kept-mounted tab with
+ * `<TabOnScreen>`, and a registration inside a hidden one holds nothing (see
+ * TabOnScreen). Which session's pane may paint is NOT this store's job: that
+ * stays on the pane's `isActive` prop, per session.
  */
 interface PaneOcclusionState {
   activeView: ViewType
@@ -99,28 +105,81 @@ export function useNativePaneCover(): NativePaneCover {
 }
 
 /**
- * Hold the "something is on top of the session area" flag for as long as this
- * component is mounted and `active` is true. Register from the overlay's own
- * component so the flag can never outlive it.
+ * Is the tab this component is drawn in on screen? True outside every tab:
+ * the window-level overlays, the sidebar, the tab strip.
  */
-export function useOccludesNativePanes(active = true): void {
+const TabOnScreenContext = createContext(true)
+
+/**
+ * Marks a kept-mounted tab's content as on screen or not. App.tsx keeps every
+ * open page tab and every session mounted while another tab shows, hidden
+ * with display: none, so a drawer, dialog or popover left open in one stays
+ * mounted after a keyboard tab switch (Ctrl+Tab, Ctrl+1-9) but can no longer
+ * be seen. A registration from inside a hidden tab holds nothing: held, it
+ * would blank or freeze the pane in the tab that IS on screen, and park a pane
+ * opened there, with nothing in sight to say why. It holds again when its tab
+ * comes back. Pass the same condition the tab's display uses. Nested ones
+ * combine: a session is on screen only while the session area is too.
+ */
+export function TabOnScreen({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
+  const outer = useContext(TabOnScreenContext)
+  return createElement(TabOnScreenContext.Provider, { value: outer && shown }, children)
+}
+
+/**
+ * Wraps the content of a portal onto document.body. A portal leaves its tab's
+ * box, so hiding the tab does not hide it: it stays on screen (an account
+ * dialog opened from Settings still covers the window after Ctrl+Tab), and a
+ * registration inside it keeps holding whatever its tab does, as it did
+ * before tabs were taken into account. A component that registers itself and
+ * portals what it draws says so with `{ onBody: true }` instead (RowMenu).
+ */
+export function PortalOnScreen({ children }: { children?: ReactNode }): ReactElement {
+  return createElement(TabOnScreenContext.Provider, { value: true }, children)
+}
+
+/** Where the surface that registers is drawn. */
+export interface OcclusionOptions {
+  /**
+   * In a portal on document.body, outside every tab's box: the hold does not
+   * follow the tab, because hiding the tab does not hide the surface. Absent:
+   * drawn in its tab, and held only while that tab is on screen.
+   */
+  onBody?: boolean
+}
+
+/** Whether a registration holds right now: asked for, and drawn where it can be seen. */
+function useHolds(active: boolean, opts: OcclusionOptions | undefined): boolean {
+  const tabOnScreen = useContext(TabOnScreenContext)
+  return active && (opts?.onBody === true || tabOnScreen)
+}
+
+/**
+ * Hold the "something is on top of the session area" flag for as long as this
+ * component is mounted, `active` is true and its tab is on screen
+ * (TabOnScreen). Register from the overlay's own component so the flag can
+ * never outlive it.
+ */
+export function useOccludesNativePanes(active = true, opts?: OcclusionOptions): void {
+  const holds = useHolds(active, opts)
   useEffect(() => {
-    if (!active) return
+    if (!holds) return
     return usePaneOcclusionStore.getState().acquireOverlay()
-  }, [active])
+  }, [holds])
 }
 
 /**
  * The lighter variant for a menu, context menu or popover: hold the menu flag
- * for as long as this component is mounted and `active` is true (pass the
- * menu's own open state when the component stays mounted while closed). The
- * native panes step aside for it with a still image in their place, not a
- * blank. Register from the menu's own component so the flag can never outlive
- * it.
+ * for as long as this component is mounted, `active` is true (pass the menu's
+ * own open state when the component stays mounted while closed) and its tab
+ * is on screen (TabOnScreen). The native panes step aside for it with a still
+ * image in their place, not a blank. Register from the menu's own component so
+ * the flag can never outlive it.
  */
-export function useMenuOccludesNativePanes(active = true): void {
+export function useMenuOccludesNativePanes(active = true, opts?: OcclusionOptions): void {
+  const holds = useHolds(active, opts)
   useEffect(() => {
-    if (!active) return
+    if (!holds) return
     return usePaneOcclusionStore.getState().acquireMenu()
-  }, [active])
+  }, [holds])
 }

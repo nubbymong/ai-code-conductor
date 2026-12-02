@@ -7,6 +7,7 @@ import type { AccountsSnapshot, ProviderId } from '../../../../shared/providers'
 import { useProviderAccountsStore, reviewerLine, reviewerNotice, providerView, reviewerBlockKind, confirmEachLaunchWhy, type StatusTone } from '../../../stores/providerAccountsStore'
 import { DialogCallout, DialogOverlay, DialogPanel } from '../../ui/Dialog'
 import { useFocusTrap } from '../../../hooks/useFocusTrap'
+import { PortalOnScreen } from '../../../stores/paneOcclusionStore'
 
 export type PillTone = 'default' | 'reviewer' | 'warn' | 'beta' | 'muted' | 'running'
 
@@ -202,12 +203,16 @@ export function AccountsModal({ labelledBy, testId, overlayTestId, width, role =
   useEffect(() => {
     panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
   }, [focusKey])
+  // PortalOnScreen: the modal stays on screen when the Settings tab behind it
+  // is hidden, so its overlay keeps the native panes hidden too.
   return createPortal(
-    <DialogOverlay testId={overlayTestId} z={z}>
-      <DialogPanel panelRef={panelRef} labelledBy={labelledBy} width={width} role={role} testId={testId}>
-        {children}
-      </DialogPanel>
-    </DialogOverlay>,
+    <PortalOnScreen>
+      <DialogOverlay testId={overlayTestId} z={z}>
+        <DialogPanel panelRef={panelRef} labelledBy={labelledBy} width={width} role={role} testId={testId}>
+          {children}
+        </DialogPanel>
+      </DialogOverlay>
+    </PortalOnScreen>,
     document.body,
   )
 }

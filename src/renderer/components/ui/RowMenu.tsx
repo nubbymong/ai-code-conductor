@@ -46,7 +46,9 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, trigger, w
 }) {
   const [open, setOpen] = useState(false)
   // While open, the native panes (browser, artifacts) step aside: they paint above HTML.
-  useMenuOccludesNativePanes(open)
+  // The menu is portalled onto document.body, so it stays on screen when its row's tab
+  // is hidden, and the hold stays with it (onBody).
+  useMenuOccludesNativePanes(open, { onBody: true })
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)

@@ -83,7 +83,9 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
 }) {
   const theme = useResolvedTheme()
   const panelRef = useRef<HTMLDivElement>(null)
-  useMenuOccludesNativePanes()
+  // Portalled onto document.body: it stays on screen when the Settings tab is
+  // hidden, so the hold does not follow the tab (onBody).
+  useMenuOccludesNativePanes(true, { onBody: true })
   const nameRef = useRef<HTMLInputElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
