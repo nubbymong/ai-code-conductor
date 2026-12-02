@@ -21,7 +21,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
@@ -99,7 +99,9 @@ describe('route: a CLI tab with a post-connect command goes through the session 
 
   it('a container is still a container, the legacy docker command included, and every other check is the tab\'s own', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.password })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'today', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}` })
+    // 2.1.3-beta.26 (planning #487): with a password sign-in the app can run, the command goes through too.
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' }, passwordSignIn: null })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
     expect(claudeTab({ ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.configUnderTmux })
   })

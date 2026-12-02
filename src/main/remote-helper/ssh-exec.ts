@@ -21,6 +21,13 @@
  * (`AICC-HASH <nonce> ...`, `AICC-RESULT <nonce> ...`); what a host's rc files
  * print before them is discarded, up to 64 KiB, as section 6 says.
  *
+ * 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+ * password is reached with the app's askpass (./askpass.ts): the runner's
+ * `signIn` gives that ssh its askpass variables, and its argv asks for key
+ * and password sign-in only, one password prompt, and a host key already
+ * known (execArgv `password`). Where the sign-in cannot run (signIn's
+ * refusal), no ssh starts and the result says why (`signInRefused`).
+ *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
  */
@@ -29,6 +36,7 @@ import type { ChildProcess, SpawnOptions } from 'child_process'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
 import { scriptCommand, type ScriptName } from './scripts'
+import type { SignInLease, SshSignIn } from './askpass'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -92,9 +100,20 @@ export interface ExecArgvOptions {
   version: [number, number] | null
   /** The machine's first connection (Add): a host key not known yet is
    *  accepted and kept, as a plain SSH tab does; every later exec takes only
-   *  the key known then. */
+   *  the key known then. Not with `password`. */
   firstConnection?: boolean
+  /** 2.1.3-beta.26 (planning #487): its config keeps a password, which the
+   *  app's askpass answers (./askpass.ts): BatchMode off (it would turn the
+   *  askpass off), one password prompt, key and password sign-in only (no
+   *  keyboard-interactive prompt, which the askpass would refuse and the
+   *  host count as a failed try), and only a host key already known, a
+   *  first connection's included, so a password is never sent to a key
+   *  seen for the first time. */
+  password?: boolean
 }
+
+/** The options a password sign-in adds (ExecArgvOptions.password). */
+export const PASSWORD_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPasswordPrompts=1', 'PreferredAuthentications=publickey,password']
 
 /**
  * ssh's arguments for one exec of `command` on `target`. Throws when the
@@ -104,8 +123,12 @@ export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: stri
   const problem = targetProblem(target)
   if (problem) throw new Error(`The machine cannot be reached through the session helper: ${problem}.`)
   const args = ['-a', '-x', '-T', '-e', 'none']
-  for (const f of FIXED) if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
-  args.push('-o', `StrictHostKeyChecking=${opts.firstConnection ? 'accept-new' : 'yes'}`)
+  for (const f of FIXED) {
+    if (opts.password && f.opt === 'BatchMode=yes') continue
+    if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
+  }
+  if (opts.password) for (const o of PASSWORD_OPTIONS) args.push('-o', o)
+  args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && !opts.password ? 'accept-new' : 'yes'}`)
   args.push('-p', String(target.port), '-l', target.user, '--', target.host, command)
   return args
 }
@@ -148,6 +171,14 @@ export interface ExecResult {
    *  before it had a process id. Set by the app alone, never read from
    *  anything ssh or the host printed. */
   notStarted?: true
+  /** 2.1.3-beta.26 (planning #487): no ssh started, because the machine's
+   *  saved password cannot be used now; why, in plain words (./askpass.ts).
+   *  Set by the app alone. */
+  signInRefused?: string
+  /** 2.1.3-beta.26 (planning #487): why the sign-in failed, as the app's
+   *  askpass saw it (a password the machine refused, a prompt it did not
+   *  answer); read for a Permission denied. Set by the app alone. */
+  signInNote?: string
 }
 
 /** sshFailure's words for an ssh that never started on this computer. A
@@ -181,12 +212,16 @@ export interface SshRunner {
   version(): Promise<[number, number] | null>
   spawn: SpawnFn
   env(): Record<string, string>
+  /** 2.1.3-beta.26 (planning #487): password sign-in for a machine whose
+   *  saved config keeps a password (./askpass.ts). Absent: key sign-in only. */
+  signIn?: SshSignIn
 }
 
 /** The runner of the real ssh. */
-export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env): SshRunner {
+export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env, signIn?: SshSignIn): SshRunner {
   let version: Promise<[number, number] | null> | null = null
   return {
+    ...(signIn ? { signIn } : {}),
     sshPath,
     version: () => {
       if (version) return version
@@ -214,13 +249,14 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
 }
 
 /** Why an exec's ssh failed, in plain words; null when ssh itself did not fail. */
-export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted'>): string | null {
+export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInRefused' | 'signInNote'>): string | null {
+  if (r.signInRefused) return r.signInRefused
   if (r.notStarted) return SSH_NOT_STARTED
   if (r.timedOut) return 'the machine did not answer in time'
   if (r.code !== 255) return null
   const t = r.stderr
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(t)) return 'its host key is not the one known for it (or not known yet): connect to it once with a plain SSH tab, then try again'
-  if (/Permission denied/i.test(t)) return 'it did not take a key sign-in (the session helper types no password or passphrase: a key with a passphrase works only through the ssh agent)'
+  if (/Permission denied/i.test(t)) return r.signInNote ?? KEY_SIGN_IN_REFUSED
   if (/Could not resolve|Name or service not known|No such host is known/i.test(t)) return 'its host name was not found'
   if (/Connection refused/i.test(t)) return 'it refused the connection'
   if (/timed out|No route to host|Network is unreachable/i.test(t)) return 'it did not answer'
@@ -248,9 +284,24 @@ export function exitText(r: Pick<ExecResult, 'code' | 'signal'>): string {
   return localSshEnd(r) ?? `exit ${r.code ?? 'unknown'}`
 }
 
-/** An authentication or host key failure: never tried again by itself (section 11). */
-export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
+/** sshFailure's words for a key sign-in the machine did not take. */
+export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (the session helper asks for no key passphrase: a key with a passphrase works only while the ssh agent holds it; a config that keeps a password signs in with it)'
+
+/** An authentication or host key failure, or a sign-in the app would not
+ *  start: never tried again by itself (section 11). */
+export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signInRefused'>): boolean {
+  if (r.signInRefused) return true
   return r.code === 255 && /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr)
+}
+
+/** The askpass of one ssh to `target` (SshRunner.signIn): a lease, a
+ *  refusal's words, or none (key sign-in). */
+async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null): Promise<{ lease: SignInLease | null; refused?: string }> {
+  if (!runner.signIn) return { lease: null }
+  const a = await runner.signIn.lease(target, version)
+  if (a === null) return { lease: null }
+  if ('refused' in a) return { lease: null, refused: a.refused }
+  return { lease: a }
 }
 
 /**
@@ -268,12 +319,19 @@ export async function runScript(
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
   const command = scriptCommand(script, values)
-  const args = execArgv(target, { version: await runner.version(), firstConnection: opts.firstConnection }, command)
+  const version = await runner.version()
+  // The target is checked (execArgv throws) before its saved password is read.
+  execArgv(target, { version }, command)
+  const signIn = await signInFor(runner, target, version)
+  if (signIn.refused !== undefined) return { code: null, stdout: '', stderr: '', timedOut: false, signInRefused: signIn.refused }
+  const lease = signIn.lease
+  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
-      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: runner.env() })
+      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
     } catch (err) {
+      lease?.end({ code: null, stderr: '' })
       resolve({ code: null, stdout: '', stderr: (err as Error).message.slice(0, STDERR_MAX), timedOut: false, notStarted: true })
       return
     }
@@ -300,7 +358,8 @@ export async function runScript(
       settled = true
       clearTimeout(timer)
       opts.signal?.removeEventListener('abort', stop)
-      resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}) })
+      const note = lease?.end({ code, stderr: err }) ?? null
+      resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}) })
     }
     // A spawn that failed (no process id) never started ssh.
     child.on('error', (e) => { err += e.message; done(null, child.pid === undefined) })
@@ -497,11 +556,18 @@ export async function openScriptStream(
   timeoutMs: number,
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
   const command = scriptCommand(script, values)
-  const args = execArgv(target, { version: await runner.version() }, command)
+  const version = await runner.version()
+  execArgv(target, { version }, command)
+  const signIn = await signInFor(runner, target, version)
+  // A saved password that cannot be used now: nothing starts, and no new try mends it by itself.
+  if (signIn.refused !== undefined) throw Object.assign(new Error(signIn.refused), { final: true })
+  const lease = signIn.lease
+  const args = execArgv(target, { version, password: lease !== null }, command)
   let child: ChildProcess
   try {
-    child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: runner.env() })
+    child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
   } catch (e) {
+    lease?.end({ code: null, stderr: '' })
     // No ssh found, or none that could be spawned: nothing started.
     throw Object.assign(new Error(SSH_NOT_STARTED), { final: false, startError: e instanceof Error ? e.message : String(e) })
   }
@@ -510,7 +576,10 @@ export async function openScriptStream(
   const result = new Promise<ExecResult>((resolve) => {
     let done = false
     const settle = (code: number | null, notStarted = false, signal?: string | null) => {
-      if (!done) { done = true; resolve({ code, stdout: '', stderr: err, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}) }) }
+      if (done) return
+      done = true
+      const note = lease?.end({ code, stderr: err }) ?? null
+      resolve({ code, stdout: '', stderr: err, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}) })
     }
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))
     // A spawn that failed (no process id) never started ssh.

@@ -53,7 +53,7 @@ import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-laun
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { FakeSsh, result } from './fake-ssh'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { HOOK_MODE_ENV } from '../../../src/main/session-helper/protocol'
@@ -153,7 +153,8 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
       const { shown, reachedNodePty } = await startCodex('cx-route', tab)
       expect(reachedNodePty).toBe(false)
       expect(ssh.calls).toHaveLength(0)
-      const why = HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]
+      // 2.1.3-beta.26 (planning #487): a password's reason names why its sign-in cannot run (here: none plugged in).
+      const why = `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''}`
       expect(shown).toContain(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${HELPER_ONLY_STEP[reason]}.`)
       expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
       expect(logs).toContain(`[remote-helper] cx-route: nothing started, because its provider (Codex) runs on other machines through the session helper only and ${why}`)

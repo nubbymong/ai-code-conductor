@@ -199,7 +199,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     await click(byTest('host-signin-here'))
-    expect(byTest('host-signin-problem')?.textContent).toMatch(/^No saved SSH config with key sign-in reaches Rocky/)
+    expect(byTest('host-signin-problem')?.textContent).toMatch(/^No saved SSH config that the session helper can use reaches Rocky/)
     expect(useSessionStore.getState().sessions.some((s) => s.remoteAccountSignIn)).toBe(false)
   })
 

@@ -52,7 +52,7 @@ export function openHostSignInTab(machine: HostMachineRef, profileId: string, pr
   const config = signInConfigFor(machine, useConfigStore.getState().configs)
   const where = machineLabel(machine)
   if (!config?.sshConfig) {
-    return { ok: false, why: `No saved SSH config with key sign-in reaches ${where}, so no sign-in tab can open there. Save one for it (no container), then try again.` }
+    return { ok: false, why: `No saved SSH config that the session helper can use reaches ${where}, so no sign-in tab can open there. Save one for it (no container), then try again.` }
   }
   const s = config.sshConfig
   const id = generateId()

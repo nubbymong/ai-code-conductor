@@ -1,5 +1,6 @@
 import { app, ipcMain, nativeTheme } from 'electron'
 import type { BrowserWindow } from 'electron'
+import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
 import { IPC } from '../../shared/ipc-channels'
 import { MACHINES_NO_ANSWER } from '../../shared/machines'
@@ -33,7 +34,10 @@ import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { RemoteMachines, fileStore } from '../remote-helper/machines'
 import { bundledHelperPaths, manifestSha256For, readBundledLinuxHelpers } from '../remote-helper/manifest'
-import { EXEC_TIMEOUT_MS, nodeSshRunner } from '../remote-helper/ssh-exec'
+import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
+import { AskpassBroker, savedPasswordFor, sshNames } from '../remote-helper/askpass'
+import { loadCredential } from '../credential-store'
+import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
 import { codexRemoteReview, registeredClaudeRemoteReview, setRemoteReviewDeps } from '../codex-review-mcp-tool'
@@ -141,7 +145,23 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   const recordsFile = instanceRecordPath('remote-machines.json', { isPackaged: app.isPackaged, userData: () => app.getPath('userData') })
   let machines: RemoteMachines | null = null
   if (platform === 'win32' && recordsFile) {
-    const runner = nodeSshRunner(() => sshProgram())
+    // 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+    // password signs in with it through the app's askpass: this computer's
+    // own session helper program, asked by ssh, answered by this run's
+    // askpass server (remote-helper/askpass.ts). The password is read from
+    // the credential store at each ssh and never put on a command line, in a
+    // variable or in a file.
+    const signIn = new AskpassBroker({
+      platform,
+      program: () => bundledHelperPath(where),
+      password: (t) => savedPasswordFor(readConfig('configs'), t, loadCredential),
+      names: sshNames((file, args, o, cb) => { execFile(file, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => sshProgram(), () => sshEnv(process.env)),
+      log: logInfo,
+    })
+    const runner = nodeSshRunner(() => sshProgram(), undefined, signIn)
+    // The local ssh's version for the route's first tab, read only while the switch is on.
+    // Asked after this returns, and never able to fail the doors' registration.
+    if (savedSettings()?.[REMOTE_SESSIONS_SETTING] === true) void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
       runner, store: fileStore(recordsFile), bundled: () => readBundledLinuxHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.

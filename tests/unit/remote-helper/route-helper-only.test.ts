@@ -9,7 +9,7 @@
  * does.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -55,9 +55,11 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
 describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   for (const [reason, over] of REASONS) {
     it(`${reason}: nothing starts, the reason is said, and the step that mends it`, () => {
+      // 2.1.3-beta.26 (planning #487): a password's reason names why its sign-in cannot run (here: none plugged in).
+      const detail = reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''
       // The same tab of a provider with a usual path takes it, for the same reason.
-      expect(claudeTab(over)).toEqual({ via: 'today', why: ROUTE_WHY[reason] })
-      expect(codexTab(over)).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason], step: HELPER_ONLY_STEP[reason] })
+      expect(claudeTab(over)).toEqual({ via: 'today', why: `${ROUTE_WHY[reason]}${detail}` })
+      expect(codexTab(over)).toEqual({ via: 'nothing', why: `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${detail}`, step: HELPER_ONLY_STEP[reason] })
     })
   }
 

@@ -2,8 +2,10 @@
  * The Linux machines added on the Machines page (2.1.3-beta.17, plan section
  * A2; ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half).
  *
- * Add, on a saved SSH config with key sign-in, in this order, each step only
- * once the one before it passed:
+ * Add, on a saved SSH config that signs in by key (or, from 2.1.3-beta.26,
+ * planning #487, with its saved password through the app's askpass, where
+ * the app can run that: ./askpass.ts), in this order, each step only once
+ * the one before it passed:
  *   1. prepare: nothing reaches the machine. The app checks its own Linux
  *      helpers against the installer's manifest and hands the renderer the
  *      question to ask (each file it may send, x86-64 and arm64, with its
@@ -67,6 +69,7 @@ import {
 } from './ssh-exec'
 import { LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper, type LinuxArch } from './manifest'
 import { readProbeRelease, readRecordRelease } from './os-release'
+import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
 import { REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
@@ -675,14 +678,25 @@ export class RemoteMachines {
       const label = typeof c.label === 'string' && c.label ? c.label.slice(0, 200) : `${String(s.username)}@${String(s.host)}`
       const shown = `${String(s.username)}@${String(s.host)}:${String(s.port)}`
       const problem = targetProblem(target)
+      // 2.1.3-beta.26 (planning #487): a saved password signs in through the
+      // app's askpass, where the app can run it now (askpass.ts).
+      const password = s.hasPassword === true ? this.passwordProblem() : null
       const why = problem ? `It cannot be added: ${problem}.`
-        : s.hasPassword === true ? 'It signs in with a password. The session helper uses key sign-in only in this preview.'
+        : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
           : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux machines only.'
             : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
               : undefined
       out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ? { why } : {}) })
     }
     return out
+  }
+
+  /** 2.1.3-beta.26 (planning #487): why a config that keeps a password cannot
+   *  sign in through the helper from this app now, or null when it can. */
+  private passwordProblem(): string | null {
+    const signIn = this.deps.runner.signIn
+    if (!signIn) return PASSWORD_SIGN_IN_ABSENT
+    try { return signIn.problem() } catch (err) { return (err as Error).message }
   }
 
   /** Step 1: the question, with a one-time token. Nothing reaches the machine. */
@@ -708,6 +722,8 @@ export class RemoteMachines {
     const key = `${p.target.user}@${p.target.host}:${p.target.port}`
     if (this.busy.has(key)) return { ok: false, message: 'That machine is being added already.' }
     if (this.findByTarget({ host: p.target.host, port: p.target.port, username: p.target.user })) return { ok: false, message: 'That machine is added already. Use Check.' }
+    // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
+    this.deps.runner.signIn?.retry(p.target)
     this.busy.add(key)
     try {
       const b = await this.deps.bundled()
@@ -737,6 +753,8 @@ export class RemoteMachines {
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
     const key = `${m.user}@${m.host}:${m.port}`
     if (this.busy.has(key)) return { ok: false, message: 'That machine is busy with another action.' }
+    // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
+    this.deps.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user })
     this.busy.add(key)
     try {
       const b = await this.deps.bundled()

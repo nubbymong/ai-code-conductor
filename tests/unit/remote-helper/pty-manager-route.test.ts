@@ -53,11 +53,12 @@ import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-
 import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { PLAIN_WHY, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
+import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
@@ -164,7 +165,8 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // through the helper (below); these two keep the usual path.
     ['a post-connect command with a sudo password saved for it', { ...SSH_TAB, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' }, true, MACHINE, ROUTE_WHY.sudo],
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, ROUTE_WHY.password],
+    // 2.1.3-beta.26 (planning #487): here the runner has no password sign-in (below: one that has).
+    ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, ROUTE_WHY.windowsHost],
     ['a machine not added', SSH_TAB, true, null, ROUTE_WHY.notAdded],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
@@ -206,7 +208,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['in a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, MACHINE, PLAIN_WHY.container!],
     ['whose post-connect command has a sudo password saved for it', { ...SSH_TAB, postCommand: 'sudo -i', sudoPassword: 'pw' }, MACHINE, ROUTE_WHY.sudo],
     ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    ['that signs in with a password', { ...SSH_TAB, password: 'pw' }, MACHINE, ROUTE_WHY.password],
+    ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {
     it(`a Terminal only tab ${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
@@ -281,6 +283,62 @@ describe('the launch carries the app\'s light or dark scheme, as the usual SSH l
     const asked = vi.fn(() => false)
     remoteTerminalEnv({ theme: 'light' }, asked)
     expect(asked).not.toHaveBeenCalled()
+  })
+})
+
+describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-beta.26, planning #487)', () => {
+  const PASSWORD_TAB: SSHOptions = { ...SSH_TAB, password: 'pw' }
+  /** The app's password sign-in, answering `problem` for the route. */
+  const signInOf = (problem: () => string | null): SshSignIn => ({ problem, lease: async () => null, retry: () => {}, close: async () => {} })
+
+  it('where the app can run its sign-in: through the session helper, as a key tab, and node-pty is not reached', async () => {
+    forgetRemoteHelperTab('route-password')
+    plugIn(true)
+    ssh.signIn = signInOf(() => null)
+    expect(spawnSsh('route-password', PASSWORD_TAB)).toBeNull()
+    expect(isRemoteHelperTab('route-password')).toBe(true)
+    expect(logs.some((l) => l.startsWith('[remote-helper] route-password: through the session helper on ops@rocky.lan:22'))).toBe(true)
+    await until(() => ssh.calls.length > 0)
+    killPty('route-password')
+  })
+
+  it('a Terminal only tab likewise', () => {
+    forgetRemoteHelperTab('route-password-shell')
+    plugIn(true)
+    ssh.signIn = signInOf(() => null)
+    expect(spawnSsh('route-password-shell', PASSWORD_TAB, { shellOnly: true })).toBeNull()
+    expect(isRemoteHelperTab('route-password-shell')).toBe(true)
+    killPty('route-password-shell')
+  })
+
+  const cannot: Array<[string, () => string | null, string]> = [
+    ['why it cannot run its sign-in now', () => 'the reason', 'the reason'],
+    ['the message of a sign-in that throws', () => { throw new Error('it broke') }, 'it broke'],
+  ]
+  for (const [name, problem, words] of cannot) {
+    it(`where it cannot: node-pty gets the same file, argv and options as with no remote helper, and the log names ${name}`, () => {
+      forgetRemoteHelperTab('route-password-not')
+      setRemoteHelperDeps(null)
+      const before = spawnSsh('route-password-not', PASSWORD_TAB)
+      expect(before, 'the usual path reached node-pty').not.toBeNull()
+      plugIn(true)
+      ssh.signIn = signInOf(problem)
+      expect(spawnSsh('route-password-not', PASSWORD_TAB)).toEqual(before)
+      expect(ssh.calls).toHaveLength(0)
+      expect(logs).toContain(`[remote-helper] route-password-not: the usual SSH path, because ${ROUTE_WHY.password}: ${words}`)
+      expect(isRemoteHelperTab('route-password-not')).toBe(false)
+    })
+  }
+
+  it('a key tab is not asked about it', () => {
+    forgetRemoteHelperTab('route-password-key')
+    plugIn(true)
+    const problem = vi.fn(() => 'the reason')
+    ssh.signIn = signInOf(problem)
+    // The sign-in is asked for every helper route; a key tab's route ignores it.
+    expect(spawnSsh('route-password-key', SSH_TAB)).toBeNull()
+    expect(isRemoteHelperTab('route-password-key')).toBe(true)
+    killPty('route-password-key')
   })
 })
 

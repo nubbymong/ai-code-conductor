@@ -21,6 +21,8 @@ import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 
 const SHA = 'a'.repeat(64)
 const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
@@ -220,6 +222,46 @@ describe('remote machines: the Add list', () => {
     expect(c[1].why).toMatch(/password/)
     expect(c[2].why).toMatch(/Windows/)
     expect(c[3].why).toMatch(/host name/)
+  })
+})
+
+describe('remote machines: a config that keeps a password (2.1.3-beta.26, planning #487)', () => {
+  /** A sign-in the app can run, which keeps each target the user pressed Add or Check for. */
+  function signInOf(retried: SshTarget[], problem: string | null = null): SshSignIn {
+    return { problem: () => problem, lease: async () => null, retry: (t) => { retried.push(t) }, close: async () => {} }
+  }
+
+  it('is offered where the app can run its sign-in, and is added as a key config is', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    ssh.signIn = signInOf([])
+    const m = machines(ssh)
+    expect(m.candidates(CONFIGS).map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', true], ['cfg-win', false], ['cfg-bad', false]])
+    const q = await m.prepare(CONFIGS, 'cfg-pass')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    expect(m.list().map((x) => [x.host, x.user])).toEqual([['pi.lan', 'pi']])
+  })
+
+  it('Add and Check are the user\'s own press: a password the machine refused earlier is tried again, and only then', async () => {
+    const retried: SshTarget[] = []
+    const ssh = new FakeSsh(linuxHost())
+    ssh.signIn = signInOf(retried)
+    const m = machines(ssh)
+    const PI = { host: 'pi.lan', port: 22, user: 'pi' }
+    const q = await m.prepare(CONFIGS, 'cfg-pass')
+    if (!q.ok) throw new Error(q.message)
+    // Asking the question is no press of Add.
+    expect(retried).toEqual([])
+    await m.add(q.token)
+    expect(retried).toEqual([PI])
+    // A token with no question asked is not one either.
+    await m.add('f'.repeat(32))
+    expect(retried).toEqual([PI])
+    const did = m.list()[0].did
+    expect((await m.check(did)).ok).toBe(true)
+    expect(retried).toEqual([PI, PI])
+    await m.check('0'.repeat(32))
+    expect(retried).toEqual([PI, PI])
   })
 })
 

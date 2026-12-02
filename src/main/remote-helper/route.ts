@@ -4,7 +4,8 @@
  * SSH path unchanged, and the log says why in one line.
  *
  * Through the helper: the switch is on (Windows), the tab is a Claude Code
- * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key,
+ * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key
+ * (or, from 2.1.3-beta.26, with its config's saved password: below),
  * has no container and no Windows host (a post-connect command: below), and its
  * host, port and user are a machine added on the Machines page, checked, and
  * holding this build's helper. The SSH branch refuses a provider it does not
@@ -59,6 +60,15 @@
  * keeps the usual path, which starts the CLI inside that shell, where the
  * helper would start it only after that shell ends.
  *
+ * 2.1.3-beta.26 (planning #487; ADR-030 probe P2): a tab whose config keeps
+ * a password goes through the helper too, on the same checks: its machine's
+ * ssh signs in with that password through the app's askpass (./askpass.ts),
+ * so the machine was added and checked with it. It keeps the usual path
+ * only where the app cannot run that sign-in now (`passwordSignIn`: no
+ * session helper program on this computer, one in a folder whose name has a
+ * letter outside ASCII, which the Windows ssh client cannot start, or an ssh
+ * older than 8.4), and the reason names which.
+ *
  * This file imports nothing of Electron.
  */
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
@@ -66,6 +76,9 @@ import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import { postCommandOpensShell } from '../../shared/post-connect-shape'
 import type { HolderKind } from './scripts'
+import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
+
+export { PASSWORD_SIGN_IN_ABSENT }
 
 export type Route =
   | { via: 'helper'; machine: RemoteMachineRecord; kind: HolderKind }
@@ -106,6 +119,11 @@ export interface RouteInput {
    *  through the helper only (ProviderRemoteLaunch.helperOnly: Codex), so it
    *  never takes the usual path. Absent or false: it may. */
   helperOnly?: boolean
+  /** 2.1.3-beta.26 (planning #487): why a tab whose config keeps a password
+   *  cannot sign in through the helper now (askpass.ts SshSignIn.problem),
+   *  or null when it can. Absent: no password sign-in is plugged in, so such
+   *  a tab keeps the usual path. */
+  passwordSignIn?: string | null
 }
 
 /** Why each tab takes the usual path, as the log line says it. */
@@ -130,7 +148,10 @@ export const ROUTE_WHY = {
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
    *  where the usual path starts the CLI inside it. */
   postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends',
-  password: 'it signs in with a password; the session helper uses key sign-in only in this preview',
+  /** 2.1.3-beta.26 (planning #487): a config that keeps a password, where
+   *  the app cannot run its sign-in through the helper now; the route adds
+   *  why after a colon (RouteInput.passwordSignIn). */
+  password: 'it signs in with a password, which the session helper cannot use from this app now',
   windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
@@ -169,7 +190,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   sudo: 'remove its config\'s saved sudo password, then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
-  password: 'set its config to sign in with a key, then Restart',
+  password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsHost: 'point its config at a Linux machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
@@ -197,8 +218,9 @@ export function routeSshTab(i: RouteInput): Route {
   // A marked tab never takes the usual path: it would start a second CLI
   // under tmux beside the one its holder keeps. A helper-only tab has none
   // (decided Q1): its note says the step that mends it.
-  const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end): Route => {
-    const why = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
+  const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end, detail?: string): Route => {
+    const words = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
+    const why = detail ? `${words}: ${detail}` : words
     if (marked) return { via: 'nothing', why, step }
     return helperOnly ? { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] } : { via: 'today', why }
   }
@@ -216,7 +238,12 @@ export function routeSshTab(i: RouteInput): Route {
   // command's own sudo prompt; the helper types none.
   const postCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
   if (postCommand && ssh.sudoPassword) return today('sudo')
-  if (ssh.password) return today('password')
+  // 2.1.3-beta.26 (planning #487): a saved password signs in through the
+  // app's askpass, where the app can run it now.
+  if (ssh.password) {
+    const problem = i.passwordSignIn === undefined ? PASSWORD_SIGN_IN_ABSENT : i.passwordSignIn
+    if (problem !== null) return today('password', MARKED_STEP.end, problem)
+  }
   if (ssh.remoteOs === 'windows') return today('windowsHost')
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)

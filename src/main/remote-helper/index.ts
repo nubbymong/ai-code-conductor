@@ -132,6 +132,15 @@ export interface RemoteWatchdogDeps {
 
 let deps: RemoteHelperDeps | null = null
 
+/** 2.1.3-beta.26 (planning #487): the route's password sign-in input: why the
+ *  runner's askpass cannot run a saved password now, or null when it can;
+ *  nothing when the runner has none (such a tab keeps the usual path). */
+function passwordSignInOf(d: RemoteHelperDeps): { passwordSignIn?: string | null } {
+  const signIn = d.runner.signIn
+  if (!signIn) return {}
+  try { return { passwordSignIn: signIn.problem() } } catch (err) { return { passwordSignIn: (err as Error).message } }
+}
+
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
 }
@@ -580,6 +589,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
       helperOnly,
+      // 2.1.3-beta.26 (planning #487): a saved password signs in through the app's askpass.
+      ...passwordSignInOf(d),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
@@ -998,7 +1009,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   let route: Route
   try {
     // As a plain SSH tab: the sign-in ends with its tab, and no tmux question applies.
-    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256 })
+    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d) })
   } catch (err) {
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
   }

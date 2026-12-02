@@ -16,7 +16,7 @@
  * never by an argument, and nothing of any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, PLAIN_WHY, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
@@ -96,7 +96,8 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     ['the app not on Windows', { platform: 'darwin' }, ROUTE_WHY.platform],
     ['a container (its Runtime)', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } } }, PLAIN_WHY.container!],
     ['a container (a legacy docker post-connect command)', { ssh: { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash' } }, PLAIN_WHY.container!],
-    ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, ROUTE_WHY.password],
+    // 2.1.3-beta.26 (planning #487): with no password sign-in plugged in (route-password.test.ts: with one).
+    ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a Windows host', { ssh: { ...PERSISTENT, remoteOs: 'windows' } }, ROUTE_WHY.windowsHost],
     ['a machine not added', { machine: undefined }, ROUTE_WHY.notAdded],
     ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked],

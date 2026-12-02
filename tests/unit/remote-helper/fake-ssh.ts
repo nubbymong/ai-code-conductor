@@ -16,12 +16,15 @@ import type { ChildProcess } from 'child_process'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 
 export interface ExecCall {
   script: ScriptName
   values: string[]
   args: string[]
   stdin: Buffer
+  /** The environment ssh was started with (2.1.3-beta.26, planning #487: the askpass variables). */
+  env?: Record<string, string>
 }
 
 /** What one exec prints and how it exits. */
@@ -101,16 +104,18 @@ export class FakeSsh implements SshRunner {
   readonly children: FakeChild[] = []
   private nextPid = 40000
   version: () => Promise<[number, number] | null> = async () => [9, 5]
+  /** 2.1.3-beta.26 (planning #487): a test's password sign-in; none by default (key sign-in only). */
+  signIn?: SshSignIn
   constructor(public host: FakeHost) {}
   sshPath(): string { return 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }
   env(): Record<string, string> { return { PATH: 'C:\\Windows' } }
   scripts(): ScriptName[] { return this.calls.map((c) => c.script) }
 
-  spawn = ((_file: string, args: readonly string[]): ChildProcess => {
+  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess => {
     const child = new FakeChild(this.nextPid++)
     this.children.push(child)
     const { script, values } = parseCommand(args[args.length - 1])
-    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0) }
+    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), ...(opts?.env ? { env: { ...opts.env } } : {}) }
     this.calls.push(call)
     if (script === 'bridge') {
       const nonce = values[0]
