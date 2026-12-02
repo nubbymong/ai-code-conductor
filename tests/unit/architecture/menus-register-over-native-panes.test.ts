@@ -22,17 +22,25 @@
 //
 // WHO OWNS IT: the nearest enclosing function with a PascalCase name (a
 // function declaration, or a function given to a const, directly or through
-// memo/forwardRef). That component REGISTERS when it calls
-// `useOccludesNativePanes` or `useMenuOccludesNativePanes` somewhere in its
-// body, or renders a component (by name, from any file here) that registers:
-// a backdrop drawn beside the panel component that holds the registration is
-// covered by it. A layer drawn in a component that does not register is a
-// failure, unless the component is on the allow-list below with its reason.
-// The check is per component, not per branch or per open state: a component
-// that registers anywhere in its body passes, so the hook's `active` argument
-// must be the menu's own open state (the occlusion tests check that).
-// An allow-list entry that no longer names an unregistered layer fails too, so
-// the list cannot rot.
+// memo/forwardRef).
+//
+// WHEN A LAYER IS COVERED, in three ways:
+//  1. its owner calls a hook with no argument (or `true`): the flag is held for
+//     as long as the owner is mounted, so every layer it draws is covered;
+//  2. a component that registers WRAPS the layer (a `<DialogOverlay>` around a
+//     panel) or sits INSIDE the layer's own element. A component that registers
+//     elsewhere in the same owner, in another branch, does NOT cover it: that
+//     was how SetupDialog's "Loading..." backdrop passed without a flag;
+//  3. its owner calls a hook with a state (`open`, `menu !== null`): the flag is
+//     held only while that state holds. This is the one that can drift, because
+//     a layer added later is covered only if it too is drawn while that state
+//     holds. So each such owner is PINNED below to the number of layers that
+//     rest on its hook: adding a layer to it fails the test until someone has
+//     checked the new layer is drawn only while the hook's state holds (or
+//     wrapped it in a component that registers) and has updated the pin.
+// A layer no case covers is a failure, unless its component is on the
+// allow-list below with its reason. An allow-list entry or a pin that no longer
+// names what it says fails too, so neither list can rot.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -55,6 +63,29 @@ const ALLOWED: Record<string, string> = {
     'not mounted anywhere in the app: nothing imports it',
   'src/renderer/onboarding/OnboardingHarness.tsx#BackToSetup':
     'a status card that stays up for as long as setup steps aside for a terminal (minutes, not a menu); holding the flag would freeze any pane as a still image for all that time',
+  'src/renderer/components/ResumeSessionsPrompt.tsx#ResumeSessionsPrompt':
+    'the startup resume card: not a menu, and the user may leave it up while they work (it has no outside-click dismiss); holding the flag would freeze every pane as a still image, and park a pane opened meanwhile, until the card is answered',
+  'src/renderer/components/tokenomics/SessionDetailDrawer.tsx#SessionDetailDrawer':
+    'draws only the drawer scrim; DrawerContent, rendered under the same `selected` check, draws the panel and holds the flag for exactly as long as the drawer is mounted',
+}
+
+/**
+ * Components whose layers rest on a hook called with a state (case 3 in the
+ * header), pinned to the number of layers that rest on it. Each note says
+ * which layers those are and why the state is the right one. Keyed like ALLOWED.
+ */
+const PINNED: Record<string, number> = {
+  'src/renderer/components/ui/RowMenu.tsx#RowMenu': 1, // the menu panel, drawn only while `open`
+  'src/renderer/components/Sidebar.tsx#Sidebar': 1, // the + New menu, drawn only while showNewMenu
+  'src/renderer/components/TabBar.tsx#TabBar': 1, // the tab's menu, drawn only while `menu` is set
+  'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
+  'src/renderer/components/CanvasHistoryControl.tsx#CanvasHistoryControl': 1, // the history menu, only while `open`
+  'src/renderer/components/ConductorServicesPanel.tsx#ConductorServicesPanel': 1, // the services popover, only while `open`
+  'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': 1, // the account overflow, only while `open`
+  'src/renderer/components/command-bar/NotesTool.tsx#NotesTool': 2, // the popover and its backdrop, only while a note is open
+  'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': 2, // the notice and its backdrop, only while `open`
+  'src/renderer/components/TipCard.tsx#TipCard': 3, // the card itself (long-lived, deliberately NOT held) and the overflow menu with its backdrop (only while overflowOpen)
+  'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': 3, // the dialog card and the two frames around it: held while first-run or expanded; the collapsed help card is a corner card the app stays usable beside, deliberately NOT held
 }
 
 type N = { type: string; loc?: { start: { line: number } }; [k: string]: any }
@@ -131,8 +162,27 @@ function attrValueStrings(attr: N): string[] {
   return []
 }
 
-interface Layer { line: number; what: string }
+interface Layer {
+  line: number
+  what: string
+  /**
+   * The names of the components that could register this layer: the ones that
+   * WRAP it (a `<DialogOverlay>` around a panel, within the same function),
+   * the ones that sit INSIDE its own element, and the element's own name. A
+   * layer that is not an element (a style object built first) has no element:
+   * every component its function renders counts.
+   */
+  via: Set<string>
+}
 interface Owner { file: string; component: string; node: N | null; layers: Layer[] }
+
+/** How a component calls the registration hooks. */
+type Calls =
+  | 'none'
+  /** No argument, or `true`: held for as long as the component is mounted. */
+  | 'always'
+  /** With a state (`open`, `menu !== null`): held only while that state holds. */
+  | 'conditional'
 
 /** The PascalCase function that owns a node: the nearest enclosing one. */
 function ownerOf(ancestors: N[]): { name: string; node: N } | null {
@@ -145,21 +195,41 @@ function ownerOf(ancestors: N[]): { name: string; node: N } | null {
   return null
 }
 
-const callsHook = (fn: N): boolean => {
-  let yes = false
-  walk(fn, (n) => { if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && HOOKS.has(n.callee.name)) yes = true })
-  return yes
+const hookCalls = (fn: N): Calls => {
+  let kind: Calls = 'none'
+  walk(fn, (n) => {
+    if (n.type !== 'CallExpression' || n.callee?.type !== 'Identifier' || !HOOKS.has(n.callee.name)) return
+    const arg = n.arguments?.[0]
+    const always = !arg || (arg.type === 'BooleanLiteral' && arg.value === true)
+    if (always) kind = 'always'
+    else if (kind === 'none') kind = 'conditional'
+  })
+  return kind
 }
 
-/** The JSX element names a function renders (`<Foo>`, not `<div>`). */
-const rendered = (fn: N): Set<string> => {
+/** The JSX element names a node renders (`<Foo>`, not `<div>`). */
+const rendered = (node: N): Set<string> => {
   const out = new Set<string>()
-  walk(fn, (n) => { if (n.type === 'JSXOpeningElement' && n.name?.type === 'JSXIdentifier' && isPascal(n.name.name)) out.add(n.name.name) })
+  walk(node, (n) => { if (n.type === 'JSXOpeningElement' && n.name?.type === 'JSXIdentifier' && isPascal(n.name.name)) out.add(n.name.name) })
   return out
 }
 
-/** Every component under src/renderer that draws a layer, with whether it registers. */
-function scan(): Array<Owner & { registers: boolean }> {
+const pascalNameOf = (el: N): string | undefined => {
+  const name = el.openingElement?.name
+  return name?.type === 'JSXIdentifier' && isPascal(name.name) ? name.name : undefined
+}
+
+interface Scanned extends Owner {
+  /** How the owner calls the hooks. */
+  calls: Calls
+  /** The layers no component wraps or holds that registers: they rest on the owner's own hook, or on nothing. */
+  bare: Layer[]
+  /** The owner draws a layer that nothing registers for. */
+  unregistered: boolean
+}
+
+/** Every component under src/renderer that draws a layer, and how its layers are covered. */
+function scan(): Scanned[] {
   const owners = new Map<string, Owner>()
   /** Every component, by name, whether or not it draws a layer: what it renders, and whether it calls a hook. */
   const components: Array<{ name: string; calls: boolean; renders: Set<string> }> = []
@@ -169,12 +239,15 @@ function scan(): Array<Owner & { registers: boolean }> {
     walk(program, (n, ancestors) => {
       if (FUNCTIONS.has(n.type)) {
         const name = functionName(n, ancestors)
-        if (isPascal(name)) components.push({ name, calls: callsHook(n), renders: rendered(n) })
+        if (isPascal(name)) components.push({ name, calls: hookCalls(n) !== 'none', renders: rendered(n) })
       }
     })
     walk(program, (n, ancestors) => {
       let what: string | null = null
+      /** The element the layer is drawn by, when there is one. */
+      let element: N | null = null
       if (n.type === 'JSXOpeningElement') {
+        element = ancestors[ancestors.length - 1] ?? null
         for (const attr of n.attributes ?? []) {
           if (attr.type !== 'JSXAttribute') continue
           const name = attr.name?.name
@@ -187,13 +260,27 @@ function scan(): Array<Owner & { registers: boolean }> {
         }
       } else if (isPositionFixed(n)) {
         what = "position: 'fixed'"
+        for (let i = ancestors.length - 1; i > 0; i--) {
+          if (ancestors[i].type === 'JSXOpeningElement') { element = ancestors[i - 1]; break }
+        }
       }
       if (!what) return
       const owner = ownerOf(ancestors)
       const component = owner?.name ?? '(module)'
       const key = `${file}#${component}`
       const entry = owners.get(key) ?? { file, component, node: owner?.node ?? null, layers: [] }
-      entry.layers.push({ line: n.loc?.start.line ?? 0, what })
+      const via = new Set<string>()
+      if (element?.type === 'JSXElement') {
+        const from = owner ? ancestors.lastIndexOf(owner.node) + 1 : 0
+        for (const a of ancestors.slice(from)) {
+          const wrapper = a.type === 'JSXElement' ? pascalNameOf(a) : undefined
+          if (wrapper) via.add(wrapper)
+        }
+        for (const inner of rendered(element)) via.add(inner)
+      } else if (owner) {
+        for (const r of rendered(owner.node)) via.add(r)
+      }
+      entry.layers.push({ line: n.loc?.start.line ?? 0, what, via })
       owners.set(key, entry)
     })
   }
@@ -207,15 +294,18 @@ function scan(): Array<Owner & { registers: boolean }> {
       if ([...c.renders].some((r) => registering.has(r))) { registering.add(c.name); grew = true }
     }
   }
-  return [...owners.values()].map((o) => ({
-    ...o,
-    registers: !!o.node && (callsHook(o.node) || [...rendered(o.node)].some((r) => registering.has(r))),
-  }))
+  return [...owners.values()].map((o) => {
+    const calls = o.node ? hookCalls(o.node) : 'none'
+    const bare = o.layers.filter((l) => ![...l.via].some((v) => registering.has(v)))
+    return { ...o, calls, bare, unregistered: calls === 'none' && bare.length > 0 }
+  })
 }
 
 const found = scan()
-const unregistered = found.filter((o) => !o.registers)
+const unregistered = found.filter((o) => o.unregistered)
 const keyOf = (o: Owner) => `${o.file}#${o.component}`
+/** The owners with layers that rest on a hook called with a state (case 3 in the header), and how many. */
+const reliant = found.filter((o) => o.calls === 'conditional' && o.bare.length > 0)
 
 describe('menus, popovers and backdrops register over the native panes', () => {
   it('the scan reads the app: it finds the layers it must (a broken scan cannot pass empty)', () => {
@@ -233,7 +323,7 @@ describe('menus, popovers and backdrops register over the native panes', () => {
   it('every component that draws a menu, popover or backdrop registers, or is allowed with a reason', () => {
     const offenders = unregistered
       .filter((o) => !(keyOf(o) in ALLOWED))
-      .map((o) => `${keyOf(o)} (${o.layers.map((l) => `line ${l.line}: ${l.what}`).join('; ')})`)
+      .map((o) => `${keyOf(o)} (${o.bare.map((l) => `line ${l.line}: ${l.what}`).join('; ')})`)
     expect(offenders, 'call useMenuOccludesNativePanes(open) in the menu component (or useOccludesNativePanes() for a dialog)').toEqual([])
   })
 
@@ -242,5 +332,22 @@ describe('menus, popovers and backdrops register over the native panes', () => {
     const stale = Object.keys(ALLOWED).filter((k) => !live.has(k))
     expect(stale, 'remove these entries: they register now, or no longer draw a layer').toEqual([])
     for (const [k, why] of Object.entries(ALLOWED)) expect(why.trim().length, k).toBeGreaterThan(20)
+  })
+
+  it('every layer that rests on a hook called with a state is pinned, at exactly the count it has', () => {
+    const wrong = reliant
+      .filter((o) => PINNED[keyOf(o)] !== o.bare.length)
+      .map((o) => `${keyOf(o)}: ${o.bare.length} layer(s) rest on its hook (${o.bare.map((l) => `line ${l.line}: ${l.what}`).join('; ')}), pinned at ${PINNED[keyOf(o)] ?? 'nothing'}`)
+    expect(
+      wrong,
+      "a layer was added to (or taken from) a component whose hook holds only while a state is true: check the layer is drawn only while that state holds, or wrap it in a component that registers, then update PINNED",
+    ).toEqual([])
+  })
+
+  it('every pin still names a component that draws that many layers on a hook called with a state', () => {
+    const live = new Set(reliant.map(keyOf))
+    const stale = Object.keys(PINNED).filter((k) => !live.has(k))
+    expect(stale, 'remove these pins: the component no longer rests on a hook called with a state, or draws no layer').toEqual([])
+    for (const [k, n] of Object.entries(PINNED)) expect(Number.isInteger(n) && n > 0, k).toBe(true)
   })
 })

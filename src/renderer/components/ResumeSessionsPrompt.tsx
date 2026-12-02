@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import { DialogButton } from './ui/Dialog'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { launchBlockedTabText, launchBlockedTag, useLaunchGateSettings, type LaunchGateConfig } from '../hooks/useLaunchConfig'
 
 /** Who keeps the conversations of these sessions resumable, by provider (a
@@ -49,8 +48,11 @@ export default function ResumeSessionsPrompt({
   onRefresh?: () => Promise<void> | void
 }) {
   const [entering, setEntering] = useState(false)
-  // A card, not a modal: native panes step aside behind a still image while it is up.
-  useMenuOccludesNativePanes()
+  // NOT registered with the native-pane occlusion store: this is a card the user may
+  // leave up while they work, not a menu or a dialog. Holding the flag for its life
+  // would freeze every pane as a still image, and park a pane opened meanwhile (a
+  // blank placeholder) until the card is answered. The architecture guard lists it
+  // as a justified exception.
   const [refreshing, setRefreshing] = useState(false)
   const count = sessions.length
   const launchGate = useLaunchGateSettings()
