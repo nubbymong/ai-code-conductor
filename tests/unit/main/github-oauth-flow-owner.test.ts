@@ -9,7 +9,10 @@
  * meanwhile is neither checked nor saved. A live window's sign-in is
  * untouched: a navigation its own guard stops, an in-page navigation, a
  * sub-frame's failed load, and another window going leave it running, and it
- * saves when GitHub grants it. The re-authorize flow is tied the same way.
+ * saves when GitHub grants it. The re-authorize flow is tied the same way, and
+ * every sign-in of a window that goes is cancelled, not only its first. A
+ * webContents that is already destroyed starts none. A poll that throws (the
+ * code expired, or was denied) ends its flow and frees its window's listeners.
  *
  * GitHub is a fake that answers like the real loop (oauth-device-flow.ts):
  * the poll checks for a cancel, waits a turn, checks again, then asks GitHub.
@@ -50,6 +53,8 @@ const h = vi.hoisted(() => {
     exchangeGate: null as null | { p: Promise<void>; open: () => void },
     /** Held, the account check of a token waits for it. */
     verifyGate: null as null | { p: Promise<void>; open: () => void },
+    /** The codes whose poll throws, as GitHub's own answer does: the error it names. */
+    pollFails: new Map<string, string>(),
     /** The tokens the account check was asked about. */
     verified: [] as string[],
     /** The tokens the store was asked to save. */
@@ -120,6 +125,8 @@ vi.mock('../../../src/main/github/auth/oauth-device-flow', () => ({
       if (isCancelled()) return { error: 'cancelled' }
       await new Promise((r) => setTimeout(r, 0))
       if (isCancelled()) return { error: 'cancelled' }
+      const failure = h.pollFails.get(code)
+      if (failure) throw new Error(`OAuth error: ${failure}`)
       const token = h.granted.get(code)
       if (token) {
         if (h.exchangeGate) await h.exchangeGate.p
@@ -243,6 +250,7 @@ beforeEach(async () => {
   h.handlers.clear()
   h.codes = 0
   h.granted.clear()
+  h.pollFails.clear()
   h.startGate = null
   h.exchangeGate = null
   h.verifyGate = null
@@ -266,13 +274,16 @@ afterEach(() => {
   for (const line of h.logs) expect(line).not.toContain('granted-token')
 })
 
+/** Each way a window's document goes, with the arguments its event carries. */
+const DOCUMENT_GONE = [
+  ['a reload or navigation commits in its main frame', 'did-navigate', [{}, 'app://reloaded', 200, 'OK']],
+  ['its renderer crashes', 'render-process-gone', [{}, { reason: 'crashed', exitCode: 1 }]],
+  ['its webContents is destroyed', 'destroyed', []],
+  ['an error page takes its main frame', 'did-fail-load', [{}, -105, 'NAME_NOT_RESOLVED', 'app://x', true]],
+] as const
+
 describe('a sign-in whose window document goes is cancelled (#504)', () => {
-  it.each([
-    ['a reload or navigation commits in its main frame', 'did-navigate', [{}, 'app://reloaded', 200, 'OK']],
-    ['its renderer crashes', 'render-process-gone', [{}, { reason: 'crashed', exitCode: 1 }]],
-    ['its webContents is destroyed', 'destroyed', []],
-    ['an error page takes its main frame', 'did-fail-load', [{}, -105, 'NAME_NOT_RESOLVED', 'app://x', true]],
-  ] as const)('%s: the poll answers cancelled, and a token granted after it saves nothing', async (_what, event, args) => {
+  it.each(DOCUMENT_GONE)('%s: the poll answers cancelled, and a token granted after it saves nothing', async (_what, event, args) => {
     const w = current
     const flow = await start()
     const answer = poll(flow!.flowId)
@@ -377,6 +388,83 @@ describe('a sign-in whose window document goes is cancelled (#504)', () => {
     w.webContents.on = (() => { throw new Error('gone') }) as never
     expect(await start()).toBeNull()
     expect(h.calls).not.toContain('requestDeviceCode')
+    expect(listeners(w)).toEqual([0, 0, 0, 0])
+  })
+
+  it('a webContents that is already destroyed starts no sign-in, and none is watched', async () => {
+    ;(h.config.authProfiles as Record<string, unknown>).p1 = {
+      id: 'p1', kind: 'oauth', label: 'octo-user', username: 'octo-user', scopes: ['repo'], capabilities: [], createdAt: 0, lastVerifiedAt: 0, expiryObservable: false,
+    }
+    const w = current
+    // The window itself is still there (the sender check passes); its webContents is not.
+    w.webContents.isDestroyed = () => true
+    expect(await start()).toBeNull()
+    expect(await reauth('p1')).toEqual({ ok: false, error: 'cancelled' })
+    expect(h.calls).not.toContain('requestDeviceCode')
+    expect(listeners(w)).toEqual([0, 0, 0, 0])
+  })
+
+  it.each(DOCUMENT_GONE)('%s: every sign-in of the window is cancelled, not only the first', async (_what, event, args) => {
+    const w = current
+    const first = await start()
+    const second = await start()
+    const answers = [poll(first!.flowId), poll(second!.flowId)]
+    await turns()
+    w.webContents.emit(event, ...args)
+    grant(first!.flowId)
+    grant(second!.flowId)
+    expect(await Promise.all(answers)).toEqual([{ ok: false, error: 'cancelled' }, { ok: false, error: 'cancelled' }])
+    await turns()
+    expect(h.verified).toEqual([])
+    expect(h.saved).toEqual([])
+    expect(await poll(first!.flowId)).toEqual({ ok: false, error: 'not-found' })
+    expect(await poll(second!.flowId)).toEqual({ ok: false, error: 'not-found' })
+    expect(listeners(w)).toEqual([0, 0, 0, 0])
+  })
+
+  it('a sign-in and a re-authorize of one window are both cancelled when it goes', async () => {
+    ;(h.config.authProfiles as Record<string, unknown>).p1 = {
+      id: 'p1', kind: 'oauth', label: 'octo-user', username: 'octo-user', scopes: ['repo'], capabilities: [], createdAt: 0, lastVerifiedAt: 0, expiryObservable: false,
+    }
+    const w = current
+    const signIn = await start()
+    const again = await reauth('p1')
+    const answers = [poll(signIn!.flowId), poll(again.flow!.flowId)]
+    await turns()
+    w.webContents.emit('destroyed')
+    grant(signIn!.flowId)
+    grant(again.flow!.flowId)
+    expect(await Promise.all(answers)).toEqual([{ ok: false, error: 'cancelled' }, { ok: false, error: 'cancelled' }])
+    await turns()
+    expect(h.saved).toEqual([])
+    expect(listeners(w)).toEqual([0, 0, 0, 0])
+  })
+})
+
+describe('a poll that throws ends its flow (#504)', () => {
+  it('an expired or denied code leaves no flow to poll again and no listener on its window', async () => {
+    const w = current
+    const flow = await start()
+    expect(listeners(w)).toEqual([1, 1, 1, 1])
+    h.pollFails.set(flow!.flowId, 'expired_token')
+    expect(await poll(flow!.flowId)).toEqual({ ok: false, error: 'Error: OAuth error: expired_token' })
+    expect(h.saved).toEqual([])
+    expect(listeners(w)).toEqual([0, 0, 0, 0])
+    expect(await poll(flow!.flowId)).toEqual({ ok: false, error: 'not-found' })
+  })
+
+  it("one sign-in of a window failing leaves the window's other sign-in, and its listeners, running", async () => {
+    const w = current
+    const failing = await start()
+    const other = await start()
+    h.pollFails.set(failing!.flowId, 'access_denied')
+    expect(await poll(failing!.flowId)).toEqual({ ok: false, error: 'Error: OAuth error: access_denied' })
+    expect(listeners(w)).toEqual([1, 1, 1, 1])
+    const answer = poll(other!.flowId)
+    await turns()
+    const token = grant(other!.flowId)
+    expect(await answer).toEqual({ ok: true, profileId: 'profile-new' })
+    expect(h.saved).toEqual([token])
     expect(listeners(w)).toEqual([0, 0, 0, 0])
   })
 })

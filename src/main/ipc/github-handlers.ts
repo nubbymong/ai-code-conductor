@@ -179,8 +179,10 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   })()
 
   const activeFlows = new Map<string, OAuthFlow>()
-  /** The flows whose code GitHub has exchanged for a token, while the account
-   *  is checked and saved: Cancel, and the window going, still reach them. */
+  /** The flows whose code GitHub has exchanged for a token, while the token is
+   *  checked and the account saved: Cancel, and the window going, still reach
+   *  them up to the write. A save already writing completes, as nothing is
+   *  rolled back, and its poll then answers ok. */
   const savingFlows = new Map<string, OAuthFlow>()
 
   // aicc_planning#504: a GitHub sign-in belongs to the window document that
@@ -746,7 +748,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (r.access_token) {
         // The device code is spent once it has been exchanged for a token, so
         // the flow is over whatever happens to the account below. Cancel, and
-        // the window going, still reach it until it is saved (savingFlows).
+        // the window going, still reach it while its token is checked
+        // (savingFlows); a save already writing completes.
         activeFlows.delete(flowId)
         savingFlows.set(flowId, flow)
         try {
@@ -763,10 +766,16 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       return { ok: false, error: 'pending' }
     } catch (err) {
       // github-config.json did not read, or the save failed, while the account
-      // was being saved: the dialog shows that sentence as it stands.
+      // was being saved: the dialog shows that sentence as it stands. That
+      // flow was ended above (its code is spent), so nothing more is done.
       if (err instanceof GitHubConfigUnreadableError || err instanceof GitHubConfigWriteError) {
         return refusedAnswer(err)
       }
+      // The poll itself failed (the code expired, the user denied it, GitHub
+      // answered with an error): the flow is over, and the card asks once per
+      // flow. It no longer stays in activeFlows, and its window's listeners go
+      // with its last sign-in, as for a Cancel (#504).
+      cancelFlow(flow)
       return { ok: false, error: String(err) }
     }
   })
@@ -774,7 +783,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   /** The account a sign-in's token belongs to, checked and saved. #504: a
    *  sign-in cancelled while its code was exchanged, or while its token is
    *  checked (Cancel, or the window that started it going), saves nothing,
-   *  and its token is dropped unused. */
+   *  and its token is dropped unused. A cancel that comes once the account is
+   *  being written cannot stop that write: it completes. */
   async function saveSignIn(flow: OAuthFlow, token: string): Promise<{ ok: true; profileId: string } | { ok: false; error: string }> {
     if (flow.cancelled) return { ok: false, error: 'cancelled' }
     const v = await verifyToken(token).catch(() => null)
