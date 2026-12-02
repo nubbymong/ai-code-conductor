@@ -33,7 +33,10 @@
  * own sign-in methods and turns off only keyboard-interactive (execArgv
  * `userOnly`), keeping accept-new on a first connection (the lease's
  * `acceptNew`); its exec and bridge timers wait while that askpass waits on
- * the user (waitingTimer).
+ * the user (waitingTimer). Where no password answer can come to such an ssh
+ * (the user is not at that machine and none is held), it also turns password
+ * sign-in off (`noPassword`), so it never reaches a password prompt an
+ * unanswered askpass would leave to be sent empty as a failed try.
  *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
@@ -129,12 +132,23 @@ export interface ExecArgvOptions {
    *  where a saved password's ssh asks for key and password only (the
    *  recheck of planning #487, F3). */
   userOnly?: boolean
+  /** With password and userOnly: no password answer can come to that ssh (the
+   *  user is not at the machine and none is held; askpass.ts
+   *  SignInLease.noPassword), so it turns password sign-in off
+   *  (PasswordAuthentication=no) while BatchMode stays no, so a held
+   *  passphrase can still answer: it never reaches a password prompt (the
+   *  recheck of planning #487, F1). */
+  noPassword?: boolean
 }
 
 /** The options a password sign-in adds (ExecArgvOptions.password). */
 export const PASSWORD_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPasswordPrompts=1', 'PreferredAuthentications=publickey,password']
 /** The options an askpass that gives no saved password adds (ExecArgvOptions.userOnly). */
 export const USER_ONLY_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPasswordPrompts=1', 'KbdInteractiveAuthentication=no']
+/** What a userOnly ssh adds when no password answer can come (ExecArgvOptions.noPassword):
+ *  it never reaches a password prompt, where an unanswered askpass would still
+ *  end in a password try, sent empty (the recheck of planning #487, F1). */
+export const NO_PASSWORD_OPTION = 'PasswordAuthentication=no'
 
 /**
  * ssh's arguments for one exec of `command` on `target`. Throws when the
@@ -149,6 +163,7 @@ export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: stri
     if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
   }
   if (opts.password) for (const o of opts.userOnly === true ? USER_ONLY_OPTIONS : PASSWORD_OPTIONS) args.push('-o', o)
+  if (opts.password && opts.userOnly === true && opts.noPassword === true) args.push('-o', NO_PASSWORD_OPTION)
   args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && (!opts.password || opts.acceptNew === true) ? 'accept-new' : 'yes'}`)
   args.push('-p', String(target.port), '-l', target.user, '--', target.host, command)
   return args
@@ -359,7 +374,7 @@ export async function runScript(
   // The target is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
-  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true }, command)
+  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
@@ -592,7 +607,7 @@ export async function openScriptStream(
   const version = await runner.version()
   execArgv(target, { version }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, {})
-  const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true }, command)
+  const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true }, command)
   let child: ChildProcess
   try {
     child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
