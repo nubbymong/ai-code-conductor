@@ -33,8 +33,9 @@
 //!   account script links `~/.aicc/accounts/<id>/sessions` to
 //!   `~/.codex/sessions`, so a Switch Account there carries a conversation
 //!   on, and Codex names its file through that link). That link must be this
-//!   user's own and name exactly `HOME` and `SHARED_SESSIONS`, `HOME` an
-//!   absolute path of plain parts; the four folders are then walked, and the
+//!   user's own and name `HOME` and `SHARED_SESSIONS` (compared part by
+//!   part), `HOME` an absolute path of plain parts; the four folders are then
+//!   walked, and the
 //!   file opened, from the folder it names, which must itself be a folder of
 //!   this user's own and not a link, with no link below it. Any other link
 //!   there is refused. The file is a regular file of this user's own, not a
@@ -229,8 +230,9 @@ pub fn read_tail(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Op
 /// The folder to walk for `given`, a home folder's `sessions`: itself when
 /// it is not a link (the walk then checks it is a folder of this user's own);
 /// when it is a link, only the link an account's folder on a machine holds:
-/// one of this user's own whose target is `shared` exactly, and then that
-/// folder (the walk checks it is a folder of this user's own and not a link).
+/// one of this user's own whose target is `shared` (compared part by part),
+/// and then that folder (the walk checks it is a folder of this user's own
+/// and not a link).
 /// None for any other link, or a link with no `shared` to match.
 #[cfg(unix)]
 fn sessions_folder(given: &Path, shared: Option<&Path>, me: u32) -> Option<PathBuf> {

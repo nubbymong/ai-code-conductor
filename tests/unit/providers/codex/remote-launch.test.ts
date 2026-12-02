@@ -354,6 +354,9 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     expect(rs).toContain('let tail = read_tail(&home, &path, shared.as_deref(), crate::store::euid())?;')
     expect(rs).toContain('let mut folder = sessions_folder(&given, shared, me)?;')
     expect(rs).toContain('(md.uid() == me && target.as_path() == shared).then(|| shared.to_path_buf())')
+    // The file is opened from the folder walked, never through the link, so a
+    // link swapped after the check cannot redirect the read.
+    expect(rs).toContain('let path = folder.join(parts[3]);')
     // The account script makes that link, absolute, to ~/<links.home>/<name>
     // (host-accounts.ts passes links.home as its R and links.folders as its L).
     const account = scriptText('account')
