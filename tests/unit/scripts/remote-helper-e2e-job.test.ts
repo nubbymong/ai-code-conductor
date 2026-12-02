@@ -349,6 +349,60 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toMatch(/new AskpassBroker\(/)
   })
 
+  // 2.1.3-beta.26 (planning #488): sudo in a post-connect command and a
+  // Terminal only tab's container through the session helper, after the
+  // password check and its verdict, before the upload.
+  it('then runs the sudo and container check: a random password of the run given by a file\'s path only, a sudoers rule that asks it for docker only, a container, its own live file, retries off, its own report that must show a pass', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const prov = step('Provision a sudo that asks for a password, and a container')
+    const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
+    expect(prov.if).toBe('${{ !cancelled() }}')
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain('umask 077')
+    // The password: random, masked, into chpasswd by standard input and into a file of the run's, never into an argument.
+    expect(lines).toContain('SP="$(openssl rand -hex 24)"')
+    expect(lines).toContain('echo "::add-mask::$SP"')
+    expect(lines).toContain(`printf '%s:%s\\n' "$(whoami)" "$SP" | sudo chpasswd`)
+    expect(lines).toContain(`printf '%s' "$SP" > "$D/password"`)
+    expect(lines).toContain('unset SP')
+    expect(lines.filter((l) => l.includes('$SP'))).toHaveLength(3)
+    // The rule: checked, after the runner's own, docker only; and sudo -n shows it before the check.
+    expect(lines).toContain(`printf '%s ALL=(root) PASSWD: %s\\n' "$(whoami)" "$(command -v docker)" > "$D/sudoers"`)
+    expect(lines).toContain('sudo visudo -cf "$D/sudoers"')
+    expect(lines).toContain('sudo install -m 0440 -o root -g root "$D/sudoers" /etc/sudoers.d/zz-aicc-sudo-e2e')
+    expect(lines.some((l) => l.startsWith('if sudo -n "$(command -v docker)" version') && l.includes('exit 1'))).toBe(true)
+    expect(lines.some((l) => l.startsWith('sudo -n true ||') && l.includes('exit 1'))).toBe(true)
+    expect(lines.some((l) => l.startsWith('docker run -d --name aicc-e2e-box '))).toBe(true)
+    const run = step('Run the sudo and container check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-sudo.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-sudo.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_SUDO_FILE).toBe('${{ runner.temp }}/sudo-e2e/password')
+    expect(run.env?.REMOTE_SUDO_CONTAINER).toBe('aicc-e2e-box')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_SUDO_CONTAINER', 'REMOTE_SUDO_FILE'])
+    // The password's folder is not uploaded.
+    expect(String(step('Upload the two programs').with?.path)).not.toContain('sudo-e2e')
+    const check = step('Fail the sudo check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-sudo.json')
+    expect(at('Provision a sudo that asks for a password')).toBeGreaterThan(at('Fail the password check when no test ran'))
+    expect(at('Run the sudo and container check on the machine')).toBeGreaterThan(at('Provision a sudo that asks for a password'))
+    expect(at('Fail the sudo check when no test ran')).toBeGreaterThan(at('Run the sudo and container check on the machine'))
+    expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
+    const live = read('tests/live/remote-sudo.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_SUDO_FILE', 'REMOTE_SUDO_CONTAINER']) expect(live).toContain(v)
+    // The app's own way of making a Terminal only tab: its container's entry, its sudo answer, its launch.
+    expect(live).toContain('plainTerminalOf(id, ssh)')
+    expect(live).toContain('sudoAnswerOf(ssh, plain.postCommand)')
+  })
+
   it('fails the job when no test ran or one did not pass, even after a red check step', () => {
     const check = step('Fail a run in which no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')

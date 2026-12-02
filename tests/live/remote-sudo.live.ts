@@ -1,0 +1,280 @@
+/**
+ * Sudo in a post-connect command, and a Terminal only tab's container,
+ * through the session helper (2.1.3-beta.26, planning #488; ADR-030 parity
+ * row Containers and sudo): the app's own remote-helper code, under Node,
+ * against the CI runner's key sshd over real ssh, with the real sudo and the
+ * real helper (its asker mode, helper/src/sudo.rs, as sudo's askpass) and a
+ * real container.
+ *
+ * Where it runs: the dispatch-only `remote-helper-e2e` job of ci.yml, after
+ * the password check. Its provisioning step gives the runner's account a
+ * random password of the run's (masked, set through chpasswd's standard
+ * input, kept in a 0600 file whose path, never the password, is given here),
+ * adds a sudoers rule after the runner's own that asks that password for
+ * docker and for nothing else, and starts a small container holding a
+ * marker file. It is not part of any other suite (vitest.config.ts does not
+ * include tests/live), and it fails, never skips, when what it needs is not
+ * given:
+ *   npx vitest run --config vitest.live.config.ts tests/live/remote-sudo.live.ts --retry=0
+ *
+ * What it takes, from the environment:
+ *   REMOTE_HELPER_HOSTS     the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... })
+ *   REMOTE_HELPER_BIN       the static Linux helper, which Add installs
+ *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
+ *   REMOTE_SUDO_FILE        a file holding the account's password (0600); read
+ *                           here, and never in an argument, a variable, a log
+ *                           line, a reading or what a tab shows
+ *   REMOTE_SUDO_CONTAINER   the running container's name
+ *   REMOTE_HELPER_OUT       a folder for the readings (optional)
+ *
+ * In order: the control (sudo asks a password for docker and for nothing
+ * else, and the container is up); Add and Check; a Terminal only tab whose
+ * post-connect command runs sudo: answered once through the helper with the
+ * saved password, nothing typed or shown, and the shell after it holds no
+ * sudo function and none of the variables; a Terminal only tab in that
+ * container, entered with sudo (its Runtime's own), at its marker file, and
+ * back on the machine once it leaves the container; a wrong saved password:
+ * sudo's first try is answered with it, its next is declined, the command
+ * fails and the tab is a shell; a CLI tab's wrapper (a stand-in CLI): sudo
+ * answered before it starts, and the CLI given none of it; Remove.
+ *
+ * What it cannot reach (each named in the job's comment): a macOS or a
+ * Windows machine (the runner is Linux; the helper's asker mode is unit
+ * tested on each OS by the Helper job, helper/tests/sudo.rs), podman (the
+ * runner has docker; the entry differs by its first word only, unit tested),
+ * zsh, dash and other sh-family login shells (the account's is bash; the
+ * wrappers' text runs on each in post-connect-sh.test.ts), a real Claude
+ * Code or Codex after the command (a stand-in CLI here; a CLI tab's window
+ * closing at its first hook event or status line is unit tested), a sudo
+ * that takes no askpass (sudo.conf's own `Path askpass`), and the shapes
+ * that ask in the terminal by design (a sudo inside a script or called by
+ * its full path, su, doas).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'child_process'
+import * as fs from 'fs'
+import * as path from 'path'
+import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
+import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
+import { plainTerminalOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
+import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import type { SSHOptions } from '../../src/main/ssh-options'
+
+const need = (name: string): string => {
+  const v = process.env[name]
+  if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
+  return v
+}
+
+const OUT = process.env.REMOTE_HELPER_OUT
+const readings: Record<string, unknown> = {}
+const note = (k: string, v: unknown) => { readings[k] = v }
+
+let target: SshTarget
+let helper: BundledLinuxHelper
+let box = ''
+/** The account's password, read from its file; never written anywhere. */
+let password = ''
+let inUse = 0
+const logs: string[] = []
+const log = (m: string) => { logs.push(m) }
+/** What every tab showed, for the readings and the leak check. */
+const shown: Record<string, string> = {}
+let runner: SshRunner
+let machines: RemoteMachines
+let machine: RemoteMachineRecord
+
+function memoryStore(): MachineStore {
+  let v: unknown = null
+  return { read: () => v, write: (x) => { v = JSON.parse(JSON.stringify(x)) } }
+}
+
+async function until(what: string, ok: () => boolean, ms = 60_000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
+/** A line of this file's own before the command's output: the rc file's line is dropped. */
+const OWN = 'AICC-SUDO-E2E-OUTPUT'
+function sshRun(command: string): { code: number | null; out: string } {
+  const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; ${command}`), { input: Buffer.alloc(0), env: sshEnv(process.env), timeout: 60_000 })
+  const raw = String(r.stdout ?? '').replace(/\r\n/g, '\n')
+  const at = raw.indexOf(`${OWN}\n`)
+  return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
+}
+
+/** A Terminal only tab through the helper, made as the app makes one
+ *  (./index.ts plainTerminalPty): its command and its container's entry
+ *  (plainTerminalOf), its sudo answer (sudoAnswerOf), its launch. */
+function plainTab(id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword'>) {
+  const plain = plainTerminalOf(id, ssh)
+  const sudo = sudoAnswerOf(ssh, plain.postCommand)
+  const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(machine, remoteSessionId(id)), sudo.token) : undefined
+  const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 120, 30, sudoLaunch)
+  const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', ...(sudo ? { sudo } : {}), log })
+  shown[id] = ''
+  pty.onData((x) => { shown[id] += x })
+  return { pty, spec, sudo, out: () => shown[id] }
+}
+
+/** Types `line` every 3 s until `ok`: a line typed while the container's
+ *  engine starts or ends may be read by it, not by the shell it is meant for. */
+async function typeUntil(pty: RemoteHelperPty, line: string, what: string, ok: () => boolean, ms = 60_000): Promise<void> {
+  const start = Date.now()
+  let sent = 0
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`)
+    if (Date.now() - sent >= 3000) { pty.write(line); sent = Date.now() }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
+async function closeTab(pty: RemoteHelperPty): Promise<void> {
+  pty.kill()
+  await pty.ended
+}
+
+beforeAll(async () => {
+  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host: string; user: string; port: number }
+  target = { host: hosts.host, port: Number(hosts.port ?? 22), user: hosts.user }
+  // Its sudo rule and its container are the job's own: the job's runner only.
+  if (target.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s own sshd on 127.0.0.1 only')
+  password = fs.readFileSync(need('REMOTE_SUDO_FILE'), 'utf8').replace(/\r?\n$/, '')
+  if (password.length < 16) throw new Error('the password file holds no password of the run')
+  box = need('REMOTE_SUDO_CONTAINER')
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
+  helper = bundled.helper
+  runner = nodeSshRunner(() => 'ssh', () => process.env)
+  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log })
+})
+
+afterAll(() => {
+  // Nothing of the run carries the password: no log line, no reading, nothing a tab showed.
+  const everything = JSON.stringify({ logs, readings, shown })
+  const leaked = password !== '' && everything.includes(password)
+  if (OUT) {
+    fs.mkdirSync(OUT, { recursive: true })
+    fs.writeFileSync(path.join(OUT, 'sudo-readings.json'), leaked ? '{"leaked":true}' : JSON.stringify({ readings, logs, shown }, null, 2))
+  }
+  if (leaked) throw new Error('the password was found in a log line, a reading or what a tab showed')
+})
+
+describe('sudo and containers through the session helper (planning #488)', () => {
+  it('the control: sudo asks a password for docker and for nothing else, and the container is up', () => {
+    const r = sshRun(`sudo -k; sudo -n docker ps >/dev/null 2>&1; echo "DOCKER:$?"; sudo -n true; echo "OTHER:$?"; docker exec ${box} cat /aicc-e2e-mark`)
+    note('control', r)
+    expect(r.out).toContain('DOCKER:1')
+    expect(r.out).toContain('OTHER:0')
+    expect(r.out).toContain('inside-the-box')
+  })
+
+  it('Add and Check the machine', async () => {
+    const configs = [{ id: 'e2e-sudo', label: 'Sudo e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user } }]
+    const q = await machines.prepare(configs, 'e2e-sudo')
+    if (!q.ok) throw new Error(q.message)
+    const r = await machines.add(q.token)
+    note('add', r)
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    machine = machines.list()[0]
+    expect(machine.check.ok, machine.check.detail).toBe(true)
+    expect(machine.shellIsSh).toBe(true)
+  })
+
+  it('a Terminal only tab whose post-connect command runs sudo: answered once through the helper, nothing typed or shown; the shell after it holds no sudo function and none of the variables', async () => {
+    const id = 'e2e-sudo-plain'
+    inUse = 1
+    const tab = plainTab(id, { postCommand: `sudo docker ps --format 'BOX:{{.Names}}'`, sudoPassword: password })
+    try {
+      expect(tab.sudo?.token).toMatch(/^[0-9a-f]{64}$/)
+      expect(tab.spec.env.AICC_SUDO_TOKEN).toBe(tab.sudo?.token)
+      expect(JSON.stringify(tab.spec)).not.toContain(password)
+      await until('the command\'s sudo to run docker', () => tab.out().includes(`BOX:${box}`))
+      tab.pty.write('echo "AFTER:${AICC_SUDO_TOKEN-unset}:${SUDO_ASKPASS-unset}:${aicc_sudo-unset}:$(command -v sudo)"\r')
+      await until('the shell after the command to answer', () => /AFTER:unset:unset:unset:\/\S*\/sudo/.test(tab.out()))
+    } finally {
+      await closeTab(tab.pty)
+      inUse = 0
+    }
+    note('plain-shown', tab.out())
+    expect(tab.out()).not.toContain('[sudo] password')
+    expect(logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))).toEqual([
+      `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`,
+    ])
+  })
+
+  it('a Terminal only tab in the container, entered with its Runtime\'s sudo: at its marker file, and back on the machine once it leaves', async () => {
+    const id = 'e2e-sudo-box'
+    inUse = 1
+    // The container is alpine, which has no bash: its Runtime names sh, as a legacy `... exec -it <name> sh` line does.
+    const tab = plainTab(id, { runtime: { type: 'container', container: box, sudo: true, shell: 'sh' }, sudoPassword: password })
+    try {
+      expect(tab.spec.env.AICC_POST_CONNECT).toBe(`sudo docker exec -it ${box} sh`)
+      expect(tab.spec.argv.join(' ')).not.toContain(box)
+      await typeUntil(tab.pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => tab.out().includes('inside-the-box'))
+      const inside = tab.out().length
+      tab.pty.write('exit\r')
+      await typeUntil(tab.pty, 'echo "WHERE:$([ -e /aicc-e2e-mark ] && echo box || echo machine):$(command -v sudo)"\r', 'the machine\'s shell after the container', () => /WHERE:machine:\/\S*\/sudo/.test(tab.out().slice(inside)))
+    } finally {
+      await closeTab(tab.pty)
+      inUse = 0
+    }
+    note('box-shown', tab.out())
+    expect(tab.out()).not.toContain('[sudo] password')
+    expect(logs.some((l) => l === `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)).toBe(true)
+  })
+
+  it('a wrong saved password: sudo\'s first try is answered with it, its next is declined, the command fails and the tab is a shell', async () => {
+    const id = 'e2e-sudo-wrong'
+    inUse = 1
+    const tab = plainTab(id, { postCommand: `sudo docker ps --format 'BOX:{{.Names}}'; echo "SUDO-STATUS:$?"`, sudoPassword: `${password}-wrong` })
+    try {
+      await until('the command to end', () => /SUDO-STATUS:[1-9]/.test(tab.out()))
+      tab.pty.write('echo "UP:$((2+3))"\r')
+      await until('the shell after it', () => tab.out().includes('UP:5'))
+    } finally {
+      await closeTab(tab.pty)
+      inUse = 0
+    }
+    note('wrong-shown', tab.out())
+    expect(tab.out()).not.toContain(`BOX:${box}`)
+    const lines = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))
+    expect(lines[0]).toMatch(/the saved sudo password was given, once$/)
+    expect(lines.length).toBeGreaterThanOrEqual(2)
+    for (const l of lines.slice(1)) expect(l).toMatch(/declined: its one answer was given already, or its CLI has started$/)
+  })
+
+  it('a CLI tab\'s wrapper (a stand-in CLI): sudo answered before the CLI starts, and the CLI given none of it', async () => {
+    const id = 'e2e-sudo-cli'
+    const sid = remoteSessionId(id)
+    const helperCommands = remoteHelperCommands(machine, sid)
+    const sudo = sudoAnswerOf({ sudoPassword: password }, 'sudo -v')
+    if (!sudo) throw new Error('no sudo answer was made')
+    const cli = { program: '/bin/sh', args: ['-c', 'echo "CLI:${AICC_SUDO_TOKEN-unset}:${SUDO_ASKPASS-unset}:${aicc_sudo-unset}:$(command -v sudo)"; exec /bin/sh -i'], env: {} }
+    const spec = remoteLaunchSpec(machine, cli, {}, '~', 120, 30, helperCommands.folder, { command: `sudo docker ps --format 'BOX:{{.Names}}'`, name: 'Stand-in CLI' }, sudoLaunchOf(helperCommands, sudo.token))
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'Stand-in CLI', sudo, log })
+    shown[id] = ''
+    pty.onData((x) => { shown[id] += x })
+    try {
+      await until('the CLI after the command', () => /CLI:unset:unset:unset:\/\S*\/sudo/.test(shown[id]))
+    } finally {
+      await closeTab(pty)
+      inUse = 0
+    }
+    note('cli-shown', shown[id])
+    expect(shown[id].indexOf(`BOX:${box}`)).toBeGreaterThanOrEqual(0)
+    expect(shown[id].indexOf(`BOX:${box}`)).toBeLessThan(shown[id].indexOf('CLI:unset'))
+    expect(logs).toContain(`[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)
+  })
+
+  it('Remove takes it away', async () => {
+    const r = await machines.remove(machine.did)
+    note('remove', r)
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+  })
+})
