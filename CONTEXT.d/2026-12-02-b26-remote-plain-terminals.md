@@ -1,0 +1,46 @@
+## 2026-12-02 -- beta.26: Terminal only SSH tabs, partner terminals and the attach shape (D20) through the remote session helper (planning #485)
+
+Premise re-checked at e2da7bc3 (2.1.3-beta.25): `routeSshTab` still sent every plain terminal the
+usual way (`today('shellOnly')`), so a Terminal only SSH tab and every SSH partner terminal used the
+old SSH branch whatever the switch said, and a Codex config's plain terminals started nothing.
+
+- **Route (`src/main/remote-helper/route.ts`).** A plain terminal (`shellOnly`: a Terminal only tab
+  or a partner) takes the same checks as a Claude Code tab (switch, Windows app, container,
+  password, Windows host, machine added, checked, this build's helper) and goes through the helper
+  with the away clock, never kept (`persistentTab(ssh, shellOnly)`): its usual-path connection is
+  never wrapped in tmux either, so it ends with its tab on both paths. No tmux standing or logind
+  read holds it back. `ROUTE_WHY.shellOnly` is gone. A Terminal only tab's post-connect command
+  goes too, except two cases that keep the usual path with their own honest reason:
+  `ROUTE_WHY.sudo` (its config saves a sudo password for that command; the usual path types it at
+  the command's sudo prompt, and the helper types nothing) and `ROUTE_WHY.postCommandShell` (the
+  machine's login shell is not of the sh family, where the wrapper below cannot run). A container
+  keeps the usual path, said in a plain terminal's words (`PLAIN_WHY.container`). A Claude Code
+  tab's route is unchanged (its post-connect command is D8, planning #486).
+- **Launch (`remotePlainLaunchSpec`, `session.ts`).** The machine's login shell, `-il` (sh family)
+  or `-l`, in the home folder for a Terminal only tab (as the usual path opens it) and in the
+  config's remote folder for a partner (no typed `cd` line), with the account's own variables and
+  the terminal's, and nothing of any provider: no session files, host reads, signals or Watchdog.
+  D20, by ADR-030 protocol change 10 (a fixed wrapper around the login shell): the command is
+  carried in the launch's environment (`AICC_POST_CONNECT`) and run by a fixed wrapper
+  (`POST_CONNECT_WRAPPER`) in the login shell, which
+  unsets the variable before `eval`, then `exec "$0" -i`: an interactive shell in its place with
+  what the command exported and the folder it moved to. The command is never in an argv or a log
+  line. Change 10 speaks of a consent screen showing the command; none is added here, because the
+  usual path already types a Terminal only tab's command unasked (it asks only where it cannot
+  read the prompt), so the helper path asks no more than it did. `plainTerminalPty` (`index.ts`) reports `through-helper` at start; the command bar treats
+  that state as a partner's shell (`CommandBar.tsx`), since the helper signs in by key with no
+  prompt in the terminal.
+- **Known gaps, documented with workarounds (app-knowledge.ts).** What the command sets without
+  exporting (functions, aliases, the prompt) is lost at the `exec`, and the rc files run twice; a
+  partner whose remote folder is missing on the machine does not open (the usual path opened it at
+  home) and now says "its login shell could not be started in <folder>" rather than Claude Code
+  (`RemoteHelperPty.programName`).
+- **Live coverage.** Three steps in `tests/live/remote-helper-device.live.ts` (the dispatch-only
+  Remote helper e2e job, which now installs tmux): a Terminal only launch (login, interactive,
+  home, rc read, no session folder, exit ends it), a partner launch (its folder, nothing typed), and
+  the D20 attach (a tmux session started outside the tab, attached, typed into, detached back to an
+  interactive shell with the variable gone, the command on no wrapper's command line, the tmux
+  session alive after the tab closed). Not reachable there: a non-sh login shell, a sudo-saved
+  command (stays usual by route), password and passphrase sign-in (#487), containers (#488).
+- **ADR-009.** PTY argv and remote exec construction changed (route.ts, session.ts, index.ts); the
+  pass is deferred to pre-stable under the owner's beta rule and the files go on planning #320.
