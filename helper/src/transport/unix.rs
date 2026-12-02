@@ -91,9 +91,10 @@ pub fn prepare_run_dir(dir: &Path) -> io::Result<()> {
     check_dir(dir)
 }
 
-/// The peer's user id.
+/// The peer's user id. The holder's data-control socket (`wayland.rs`, Linux
+/// only) checks its peers by it too.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn peer_uid(fd: libc::c_int) -> io::Result<u32> {
+pub(crate) fn peer_uid(fd: libc::c_int) -> io::Result<u32> {
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     let rc = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut libc::ucred as *mut libc::c_void, &mut len) };

@@ -145,6 +145,18 @@
 //! next read, the connection still up. The folder goes at the session's end.
 //! The holder never reads a picture and decides nothing from one.
 //!
+//! The data-control socket (capability `wayland`, from 2.1.3-beta.25, Linux
+//! only; ADR-032 R4): a launch that asks for it (`wayland`) gets the
+//! session's private Wayland socket (`wayland.rs`), made and served before
+//! its program starts, and its program's environment gains `WAYLAND_DISPLAY`
+//! (the socket's absolute path) and `DBUS_SESSION_BUS_ADDRESS`
+//! (`wayland::NO_SESSION_BUS`). `term.launched` then says `wayland`: `ok`,
+//! or why there is no socket (`wayland::Unavailable`), in which case the
+//! program starts without `WAYLAND_DISPLAY`, its bus address still set. The
+//! socket goes at the session's end. Over the socket the session's picture
+//! is served from `paste/` to whoever asks; the holder still decides nothing
+//! from it.
+//!
 //! Locks: a connection's stream gate (`Conn::live`) first (the attached
 //! connection's before a relay's, which guards that relay's tool messages),
 //! then the hook events (`Serve::hooks`), then the tool streams
@@ -159,7 +171,9 @@
 //! while its stream is with that connection, which a stream joins and leaves
 //! under; so no tool message follows the last word either. A status is
 //! written under the gate of the connection it goes to, after the slot has
-//! marked it sent to that connection and been let go.
+//! marked it sent to that connection and been let go. The data-control
+//! socket's slot (`Serve::wayland`) is taken alone, never with another lock
+//! held.
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::hello::{self, Hello, PROTO_VERSIONS};
@@ -207,6 +221,13 @@ pub const PASTE_CAP: &str = paste::CAP;
 /// to a holder that offers it; it need not ack it, and an ack of it changes
 /// nothing.
 pub const APP_CAP: &str = "app";
+/// The capability that says the holder takes `wayland` in a launch (from
+/// 2.1.3-beta.25, Linux only; ADR-032 R4): it serves the session's private
+/// Wayland data-control socket (`wayland.rs`). An app reads it from the hello
+/// and sends the field only to a holder that offers it; it need not ack it,
+/// and an ack of it changes nothing.
+#[cfg(target_os = "linux")]
+pub const WAYLAND_CAP: &str = crate::wayland::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -222,7 +243,11 @@ pub const APP_CAP: &str = "app";
 /// for the session's pictures, on every system; the app acks it only on the
 /// connection of a helper tab on a remote machine. From 2.1.3-beta.24 it
 /// offers `app` after it: it takes `appPid` in a launch and an attach
-/// (`APP_CAP`).
+/// (`APP_CAP`). From 2.1.3-beta.25, on Linux only, it offers `wayland` last:
+/// it takes `wayland` in a launch (`WAYLAND_CAP`).
+#[cfg(target_os = "linux")]
+pub const HOLDER_CAPS: [&str; 11] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP];
+#[cfg(not(target_os = "linux"))]
 pub const HOLDER_CAPS: [&str; 10] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
@@ -749,6 +774,16 @@ struct Serve {
     /// while another lock is taken, and the look at a process is taken
     /// outside it.
     app: Mutex<Option<AppProcess>>,
+    /// The store's full path, named at the start (as `paste_dir` is); the
+    /// data-control socket's picture is read beside it.
+    #[cfg(target_os = "linux")]
+    store_path: Option<PathBuf>,
+    /// The session's data-control socket (`wayland.rs`), once a launch asked
+    /// for it and it is served: a later launch (after one whose program could
+    /// not start) takes the same one, and it goes at the session's end. Taken
+    /// alone, never with another lock held.
+    #[cfg(target_os = "linux")]
+    wayland: Mutex<Option<Arc<crate::wayland::Endpoint>>>,
 }
 
 /// A forwarder is counted from the moment its attach is taken, under the
@@ -1629,6 +1664,14 @@ impl Serve {
         if let Some(dir) = &self.paste_dir {
             paste::remove_folder(dir);
         }
+        // And its data-control socket: a client still connected is closed
+        // when the process exits.
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(endpoint) = lock(&self.wayland).clone() {
+                endpoint.remove();
+            }
+        }
         // Exiting closes every connection; each reads its last message first.
         let deadline = Instant::now() + transport::LINGER;
         for conn in &told {
@@ -2288,12 +2331,18 @@ impl Serve {
             // declared, before its program can send one.
             st.hook_kinds = l.hook_kinds.clone();
         }
+        // A launch that asked for the data-control socket: the socket made and
+        // served first, and the two variables in the program's environment.
+        #[cfg(target_os = "linux")]
+        let (env, wayland) = self.launch_env(l.env, l.wayland);
+        #[cfg(not(target_os = "linux"))]
+        let env = l.env;
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {
             argv: l.argv.as_slice(),
             cwd: Some(l.cwd.as_str()),
-            env: Some(l.env.as_slice()),
+            env: Some(env.as_slice()),
             size: l.size,
             line: l.line.as_deref(),
             conpty: l.conpty,
@@ -2315,7 +2364,14 @@ impl Serve {
                     *lock(&self.app) = Some(app);
                 }
                 self.update_record(mark_running);
-                let _ = conn.send_json(reply("term.launched", l.id, vec![("pid", Value::uint(u64::from(pid)))]));
+                #[allow(unused_mut)]
+                let mut more = vec![("pid", Value::uint(u64::from(pid)))];
+                // Only for a launch that asked: every other is the same reply as before.
+                #[cfg(target_os = "linux")]
+                if let Some(word) = wayland {
+                    more.push(("wayland", Value::str(word)));
+                }
+                let _ = conn.send_json(reply("term.launched", l.id, more));
             }
             Err(e) => {
                 // Nothing was launched: a later launch may try again, and
@@ -2328,6 +2384,51 @@ impl Serve {
                 let _ = conn.send_error(Some(l.id), frame::CODE_IO, &format!("could not start the program: {e}"));
             }
         }
+    }
+
+    /// The program's environment for a launch, and the word `term.launched`
+    /// carries for `wayland` (None when the launch did not ask). One that
+    /// asked gets the session's data-control socket (made and served the
+    /// first time, `wayland_endpoint`) named in `WAYLAND_DISPLAY`, and the
+    /// session bus no D-Bus client can reach, whether or not the socket could
+    /// be made. The launch's own environment names neither (`request.rs`).
+    #[cfg(target_os = "linux")]
+    fn launch_env(&self, mut env: Vec<(String, String)>, asked: bool) -> (Vec<(String, String)>, Option<&'static str>) {
+        use crate::wayland;
+        if !asked {
+            return (env, None);
+        }
+        let word = match self.wayland_endpoint() {
+            Ok(endpoint) => {
+                // A UTF-8 path, checked when it was named (`wayland::socket_path`).
+                env.push((wayland::DISPLAY_VAR.to_string(), endpoint.path().to_string_lossy().into_owned()));
+                "ok"
+            }
+            Err(why) => why.word(),
+        };
+        env.push((wayland::BUS_VAR.to_string(), wayland::NO_SESSION_BUS.to_string()));
+        (env, Some(word))
+    }
+
+    /// The session's data-control socket: the one already served, or a new
+    /// one in the session's folder, served from a thread of its own before
+    /// any program can connect. A socket whose server cannot start is removed.
+    #[cfg(target_os = "linux")]
+    fn wayland_endpoint(&self) -> Result<Arc<crate::wayland::Endpoint>, crate::wayland::Unavailable> {
+        use crate::wayland::{self, Endpoint, Server, Unavailable};
+        let mut slot = lock(&self.wayland);
+        if let Some(endpoint) = slot.as_ref() {
+            return Ok(Arc::clone(endpoint));
+        }
+        let session = self.paste_dir.as_deref().and_then(std::path::Path::parent).ok_or(Unavailable::Io)?;
+        let store = self.store_path.clone().ok_or(Unavailable::Io)?;
+        let endpoint = Arc::new(Endpoint::open(session)?);
+        if Server::start(Arc::clone(&endpoint), wayland::session_picture(store, self.opts.sid.clone())).is_err() {
+            endpoint.remove();
+            return Err(Unavailable::Io);
+        }
+        *slot = Some(Arc::clone(&endpoint));
+        Ok(endpoint)
     }
 
     /// `allowed`: what the connection acked. With `hooks`, the hook events go
@@ -2565,7 +2666,8 @@ pub fn run(opts: Options) -> io::Result<()> {
     drop(store_lock);
     // The session's picture folder, from the store's full path: the holder
     // finds it the same whatever its working folder.
-    let paste_dir = std::path::absolute(&opts.store).ok().and_then(|s| paste::folder_of(&s, &opts.sid));
+    let store_path = std::path::absolute(&opts.store).ok();
+    let paste_dir = store_path.as_deref().and_then(|s| paste::folder_of(s, &opts.sid));
     let serve = Arc::new(Serve {
         opts,
         nonce,
@@ -2596,6 +2698,10 @@ pub fn run(opts: Options) -> io::Result<()> {
         paste_dir,
         paste_slot: paste::Slot::new(),
         app: Mutex::new(None),
+        #[cfg(target_os = "linux")]
+        store_path,
+        #[cfg(target_os = "linux")]
+        wayland: Mutex::new(None),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -2641,7 +2747,12 @@ mod tests {
 
     #[test]
     fn hooks_is_offered_and_an_ack_of_it_allows_hook_events() {
-        assert_eq!(HOLDER_CAPS.to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
+        assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
+        // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them.
+        #[cfg(target_os = "linux")]
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland"]);
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(HOLDER_CAPS.len(), 10);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -3037,11 +3148,13 @@ mod tests {
         }
     }
 
-    /// `app` (2.1.3-beta.24) is offered last: a holder of now takes `appPid`
-    /// in a launch. An ack of it is taken and allows nothing more; no helper
-    /// mode acks it.
+    /// `app` (2.1.3-beta.24) is offered after `paste` (last but for Linux's
+    /// `wayland`): a holder of now takes `appPid` in a launch. An ack of it
+    /// is taken and allows nothing more; no helper mode acks it.
     #[test]
-    fn app_is_offered_last_and_an_ack_of_it_changes_nothing() {
+    fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
+        assert_eq!(HOLDER_CAPS[9], APP_CAP);
+        #[cfg(not(target_os = "linux"))]
         assert_eq!(HOLDER_CAPS.last(), Some(&APP_CAP));
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
@@ -3049,6 +3162,31 @@ mod tests {
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
+        }
+    }
+
+    /// `wayland` (2.1.3-beta.25, ADR-032 R4) is offered last, on Linux only:
+    /// a holder there takes `wayland` in a launch. An ack of it is taken and
+    /// allows nothing more; no helper mode acks it. Elsewhere it is not
+    /// offered, so an ack of it is refused.
+    #[test]
+    fn wayland_is_offered_last_on_linux_only_and_an_ack_of_it_changes_nothing() {
+        let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
+        #[cfg(target_os = "linux")]
+        {
+            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+            assert_eq!(HOLDER_CAPS.last(), Some(&WAYLAND_CAP));
+            assert_eq!(HOLDER_CAPS.len(), 11);
+            assert_eq!(WAYLAND_CAP, "wayland");
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false })));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(!HOLDER_CAPS.contains(&"wayland"));
+            assert!(ack.is_err(), "an ack of a capability not offered was taken");
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&"wayland"));
         }
     }
 

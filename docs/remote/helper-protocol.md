@@ -16,7 +16,7 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   with the `did` and app install id; `helper/<version>-<hash12>/aicc-helper`
   (first 12 hex of its SHA-256; never on `PATH`); `sessions/<sid>/` (0700: spec,
   provider files, socket `s`, `seq`, a bounded spool, the helper log, `holder`
-  from R9, `paste/`; from 2.1.3-beta.21 `bin/`, the clipboard stand-in's two scripts, 0700, section 15); `backup/`; and `edits` (section 8). Nothing is written,
+  from R9, `paste/`; from 2.1.3-beta.21 `bin/`, the clipboard stand-in's two scripts, 0700, section 15; from 2.1.3-beta.25 on Linux `wl`, the holder's data-control socket, 0600, section 15); `backup/`; and `edits` (section 8). Nothing is written,
   run or deleted in a `did` folder whose marker lacks this install's ids; the
   app never removes another install's folder, it only lists it (section 8).
 - **Step 1 as built (2.1.3-beta.17).** Under `~/.aicc/<did>/`: `owner`,
@@ -1202,9 +1202,14 @@ from 2.1.3-beta.18 and
 `["core","local","hooks","mcp","away","screen","title","status","paste"]`
 from 2.1.3-beta.21 and
 `["core","local","hooks","mcp","away","screen","title","status","paste","app"]`
-from 2.1.3-beta.24, `session.state` is `new` before a launch and `live`
+from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
+`["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
+`session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
-launch and in an attach (below), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
+launch and in an attach (below), and an ack of it allows nothing more.
+`wayland` is only offered too, by a holder on Linux: it says the holder takes
+`wayland` in a launch (below, and the data-control socket at the end of this
+section), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -1246,7 +1251,7 @@ the last column of section 8's table):
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}` | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), and on Windows `line` and `conpty` if wanted (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, and on Linux `wayland` if wanted (from 2.1.3-beta.25) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
@@ -1357,6 +1362,26 @@ stream messages carry no id: a refusal of one has no `re`.
   it is. So a session the running app took over (after an update or a
   crash) is kept by it as one it launched is. A refused attach changes
   nothing. What it changes is the away clock, below.
+- **Launch: `wayland`** (from 2.1.3-beta.25, Linux only; ADR-032 R4). A
+  launch may ask for the session's private Wayland data-control socket with
+  `true`; any other value, the field on macOS or Windows, and a launch that
+  asks while its `env` names `WAYLAND_DISPLAY` or `DBUS_SESSION_BUS_ADDRESS`
+  (in any case: the holder sets both) are `bad-field`. A holder from before
+  2.1.3-beta.25 refuses the field with `bad-field`; a holder whose hello
+  offers `wayland` takes it, and the app sends it only then. The holder makes
+  and serves the socket before the program starts (the data-control socket,
+  at the end of this section) and adds two variables to the program's
+  environment: `WAYLAND_DISPLAY`, the socket's absolute path, and
+  `DBUS_SESSION_BUS_ADDRESS`, `unix:path=/dev/null`, an address no bus can
+  answer at. Its `term.launched` then carries `wayland`: `ok`, or why there
+  is no socket, one of `path-too-long` (its path is over the 107 bytes a
+  socket's address holds), `not-private` (the session's folder or `sessions/`
+  is a link, another user's, or open to other users), `in-the-way` (something
+  that is not a socket of the user's is where it goes) or `io`. Without a
+  socket the program still starts, with no `WAYLAND_DISPLAY` and the bus
+  address still set; image paste in that tab is then not available. A reply
+  to any other launch is as before, with no `wayland`. A later launch after
+  one whose program did not start takes the same socket.
 - **Attach.** `from` is an offset in the output, as in section 11: past
   `ring_end` is `bad-field`; older than the ring holds is answered from
   `ring_start` with `truncated` true. The app on This computer then holds the
@@ -2076,6 +2101,86 @@ Windows a command line it takes exits 1; one it does not take exits 2.
 `bin/` goes with the session folder at the session's end.
 Code: `helper/src/clip.rs`, its tests `helper/tests/clip.rs`.
 
+**The data-control socket (capability `wayland`, from 2.1.3-beta.25, Linux
+only; ADR-032 R4; probe PR2 passed on the Rocky test host, 1 Dec 2026).**
+Codex on a Linux host reads a picture through arboard, which asks a Wayland
+compositor's data-control protocol first whenever `WAYLAND_DISPLAY` is set
+(ADR-032's table). For a launch that asks for it (`wayland`, above) the
+holder binds one Unix socket, `wl`, in the session's own folder
+(`<store>/../sessions/<sid>/wl`, the folder and `sessions/` made when missing
+and checked as `file.put` checks them: real folders of the user's own, open
+to nobody else; the socket 0600), serves it from a thread of its own before
+the program starts, and names it in the program's `WAYLAND_DISPLAY` by its
+absolute path. A socket left in its place by a holder of the same session
+that was killed before its end is taken away first (one holder of a session
+runs at a time); anything else there is left, and the launch's answer says
+`in-the-way`.
+
+What it serves is the least of Wayland PR2 found Codex needs, and nothing
+more: three globals, `wl_seat` version 7 (no capabilities, named `seat0`;
+its pointer, keyboard and touch are refused with `missing_capability`),
+`ext_data_control_manager_v1` version 1 and `zwlr_data_control_manager_v1`
+version 2, and no `wl_compositor`, so nothing can draw a window on it. A
+data device's selection is the session's current picture (as the clipboard
+stand-in reads it, above, with the same checks) when that picture is a PNG,
+offered as `image/png` alone; with no picture, or a JPEG one (the stand-in's
+for Claude Code), the selection is empty. The primary selection is always
+empty. A `receive` of `image/png` from that offer gets the picture's bytes,
+written into the descriptor the client passed by a thread of the holder's
+within 10 s (2 s in a build with debug assertions), one picture at a time;
+a `receive` of any other type, or while a picture is being written, has its
+descriptor closed unwritten. A client that sets a selection (a copy, for
+`wl-copy`) has its source cancelled at once: the socket takes nothing from a
+client, and the selection stays the session's picture. The picture goes from
+`paste/` into the client's descriptor and nowhere else.
+
+The refusals, each ending the connection (a protocol error is sent first,
+as `wl_display.error`, and the connection closed, as a compositor does):
+
+- **Another user.** A connection whose peer user id is not the holder's is
+  closed before a byte is read or written, as on the holder's own socket.
+- **A second client.** One client is served at a time. A connection that
+  comes while another is served waits for it, at most 2 s, and is closed
+  unread if it is still served then. Codex opens three short connections per
+  paste, one after the other (PR2), so none waits.
+- **Time.** No request for 10 s (2 s in a build with debug assertions), or a
+  connection served for 60 s (6 s), and it is closed.
+- **Sizes.** A message over 4096 bytes (libwayland's own limit) or not a
+  whole number of 4-byte words, `invalid_method`; a string over 256 bytes
+  with its NUL, more than 64 objects on one connection, more than 4
+  descriptors held and not yet used, or more than 16 types offered by one
+  data source, `no_memory`. A picture over 20 MiB, or empty, is never
+  offered.
+- **Malformed requests.** An unknown object or new id taken or out of the
+  client's range, a bind to a global that is not there, of another
+  interface, or at version 0 or above the global's, an argument naming the
+  wrong kind of object: `invalid_object`. An unknown request, a body that is
+  not exactly its request's arguments, a string that is not UTF-8 or not
+  ended by its one NUL, a `receive` with no descriptor beside it:
+  `invalid_method`. A source set twice: the device's `used_source`; a type
+  offered after the source was set: the source's `invalid_offer`.
+
+The session bus: `DBUS_SESSION_BUS_ADDRESS` is `unix:path=/dev/null` for
+such a launch. PR2 recorded that Codex's start reached the login's session
+bus and that D-Bus then started that host's desktop services (portals,
+PipeWire, at-spi), leaving one failed on a host with no display. A helper
+tab's environment carries no bus address and no `XDG_RUNTIME_DIR` of its
+own, but a D-Bus client in Rust finds `/run/user/<uid>/bus` without either;
+an address that can be parsed and never answers is taken as "no session bus"
+by every D-Bus library, with no fallback and no autolaunch. A private
+`XDG_RUNTIME_DIR` was not taken: it would not stop a bus address the login
+shell's files export, and it would move what the agent's own commands find
+there (the user's systemd manager, rootless containers' run folder, agent
+sockets). The cost: Codex and the commands it runs have no session bus in
+such a tab (no OS keyring through the secret service, no desktop
+notifications by D-Bus).
+
+The socket goes at the session's end, and with the session folder
+(`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
+`helper/tests/wayland.rs`. Not built yet: the app's side (the launch field,
+Ctrl+V on the holder's screen and the tab's paste route for Codex), and a
+run with a real Codex through a holder (`tests/live/remote-paste.live.ts`).
+
 **Change.** The `hold` and `list` command lines and their exit codes, the
 record and the listing are frozen within version 1; new fields need a new
 record version or capability. A message may gain an optional field, as
@@ -2088,7 +2193,11 @@ before works the same. The `status` command line (2.1.3-beta.18) is frozen the
 same way: its options and variables, its exit status (always 0) and its
 silence. `term.launch` gained `hookKinds` (2.1.3-beta.18) as it gained `line`
 and `conpty`, and `appPid` (2.1.3-beta.24), which a holder whose hello offers
-the capability `app` takes, in `term.attach` too. The `mcp` command line (2.1.3-beta.10) is frozen too: its
+the capability `app` takes, in `term.attach` too, and `wayland` (2.1.3-beta.25,
+Linux only), which a holder whose hello offers the capability `wayland` takes;
+`term.launched` gained `wayland` with it, only in the reply to a launch that
+asked. The data-control socket's wire protocol is Wayland's own, as the three
+globals it serves define it. The `mcp` command line (2.1.3-beta.10) is frozen too: its
 options, its exit status (0 at the end of its input, 1 otherwise) and a
 standard output that carries only messages. The `capture` command line (2.1.3-beta.14) is frozen from
 2.1.3-beta.16, when the app's Snap began to run it (`src/main/snap/`): its

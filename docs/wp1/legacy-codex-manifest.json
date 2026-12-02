@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-01T14:14:56.214Z",
-  "head": "59d3f1b57bfba84f43c22a73648458226ad3ec47",
-  "tree": "c6f20dcf2af2e3dbc8a10d9208c2f4aac3b0c150",
+  "generatedAt": "2026-12-02T01:10:44.617Z",
+  "head": "014b62af18d9ef0f2c30654810432ca007085bdd",
+  "tree": "170b0d2241db086b3df483fe5a8c85fd23d366d0",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4159,
-  "excludedFileCount": 682,
-  "scannedFileCount": 3477,
+  "trackedFileCount": 4162,
+  "excludedFileCount": 683,
+  "scannedFileCount": 3479,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1170,
-  "pathDigest": "a49828a44a64d777d632240d2a35e3ada6c21060e5fefa3e106046a2216ec051",
+  "matchedPathCount": 1172,
+  "pathDigest": "878b0e963f85821900f6fc2d9745df1d2acb81963bc06e268bd7aec69e7db26a",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -219,7 +219,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 20
+      "lineCount": 27
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -1180,11 +1180,25 @@
       "lineCount": 1
     },
     {
+      "path": "helper/src/wayland.rs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 5
+    },
+    {
       "path": "helper/tests/screen.rs",
       "predicates": [
         "P14"
       ],
       "lineCount": 7
+    },
+    {
+      "path": "helper/tests/wayland.rs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "package.json",
