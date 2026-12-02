@@ -14,20 +14,30 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   menus, the Multi Spawn popover, the + New menu, the tab strip's menu, the terminal's right-click
   menu, the command bar's arguments, overflow, notes and section-name popovers, the toolbar
   pickers, the Snap menu, the canvas queue and history popovers, the tip card's overflow, the usage
-  and services popovers, the account overflow, the identity editor, the resume prompt, the
-  Insights confirm, the cloud agents and remote-resumable menus, the rail's config-load notice.
-  Full-window layers that had no registration now hold the dialog flag: the Freeze (Excalidraw)
-  modal and the Memory and Tokenomics drawers.
+  and services popovers, the account overflow, the identity editor, the Insights confirm, the
+  cloud agents and remote-resumable menus, the rail's config-load notice. Full-window layers that
+  had no registration now hold the dialog flag: the Freeze (Excalidraw) modal, the Memory and
+  Tokenomics drawers, and setup's Loading frame. The startup resume card is NOT registered: it is
+  a card the user may leave up while they work, and holding the flag would freeze every pane as a
+  still image (and park a pane opened meanwhile) until it was answered.
 - **A guard so a new menu cannot forget.** `tests/unit/architecture/menus-register-over-native-panes.test.ts`
-  parses every `.tsx` under `src/renderer` and fails a component that draws `role="menu"`,
-  `role="dialog"`, a `fixed` class or `position: 'fixed'` without calling either hook (or rendering
-  a component that does). Allowed, with reasons: an off-screen measuring span, a submenu inside a
-  registered menu, the unmounted debug panel, and setup's "back to setup" status card.
+  parses every `.tsx` under `src/renderer` and decides per LAYER (`role="menu"`, `role="dialog"`,
+  a `fixed` class, `position: 'fixed'`): covered by its component's hook with no argument, by a
+  registering component that wraps it or sits inside its element, or by a hook called with a state.
+  That last kind is PINNED to the number of layers resting on it (11 components), so a layer added
+  to, say, the Sidebar fails until someone checks it is drawn only while the hook's state holds.
+  A registering component elsewhere in the same component no longer covers a layer (that is how
+  setup's Loading frame passed with no flag). Allowed, with reasons: an off-screen measuring span,
+  a submenu inside a registered menu, the unmounted debug panel, setup's "back to setup" status
+  card, the startup resume card, and the tokenomics drawer's scrim (its panel holds the flag).
 - **No flicker.** Under menus alone, WebviewPane photographs the view (the Freeze capture for the
   browser view; a new `accountWeb:paneCapture` for the account view), shows the photo in the
-  placeholder, and only then hides the view. A capture that fails or takes over 150 ms hides
-  without the photo. When the last menu closes, bounds go first, then the view, and the photo goes
-  100 ms after main answers. Dialogs and page tabs keep the plain hide.
+  placeholder, and only then hides the view. The photo is decoded off screen first, so the
+  placeholder is never empty between the view leaving and the image painting. A capture or decode
+  that fails or takes over 150 ms (together) hides without the photo. A view a dialog or a page tab
+  already hid is not photographed (main leaves it a 1x1 speck). When the last menu closes, bounds
+  go first, then the view, and the photo goes 100 ms after main answers, unless another menu opened
+  meanwhile. Dialogs and page tabs keep the plain hide.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).
