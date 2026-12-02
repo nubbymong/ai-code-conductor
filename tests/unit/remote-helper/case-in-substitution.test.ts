@@ -161,10 +161,10 @@ const TEXTS: Record<string, Array<[string, string]>> = {
  *  `/*` followed by anything other than a space, a `*` or the end of the line
  *  is template text (an absolute-path case pattern such as `/*)`), and so is
  *  a `*` followed by anything other than a space, a `/` or the end of the
- *  line, or by spaces and a `)` (a case pattern such as `*)`, `* )` or
- *  `*.sh)`), not a comment. */
+ *  line, or by spaces and a `)` or a `|` (a case pattern such as `*)`, `* )`,
+ *  `*.sh)` or `* | "")`), not a comment. */
 function code(text: string): string {
-  return text.split('\n').filter((l) => !/^\s*(\/\/|\/\*(?=[\s*]|$)|\*(?=\s|\/|$)(?!\s*\)))/.test(l)).join('\n')
+  return text.split('\n').filter((l) => !/^\s*(\/\/|\/\*(?=[\s*]|$)|\*(?=\s|\/|$)(?!\s*[)|]))/.test(l)).join('\n')
 }
 
 describe('no shell text the app runs on a host holds a case pattern without its ( inside a command substitution (bash 3.2, macOS /bin/sh)', () => {
@@ -203,7 +203,7 @@ describe('no shell text the app runs on a host holds a case pattern without its 
     expect(bareInSubstitutions('x=$(case $y in esac)')).toEqual([])
   })
 
-  it('the source-file meta-check drops comment lines, and keeps a template line that opens with a case pattern (*) , * ) , /*) , *.sh) , *[!0-9]*|"") )', () => {
+  it('the source-file meta-check drops comment lines, and keeps a template line that opens with a case pattern (*) , * ) , * | "") , /*) , *.sh) , *[!0-9]*|"") )', () => {
     expect(code('/**\n * esac in a doc comment\n */\n// esac in a line comment\n/* esac in a block */')).toBe('')
     expect(code('/**\n * esac in a doc comment\n */\n  *) x;; esac\nconst y = 1')).toBe('  *) x;; esac\nconst y = 1')
     expect(/\besac\b/.test(code('const s = `\n*) x;; esac\n`'))).toBe(true)
@@ -213,6 +213,8 @@ describe('no shell text the app runs on a host holds a case pattern without its 
     expect(/\besac\b/.test(code('const s = `\n  *[!0123456789]*|""|0?*) continue;; esac\n`'))).toBe(true)
     // A bare * with a space before its ), and an absolute-path pattern, are template text too.
     expect(code('/**\n * esac in a doc comment\n */\n  * ) x;; esac')).toBe('  * ) x;; esac')
+    // A bare * with a space before its |, the spaced alternation (* | ""), is template text too.
+    expect(code('/**\n * esac in a doc comment\n */\n  * | "") x;; esac')).toBe('  * | "") x;; esac')
     expect(code('/**\n * esac in a doc comment\n */\n  /*) x;; esac')).toBe('  /*) x;; esac')
   })
 
