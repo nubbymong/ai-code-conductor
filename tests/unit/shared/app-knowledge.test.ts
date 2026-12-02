@@ -145,7 +145,8 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(k).toMatch(/for the attention dot, for its notification rules and to follow which conversation/)
     expect(k).not.toMatch(/only tells the app/)
     // 2.1.3-beta.25: the first session can show a second Codex screen, an offer of a newer model.
-    expect(k).toContain("Codex may also offer a newer model in an account's first session, and either choice works.")
+    expect(k).toContain("Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with.")
+    expect(k).not.toContain('either choice works')
   })
 })
 
@@ -2966,6 +2967,27 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead, and so does a Claude review asked for from a Codex session there; see Code review between Claude and Codex.')
     expect(guide).not.toContain('through the session helper on a Linux machine (a preview) runs on that machine instead')
+  })
+
+  // 2.1.3-beta.25 copy round: on another machine the app reads Codex's ready prompt by the
+  // session's own model (tabModels), so Try new model leaves its prompt buttons, canvas notes,
+  // Compact, model pill and Plan mode launch unable to reach the prompt until the first message.
+  // The copy steers to Use existing model and a known issue says what Try new model costs there.
+  it('Codex\'s offer of a newer model: the remote copy says to choose Use existing model, and a known issue says what Try new model costs there', () => {
+    const choice = "Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with."
+    expect(body('remote-sessions')).toContain(choice)
+    expect(issue('Codex on another machine (preview): a Codex session on a Linux machine runs through the session helper only')!).toContain(choice)
+    const k = issue("Codex on another machine (preview): if Codex offers a newer model")!
+    expect(k).toBeDefined()
+    expect(k).toContain('you choose Try new model')
+    expect(k).toContain("the app's prompt buttons, canvas notes, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
+    expect(k).toContain('Workaround: send one message in that session')
+    expect(k).toContain('next time, choose Use existing model.')
+    for (const text of [body('remote-sessions'), k]) {
+      expect(text).not.toMatch(/\u2014/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+      expect(text).not.toContain('either choice works')
+    }
   })
 
   it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {

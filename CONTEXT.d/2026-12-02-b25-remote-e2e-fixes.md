@@ -40,7 +40,10 @@ failed four cases. Two causes.
   offer itself was read as no prompt, so a prompt sent while it was up was told Codex "was still
   working"; `BLOCKING_RE` now names its option rows, so the user is told Codex was showing a
   question of its own. Hello Codex and the Feature Guide say that Codex may also offer a newer
-  model in an account's first session, and either choice works.
+  model in an account's first session and to choose Use existing model, which keeps the model
+  the session was set up with: on another machine the app reads Codex's ready prompt by that model, so
+  Try new model leaves its prompt buttons and notes unable to reach the prompt until the first message
+  (a known-issues entry says so).
 
 Tests: `tests/unit/remote-helper/end-folder-held.test.ts` (End after `held`: a gone holder, a
 holder that drops its record late, a record that stays, other refusals not retried; the three

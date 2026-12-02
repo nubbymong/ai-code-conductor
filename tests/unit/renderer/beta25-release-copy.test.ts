@@ -173,6 +173,12 @@ describe('the user guide', () => {
     expect(g).not.toContain('**Codex asks once per account to review the app\'s hooks.**')
     expect(g).toContain('and again for the first session after an app update brings a new session helper to that machine.')
   })
+
+  it('the hooks bullet says to choose Use existing model when Codex offers a newer model in an account\'s first session', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain("Codex may also offer a newer model in an account's first session: choose *Use existing model* to keep the model the session was set up with.")
+    expect(g).not.toContain('either choice works')
+  })
 })
 
 describe('the right-click tip names the box only where a program draws one', () => {

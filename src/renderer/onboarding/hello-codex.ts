@@ -202,7 +202,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
         { lead: 'Resume where you left off.', rest: 'In a Codex session\'s Restart menu, "Restart and pick a conversation" offers its recent conversations in the terminal: type a number to pick one, n for a new one.' },
         { lead: 'Other machines in preview.', rest: "In the app on Windows, SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so." },
         // O3 C8: the one-time prompt every Codex account meets (2.1.1-beta.2).
-        { lead: 'Trust the hooks once.', rest: "For the attention dot, Codex asks once per account to review this app's hooks: choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there. Codex may also offer a newer model in an account's first session, and either choice works." },
+        { lead: 'Trust the hooks once.', rest: "For the attention dot, Codex asks once per account to review this app's hooks: choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there. Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with." },
       ],
       where: "the sidebar's + New, Config",
     },
