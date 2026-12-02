@@ -55,7 +55,13 @@
  *      Codex runs with WAYLAND_DISPLAY set and the bus address at /dev/null,
  *      Ctrl+V is its key, and its composer reads on the holder's screen by
  *      Codex's own run screen (the stricter check: the footer names the tab's
- *      model).
+ *      model). The run's CODEX_HOME is new to Codex, so, as on a user's first
+ *      Codex session on a machine, Codex first asks to review the app's six
+ *      hooks ("Hooks need review"), then offers a newer model than the tab's;
+ *      the app reads each of those screens as blocked and types nothing into
+ *      it, and the check answers each once as the user does (Trust all and
+ *      continue; Use existing model, so the tab keeps its model), then waits
+ *      for the composer.
  *   6. Alt+V from outside the terminal: picture C by file.put, only Ctrl+V,
  *      the sentence and Enter typed (the sentence once [Image #1] showed on
  *      the holder's screen); Codex read the picture through the socket, and
@@ -82,8 +88,10 @@ import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-sc
 import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
+import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
 import { readCodexScreen } from '../../src/shared/codex-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
+import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
 import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
@@ -114,6 +122,29 @@ const WAITS = { readyWaitMs: 5_000, placeholderWaitMs: 10_000, enterDelayMs: 700
 const CODEX_VERSION = '0.157.1'
 const CODEX_MODEL = 'gpt-5.5'
 const CODEX_FAKE_KEY = 'sk-e2e-fake-key-not-real'
+/**
+ * The screens Codex 0.157.1 shows before its composer in an account's first
+ * session on a machine, and the option a user picks on each, once (the CI
+ * runs of this check; probes P11, P20 and b25-PR2 answer them the same way).
+ * Each is found as tests/e2e/helpers/codex-first-screens.ts finds one (its
+ * rules `hooks` and `model`): the screen whose title is LOWEST on screen is
+ * the live one, its menu the rows from that title down, and the marked option
+ * the LAST marked row of that menu, because Codex draws in an inline viewport
+ * and an answered menu's last frame can stay above the live one. It is
+ * answered by its marked option: Down or Up to the option, then Enter.
+ *  - its review of the app's hooks, new to the account: Trust all and
+ *    continue, as Hello Codex tells the user;
+ *  - its offer of a newer model than the tab's: Use existing model, so the
+ *    tab keeps the model it was started with (the stricter ready check reads
+ *    that model in the footer).
+ */
+const CODEX_FIRST_SCREENS = [
+  { label: 'hooks review', kind: 'hooks', option: 'Trust all and continue' },
+  { label: 'new model offer', kind: 'model', option: 'Use existing model' },
+] as const satisfies ReadonlyArray<{ label: string; kind: FirstScreen; option: string }>
+/** The mark Codex draws on a menu's chosen option (U+203A), as the first-screens helper reads it. */
+const MENU_MARK = String.fromCodePoint(0x203a)
+const ESC = String.fromCharCode(27)
 
 let target: SshTarget
 let helper: BundledLinuxHelper
@@ -485,17 +516,71 @@ describe('a picture into a Codex tab through the session helper, read from the s
       clamp: (data) => data,
       remote: { read: () => { const read = tab.screenRead; return read ? read() : Promise.reject(new Error('the tab reads no screen now')) }, models: () => [CODEX_MODEL] },
     })
+    // The run's CODEX_HOME is a new account to Codex, so this is that
+    // account's first session there, and Codex shows what it shows a user
+    // then (CODEX_FIRST_SCREENS): its review of the app's hooks, new to it,
+    // then its offer of a newer model. The app types nothing into either (each
+    // reads as blocked). The check answers each once, as the user does, then
+    // waits for Codex's composer.
+    const firstScreens: Array<{ kind: string; screen: string; read: string; keys: string[] }> = []
     try {
       await until('the Codex tab to read its holder\'s screen', () => !!tab.screenRead, 60_000)
       await until('Codex\'s ready composer on the holder\'s screen', async () => {
         const read = tab.screenRead
         if (!read) return false
-        try { const rows = await read(); return readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen === 'ready' } catch { return false }
+        let rows: Awaited<ReturnType<NonNullable<typeof tab.screenRead>>>
+        try { rows = await read() } catch { return false }
+        const seen = readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen
+        if (seen === 'ready') return true
+        const text = rows.lines.map((l) => l.text)
+        const answered = (label: string) => firstScreens.some((f) => f.kind === label && f.keys.includes('\r'))
+        // The live first screen (the title lowest on screen) and its menu. None on
+        // screen, or one this check does not answer (the project is trusted here,
+        // and the sandbox menu is Windows's): wait.
+        const live = liveFirstScreen(text)
+        const first = live ? CODEX_FIRST_SCREENS.find((s) => s.kind === live.kind) : undefined
+        if (!live || !first) return false
+        // An answered one that is still the lowest on screen is waiting for its redraw.
+        if (answered(first.label)) return false
+        // The live menu's marked option (its LAST marked row, never a stale frame's above it) and
+        // the user's, by their numbers; either missing: not drawn whole yet.
+        const marked = /(\d+)\./.exec(selectedRow(live.menu))?.[1]
+        const wantedRe = new RegExp(`^\\s*(?:${MENU_MARK}\\s*)?(\\d+)\\.\\s*${first.option}\\b`)
+        const wanted = live.menu.map((t) => wantedRe.exec(t)?.[1]).find((n) => n !== undefined)
+        if (marked === undefined || wanted === undefined) return false
+        let met = firstScreens.find((f) => f.kind === first.label)
+        if (!met) { met = { kind: first.label, screen: '', read: seen, keys: [] }; firstScreens.push(met) }
+        met.screen = text.join('\n')
+        met.read = seen
+        if (met.keys.length >= 6) throw new Error(`Codex's ${first.label} did not take its answer (keys ${JSON.stringify(met.keys)})`)
+        const key = marked === wanted ? '\r' : Number(marked) < Number(wanted) ? `${ESC}[B` : `${ESC}[A`
+        met.keys.push(key)
+        tab.write(key)
+        // The screen redraws before the next look.
+        await sleep(600)
+        return false
       }, 120_000)
     } catch (err) {
+      note('codex-first-screens', firstScreens)
       note('codex-start-screen', await codexScreenText())
       note('codex-start-output-tail', out.slice(-4000))
       throw err
+    }
+    note('codex-first-screens', firstScreens)
+    // What this checks of the first screens: the account's first session
+    // showed the review of the app's six hooks (required), read as blocked,
+    // so the app typed nothing into it; each first screen met (the offer of a
+    // newer model too, when Codex made it) read as blocked and was answered by
+    // one Enter on the user's option. That the composer then showed is the
+    // wait above, and step 6 pastes into it.
+    const hooks = firstScreens.find((f) => f.kind === 'hooks review')
+    expect(hooks, 'Codex did not ask to review the app\'s hooks on a new account').toBeDefined()
+    expect(hooks!.read).toBe('blocked')
+    expect(hooks!.screen).toContain(`${CODEX_HOOK_EVENTS.length} hooks are new or changed`)
+    for (const f of firstScreens) {
+      expect(f.read, f.kind).toBe('blocked')
+      expect(f.keys.filter((k) => k === '\r'), f.kind).toHaveLength(1)
+      expect(f.keys.at(-1), f.kind).toBe('\r')
     }
     note('codex-start-screen', await codexScreenText())
     // The holder answered ok: the socket is the session's, and the paste is served through it.

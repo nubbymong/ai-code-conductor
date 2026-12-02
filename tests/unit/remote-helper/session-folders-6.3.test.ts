@@ -110,13 +110,15 @@ describe('6.3 with #475: the list at start-up removes no folder; the Check\'s sw
 
   // The recheck of #475: the name's characters are written out (a range
   // follows the host's locale in bash before 5.0), and the size comes from
-  // each file's metadata (`ls -lnq`), not by reading its bytes.
+  // each file's metadata (`ls -lnq`), not by reading its bytes. The size's
+  // case sits inside `$( )`, so its pattern opens with `(`: bash 3.2 (macOS
+  // /bin/sh) ends a `$( )` at a bare pattern's `)` (case-in-substitution.test.ts).
   it('#475: the Check\'s sweep ends with the named guarded delete, word for word: a session id\'s name with its characters written out, a private real folder, its holder\'s record keeps it, its size read from its files\' metadata before it goes, it is named only once gone, and the loop stops after as many as the app names', () => {
     const tail = [
       'S=$A/sessions; e=; w=; c=0',
       '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
       'pv "$S" || no sessions-folder-not-private',
-      `for X in $(ls -A "$S"); do [ $c -lt 1024 ] || break; case "$X" in [!${DIGITS}${UPPER}${LOWER}]*|*[!${DIGITS}${UPPER}${LOWER}_-]*|"") continue;; esac; [ \${#X} -ge 8 ] && [ \${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in *[!${DIGITS}]*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0)); rm -rf -- "\${A:?}/sessions/\${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done`,
+      `for X in $(ls -A "$S"); do [ $c -lt 1024 ] || break; case "$X" in [!${DIGITS}${UPPER}${LOWER}]*|*[!${DIGITS}${UPPER}${LOWER}_-]*|"") continue;; esac; [ \${#X} -ge 8 ] && [ \${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in (*[!${DIGITS}]*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0)); rm -rf -- "\${A:?}/sessions/\${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done`,
       'r sessions-removed $e',
       'r sessions-kept $w',
       'r end ok',
@@ -253,6 +255,33 @@ describe('6.3 with #475: the list at start-up removes no folder; the Check\'s sw
     pty.kill()
     await until('the folder\'s log line', () => logs.some((l) => l.includes('was not removed')))
     expect(logs.filter((l) => l.includes('was not removed'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the session's folder on ubuntu.lan was not removed (ssh could not connect to it); the next Check on the Machines page removes it`])
+    forgetRemoteHelperTab(id)
+  })
+
+  // 2.1.3-beta.25 (end-folder-held.test.ts): only End, whose holder answered
+  // term.end or was gone, asks again after `held`. A tab's own end does not
+  // know its holder ended (a quit does not wait for it), so it is as before.
+  it('a tab\'s end whose unsession answers held: one removal, no list, and the line (End alone asks again)', async () => {
+    const id = 'q63-unsession-held'
+    forgetRemoteHelperTab(id)
+    plugIn()
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'unsession') return { stdout: result(n, {}, 'refused held') }
+        return { stdout: result(n, {}) }
+      },
+      bridge: () => holder.connect(),
+    }
+    const pty = remoteHelperPty(win, id, { ssh: { host: 'ubuntu.lan', port: 22, username: 'dev', remotePath: '~', detachable: false } }, 100, 30)!
+    await until('attached', () => holder.attached !== null)
+    const before = ssh.calls.length
+    pty.kill()
+    await until('the folder\'s log line', () => logs.some((l) => l.includes('was not removed')))
+    expect(ssh.calls.slice(before).map((c) => c.script).filter((s) => s !== 'bridge')).toEqual(['unsession'])
+    expect(logs.filter((l) => l.includes('was not removed'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the session's folder on ubuntu.lan was not removed (its holder still runs); the next Check on the Machines page removes it`])
     forgetRemoteHelperTab(id)
   })
 })

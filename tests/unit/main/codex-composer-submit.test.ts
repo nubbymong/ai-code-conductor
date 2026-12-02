@@ -31,7 +31,8 @@ const MARKER = `Review #3 ${EM} 5 notes ${DOT} canvas_review R3`
 const WORDS = 'alpha beta gamma delta epsilon zeta theta kappa lambda canvas review notes 42 probe '
 const ascii = (n: number): string => WORDS.repeat(Math.ceil(n / WORDS.length) + 1).slice(0, n).replace(/ $/, 'x')
 
-type Prompt = 'approval' | 'sandbox' | 'trust' | null
+/** `offer`: Codex 0.157.1's offer of a newer model, as the remote paste check's CI run drew it (2.1.3-beta.25). */
+type Prompt = 'approval' | 'sandbox' | 'trust' | 'offer' | null
 
 interface SimOptions {
   cols?: number
@@ -104,6 +105,7 @@ function sim(opts: SimOptions = {}) {
     if (kind === 'approval') return [...head, plain('  Allow the conductor MCP server to run tool "canvas_render"?'), plain(`  ${P} 1. Allow`), plain('  enter to submit | esc to cancel')]
     if (kind === 'sandbox') return [...head, plain('  Set up the Codex agent sandbox to protect your files and control network access.'), plain(`${P} 1. Set up default sandbox (requires Administrator permissions)`), plain('  Press enter to confirm or esc to go back')]
     if (kind === 'trust') return [...head, plain('  Do you trust the contents of this directory?'), plain(`${P} 1. Yes, continue`), plain('  Press enter to continue')]
+    if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
     return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...composerRows(), footer]
   }
 
@@ -259,15 +261,18 @@ describe('take-back: Ctrl+U only, after the ingestion window', () => {
 })
 
 describe('never into a prompt', () => {
-  it.each(['approval', 'sandbox', 'trust'] as const)('waits while the %s screen is up, and types only at the ready composer after it', async (kind) => {
+  it.each(['approval', 'sandbox', 'trust', 'offer'] as const)('waits while the %s screen is up, and types only at the ready composer after it', async (kind) => {
     const s = sim({ prompt: { kind, from: 0, to: 3_000 } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: true })
     expect(s.writes[0].at).toBeGreaterThanOrEqual(3_000)
   })
 
-  it('a prompt that stays up past the wait: not delivered, nothing typed', async () => {
-    const s = sim({ prompt: { kind: 'approval', from: 0, to: 60_000 } })
+  // What the user is told: prompt-on-screen is "Codex was showing a question of
+  // its own ... Answer it in the session first"; busy-timeout would say Codex
+  // "was still working", which it is not while it waits for a model choice.
+  it.each(['approval', 'offer'] as const)('a prompt that stays up past the wait (%s): not delivered as a prompt on screen, nothing typed', async (kind) => {
+    const s = sim({ prompt: { kind, from: 0, to: 60_000 } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 5_000 })
     expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(s.writes).toEqual([])

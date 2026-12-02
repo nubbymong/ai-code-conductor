@@ -80,6 +80,8 @@ describe('the tips library', () => {
     expect(t.variants.primary.body).toContain('Trust all and continue')
     expect(t.variants.primary.body).toContain('off by default')
     expect(t.variants.primary.actionTarget).toBe('machines')
+    // Codex's offer of a newer model follows the hooks review there: keep the config's model.
+    expect(t.variants.primary.body).toContain('choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, choose **Use existing model**.')
   })
 
   it('has a right-click tip that says the paste is on the input line only', () => {
@@ -118,6 +120,7 @@ describe('the Feature Guide cards', () => {
     const c = text('codex-provider')
     expect(c).toContain('On a Linux machine, a Codex session has its terminal')
     expect(c).toContain('**Trust all and continue**')
+    expect(c).toContain('choose **Trust all and continue**. If Codex then offers a newer model, choose **Use existing model**')
   })
 })
 
@@ -172,6 +175,12 @@ describe('the user guide', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).not.toContain('**Codex asks once per account to review the app\'s hooks.**')
     expect(g).toContain('and again for the first session after an app update brings a new session helper to that machine.')
+  })
+
+  it('the hooks bullet says to choose Use existing model when Codex offers a newer model in an account\'s first session', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain("Codex may also offer a newer model in an account's first session: choose *Use existing model* to keep the model the session was set up with.")
+    expect(g).not.toContain('either choice works')
   })
 })
 

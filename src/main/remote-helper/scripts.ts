@@ -230,8 +230,12 @@ export const SWEEP_SESSIONS_MAX = 1024
  *  `BLOCK_SIZE`) is set back to one byte. `-q` prints a character it
  *  cannot show, a line end among them, as `?`, so a file name always stays
  *  on its own line and the fifth word is always the size; a word that is
- *  not a plain number is not counted. */
-const FOLDER_BYTES = 'z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in *' + NOT_DIGIT + '*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))'
+ *  not a plain number is not counted. The case inside this `$( )` writes its
+ *  pattern with the leading `(` POSIX allows: bash 3.2, macOS's /bin/sh,
+ *  ends a `$( )` at the `)` that balances its `(`, so a bare pattern's `)`
+ *  ended it there and the whole sweep was a syntax error on a Mac
+ *  (tests/unit/remote-helper/case-in-substitution.test.ts). */
+const FOLDER_BYTES = 'z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in (*' + NOT_DIGIT + '*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))'
 
 /** At a Check only (`sweep`; 2.1.3-beta.18 section 3.2, per folder and named
  *  from 2.1.3-beta.25, aicc_planning#475): every session folder whose holder

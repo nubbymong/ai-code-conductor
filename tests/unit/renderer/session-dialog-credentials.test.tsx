@@ -11,8 +11,9 @@
  *   3. `hasPassword ?? true` default rendered the Save checkbox unticked for a
  *      key-auth config (which now persists hasPassword:false), silently
  *      dropping a freshly-typed password.
- * Plus the two validation gaps: the Codex×SSH combination and a '.' working
- * directory must both be unsaveable.
+ * Plus the validation gates: a '.' working directory is unsaveable, and a
+ * Codex×SSH config (saveable since 2.1.3-beta.25) saves on an account of its
+ * machine, never on one of this computer.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -43,6 +44,8 @@ if (typeof window !== 'undefined') {
 }
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
+import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import { snapshot, local } from './accounts-snapshot-harness'
 
 function setValue(el: HTMLInputElement, value: string) {
   const proto = el.type === 'checkbox' ? null : Object.getPrototypeOf(el)
@@ -254,7 +257,11 @@ describe('SessionDialog validation gates (#188)', () => {
     document.body.appendChild(container)
     root = createRoot(container)
   })
-  afterEach(() => { act(() => { root.unmount() }); container.remove() })
+  afterEach(() => {
+    act(() => { root.unmount() }); container.remove()
+    // The store's own start: a case that set a snapshot leaves none behind.
+    useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+  })
 
   function saveBtn(): HTMLButtonElement {
     return Array.from(container.querySelectorAll('button')).find(
@@ -263,19 +270,45 @@ describe('SessionDialog validation gates (#188)', () => {
   }
 
   // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH
-  // through the session helper, so a Codex×SSH config is a valid one; it
-  // saves no account of this computer (it runs on the machine's own sign-in).
-  it('a Codex×SSH config saves, with no account of this computer', () => {
+  // through the session helper, so a Codex×SSH config is a valid one. Plan
+  // phase 4 (aicc_planning#482): it runs on the Codex account picked for it
+  // ON THAT MACHINE (that account's own folder there), or on the machine's own
+  // sign-in, and an edit keeps the account it was saved on there, judged
+  // only once the accounts snapshot has arrived (none has here).
+  it('a Codex×SSH config saves, keeping the Codex account it was saved on there', () => {
     const onConfirm = vi.fn()
     act(() => {
       root.render(React.createElement(SessionDialog, {
-        initial: { id: 'x', provider: 'codex', sessionType: 'ssh', label: 'remote codex', workingDirectory: '~', providerAccountId: 'acc-here',
+        initial: { id: 'x', provider: 'codex', sessionType: 'ssh', label: 'remote codex', workingDirectory: '~', providerAccountId: 'acc-there',
           sshConfig: { host: '10.0.0.1', port: 22, username: 'root', remotePath: '~' } },
         onConfirm, onCancel: vi.fn(),
       }))
     })
     expect(saveBtn().disabled).toBe(false)
     expect(container.textContent).not.toContain("Codex can't run over SSH")
+    submit(container)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh', sshConfig: { host: '10.0.0.1' }, providerAccountId: 'acc-there' })
+  })
+
+  // ...and never on an account of this computer. `local` is this computer's
+  // own Codex sign-in (external, active), which no machine signs in: a Local
+  // Codex config on it, moved to SSH, runs on the machine's own sign-in.
+  it('a Codex config on this computer\'s own sign-in, moved to SSH, saves no account of this computer', () => {
+    useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true })
+    const onConfirm = vi.fn()
+    act(() => {
+      root.render(React.createElement(SessionDialog, {
+        initial: { id: 'h', provider: 'codex', sessionType: 'local', label: 'codex here', workingDirectory: 'C:\\proj', providerAccountId: local.id },
+        onConfirm, onCancel: vi.fn(),
+      }))
+    })
+    act(() => { cardIn(container, 'Connection', 'SSH').click() })
+    setValue(inputByPlaceholder(container, '192.168.1.100')!, '10.0.0.1')
+    const onMachine = container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+    expect(onMachine.value).toBe('')
+    expect([...onMachine.options].map((o) => o.value)).not.toContain(local.id)
+    expect(saveBtn().disabled).toBe(false)
     submit(container)
     expect(onConfirm).toHaveBeenCalledTimes(1)
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh', sshConfig: { host: '10.0.0.1' } })

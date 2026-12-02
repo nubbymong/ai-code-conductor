@@ -62,4 +62,15 @@ describe('Hello Codex: usage and the hooks prompt, as 2.1.1 ships them', () => {
       expect(launch.points.length).toBeLessThanOrEqual(4)
     }
   })
+
+  it('2.1.3-beta.25: the same line says Codex may also offer a newer model in an account\'s first session, and to choose Use existing model', () => {
+    for (const i of inputs) {
+      const launch = helloCodexPages(i).find((p) => p.id === 'launch')!
+      const hooks = launch.points.find((p) => p.lead === 'Trust the hooks once.')!
+      expect(hooks.rest).toContain("Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with.")
+      expect(hooks.rest).not.toContain('either choice works')
+      expect(hooks.rest.includes(EM_DASH)).toBe(false)
+      expect(hooks.rest).not.toMatch(/\bCodex tab\b/)
+    }
+  })
 })
