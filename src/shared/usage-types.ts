@@ -239,6 +239,12 @@ export interface AccountUsage {
   /** Set while a rate limit pauses the background check this idle account is
    *  due for: when the pause ends, epoch ms. The card counts down to it. */
   rateLimitedUntil?: number
+  /** True on an idle account no background check will read
+   *  (nubbymong/aicc_planning#509): its stored sign-in has lapsed, or the
+   *  service refused it. The app renews no sign-in, so the figure is its last
+   *  reading, each window past its reset read as 0% used, until a session
+   *  opens on the account and Claude Code renews it. */
+  estimate?: boolean
   /** When `credits` were fetched, set only when that is not `fetchedAt`: a
    *  session's figure carries no credits, so its card shows the last fetched
    *  ones, with their own time. */

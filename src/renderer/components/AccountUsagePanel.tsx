@@ -51,7 +51,7 @@ export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 /** nubbymong/aicc_planning#445 (the approved mockup v1): the lines a card
  *  and the page foot say. */
 export const PARKED_LINE = 'Parked, not polled. Reactivate this account in Settings › Accounts to use it again.'
-export const RENEWAL_LINE = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads idle accounts every few hours to catch use elsewhere and renews their sign-in by itself; you are asked to sign in only when a sign-in has truly run out. The countdown is the date that happens.'
+export const RENEWAL_LINE = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it. The countdown is the date you must sign in again.'
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
 /** nubbymong/aicc_planning#509: an idle account with no reading at all yet. */
 export const NO_READING_LINE = 'No reading yet. The background check reads it.'
@@ -1007,6 +1007,14 @@ function inSessionLine(row: AccountUsage, now: number): string {
   return now - row.fetchedAt >= LIVE_AGE_AFTER_MS ? `Live from its open session · ${relAgo(row.fetchedAt, now)}` : 'Live from its open session'
 }
 
+/** #509: an idle account no background check will read (its sign-in lapsed,
+ *  or was refused): its last reading's age, and that the bars are an
+ *  estimate from it until a session opens on it. */
+function estimateLine(row: AccountUsage, now: number): string {
+  const ago = relAgo(row.fetchedAt, now)
+  return ago ? `Last reading ${ago} · estimate` : 'Estimate from its last reading'
+}
+
 // A card's frame, its border and fill from its state: the account with the
 // most room outlined green, one to sign in again tinted red, a parked one greyed.
 function CardShell({ entryKey, state, best, loading, label, testId, children }: {
@@ -1350,6 +1358,9 @@ export function AccountCard({
     left = <span className="text-red" data-testid="account-usage-out">{outLine(usedUp)}</span>
   } else if (ok && inUse) {
     left = <span data-testid="account-usage-from">{inSessionLine(ok, now)}</span>
+  } else if (ok && ok.estimate) {
+    // #509: no check will read it until a session opens on it.
+    left = <span data-testid="account-usage-from">{estimateLine(ok, now)}</span>
   } else if (ok) {
     left = <span data-testid="account-usage-from">{`Updated ${age(ok.fetchedAt)}`}</span>
   }

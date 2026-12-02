@@ -290,3 +290,42 @@ describe('the log', () => {
     expect(h.lines.join('\n')).not.toMatch(/p-\d|example\.test|synthetic/)
   })
 })
+
+describe('an idle account no check will read is an estimate (#509)', () => {
+  it('its token lapsed: the last reading, marked an estimate, and no request; a session on it corrects it', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(h.requests).toHaveLength(1)
+    const read = await accountUsageNow('p-1')
+    expect(read.status).toBe('ok')
+    expect(read.estimate).toBeUndefined()
+    // Its token lapses: nothing renews it, nothing is sent, the card is an estimate.
+    signIn('p-1', Date.now() - MIN, Date.now())
+    await vi.advanceTimersByTimeAsync(4 * HOUR)
+    expect(h.requests).toHaveLength(1)
+    const lapsed = await accountUsageNow('p-1')
+    expect(lapsed.status).toBe('ok')
+    expect(lapsed.estimate).toBe(true)
+    expect(lapsed.fetchedAt).toBe(NOW + FIRST_CHECK_DELAY_MS)
+    // A session opens on it: its card is that session's, not an estimate.
+    h.sessions.set('p-1', ['s1'])
+    const inUse = await accountUsageNow('p-1')
+    expect(inUse.inSession).toBe(true)
+    expect(inUse.estimate).toBeUndefined()
+  })
+
+  it('its read was refused: an estimate until its sign-in is written again', async () => {
+    h.profiles = [profile('p-1')]
+    signIn('p-1', NOW + 48 * HOUR)
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    h.status = 401
+    await vi.advanceTimersByTimeAsync(3 * HOUR + CHECK_SPACING_MS)
+    expect(h.requests).toHaveLength(2)
+    expect((await accountUsageNow('p-1')).estimate).toBe(true)
+    signIn('p-1', Date.now() + 9 * HOUR, Date.now())
+    expect((await accountUsageNow('p-1')).estimate).toBeUndefined()
+  })
+})

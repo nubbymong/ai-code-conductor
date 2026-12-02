@@ -14,7 +14,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { AccountCard, CodexAccountCard, codexCreditsText, PARKED_LINE } from '../../../src/renderer/components/AccountUsagePanel'
+import { AccountCard, CodexAccountCard, codexCreditsText, PARKED_LINE, RENEWAL_LINE } from '../../../src/renderer/components/AccountUsagePanel'
 import { USAGE_DETAIL_NO_READING, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_WRONG_ACCOUNT, type AccountUsage, type UsageBucket } from '../../../src/shared/usage-types'
 import type { AccountView, ProviderAccountUsageView } from '../../../src/shared/providers'
 import { resolveIdentityColor } from '../../../src/shared/identity-colors'
@@ -194,6 +194,41 @@ describe('AccountCard: identity, D2 and ages (usage track MP4)', () => {
     const d = render(<AccountCard row={row({ buckets: [bucket('Weekly', 5, at(9, 0, 30))], stale: true, fetchedAt: NOW - 26 * 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
     expect(q(d.container, 'account-usage-from')?.textContent).toBe('Updated 1 day ago')
     d.unmount()
+  })
+})
+
+// nubbymong/aicc_planning#509: an idle account whose stored sign-in has
+// lapsed (or was refused) is not read: the app renews no sign-in. Its card is
+// an estimate from its last reading, each window past its reset read as 0%,
+// until a session opens on it.
+describe('AccountCard: an idle account no check will read', () => {
+  it('says how old its last reading is and that the bars are an estimate; a window past its reset reads 0% used', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    const r = render(<AccountCard row={row({ buckets: [bucket('5h', 40, at(9, 40)), bucket('Weekly', 22, at(9, 0, 30))], stale: true, estimate: true, fetchedAt: NOW - 3 * 24 * 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(r.container, 'account-usage-from')?.textContent).toMatch(/^Last reading 3 days ago . estimate$/)
+    expect(r.container.textContent).not.toMatch(/Updated|couldn't refresh/i)
+    const used = Array.from(r.container.querySelectorAll('[data-testid="account-usage-used"]')).map((e) => e.textContent)
+    expect(used).toEqual(['0% used', '22% used'])
+    r.unmount()
+    vi.useRealTimers()
+  })
+
+  it('a card that is not an estimate keeps "Updated"', () => {
+    const r = render(<AccountCard row={row({ buckets: [bucket('Weekly', 5, at(9, 0, 30))], stale: true, fetchedAt: NOW - 2 * 3_600_000 })} theme="dark" onSignIn={vi.fn()} now={NOW} />)
+    expect(q(r.container, 'account-usage-from')?.textContent).toBe('Updated 2 h ago')
+    expect(r.container.textContent).not.toMatch(/estimate/i)
+    r.unmount()
+  })
+})
+
+describe('the line under the cards (#509)', () => {
+  it('says the app renews no sign-in and a sign-in renews when a session opens; the background check reads usage only', () => {
+    expect(RENEWAL_LINE).toContain('The app never renews a sign-in itself')
+    expect(RENEWAL_LINE).toContain('a sign-in renews when you next open a session on it')
+    expect(RENEWAL_LINE).toContain('reads only the usage of idle accounts still signed in')
+    expect(RENEWAL_LINE).not.toMatch(/renews their sign-in|by itself|truly run out/)
+    expect(RENEWAL_LINE).not.toContain(String.fromCharCode(0x2014))
   })
 })
 

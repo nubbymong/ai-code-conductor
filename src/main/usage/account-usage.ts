@@ -993,6 +993,11 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
     extra.nextCheckAt = sched.nextCheckAt
     if (sched.rateLimitedUntil !== undefined) extra.rateLimitedUntil = sched.rateLimitedUntil
   }
+  // No check will read it (#509): its token has lapsed (nothing but Claude
+  // Code renews it, when a session opens on it), or the service refused its
+  // sign-in and nothing is sent until that is written again. Its figure is an
+  // estimate from its last reading.
+  if (figure && (!tokenUsableNow(creds) || awaitingSignIn(profileId))) extra.estimate = true
   if (figure) return okOf(base, figure, { stale: true, ...extra })
   return { ...noReading(base), ...extra }
 }
@@ -1120,6 +1125,12 @@ export function startAccountUsageChecker(): void {
 export function stopAccountUsageChecker(): void {
   checker?.stop()
   if (snapshotSaveTimer !== null) saveSnapshotsNow()
+}
+
+/** Whether the background check holds the profile back until its sign-in is
+ *  written again (its read was refused). */
+function awaitingSignIn(profileId: string): boolean {
+  try { return checker ? checker.dueAt(profileId) === Infinity : false } catch { return false }
 }
 
 /** Each idle profile's place in the checker's queue now (none before it starts). */
