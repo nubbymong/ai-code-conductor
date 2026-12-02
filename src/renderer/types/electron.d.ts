@@ -316,6 +316,12 @@ export interface ElectronAPI {
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
     submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
+    /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+     *  strip) or the model pill (the command bar) on a Codex session on
+     *  another machine through the session helper. Main types the command by
+     *  the run screen's rule, reading the holder's screen there; the answer
+     *  says whether it was sent, and why not. */
+    submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }) => Promise<import('../../shared/types').SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032, aicc_planning#459).
     resize: (sessionId: string, cols: number, rows: number) => void
@@ -337,6 +343,9 @@ export interface ElectronAPI {
      *  made at its holder's size (shared/replay-at-holder-size.ts; read the
      *  notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
+    /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
+     *  Codex session's Plan mode /plan on another machine. */
+    onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
     /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
@@ -515,6 +524,9 @@ export interface ElectronAPI {
     paneBounds: (args: { sessionId: string; bounds: { x: number; y: number; width: number; height: number } }) => Promise<{ ok: boolean }>
     paneVisible: (args: { sessionId: string; visible: boolean }) => Promise<{ ok: boolean }>
     paneReload: (sessionId: string) => Promise<{ ok: boolean }>
+    /** #501: a still image of the session's own account view (PNG data URL), shown in its
+     *  place while a menu is over the pane. image is null when there is no view to take. */
+    paneCapture: (sessionId: string) => Promise<{ ok: true; image: string | null } | { ok: false; error: string }>
     paneGetState: (sessionId: string) => Promise<{ ok: true; state: AccountPaneStateView | null } | { ok: false; error: string }>
     onPaneState: (cb: (state: AccountPaneStateView) => void) => () => void
     onPaneClosed: (cb: (e: { sessionId: string; reason?: string }) => void) => () => void

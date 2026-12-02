@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, ptyDataChannel, ptyExitChannel, ptyReplayAtHolderSizeChannel } from '../shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel } from '../shared/ipc-channels'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
-import type { StatuslineData, SubmitTextResult, PromptButtonResult, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
+import { REMOTE_PLAN_MODE_WHYS, type RemotePlanModeWhy } from '../shared/types'
+import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
@@ -267,6 +268,10 @@ export interface ElectronAPI {
      *  pane; main types it by one rule and reads the Send or Type it only
      *  setting itself (never pass the Enter). */
     submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
+    /** 2.1.3-beta.25 plan phase 3: Compact or the model pill on a Codex
+     *  session on another machine; main types it by the run screen's rule
+     *  (pty:submitCommand). */
+    submitCommand: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032, aicc_planning#459).
     resize: (sessionId: string, cols: number, rows: number) => void
@@ -288,6 +293,10 @@ export interface ElectronAPI {
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
+    /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
+     *  Codex session's Plan mode /plan on another machine; only one of
+     *  RemotePlanModeWhy's words reaches the callback. */
+    onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
     /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
@@ -439,6 +448,9 @@ export interface ElectronAPI {
     paneBounds: (args: { sessionId: string; bounds: { x: number; y: number; width: number; height: number } }) => Promise<{ ok: boolean }>
     paneVisible: (args: { sessionId: string; visible: boolean }) => Promise<{ ok: boolean }>
     paneReload: (sessionId: string) => Promise<{ ok: boolean }>
+    /** #501: a still image of the session's own account view (PNG data URL), shown in its
+     *  place while a menu is over the pane. image is null when there is no view to take. */
+    paneCapture: (sessionId: string) => Promise<{ ok: true; image: string | null } | { ok: false; error: string }>
     paneGetState: (sessionId: string) => Promise<{ ok: true; state: AccountPaneStateView | null } | { ok: false; error: string }>
     onPaneState: (cb: (state: AccountPaneStateView) => void) => () => void
     onPaneClosed: (cb: (e: { sessionId: string; reason?: string }) => void) => () => void
@@ -1123,6 +1135,7 @@ const electronAPI: ElectronAPI = {
     write: (sessionId, data) =>
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
     submitPrompt: (args: { sessionId: string; text: string }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_PROMPT, args),
+    submitCommand: (args: { sessionId: string; command: CliBarCommand }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_COMMAND, args),
     resize: (sessionId, cols, rows) =>
       ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
     kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
@@ -1131,6 +1144,9 @@ const electronAPI: ElectronAPI = {
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
+    onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
+      if (typeof why === 'string' && (REMOTE_PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as RemotePlanModeWhy)
+    }),
     onHeldTerminalLost: (callback) => onChannel(IPC.PTY_HELD_TERMINAL_LOST, (sessionId: unknown) => {
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200) callback(sessionId)
     })
@@ -1246,6 +1262,7 @@ const electronAPI: ElectronAPI = {
     paneBounds: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_BOUNDS, args),
     paneVisible: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_VISIBLE, args),
     paneReload: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_RELOAD, sessionId),
+    paneCapture: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_CAPTURE, sessionId),
     paneGetState: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_GET_STATE, sessionId),
     onPaneState: (cb: (state: AccountPaneStateView) => void) =>
       onChannel(IPC.ACCOUNT_WEB_PANE_STATE, cb),

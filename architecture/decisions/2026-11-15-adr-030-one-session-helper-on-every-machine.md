@@ -68,7 +68,7 @@ and text paste, and services with a measured cost.
 - **Replaced: the step plan R1 to R14**, by the ordered slices of D2. Probes
   P1 to P6 are carried; P6 no longer gates session launch (D8). Eleven probes
   are added.
-- ~~**Unchanged.** Codex over SSH stays in the feature queue.~~ **ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (ADR-032, owner 28 Nov); Codex remote sessions are planned for 2.1.3-beta.24.
+- ~~**Unchanged.** Codex over SSH stays in the feature queue.~~ **ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (ADR-032, owner 28 Nov); Codex remote sessions are planned for 2.1.3-beta.24. **Built in 2.1.3-beta.25 (2026-12-02):** see declared exception 2 and "Codex sessions as built" under Probes.
 
 ## Components
 
@@ -147,7 +147,11 @@ Rows are numbered so that "does not own" can name the owner.
     between machines. Lending an account from this computer (the Token kind
     above, nubbymong/aicc_planning#443) comes next and is not in this beta, so
     the Machines card offers one way to sign in and no Lend. Codex accounts do
-    not sign in on machines yet.
+    not sign in on machines yet. **2.1.3-beta.25 (2026-12-02):** they do, the same way:
+    a folder per account under `~/.aicc/accounts` (owner-only), used as the Codex
+    home, signed in by `codex login --device-auth` in a helper tab there, and read
+    by the helper's field mode for the email, plan and expiry in the sign-in's
+    claims (never a token). Lend for Codex still waits for P14.
 - **D8 SSH post-connect command.** Saved configs are unchanged. The helper
   runs the command in the session's own terminal through the host's login
   shell, then starts the CLI in the same shell, so the folder, the environment
@@ -262,7 +266,7 @@ cut over.
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
 | Remote host kinds | Not applicable | Live packs for Linux and macOS hosts and a prototype Windows path | The helper on Linux (x64, arm64, 32-bit ARM), macOS and Windows hosts (D10); anything else is a labelled plain terminal |
 | App accounts | Windows and Linux, by moving the home folder; off on macOS | The host's own login | D7: Token or Standard login per account; remote by Token in the launch frame, or the host's own login by the per-machine switch |
-| Codex sessions | Yes | Refused | ~~Remote Codex stays in the feature queue (declared exception 2)~~ **ADR-032 (2026-11-28):** Codex remote sessions come in 2.1.3-beta.24 (planned; declared exception 2 reopened) |
+| Codex sessions | Yes | Refused | ~~Remote Codex stays in the feature queue (declared exception 2)~~ **ADR-032 (2026-11-28):** Codex remote sessions come in 2.1.3-beta.24 (planned; declared exception 2 reopened). **Built in 2.1.3-beta.25 (2026-12-02):** a Codex config on a Linux machine runs through the helper only, never the usual SSH path; its launch, hooks, status line, typing, Watchdog, tools, pictures, accounts and reviews both ways are under "Codex sessions as built" |
 | Plain terminal | A shell PTY in main | An ssh terminal | The holder; an unsupported host opens as a labelled plain terminal |
 | First-run setup terminal | Its own PTY in the setup handlers | Not applicable | Through the helper, or the one PTY the app keeps (declared exception 10) |
 
@@ -336,9 +340,14 @@ slice's adversarial pass.
 1. Accounts. A Token account works on any machine. A Standard login account is
    not carried to a remote host. Claude Code Remote Control and extra-usage
    credits need Standard login (probe P12, result under Probes). Codex on a remote host uses the
-   host's sign-in until probe P14 passes. If probe P17 fails, Standard login
+   host's sign-in until probe P14 passes. **2.1.3-beta.25 (2026-12-02):** a Codex
+   account signs in on each machine itself (per-machine sign-in, as Claude Code's
+   does); P14 did not run (owed), so a central Codex sign-in used on several
+   machines still waits. If probe P17 fails, Standard login
    keeps the home move on Windows and Linux, so two binding methods remain.
-2. ~~Codex over SSH stays in the feature queue.~~ **Reopened by ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (the owner's answer to Q7); Codex remote sessions are planned for 2.1.3-beta.24.
+2. ~~Codex over SSH stays in the feature queue.~~ **Reopened by ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (the owner's answer to Q7); Codex remote sessions are planned for 2.1.3-beta.24. **Built in 2.1.3-beta.25 (2026-12-02):** Codex sessions run on a
+   Linux machine through the helper ("Codex sessions as built"). Still outside it: Windows and macOS
+   hosts, Codex on arm64 (PR3, PV1 and PV2 are owed) and a reviewer account per tab.
 3. Canvas rendering of a remote machine's project files waits for a canvas
    source seam. Remote canvas content is inline only. **Reopened by ADR-032 (2026-11-28):** remote canvas files are in 2.1.3, planned for 2.1.3-beta.28; until then this holds.
 4. The remote hook payload is cut down, so a permission answer from the app
@@ -1052,6 +1061,164 @@ count shows. Since 2.1.3-beta.18 section 7.5 (snap-e2e run 45582381926, Codex 0.
 Windows Server 2025 runner), Snap pictures of 200 by 120 and 1024 by 768 pressed while the count
 shows went from the saved file to Codex's turn in 1.1 to 1.2 s, inside the 5 s wait. Not measured:
 a picture larger than 1024 by 768, a held session on the real CLI, macOS and Linux.
+
+Results of the 2.1.3-beta.25 probe pack (plan phase 1, aicc_planning#483, 1 Dec 2026). Each
+probe is a script under `helper/probes/` named `b25-<probe>-...`, committed with its question and
+decision line in its header before it ran; a fix to a probe's mechanics is its own later commit,
+and the probe ran again after it. The lines owed at the end of the pack (PR3, P14 and P13's
+keychain unlock line) have scripts committed the same way, before they run. The readings stay
+outside the repository.
+
+P2 result (2026-12-01; the Windows 11 test VM's ssh client, OpenSSH_for_Windows_9.5p1, signing
+in by password to the Rocky Linux 10 x86-64 test host; `b25-P2-windows-askpass.ps1`): FAIL on its
+decision line, for one narrow cause. Started as the app starts it (no console input, no window),
+from the user's desktop session, ssh called the askpass once with its password prompt
+(`<user>@<host>'s password: `) and the connection opened in 242 ms; an unknown host key reached
+the askpass as a prompt of its own (the host-key question), the askpass refused it, nothing was
+released, nothing was added to the known-hosts file, and ssh ended with 255 in 52 ms. The cause:
+an askpass in a folder whose name holds a non-ASCII letter is never started ("CreateProcessW
+failed error:2", then "Permission denied" with no password sent). A space alone, a UNC path
+(`\\localhost\C$\...`) and the 8.3 short path of that same non-ASCII folder all opened. Without
+SSH_ASKPASS_REQUIRE=force ssh waited on its hidden console until the probe ended it at 40 s.
+From the VM's own sshd session (session 0) every ssh.exe stayed alive after its end, with or
+without askpass and whether .NET or Node started it (a start through cmd.exe hung, was ended and
+kept no readings), so the line was taken in the desktop session, where the app runs. Not measured: a one-time code (the host offers password,
+not keyboard-interactive), a jump host and the app's ProxyCommand, a non-ASCII user name itself,
+a macOS sshd. The decision line's consequence, fixed before the run, stands: password hosts need
+the in-process SSH library (ADR-029's fallback). The readings put the cause in how the Windows
+ssh client starts a non-ASCII askpass path, which an askpass path of ASCII letters only (its 8.3
+short path, or an ASCII install folder) avoids; taking that route instead is the owner's
+decision, open until beta.26's askpass part is built.
+
+P5 result (2026-12-01; the Rocky Linux 10 x86-64 test host, sudo 1.9.17p2, from an ssh exec
+with no terminal; `b25-P5-sudo-askpass.py`): PASS. `sudo -A -k id -u` took the password from an
+askpass that read it from a FIFO the probe fed (the stand-in for an askpass frame; never in a
+file, an argument or the environment), called it once, and printed 0 in 62 to 68 ms; `sudo -S
+-k -p '' id -u` with the password on standard input printed 0; neither output held the password
+and no file did. The control (neither -A nor -S) was refused: "a terminal is required to read the
+password". A wrong answer, then the right one: sudo printed "Sorry, try again.", called the
+askpass a second time and ran (exit 0). The first run's wrong-then-right step was mis-fed by the
+probe (fixed; its go-line steps passed the same both times). Not measured: an engine command
+through `sudo -A <engine> exec -i` (only `id -u` and `true` ran as root), and sudoers' own
+settings (not read). Sudo through askpass frames is unblocked for beta.26.
+
+P3 on a clean-up host result (2026-12-01; the Rocky Linux 10 x86-64 test host with a logind
+drop-in setting KillUserProcesses=yes and the user's linger off for the run; the linux-x64
+helper 0.1.0 the 2.1.3-beta.24 installer carries, SHA-256
+acd68ed6662e70b1a19dc323e4150e2657ee364598bf28f697b9e88ec60a49e1; `b25-P3-cleanup-host.sh`):
+FAIL, DOES NOT HOLD by either route. Started plainly (`hold --detach`) the holder was gone at
+10 s in 6 of 6 runs (3 with ssh -T, 3 with ssh -tt); started in a user scope of its own
+(`systemd-run --user --scope`) it was gone at 10 s in 6 of 6 as well, because with no linger the
+user manager stops once the last session ends. Recorded: with linger back on and clean-up still
+on, plain holders were gone at 60 s (0 of 3) and user-scope holders lived (3 of 3). So on a host
+that cleans up at logout a holder lives only in a user scope of its own, and only while the user
+has linger: such a host without linger takes the fallback ("no re-attach", resume by
+conversation id), and the Check's refusal of SSH Persistent where logind cleans up (2.1.3-beta.19)
+stays. The host was put back as found at once: no drop-in and no drop-in folder, Linger yes,
+KillUserProcesses no as logind reports it, the same running user units and listening sockets;
+the user manager is a new instance after the linger change.
+
+P3 and P6 on macOS result (2026-12-01; the macOS 27 test VM, 27.2.1 on arm64, zsh as the login
+shell; the helper from the 2.1.3-beta.24 macOS DMG, SHA-256
+9320d24671e1b3f1e94a6f403083d39d87b05211dbf8fb704305f4ddb8ac2c33;
+`b25-P3-macos-holder-survival.sh`, `b25-P6-macos-zsh-path.sh`): P3 PASS (HOLDS): alive at 10 s
+and 60 s in 3 of 3 runs with ssh -T and 3 of 3 with ssh -tt, each holder in a session of its own
+under launchd. P6 FAIL (DIFFERS): the exec's PATH is `/usr/bin:/bin:/usr/sbin:/sbin`; zsh with
+-l (and with -il) adds Homebrew's folders in front (from `.zprofile`) and the system's cryptex
+folders (from path_helper, which `/etc/zprofile` runs), and node is found only there. Claude Code 2.1.332 and Codex 0.157.1, put in `~/.local/bin` by
+their own installers, were on neither PATH (the Claude Code installer only advises adding it).
+So on macOS the CLI paths come from the Check's login-shell lookup, as ADR-029's P6 fallback
+says, and a CLI in `~/.local/bin` that no shell file adds is found by neither lookup. The first
+P3 run's clean-up stopped on zsh's no-match rule (fixed; the folder was cleared and the probe ran
+again with the same result).
+
+P13 result (2026-12-01; the macOS 27 test VM, Claude Code 2.1.332 run once with a made-up key and
+no network; `b25-P13-macos-claude-account.sh`): FAIL on its third part. (a) With CLAUDE_CONFIG_DIR
+naming a folder, Claude Code wrote its `.claude.json` (and its sessions, projects and backups)
+inside that folder and changed nothing in `~/.claude.json` or `~/.claude`. (b) Read from its
+binary, not measured with a sign-in: the keychain service name is
+`Claude Code<OAUTH_FILE_SUFFIX>-credentials` followed by a hyphen and the first 8 hex digits of
+the SHA-256 of the config folder whenever CLAUDE_CONFIG_DIR (or CLAUDE_SECURESTORAGE_CONFIG_DIR) is set, so each folder keeps an
+item of its own. (c) From an SSH session the login keychain refused a write and a read of its
+settings ("User interaction is not allowed", exit 36), with the test user signed in at the
+desktop. So Standard login by config folder separates accounts on a Mac by (a) and (b), and a
+helper tab on a macOS host reached over SSH cannot read a Standard login kept in the login
+keychain without unlocking that keychain in its own session: the decision line's fallback for
+(c), as far as this run measured. Not measured: unlocking the login keychain from the SSH
+session (`security unlock-keychain` with the user's password, the usual route over SSH on
+macOS). That line is owed with the owner's time at the Mac (plan n3), as
+`b25-P13-macos-keychain-unlock.sh`, committed with its decision line before it runs; its PASS
+would leave Standard login on macOS hosts open, with an unlock step, for the owner to decide
+before beta.27 builds it. Owed as well: the separation shown with two real sign-ins at the Mac
+(plan n3), and whether Claude Code falls back to a file when the keychain refuses it, which only
+a sign-in over SSH shows.
+
+P14 result (2026-12-01): not run, owed. It needs one Codex sign-in used on the Rocky Linux 10
+x86-64 test host and the Raspberry Pi arm64 test login at once, and the Pi's test login did not
+accept the Windows 11 test VM's key. Its script, `b25-P14-codex-shared-signin.py`, is committed
+with its decision line before it runs: a copy of one sign-in in a throwaway Codex home on each
+host, a turn on each, a forced renewal on one and then the other, and whether either copy is
+signed out. Owed first: the Pi's admin adds the VM's key to the test login on the owner's word
+and installs Codex there; the owner names the one test sign-in to share (a FAIL may sign it out
+on both hosts), approves its device sign-in, and allows that sign-in on both hosts.
+
+P15 result (2026-12-01; the Windows 11 test VM over its own Win32-OpenSSH 9.5p1 server, from the
+test PC's connections; `b25-P15-windows-console-survival.ps1`): PASS. A holder started from an
+ssh exec with CREATE_BREAKAWAY_FROM_JOB (DETACHED_PROCESS, no inherited handles) made a pseudo
+console (ConPTY) with cmd.exe in it, which echoed a line typed from that connection. 10.6 s and
+61.8 s after the connection ended, a new connection found the holder and its cmd.exe alive (the
+same process ids and start times), and a line typed from it came back in 130 to 137 ms. The
+control, started the same way without breakaway, was gone at 10 s with its cmd.exe: the sshd
+job has KILL_ON_JOB_CLOSE, and BREAKAWAY_OK (LimitFlags 0x2800). An exec's shell is cmd.exe
+(`cmd.exe /c "<command>"` under sshd; OpenSSH's DefaultShell is not set); both run in session 0.
+The first run's end phase counted its own processes as left over (fixed; run again, same
+result). Its check lines wrote the heartbeat as PowerShell's whole provider object, about 190 MB
+a line (fixed after the pack's check; a third run gave the same result, at 10.6 s and 61.4 s, in
+234 and 124 ms). So on a Windows host the holder makes the session's console terminal itself, started
+with job breakaway, and the app starts the helper with cmd.exe syntax unless DefaultShell is set.
+
+Probe pack at a glance (2.1.3-beta.25, plan phase 1; results as of 2 Dec 2026). The paragraphs
+above and the PR rows of ADR-032 carry each reading; this is the list. No host or address is named
+here: each probe ran on a Linux x86-64 test host, a Windows 11 test VM, a macOS 27 test VM or a
+Raspberry Pi arm64 test login.
+
+| Probe | Result | What follows |
+|---|---|---|
+| PR2 (Codex pastes from a private data-control socket) | PASS on the Linux x86-64 host: the picture attached with the same pixels in 3 of 3 runs. The Pi leg and the CI leg did not run | The holder serves the socket (built in 2.1.3-beta.25) |
+| P5 (sudo answered without a terminal) | PASS | Sudo through askpass frames is unblocked for 2.1.3-beta.26 |
+| P2 (Windows ssh asks the app's askpass) | FAIL on one cause: an askpass in a folder with a non-ASCII letter is never started; a space, a UNC path and the 8.3 short path all work | Password hosts need the in-process SSH library, unless the owner takes an ASCII-path askpass |
+| P3 on a clean-up host (Linux) | FAIL: no holder survives KillUserProcesses=yes without linger; with linger only a holder in a user scope of its own does | The Check's refusal of SSH Persistent where logind cleans up stays |
+| P3 on macOS | PASS: the holder outlives the ssh logout | None needed |
+| P6 on macOS | FAIL: an exec's PATH lacks what zsh -l adds | CLI paths come from the Check's login-shell lookup |
+| P13 (Claude Code's account folder on macOS) | FAIL on the third part: the login keychain refuses an ssh session. The account file and the keychain item name follow the config folder | Unlocking the keychain from the ssh session is not yet tried (owed); the owner decides before 2.1.3-beta.27 |
+| PR5 (the macOS pasteboard over ssh) | FAIL on the logged-out half: it works only with a desktop login | The prompt screen is owed to the owner at the Mac |
+| P15 (a Windows console terminal outlives ssh) | PASS with job breakaway; an exec's shell is cmd.exe | The holder makes the console terminal itself on a Windows host |
+| The macOS prompt list, PR3, PV1, PV2, P14 | Owed: the Pi's test login did not accept the VM's key, and the Mac screen checks need the owner | Scripts are committed with their decision lines and have not run |
+
+Codex sessions as built (2.1.3-beta.25, 2026-12-02; aicc_planning#481 and aicc_planning#482). The Codex package
+has a remote launch beside Claude Code's, marked helper-only: a Codex config on another machine runs
+through the helper and never on the usual SSH path, and where the helper cannot take it nothing starts
+and the tab says what to change. Linux hosts only. The launch is the local launch's arguments less its
+Windows shapes, with the conductor server as the helper's relay and the hooks run by the helper's hook
+mode. Codex's six hook kinds reach the app with only the kind, the conversation id and the turn, tool and
+call ids (no prompts, tool inputs, transcript path or folder). The status line has no Codex status
+command: the hook mode reads the end of Codex's one session file (its four folders and the file the
+user's own, at most 1 GiB, only the last 512 KiB read) at each hook event and posts numbers and labels.
+Typing reads the holder's screen with Codex's composer rule, so the Watchdog, prompt buttons, broadcast,
+canvas notes, Compact, the model pill and Plan mode's first command reach it; nothing is typed into a
+session kept for the tab. Pictures: the holder serves Codex's clipboard read from a private data-control
+socket in the session folder (capability `wayland`; PNG only; one client at a time; a copy is cancelled
+at once), the app presses Ctrl+V on the holder's screen and types its sentence only once [Image #N]
+shows. A launch with such a socket gets a session bus address that never answers, so Codex's start does
+not activate the user's desktop services; the commands Codex runs inherit WAYLAND_DISPLAY and can read
+the session's picture, as Claude Code's commands read it through the xclip stand-in, and while one holds
+the socket a paste times out and says so. `shell_environment_policy` is not overridden, because a
+command-line override would replace the user's own list on that machine. Accounts: see D7 above. A
+Codex session can ask for a Claude review, run on the machine by the run mode with the Claude package's
+review argv, behind the same REMOTE_REVIEW_PROVEN gate as the Codex review from a Claude Code tab, so
+arm64 is refused until PV1 and PV2 have run. Not built: a reviewer account for either direction, Lend
+for Codex (P14), Windows and macOS hosts, and remote canvas files (2.1.3-beta.28). Not tried: Codex on
+arm64 (PR3 owed); a whole Codex session on a real host belongs to the host lines of plan phase 7.
 
 ## Parked questions
 

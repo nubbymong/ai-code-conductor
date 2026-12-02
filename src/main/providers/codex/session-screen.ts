@@ -33,6 +33,17 @@
 // ./composer-submit.ts); only where its rows and title come from differs, and
 // each submission's log line says which.
 //
+// A RUN ON ANOTHER MACHINE (2.1.3-beta.25 plan phase 3, aicc_planning#481).
+// A Codex session through the session helper on another machine is read from
+// its holder there, from its open (`remote`): never a pane, since every byte
+// such a pane would parse is a byte the remote machine drew, and a read that
+// fails or comes back cut is no reading, as for a held run here. The rule then
+// takes the stricter check for a screen a remote machine drew: the footer must
+// name the tab's own model where it is known (the config's, or the one its
+// status line last reported: `remote.models`), not any model, before
+// anything is typed. Where none is known yet, the footer is read as for every
+// run (any model id with one of Codex's levels).
+//
 // ONE RUN. A pane belongs to the process it was opened for: a respawn opens a
 // new one, and every key the primitive sends checks first that its run is
 // still the session's, so nothing is typed into a later process. A holder's
@@ -92,6 +103,9 @@ interface RunScreen {
   cols: number
   rows: number
   source: ScreenSource
+  /** A run on another machine (2.1.3-beta.25 plan phase 3): the models its
+   *  footer must name, where known; absent: any model (the local rule). */
+  models?: () => readonly string[] | null
 }
 
 const runs = new Map<string, RunScreen>()
@@ -110,13 +124,33 @@ function openPane(cols: number, rows: number): ScreenSource & { kind: 'pane' } {
  *  `write` writes into that run's process as one write; `current` says
  *  whether that process is still the session's. Without `held`, its pane
  *  opens now; with it (B2), the run's first byte decides (feedCodexScreen). */
-export function openCodexScreen(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: PaneClamp; held?: () => HeldScreenRead | undefined }): void {
+export function openCodexScreen(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: PaneClamp; held?: () => HeldScreenRead | undefined; remote?: RemoteScreen }): void {
   closeCodexScreen(sessionId)
   if (typeof opts.clamp !== 'function') throw new Error('a Codex session pane needs its CSI clamp')
   const cols = sane(opts.cols, opts.rows) ? opts.cols : 120
   const rows = sane(opts.cols, opts.rows) ? opts.rows : 40
-  const source: ScreenSource = typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source })
+  // 2.1.3-beta.25 plan phase 3: a run on another machine is its holder's screen from its open, never a pane.
+  const remote = opts.remote && typeof opts.remote.read === 'function' ? opts.remote : undefined
+  const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
+  if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, ...(remote ? { models: remote.models } : {}) })
+}
+
+/** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
+ *  helper (see the top of this file): its holder's screen read, and the
+ *  models its footer must name, where known (null or empty: none known). */
+export interface RemoteScreen {
+  read: HeldScreenRead
+  models: () => readonly string[] | null
+}
+
+/** The models a run's footer must name: a run on another machine's, where
+ *  known; null (any model) for every other run, or when none is known. */
+function footerModelsOf(run: RunScreen): readonly string[] | null {
+  if (!run.models) return null
+  let models: readonly string[] | null = null
+  try { models = run.models() } catch { models = null }
+  return Array.isArray(models) && models.length > 0 ? models : null
 }
 
 /** B2: a held run's first byte. The holder's read when its terminal is on a
@@ -330,6 +364,8 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
       settle: screen.settle,
       size: screen.size,
       write: (data) => { if (live()) pane.write(data) },
+      // 2.1.3-beta.25 plan phase 3: a run on another machine's own models.
+      models: footerModelsOf(pane),
       live,
       now: () => Date.now(),
       sleep,

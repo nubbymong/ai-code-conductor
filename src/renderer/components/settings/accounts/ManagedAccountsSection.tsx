@@ -52,7 +52,9 @@ function ExternalAckDialog({ kind, provider, onConfirm, onCancel }: {
   onConfirm: () => void
   onCancel: () => void
 }) {
-  useDialogEscape(onCancel)
+  // onBody: AccountsModal portals this dialog onto document.body, so it stays
+  // on screen (and keeps hearing Escape) when the Settings tab is hidden.
+  useDialogEscape(onCancel, true, undefined, { onBody: true })
   const folder = useProviderAccountsStore((s) => externalHomeFolder(s.snapshot, provider.providerId))
   const home = externalHomeLabelInSentence(provider, folder)
   const title = kind === 'logout' ? `Sign out of ${home}?` : `Archive ${home}?`

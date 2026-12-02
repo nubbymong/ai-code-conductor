@@ -4,6 +4,7 @@ import '@excalidraw/excalidraw/index.css'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { DialogButton } from './ui/Dialog'
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 
 export default function ExcalidrawModal({ backgroundImage, onClose }: Props) {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null)
+  useOccludesNativePanes()
   const dialogRef = useRef<HTMLDivElement>(null)
   const copyResetTimerRef = useRef<number | null>(null)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')

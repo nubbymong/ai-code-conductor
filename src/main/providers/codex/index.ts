@@ -34,6 +34,7 @@ import type { CodexCatalogueDeps } from './model-catalogue'
 import { createCodexAuthOperations } from './auth-operations'
 import { createCodexReviewOperations } from './review'
 import { codexRemoteReview } from './remote-review'
+import { codexRemoteLaunch } from './remote-launch'
 import { createCodexBackgroundOperations } from './agent-run'
 import { createCodexInsightsOperations } from './insights-exec'
 import type { CodexAuthDeps, CodexAuthOperations } from './auth-operations'
@@ -239,6 +240,9 @@ export class CodexProvider implements SessionProvider {
   readonly localLaunch: ProviderLocalLaunch = CODEX_LOCAL_LAUNCH
   /** 2.1.3-beta.19 section 2: what the app makes around a local session and drops when it ends (lifecycle.ts). */
   readonly lifecycle = CODEX_LIFECYCLE
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a session on another machine
+   *  through the session helper there, and only there (remote-launch.ts). */
+  readonly remoteLaunch = codexRemoteLaunch
 
   detectUiRunning(data: string): boolean {
     return detectCodexUi(data)
@@ -486,7 +490,7 @@ export const codexCapabilities: ProviderCapabilities = {
   'session.launch': { state: 'supported' },
   'session.history': { state: 'unknown', note: 'the resume picker works today; the provider-contract history listing returns nothing until the Codex adapter slice wires it' },
   'session.cloud': { state: 'unsupported', note: 'Codex has no cloud-agent surface' },
-  'session.ssh': { state: 'unsupported', note: 'Codex over SSH is not supported' },
+  'session.ssh': { state: 'supported', note: 'through the session helper on a Linux machine only (remote-launch.ts, plan phases 2 and 4 of 2.1.3-beta.25), on its Codex account signed in on that machine, else that machine\'s own Codex sign-in; never the usual SSH path: where the helper cannot take a tab, nothing starts and the tab says the step' },
 }
 
 /** The declaration once the composition root wires the registry's realms:

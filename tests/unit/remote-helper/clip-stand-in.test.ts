@@ -167,6 +167,64 @@ describe('the files script writes the stand-in when asked, 0700, and fails nothi
   })
 })
 
+// 2.1.3-beta.25 plan phase 6 (aicc_planning#484): an attach to a kept
+// session reads the stand-in that session's own launch wrote. The real sh
+// runs are clip-stand-in-sh.test.ts's (CI only).
+describe('the standin script reads a kept session\'s stand-in, and writes nothing', () => {
+  const t = scriptText('standin')
+  it('takes the session id only, after the checks every script makes and the device folder\'s', () => {
+    const n = '0'.repeat(32)
+    expect(scriptCommand('standin', [n, MACHINE.did, 'f'.repeat(32), SID])).toContain(` aicc ${n} ${MACHINE.did} ${'f'.repeat(32)} ${SID}`)
+    expect(() => scriptCommand('standin', [n, MACHINE.did, 'f'.repeat(32), '../x'])).toThrow(/session id/)
+    expect(() => scriptCommand('standin', [n, MACHINE.did, 'f'.repeat(32)])).toThrow(/takes 4 values/)
+    expect(t.startsWith('N=$1; D=$2; I=$3; X=$4; set -f; ')).toBe(true)
+    expect(t).toContain('; pv "$HOME/.aicc" || no aicc-folder-not-private; pv "$A" || no device-folder-not-private; mk || no not-this-install; ')
+  })
+
+  it('says clip ok only when the session folder and its bin/ are private real folders, and both scripts there are regular files, no link, runnable, naming this session', () => {
+    expect(t).toContain('; Q=$A/sessions/$X; B=$Q/bin; ')
+    expect(t).toContain('; pv "$Q" || sn no-session-folder; pv "$B" || sn no-bin; ')
+    expect(t).toContain('; for t in xclip wl-paste; do [ -f "$B/$t" ] && [ ! -L "$B/$t" ] && [ -x "$B/$t" ] || sn no-script; grep -q -F -e "$X" -- "$B/$t" 2>/dev/null || sn other-session; done; r clip ok; r end ok')
+    // A stand-in that is not there is said, and the script still ends ok: it fails nothing.
+    expect(t).toContain('sn() { r clip "$1"; r end ok; exit 0; }')
+  })
+
+  it('writes, moves, sets and removes nothing, and runs no helper', () => {
+    expect(t).not.toMatch(/\b(mkdir|rm|rmdir|mv|chmod|cp|ln|touch)\b/)
+    expect(t).not.toMatch(/>\s*"/)
+    expect(t).not.toContain('aicc-helper')
+  })
+})
+
+// 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): an attach to
+// a kept Codex session reads whether that session's data-control socket is
+// there. The real sh runs are clip-stand-in-sh.test.ts's (CI only).
+describe('the wlsock script reads whether a kept session\'s data-control socket is there, and writes nothing', () => {
+  const t = scriptText('wlsock')
+  it('takes the session id only, after the checks every script makes and the device folder\'s', () => {
+    const n = '0'.repeat(32)
+    expect(scriptCommand('wlsock', [n, MACHINE.did, 'f'.repeat(32), SID])).toContain(` aicc ${n} ${MACHINE.did} ${'f'.repeat(32)} ${SID}`)
+    expect(() => scriptCommand('wlsock', [n, MACHINE.did, 'f'.repeat(32), '../x'])).toThrow(/session id/)
+    expect(() => scriptCommand('wlsock', [n, MACHINE.did, 'f'.repeat(32)])).toThrow(/takes 4 values/)
+    expect(t.startsWith('N=$1; D=$2; I=$3; X=$4; set -f; ')).toBe(true)
+    expect(t).toContain('; pv "$HOME/.aicc" || no aicc-folder-not-private; pv "$A" || no device-folder-not-private; mk || no not-this-install; ')
+  })
+
+  it('says wl ok only when the session folder is a private real folder and its wl is a socket, no link, private to the account and its own', () => {
+    expect(t).toContain('; Q=$A/sessions/$X; W=$Q/wl; ')
+    expect(t).toContain('; pv "$Q" || sn no-session-folder; ')
+    expect(t).toContain('; set -- $(ls -ldn "$W" 2>/dev/null); case "$1" in srw-------|srw-------.) ;; s*) sn not-private;; l*) sn link;; "") sn no-socket;; *) sn not-a-socket;; esac; [ "$3" = "$u" ] || sn other-user; r wl ok; r end ok')
+    // A socket that is not there is said, and the script still ends ok: it fails nothing.
+    expect(t).toContain('sn() { r wl "$1"; r end ok; exit 0; }')
+  })
+
+  it('writes, moves, sets and removes nothing, connects to nothing, and runs no helper', () => {
+    expect(t).not.toMatch(/\b(mkdir|rm|rmdir|mv|chmod|cp|ln|touch|nc|socat|wl-paste|python3?)\b/)
+    expect(t).not.toMatch(/>\s*"/)
+    expect(t).not.toContain('aicc-helper')
+  })
+})
+
 // ── the driver: the files exec, the launch, and what the script said ────────
 
 let store = ''
@@ -325,6 +383,28 @@ describe('a helper tab\'s start: the files exec carries the stand-in, and the CL
     expect(ssh.calls.map((c) => c.script)).not.toContain('hold')
     expect(holder.launch).toBeNull()
     expect(pty.clipStandInReady).toBe(false)
+    pty.kill()
+  })
+
+  // 2.1.3-beta.25 phase 2, fix round 1: the holder takes the first launch's
+  // hook kinds (RemoteLaunch.hookKinds) and the tab's connections report the
+  // read launch's, so a launch whose kinds change once the host is read is
+  // refused the same way, before anything starts there.
+  it('a launch that changes its hook kinds once the host is read: the start fails, saying so, and no files exec or holder runs', async () => {
+    const flips = { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), ...(a[3].every((r) => r.content === null) ? {} : { hookKinds: ['Stop'] }) }) }
+    registerProvider(provider(flips))
+    plugIn(MACHINE)
+    const id = 'kinds-flip'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    answering(holder, (c) => ({ stdout: result(c.values[0], { clip: 'ok' }) }), { f0: 'ok 7b7d' })
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    let shown = ''
+    pty.onData((d) => { shown += d })
+    await until('the note', () => shown.includes('could not start through the session helper'))
+    expect(shown).toContain('its provider\'s launch changed the hook kinds of its CLI with what was read on the host')
+    expect(ssh.calls.map((c) => c.script)).not.toContain('files')
+    expect(ssh.calls.map((c) => c.script)).not.toContain('hold')
+    expect(holder.launch).toBeNull()
     pty.kill()
   })
 })

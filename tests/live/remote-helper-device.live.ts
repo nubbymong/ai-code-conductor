@@ -66,8 +66,10 @@
  * its own tab only; each closed tab's hook state ended once, for its own id;
  * a running tab's folder kept by its end's removal while its holder has a
  * record (`held`), and a Check that removes a session folder whose holder is
- * gone and keeps the running tab's; (2.1.3-beta.19 section 6.3) the list the
- * app takes at start-up doing the same;
+ * gone and keeps the running tab's, naming both (aicc_planning#475); the list
+ * the app takes at start-up removing no folder (aicc_planning#475; it did
+ * from 2.1.3-beta.19 section 6.3 to 2.1.3-beta.24), and the next Check
+ * removing that folder, named;
  * each closed tab's holder ended (term.end);
  * (2.1.3-beta.19 section 1.2, with section 1.1's helper) a 3 s clock session
  * ended by its clock, and an until-ended one that outlives it with no
@@ -104,6 +106,8 @@ import { HolderConnection } from '../../src/main/session-helper/connection'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
 import { remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
+import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
@@ -294,6 +298,18 @@ const statusPayload = (name: string, n: number) => ({
   not_kept: { secret: 'never kept' },
 })
 
+/** 2.1.3-beta.25 plan phase 3: Codex's one session file for `conversation`,
+ *  as Codex writes it, the conversation's text among its lines (which the
+ *  hook mode never posts). */
+const codexRollout = (conversation: string): string => [
+  { timestamp: '2026-12-02T00:59:00.000Z', type: 'session_meta', payload: { id: conversation, cwd: '/home/someone/work', instructions: 'secret instructions' } },
+  { timestamp: '2026-12-02T00:59:01.000Z', type: 'event_msg', payload: { type: 'task_started', model_context_window: 258400 } },
+  { timestamp: '2026-12-02T00:59:01.100Z', type: 'turn_context', payload: { cwd: '/home/someone/work', model: 'gpt-5.5', effort: 'high', summary: 'auto' } },
+  { timestamp: '2026-12-02T00:59:02.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'a secret question' }] } },
+  { timestamp: '2026-12-02T01:00:00.000Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 12000, cached_input_tokens: 4000, output_tokens: 3000, reasoning_output_tokens: 1000, total_tokens: 15000 }, last_token_usage: { input_tokens: 9000, output_tokens: 1000 }, model_context_window: 200000 }, rate_limits: { limit_id: 'codex', plan_type: 'plus', primary: { used_percent: 12.4, window_minutes: 300, resets_at: 1764640000 }, secondary: { used_percent: 40.6, window_minutes: 10080, resets_at: 1765000000 } } } },
+  { timestamp: '2026-12-02T01:00:01.000Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'the answer' }] } },
+].map((l) => JSON.stringify(l)).join(String.fromCharCode(10)) + String.fromCharCode(10)
+
 /** A runner whose execs wait while it is held: a tab's new link is held back,
  *  so a cut lasts until the test ends it. */
 function gatedRunner(): { runner: SshRunner; hold(): void; release(): void } {
@@ -453,7 +469,7 @@ describe('remote helper on a real Linux host', () => {
     const q = await machines.prepare(configs, 'e2e')
     expect(q.ok, JSON.stringify(q)).toBe(true)
     if (!q.ok) return
-    note('consent', q.text)
+    note('consent', q.details)
     const r = await machines.add(q.token)
     note('add', r)
     expect(r.ok, r.message).toBe(true)
@@ -466,7 +482,8 @@ describe('remote helper on a real Linux host', () => {
       expect(machine.claudePath).toMatch(/\/aicc-e2e-bin\/claude$/)
       expect(machine.check.ok, machine.check.detail).toBe(true)
     } else {
-      expect(machine.check.ok || /Claude Code was not found/.test(machine.check.detail ?? '')).toBe(true)
+      // A Check fails for a missing CLI only when neither assistant is there (2.1.3-beta.25).
+      expect(machine.check.ok || /Neither Claude Code nor Codex was found/.test(machine.check.detail ?? '')).toBe(true)
     }
     // The file there is the installer's, by its hash, in its folder, owner-only.
     const there = sshRun(`sha256sum "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"; stat -c %a "$HOME/.aicc" "$HOME/.aicc/${machine.did}" "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"`)
@@ -1020,7 +1037,10 @@ describe('remote helper on a real Linux host', () => {
       const r = await machines.check(machine.did)
       note('check-sweep', { r, logs: machineLogs.slice(logsBefore) })
       expect(r.ok, r.message).toBe(expectRc || r.ok)
-      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed 1 session folder(s) whose holder is gone`)
+      // aicc_planning#475: each named, the stray with the bytes of its one file.
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-stray')} (1 byte); its session has ended`)
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: kept the session folder sessions/${plan.helper.sid}; its session is still running there`)
+      expect(r.message).toMatch(/ Removed the files of (an ended session|[0-9]+ ended sessions) there \([0-9.]+ [KM]B\)\./)
       expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
       // The running tab is still served after the Check.
       pty.write('still\r')
@@ -1035,10 +1055,11 @@ describe('remote helper on a real Linux host', () => {
     expect(got.ended.filter((x) => x === id)).toEqual([id])
   })
 
-  // 6.3 (2.1.3-beta.19, aicc_planning#437): the folder a quit leaves goes at
-  // the next start. The list the app takes at start-up (one exec per machine)
-  // removes a session folder whose holder is gone and keeps a running tab's.
-  it('6.3: the start-up list removes a session folder whose holder is gone, and keeps a running tab\'s (2.1.3-beta.19 section 6.3)', async () => {
+  // 6.3 (2.1.3-beta.19, aicc_planning#437) had the list the app takes at
+  // start-up remove a session folder whose holder is gone, unnamed, on a
+  // connection the user did not start. From 2.1.3-beta.25 (aicc_planning#475)
+  // it removes none: the folder a quit leaves goes at the next Check, named.
+  it('#475: the start-up list removes no session folder; the next Check removes one whose holder is gone, named, and keeps a running tab\'s', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
@@ -1060,11 +1081,17 @@ describe('remote helper on a real Linux host', () => {
       const listed = await listKept({ runner, installId: machines.installId(), log: (x) => logs.push(x) }, machine)
       note('start-up-list-63', { ok: listed.ok, logs })
       expect(listed.ok, listed.ok ? '' : listed.why).toBe(true)
-      expect(logs).toContain(`[remote-helper] ${target.host}: removed 1 session folder(s) whose holder is gone`)
-      expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
+      expect(logs.filter((l) => l.includes('removed'))).toEqual([])
+      expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['there', 'there'])
       // The running tab is still served after the list.
       pty.write('still\r')
       await until('input after the list', () => out.includes('echo: still'))
+      // The next Check removes the folder the quit left, named, and keeps the running tab's.
+      const logsBefore = machineLogs.length
+      const r = await machines.check(machine.did)
+      note('check-after-start-up-list', { r, logs: machineLogs.slice(logsBefore) })
+      expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-quit-left')} (1 byte); its session has ended`)
+      expect(sshRun(`test -e "${stray}" && echo there || echo gone; test -f "${live}/settings.json" && echo there || echo gone`).out.trim().split('\n')).toEqual(['gone', 'there'])
     } finally {
       pty.kill()
       await pty.ended
@@ -1102,6 +1129,10 @@ describe('remote helper on a real Linux host', () => {
     const relays: Relay[] = []
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      // 2.1.3-beta.25 (aicc_planning#484): a Claude launch on a Linux host
+      // asks for the clipboard stand-in, and its `files` exec wrote it here.
+      const standInLines = () => sessionLogs.filter((l) => l.includes('clipboard stand-in')).join('\n')
+      expect(first.clipStandInReady, standInLines()).toBe(true)
       first.write('before\r')
       await until('the echo', () => out.includes('echo: before'))
       // Let go, as Leave running and a quit do: no term.end.
@@ -1134,6 +1165,11 @@ describe('remote helper on a real Linux host', () => {
       await until('the replay', () => again.includes('echo: before'))
       expect(second.attachedToKept).toBe(true)
       expect(sessionLogs).toContain(`[remote-helper] ${plan.helper.sid}: a session kept for this tab runs on ${target.host}; attaching to it, nothing is launched`)
+      // The attach wrote no files: its `standin` read, over this real sshd,
+      // found the stand-in the launch above wrote, so the tab takes pictures
+      // again (2.1.3-beta.25, aicc_planning#484).
+      expect(second.clipStandInReady, standInLines()).toBe(true)
+      expect(second.pasteStandIn, standInLines()).toBe(true)
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))
@@ -1163,6 +1199,116 @@ describe('remote helper on a real Linux host', () => {
     }
     // The bracket keeps this check's own command line from matching itself.
     await untilHost('the kept holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
+    await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481; its testing methodology's
+  // CI line): a Codex tab through the helper, SSH Persistent, its CLI a
+  // stand-in (the fake CLI, where the machine's Check found Codex), launched
+  // by the Codex package's remote launch: its one session file names the
+  // helper copy its CLI runs (so a Check keeps that copy while the session is
+  // kept), the hook mode reads its store and session from the CLI's
+  // environment, a hook
+  // event its hook command posts reaches the app's side cut to the Codex
+  // keep-list, a dropped link comes back with its replay, and End ends it.
+  // Plan phase 3 (fix round 1): its own connection reads its holder's screen,
+  // the hook mode posts its status line from Codex's session file under the
+  // CODEX_HOME it is given (numbers and labels only), and Codex's composer
+  // rule types a prompt into the screen the holder there drew.
+  it('a Codex tab (SSH Persistent) on a stand-in Codex: its package\'s launch, a hook event, its screen read, its status line from its session file, a prompt typed by its composer rule, a dropped link back with its replay, and End (2.1.3-beta.25 phases 2 and 3)', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const m: RemoteMachineRecord = { ...machine, codex: { path: `${d}/aicc-fake-cli`, version: '0.157.1' }, check: { at: Date.now(), ok: true } }
+    const id = 'e2e-codex-1'
+    const conversation = '019dd000-0001-7000-8000-0000000000e2'
+    inUse = 1
+    const plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' } }, null, () => true, remoteSessionId(id), 100, 30, true)
+    note('codex-argv', plan.spec.argv)
+    expect(plan.spec.argv).toContain(`${d}/aicc-fake-cli`)
+    expect(plan.first.files.map((f) => f.name)).toEqual(['codex-launch.json'])
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog, kind: 'until-ended' })
+    let out = ''
+    pty.onData((x) => { out += x })
+    try {
+      await until('the stand-in Codex\'s banner', () => out.includes('FAKE-CLI READY'))
+      // The hook mode's store and session reach the CLI on the host.
+      pty.write('env AICC_HELPER_SESSION\r')
+      await until('the hook mode\'s session variable', () => out.includes(`env AICC_HELPER_SESSION=${plan.helper.sid}`))
+      // Its one session file, the user's alone, names the helper copy its CLI runs.
+      const modes = sshRun(`stat -c '%a %u' "${plan.helper.folder}" "${plan.helper.folder}/codex-launch.json"; id -u`).out.trim().split('\n')
+      const uid = modes.pop()
+      expect(modes).toEqual([`700 ${uid}`, `600 ${uid}`])
+      expect(sshRun(`grep -c -F -e '/helper/${machine.helper.folder}/' "${plan.helper.folder}/codex-launch.json"`).out.trim()).not.toBe('0')
+      // Its hook command as Codex runs it: the helper's hook mode by its path,
+      // the store and session from the environment, the event on standard input.
+      const hookEntry = plan.first.args.find((a) => a.startsWith('hooks.SessionStart='))
+      expect(hookEntry).toContain(`'${plan.helper.helperPath}' hook`)
+      const posted = sshRun(`AICC_HELPER_STORE='${plan.helper.store}' AICC_HELPER_SESSION=${plan.helper.sid} '${plan.helper.helperPath}' hook`, Buffer.from(JSON.stringify({ hook_event_name: 'SessionStart', session_id: conversation, source: 'startup', prompt: 'never kept' })))
+      expect([posted.code, posted.out], posted.err).toEqual([0, ''])
+      await until('the hook event', () => eventsOf(id).some((e) => e.kind === 'SessionStart'))
+      expect(eventsOf(id).find((e) => e.kind === 'SessionStart')!.payload).toEqual({ hook_event_name: 'SessionStart', session_id: conversation })
+      // 2.1.3-beta.25 plan phase 3, fix round 1: the tab's own connection
+      // reads its holder's screen (the Codex launch's readsScreen), which
+      // Codex's composer rule types by.
+      expect(pty.screenRead, "the tab's connection acked screen and title").toBeDefined()
+      const shown = await pty.screenRead!()
+      expect(shown.lines.some((l) => l.text.includes(`env AICC_HELPER_SESSION=${plan.helper.sid}`))).toBe(true)
+      // Plan phase 3: the status line from Codex's one session file for the
+      // conversation, under the CODEX_HOME the hook's environment names, read
+      // by the hook mode at a hook event: numbers and labels only, never the
+      // conversation's text or a path.
+      const home = `${d}/codex-home`
+      const sessionFile = `${home}/sessions/2026/12/02/rollout-2026-12-02T00-59-00-${conversation}.jsonl`
+      const wrote = sshRun(`umask 077; mkdir -p "${home}/sessions/2026/12/02" && cat > "${sessionFile}"`, Buffer.from(codexRollout(conversation)))
+      expect(wrote.code, wrote.err).toBe(0)
+      const statusBefore = statusOf(id).length
+      const stop = sshRun(`AICC_HELPER_STORE='${plan.helper.store}' AICC_HELPER_SESSION=${plan.helper.sid} AICC_HELPER_STATUS_FROM=codex-session-file CODEX_HOME='${home}' '${plan.helper.helperPath}' hook`, Buffer.from(JSON.stringify({ hook_event_name: 'Stop', session_id: conversation, turn_id: 'turn-1', transcript_path: sessionFile, last_assistant_message: 'never kept' })))
+      expect([stop.code, stop.out], stop.err).toEqual([0, ''])
+      await until('the status line from the session file', () => statusOf(id).length > statusBefore)
+      const line = statusOf(id).at(-1)!
+      note('codex-status', line)
+      expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 12000, outputTokens: 3000, contextWindowSize: 200000 })
+      for (const never of [d, home, 'never kept', 'secret', 'the answer', '.jsonl']) expect(JSON.stringify(line)).not.toContain(never)
+      await until('the Stop event', () => eventsOf(id).some((e) => e.kind === 'Stop'))
+      expect(eventsOf(id).find((e) => e.kind === 'Stop')!.payload).toEqual({ hook_event_name: 'Stop', session_id: conversation, turn_id: 'turn-1' })
+      // Plan phase 3: a prompt button's text, typed by Codex's composer rule
+      // into the screen the holder there drew (the stand-in drawing Codex's
+      // ready composer, its footer naming the tab's model), read over the
+      // tab's own connection; then its Enter, which the stand-in echoes.
+      pty.write('draw-codex e2e-model\r')
+      const prompt = 'say hello from the e2e'
+      let shot: Awaited<ReturnType<NonNullable<typeof pty.screenRead>>> | null = null
+      const typed = await submitToCodexComposer(prompt, {
+        settle: async () => { try { shot = await pty.screenRead!() } catch { shot = null } return shot !== null },
+        readScreen: () => shot?.lines ?? null,
+        readTitle: () => shot?.title ?? null,
+        size: () => ({ cols: shot?.cols ?? 100, rows: shot?.rows ?? 30 }),
+        write: (data) => pty.write(data),
+        live: () => true,
+        models: ['e2e-model'],
+        now: () => Date.now(),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      }, { readyWaitMs: 15_000 })
+      note('codex-typed', typed)
+      expect(typed).toEqual({ delivered: true })
+      await until('the typed prompt and its Enter', () => out.includes(`echo: ${prompt}`))
+      // A dropped link: the tab comes back by itself, and what is typed after reaches the same program.
+      pty.write('before\r')
+      await until('the echo', () => out.includes('echo: before'))
+      const link = pty.linkPid
+      expect(link).toBeGreaterThan(0)
+      process.kill(link!)
+      await until('a new link', () => pty.linkPid !== undefined && pty.linkPid !== link)
+      pty.write('after\r')
+      await until('input after the re-attach', () => out.includes('echo: after'))
+      // End: term.end over a link of its own, then its folder.
+      expect(await pty.end()).toEqual({ ok: true })
+    } finally {
+      pty.kill()
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'codex-session.txt'), out)
+    }
+    await untilHost('the Codex tab\'s holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
   })
 
@@ -1210,7 +1356,7 @@ describe('remote helper on a real Linux host', () => {
     }
     // The machine's side: list mode names no such session, and its record goes.
     // Its folder went with the End above (a holder already gone counts as ended,
-    // then its folder is removed); the start-up list removing one is the 6.3 case's.
+    // then its folder is removed); the start-up list removes none (the 6.3 case's, aicc_planning#475).
     const listed = await listKept({ runner, installId: machines.installId(), log: sessionLog }, machine)
     expect(listed.ok, listed.ok ? '' : listed.why).toBe(true)
     if (!listed.ok) return

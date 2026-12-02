@@ -1,5 +1,6 @@
 import React from 'react'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { broadcastChoices, chooserStartPick } from '../../lib/commandBroadcast'
 import { ConfirmCard } from './menus'
 
@@ -57,9 +58,15 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
   // Enter: the primary button of what is shown, read at the key (a ref, so
   // the listener is added once and answers with the list as last drawn; the
   // bar filters the answer again at the press).
+  //
+  // Only while it can be seen: the command bar stays mounted behind a page tab,
+  // and an Enter pressed in a page's field must not send the prompt to every
+  // session from a chooser nobody can see (TabOnScreen).
   const primary = React.useRef(answerAll)
   primary.current = choosing ? answerPicked : answerAll
+  const onScreen = useSurfaceOnScreen()
   React.useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.isComposing) return
       const t = e.target
@@ -71,7 +78,7 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [onScreen])
 
   // The list takes the keyboard when it opens: Space ticks, Tab moves on.
   const listRef = React.useRef<HTMLDivElement>(null)

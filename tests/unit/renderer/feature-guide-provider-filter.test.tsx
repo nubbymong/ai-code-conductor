@@ -81,7 +81,10 @@ describe('stepsForAssistants', () => {
     const text = (id: string) => lines(shown.find((s) => s.id === id)!).join('\n')
     expect(text('session-options')).not.toMatch(/\/effort/)
     expect(text('session-options')).toMatch(/model pill/)
-    expect(text('session-options')).toMatch(/Codex sessions run on this computer only/)
+    // 2.1.3-beta.25 phase 2: Codex sessions can also run on a Linux machine
+    // through the session helper, so "this computer only" is gone.
+    expect(text('session-options')).toMatch(/Codex sessions run on this computer, or on a Linux machine through the session helper/)
+    expect(text('session-options')).not.toMatch(/run on this computer only/)
     expect(text('settings')).not.toMatch(/dynamic workflows/i)
     expect(text('tips')).not.toMatch(/over SSH, it asks/)
     expect(text('vision')).not.toMatch(/SSH|reverse tunnel/i)

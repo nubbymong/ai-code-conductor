@@ -10,9 +10,9 @@
  * precondition fails with a message saying which.
  *
  * Verifies:
- *   1. the Provider cards: Codex is offered on Local and refused over SSH in
- *      both directions (SSH first greys the Codex card with the reason;
- *      Codex first greys the SSH cards and says Codex runs locally);
+ *   1. the Provider cards: Codex is offered on Local and, from 2.1.3-beta.25
+ *      (plan phase 2), over SSH too, in both directions, the dialog saying
+ *      how Codex runs on another machine (through the session helper only);
  *   2. with Codex on and one Codex account, the Codex card shows the Codex
  *      fields and the "Codex account" picker with that account preselected
  *      (the provider default); Create config persists a config with provider
@@ -145,27 +145,26 @@ async function openNewConfig() {
 }
 
 test.describe('Codex saved config (WP2 account binding)', () => {
-  test('the Provider cards: Codex on Local, refused over SSH in both directions', async () => {
+  test('the Provider cards: Codex on Local, and over SSH through the session helper, in both directions', async () => {
     await openNewConfig()
     await expect(providerCard('claude')).toBeVisible()
     await expect(providerCard('codex')).toBeVisible()
     await expect(providerCard('terminal')).toBeVisible()
     await expect(provider('codex'), 'Codex is off in this app: the seed turns it on (codexEnabled with codexAnswered)').toBeEnabled()
 
-    // SSH first: the Codex card is greyed, and says why.
+    // SSH first: the Codex card stays offered, and picking it says how Codex runs there.
     await providerCard('claude').click()
     await transportCard('ssh').click()
-    await expect(provider('codex')).toBeDisabled()
-    await expect(page.locator('[data-testid="codex-ssh-note"]')).toHaveText("Codex can't run over SSH in this release. Choose Claude Code or Terminal only.")
-
-    // Codex first: SSH and SSH Persistent are greyed, and it says Codex is local.
-    await transportCard('local').click()
     await expect(provider('codex')).toBeEnabled()
     await providerCard('codex').click()
+    await expect(page.locator('[data-testid="codex-ssh-note"]')).toHaveText("On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine's own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.")
+
+    // Codex first: SSH and SSH Persistent are offered; on this computer no note.
+    await transportCard('local').click()
     await expect(provider('codex')).toBeChecked()
-    await expect(transport('ssh')).toBeDisabled()
-    await expect(transport('ssh-persistent')).toBeDisabled()
-    await expect(page.locator('[data-testid="codex-local-note"]')).toHaveText('Codex runs on this computer only in this release.')
+    await expect(page.locator('[data-testid="codex-ssh-note"]')).toHaveCount(0)
+    await expect(transport('ssh')).toBeEnabled()
+    await expect(transport('ssh-persistent')).toBeEnabled()
   })
 
   test('a Codex config is created bound to the Codex account, and listed in the Saved tab', async () => {

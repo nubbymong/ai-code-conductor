@@ -8,7 +8,8 @@
 //
 // The window-close dialogs (CloseDialog, SshCloseDialog) use it too, as the
 // top layer above all of those (`topmost`): Tab walked out of them into the
-// page behind as well.
+// page behind as well. So does the GitHub sign-in card (OAuthDeviceFlow),
+// drawn in place on the Settings page and on the setup step.
 import { useEffect } from 'react'
 import type { RefObject } from 'react'
 
@@ -66,6 +67,20 @@ function laterTopmostOpen(own: Element): boolean {
     .some((el) => el !== own && !el.contains(own) && !own.contains(el) && before(own, el) && rendered(el))
 }
 
+/** Marks the root of every trap while it is active. */
+export const CONTAIN_ATTR = 'data-contain-focus'
+
+/** Is a trap active on a surface drawn inside `own`? A dialog a page draws in
+ *  place rather than portalled (the GitHub sign-in card on the setup step,
+ *  inside the onboarding shell) paints above the page and keeps its own Tab:
+ *  the innermost trap wins. otherDialogOpen does not see it, because a dialog
+ *  inside `own` counts there as part of `own` (the introduction's own page is
+ *  a modal inside the shell). Only a surface that keeps its own Tab counts here,
+ *  so giving way to it never lets Tab walk out. */
+function innerTrapOpen(own: Element): boolean {
+  return Array.from(own.querySelectorAll(`[${CONTAIN_ATTR}]`)).some((el) => el !== own && rendered(el))
+}
+
 export interface ContainFocusOptions {
   /** The surface paints on the top layer (the window-close dialogs): it does
    *  not give way to the dialogs and covering surfaces below it, only to
@@ -83,7 +98,9 @@ export interface ContainFocusOptions {
  * It gives way while another dialog is open above the surface (otherDialogOpen:
  * the close dialogs over the introduction takeover, the add-account dialog
  * over a setup page): that dialog traps its own keys. A `topmost` surface is
- * above all of those, so it gives way only to a later topmost one. It listens
+ * above all of those, so it gives way only to a later topmost one. Either
+ * kind gives way to a trap on a surface drawn inside it (innerTrapOpen: the
+ * GitHub sign-in card on the setup step). It listens
  * in the bubble phase, so the introduction's key guard (capture phase, which
  * swallows every key while the takeover is arming) still comes first, and a
  * key a control has already handled (defaultPrevented) is left alone.
@@ -92,12 +109,13 @@ export function useContainFocus(ref: RefObject<HTMLElement | null>, active: bool
   const topmost = !!options.topmost
   useEffect(() => {
     if (!active) return
-    const marked = topmost ? ref.current : null
-    marked?.setAttribute(TOPMOST_ATTR, '')
+    const marked = ref.current
+    marked?.setAttribute(CONTAIN_ATTR, '')
+    if (topmost) marked?.setAttribute(TOPMOST_ATTR, '')
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
       const root = ref.current
-      if (!root || (topmost ? laterTopmostOpen(root) : otherDialogOpen(root))) return
+      if (!root || innerTrapOpen(root) || (topmost ? laterTopmostOpen(root) : otherDialogOpen(root))) return
       // Rendered stops only: a surface that is not on screen has none, and
       // traps nothing.
       const stops = tabStops(root)
@@ -116,7 +134,8 @@ export function useContainFocus(ref: RefObject<HTMLElement | null>, active: bool
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
-      marked?.removeAttribute(TOPMOST_ATTR)
+      marked?.removeAttribute(CONTAIN_ATTR)
+      if (topmost) marked?.removeAttribute(TOPMOST_ATTR)
     }
   }, [ref, active, topmost])
 }

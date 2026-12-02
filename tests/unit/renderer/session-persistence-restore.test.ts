@@ -33,6 +33,14 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 const { useCommandBarStore } = await import('../../../src/renderer/stores/commandBarStore')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
+// 2.1.3-beta.25 phase 2: which provider runs on another machine through the
+// session helper only is the renderer provider registry's answer, composed
+// here as the app composes it at load (providers/compose-at-load.ts).
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { _resetRendererProviderRegistryForTest, registerRendererProvider } = await import('../../../src/renderer/providers/core')
+const { claudeDescriptor } = await import('../../../src/renderer/providers/claude')
+const { codexDescriptor } = await import('../../../src/renderer/providers/codex')
+composeRendererProviders()
 
 const KEY = IDENTITY_COLOR_KEYS[0]
 const saved = (o: Partial<SavedSession> & { id: string }): SavedSession => ({
@@ -451,6 +459,64 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
       { id: 'ssh-noconfig' },
       { id: 'local-a', cwd: 'C:/work' },
     ])
+  })
+
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab runs through
+  // the session helper only, never on tmux, so a restored one with no mark
+  // (its start started nothing) names no config: it would hold a new Codex
+  // tab of that config back for a tmux session that is not there.
+  it('a restored SSH Persistent Codex tab with no mark names no config', async () => {
+    tabsToldRestored.length = 0
+    await restoreSavedSessions(state([
+      { ...ssh('ssh-codex', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
+      ssh('ssh-claude', {}, 'cfg0claude'),
+    ]), ref(), deps())
+    expect(tabsToldRestored[0].tabs).toEqual([
+      { id: 'ssh-codex' },
+      { id: 'ssh-claude', tmuxConfigId: 'cfg0claude' },
+    ])
+  })
+
+  // The same tab is never asked the tmux question either: a host that says
+  // no such tmux session is there would flag it "remote session ended", with
+  // Start new, for a session that never ran on tmux.
+  it('a restored SSH Persistent Codex tab with no mark is left out of the tmux probe, and never flagged sshRemoteReattachGone', async () => {
+    const d = deps()
+    d.probeGoneSessions.mockImplementation(async (asked) => asked.map((x) => x.id))
+    await restoreSavedSessions(state([
+      { ...ssh('ssh-codex', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
+      ssh('ssh-claude', {}, 'cfg0claude'),
+    ]), ref(), d)
+    await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledTimes(1))
+    expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-claude', configId: 'cfg0claude' }])
+    await vi.waitFor(() => expect(useSessionStore.getState().getSession('ssh-claude')?.sshRemoteReattachGone).toBe(true))
+    expect(useSessionStore.getState().getSession('ssh-codex')?.sshRemoteReattachGone).toBeUndefined()
+  })
+
+  it('with only such Codex tabs restored, the tmux probe does not run at all', async () => {
+    const d = deps()
+    await restoreSavedSessions(state([{ ...ssh('ssh-codex-2', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }]), ref(), d)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(d.probeGoneSessions).not.toHaveBeenCalled()
+  })
+
+  // Which tab that is, is the provider registry's answer (the descriptor's
+  // remoteHelperOnly), not a provider name written in the rule: with a Codex
+  // descriptor that does not say so, the same tab is asked as any other.
+  it("which tab runs through the session helper only is the provider registry's answer", async () => {
+    try {
+      _resetRendererProviderRegistryForTest()
+      registerRendererProvider(claudeDescriptor)
+      registerRendererProvider({ ...codexDescriptor, remoteHelperOnly: undefined })
+      tabsToldRestored.length = 0
+      const d = deps()
+      await restoreSavedSessions(state([{ ...ssh('ssh-codex-3', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }]), ref(), d)
+      expect(tabsToldRestored[0].tabs).toEqual([{ id: 'ssh-codex-3', tmuxConfigId: 'cfg0codex' }])
+      await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-codex-3', configId: 'cfg0codex' }]))
+    } finally {
+      _resetRendererProviderRegistryForTest()
+      composeRendererProviders()
+    }
   })
 
   it('a left-running helper entry survives the boot path that restores no tabs (hydrateDetachedFromSavedState)', () => {

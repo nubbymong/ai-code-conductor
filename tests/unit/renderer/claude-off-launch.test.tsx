@@ -369,8 +369,9 @@ describe('the New session dialog', () => {
   it('with Claude Code off, Terminal only: SSH Persistent is disabled with the reason; Local and SSH stay', () => {
     setProviders({ claudeEnabled: false, codexEnabled: true })
     render()
-    // Codex (the start) keeps its own treatment and note, and not this one.
-    expect(connectionRadio('SSH Persistent').disabled).toBe(true)
+    // Codex (the start) offers SSH Persistent (2.1.3-beta.25 plan phase 2:
+    // through the session helper), with no note of this one.
+    expect(connectionRadio('SSH Persistent').disabled).toBe(false)
     expect(persistentNote()).toBeNull()
     act(() => { providerRadio('Terminal only').click() })
     expect(providerRadio('Terminal only').checked).toBe(true)

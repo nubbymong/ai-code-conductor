@@ -11,7 +11,8 @@ interface Props {
 }
 
 export function ProviderSegmentedControl({ value, onChange, sessionType, codexMasterOff }: Props) {
-  const codexDisabled = sessionType === 'ssh' || codexMasterOff === true
+  // 2.1.3-beta.25 phase 2: Codex runs over SSH too, through the session helper.
+  const codexDisabled = codexMasterOff === true
   const claudeBtnRef = useRef<HTMLButtonElement>(null)
   const codexBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -61,11 +62,11 @@ export function ProviderSegmentedControl({ value, onChange, sessionType, codexMa
         </button>
       </div>
       <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
-        {sessionType === 'ssh'
-          ? 'Codex is not available for SSH sessions yet.'
-          : codexMasterOff
+        {codexMasterOff
             ? "Codex is switched off: its configs won't launch and new ones can't use it. Turn it on in Settings, Accounts."
-            : "Which CLI this config runs: Anthropic's Claude Code, or OpenAI's Codex (its own account and sign-in)."}
+            : sessionType === 'ssh'
+              ? "Which CLI this config runs on the other machine: Anthropic's Claude Code, or OpenAI's Codex (through the session helper only, on a Codex account signed in on that machine or on its own sign-in; a preview in the app on Windows)."
+              : "Which CLI this config runs: Anthropic's Claude Code, or OpenAI's Codex (its own account and sign-in)."}
       </p>
     </div>
   )

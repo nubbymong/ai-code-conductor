@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react'
 import { ConfigGroup, ConfigSection } from '../../stores/configStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { pinMenuLabel, PIN_WHILE_RUNNING_HINT, DELETE_WHILE_RUNNING_REASON } from './sessionsPanelState'
 
 interface ConfigContextMenuProps {
@@ -28,6 +29,8 @@ interface ConfigContextMenuProps {
 
 export default function ConfigContextMenu({ x, y, groups, sections, currentGroupId, currentSectionId, isPinned, running, onMoveToGroup, onCreateGroup, onMoveToSection, onCreateSection, onEdit, onDelete, onPin, onDuplicate, onClose }: ConfigContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
+  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
+  useMenuOccludesNativePanes()
   const [showNewGroupInput, setShowNewGroupInput] = useState(false)
   const [showNewSectionInput, setShowNewSectionInput] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')

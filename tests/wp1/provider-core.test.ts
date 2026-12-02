@@ -86,10 +86,18 @@ describe('provider registry (main core)', () => {
     expect(packageRegistrationProblem(pkg('codex', { ...fullCaps(), 'realm.isolated': { state: 'supported' } }))).toMatch(/no realms operations/)
     // Each session.* key names its OWN backing method, so the rule is not
     // vacuous across the block: launch is backed by every session provider,
-    // ssh only by one that implements configureRemoteSettings.
+    // ssh (2.1.3-beta.25 phase 2) only by one whose remote launch through the
+    // session helper has a launch, never by the usual SSH path's
+    // configureRemoteSettings alone.
     expect(packageRegistrationProblem(pkg('codex', { ...fullCaps(), 'session.launch': { state: 'supported' } }))).toBeNull()
     expect(packageRegistrationProblem(pkg('codex', { ...fullCaps(), 'session.history': { state: 'supported' } }))).toBeNull()
-    expect(packageRegistrationProblem(pkg('codex', { ...fullCaps(), 'session.ssh': { state: 'supported' } }))).toMatch(/session\.ssh is supported but the session provider has no configureRemoteSettings/)
+    const sshCaps = { ...fullCaps(), 'session.ssh': { state: 'supported' as const } }
+    expect(packageRegistrationProblem(pkg('codex', sshCaps))).toMatch(/session\.ssh is supported but the session provider has no remoteLaunch\.launch\(\)/)
+    const withSession = (extra: Record<string, unknown>) => pkg('codex', sshCaps, { session: { ...fakeSession('codex'), ...extra } as ProviderPackage['session'] })
+    expect(packageRegistrationProblem(withSession({ configureRemoteSettings: () => '' }))).toMatch(/no remoteLaunch\.launch\(\)/)
+    expect(packageRegistrationProblem(withSession({ remoteLaunch: {} }))).toMatch(/no remoteLaunch\.launch\(\)/)
+    expect(packageRegistrationProblem(withSession({ remoteLaunch: { launch: 'not a function' } }))).toMatch(/no remoteLaunch\.launch\(\)/)
+    expect(packageRegistrationProblem(withSession({ remoteLaunch: { hostReads: () => [], launch: () => ({}) } }))).toBeNull()
     // A key nothing on the package can back may not be declared supported at
     // all -- it is not "declaration only", it is a claim with nothing to call.
     // Account usage is backed by the usage port (usage track MP3): claimed

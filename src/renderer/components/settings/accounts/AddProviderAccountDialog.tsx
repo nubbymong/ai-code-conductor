@@ -404,7 +404,9 @@ export function AddProviderAccountDialog({ provider, resume, initialMethod, over
     if (resume && resume.state !== 'credentials-written' && resumeMethod && resumeMethod !== 'apiKey') void startSignIn(resumeMethod)
   }, [resume, resumeMethod, startSignIn])
 
-  useDialogEscape(() => { void runner.exit() }, !runner.leaving)
+  // onBody: AccountsModal portals this dialog onto document.body, so it stays
+  // on screen (and keeps hearing Escape) when the Settings tab is hidden.
+  useDialogEscape(() => { void runner.exit() }, !runner.leaving, undefined, { onBody: true })
 
   const chooseMethod = async (m: SignInMethod) => {
     setBusy(true)
@@ -661,7 +663,8 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
     onClose,
   })
 
-  useDialogEscape(() => { void runner.exit() }, !runner.leaving)
+  // onBody: as above, AccountsModal portals this dialog onto document.body.
+  useDialogEscape(() => { void runner.exit() }, !runner.leaving, undefined, { onBody: true })
 
   const start = async (m: SignInMethod, secretHandle?: string) => {
     if (answer !== 'same') return

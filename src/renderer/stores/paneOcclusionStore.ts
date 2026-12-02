@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { createContext, createElement, useContext, useEffect, type ReactElement, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { ViewType } from '../types/views'
 
@@ -7,9 +7,10 @@ import type { ViewType } from '../types/views'
  *
  * The browser pane and the claude.ai account pane are WebContentsViews: the
  * main process paints them above every pixel of HTML, so no CSS stacking can
- * put anything over them -- not a page tab, not a dialog, not the guided tour.
- * The renderer therefore hides the view (main detaches it) whenever something
- * must sit on top, and this store is the ONE place that says when that is:
+ * put anything over them -- not a page tab, not a dialog, not the guided tour,
+ * not a menu. The renderer therefore hides the view (main detaches it)
+ * whenever something must sit on top, and this store is the ONE place that
+ * says when that is:
  *
  *  - `activeView` is the active tab in the strip. 'sessions' means a session
  *    tab is showing; any page (Settings, Tokenomics, the Feature Guide, ...)
@@ -19,25 +20,50 @@ import type { ViewType } from '../types/views'
  *  - `overlays` counts the window-level overlays mounted right now -- the
  *    shared dialog backdrop, the guided tour -- each held for exactly as long
  *    as it is mounted. Zero means nothing is on top.
+ *  - `menus` counts the menus, context menus and popovers open right now (the
+ *    sidebar's session menu with Switch Account on it, the command bar's
+ *    popovers, every "..." row menu). The 2026-12-02 report: the session menu
+ *    opened beside the artifacts pane was cut off at the pane's edge.
  *
- * A pane is OCCLUDED when either says so. WebviewPane reads the answer through
- * `useNativePanesOccluded()` and folds it into the visibility it sends main,
- * the same flag that parks an open until the pane may show. Anything new that
- * takes the whole window registers with `useOccludesNativePanes()` and is
- * covered without touching the pane. Session-switching is NOT this store's
- * job: that stays on the `isActive` prop, per session.
+ * A pane is OCCLUDED when any of them says so. They differ in how the pane
+ * steps aside (`nativePaneCover`): under a page tab or a dialog it simply
+ * hides, as it always has; under a menu alone it puts a still image of itself
+ * in its place first, so opening a menu does not blank the page beside it.
+ *
+ * WebviewPane reads the answer through `useNativePaneCover()` and folds it
+ * into the visibility it sends main, the same flag that parks an open until
+ * the pane may show. Anything new that takes the whole window registers with
+ * `useOccludesNativePanes()`; any menu or popover registers with
+ * `useMenuOccludesNativePanes()`, from its own component, for as long as it is
+ * open. tests/unit/architecture/menus-register-over-native-panes.test.ts fails
+ * a component that draws a menu, popover or backdrop without registering.
+ *
+ * A registration counts only while what it draws can be seen. Page tabs and
+ * sessions stay mounted while another tab shows (display: none), so a drawer
+ * or popover left open in one is still mounted after a keyboard tab switch
+ * (Ctrl+Tab, Ctrl+1-9); App.tsx marks each kept-mounted tab with
+ * `<TabOnScreen>`, and a registration inside a hidden one holds nothing (see
+ * TabOnScreen). Keys follow the same rule: useDialogEscape, useFocusTrap,
+ * useClickOutside and every hand-written key listener of a layer drawn in a
+ * tab hear nothing from a hidden one (useSurfaceOnScreen; the architecture
+ * guard holds each listener to it). Which session's pane may paint is
+ * NOT this store's job: that stays on the pane's `isActive` prop, per session.
  */
 interface PaneOcclusionState {
   activeView: ViewType
   overlays: number
+  menus: number
   setActiveView: (view: ViewType) => void
   /** Hold the overlay count up by one; returns the release. Releasing twice is a no-op. */
   acquireOverlay: () => () => void
+  /** Hold the menu count up by one; returns the release. Releasing twice is a no-op. */
+  acquireMenu: () => () => void
 }
 
 export const usePaneOcclusionStore = create<PaneOcclusionState>((set) => ({
   activeView: 'sessions',
   overlays: 0,
+  menus: 0,
   setActiveView: (activeView) => set({ activeView }),
   acquireOverlay: () => {
     let released = false
@@ -48,26 +74,130 @@ export const usePaneOcclusionStore = create<PaneOcclusionState>((set) => ({
       set((s) => ({ overlays: Math.max(0, s.overlays - 1) }))
     }
   },
+  acquireMenu: () => {
+    let released = false
+    set((s) => ({ menus: s.menus + 1 }))
+    return () => {
+      if (released) return
+      released = true
+      set((s) => ({ menus: Math.max(0, s.menus - 1) }))
+    }
+  },
 }))
 
-/** Pure: true when a native pane must not paint. */
-export function isNativePaneOccluded(s: Pick<PaneOcclusionState, 'activeView' | 'overlays'>): boolean {
-  return s.activeView !== 'sessions' || s.overlays > 0
+/**
+ * What is on top of the session area right now:
+ *  - 'none': nothing; a native pane may paint.
+ *  - 'menu': only menus or popovers; the pane shows a still image of itself
+ *    while its native view is hidden.
+ *  - 'full': a page tab or a window-level overlay; the pane simply hides.
+ */
+export type NativePaneCover = 'none' | 'menu' | 'full'
+
+type CoverInputs = Pick<PaneOcclusionState, 'activeView' | 'overlays' | 'menus'>
+
+/** Pure: what covers the session area (see NativePaneCover). A pane may paint only when it says 'none'. */
+export function nativePaneCover(s: CoverInputs): NativePaneCover {
+  if (s.activeView !== 'sessions' || s.overlays > 0) return 'full'
+  return s.menus > 0 ? 'menu' : 'none'
 }
 
-/** True while a native pane must not paint (a page tab is active, or an overlay is up). */
-export function useNativePanesOccluded(): boolean {
-  return usePaneOcclusionStore((s) => isNativePaneOccluded(s))
+/** What covers the session area right now (see NativePaneCover). */
+export function useNativePaneCover(): NativePaneCover {
+  return usePaneOcclusionStore((s) => nativePaneCover(s))
+}
+
+/**
+ * Is the tab this component is drawn in on screen? True outside every tab:
+ * the window-level overlays, the sidebar, the tab strip.
+ */
+const TabOnScreenContext = createContext(true)
+
+/**
+ * Marks a kept-mounted tab's content as on screen or not. App.tsx keeps every
+ * open page tab and every session mounted while another tab shows, hidden
+ * with display: none, so a drawer, dialog or popover left open in one stays
+ * mounted after a keyboard tab switch (Ctrl+Tab, Ctrl+1-9) but can no longer
+ * be seen. A registration from inside a hidden tab holds nothing: held, it
+ * would blank or freeze the pane in the tab that IS on screen, and park a pane
+ * opened there, with nothing in sight to say why. It holds again when its tab
+ * comes back. Pass the same condition the tab's display uses. Nested ones
+ * combine: a session is on screen only while the session area is too.
+ */
+export function TabOnScreen({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
+  const outer = useContext(TabOnScreenContext)
+  return createElement(TabOnScreenContext.Provider, { value: outer && shown }, children)
+}
+
+/**
+ * Wraps the content of a portal onto document.body. A portal leaves its tab's
+ * box, so hiding the tab does not hide it: it stays on screen (an account
+ * dialog opened from Settings still covers the window after Ctrl+Tab), and a
+ * registration inside it keeps holding whatever its tab does, as it did
+ * before tabs were taken into account. A component that registers itself and
+ * portals what it draws says so with `{ onBody: true }` instead (RowMenu).
+ */
+export function PortalOnScreen({ children }: { children?: ReactNode }): ReactElement {
+  return createElement(TabOnScreenContext.Provider, { value: true }, children)
+}
+
+/** Where the surface that registers is drawn. */
+export interface OcclusionOptions {
+  /**
+   * In a portal on document.body, outside every tab's box: the hold does not
+   * follow the tab, because hiding the tab does not hide the surface. Absent:
+   * drawn in its tab, and held only while that tab is on screen.
+   */
+  onBody?: boolean
+}
+
+/**
+ * Can the surface this component draws be seen right now? It can unless it is
+ * drawn inside a hidden tab (TabOnScreen) and does not portal out of it
+ * (`{ onBody: true }`). Everything that acts for a surface that may be left
+ * open in a kept-mounted tab asks this: the pane flags below, and every key
+ * listener (useDialogEscape, useFocusTrap, useClickOutside, the menus' and
+ * pickers' own), which a hidden layer must not take: an Escape meant for the
+ * terminal in front, or a 1 typed into a page's field that the Switch account
+ * picker read as "switch to account 1".
+ */
+export function useSurfaceOnScreen(opts?: OcclusionOptions): boolean {
+  const tabOnScreen = useContext(TabOnScreenContext)
+  return opts?.onBody === true || tabOnScreen
+}
+
+/** Whether a registration holds right now: asked for, and drawn where it can be seen. */
+function useHolds(active: boolean, opts: OcclusionOptions | undefined): boolean {
+  const onScreen = useSurfaceOnScreen(opts)
+  return active && onScreen
 }
 
 /**
  * Hold the "something is on top of the session area" flag for as long as this
- * component is mounted and `active` is true. Register from the overlay's own
- * component so the flag can never outlive it.
+ * component is mounted, `active` is true and its tab is on screen
+ * (TabOnScreen). Register from the overlay's own component so the flag can
+ * never outlive it.
  */
-export function useOccludesNativePanes(active = true): void {
+export function useOccludesNativePanes(active = true, opts?: OcclusionOptions): void {
+  const holds = useHolds(active, opts)
   useEffect(() => {
-    if (!active) return
+    if (!holds) return
     return usePaneOcclusionStore.getState().acquireOverlay()
-  }, [active])
+  }, [holds])
+}
+
+/**
+ * The lighter variant for a menu, context menu or popover: hold the menu flag
+ * for as long as this component is mounted, `active` is true (pass the menu's
+ * own open state when the component stays mounted while closed) and its tab
+ * is on screen (TabOnScreen). The native panes step aside for it with a still
+ * image in their place, not a blank. Register from the menu's own component so
+ * the flag can never outlive it.
+ */
+export function useMenuOccludesNativePanes(active = true, opts?: OcclusionOptions): void {
+  const holds = useHolds(active, opts)
+  useEffect(() => {
+    if (!holds) return
+    return usePaneOcclusionStore.getState().acquireMenu()
+  }, [holds])
 }

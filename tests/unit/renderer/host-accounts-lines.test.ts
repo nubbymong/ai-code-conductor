@@ -12,9 +12,9 @@ import {
   removeListing, removeNotAnsweringText, machineOwnSignOutText, toSignInCount, joinNames, hostLaunchable, signInOnTitle,
   elsewhereStayText, hostElsewhere, hostEarlierInstall, earlierInstallStayText, oldMarkerStayText, adoptConfirmText, adoptButtonTitle,
   hostAccountNamer, adoptTitleOn, adoptNextText, NAMELESS_ACCOUNT, sentenceStart, ownStaysText, adoptResultText,
-  NOT_HELD_ACCOUNT, notHeldName, folderOfStart, listingCount,
+  NOT_HELD_ACCOUNT, notHeldName, folderOfStart, listingCount, joinListings, signInHintText, DEFAULT_HOST_SIGN_IN_WORDS, type RemoveListing,
 } from '../../../src/renderer/utils/hostAccounts'
-import type { HostMachineAccounts, HostSignInFacts } from '../../../src/shared/host-accounts'
+import type { HostMachineAccounts, HostSignInFacts, HostSignInWords } from '../../../src/shared/host-accounts'
 import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
 
 const facts = (identity: string | null): HostSignInFacts => ({ identity, plan: 'max', tier: null, expiresAt: 1, credentials: true })
@@ -416,5 +416,48 @@ describe('the summary\'s "to sign in on a machine" count (frame 1)', () => {
     expect(toSignInCount([{ did: DID }, { did: PI }], byDid, new Set(['p1', 'p2']))).toBe(2)
     expect(toSignInCount([{ did: DID }], byDid, new Set(['p1', 'p2', 'p3']))).toBe(2)
     expect(toSignInCount([], byDid, new Set(['p1']))).toBe(0)
+  })
+})
+
+// 2.1.3-beta.25 plan phase 4, fix round 1: a sentence that names the
+// assistant, its sign-in or where to end one takes that provider's words.
+describe('each provider\'s own words for its sign-in on a machine', () => {
+  const CODEX: HostSignInWords = { cli: 'Codex', signIn: 'Codex\'s own device sign-in', approve: 'approve its code in a browser', home: '~/.codex', endItThere: 'in your ChatGPT account settings on chatgpt.com' }
+  const listing = (over: Partial<RemoveListing> = {}): RemoveListing => ({ signedIn: [], own: null, read: true, elsewhere: 0, earlier: [], oldMarker: [], ...over })
+
+  it('Sign in\'s hover text and the notice\'s line: Codex\'s device sign-in and its code, no Remote Control', () => {
+    expect(signInOnTitle('Rocky', CODEX)).toBe('Opens a session on Rocky and runs Codex\'s own device sign-in there: approve its code in a browser. The sign-in is kept on Rocky.')
+    expect(signInHintText('Rocky', 'This session starts once it is signed in.', CODEX)).toBe('Runs Codex\'s own device sign-in in a session on Rocky: approve its code in a browser. It stays signed in there. This session starts once it is signed in.')
+    expect(signInHintText('Rocky', 'This session starts once it is signed in.')).toBe('Runs Claude Code\'s own sign-in in a session on Rocky. It stays signed in there, so Remote Control works on Rocky. This session starts once it is signed in.')
+    expect(signInOnTitle('Rocky', DEFAULT_HOST_SIGN_IN_WORDS)).toBe(signInOnTitle('Rocky'))
+  })
+
+  it('the machine\'s own Codex sign-in is its ~/.codex, and signing it out signs Codex out there', () => {
+    expect(machineOwnSignOutText('Rocky', 'Work', CODEX)).toBe('Work is signed in on Rocky by that machine\'s own sign-in (its ~/.codex), not one the app made. Signing it out signs Codex out on Rocky for everything that uses that sign-in.')
+  })
+
+  it('Remove\'s not-answering question: each provider\'s part in its own words, in their order', () => {
+    const claude = { listing: listing({ signedIn: [{ key: 'p1', name: 'Work' }] }), words: DEFAULT_HOST_SIGN_IN_WORDS }
+    const codex = { listing: listing({ signedIn: [{ key: 'acct-1', name: 'Spare' }, { key: 'acct-2', name: 'Home' }] }), words: CODEX, named: true }
+    expect(removeNotAnsweringText('Pi', [claude, codex])).toBe('Pi did not answer, so nothing can be signed out there now. Work stays signed in on Pi until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. Spare and Home stay signed in on Pi until you sign them out there, or end those sign-ins in your ChatGPT account settings on chatgpt.com. The app forgets Pi; its folder in ~/.aicc stays.')
+    // One provider read and the other not: each says its own, the unread one that it was not read.
+    const unread = { ...codex, listing: listing({ read: false }) }
+    expect(removeNotAnsweringText('Pi', [claude, unread])).toContain('Work stays signed in on Pi until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. The app has not read which Codex accounts are signed in on Pi since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins in your ChatGPT account settings on chatgpt.com.')
+    expect(removeNotAnsweringText('Pi', [{ ...claude, listing: listing({ read: false }) }, codex])).toContain('now. The app has not read which accounts are signed in on Pi since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins in your Claude account settings on claude.ai. Spare and Home stay')
+    // A provider this computer holds no account of, never read, says nothing, as main's does not.
+    expect(removeNotAnsweringText('Pi', [claude, { ...unread, holdsNone: true }])).not.toContain('Codex')
+  })
+
+  it('two listings joined keep the first one\'s read (each provider\'s not-read sentence comes from its own part), never join one not read, and name each machine\'s own sign-in', () => {
+    expect(joinListings(listing({ read: false }), listing({ signedIn: [{ key: 'acct-1', name: 'Spare' }] })).read).toBe(false)
+    expect(joinListings(listing(), listing({ signedIn: [{ key: 'acct-1', name: 'Spare' }] })).read).toBe(true)
+    const first = listing({ signedIn: [{ key: 'p1', name: 'Work' }] })
+    expect(joinListings(first, listing({ read: false, signedIn: [{ key: 'acct-1', name: 'Spare' }] }))).toBe(first)
+    const both = joinListings(listing({ own: 'Work' }), listing({ own: 'Spare' }))
+    expect(both).toMatchObject({ own: 'Work and Spare', ownCount: 2 })
+    expect(ownStaysText(both.own as string, 'Rocky', both.ownCount)).toBe('Work and Spare are signed in there by Rocky\'s own sign-ins, which Remove leaves as they are.')
+    const one = joinListings(listing(), listing({ own: 'Spare' }))
+    expect(one.own).toBe('Spare')
+    expect(one.ownCount).toBeUndefined()
   })
 })

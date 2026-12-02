@@ -42,7 +42,7 @@ import type { HookEventFrame } from '../session-helper/protocol'
 import type { HostAccountRead } from './host-reads'
 import { wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
 import type { ProviderId } from '../../shared/providers/ids'
-import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteStatusLine } from '../providers/types'
+import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
 
 /** What a remote tab's status line, hook events and tool streams need of the app. */
@@ -73,13 +73,18 @@ export interface RemoteSignalDeps {
   ended(appPtyId: string): void
 }
 
+/** What of a launch its signals are routed by: its keep-lists, and the hook
+ *  kinds its CLI's events are named by (2.1.3-beta.25 phase 2; absent: the
+ *  nine, HELPER_HOOK_KINDS). */
+type LaunchKeeps = Pick<RemoteLaunch, 'statusKeep' | 'hookKeep' | 'hookKinds'>
+
 /** What one tab's signals are routed by. */
 export interface RemoteSignalsOptions {
   appPtyId: string
   provider: ProviderId
   via: ProviderRemoteLaunch
-  /** The launch as it went: its keep-lists. */
-  launch: Pick<RemoteLaunch, 'statusKeep' | 'hookKeep'>
+  /** The launch as it went: its keep-lists and hook kinds. */
+  launch: LaunchKeeps
   /** The launch names the app's tool server. */
   tools: boolean
   deps: RemoteSignalDeps
@@ -90,34 +95,55 @@ export interface RemoteSignalsOptions {
 export class RemoteSignals {
   private lastStatus = 0
   private lastEvent = 0
-  private launch: Pick<RemoteLaunch, 'statusKeep' | 'hookKeep'>
+  private launch: LaunchKeeps
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
   }
 
   /** The keep-lists of the launch that went (the one asked with the host's reads). */
-  launched(launch: Pick<RemoteLaunch, 'statusKeep' | 'hookKeep'>): void {
+  launched(launch: LaunchKeeps): void {
     this.launch = launch
   }
 
   /** What the tab's connections ask for: hooks and the status line when the
-   *  launch keeps any of them, tool streams when it names the app's tool server. */
-  get asks(): { hooks: boolean; mcp: boolean; status: boolean } {
+   *  launch keeps any of them, tool streams when it names the app's tool
+   *  server; and the hook kinds they report (2.1.3-beta.25 phase 2), when the
+   *  launch names its own (ConnectionOptions.hookKinds; absent: the nine). */
+  get asks(): { hooks: boolean; mcp: boolean; status: boolean; hookKinds?: readonly string[] } {
+    const kinds = this.launch.hookKinds
     return {
       hooks: this.launch.hookKeep.length > 0,
       mcp: this.o.tools,
       status: this.launch.statusKeep.length > 0 && typeof this.o.via.statusLine === 'function',
+      ...(kinds ? { hookKinds: kinds } : {}),
     }
   }
 
   /** The account a start of the tab read on its host (./host-reads.ts), for
-   *  the app's side, with the provider package's usage source for it. */
-  account(read: HostAccountRead): void {
+   *  the app's side, with the provider package's usage source for it: for
+   *  the launch options of that start (2.1.3-beta.25 plan phase 5: a Codex
+   *  tab's account, by the folder it runs in). */
+  account(read: HostAccountRead, options?: RemoteLaunchOptions): void {
     try {
-      this.o.deps.account?.(this.o.appPtyId, read, this.o.via.accountUsage?.())
+      this.o.deps.account?.(this.o.appPtyId, read, this.o.via.accountUsage?.(options))
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account read did not reach the tab (${(err as Error).message})`)
+    }
+  }
+
+  /** One hook event's payload as the tab keeps it: cut to the launch's
+   *  `hookKeep`, then (2.1.3-beta.25 plan phase 3) each field in its own
+   *  shape where the provider names them (ProviderRemoteLaunch.hookFields).
+   *  A provider read that throws keeps nothing of the payload. */
+  private hookPayload(payload: Readonly<Record<string, unknown>>): Record<string, unknown> {
+    const cut = keepFields(payload, this.launch.hookKeep)
+    if (typeof this.o.via.hookFields !== 'function') return cut
+    try {
+      return this.o.via.hookFields(cut)
+    } catch (err) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: a hook event's fields did not read (${(err as Error).message})`)
+      return {}
     }
   }
 
@@ -139,7 +165,7 @@ export class RemoteSignals {
     conn.on('event', (e) => {
       if (e.seq <= this.lastEvent) return
       this.lastEvent = e.seq
-      deps.event(appPtyId, { ...e, payload: keepFields(e.payload, this.launch.hookKeep) })
+      deps.event(appPtyId, { ...e, payload: this.hookPayload(e.payload) })
     })
     // The links and their routing are a held session's on this computer
     // (session-helper/tool-links.ts); each stream is served as the tab's.

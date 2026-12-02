@@ -153,10 +153,9 @@ function answer(c: ExecCall): FakeAnswer {
       if (kind === 'list') for (const x of folders.keys()) lines.push(`AICC-RESULT ${n} ${ownerOf(x) === install ? 'left' : ownerOf(x) === OLD ? 'old' : 'elsewhere'} ${x}`)
       return { stdout: `${lines.join('\n')}${lines.length ? '\n' : ''}AICC-RESULT ${n} end ok\n` }
     }
-    case 'list': case 'sessions': {
+    case 'list': {
       if (deviceGone) return { stdout: result(n, {}, 'refused device-folder-not-private') }
-      const line = `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept, removed: 0, skipped: 0 })}\n`
-      return { stdout: c.script === 'sessions' ? `${line}${result(n, { swept: '0' })}` : line }
+      return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept, removed: 0, skipped: 0 })}\n` }
     }
     case 'remove': return { stdout: deviceGone ? result(n, { gone: 'yes' }) : result(n, {}) }
     case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
@@ -358,7 +357,7 @@ describe('Sign out at the app\'s door (3.1.8, Q5)', () => {
     const r = await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-personal' })
     expect(r).toMatchObject({ ok: true, signedOutWithService: true, state: 'not-signed-in' })
     expect([...folders.keys()]).toEqual(['profile-side'])
-    expect(ssh.scripts()).toEqual(['sessions', 'accounts', 'signout', 'accounts'])
+    expect(ssh.scripts()).toEqual(['list', 'accounts', 'signout', 'accounts'])
     // Work is the machine's own sign-in: nothing runs until the user confirms.
     const ask = await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-work' })
     expect(ask).toMatchObject({ ok: false, needsConfirm: 'machine-own', state: 'machine-own' })
@@ -395,7 +394,7 @@ describe('Sign out at the app\'s door (3.1.8, Q5)', () => {
     const r = await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-personal' })
     expect(r.ok).toBe(false)
     expect(r.message).toMatch(/no open tab shows/)
-    expect(ssh.scripts()).toEqual(['sessions'])
+    expect(ssh.scripts()).toEqual(['list'])
     expect(folders.has('profile-personal')).toBe(true)
     // A tab on Work (the machine's own sign-in) is open there: its holder is listed, and is known not to use Personal's folder.
     kept = []

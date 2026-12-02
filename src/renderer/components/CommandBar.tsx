@@ -22,7 +22,7 @@ import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shar
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { trackUsage } from '../stores/tipsStore'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
-import { typeIntoCodexComposer, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
+import { typeIntoCodexComposer, codexPlanModeShown, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
 import { useRegistryStore } from '../stores/registryStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionCapabilities } from '../lib/session-capabilities'
@@ -88,7 +88,7 @@ const PARTNER_NOTE_MS = 6000
  *  (PROMPT_TYPED_REFUSED). `session-gone` is any session's. */
 const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
-  'prompt-on-screen': 'Codex was showing a question of its own (folder trust, sandbox setup or an approval). Answer it in the session first.',
+  'prompt-on-screen': 'Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the session first.',
   'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the prompt shorter.',
   'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the session.',
   'refused-text': 'it is empty, or too long for the app to type in one press.',
@@ -125,10 +125,14 @@ const partnersAtShell = new Map<string, string>()
  * made in Codex's picker, keeping the conversation, and the strip then shows
  * what Codex reports.
  */
-function CodexModelPill({ sessionId, label }: { sessionId: string; label: string }) {
+function CodexModelPill({ sessionId, label, onMachine }: { sessionId: string; label: string; onMachine: boolean }) {
   const [note, setNote] = React.useState<string | null>(null)
   const pending = React.useRef<CodexTyping | null>(null)
-  React.useEffect(() => () => { pending.current?.cancel(); pending.current = null }, [sessionId])
+  // 2.1.3-beta.25 plan phase 3: the tab the pill is for now, for main's answer
+  // to a press on a session on another machine (null once it goes).
+  const shown = React.useRef<string | null>(sessionId)
+  shown.current = sessionId
+  React.useEffect(() => () => { pending.current?.cancel(); pending.current = null; shown.current = null }, [sessionId])
   React.useEffect(() => {
     if (!note) return
     const t = setTimeout(() => setNote(null), CODEX_PILL_NOTE_MS)
@@ -139,6 +143,15 @@ function CodexModelPill({ sessionId, label }: { sessionId: string; label: string
       <button
         type="button"
         onClick={() => {
+          // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on another
+          // machine main types it, reading the holder's screen there with the
+          // stricter check (lib/codexComposer.ts typeCodexCommandOnMachine).
+          if (onMachine) {
+            const pressedOn = sessionId
+            setNote(null)
+            void typeCodexCommandOnMachine(sessionId, '/model').then((n) => { if (shown.current === pressedOn) setNote(n) })
+            return
+          }
           const typing = typeIntoCodexComposer(sessionId, '/model')
           if (typing.typed) { pending.current = typing; setNote(null) } else setNote(typing.reason ?? null)
         }}
@@ -1203,6 +1216,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               <CodexModelPill
                 key={`model-${session.id}`}
                 sessionId={session.id}
+                onMachine={codexOnAnotherMachine(session)}
                 label={session.modelName
                   ? `${session.modelName}${session.reasoningEffort ? ` ${session.reasoningEffort}` : ''}`
                   : (session.codexOptions.model || 'Default')}

@@ -13,7 +13,7 @@ import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
 import { terminalPaneStyle, useTerminalSizeWaitStore } from './components/terminal/coveredPane'
 import { useWebviewStore } from './stores/webviewStore'
-import { usePaneOcclusionStore, useOccludesNativePanes } from './stores/paneOcclusionStore'
+import { usePaneOcclusionStore, useOccludesNativePanes, TabOnScreen } from './stores/paneOcclusionStore'
 import { useExcalidrawStore } from './stores/excalidrawStore'
 import { setupCanvasListener } from './stores/canvasStore'
 import { setupCodexMarkerNoticeListener } from './stores/codexMarkerNoticeStore'
@@ -432,7 +432,10 @@ export default function App() {
   // button and leave the user with no in-pane way out. This handler
   // runs at document level so it fires regardless of where focus is in
   // the renderer (the inner page only consumes Esc when *it* has focus).
-  const activeSessionHasWebview = !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen
+  // Only while the session area is the tab on screen: behind a page tab the
+  // pane is already hidden (nothing can be buried), and an Escape pressed in a
+  // page's field must not close the session's browser pane unseen.
+  const activeSessionHasWebview = view === 'sessions' && !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen
   const closeActiveWebview = useCallback(() => {
     if (!activeSessionId) return
     useWebviewStore.getState().setOpen(activeSessionId, false)
@@ -1019,11 +1022,15 @@ export default function App() {
     return null
   }
 
-  // Sessions are ALWAYS rendered (kept alive) but hidden when another view is active.
+  // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
+  // active. The same condition tells TabOnScreen whether the session area is
+  // on screen (where renderSessions is called), so a menu or dialog left open
+  // there holds no flag while a page tab shows.
+  const sessionsShown = view === 'sessions'
   const renderSessions = () => {
     if (!activeSessionId || sessions.length === 0 || !activeSession) {
       return (
-        <div className="flex-1 flex flex-col" style={{ display: view === 'sessions' ? 'flex' : 'none' }}>
+        <div className="flex-1 flex flex-col" style={{ display: sessionsShown ? 'flex' : 'none' }}>
           <StageEmptyState
             configs={configs}
             onLaunch={(c) => { launchConfig(c); setView('sessions') }}
@@ -1035,7 +1042,7 @@ export default function App() {
     }
 
     return (
-      <div className="flex-1 flex flex-col" style={{ display: view === 'sessions' ? 'flex' : 'none', minHeight: 0 }}>
+      <div className="flex-1 flex flex-col" style={{ display: sessionsShown ? 'flex' : 'none', minHeight: 0 }}>
         <SessionHeader session={activeSession} />
         {(() => {
           const gi = activeSession.githubIntegration
@@ -1144,93 +1151,99 @@ export default function App() {
               // invisible, so it starts at once (terminal/coveredPane.ts).
               const mainStartsBehind = altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true
               const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
+              // One condition shows the tab AND says it is on screen, so a
+              // drawer or modal left open in a background session (the Freeze
+              // modal) holds no flag over the active session's pane (TabOnScreen).
+              const tabShown = session.id === activeSessionId
               return (
                 <div
                   key={tabViewKey(session)}
                   className="flex-1 flex flex-col"
                   style={{
-                    display: session.id === activeSessionId ? 'flex' : 'none',
+                    display: tabShown ? 'flex' : 'none',
                     minHeight: 0,
                     ...(mainStartsBehind || partnerStartsBehind ? { position: 'relative' as const } : {}),
                   }}
                 >
-                  {/* W23: the way back from the canvas fades in, the same
-                      150ms the pane fades in with. PaneFade is the div this
-                      used to be — a wrapper, never a re-key: re-keying here
-                      would remount xterm and take the scrollback with it. */}
-                  <PaneFade
-                    covered={isShowingExcalidraw}
-                    className="relative flex-1 flex flex-col"
-                    style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}
-                  >
-                    <TerminalView
-                      key={sessionViewKey(session)}
-                      sessionId={session.id}
-                      configId={session.configId}
-                      cwd={session.sessionType === 'local' ? session.workingDirectory : undefined}
-                      shellOnly={session.shellOnly}
-                      elevated={session.terminalOptions?.elevated}
-                      terminalOptions={session.terminalOptions}
-                      ssh={session.sshConfig}
-                      isActive={session.id === activeSessionId && view === 'sessions' && !isShowingPartner && !altPaneShowing}
-                      legacyVersion={session.legacyVersion}
-                      agentIds={session.agentIds}
-                      effortLevel={session.effortLevel}
-                      permissionMode={session.permissionMode}
-                      extraArgs={session.extraArgs}
-                      disableAutoMemory={session.disableAutoMemory}
-                      enableCodexReview={session.enableCodexReview}
-                      loggingEnabled={session.loggingEnabled}
-                      model={session.model}
-                      provider={session.provider}
-                      codexOptions={session.codexOptions}
-                    />
-                    {/* SSH Persistent (resume liveness): the app-restart "remote
-                        session ended" notice. Self-subscribes by id and renders
-                        nothing until a probe confirms the reattach target is gone
-                        (the flag is not a structural field the shell re-renders
-                        on). The PaneFade is `relative`, so it parks top-right of
-                        the pane like the flow overlay. */}
-                    {session.sessionType === 'ssh' && <SshReattachGoneNotice sessionId={session.id} />}
-                  </PaneFade>
-                  {hasPartner && (
+                  <TabOnScreen shown={tabShown}>
+                    {/* W23: the way back from the canvas fades in, the same
+                        150ms the pane fades in with. PaneFade is the div this
+                        used to be — a wrapper, never a re-key: re-keying here
+                        would remount xterm and take the scrollback with it. */}
                     <PaneFade
                       covered={isShowingExcalidraw}
-                      className="flex-1 flex flex-col"
-                      style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}
+                      className="relative flex-1 flex flex-col"
+                      style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}
                     >
-                      {/* The partner's identity strip (which terminal, and #86
-                          WHERE it runs: this PC, or the SSH session's host) and
-                          its shell: PartnerTerminalPane. */}
-                      <PartnerTerminalPane
-                        session={session}
-                        ptyId={partnerPtyId}
-                        agentName={agentName}
-                        isActive={session.id === activeSessionId && view === 'sessions' && isShowingPartner && !altPaneShowing}
-                        onBack={() => togglePartner(session.id)}
+                      <TerminalView
+                        key={sessionViewKey(session)}
+                        sessionId={session.id}
+                        configId={session.configId}
+                        cwd={session.sessionType === 'local' ? session.workingDirectory : undefined}
+                        shellOnly={session.shellOnly}
+                        elevated={session.terminalOptions?.elevated}
+                        terminalOptions={session.terminalOptions}
+                        ssh={session.sshConfig}
+                        isActive={session.id === activeSessionId && view === 'sessions' && !isShowingPartner && !altPaneShowing}
+                        legacyVersion={session.legacyVersion}
+                        agentIds={session.agentIds}
+                        effortLevel={session.effortLevel}
+                        permissionMode={session.permissionMode}
+                        extraArgs={session.extraArgs}
+                        disableAutoMemory={session.disableAutoMemory}
+                        enableCodexReview={session.enableCodexReview}
+                        loggingEnabled={session.loggingEnabled}
+                        model={session.model}
+                        provider={session.provider}
+                        codexOptions={session.codexOptions}
                       />
+                      {/* SSH Persistent (resume liveness): the app-restart "remote
+                          session ended" notice. Self-subscribes by id and renders
+                          nothing until a probe confirms the reattach target is gone
+                          (the flag is not a structural field the shell re-renders
+                          on). The PaneFade is `relative`, so it parks top-right of
+                          the pane like the flow overlay. */}
+                      {session.sessionType === 'ssh' && <SshReattachGoneNotice sessionId={session.id} />}
                     </PaneFade>
-                  )}
-                  {/* Alt-pane priority: Logs > Webview > Agent Canvas. Each
-                      alternative pane replaces the underlying terminal panes.
-                      Toggle buttons are independent so multiple flags can be
-                      true; render only the highest-priority one. (The canvas
-                      with no rendered content is the classic Excalidraw
-                      scratchpad — spec D2.) */}
-                  {isShowingLogs ? (
-                    <LogsPane sessionId={session.id} />
-                  ) : isShowingWebview ? (
-                    <WebviewPane sessionId={session.id} isActive={session.id === activeSessionId} />
-                  ) : isShowingExcalidraw ? (
-                    <AgentCanvasPane
-                      sessionId={session.id}
-                      // Load-bearing, not cosmetic: the notes panel reports "the
-                      // user has seen this round addressed" only from the pane
-                      // that is actually on screen, and that report is what lets
-                      // the agent close a round at all.
-                      isActive={session.id === activeSessionId && view === 'sessions'}
-                    />
-                  ) : null}
+                    {hasPartner && (
+                      <PaneFade
+                        covered={isShowingExcalidraw}
+                        className="flex-1 flex flex-col"
+                        style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}
+                      >
+                        {/* The partner's identity strip (which terminal, and #86
+                            WHERE it runs: this PC, or the SSH session's host) and
+                            its shell: PartnerTerminalPane. */}
+                        <PartnerTerminalPane
+                          session={session}
+                          ptyId={partnerPtyId}
+                          agentName={agentName}
+                          isActive={session.id === activeSessionId && view === 'sessions' && isShowingPartner && !altPaneShowing}
+                          onBack={() => togglePartner(session.id)}
+                        />
+                      </PaneFade>
+                    )}
+                    {/* Alt-pane priority: Logs > Webview > Agent Canvas. Each
+                        alternative pane replaces the underlying terminal panes.
+                        Toggle buttons are independent so multiple flags can be
+                        true; render only the highest-priority one. (The canvas
+                        with no rendered content is the classic Excalidraw
+                        scratchpad — spec D2.) */}
+                    {isShowingLogs ? (
+                      <LogsPane sessionId={session.id} />
+                    ) : isShowingWebview ? (
+                      <WebviewPane sessionId={session.id} isActive={session.id === activeSessionId} />
+                    ) : isShowingExcalidraw ? (
+                      <AgentCanvasPane
+                        sessionId={session.id}
+                        // Load-bearing, not cosmetic: the notes panel reports "the
+                        // user has seen this round addressed" only from the pane
+                        // that is actually on screen, and that report is what lets
+                        // the agent close a round at all.
+                        isActive={session.id === activeSessionId && view === 'sessions'}
+                      />
+                    ) : null}
+                  </TabOnScreen>
                 </div>
               )
             })}
@@ -1617,15 +1630,21 @@ export default function App() {
                     the REAL SessionDialog rendered as an overlay (below), so the
                     user sees the workbench while creating their first session.
                     (The old full-column GuidedConfigView is retired.) */}
-                {renderSessions()}
+                <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
                 {/* Every open page tab is kept mounted and display-toggled, so
                     switching to a session and back preserves its state — the same
-                    discipline the session list uses to keep PTYs alive. */}
-                {openPageTabs.map((v) => (
-                  <div key={`page-pane:${v}`} className="flex-1 flex flex-col min-h-0" style={{ display: view === v ? 'flex' : 'none' }}>
-                    {renderPage(v)}
-                  </div>
-                ))}
+                    discipline the session list uses to keep PTYs alive. The one
+                    condition that shows a page also tells TabOnScreen it is on
+                    screen: a drawer or popover left open on a page the user
+                    switched away from holds no flag over a session's pane. */}
+                {openPageTabs.map((v) => {
+                  const pageShown = view === v
+                  return (
+                    <div key={`page-pane:${v}`} className="flex-1 flex flex-col min-h-0" style={{ display: pageShown ? 'flex' : 'none' }}>
+                      <TabOnScreen shown={pageShown}>{renderPage(v)}</TabOnScreen>
+                    </div>
+                  )
+                })}
               </div>
             </main>
           </div>

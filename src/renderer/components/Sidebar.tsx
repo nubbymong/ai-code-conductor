@@ -23,6 +23,7 @@ import { canSwitchAccountForSession, sshMappedProfileId } from '../utils/session
 import { useLaunchConfig, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
 import { resolveMultiSpawnCount, type PopoverAnchor } from '../utils/multiSpawn'
 import { useClickOutside } from '../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useRegionTypography } from '../hooks/useTypography'
 import SidebarNav from './sidebar/SidebarNav'
 import ConfigRow from './sidebar/ConfigRow'
@@ -203,6 +204,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowAc
   const [showNewSectionInput, setShowNewSectionInput] = useState(false)
   // One central + New button (#483); the menu offers Config / Section.
   const [showNewMenu, setShowNewMenu] = useState(false)
+  useMenuOccludesNativePanes(showNewMenu)
   const [newSectionName, setNewSectionName] = useState('')
   // Two-mode left panel (design pass 2026-08-24): 'saved' is the launcher,
   // 'running' the live sessions. Replaces the #217 hover fly-out + pin

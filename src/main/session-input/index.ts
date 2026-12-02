@@ -108,6 +108,7 @@ import { logInfo } from '../debug-logger'
 import { PasteQueue } from '../paste-queue'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
 import { isRemoteHelperTab, remoteTabScreen } from '../remote-helper'
+import type { OwedWritesRun } from '../remote-helper/session'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from './enter-delay'
 
 /** What the PTY manager lends this module, registered when it loads. */
@@ -186,6 +187,10 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   const p = port()
   const helperTab = isRemoteHelperTab(sessionId)
   const heldScreen = helperTab ? remoteTabScreen(sessionId) : undefined
+  // 2.1.3-beta.25 (aicc_planning#484): a write owed to such a tab's session
+  // goes through the write port while `run` is still the session's, and into
+  // the holder while a kept tab, closed, restarted or quit, waits for it.
+  const owed = helperTab ? owedWritesOf(run) : null
   return {
     leave: p.tmuxWrapped(sessionId) ? TMUX_WHEEL_EXIT_KEY : '',
     wholeWrites: helperTab,
@@ -193,7 +198,26 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
     write: (data) => p.write(sessionId, data),
     settled: (data, delayMs) => textSettled(data, delayMs),
     ...(heldScreen ? { heldScreen } : {}),
+    ...(owed
+      ? {
+          owedWrite: (data: string, after: Promise<void>) => owed.owedWrite(data, after, () => {
+            if (p.run(sessionId) !== run) return false
+            p.write(sessionId, data)
+            return true
+          }),
+          lettingGo: () => owed.lettingGo,
+        }
+      : {}),
   }
+}
+
+/** 2.1.3-beta.25 (aicc_planning#484): the run, when it takes writes owed to
+ *  its session through a close, a Restart or a quit (a tab through the
+ *  session helper on its machine: the remote helper's RemoteHelperPty), read
+ *  off the run itself; null for every other. */
+function owedWritesOf(run: IPty | undefined): OwedWritesRun | null {
+  const r = run as Partial<OwedWritesRun> | undefined
+  return r && typeof r.owedWrite === 'function' ? (r as OwedWritesRun) : null
 }
 
 /** Every registered provider's run screen, each handed to `each`. */
@@ -608,6 +632,65 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
     return Promise.resolve({ delivered: false, reason: 'session-gone' })
   }
   return screen.marker(sessionId, line, { readyWaitMs: MARKER_FALLBACK_FLUSH_MS, ...(canvasId !== undefined ? { canvasId } : {}) }, typingFor(sessionId, run))
+}
+
+/**
+ * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a launch's command for its
+ * CLI's first ready prompt (RemoteLaunch.firstCommand: a Codex Plan mode
+ * launch's /plan on another machine), asked by the remote helper module once
+ * that launch's CLI runs in its holder. The run screen of the provider that
+ * runs the session types it by its submit primitive as one of the CLI's own
+ * commands (`command`: confirmed with its popup under it), at its ready,
+ * empty composer only, within `readyWaitMs`, and only while `stillWanted`
+ * says so (no prompt sent since the start, the tab still the same run), and
+ * (fix round 1) at the FIRST ready prompt only: once the screen shows the
+ * prompt taken first (the user's typing, a turn running), nothing is typed and
+ * `interrupted` is told (`firstReady`). A session whose provider has no
+ * submit member gets nothing typed, one log line, and the answer not
+ * delivered (`session-gone`). Throws before the PTY manager registers its
+ * ports, as every door does.
+ */
+export function submitFirstCommand(sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted?: () => void }): Promise<SubmitTextResult> {
+  return submitCommandBy(sessionId, command, "a launch's command for the first prompt", {
+    readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, firstReady: { interrupted: () => opts.interrupted?.() },
+  })
+}
+
+/** 2.1.3-beta.25 plan phase 3: how long a command from the status strip or
+ *  the command bar waits for the CLI's ready, empty composer (two reads 300
+ *  ms apart, over the connection to its machine) before it answers not
+ *  delivered and the user is told why. */
+export const CLI_COMMAND_READY_WAIT_MS = 2_000
+
+/**
+ * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
+ * commands from the status strip (Compact) or the command bar (the model
+ * pill, which opens Codex's own model and effort picker), for a Codex session
+ * on another machine through the session helper (pty:submitCommand). The run
+ * screen of the provider that runs the session types it by its submit
+ * primitive as a command, reading the holder's screen there with the stricter
+ * check for a screen a remote machine drew (session-screen.ts), within
+ * CLI_COMMAND_READY_WAIT_MS. A session whose provider has no submit member
+ * gets nothing typed, one log line, and the answer not delivered
+ * (`session-gone`). Throws before the PTY manager registers its ports, as
+ * every door does.
+ */
+export function submitCliCommand(sessionId: string, command: string): Promise<SubmitTextResult> {
+  return submitCommandBy(sessionId, command, 'a command from the status strip or the command bar', { readyWaitMs: CLI_COMMAND_READY_WAIT_MS })
+}
+
+/** One of the CLI's own commands by the submit member of the session's run
+ *  screen (`command`: confirmed with its popup under it); `what` names the
+ *  door in the log line of a provider with no such member. */
+function submitCommandBy(sessionId: string, command: string, what: string, opts: { readyWaitMs: number; stillWanted?: () => boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult> {
+  const screen = screenOf(sessionId)
+  if (!screen?.submit) {
+    notTaken(sessionId, what)
+    return Promise.resolve({ delivered: false, reason: 'session-gone' })
+  }
+  return screen.submit(sessionId, command, {
+    readyWaitMs: opts.readyWaitMs, ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}), ...(opts.firstReady ? { firstReady: opts.firstReady } : {}), command: true,
+  })
 }
 
 /** WP2 PR 4, P4.3: how long an Ask question waits for Codex's ready, empty

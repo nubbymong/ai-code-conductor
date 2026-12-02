@@ -5,7 +5,8 @@
  * and optionally a postUse variant (for users who have).
  *
  * Priority: higher = shown sooner (0-100).
- * Platform-specific body copy: use `bodyMac` / `bodyWin` to override `body`.
+ * Platform-specific body copy: use `bodyMac` / `bodyWin` to override `body`,
+ * which is then the Linux text (resolveBody).
  * Focus hints describe WHERE in the UI to look.
  *
  * Categories:
@@ -83,17 +84,24 @@ export interface Tip {
   }
 }
 
-/** Resolve content body for the current platform */
-export function resolveBody(content: TipContent, isMac: boolean): string {
-  if (isMac && content.bodyMac) return content.bodyMac
-  if (!isMac && content.bodyWin) return content.bodyWin
+// The platform is Electron's name for the system the app runs on
+// (window.electronPlatform). The Windows text is shown only on Windows and the
+// Mac text only on a Mac; Linux, and a platform that is not known, read the
+// plain `body` and `focusHint`. Before aicc_planning#477 every system that was
+// not a Mac read the Windows text, so Linux was told about DPAPI and
+// %LOCALAPPDATA%.
+
+/** Resolve content body for the platform the app runs on */
+export function resolveBody(content: TipContent, platform: string | undefined): string {
+  if (platform === 'darwin' && content.bodyMac) return content.bodyMac
+  if (platform === 'win32' && content.bodyWin) return content.bodyWin
   return content.body
 }
 
-/** Resolve focus hint for the current platform */
-export function resolveFocusHint(content: TipContent, isMac: boolean): string | undefined {
-  if (isMac && content.focusHintMac) return content.focusHintMac
-  if (!isMac && content.focusHintWin) return content.focusHintWin
+/** Resolve focus hint for the platform the app runs on */
+export function resolveFocusHint(content: TipContent, platform: string | undefined): string | undefined {
+  if (platform === 'darwin' && content.focusHintMac) return content.focusHintMac
+  if (platform === 'win32' && content.focusHintWin) return content.focusHintWin
   return content.focusHint
 }
 
@@ -126,7 +134,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Stash secrets alongside your session',
         title: 'Encrypted Notes',
-        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock+ icon** in the session header (next to Restart) to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS. The renderer never sees plaintext; decryption happens in the main process only.',
+        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock+ icon** in the session header (next to Restart) to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS, and on Linux your desktop\'s keyring (libsecret or KWallet) when it finds one. Decryption happens in the main process, and a note\'s text reaches the app window only while you have that note open.',
         actionLabel: 'Got it',
         focusHint: 'Session header -- small lock icon with a + next to it',
       },
@@ -454,7 +462,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Paste clipboard images with Alt+V',
         title: 'Paste Image from Clipboard',
-        body: 'Image on your clipboard? Press **Alt+V** in a Claude Code or Codex session, with the focus in the session or anywhere else in the app (**Option+V** on a Mac). The app never types the image\'s path: it presses the assistant\'s own paste key, and the assistant reads the clipboard itself, so the image shows as [Image #1] in its prompt.\n\nClick into the session first and only [Image #1] appears, so you can go on writing. With focus elsewhere in the app, the app also sends a short sentence and presses Enter. A Claude Code tab through the session helper on a Linux machine (a preview) works the same way: the image goes to the machine first. **Snap** does the same, and leaves its picture on your clipboard.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. In a plain terminal, or a session\'s partner shell, **Alt+V** goes to the program there as a key and no path is typed. On an SSH tab that does not run through the session helper, press **Alt+V** with focus outside the terminal and the app asks Claude to fetch the image over the connection. No more "let me save this to disk first and drag it in".',
+        body: 'Image on your clipboard? Press **Alt+V** in a Claude Code or Codex session, with the focus in the session or anywhere else in the app (**Option+V** on a Mac). The app never types the image\'s path: it presses the assistant\'s own paste key, and the assistant reads the clipboard itself, so the image shows as [Image #1] in its prompt.\n\nClick into the session first and only [Image #1] appears, so you can go on writing. With focus elsewhere in the app, the app also sends a short sentence and presses Enter. A Claude Code tab or a Codex session through the session helper on a Linux machine (a preview in the app on Windows) works the same way: the image goes to the machine first. **Snap** does the same, and leaves its picture on your clipboard.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. In a plain terminal, or a session\'s partner shell, **Alt+V** goes to the program there as a key and no path is typed. On an SSH tab that does not run through the session helper, press **Alt+V** with focus outside the terminal and the app asks Claude to fetch the image over the connection. No more "let me save this to disk first and drag it in".',
       },
     },
   },
@@ -521,6 +529,22 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'Links in the terminal are clickable',
         title: 'Terminal Links',
         body: 'Any URL printed in a session is a real link. **Click an https link** to open it in your default browser -- Claude pastes a PR, a preview, a docs page, and one click gets you there.\n\n**Right-click any link** (http or https) for **Copy link address** -- handy when the URL wraps across lines and selecting it by hand is fiddly.\n\nWorks in local and SSH sessions alike. Opening is https-only by design; http links are still copyable.',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.25 (aicc_planning#497): a right-click pastes on the input line only.
+    id: 'tip.right-click-paste',
+    category: 'productivity',
+    complexity: 'simple',
+    priority: 43,
+    variants: {
+      primary: {
+        shortText: 'Right-click pastes on the input line',
+        title: 'Right-Click to Paste',
+        body: 'With **Classic terminal copy/paste** on (**Settings, General**, under Terminal; it is on by default), select text and **right-click** to copy it. With nothing selected, a **right-click on the input line** pastes the clipboard\'s text straight in: the row your cursor is on, or, for a program that draws a box around its prompt, such as Claude Code, the rows of that box.\n\nA right-click anywhere else in the terminal -- the output above, a blank row, the edge of the pane -- never pastes. It opens the terminal menu, with **Copy**, **Paste** and **Repaint terminal**, so a paste there is one more click, and a stray click cannot put text in your prompt.',
+        focusHint: 'Any terminal -- right-click on the prompt line',
       },
     },
   },
@@ -694,9 +718,10 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'How your SSH passwords are encrypted',
         title: 'Credential Storage',
-        body: 'SSH passwords and OAuth account tokens are encrypted using **Electron\'s safeStorage API**, which wraps your OS credential store:\n\n• **Windows** -- DPAPI (Data Protection API), tied to your Windows user account\n• **macOS** -- Keychain\n• **Linux** -- libsecret (Secret Service)\n\nEncrypted blobs are stored in `resources/CONFIG/ssh-credentials.json` with an `enc:` prefix. The renderer process **never** sees plaintext -- decryption happens only in the main process, right before the credential is needed.\n\nIf you move the app to a new machine, encrypted credentials won\'t work there -- you\'ll need to re-enter them (they\'re tied to the old OS\'s credential store).',
-        bodyMac: 'SSH passwords and OAuth account tokens are encrypted using **Electron\'s safeStorage API** which wraps macOS **Keychain**.\n\nEncrypted blobs are stored under your resources folder (`~/Library/Application Support/AI Code Conductor/resources/CONFIG/ssh-credentials.json` on a new install, `.../Claude Conductor/...` if you upgraded) with an `enc:` prefix. The renderer process **never** sees plaintext -- decryption happens only in the main process.\n\nIf you move the app to a new machine, encrypted credentials won\'t work there -- you\'ll need to re-enter them (they\'re tied to the old Keychain).',
-        bodyWin: 'SSH passwords and OAuth account tokens are encrypted using **Electron\'s safeStorage API** which wraps **Windows DPAPI** (Data Protection API), tied to your Windows user account.\n\nEncrypted blobs are stored under your resources folder (`%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\ssh-credentials.json` on a new install, `...\\Claude Command Center\\...` if you upgraded from an older version) with an `enc:` prefix. The renderer process **never** sees plaintext -- decryption happens only in the main process.\n\nIf you move the app to a new Windows machine or reinstall the OS, encrypted credentials won\'t decrypt there -- you\'ll need to re-enter them.',
+        // `body` is the Linux text: bodyMac and bodyWin cover the other two.
+        body: 'Your SSH and sudo passwords, the secret arguments you give a terminal session or a command button, and your GitHub tokens are encrypted using **Electron\'s safeStorage API**, which on Linux uses your desktop\'s keyring when it finds one: **libsecret** (GNOME Keyring and other Secret Service keyrings) or **KWallet** on KDE.\n\nThe encrypted values are kept in the `CONFIG` folder under your resources folder (`~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded): the passwords and secret arguments in `ssh-credentials.json`, the GitHub tokens in `github-config.json`. Once saved, they are **never** handed back to the renderer process -- decryption happens only in the main process.\n\nIf you move the app to a new machine, expect to re-enter them there: credentials kept in a keyring stay with that keyring.',
+        bodyMac: 'Your SSH and sudo passwords, the secret arguments you give a terminal session or a command button, and your GitHub tokens are encrypted using **Electron\'s safeStorage API** which wraps macOS **Keychain**.\n\nThe encrypted values are kept in the `CONFIG` folder under your resources folder (`~/Library/Application Support/AI Code Conductor/resources/CONFIG/` on a new install, `.../Claude Conductor/...` if you upgraded): the passwords and secret arguments in `ssh-credentials.json`, the GitHub tokens in `github-config.json`. Once saved, they are **never** handed back to the renderer process -- decryption happens only in the main process.\n\nIf you move the app to a new machine, encrypted credentials won\'t work there -- you\'ll need to re-enter them (they\'re tied to the old Keychain).',
+        bodyWin: 'Your SSH and sudo passwords, the secret arguments you give a terminal session or a command button, and your GitHub tokens are encrypted using **Electron\'s safeStorage API** which wraps **Windows DPAPI** (Data Protection API), tied to your Windows user account.\n\nThe encrypted values are kept in the `CONFIG` folder under your resources folder (`%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\` on a new install, `...\\Claude Command Center\\...` if you upgraded from an older version): the passwords and secret arguments in `ssh-credentials.json`, the GitHub tokens in `github-config.json`. Once saved, they are **never** handed back to the renderer process -- decryption happens only in the main process.\n\nIf you move the app to a new Windows machine or reinstall the OS, encrypted credentials won\'t decrypt there -- you\'ll need to re-enter them.',
       },
     },
   },
@@ -708,11 +733,12 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 15,
     variants: {
       primary: {
-        shortText: 'Where the app stores everything',
+        shortText: 'Where the app keeps its files',
         title: 'Resources Folder',
-        body: 'The app uses a **Resources Directory** for all user data. Configurable at first-run setup.\n\nContents:\n• `CONFIG/` -- JSON files for your configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `logs/` -- per-session JSONL activity logs\n• `screenshots/` -- any screenshots captured by the Snap features\n• `insights/` -- AI-generated usage reports\n• `status/` -- real-time session metrics (written by the statusline script)\n• `scripts/` -- deployed helper scripts like the statusline\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nBack up the whole `resources/` folder to move to a new machine (note: encrypted credentials won\'t transfer -- see the credential tip).',
-        bodyMac: 'The app stores everything under your resources folder -- `~/Library/Application Support/AI Code Conductor/resources/` on a new install, `.../Claude Conductor/...` if you upgraded:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `logs/` -- per-session JSONL activity logs\n• `screenshots/` -- captured by Snap features\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nBack up the whole `resources/` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to Keychain).',
-        bodyWin: 'The app stores everything under your resources folder -- `%LOCALAPPDATA%\\AI Code Conductor\\resources\\` on a new install, `...\\Claude Command Center\\...` if you upgraded:\n\n• `CONFIG\\` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `logs\\` -- per-session JSONL activity logs\n• `screenshots\\` -- captured by Snap features\n• `insights\\` -- AI usage reports\n• `status\\` -- real-time session metrics (from statusline script)\n• `scripts\\` -- deployed helper scripts\n• `claude-versions\\` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers\\` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms\\` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nBack up the whole `resources\\` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to DPAPI).',
+        // `body` is the Linux text: bodyMac and bodyWin cover the other two.
+        body: 'The app keeps its settings and most of its files under your resources folder -- `~/.ai-code-conductor/data/resources/` on a new install, `~/.claude-conductor/data/resources/` if you upgraded, or the folder you chose at first-run setup. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- captured by Snap features\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (saved passwords may need re-entering there -- see the credential tip).',
+        bodyMac: 'The app keeps its settings and most of its files under your resources folder -- `~/Library/Application Support/AI Code Conductor/resources/` on a new install, `.../Claude Conductor/...` if you upgraded. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- captured by Snap features\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to Keychain).',
+        bodyWin: 'The app keeps its settings and most of its files under your resources folder -- `%LOCALAPPDATA%\\AI Code Conductor\\resources\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. Inside it, among others:\n\n• `CONFIG\\` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes\\` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots\\` -- captured by Snap features\n• `insights\\` -- AI usage reports\n• `status\\` -- real-time session metrics (from statusline script)\n• `scripts\\` -- deployed helper scripts\n• `claude-versions\\` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers\\` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms\\` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources\\` sits in by default).\n\nBack up the whole `resources\\` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to DPAPI).',
       },
     },
   },
@@ -1105,7 +1131,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run OpenAI Codex sessions beside Claude',
         title: 'Codex Sessions',
-        body: 'A saved config does not have to run Claude Code. Turn Codex on and add a Codex account in **Settings, Accounts**, and the session dialog lets a config pick **Codex** instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Logs page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. Local sessions only for now: SSH configs stay on Claude.',
+        body: 'A saved config does not have to run Claude Code. Turn Codex on and add a Codex account in **Settings, Accounts**, and the session dialog lets a config pick **Codex** instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Logs page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. On another machine, a Codex config runs on Linux through the session helper only (a preview in the app on Windows, off by default), on its Codex account signed in on that machine (Sign in on the machine\'s card, Machines page), or on that machine\'s own Codex sign-in for a config with no account.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1125,6 +1151,26 @@ export const TIPS_LIBRARY: Tip[] = [
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings, Accounts -- the Providers card',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.25 (aicc_planning#481): a Codex session on a Linux machine.
+    id: 'tip.codex-on-machine',
+    category: 'sessions',
+    complexity: 'advanced',
+    priority: 23,
+    provider: 'codex',
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Run Codex on a Linux machine',
+        title: 'Codex on a Linux Machine',
+        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, add the Linux machine on the **Machines** page, install Codex there, and press **Check**. Under **Accounts** on its card, press **Sign in** on a Codex account and approve the code in your browser. The sign-in stays on that machine.\n\nThen, in a saved config, pick **Codex**, then **SSH** or **SSH Persistent** and the account (or none, to use the machine\'s own Codex sign-in). Codex runs through the session helper, with its terminal, the Conductor\'s tools, its status line and account name, the Watchdog, and **Alt+V** and **Snap** for pictures.\n\nThe first session on each account there opens on Codex\'s own **Hooks need review** screen: choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, choose **Use existing model**.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- a Linux machine\'s card, Check and Accounts',
       },
     },
   },
@@ -1201,6 +1247,25 @@ export const TIPS_LIBRARY: Tip[] = [
       },
     },
   },
+  {
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the other way round.
+    id: 'tip.codex-claude-review-on-machine',
+    category: 'agents',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'codex',
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'A Claude review from a Codex session on Linux runs there',
+        title: 'Claude Review on the Machine',
+        body: 'In a Codex session through the session helper on a Linux machine (a preview, **off by default**), ask for a **Claude review** and it runs **on that machine**: the app reads the change there and starts Claude Code there, read-only, so the review is of the copy you are working on, not one on this computer.\n\nClaude Code must be installed and signed in on the machine, and the review uses that machine\'s own Claude Code sign-in, not one of your Claude accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine and the model.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- a Linux machine\'s card, Check',
+      },
+    },
+  },
 
   {
     id: 'tip.codex-restart-pick',
@@ -1213,7 +1278,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick up an earlier Codex conversation',
         title: 'Restart a Codex Session',
-        body: 'A Codex session\'s header has a **Restart** menu with two choices:\n\n• **Restart** -- carries on with the same conversation, or starts a new one if the session had none yet\n• **Restart and pick a conversation** -- lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
+        body: 'A Codex session\'s header has a **Restart** menu with two choices:\n\n• **Restart** -- carries on with the same conversation, or starts a new one if the session had none yet\n• **Restart and pick a conversation** -- lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one\n\nOn another machine (a preview in the app on Windows), Restart and pick a conversation opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
         focusHint: 'Codex session header -- Restart',
       },
     },
@@ -1634,7 +1699,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Claude Code and Codex can run inside the session helper',
         title: 'Sessions Through the Session Helper',
-        body: 'A preview, **off by default**: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. The **Machines** page then lists them as **Claude Code** and **Codex** under their tab names, with **End**.\n\nSuch a session does not survive a crash yet: when you open the app again, it is ended and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with a note above it, and a Claude Code tab resumes its conversation. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
+        body: 'A preview, **off by default**: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. The **Machines** page then lists them as **Claude Code** and **Codex** under their tab names, with **End**.\n\nSuch a session does not survive a crash yet: when you open the app again, it is ended and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with a note above it, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted, and the note says to use **Restart**. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
@@ -1650,9 +1715,9 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Run a Claude Code SSH tab through the session helper',
+        shortText: 'Run a Claude Code or Codex SSH tab through the helper',
         title: 'Remote Sessions Through the Session Helper',
-        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell, and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses, and its message says how many it removed and how many it kept.',
+        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
@@ -1665,13 +1730,12 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'intermediate',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Sign a Claude account in on a Linux machine',
+        shortText: 'Sign an account in on a Linux machine',
         title: 'Accounts on a Linux Machine',
-        body: 'With a Linux machine added for **Remote sessions through the session helper** (a preview, off by default), its card on the **Machines** page lists your Claude Code accounts under **Accounts**, folded to one line until you open it. Press **Sign in** on an account\'s row and a tab on the machine runs Claude Code\'s own sign-in, which you approve as you would here. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\n**Check** reads who is signed in, **Sign out** ends one, and **Remove** signs the accounts out first. A tab through the helper then starts on its config\'s account. If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
+        body: 'With a Linux machine added for **Remote sessions through the session helper** (a preview, off by default), its card on the **Machines** page lists your Claude Code and Codex accounts under **Accounts**, folded to one line until you open it. Press **Sign in** on an account\'s row and a tab on the machine runs that assistant\'s own sign-in: Claude Code\'s, which you approve as you would here, or Codex\'s device sign-in, which shows a code to enter in your browser. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\n**Check** reads who is signed in, **Sign out** ends one, and **Remove** signs the accounts out first. A tab through the helper then starts on its config\'s account (a Codex config with no account, on the machine\'s own Codex sign-in). If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s card, Accounts',
@@ -1684,15 +1748,14 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Switch Account works on a helper tab too',
         title: 'Switch Account on a Machine',
-        body: 'A Claude Code tab through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine**. Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
+        body: 'A Claude Code tab or a Codex session through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine** (a Codex session lists its Codex accounts). Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
         actionLabel: 'Got it',
-        focusHint: 'Right-click a Claude Code session on a Linux machine -- Switch Account',
+        focusHint: 'Right-click a Claude Code or Codex session on a Linux machine -- Switch Account',
       },
     },
   },
@@ -1733,9 +1796,8 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   // A Mac or Linux has no uninstaller. This is its own tip, limited to those two
-  // systems, so a Linux user is never shown the Windows text: resolveBody and
-  // resolveFocusHint treat every system but a Mac as Windows once bodyWin or
-  // focusHintWin is set.
+  // systems, because its short text and title differ from the Windows tip's too,
+  // and a platform variant can only replace the body and the focus hint.
   {
     id: 'tip.removing-the-app-by-hand',
     category: 'advanced',

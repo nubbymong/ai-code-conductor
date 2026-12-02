@@ -237,6 +237,57 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session, as the agent can on a desktop: the same user, the same trust as the
   session. The picture stays in the session folder until the next picture or
   the session's end.
+- **The data-control socket serving it** (ADR-032 R4, from 2.1.3-beta.25,
+  Linux only). For a launch that asks for it (`wayland`, protocol section 15)
+  the holder serves a Wayland socket, `sessions/<sid>/wl` (the session folder
+  and `sessions/` checked open to nobody else, the socket 0600, every peer's
+  user id checked, a socket of another kind in its place left and none made),
+  named in the CLI's `WAYLAND_DISPLAY`. When that path is too long for a
+  socket's address (a home folder of more than 23 bytes) the CLI is given a
+  link to it in the user's run folder (`/tmp/aicc-<uid>/wl-<sid>`, the
+  folder checked and set back to 0700 first, as for the holder's own
+  socket); only a link that names the same socket is ever replaced or
+  removed, and anything else in its place is left and no socket is made.
+  The holder makes the link again (after a cleaner of /tmp) only in a run
+  folder that is still a real folder of the user's own, open to nobody else,
+  as its clients check it. The CLI's own connect through the link makes no
+  such check: if a cleaner of /tmp took the run folder and another user made
+  one of that name first, that user would control the name the CLI
+  connects to and could serve it a picture of their choosing, and would
+  receive whatever the CLI or its commands copy through that name (`wl-copy`);
+  the holder's own socket cancels every copy. That needs a
+  hostile program of another local user and a cleaner removing a folder
+  whose contents are marked as used every hour; it is recorded, not
+  guarded, and a home folder of 23 bytes or less never uses the link. It serves a seat with no
+  capabilities and the two data-control managers, no compositor, so no
+  window can be drawn; it offers only the session's current picture, and only
+  a PNG, read with the stand-in's checks, and writes it only into the
+  descriptor a client passes. It takes nothing from a client: a copy's source
+  is cancelled at once. Its work is bounded (one client at a time, idle and
+  lifetime limits, message, string, object, descriptor, type and picture
+  sizes, one picture written at a time within a time limit), and a
+  malformed request ends the connection. The same trust as the `xclip`
+  stand-in: any process of the session's user can read the current picture
+  through it. Such a launch also has `DBUS_SESSION_BUS_ADDRESS` pointed at an
+  address no bus answers, so the CLI's start cannot activate the host's
+  desktop services through the session bus. The commands the CLI runs
+  inherit both variables: they have no session bus, they find a Wayland
+  display with no compositor (`wl-paste` reads the picture, as `xclip` does
+  through the stand-in), and while one holds a connection open it holds the
+  one client's turn: each of the CLI's connections in that time waits 2 s
+  and is then closed unread, so a paste then finds no picture (refused, not
+  delayed). A quiet connection (such as `wl-paste --watch`) is closed after
+  10 s with no request, one that keeps sending requests after 60 s. That is
+  a nuisance the session's own commands can cause, not a way in. The app
+  leaves Codex's `shell_environment_policy` as the user's Codex config there
+  sets it (2.1.3-beta.25 plan phase 5): overriding it from the command line
+  would replace the user's own exclusions, and what it would keep from the
+  commands is the picture they can already read as Claude Code's commands
+  read it through the stand-in; a paste that a command blocks says so, and
+  types nothing more (`docs/remote/helper-protocol.md` section 15). An
+  attach to a kept session reads only whether the session folder's `wl` is
+  a 0600 socket of the user's own, never a link, and connects to nothing
+  (the `wlsock` fixed script).
 
 ### 3.4 Other users, shared homes and containers
 
@@ -271,8 +322,12 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   lets it skip the two checks made for a new session only (logind, and its
   config under tmux), because its session is held already
   (remote-helper/route.ts); every other check of the route still applies to it.
-  The start-up list deletes only private session folders, by a checked name,
-  whose holder has no record. A start uses a holder record only of the kind it
+  The start-up list removes no session folder and no helper copy (from
+  2.1.3-beta.25, aicc_planning#475; until then it deleted private session
+  folders whose holder had no record, on a connection the user did not start
+  for a clean-up). The helper's list mode it runs still drops the store's
+  records of holders that have ended, with their socket files, and the
+  store's old temporary files: the helper's own run state. A start uses a holder record only of the kind it
   asked for, and attaches only to a launched until-ended holder. The Check's
   sweep (from 2.1.3-beta.24, aicc_planning#442) deletes only
   `~/.aicc/<did>/helper/<name>` folders, and only when `helper/` itself is a
@@ -289,7 +344,23 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the script's `helpers-removed` and `helpers-kept` words strictly (a name must
   pass HELPER_FOLDER_RE, a size must be plain digits, a last line cut short is
   not read), shows the user only a count and a total size, logs the names, and
-  uses nothing read on the machine again.
+  uses nothing read on the machine again. The same sweep then deletes only
+  `~/.aicc/<did>/sessions/<sid>` folders (from 2.1.3-beta.25,
+  aicc_planning#475, each named): only when `sessions/` and the folder are
+  private real folders of the user's (`pv`, so not a link), its name is a
+  session id's (SID_RE's shape, checked in the script with its characters
+  written out, so a host's locale cannot widen it), and the store holds no
+  record for it. Its size is read first from the files' metadata (`find -type
+  f`, no link followed, then `ls -lnq`; no file's bytes are read), and the
+  delete path is built from the device folder and that checked name,
+  `${A:?}`/`${X:?}` guarded. At most 1024 go at one Check
+  (SWEEP_SESSIONS_MAX), the most the app names from one answer. The app reads
+  the `sessions-removed` and `sessions-kept` words strictly (SID_RE, plain
+  digits, no cut last line), shows the user a count and a total size, and logs
+  the names; an answer cut short before a kind's removed line is logged as
+  such, with any folder it removed not named. A hostile host can make the
+  sweep keep a folder (a record in the store) or report one it did not
+  remove, but cannot steer a delete outside `sessions/`.
 - **Shared homes.** Each device id has its own marked folder, so clean-up and
   removal never cross devices or installs; other folders are only listed (3.9).
 - **Containers.** The facts come from the host's fixed script running the

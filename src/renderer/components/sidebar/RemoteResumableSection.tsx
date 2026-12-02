@@ -9,6 +9,7 @@ import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useResolvedTheme } from '../../hooks/useThemeController'
 import { useLaunchConfig, useLaunchSessionAction } from '../../hooks/useLaunchConfig'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { persistSessionState } from '../../session-persistence'
 import { endRemoteAndReport } from '../../stores/sshEndNoticeStore'
 import { describeDetachedAge, filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
@@ -515,6 +516,7 @@ function RemoteResumableContextMenu({ x, y, canResume, cannotResumeReason, onRes
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
   useClickOutside(menuRef, onClose)
+  useMenuOccludesNativePanes()
   return (
     <div
       ref={menuRef}

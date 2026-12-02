@@ -37,7 +37,7 @@
 //     is at most 5 s;
 //   - an off-thread read that does not end on its own with an answer (an
 //     error, a time-out, a signal, an exit code) proves nothing, whatever it
-//     printed, and the writer's own step runs; an off-thread write that does
+//     saved, and the writer's own step runs; an off-thread write that does
 //     not, or that cannot even be started, is no success, exactly as on the
 //     main thread;
 //   - a start waits for its folders at most one run's time limit and as long
@@ -60,9 +60,14 @@
 //     main arms it at start, before the first window and the pty handlers
 //     (index.ts, read as text).
 //
-// Host-safe: icacls is a fake in memory (`node:child_process` is mocked:
-// execFileSync and execFile answer from the fake, every other program start
-// throws). The folders are plain temp folders of the test's own, so the
+// Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
+// mocked: execFileSync and execFile answer from the fake, every other program
+// start throws). A read is `icacls <folder> /save <file> /Q`
+// (aicc_planning#474): the fake writes the folder's list to that file as
+// SDDL, as icacls does, and logs the read as the folder alone. whoami answers
+// with the user's SID, logged on its own (it is not an icacls run); off the
+// thread it answers in the same turn, so the runs the cases answer one at a
+// time are icacls runs only. The folders are plain temp folders of the test's own, so the
 // steps can read their file identity; no access list on this machine is read
 // or written. The steps only run their Windows half on Windows, so these
 // cases run there (this machine and the Windows legs of CI).
@@ -89,18 +94,23 @@ const h = vi.hoisted(() => ({
   folders: new Map<string, Folder>(),
   /** What a folder icacls meets for the first time holds. */
   shapeFor: null as null | ((target: string) => Partial<Folder> & { entries: string[] }),
-  /** Every icacls run, in order, how it was started, and the options it was started with. */
+  /** Every icacls run, in order, how it was started, and the options it was
+   *  started with; a read as the folder alone (its save file is in `saves`). */
   calls: [] as Array<{ how: 'main thread' | 'off thread'; argv: string[]; opts?: Record<string, unknown> }>,
+  /** Each read's save file, in order. */
+  saves: [] as string[],
+  /** How each whoami run was started, in order. */
+  whoami: [] as Array<'main thread' | 'off thread'>,
   /** Off-thread runs not answered yet; the test answers them (drive). */
   pending: [] as Array<() => void>,
   /** Runs as each icacls run starts. */
   onStart: null as null | ((argv: string[]) => void),
   /** A run that does not end on its own with an answer: what the error
-   *  carries on each thread, and what it printed before it ended. The folder
-   *  is left as it was. With `atStart`, off the thread it cannot even be
-   *  started: execFile throws the error at once instead of handing it to its
-   *  callback. */
-  failRun: null as null | ((argv: string[]) => { offThread: Record<string, unknown>; mainThread: Record<string, unknown>; printed?: string; atStart?: boolean } | null),
+   *  carries on each thread, and, for a read, the list it saved to its file
+   *  before it ended. The folder is left as it was. With `atStart`, off the
+   *  thread it cannot even be started: execFile throws the error at once
+   *  instead of handing it to its callback. */
+  failRun: null as null | ((argv: string[]) => { offThread: Record<string, unknown>; mainThread: Record<string, unknown>; saved?: string[]; atStart?: boolean } | null),
   resources: '',
   conductorOn: true,
   /** How many times the built-in tools switch (a read of the settings file) was asked. */
@@ -110,20 +120,33 @@ const h = vi.hoisted(() => ({
 }))
 
 const DOMAIN = 'TESTDOM'
-const SYSTEM = 'NT AUTHORITY\\SYSTEM'
-const USERS = 'BUILTIN\\Users'
-const AUTH_USERS = 'NT AUTHORITY\\Authenticated Users'
-const EVERYONE = 'Everyone'
+/** The user's SID: what whoami gives, and what a read names the user's entries by. */
+const ME = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+/** Entries as a read saves them, in SDDL. */
+const EVERYONE_FULL = '(A;OICI;FA;;;WD)'
+const USERS_READ_INHERITED = '(A;OICIID;0x1200a9;;;BU)'
+const AUTH_MODIFY_INHERITED = '(A;OICIID;0x1301bf;;;AU)'
+const AUTH_MODIFY = '(A;OICI;0x1301bf;;;AU)'
+const AUTH_DENY_WRITE = '(D;OICI;0x116;;;AU)'
+/** The list the step writes: the user and SYSTEM, full control, passed down. */
+const ownerOnly = (): string[] => [`(A;OICI;FA;;;${ME})`, '(A;OICI;FA;;;SY)']
 
 vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>()
   const nodePath = await import('node:path')
   const nodeFs = await import('node:fs')
-  const nodeOs = await import('node:os')
   const no = (file: unknown) => { throw new Error(`no process in this test: ${String(file)}`) }
   const isIcacls = (file: unknown, args: unknown): args is string[] =>
     typeof file === 'string' && nodePath.win32.basename(file).toLowerCase() === 'icacls.exe' && Array.isArray(args)
-  const own = () => [`${DOMAIN}\\${(() => { try { return nodeOs.userInfo().username } catch { return '' } })()}:(OI)(CI)(F)`, `${SYSTEM}:(OI)(CI)(F)`]
+  const isWhoami = (file: unknown, args: unknown): boolean =>
+    typeof file === 'string' && nodePath.win32.basename(file).toLowerCase() === 'whoami.exe' && Array.isArray(args) && args.join(' ') === '/user /fo csv /nh'
+  const whoamiSays = () => `"testdom\\dev","${ME}"\r\n`
+  const isRead = (args: string[]) => args[1] === '/save'
+  /** A run as the cases read it: a read as the folder alone. */
+  const logged = (args: string[]) => (isRead(args) ? [args[0]] : [...args])
+  /** A read's save file: the folder's name, then `entries` as SDDL, in UTF-16. */
+  const save = (args: string[], entries: string[]) =>
+    nodeFs.writeFileSync(args[2], Buffer.from(`${nodePath.win32.basename(args[0])}\r\nD:${entries.join('')}\r\n`, 'utf16le'))
   /** The fake: what icacls does to the folder and prints. */
   const answer = (argv: string[]): { status: number; out: string } => {
     const target = String(argv[0])
@@ -136,15 +159,15 @@ vi.mock('node:child_process', async (importOriginal) => {
     } catch { return { status: 2, out: '' } }
     let f = h.folders.get(id)
     if (!f) {
-      const shape = h.shapeFor?.(target) ?? { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] }
+      const shape = h.shapeFor?.(target) ?? { entries: [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED] }
       f = { reads: 0, writes: 0, ...shape }
       h.folders.set(id, f)
     }
-    if (ops.length === 0) {
+    if (ops[0] === '/save') {
       f.reads++
       if (f.unreadable) return { status: 5, out: '' }
-      const out = [`${target} ${f.entries[0] ?? ''}`, ...f.entries.slice(1).map((e) => `${' '.repeat(target.length + 1)}${e}`), '', 'Successfully processed 1 files; Failed processing 0 files'].join('\r\n')
-      return { status: 0, out }
+      save(argv, f.entries)
+      return { status: 0, out: 'Successfully processed 0 files; Failed processing 0 files\r\n' }
     }
     if (f.refuseWrites) return { status: 5, out: '' }
     if (f.unprovable) {
@@ -153,29 +176,43 @@ vi.mock('node:child_process', async (importOriginal) => {
       return { status: 0, out: '' }
     }
     f.writes++
-    f.entries = own()
+    f.entries = ownerOnly()
     return { status: 0, out: '' }
   }
   const execFileSync = vi.fn((file: unknown, args: unknown, opts?: unknown) => {
+    if (isWhoami(file, args)) { h.whoami.push('main thread'); return whoamiSays() }
     if (!isIcacls(file, args)) return no(file)
-    h.calls.push({ how: 'main thread', argv: [...args], opts: opts as Record<string, unknown> })
-    h.onStart?.([...args])
-    const failed = h.failRun?.([...args])
-    if (failed) throw Object.assign(new Error('icacls did not end with an answer'), failed.mainThread)
+    const run = logged(args)
+    h.calls.push({ how: 'main thread', argv: run, opts: opts as Record<string, unknown> })
+    if (isRead(args)) h.saves.push(args[2])
+    h.onStart?.([...run])
+    const failed = h.failRun?.([...run])
+    if (failed) {
+      if (isRead(args) && failed.saved) save(args, failed.saved)
+      throw Object.assign(new Error('icacls did not end with an answer'), failed.mainThread)
+    }
     const r = answer(args)
     if (r.status !== 0) throw Object.assign(new Error(`icacls exit ${r.status}`), { status: r.status })
     return r.out
   })
   const execFile = vi.fn((file: unknown, args: unknown, opts: unknown, cb: unknown) => {
+    if (isWhoami(file, args) && typeof cb === 'function') {
+      h.whoami.push('off thread')
+      process.nextTick(() => (cb as (e: unknown, out: string, err: string) => void)(null, whoamiSays(), ''))
+      return {}
+    }
     if (!isIcacls(file, args) || typeof cb !== 'function') return no(file)
-    h.calls.push({ how: 'off thread', argv: [...args], opts: opts as Record<string, unknown> })
-    h.onStart?.([...args])
-    const failed = h.failRun?.([...args])
+    const run = logged(args)
+    h.calls.push({ how: 'off thread', argv: run, opts: opts as Record<string, unknown> })
+    if (isRead(args)) h.saves.push(args[2])
+    h.onStart?.([...run])
+    const failed = h.failRun?.([...run])
     if (failed?.atStart) throw Object.assign(new Error('icacls could not be started'), failed.offThread)
     // It "runs" until the test answers it; what it does to the folder happens then.
     h.pending.push(() => {
       if (failed) {
-        ;(cb as (e: unknown, out: string, err: string) => void)(Object.assign(new Error('Command failed'), failed.offThread), failed.printed ?? '', '')
+        if (isRead(args) && failed.saved) save(args, failed.saved)
+        ;(cb as (e: unknown, out: string, err: string) => void)(Object.assign(new Error('Command failed'), failed.offThread), '', '')
         return
       }
       const r = answer(args)
@@ -210,10 +247,9 @@ import { ensureCanvasPlugin, ensureCanvasPluginOffThread, canvasPluginMaterializ
 import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl } from '../../../src/main/hooks/per-session-settings'
 import { armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest } from '../../../src/main/spawn-folders-ahead'
 
-const USER = (() => { try { return os.userInfo().username } catch { return '' } })()
-const ME = `${DOMAIN}\\${USER}`
+/** The account name the process runs as, set for the test (never this machine's). */
+const USER = 'dev'
 const TEN_MINUTES = 10 * 60 * 1000
-const ownerOnly = (): string[] => [`${ME}:(OI)(CI)(F)`, `${SYSTEM}:(OI)(CI)(F)`]
 
 let home = ''
 let root = ''
@@ -299,10 +335,14 @@ function learnPairAtStart(): void {
 }
 
 const savedDomain = process.env.USERDOMAIN
+let userInfoSpy: { mockRestore: () => void } | null = null
 beforeEach(() => {
   process.env.USERDOMAIN = DOMAIN
+  userInfoSpy = vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: USER, uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   h.folders.clear()
   h.calls.length = 0
+  h.saves.length = 0
+  h.whoami.length = 0
   h.pending.length = 0
   h.onStart = null
   h.failRun = null
@@ -321,6 +361,8 @@ beforeEach(() => {
   _resetSpawnFoldersAheadForTest()
 })
 afterEach(() => {
+  userInfoSpy?.mockRestore()
+  userInfoSpy = null
   ;(os as { homedir: () => string }).homedir = realHomedir
   if (savedDomain === undefined) delete process.env.USERDOMAIN
   else process.env.USERDOMAIN = savedDomain
@@ -388,7 +430,27 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     const seen = h.calls.length
     await drive(hardenSpawnFoldersAhead())
     expect(h.calls.slice(seen).filter((c) => c.how === 'main thread')).toEqual([])
+    // The user's SID too (aicc_planning#474): asked once, off the thread.
+    expect(h.whoami).toEqual(['off thread'])
     expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(0)
+    expect(h.whoami, 'the spawn asks for it no more').toEqual(['off thread'])
+  })
+
+  it('every read, on either thread, saves to a file of its own in the temp folder, and the file is gone once it has answered (aicc_planning#474)', async () => {
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(h.saves.length, 'reads were made').toBeGreaterThan(0)
+    expect(new Set(h.saves).size, 'a file of its own for each').toBe(h.saves.length)
+    for (const s of h.saves) {
+      expect(path.dirname(s)).toBe(os.tmpdir())
+      expect(fs.existsSync(s), 'gone').toBe(false)
+    }
+    const offThread = h.saves.length
+    const dir = path.join(root, 'main-thread-read')
+    fs.mkdirSync(dir)
+    expect(hardenDirAclWindows(dir)).toBe(true)
+    expect(h.saves.length).toBeGreaterThan(offThread)
+    for (const s of h.saves.slice(offThread)) expect(fs.existsSync(s), 'gone').toBe(false)
   })
 
   it('the order: nothing is made inside a plugin folder until its hardening has answered, and nothing is written ahead into ~/.claude', async () => {
@@ -441,7 +503,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
   // was tried in the last ten minutes (claudeDirWanted).
   it('a folder the start could not make owner-only is left to the writer\'s own step on the main thread, as before, and the start does not wait for it again for ten minutes, nor try it again meanwhile for a start held for the plugin', async () => {
     learnPairAtStart()
-    h.shapeFor = (t) => (path.resolve(t) === path.resolve(claudeDir()) ? { entries: [`${EVERYONE}:(OI)(CI)(F)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`] })
+    h.shapeFor = (t) => (path.resolve(t) === path.resolve(claudeDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
     expect(credentialDirHardeningStartsIcacls(claudeDir())).toBe(true)
@@ -565,12 +627,12 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
   }
 
   const shapes: Array<{ name: string; shape: Partial<Folder> & { entries: string[] }; proves: boolean }> = [
-    { name: 'a folder on its parent\'s list', shape: { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] }, proves: true },
-    { name: 'an explicit broad grant', shape: { entries: [`${EVERYONE}:(OI)(CI)(F)`, `${USERS}:(I)(OI)(CI)(RX)`] }, proves: true },
-    { name: 'a deny entry of another', shape: { entries: [`${AUTH_USERS}:(OI)(CI)(DENY)(W)`, `${USERS}:(I)(OI)(CI)(RX)`] }, proves: true },
-    { name: 'a name that does not resolve back (the fallback\'s "not proven")', shape: { entries: [`${AUTH_USERS}:(OI)(CI)(M)`], unprovable: true }, proves: false },
-    { name: 'writes refused', shape: { entries: [`${USERS}:(I)(OI)(CI)(RX)`], refuseWrites: true }, proves: false },
-    { name: 'an unreadable list', shape: { entries: [`${USERS}:(I)(OI)(CI)(RX)`], unreadable: true }, proves: false },
+    { name: 'a folder on its parent\'s list', shape: { entries: [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED] }, proves: true },
+    { name: 'an explicit broad grant', shape: { entries: [EVERYONE_FULL, USERS_READ_INHERITED] }, proves: true },
+    { name: 'a deny entry of another', shape: { entries: [AUTH_DENY_WRITE, USERS_READ_INHERITED] }, proves: true },
+    { name: 'a name that does not resolve back (the fallback\'s "not proven")', shape: { entries: [AUTH_MODIFY], unprovable: true }, proves: false },
+    { name: 'writes refused', shape: { entries: [USERS_READ_INHERITED], refuseWrites: true }, proves: false },
+    { name: 'an unreadable list', shape: { entries: [USERS_READ_INHERITED], unreadable: true }, proves: false },
   ]
 
   for (const learnFirst of [false, true]) {
@@ -762,7 +824,7 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
       learnPairAtStart()
       const dir = path.join(root, 'both')
       fs.mkdirSync(dir)
-      h.shapeFor = () => ({ entries: [`${EVERYONE}:(OI)(CI)(F)`, `${USERS}:(I)(OI)(CI)(RX)`] })
+      h.shapeFor = () => ({ entries: [EVERYONE_FULL, USERS_READ_INHERITED] })
       const seen = h.calls.length
       const p = hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
       if (between === 'its write') await answerOne()
@@ -796,10 +858,9 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
 })
 
 describe.runIf(process.platform === 'win32')('an off-thread icacls run that does not end on its own with an answer', () => {
-  /** A read's output showing the owner-only pair, as icacls prints it. */
-  const printedOwnerOnly = (dir: string): string =>
-    [`${dir} ${ME}:(OI)(CI)(F)`, `${' '.repeat(dir.length + 1)}${SYSTEM}:(OI)(CI)(F)`, '', 'Successfully processed 1 files; Failed processing 0 files'].join('\r\n')
-
+  // Each failing read below has saved the owner-only list to its file before
+  // it ended, so only the run's own answer can keep that list from proving
+  // the folder.
   // As execFile reports each one: an error with what was printed so far; a
   // run ended on its time limit (on Windows it is ended with exit code 1 and
   // reported as killed by SIGTERM); a run killed by a signal, with no exit
@@ -810,23 +871,23 @@ describe.runIf(process.platform === 'win32')('an off-thread icacls run that does
     ['is killed by a signal', { killed: false, signal: 'SIGKILL', code: null }],
     ['exits non-zero', { killed: false, signal: null, code: 5 }],
   ]
-  // Mutation to prove these can fail: read what a failed read printed
-  // (`resolve(aclEntriesIn(String(stdout), target))`, whatever `err` is).
+  // Mutation to prove these can fail: read what a failed read saved
+  // (`resolve(takeAclSaveFile(saveFile, true))`, whatever `err` is).
   for (const which of ['its first read', 'the read that proves it once written'] as const) {
     for (const [how, offThread] of readFailures) {
-      it(`~/.claude, ${which} ${how} having printed the owner-only list: nothing is remembered, and the writer's own step runs on the main thread`, async () => {
+      it(`~/.claude, ${which} ${how} having saved the owner-only list: nothing is remembered, and the writer's own step runs on the main thread`, async () => {
         learnPairAtStart()
         h.conductorOn = false
         // For its first read, a list that is not owner-only and writes refused,
         // so that read alone could prove it; for the proving read, a list the
         // write makes owner-only.
         h.shapeFor = (t) => (samePath(t, claudeDir()) && which === 'its first read'
-          ? { entries: [`${EVERYONE}:(OI)(CI)(F)`], refuseWrites: true }
-          : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+          ? { entries: [EVERYONE_FULL], refuseWrites: true }
+          : { entries: [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED] })
         const failing = which === 'its first read' ? 1 : 2
         let reads = 0
         h.failRun = (argv) => (argv.length === 1 && samePath(argv[0], claudeDir()) && ++reads === failing
-          ? { offThread, mainThread: { status: null }, printed: printedOwnerOnly(argv[0]) }
+          ? { offThread, mainThread: { status: null }, saved: ownerOnly() }
           : null)
         armSpawnFoldersAhead()
         await drive(hardenSpawnFoldersAhead())
@@ -855,7 +916,7 @@ describe.runIf(process.platform === 'win32')('an off-thread icacls run that does
           _resetAclStateForTest()
           if (learnFirst) learnPairAtStart()
           const dir = fs.mkdtempSync(path.join(root, 'write-fails-'))
-          h.shapeFor = () => ({ entries: [`${EVERYONE}:(OI)(CI)(F)`, `${USERS}:(I)(OI)(CI)(RX)`] })
+          h.shapeFor = () => ({ entries: [EVERYONE_FULL, USERS_READ_INHERITED] })
           let writes = 0
           h.failRun = (argv) => (argv.length > 1 && samePath(argv[0], dir) && ++writes === 1 ? { offThread, mainThread } : null)
           const seen = h.calls.length
@@ -890,7 +951,7 @@ describe.runIf(process.platform === 'win32')('an off-thread icacls run that does
         _resetAclStateForTest()
         if (learnFirst) learnPairAtStart()
         const dir = fs.mkdtempSync(path.join(root, 'write-not-started-'))
-        h.shapeFor = () => ({ entries: [`${EVERYONE}:(OI)(CI)(F)`, `${USERS}:(I)(OI)(CI)(RX)`] })
+        h.shapeFor = () => ({ entries: [EVERYONE_FULL, USERS_READ_INHERITED] })
         h.failRun = (argv) => (argv.length > 1 && samePath(argv[0], dir)
           ? { offThread: { code: 'EPERM', errno: -4048, syscall: 'spawn' }, mainThread: { status: null, code: 'EPERM' }, atStart: true }
           : null)
@@ -1085,7 +1146,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
         learnPairAtStart()
         const P = pluginDir()
         const refused = path.join(P, rel)
-        const broad = (): string[] => [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`]
+        const broad = (): string[] => [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED]
         h.shapeFor = (t) => (samePath(t, refused) ? { entries: broad(), refuseWrites: true } : { entries: broad() })
         const ownedAt = (p: string): string | undefined => OWNED.find((r) => samePath(p, path.join(P, r)))
         /** Each folder's file identity when its hardening first ran. */
@@ -1127,7 +1188,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
   it('a plugin whose folder cannot be made owner-only is handed out as it always was: the start does not try it again, and the spawn\'s own step starts no icacls', async () => {
     learnPairAtStart()
     const skills = path.join(pluginDir(), 'skills')
-    h.shapeFor = (t) => (samePath(t, skills) ? { entries: [`${USERS}:(I)(OI)(CI)(RX)`], refuseWrites: true } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+    h.shapeFor = (t) => (samePath(t, skills) ? { entries: [USERS_READ_INHERITED], refuseWrites: true } : { entries: [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED] })
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
     expect(canvasPluginMaterialized()).toBe(true)
@@ -1179,7 +1240,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
     // The root made again here while its first read runs; the folder read
     // then shows the owner-only list.
     h.onStart = (argv) => { if (!remade && argv.length === 1 && samePath(argv[0], P)) { remade = true; fs.rmdirSync(P); fs.mkdirSync(P) } }
-    h.shapeFor = (t) => (samePath(t, P) ? { entries: ownerOnly() } : { entries: [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`] })
+    h.shapeFor = (t) => (samePath(t, P) ? { entries: ownerOnly() } : { entries: [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED] })
     const { value } = await drive(ensureCanvasPluginOffThread())
     h.onStart = null
     expect(remade).toBe(true)
@@ -1271,7 +1332,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
     it(`${driver}: a root that is no longer the folder this rebuild made when its hardening answers false (its writes refused) means no plugin, and nothing is made inside it`, async () => {
       learnPairAtStart()
       const P = pluginDir()
-      const broad = (): string[] => [`${USERS}:(I)(OI)(CI)(RX)`, `${AUTH_USERS}:(I)(OI)(CI)(M)`]
+      const broad = (): string[] => [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED]
       let remade = false
       // The root made again here while its first read runs; that folder's
       // list is not owner-only and its writes are refused.

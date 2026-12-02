@@ -30,7 +30,10 @@
  * remoteTabPaste) sends the picture by putPicture, then the key the launch
  * read from the host's own keybindings file (imagePasteKey); such a tab's
  * own connection also reads its holder's screen (screenRead), where the
- * Claude package reads the paste's placeholder.
+ * Claude package reads the paste's placeholder. A start that attaches to a
+ * session kept for its tab writes no files: it reads whether the stand-in
+ * that session's own launch wrote is still there (2.1.3-beta.25,
+ * aicc_planning#484: the `standin` exec), and its image paste works when it is.
  *
  * Its own files (2.1.3-beta.18 section 3.2): before the hold, one exec reads
  * the host files the provider names (its hostReads: for Claude Code, the
@@ -44,10 +47,12 @@
  * 0700), contents on standard input. They name the helper's path, its store
  * and the session id on the host: never an address, a port or a credential of
  * this computer. The folder goes at the session's end (`unsession`), and the
- * next Check removes any whose holder is gone (`sweep`); a quit does not wait
- * for the unsession exec, so a folder a quit leaves goes at the next start's
- * list of kept sessions (2.1.3-beta.19 section 6.3: ./kept.ts listKept), or
- * at that Check. A session kept until it is ended keeps its folder.
+ * next Check removes, and names, any whose holder is gone (`sweep`); a quit
+ * does not wait for the unsession exec, so a folder a quit leaves stays until
+ * that Check. The list of kept sessions taken at start-up removes none (from
+ * 2.1.3-beta.25, aicc_planning#475; 2.1.3-beta.19 section 6.3 to
+ * 2.1.3-beta.24 it did: ./kept.ts listKept). A session kept until it is ended
+ * keeps its folder.
  *
  * A dropped link (the ssh child ended, or a pong that never came) attaches
  * again from the last byte seen, with the holder's replay: HelperPty asks for
@@ -110,12 +115,12 @@ import { createHash } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { checkLaunch, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows } from '../session-helper/protocol'
+import { HOOK_KINDS_OFFERED_WITH, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, type HostProfile } from './host-accounts'
+import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
 import { holderLabel, type HolderKind } from './scripts'
 import { untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
@@ -132,6 +137,13 @@ export function remoteSessionId(appPtyId: string): string {
 
 /** The waits between tries for a dropped link: section 11's 1, 2, 4, 8, 16 s, then 32 s twice; 95 s in all, inside a plain SSH tab's two-minute away clock. */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 32000, 32000]
+/** End's folder removal, asked again after `held` (2.1.3-beta.25, found by
+ *  the remote e2e after aicc_planning#475): the waits before each new try,
+ *  3.25 s in all. A holder answers term.end before it drops its record
+ *  (helper/src/serve.rs carry_out_end), and one killed on the host leaves
+ *  its record until list mode drops it; until beta.24 the start-up list
+ *  removed what End left. */
+export const END_FOLDER_RETRY_MS: readonly number[] = [250, 1_000, 2_000]
 /** How long a bridge exec may take to pass its hash line, and the hello after it. */
 export const BRIDGE_OPEN_MS = 30_000
 export const BRIDGE_HELLO_MS = 20_000
@@ -153,6 +165,15 @@ export function remoteCwd(remotePath: string | undefined, home: string): string 
 const hostAccountEnv = (m: RemoteMachineRecord): Record<string, string> => ({
   HOME: m.home, USER: m.user, LOGNAME: m.user, SHELL: m.shell, PATH: m.path,
 })
+
+/** 2.1.3-beta.25 plan phase 5: why the holder made no data-control socket
+ *  (its `term.launched` `wayland` answer), in the paste hint's words. */
+const WAYLAND_WHY: Readonly<Record<Exclude<WaylandAnswer, 'ok'>, string>> = {
+  'path-too-long': 'the session\'s folder on that machine has a path too long for the socket Codex reads pictures from',
+  'not-private': 'the session\'s folder on that machine, or its run folder, is a link or open to other users, so the socket Codex reads pictures from was not made there',
+  'in-the-way': 'something else is where the socket Codex reads pictures from goes on that machine',
+  io: 'the socket Codex reads pictures from could not be made on that machine',
+}
 
 /** The login shell's `-c` text that starts the CLI (ADR-030 D8): the program
  *  is `$0`, its arguments follow. */
@@ -213,6 +234,9 @@ export function remoteHelperCommands(m: RemoteMachineRecord, sid: string): Remot
 export interface RemoteLaunchPlan {
   /** The tab's provider, whose session the tool host serves. */
   readonly provider: ProviderId
+  /** 2.1.3-beta.25 phase 2: what its CLI is called in the tab's notes (its
+   *  package's displayName). Absent: Claude Code, as before. */
+  readonly name?: string
   readonly via: ProviderRemoteLaunch
   readonly options: RemoteLaunchOptions
   readonly helper: RemoteHelperCommands
@@ -314,8 +338,44 @@ async function afterEnding(sid: string): Promise<void> {
   if (timer) clearTimeout(timer)
 }
 
+/** 2.1.3-beta.25 (aicc_planning#484): a let-go that waits for the writes
+ *  owed to its tab (RemoteHelperPty.owedWrite): the tab's next start (a
+ *  Restart reuses the id) waits for it, as for an ending, so the Enter owed
+ *  to the session goes before another connection takes the holder. */
+function waitBeforeNextStart(sid: string, until: Promise<void>): void {
+  const prior = endings.get(sid)
+  const whole = prior ? Promise.all([prior.catch(() => undefined), until]).then(() => undefined) : until
+  endings.set(sid, whole)
+  void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
+}
+
+/** 2.1.3-beta.25 (aicc_planning#484): the longest a tab kept until it is
+ *  ended, closed, restarted or quit, waits for the writes owed to it (a
+ *  canvas note's Enter, PROMPT_ENTER_DELAY_MS after its line) before it lets
+ *  go of its holder. */
+export const OWED_WRITE_WAIT_MS = 3_000
+
+/** 2.1.3-beta.25 (aicc_planning#484): the longest an attach to a kept
+ *  session waits for its `standin` read (readKeptStandIn), which runs before
+ *  the terminal is shown. Just over ssh's own ConnectTimeout (8 s, ssh-exec.ts),
+ *  so a slow connect still answers; a host that stalls past it holds the
+ *  attach this long, not the 60 s of any other exec, and image paste in that
+ *  tab is then not available. */
+export const STANDIN_READ_MS = 10_000
+
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
+
+/** Why a tab's start starts nothing for its account: the machine's read of it
+ *  (HostLaunchRefusal, which the renderer's notice reads), or, plan phase 4
+ *  fix round 2, an account this computer starts no session on now
+ *  (stoppedAccountText: the tab's note only). */
+type AccountRefusal = HostLaunchRefusal | { stopped: true; text: string }
+
+/** A refusal as the app log's attach line says it. */
+function refusedState(r: AccountRefusal): string {
+  return 'stopped' in r ? 'needs attention on this computer' : `reads ${r.state} there`
+}
 
 /**
  * 2.1.3-beta.20 section 3: a tab's account on its machine. `plan` (the
@@ -397,13 +457,13 @@ export class RemoteDriver implements HelperPtyDriver {
    *  the picture the app sends. False when the launch did not ask, the host
    *  is not Linux, or the scripts were not written. It stays as it is while
    *  the tab re-attaches over its link (bin/ stays with the session's
-   *  folder). A start that attaches to a kept session runs no `files` exec,
-   *  so a driver that launched nothing (a kept tab after the app restarts)
-   *  has false, although that session's CLI may have the stand-in: the host
-   *  is not asked. The app's paste route reads this (RemoteHelperPty
+   *  folder). A start that attaches to a kept session runs no `files` exec:
+   *  from 2.1.3-beta.25 (aicc_planning#484) it reads that session's own
+   *  stand-in instead (readKeptStandIn, the `standin` exec), true when it
+   *  answers `clip ok` (the launch that wrote it put bin/ first on that
+   *  CLI's PATH). The app's paste route reads this (RemoteHelperPty
    *  pasteStandIn, plan block 5.1): false is "image paste is not available
-   *  yet", the plan's s5 fallback until probe PR1 passes on a host, so such
-   *  an attach sends no picture and types no key, never a path. */
+   *  yet", so such a tab sends no picture and types no key, never a path. */
   clipStandInReady = false
   /** 2.1.3-beta.21 (ADR-032 row 14): the key this start's launch gave for
    *  the CLI's image paste, from the host reads it made (the host's own
@@ -411,6 +471,17 @@ export class RemoteDriver implements HelperPtyDriver {
    *  for a start that made no host read (an attach its account's read
    *  stopped from launching), never Ctrl+V unread. */
   imagePasteKey: PasteKey | undefined
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): true exactly when the CLI this
+   *  start runs reads its pictures from the session's private data-control
+   *  socket on the machine (Codex): its launch asked for it and the holder
+   *  answered `ok` (waylandLaunched), or, for an attach to a kept session,
+   *  the `wlsock` read found that session's socket (readKeptWayland). The
+   *  app's paste route reads this as it reads clipStandInReady. */
+  waylandReady = false
+  /** Why that socket does not serve this tab, in the paste hint's words
+   *  (after "Image paste is not available in this tab: "), when its launch
+   *  asked for one; undefined otherwise. */
+  waylandWhy: string | undefined
   /** 2.1.3-beta.21: a take-over of a kept session reads no holder size first
    *  (HelperPtyDriver): the tab's connection acks `screen` only for its
    *  paste's placeholder read, and its replay is shown as before. */
@@ -438,7 +509,7 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Where this start's account read put it: its own folder, or the machine's own sign-in. */
   private boundTo: 'folder' | 'own' | undefined
   /** The tab started nothing for its account: why, for its note. */
-  private accountRefused: HostLaunchRefusal | undefined
+  private accountRefused: AccountRefusal | undefined
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
@@ -497,7 +568,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // renderer) and never stops the attach; a launch it does stop.
         const kept = this.untilEnded && !abandoned() ? await this.keptFor(sid) : null
         if (!kept) this.refuseForAccount(this.o.account, refused)
-        this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account reads ${refused.state} there)`)
+        this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
         if (first) {
           this.signals?.launched(first)
@@ -527,18 +598,27 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
       this.imagePasteKey = launch.imagePasteKey
-      if (held.attach) this.filesSent = launch.files.length > 0
-      else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
+      if (held.attach) {
+        this.filesSent = launch.files.length > 0
+        // 2.1.3-beta.25 (aicc_planning#484): the stand-in its own launch wrote.
+        await this.readKeptStandIn(sid, launch)
+        // Plan phase 5: the data-control socket its own launch was given.
+        await this.readKeptWayland(sid, launch)
+      } else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
     }
     return held
   }
 
   /** 2.1.3-beta.21: the tab's own connection reads its holder's screen (for
-   *  its clipboard paste's placeholder, ADR-032) only when its CLI reads
-   *  pictures through the stand-in: its launch asks for it on a Linux host. */
+   *  its clipboard paste's placeholder, ADR-032) when its CLI reads pictures
+   *  through the stand-in: its launch asks for it on a Linux host. 2.1.3-beta.25
+   *  plan phase 3, fix round 1: and when its provider's run screen types by
+   *  reading that screen (RemoteLaunch.readsScreen: Codex's composer rule),
+   *  at a launch and at an attach to a kept session alike (`first` is the
+   *  launch asked before any host read, which an attach has too). */
   private readsScreen(): boolean {
     const plan = this.current.plan
-    return !!plan && clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null
+    return !!plan && (clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null || plan.first.readsScreen === true)
   }
 
   /** What prepare() made, for HelperPty's hold to take. */
@@ -589,7 +669,114 @@ export class RemoteDriver implements HelperPtyDriver {
     if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host')
     // 2.1.3-beta.21: the spec's PATH was built with the first launch's stand-in.
     if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host')
+    if ((launch.wayland === true) !== (plan.first.wayland === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the data-control socket with what was read on the host')
+    // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
+    if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host')
     return { launch, files }
+  }
+
+  /**
+   * 2.1.3-beta.25 phase 2 (aicc_planning#481): the launch on `conn` names the
+   * hook kinds its CLI's events are named by, when its provider's launch
+   * names its own (RemoteLaunch.hookKinds: Codex's six, PermissionRequest
+   * among them) and the holder takes them (it offers HOOK_KINDS_OFFERED_WITH,
+   * as the session helper this app installs does). The environment is the
+   * spec's as it is: the launch's own variables already name the hook mode's
+   * store and session. Undefined: the frame as before, and the holder passes
+   * on the nine (HELPER_HOOK_KINDS).
+   */
+  launchHooks(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined {
+    const kinds = this.current.plan?.first.hookKinds
+    if (!kinds || kinds.length === 0) return undefined
+    if (!conn.hello.caps.includes(HOOK_KINDS_OFFERED_WITH)) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} does not take the hook kinds a launch names; only the nine reach the app`)
+      return undefined
+    }
+    return { env: { ...env }, hookKinds: [...kinds] }
+  }
+
+  /** 2.1.3-beta.25 plan phase 5: a launch whose CLI reads pictures through
+   *  the data-control socket (RemoteLaunch.wayland), on a Linux host. */
+  private asksWayland(): boolean {
+    return this.current.plan?.first.wayland === true && this.o.machine.os === 'Linux'
+  }
+
+  /** Image paste in this tab is not available, and why (the paste hint's
+   *  words, `why`), with one log line naming `logged`. */
+  private waylandNotReady(sid: string, why: string, logged: string): void {
+    this.waylandReady = false
+    this.waylandWhy = why
+    this.o.log(`[remote-helper] ${sid}: no data-control socket for this tab on ${this.o.machine.host} (${logged}); image paste in this tab is not available`)
+  }
+
+  /**
+   * 2.1.3-beta.25 plan phase 5 (ADR-032 R4; HelperPtyDriver launchWayland):
+   * the launch on `conn` asks for the session's private data-control socket
+   * when its CLI reads pictures through it on a Linux host, the holder offers
+   * `wayland` (an older one would refuse the launch for the field), and the
+   * launch's `env` names neither variable the holder sets (it would refuse
+   * that too). Otherwise the launch goes as before, with no socket, and image
+   * paste in the tab is not available, saying why.
+   */
+  launchWayland(conn: HolderConnection, env: Readonly<Record<string, string>>): boolean {
+    if (!this.asksWayland()) return false
+    const sid = this.o.appPtyId
+    if (!conn.hello.caps.includes(WAYLAND_CAP)) {
+      this.waylandNotReady(sid, 'the session helper on that machine is from an earlier version of the app. Press Check on the Machines page to update it, then Restart this tab', 'its holder does not offer wayland')
+      return false
+    }
+    if (Object.keys(env).some((k) => WAYLAND_SET_ENV_RE.test(k))) {
+      this.waylandNotReady(sid, 'its launch could not ask for it', 'the launch names a variable the holder sets')
+      return false
+    }
+    return true
+  }
+
+  /** The holder's answer for the socket this start's launch asked for
+   *  (HelperPtyDriver waylandLaunched): `ok`, or why there is none, which the
+   *  paste hint then says. The program started either way. */
+  waylandLaunched(answer: unknown): void {
+    const sid = this.o.appPtyId
+    const word = readWaylandAnswer(answer)
+    if (word === 'ok') {
+      this.waylandReady = true
+      this.waylandWhy = undefined
+      return
+    }
+    this.waylandNotReady(sid, word === null ? 'the session helper on that machine did not say whether it made the socket Codex reads pictures from' : WAYLAND_WHY[word], word ?? 'no answer')
+  }
+
+  /** 2.1.3-beta.25 plan phase 5: an attach to a session kept for this tab
+   *  sends no launch, so it reads whether the data-control socket that
+   *  session's own launch was given is still there (the `wlsock` exec, which
+   *  writes nothing): the holder makes it only for a launch that asked, and
+   *  only when it then named it in that CLI's WAYLAND_DISPLAY. Asked only when
+   *  this start's launch asks for it on a Linux host, as that launch did. A
+   *  socket that is not there (a session kept since before 2.1.3-beta.25, or
+   *  one whose launch got none), or a host that does not answer, leaves image
+   *  paste not available, saying why. Never fails the attach; bounded as the
+   *  stand-in's read is (STANDIN_READ_MS). */
+  private async readKeptWayland(sid: string, launch: RemoteLaunch): Promise<void> {
+    if (launch.wayland !== true || this.o.machine.os !== 'Linux') return
+    let said: string | undefined
+    try {
+      const nonce = newNonce()
+      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
+      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      said = result?.ok ? result.values.get('wl') : undefined
+    } catch {
+      said = undefined
+    }
+    if (said === 'ok') {
+      this.waylandReady = true
+      this.waylandWhy = undefined
+      return
+    }
+    const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
+    this.waylandNotReady(sid, why === 'no answer'
+      ? 'the session kept for this tab on that machine could not be read for the socket Codex reads pictures from'
+      : 'the session kept for this tab on that machine was started without the socket Codex reads pictures from. End it and start this tab again to paste pictures into it', `kept: ${why}`)
   }
 
   /**
@@ -603,7 +790,7 @@ export class RemoteDriver implements HelperPtyDriver {
    * runs there to attach to). A folder signed in as another account is
    * never used.
    */
-  private async bindAccount(a: RemoteTabAccount): Promise<HostLaunchRefusal | null> {
+  private async bindAccount(a: RemoteTabAccount): Promise<AccountRefusal | null> {
     const m = this.o.machine
     const ctx = { runner: this.o.runner, installId: this.o.installId, log: this.o.log }
     if (a.signIn) {
@@ -620,7 +807,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // there is for this computer's accounts.
       if (!made.ok && made.refused === 'account-folder-elsewhere') {
         let last: ReturnType<typeof machineAccounts> | null = null
-        try { last = machineAccounts(m.did, await a.via.profiles()) } catch { last = null }
+        try { last = machineAccounts(m.did, await a.via.profiles(), a.via.provider) } catch { last = null }
         const named = !!last && last.readAt !== null && (last.elsewhere ?? []).includes(a.profileId)
         // Round 4 (R4-2), round 5 (R5-1): each of these notes names its own
         // steps only, so none gets the generic "Press Check ... Sign in on
@@ -635,9 +822,15 @@ export class RemoteDriver implements HelperPtyDriver {
       this.boundTo = 'folder'
       return null
     }
-    const accounts = await readMachineAccounts(ctx, m, a.via)
+    // Plan phase 4 fix round 2: an account this computer starts no session
+    // on now (its provider lists it `stopped`) starts none there either, and
+    // the machine is not read for it; an attach to a session kept for this
+    // tab still goes on (prepare), as for any refusal here.
     let profiles: readonly HostProfile[] | null
     try { profiles = await a.via.profiles() } catch { profiles = null }
+    const stopped = stoppedAccountText(profiles, a.profileId, a.aliases) ?? (await this.archivedAccountText(a, profiles))
+    if (stopped !== null) return { stopped: true, text: stopped }
+    const accounts = await readMachineAccounts(ctx, m, a.via)
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases)
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
@@ -648,11 +841,30 @@ export class RemoteDriver implements HelperPtyDriver {
     return null
   }
 
-  /** The tab starts nothing for its account: its note, and the renderer's notice, say why. */
-  private refuseForAccount(a: RemoteTabAccount, refused: HostLaunchRefusal): never {
+  /** 2.1.3-beta.25 plan phase 5: an account the provider's list leaves out
+   *  because it is archived here (RemoteAccounts.archived) is still on this
+   *  computer, so the tab says it needs attention, as for a `stopped` one
+   *  (no notice, the machine not read), never that it is no longer here.
+   *  Null for any other account, and while the list or the archive does not
+   *  read (the machine's read then says what it can). */
+  private async archivedAccountText(a: RemoteTabAccount, profiles: readonly HostProfile[] | null): Promise<string | null> {
+    if (!profiles || profiles.some((p) => p.id === a.profileId) || !a.via.archived) return null
+    let archived: ReadonlyArray<{ id: string; name?: string }>
+    try { archived = await a.via.archived() } catch { return null }
+    const it = archived.find((p) => p.id === a.profileId)
+    return it ? stoppedAccountText([...profiles, { ...it, stopped: true }], a.profileId, a.aliases) : null
+  }
+
+  /** The tab starts nothing for its account: its note, and the renderer's
+   *  notice, say why (an account stopped on this computer: its note only). */
+  private refuseForAccount(a: RemoteTabAccount, refused: AccountRefusal): never {
     this.accountRefused = refused
-    this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because its account is ${refused.state} on ${this.o.machine.host}`)
-    try { a.notice?.({ kind: 'launch-refused', sessionId: this.o.appPtyId, refusal: refused }) } catch { /* the app's own */ }
+    this.o.log('stopped' in refused
+      ? `[remote-helper] ${this.o.appPtyId}: nothing started, because its account needs attention on this computer`
+      : `[remote-helper] ${this.o.appPtyId}: nothing started, because its account is ${refused.state} on ${this.o.machine.host}`)
+    if (!('stopped' in refused)) {
+      try { a.notice?.({ kind: 'launch-refused', sessionId: this.o.appPtyId, refusal: refused }) } catch { /* the app's own */ }
+    }
     this.why = refused.text
     throw new FinalError(refused.text)
   }
@@ -676,7 +888,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const m = this.o.machine
     let content: string | null
     try {
-      content = a.via.settingsCopy(files).content
+      // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file (prepareAccountFolder).
+      content = a.via.settingsCopy ? a.via.settingsCopy(files).content : null
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made (${(err as Error).message}); it has none`)
       content = null
@@ -716,12 +929,41 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
-   *  word for why it wrote none): one log line when it wrote none. */
-  private standInWritten(sid: string, said: string | undefined): void {
+   *  word for why it wrote none), or (`kept`) what the `standin` exec read of
+   *  a kept session's: one log line when it is not there. */
+  private standInWritten(sid: string, said: string | undefined, kept = false): void {
     this.clipStandInReady = said === 'ok'
     if (this.clipStandInReady) return
     const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    this.o.log(`[remote-helper] ${sid}: the clipboard stand-in was not written on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
+    const what = kept ? 'the clipboard stand-in of the session kept for this tab is not there' : 'the clipboard stand-in was not written'
+    this.o.log(`[remote-helper] ${sid}: ${what} on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
+  }
+
+  /** 2.1.3-beta.25 (aicc_planning#484): an attach to a session kept for this
+   *  tab writes no files, so it reads the clipboard stand-in that session's
+   *  own launch wrote (the `standin` exec, which writes nothing): that launch
+   *  put the session's bin/ first on its CLI's PATH, so both scripts still
+   *  there serve its image paste. Asked only when this start's launch asks
+   *  for the stand-in on a Linux host (clipStandInFolder), as the launch that
+   *  wrote it did. A stand-in that is not there (a session kept since before
+   *  2.1.3-beta.21, or one its launch could not write), or a host that does
+   *  not answer, leaves image paste not available, and the log says why
+   *  once. Never fails the attach. It stays on the attach's way (one more
+   *  ssh connection before the terminal is shown), so the paste route reads
+   *  a settled answer from the start; STANDIN_READ_MS bounds it. */
+  private async readKeptStandIn(sid: string, launch: RemoteLaunch): Promise<void> {
+    if (clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) === null) return
+    let said: string | undefined
+    try {
+      const nonce = newNonce()
+      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
+      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      said = result?.ok ? result.values.get('clip') : undefined
+    } catch {
+      said = undefined
+    }
+    this.standInWritten(sid, said, true)
   }
 
   /** A holder this start made and cannot use: ended over a link of its own. */
@@ -738,18 +980,34 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** The session's own folder goes (the `unsession` exec), once its holder
-   *  ended. Never throws; one that is not removed goes at the next start's
-   *  list of kept sessions, or at the next Check. */
-  private async removeFolder(sid: string): Promise<void> {
+   *  ended. Never throws; one that is not removed stays until the next Check
+   *  on the Machines page, which removes it and names it (from
+   *  2.1.3-beta.25, aicc_planning#475, the start-up list removes none).
+   *  `ended`: End's own call, whose holder answered term.end or was gone
+   *  already. Its holder's record still there (`held`) is then one that
+   *  holder has not dropped yet, or one it left when it was killed: list
+   *  mode (it drops a gone holder's record and keeps a live one's), then the
+   *  removal again, after each of END_FOLDER_RETRY_MS. */
+  private async removeFolder(sid: string, ended = false): Promise<void> {
     const host = this.o.machine.host
+    const left = (why: string): string => `[remote-helper] ${sid}: the session's folder on ${host} was not removed (${why}); the next Check on the Machines page removes it`
     try {
-      const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
-      const failed = sshFailure(r)
-      const result = failed ? null : readScriptResult(r.stdout, nonce)
-      if (!result?.ok) this.o.log(`[remote-helper] ${sid}: the session's folder on ${host} was not removed (${failed ?? (result ? refusalText(result.refused) : 'no answer')}); the next start's list of kept sessions, or the next Check, removes it`)
+      for (let tries = 0; ; tries++) {
+        const nonce = newNonce()
+        const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
+        const failed = sshFailure(r)
+        const result = failed ? null : readScriptResult(r.stdout, nonce)
+        if (result?.ok) return
+        if (ended && result?.refused === 'held' && tries < END_FOLDER_RETRY_MS.length) {
+          await this.sleep(END_FOLDER_RETRY_MS[tries])
+          await this.leftover(sid).catch(() => null)
+          continue
+        }
+        this.o.log(left(failed ?? (result ? refusalText(result.refused) : 'no answer')))
+        return
+      }
     } catch (err) {
-      this.o.log(`[remote-helper] ${sid}: the session's folder on ${host} was not removed (${(err as Error).message}); the next start's list of kept sessions, or the next Check, removes it`)
+      this.o.log(left((err as Error).message))
     }
   }
 
@@ -825,8 +1083,9 @@ export class RemoteDriver implements HelperPtyDriver {
 
   /**
    * End (2.1.3-beta.19 section 1.2): a kept session ended over a link of its
-   * own (term.end), then its folder (unsession) and the app's hook state for
-   * its tab. A holder already gone counts as ended. Never throws.
+   * own (term.end), then its folder (unsession, asked again while its
+   * holder's record is still there: removeFolder) and the app's hook state
+   * for its tab. A holder already gone counts as ended. Never throws.
    */
   async endKept(record: HolderRecord): Promise<{ ok: true } | { ok: false; why: string }> {
     this.endAsked = true
@@ -839,7 +1098,7 @@ export class RemoteDriver implements HelperPtyDriver {
     } finally {
       conn?.close()
     }
-    await this.removeFolder(record.session)
+    await this.removeFolder(record.session, true)
     try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ }
     return { ok: true }
   }
@@ -900,7 +1159,7 @@ export class RemoteDriver implements HelperPtyDriver {
         return await request(msg, onReply)
       } catch (err) {
         if (msg.t === 'term.launch') {
-          this.why = `Claude Code could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
+          this.why = `${this.current.plan?.name ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
         }
         if (msg.t !== 'term.end' || !this.closed || !(err instanceof HolderError) || err.code !== 'io') throw err
         this.o.log(`[remote-helper] ${record.session}: the link dropped as the tab closed; its end goes once more on a new link`)
@@ -938,7 +1197,8 @@ export class RemoteDriver implements HelperPtyDriver {
         checkEndpointFolder: () => null,
         openStream: async () => opened.stream,
         helloTimeoutMs: BRIDGE_HELLO_MS,
-        ...(asks?.hooks ? { hooks: true } : {}),
+        // 2.1.3-beta.25 phase 2: with the hook kinds its launch names, when it names its own.
+        ...(asks?.hooks ? { hooks: true, ...(asks.hookKinds ? { hookKinds: asks.hookKinds } : {}) } : {}),
         ...(asks?.mcp ? { mcp: true } : {}),
         ...(asks?.status ? { status: true } : {}),
         // 2.1.3-beta.21 (ADR-032): the tab's own connection sends its pictures
@@ -947,6 +1207,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // And, for a CLI that reads them through the stand-in, reads the
         // holder's screen for the paste's placeholder (RemoteHelperPty
         // screenRead); the title beside it, as HelperPty's read takes it.
+        // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
+        // screen types by reading it (RemoteLaunch.readsScreen).
         ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
       })
       if (endAgain) this.wrapRequests(conn, record)
@@ -994,7 +1256,10 @@ export class RemoteDriver implements HelperPtyDriver {
         ? 'Press Check on the Machines page, then choose Sign in on this machine again.'
         : this.untilEnded
           ? 'Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.'
-          : 'Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.'
+          // 2.1.3-beta.25 phase 2: a provider with no usual SSH path (Codex) names none.
+          : this.current.plan?.via.helperOnly === true
+            ? 'Press Check on the Machines page, then Restart.'
+            : 'Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.'
     return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 
@@ -1031,6 +1296,15 @@ export class RemoteDriver implements HelperPtyDriver {
 /** Input a tab typed while its start was still finding its holder, at most. */
 const EARLY_INPUT_MAX = 1024 * 1024
 
+/** 2.1.3-beta.25 (aicc_planning#484): a terminal that takes writes owed to
+ *  its session through a close, a Restart or a quit (RemoteHelperPty's
+ *  owedWrite and lettingGo), as the session input module reads it off the
+ *  run it was asked for (no import of this module there). */
+export interface OwedWritesRun {
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean>
+  readonly lettingGo: boolean
+}
+
 /**
  * The tab's terminal: a HelperPty over the remote driver, shaped as node-pty's
  * IPty. Its pid is 0: the holder's and the CLI's are the host's, and must
@@ -1046,7 +1320,7 @@ const EARLY_INPUT_MAX = 1024 * 1024
  * at a quit or an app update (kill: HelperPty.release), and ended only by
  * end(): End's term.end over a link of its own.
  */
-export class RemoteHelperPty implements IPty {
+export class RemoteHelperPty implements IPty, OwedWritesRun {
   readonly pid = 0
   readonly sid: string
   readonly machineDid: string
@@ -1168,11 +1442,19 @@ export class RemoteHelperPty implements IPty {
   /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
   get clipStandInReady(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
-   *  the app's paste route takes it: written by this start's launch
-   *  (clipStandInReady). An attach to a kept session wrote none, so its
-   *  image paste is not available yet (the plan's s5 fallback until probe
-   *  PR1), whatever that session's own launch wrote. */
-  get pasteStandIn(): boolean { return this.driver.clipStandInReady }
+   *  the app's paste route takes it (clipStandInReady): written by this
+   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25,
+   *  aicc_planning#484), still there from that session's own launch. */
+  get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady }
+  /** 2.1.3-beta.25 plan phase 5: the tab's CLI reads its pictures from the
+   *  session's data-control socket (Codex), which serves a PNG only. */
+  get pasteByDataControl(): boolean { return this.driver.waylandReady }
+  /** 2.1.3-beta.25 plan phase 5: why image paste is not available in this
+   *  tab, when its launch asked for the data-control socket and got none
+   *  (the paste hint's line); undefined otherwise. */
+  get pasteNotAvailable(): string | undefined {
+    return this.driver.waylandReady || this.driver.waylandWhy === undefined ? undefined : `Image paste is not available in this tab: ${this.driver.waylandWhy}.`
+  }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined
    *  before the start read it, and for a launch that takes no image paste. */
@@ -1235,10 +1517,76 @@ export class RemoteHelperPty implements IPty {
     this.driver.closed = true
     const inner = this.inner
     if (!inner) { this.early.killed = true; return }
+    if (this.letGo === 'waiting') return
+    // 2.1.3-beta.25 (aicc_planning#484): a tab kept until it is ended lets go
+    // of its holder only once what is owed to its session went (a canvas
+    // note's Enter after its line), at most OWED_WRITE_WAIT_MS; its exit,
+    // and the tab's next start, wait for it. Only while its link is up and
+    // its program runs (isAttached): else nothing owed can reach the holder,
+    // so it lets go at once and each owed write answers false.
+    if (this.letGo === 'open' && this.owed.size > 0 && this.untilEnded && !this.driver.endAsked && inner.isAttached) {
+      this.letGo = 'waiting'
+      this.o.log(`[remote-helper] ${this.sid}: ${this.owed.size === 1 ? 'a write owed to its session (a canvas note\'s Enter) goes' : `${this.owed.size} writes owed to its session (canvas notes' Enters) go`} before it is let go of`)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const capped = this.o.sleep ? this.o.sleep(OWED_WRITE_WAIT_MS) : new Promise<void>((r) => { timer = setTimeout(r, OWED_WRITE_WAIT_MS) })
+      const waited = Promise.race([Promise.allSettled([...this.owed]).then(() => undefined), capped]).then(() => { if (timer) clearTimeout(timer) })
+      waitBeforeNextStart(this.sid, waited)
+      void waited.then(() => this.killNow(inner, signal))
+      return
+    }
+    this.killNow(inner, signal)
+  }
+
+  private killNow(inner: HelperPty, signal?: string): void {
+    this.letGo = 'done'
     if (this.untilEnded && !this.driver.endAsked && inner.release()) {
       this.o.log(`[remote-helper] ${this.sid}: let go of; its session runs on until it is ended`)
     }
     inner.kill(signal)
+  }
+
+  /** 2.1.3-beta.25 (aicc_planning#484): 'open' until the tab is closed,
+   *  restarted or quit; 'waiting' while a tab kept until it is ended waits
+   *  for the writes owed to its session before it lets go of its holder;
+   *  'done' from then on (and after End). */
+  private letGo: 'open' | 'waiting' | 'done' = 'open'
+  /** The writes owed to the session now (owedWrite), each settling with whether it went. */
+  private readonly owed = new Set<Promise<boolean>>()
+  /** True while the tab, closed, restarted or quit, waits for the writes owed to its session before it lets go of its holder. */
+  get lettingGo(): boolean { return this.letGo === 'waiting' }
+
+  /**
+   * 2.1.3-beta.25 (aicc_planning#484): `data` owed to the session once
+   * `after` settles (a canvas note's Enter, its own write once its line has
+   * gone: the Claude package's run screen, through the session input
+   * module's owedWrite). While the tab is open it goes through `port` (the
+   * app's write port, which answers whether this is still the session's
+   * run). When the tab is closed, restarted or the app quits meanwhile, a
+   * tab kept until it is ended lets go of its holder only once it went, so
+   * the line it follows is not left typed and unsent at the session's
+   * prompt there; it goes into the holder itself then. Resolves true when it
+   * was written; false when the tab was killed before it was owed, the
+   * session ended with the tab (a tab with the away clock, or End), or the
+   * tab's link was down or its program had exited when it came due after
+   * the close (nothing reaches the holder then).
+   */
+  owedWrite(data: string, after: Promise<void>, port: () => boolean): Promise<boolean> {
+    if (this.letGo !== 'open') return Promise.resolve(false)
+    const write = after.then(() => {
+      if (this.letGo === 'open') return port()
+      // A link that dropped, or a program that exited, meanwhile: HelperPty
+      // would queue the bytes, and its release drops that queue, or drop them
+      // at once. So it answers false, and the canvas is told the note was not
+      // sent.
+      if (this.letGo !== 'waiting' || !this.inner || !this.inner.isAttached) return false
+      // The tab's own write, into its HelperPty: the let-go waits, so the
+      // holder is not let go of yet.
+      this.write(data)
+      return true
+    }, () => false)
+    this.owed.add(write)
+    void write.finally(() => this.owed.delete(write))
+    return write
   }
 
   /**
@@ -1252,6 +1600,8 @@ export class RemoteHelperPty implements IPty {
   async end(): Promise<{ ok: true } | { ok: false; why: string }> {
     this.driver.endAsked = true
     this.driver.closed = true
+    // Nothing owed is written once End was asked: the session ends.
+    this.letGo = 'done'
     const inner = this.inner
     const record = inner?.heldRecord ?? this.held?.record
     if (inner) {

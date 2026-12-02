@@ -32,6 +32,7 @@ import { buildModelPickerRows } from '../../shared/model-registry'
 import { currentSpawnToken } from '../ptyTracker'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
+import type { CliBarCommand, SubmitTextResult } from '../../shared/types'
 
 export type { ScreenLine }
 
@@ -430,4 +431,68 @@ export function typeWhenCodexComposerReady(
       typing?.cancel()
     },
   }
+}
+
+/**
+ * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): whether a Codex session runs
+ * on another machine. A Codex session reaches another machine only through
+ * the session helper there (its SSH configs run nowhere else), so an SSH
+ * Codex session is one. Its terminal's screen here is one that machine drew:
+ * Compact and the model pill then have main type their command by the run
+ * screen's rule, reading the holder's screen there with the stricter check
+ * for a screen a remote machine drew (typeCodexCommandOnMachine), never this
+ * computer's copy of it.
+ */
+export function codexOnAnotherMachine(session: { sessionType?: string; sshConfig?: unknown } | null | undefined): boolean {
+  return !!session && session.sessionType === 'ssh' && !!session.sshConfig
+}
+
+/** What main's answer for a command on another machine says to the user:
+ *  null when it was sent; otherwise why not. */
+export function codexMachineCommandNote(result: SubmitTextResult): string | null {
+  if (result.delivered) return null
+  switch (result.reason) {
+    case 'not-drawn':
+    case 'too-tall':
+    case 'refused-text':
+      return NOT_SHOWN_ON_MACHINE
+    default:
+      // busy-timeout, prompt-on-screen, session-gone: the prompt was not ready and empty.
+      return NOT_AT_PROMPT
+  }
+}
+
+/** Main typed the command, and the screen that machine drew never showed it. */
+export const NOT_SHOWN_ON_MACHINE = "Codex's prompt on that machine did not show the command, so it was not sent."
+
+export interface CodexMachineCommandDeps {
+  /** Main's door (pty:submitCommand). */
+  submit: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
+  /** Sessions with a command on its way; the app's one set (shared with the
+   *  local typing) when not given. */
+  pending?: Set<string>
+}
+
+const defaultMachineDeps: CodexMachineCommandDeps = {
+  submit: (args) => window.electronAPI.pty.submitCommand(args),
+}
+
+/**
+ * 2.1.3-beta.25 plan phase 3: Compact (`/compact`) or the model pill
+ * (`/model`) on a Codex session on another machine: main types it
+ * (pty:submitCommand). Resolves to what to tell the user: null when it was
+ * sent; SENDING_ALREADY at once while another command is on its way to the
+ * session; otherwise main's reason in words (codexMachineCommandNote). Never
+ * rejects: a door that fails says the prompt was not ready.
+ */
+export function typeCodexCommandOnMachine(sessionId: string, command: CliBarCommand, deps: CodexMachineCommandDeps = defaultMachineDeps): Promise<string | null> {
+  const pending = deps.pending ?? pendingSessions
+  if (pending.has(sessionId)) return Promise.resolve(SENDING_ALREADY)
+  pending.add(sessionId)
+  let asked: Promise<SubmitTextResult>
+  try { asked = deps.submit({ sessionId, command }) } catch (err) { asked = Promise.reject(err) }
+  return asked.then(
+    (result) => codexMachineCommandNote(result),
+    () => NOT_AT_PROMPT,
+  ).finally(() => { pending.delete(sessionId) })
 }

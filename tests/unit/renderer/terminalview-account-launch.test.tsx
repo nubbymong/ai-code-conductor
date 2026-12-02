@@ -166,6 +166,8 @@ type Settle = { resolve: (v?: unknown) => void; reject: (e: unknown) => void }
 const settles: Settle[] = []
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise((resolve, reject) => { settles.push({ resolve, reject }) }))
 let fireExit: ((code: number) => void) | null = null
+/** Main's Plan mode note for a Codex tab on another machine, by the session it was listened for. */
+const planNotes = new Map<string, (why: string) => void>()
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
 ;(globalThis as any).window.electronAPI = {
@@ -176,6 +178,7 @@ let sendData: ((data: string) => void) | null = null
     spawn,
     onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { fireExit = cb; return () => { if (fireExit === cb) fireExit = null } }),
+    onPlanModeNote: vi.fn((id: string, cb: (why: string) => void) => { planNotes.set(id, cb); return () => { if (planNotes.get(id) === cb) planNotes.delete(id) } }),
   },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
@@ -214,6 +217,8 @@ const { snapshot, provider, account } = await import('./accounts-snapshot-harnes
 const { forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
 
 let container: HTMLDivElement
 let root: Root
@@ -471,6 +476,133 @@ describe("a Codex session's account reaches pty:spawn", () => {
       expect(fab.slice(0, fab.indexOf('<svg'))).toMatch(/>\s*$/)
       expect(fab.slice(fab.indexOf('</svg>') + '</svg>'.length)).toMatch(/^\s*$/)
     }
+  })
+})
+
+// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab on another
+// machine runs on that machine's own Codex sign-in, so no account of this
+// computer is resolved or confirmed for it, whatever its saved one asks here.
+describe('a Codex session on another machine', () => {
+  const SSH = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
+  const mountCodexSsh = (session: Record<string, unknown>) => {
+    H.sessionState.sessions = [session]
+    act(() => {
+      root.render(React.createElement(TerminalView as any, { key: 'cx-ssh', sessionId: 's-1', cwd: '~', isActive: true, provider: 'codex', codexOptions: session.codexOptions, ssh: SSH }))
+    })
+  }
+
+  it('starts at once with its Codex options: no account named, nothing asked, even on a session bound to the sign-in already here', async () => {
+    mountCodexSsh(codexSession({ sessionType: 'ssh', providerAccountId: 'acc-local' }))
+    await settle()
+    expect(useLaunchAckStore.getState().queue).toHaveLength(0)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    const opts = spawn.mock.calls[0][1]
+    expect(opts.provider).toBe('codex')
+    expect(opts.ssh).toMatchObject({ host: 'linux-box.lan' })
+    expect(opts.codexOptions).toEqual({ permissionsPreset: 'standard' })
+    expect(opts.providerAccountId).toBeUndefined()
+    expect(opts.acknowledgeRealmOnly).toBeUndefined()
+  })
+
+  // 2.1.3-beta.25 plan phase 3: on another machine main types a Plan mode
+  // launch's /plan (remote-helper/index.ts, reading the holder's screen
+  // there); the renderer's own wait, which reads this computer's copy of the
+  // screen, never starts for it.
+  it("a Plan mode launch there leaves /plan to main: the renderer's own wait never starts", async () => {
+    planWait.calls.length = 0
+    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(planWait.calls).toHaveLength(0)
+  })
+
+  // Fix round 1: main says when it could not type that /plan, and the note
+  // above the terminal says so in the words a launch here uses; listened to
+  // from the view's start, and no longer once the view is gone.
+  it("main's word that /plan was not typed there shows the Plan mode note; nothing before it, and no listener once the view is gone", async () => {
+    planNotes.clear()
+    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    expect(planNotes.has('s-1')).toBe(true)
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(switchNote()).toBeNull()
+    await act(async () => { planNotes.get('s-1')!('interrupted') })
+    await settle()
+    const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
+    expect(switchNote()).toBe(planModeNote('interrupted'))
+    act(() => { root.render(React.createElement('div')) })
+    expect(planNotes.has('s-1')).toBe(false)
+  })
+
+  it('a Codex tab on this computer listens for no such note', async () => {
+    planNotes.clear()
+    mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
+    await settle()
+    expect(planNotes.size).toBe(0)
+  })
+})
+
+// 2.1.3-beta.25 plan phase 4, follow-up round (aicc_planning#482): a Codex tab
+// on another machine whose saved account this computer starts no session on
+// now (inactive, archived or blocked) starts nothing, saying so as a launch
+// here does, when it cannot attach to a session the helper keeps for it. A
+// tab the helper keeps until it is ended (SSH Persistent, the default) may
+// attach, which starts no CLI, so it goes to main, which attaches when a
+// session is kept for it and otherwise refuses the account itself.
+describe('a Codex tab on another machine, saved on an account this computer starts no session on now', () => {
+  const SSH_PERSISTENT = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
+  const SSH_PLAIN = { ...SSH_PERSISTENT, detachable: false }
+  const NOT_STARTED = 'Not started: This account needs attention. Open Accounts.'
+  const mountMachineTab = (sshConfig: Record<string, unknown>, over: Record<string, unknown>) => {
+    H.sessionState.sessions = [codexSession({ sessionType: 'ssh', sshConfig, ...over })]
+    act(() => {
+      root.render(React.createElement(TerminalView as any, { key: 'cx-machine', sessionId: 's-1', cwd: '~', isActive: true, provider: 'codex', codexOptions: { permissionsPreset: 'standard' }, ssh: sshConfig }))
+    })
+  }
+  // Codex's accounts sign in on a machine as registry accounts: its package says so.
+  beforeEach(() => { composeRendererProviders() })
+  afterEach(() => { _resetRendererProviderRegistryForTest() })
+
+  it.each([
+    ['inactive', 'acc-parked'],
+    ['archived', 'acc-gone'],
+    ['blocked', 'acc-old'],
+  ])('a plain SSH tab whose account is %s starts nothing and says the account needs attention', async (_why, id) => {
+    mountMachineTab(SSH_PLAIN, { providerAccountId: id })
+    await settle()
+    expect(spawn).not.toHaveBeenCalled()
+    expect(termLines()).toContain(NOT_STARTED)
+  })
+
+  it('a plain SSH tab on an account that may start goes on, naming it for main', async () => {
+    mountMachineTab(SSH_PLAIN, { providerAccountId: 'acc-work' })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-work' })
+    expect(termLines()).not.toContain('Not started')
+  })
+
+  it.each([
+    ['inactive', 'acc-parked'],
+    ['archived', 'acc-gone'],
+    ['blocked', 'acc-old'],
+  ])('an SSH Persistent tab whose account is %s goes to main, which attaches to the session kept for it or refuses', async (_why, id) => {
+    mountMachineTab(SSH_PERSISTENT, { providerAccountId: id })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ provider: 'codex', providerAccountId: id })
+    expect(termLines()).not.toContain('Not started')
+  })
+
+  it('so does one restored or re-attached with the session the helper keeps marked on it, and one whose Connection is set to SSH Persistent', async () => {
+    mountMachineTab({ ...SSH_PERSISTENT, detachable: true }, { providerAccountId: 'acc-parked', remoteVia: 'helper', remoteDid: 'd'.repeat(32) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-parked', remoteVia: 'helper' })
+    expect(termLines()).not.toContain('Not started')
   })
 })
 

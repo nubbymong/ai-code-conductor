@@ -4,6 +4,7 @@ import { TypeBadge, fmt, fmtRel, renderMarkdown } from './memory-ui'
 import { SanitizedMarkdown } from '../github/SanitizedMarkdown'
 import { sanitizeMemoryHtml } from '../../utils/markdownSanitizer'
 import { useDialogEscape, scrim } from '../ui/Dialog'
+import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 interface Props {
   memory: MemoryFile
@@ -33,6 +34,7 @@ interface Props {
  */
 export default function MemoryReadingDrawer({ memory, content, onClose, onDelete, onWriteFrontmatter, placeLabel = 'Project' }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false)
+  useOccludesNativePanes()
   useDialogEscape(onClose)
 
   const chipClass = 'font-mono text-[10px] px-2.5 py-1 rounded-sm border cursor-pointer transition-all'

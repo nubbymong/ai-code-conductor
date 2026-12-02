@@ -4,6 +4,7 @@ import { ConfirmCard } from './menus'
 import { CHIP_CLASS, CHIP_STYLE } from './chips'
 import { trackUsage } from '../../stores/tipsStore'
 import { isContextMenuGesture } from '../../lib/pointer'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 export interface NotesToolHandle {
   /** Open the note dialog for a NEW note (the Add ▾ menu, the Core menu). */
@@ -45,6 +46,7 @@ export function addedAgo(createdAt: number, now = Date.now()): string {
 const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ configId, configName }, ref) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
   const [open, setOpen] = useState<DOMRect | null>(null)
+  useMenuOccludesNativePanes(open !== null)
   const [showOthers, setShowOthers] = useState(false)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<NoteEntry | null>(null)

@@ -38,7 +38,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
-import { snapshot, provider, work, old, local } from './accounts-snapshot-harness'
+import { snapshot, provider, work, old, local, parked, gone } from './accounts-snapshot-harness'
 import LaunchAckConfirm, { LAUNCH_ACK_ARM_MS } from '../../../src/renderer/components/LaunchAckConfirm'
 import { useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
@@ -282,12 +282,178 @@ describe('F9: what holds a new Codex config back', () => {
     expect(card('Provider', 'Claude Code').closest('label')!.querySelector('[data-testid="provider-glyph-claude"] svg')).not.toBeNull()
   })
 
-  it('SSH says one thing: Codex runs on this computer only', () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // machine through the session helper, on that machine's own Codex sign-in.
+  it('offers SSH and SSH Persistent for Codex, and says once how Codex runs there', () => {
     render()
     act(() => { card('Provider', 'Codex').click() })
-    expect(card('Connection', 'SSH').disabled).toBe(true)
-    expect(container.querySelector('[data-testid="codex-local-note"]')!.textContent).toBe('Codex runs on this computer only in this release.')
-    expect(container.textContent!.match(/this computer only/g)).toHaveLength(1)
+    expect(card('Connection', 'SSH').disabled).toBe(false)
+    expect(card('Connection', 'SSH Persistent').disabled).toBe(false)
+    expect(container.querySelector('[data-testid="codex-ssh-note"]')).toBeNull()
+    act(() => { card('Connection', 'SSH Persistent').click() })
+    expect(card('Provider', 'Codex').disabled).toBe(false)
+    expect(container.querySelector('[data-testid="codex-ssh-note"]')!.textContent).toBe('On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.')
+    expect(container.textContent).not.toMatch(/this computer only|can't run over SSH/)
+  })
+
+  // 2.1.3-beta.25 release review: the remote sessions preview is in the app on
+  // Windows only (Settings draws its switch there alone), so on macOS and
+  // Linux the note does not send the user to a setting that is not shown.
+  it('on macOS and Linux, says the remote preview is in the app on Windows and to choose Local', () => {
+    for (const platform of ['darwin', 'linux']) {
+      ;(window as any).electronPlatform = platform
+      try {
+        act(() => { root.unmount() })
+        root = createRoot(container)
+        render()
+        act(() => { card('Provider', 'Codex').click() })
+        act(() => { card('Connection', 'SSH').click() })
+        const note = container.querySelector('[data-testid="codex-ssh-note"]')!.textContent
+        expect(note, platform).toBe('On another machine Codex runs through the session helper only, a preview in the app on Windows. On this computer such a config starts nothing and its tab says so: choose Local to run Codex here.')
+        expect(note, platform).not.toContain('Settings, General')
+      } finally {
+        ;(window as any).electronPlatform = 'win32'
+      }
+    }
+  })
+
+  it('a Codex config on another machine with no Codex account here runs on that machine\'s own sign-in: nothing of this computer holds it back, and no account is saved', () => {
+    // No Codex account here, and a Codex too old here: neither is about the machine.
+    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [], providers: [provider({ providerId: 'codex', displayName: 'Codex', compatibility: 'too-old', version: '0.100.0' })] }), loaded: true })
+    const onConfirm = render()
+    act(() => { card('Provider', 'Codex').click() })
+    act(() => { card('Connection', 'SSH').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-remote')
+    expect(select()).toBeNull()
+    expect(container.querySelector('[data-testid="codex-no-account"]')).toBeNull()
+    expect(container.querySelector('[data-testid="codex-too-old"]')).toBeNull()
+    // 2.1.3-beta.25 plan phase 4: the machine account choice, with only the machine's own sign-in to choose.
+    const onMachine = container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+    expect([...onMachine.options].map((o) => [o.value, o.textContent])).toEqual([['', "The machine's own Codex sign-in"]])
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toBe('Sign Codex in on that machine before you start this config.')
+    expect(submitBtn().disabled).toBe(false)
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const saved = onConfirm.mock.calls[0][0]
+    expect(saved).toMatchObject({ provider: 'codex', sessionType: 'ssh', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', detachable: false } })
+    expect(saved.providerAccountId).toBeUndefined()
+  })
+
+  it('with Codex accounts here and a default among them, a Codex config on another machine starts on the machine\'s own sign-in unless one is picked', () => {
+    const onConfirm = render()
+    act(() => { card('Provider', 'Codex').click() })
+    act(() => { card('Connection', 'SSH Persistent').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-kept')
+    expect(select()).toBeNull()
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh' })
+    expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
+  })
+
+  // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): a Codex config on another
+  // machine runs on one of its Codex accounts signed in there.
+  it('a Codex config on another machine saves the Codex account picked for it there; this computer\'s own sign-in and an account that cannot start are not offered', () => {
+    const onConfirm = render()
+    act(() => { card('Provider', 'Codex').click() })
+    act(() => { card('Connection', 'SSH').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-on-work')
+    const onMachine = container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+    const values = [...onMachine.options].map((o) => o.value)
+    expect(values[0]).toBe('')
+    expect(values).toContain('acc-work')
+    expect(values).not.toContain('acc-local')
+    expect(values).not.toContain('acc-old')
+    act(() => {
+      onMachine.value = 'acc-work'
+      onMachine.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toMatch(/Sign this account in on that machine first, on the Machines page/)
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ provider: 'codex', sessionType: 'ssh', providerAccountId: 'acc-work' })
+  })
+
+  // Plan phase 4 fix round 1 (review MINOR): an edit keeps the machine account
+  // a config was saved on, as an edit of a local config keeps what is stored,
+  // even while that account cannot start a session. Fix round 2: the dialog
+  // says so in the local picker's words, and a tab on it starts nothing
+  // (launch-account.test.ts, host-accounts-codex.test.ts).
+  const onMachineConfig = (providerAccountId: string) => ({ id: 'c-m', provider: 'codex', sessionType: 'ssh', label: 'codex-remote', workingDirectory: '', color: '', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId })
+  const machineSelect = () => container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+  const machineNotice = () => container.querySelector('[data-testid="codex-machine-account-notice"]')
+  it.each([
+    ['made inactive', parked.id, 'Parked'],
+    ['blocked until its sign-in here is confirmed', old.id, 'Old'],
+    ['archived', gone.id, 'Gone'],
+  ])('an edit of a Codex config on another machine whose account is %s says it needs attention, and keeps that account when only its name changes', (_why, id, name) => {
+    const onConfirm = render({ initial: onMachineConfig(id) })
+    const sel = machineSelect()
+    expect(sel.value).toBe(id)
+    expect(sel.selectedOptions[0].textContent).toBe(`${name} (Needs attention)`)
+    expect(machineNotice()!.textContent).toBe('This account needs attention. Open Accounts.')
+    expect(machineNotice()!.querySelector('button')!.textContent).toBe('Open Accounts')
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')).toBeNull()
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === 'e.g. App Dev') as HTMLInputElement, 'codex-remote-renamed')
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ label: 'codex-remote-renamed', provider: 'codex', sessionType: 'ssh', providerAccountId: id })
+  })
+
+  it('before the accounts snapshot arrives, the saved machine account is listed but not judged; once it arrives, an inactive one is said to need attention and an active one is not', () => {
+    useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+    render({ initial: onMachineConfig(work.id) })
+    expect(machineSelect().value).toBe(work.id)
+    expect(machineSelect().selectedOptions[0].textContent).toBe('The saved account')
+    expect(machineNotice()).toBeNull()
+    expect(container.querySelector('[data-testid="codex-machine-sign-in"]')!.textContent).toMatch(/^Sign this account in on that machine first/)
+    // It arrives: the account is active, so it is offered by its name, with nothing to act on.
+    act(() => { useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true }) })
+    expect(machineSelect().selectedOptions[0].textContent).toBe('Work')
+    expect(machineNotice()).toBeNull()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+    render({ initial: onMachineConfig(parked.id) })
+    expect(machineSelect().selectedOptions[0].textContent).toBe('The saved account')
+    expect(machineNotice()).toBeNull()
+    act(() => { useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true }) })
+    expect(machineSelect().selectedOptions[0].textContent).toMatch(/ \(Needs attention\)$/)
+    expect(machineNotice()!.textContent).toBe('This account needs attention. Open Accounts.')
+  })
+
+  it('a saved machine account the snapshot no longer holds is named as removed and needs attention', () => {
+    render({ initial: onMachineConfig('acc-removed') })
+    expect(machineSelect().selectedOptions[0].textContent).toBe('An account that was removed (Needs attention)')
+    expect(machineNotice()!.textContent).toBe('This account needs attention. Open Accounts.')
+  })
+
+  it('an edit of a Codex config on another machine re-pointed to the machine\'s own sign-in saves no account', () => {
+    const onMachine = { id: 'c-m', provider: 'codex', sessionType: 'ssh', label: 'codex-remote', workingDirectory: '', color: '', codexOptions: { permissionsPreset: 'standard' }, sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId: parked.id }
+    const onConfirm = render({ initial: onMachine })
+    choose(container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement, '')
+    submit()
+    expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
+  })
+
+  // Fix round 1 (NIT 2): the per-launch confirmation of this computer's own
+  // sign-in is not handed on for a config on another machine, even when it
+  // was ticked while the config was still Local.
+  it('a confirmation ticked while Local is not handed on once the config is on another machine', () => {
+    const onConfirm = newCodexConfig()
+    choose(select()!, 'acc-local')
+    act(() => { ackBox()!.click() })
+    act(() => { card('Connection', 'SSH').click() })
+    setInput(Array.from(container.querySelectorAll('input')).find((i) => (i as HTMLInputElement).placeholder === '192.168.1.100') as HTMLInputElement, 'linux-box.lan')
+    submit()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const [config, , , , launchAck] = onConfirm.mock.calls[0]
+    expect(config).toMatchObject({ provider: 'codex', sessionType: 'ssh' })
+    expect(config.providerAccountId).toBeUndefined()
+    expect(launchAck).toBeUndefined()
   })
 })
 

@@ -5,6 +5,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { selectAiChip, selectUsagePool, formatCredits } from '../../lib/ai-usage-format'
 import { formatResetTime } from '../../utils/terminalFormatting'
 import AiUsagePopover from '../AiUsagePopover'
+import { PortalOnScreen } from '../../stores/paneOcclusionStore'
 
 // U+26A0 WARNING SIGN. No \u{...} escapes in JSX (esbuild). Rendered via
 // String.fromCodePoint and interpolated into the label.
@@ -188,13 +189,17 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
       >
         {content}
       </button>
+      {/* PortalOnScreen: on document.body the popover stays on screen when
+          the session area is hidden, so its hold stays with it. */}
       {createPortal(
-        <AiUsagePopover
-          open={popoverOpen}
-          anchor={anchor}
-          onClose={closePopover}
-          onOpenSettings={openSettings}
-        />,
+        <PortalOnScreen>
+          <AiUsagePopover
+            open={popoverOpen}
+            anchor={anchor}
+            onClose={closePopover}
+            onOpenSettings={openSettings}
+          />
+        </PortalOnScreen>,
         document.body,
       )}
     </span>

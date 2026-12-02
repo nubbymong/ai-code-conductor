@@ -19,7 +19,7 @@
  * over, so they are told rather than left to discover it. (Review MINOR-3.)
  */
 import { useEffect, useRef, useState } from 'react'
-import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import type { CapturedRunExit } from '../../shared/gui-exe'
 import { scrim } from './ui/Dialog'
 
@@ -68,13 +68,17 @@ export default function CapturedRunModal({ runId, label, command, exePath, start
     close.current()
   })
 
+  // Drawn in the session area, which stays mounted behind a page tab: left
+  // open there it cannot be seen, so it hears no Escape (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); handleClose.current() }
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [onScreen])
 
   useEffect(() => {
     if (!runId) return

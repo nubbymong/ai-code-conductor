@@ -24,7 +24,7 @@
  * text with no quote or backslash cannot write JSON, so these results are
  * words, not section 6's JSON; the helper's own commands (the self-test)
  * still print theirs. The launcher scripts (version, selftest, list, hold,
- * bridge, sweep and, from 2.1.3-beta.19, field and sessions) hash the helper's
+ * bridge, sweep and, from 2.1.3-beta.19, field) hash the helper's
  * file before every start and print section 13's
  * `AICC-HASH <nonce> <state> <hex>` line, and run the helper only on `ok`.
  *
@@ -43,12 +43,22 @@
  * 3.2) `~/.aicc/<did>/sessions/<sid>/` (0700) holds one session's own files,
  * which its provider's launch gives (`files`): written before its launch,
  * removed at its end (`unsession`), and by the next Check once its holder is
- * gone (`sweep`). From 2.1.3-beta.19 (section 6.3) the list of kept sessions
- * the app takes at start-up and when the Machines page opens (`sessions`)
- * removes them too, so a folder a quit leaves goes at the next start. From
+ * gone (`sweep`, which names each one it removes from 2.1.3-beta.25,
+ * aicc_planning#475). From 2.1.3-beta.19 to 2.1.3-beta.24 (section 6.3) the
+ * list of kept sessions the app takes at start-up and when the Machines page
+ * opens (a script of its own then, `sessions`) removed them too, on a
+ * connection the user did not start; from 2.1.3-beta.25 that list is `list`,
+ * which removes none, so a folder a quit leaves goes, named, at the next
+ * Check (at most SWEEP_SESSIONS_MAX a Check). From
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
  * clipboard stand-in's two scripts the `files` script writes there
- * (CLIP_STAND_IN); it goes with the folder.
+ * (CLIP_STAND_IN); it goes with the folder. From 2.1.3-beta.25
+ * (aicc_planning#484) a start that attaches to a kept session reads whether
+ * they are still there (`standin`, which writes nothing). From 2.1.3-beta.25
+ * plan phase 5 (ADR-032 R4) a session's folder may also hold `wl`, the
+ * session's private Wayland data-control socket, which the holder itself
+ * makes for a launch that asks (Codex's); a start that attaches to a kept
+ * session reads whether it is there (`wlsock`, which writes nothing).
  *
  * From 2.1.3-beta.20 (section 3, Sign in on this machine) each account
  * signed in on the machine has a folder of its own,
@@ -91,6 +101,51 @@ export const REMOTE_AWAY_SECS = 120
 export type HolderKind = 'away' | 'until-ended'
 export const HOLDER_KIND_RE = /^(away|until-ended)$/
 
+// ── the characters the scripts' patterns name ───────────────────────────────
+
+/** Digits and letters written out one by one, for the brackets of a shell
+ *  pattern (2.1.3-beta.25, aicc_planning#475 recheck). A range there, such
+ *  as `a-z` or `0-9`, follows the host's locale in bash before 5.0, where
+ *  globasciiranges is off (RHEL and Rocky 8 run bash 4.4 as /bin/sh): under
+ *  a UTF-8 locale `[a-z]` also takes `Z` and an e with an acute accent,
+ *  `[a-f]` takes `B`, and `[0-9]` takes a superscript two. A list of the
+ *  characters themselves takes those and no other, in every shell and
+ *  locale. So no script's pattern holds a range, and a `grep` given one (the
+ *  helper folder check, HELPER_FOLDER_ERE, and the pick of git's variables)
+ *  runs under `LC_ALL=C`, whose ranges go by the characters' codes
+ *  (tests/unit/remote-helper/scripts-locale-ranges.test.ts). */
+const DIGITS = '0123456789'
+const LOWER = 'abcdefghijklmnopqrstuvwxyz'
+const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/** A pattern's one character that is none of `chars`. */
+const noneOf = (chars: string): string => `[!${chars}]`
+/** A digit. */
+const DIGIT = `[${DIGITS}]`
+/** Not a digit; not a lower-case hex digit. */
+const NOT_DIGIT = noneOf(DIGITS)
+const NOT_HEX = noneOf(`${DIGITS}abcdef`)
+/** Not a lower-case letter; not an upper-case one. */
+const NOT_LOWER = noneOf(LOWER)
+const NOT_UPPER = noneOf(UPPER)
+/** Not a letter or digit; not a lower-case letter or digit. */
+const NOT_ALNUM = noneOf(`${DIGITS}${UPPER}${LOWER}`)
+const NOT_LOWER_ALNUM = noneOf(`${DIGITS}${LOWER}`)
+/** Not one of a session id's characters (SID_RE): letters, digits, `_` and `-`. */
+const NOT_SID = noneOf(`${DIGITS}${UPPER}${LOWER}_-`)
+/** Not one of an account profile id's (ACCOUNT_PROFILE_RE) or a CLI word's
+ *  (CLI_WORD_RE): lower-case letters, digits and `-`; nor, with `,`, of a
+ *  list of them. */
+const NOT_PROFILE = noneOf(`${DIGITS}${LOWER}-`)
+const NOT_PROFILES = noneOf(`${DIGITS}${LOWER},-`)
+/** Not one of a config variable's (CONFIG_VAR_RE): upper-case letters, digits and `_`. */
+const NOT_VARIABLE = noneOf(`${DIGITS}${UPPER}_`)
+/** Not one of a plain file name's (PLAIN_NAME_RE): letters, digits, `.`, `_` and `-`. */
+const NOT_NAME = noneOf(`${DIGITS}${UPPER}${LOWER}._-`)
+/** Not one of a helper folder name's (HELPER_FOLDER_RE): letters, digits, `.` and `-`. */
+const NOT_HELPER_FOLDER = noneOf(`${DIGITS}${UPPER}${LOWER}.-`)
+/** Not one of a git revision range's: letters, digits and `._/~^@{}-`. */
+const NOT_REVISION = noneOf(`${DIGITS}${UPPER}${LOWER}._/~^@{}-`)
+
 // ── the parts ────────────────────────────────────────────────────────────────
 
 /** The checks every script makes first (the module comment). `N`, `D` and `I`
@@ -101,7 +156,7 @@ const CHECKS = [
   'r() { echo "AICC-RESULT $N $*"; }',
   'no() { r end refused "$1"; exit 0; }',
   'pv() { set -- $(ls -ldn "$1" 2>/dev/null); [ "$3" = "$u" ] || return 1; case "$1" in drwx------|drwx------.) return 0;; esac; return 1; }',
-  'case "$D" in *[!0-9a-f]*|"") no bad-device-id;; esac',
+  `case "$D" in *${NOT_HEX}*|"") no bad-device-id;; esac`,
   '[ ${#D} -eq 32 ] || no bad-device-id',
   'case "$HOME" in /*) ;; *) no home-not-absolute;; esac',
   '[ "$HOME" != / ] || no home-is-root',
@@ -125,7 +180,7 @@ const EXISTING = [
 const HASH_OF_P = [
   'x=',
   'if command -v sha256sum >/dev/null 2>&1; then set -- $(sha256sum "$P" 2>/dev/null); x=$1; elif command -v shasum >/dev/null 2>&1; then set -- $(shasum -a 256 "$P" 2>/dev/null); x=$1; elif command -v openssl >/dev/null 2>&1; then for w in $(openssl dgst -sha256 "$P" 2>/dev/null); do x=$w; done; fi',
-  'case "$x" in *[!0-9a-f]*) x=;; esac',
+  `case "$x" in *${NOT_HEX}*) x=;; esac`,
   '[ ${#x} -eq 64 ] || x=',
 ]
 
@@ -159,17 +214,53 @@ const DELETE_SESSION_FOLDER = [
   'rm -rf -- "${A:?}/sessions/${X:?}" || no cannot-remove',
 ]
 
-/** The sweep's guarded delete (2.1.3-beta.18 section 3.2; `sessions` and
- *  `sweep` both end with it, 2.1.3-beta.19 section 6.3): every session folder
- *  whose holder has no record goes, each a real folder of the user's, mode
- *  0700, by a name of the session id's own characters; one whose holder runs
- *  is kept. One copy, so the rule of which folder may go is set in one place. */
+/** The most session folders one Check's sweep removes, and the most the app
+ *  names from one answer (machines.ts readSwept): every tab a quit or a
+ *  dropped connection left since the last Check, with room to spare
+ *  (2.1.3-beta.25, aicc_planning#475 review). */
+export const SWEEP_SESSIONS_MAX = 1024
+
+/** `z`: the bytes of the regular files in session folder "$S/$X", all the
+ *  way down, from their metadata (2.1.3-beta.25, aicc_planning#475 recheck).
+ *  `find -type f`, which follows no link, gives each file to `ls -lnq`, which
+ *  follows none either, and the fifth word of its line (after the mode, the
+ *  link count, the owner and the group) is that file's size. No file's bytes
+ *  are read, so this takes as long for a large file as for a small one. A
+ *  block size the user's environment gives `ls` (`LS_BLOCK_SIZE`,
+ *  `BLOCK_SIZE`) is set back to one byte. `-q` prints a character it
+ *  cannot show, a line end among them, as `?`, so a file name always stays
+ *  on its own line and the fifth word is always the size; a word that is
+ *  not a plain number is not counted. The case inside this `$( )` writes its
+ *  pattern with the leading `(` POSIX allows: bash 3.2, macOS's /bin/sh,
+ *  ends a `$( )` at the `)` that balances its `(`, so a bare pattern's `)`
+ *  ended it there and the whole sweep was a syntax error on a Mac
+ *  (tests/unit/remote-helper/case-in-substitution.test.ts). */
+const FOLDER_BYTES = 'z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in (*' + NOT_DIGIT + '*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))'
+
+/** At a Check only (`sweep`; 2.1.3-beta.18 section 3.2, per folder and named
+ *  from 2.1.3-beta.25, aicc_planning#475): every session folder whose holder
+ *  has no record goes, and one whose holder has a record is kept. A folder is
+ *  read only when `sessions/` itself is a real folder of the user's, mode 0700,
+ *  and it is one of those itself (`pv`: a link is not), with a session id's
+ *  name (the protocol's SID_RE: a letter or digit, then 7 to 31 letters,
+ *  digits, `_` or `-`, each written out, so the check is the same in every
+ *  locale); any other is left as it is and not named, so the app can name
+ *  every folder that goes. Its files' size is read before it goes, from their
+ *  metadata (FOLDER_BYTES); it is named only once it is gone. Each that went
+ *  is printed with that size (`sessions-removed <sid>:<bytes> ...`), and each
+ *  kept (`sessions-kept <sid> ...`), so the app names them. At most
+ *  SWEEP_SESSIONS_MAX go at one Check, the most the app names from one
+ *  answer (`c` counts them; the loop stops there): the rest stay, unread, for
+ *  the next Check, so no folder goes that the app does not name. The sweep's
+ *  time grows with how many folders and files it goes through, not with how
+ *  many bytes they hold. */
 const SWEEP_GONE_FOLDERS = [
-  'S=$A/sessions; c=0',
-  '[ -d "$S" ] && [ ! -L "$S" ] || { r swept 0; r end ok; exit 0; }',
+  'S=$A/sessions; e=; w=; c=0',
+  '[ -d "$S" ] && [ ! -L "$S" ] || { r sessions-removed; r sessions-kept; r end ok; exit 0; }',
   'pv "$S" || no sessions-folder-not-private',
-  'for X in $(ls -A "$S"); do case "$X" in *[!A-Za-z0-9_-]*|"") continue;; esac; [ -e "$A/store/$X.json" ] && continue; pv "$S/$X" || continue; rm -rf -- "${A:?}/sessions/${X:?}" && c=$((c+1)); done',
-  'r swept $c',
+  'for X in $(ls -A "$S"); do [ $c -lt ' + SWEEP_SESSIONS_MAX + ' ] || break; case "$X" in ' + NOT_ALNUM + '*|*' + NOT_SID + '*|"") continue;; esac; [ ${#X} -ge 8 ] && [ ${#X} -le 32 ] || continue; pv "$S/$X" || continue; if [ -e "$A/store/$X.json" ]; then w="$w $X"; continue; fi; ' + FOLDER_BYTES + '; rm -rf -- "${A:?}/sessions/${X:?}"; [ -e "$S/$X" ] && continue; e="$e $X:$z"; c=$((c+1)); done',
+  'r sessions-removed $e',
+  'r sessions-kept $w',
   'r end ok',
 ]
 
@@ -203,8 +294,8 @@ export const HELPER_FOLDER_ERE = '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9
 const SWEEP_EARLIER_HELPERS = [
   'k=0; l=; q=; g=; j=',
   'if [ -e "$A/store" ] || [ -L "$A/store" ]; then { [ -d "$A/store" ] && [ ! -L "$A/store" ] && l=$(ls -A "$A/store"); } || k=1; fi',
-  'for R in $l; do case "$R" in *.json.*) k=1;; *.json) s=${R%.json}; case "$s" in *[!A-Za-z0-9_-]*|"") k=1;; *) q="$q $s";; esac;; esac; done',
-  `if pv "$A/helper"; then for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in [0-9]*) ;; *) continue;; esac; case "$V" in *[!0-9A-Za-z.-]*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "${HELPER_FOLDER_ERE}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "\${A:?}/helper/\${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "\${A:?}/helper/\${V:?}" 2>/dev/null; g="$g $V:$z"; done; fi`,
+  'for R in $l; do case "$R" in *.json.*) k=1;; *.json) s=${R%.json}; case "$s" in *' + NOT_SID + '*|"") k=1;; *) q="$q $s";; esac;; esac; done',
+  `if pv "$A/helper"; then for V in $(ls -A "$A/helper" 2>/dev/null); do [ "$V" = "$F" ] && continue; case "$V" in ${DIGIT}*) ;; *) continue;; esac; case "$V" in *${NOT_HELPER_FOLDER}*) continue;; esac; echo "$V" | LC_ALL=C grep -q -x -E "${HELPER_FOLDER_ERE}" || continue; [ -d "$A/helper/$V" ] && [ ! -L "$A/helper/$V" ] || continue; [ "$(ls -A "$A/helper/$V")" = aicc-helper ] && [ -f "$A/helper/$V/aicc-helper" ] && [ ! -L "$A/helper/$V/aicc-helper" ] || continue; y=$k; for s in $q; do [ "$y" = 1 ] && break; grep -r -q -F -e "/helper/$V/" -- "$A/sessions/$s" </dev/null >/dev/null 2>&1; [ $? = 1 ] || y=1; done; if [ "$y" = 1 ]; then j="$j $V"; continue; fi; z=$(wc -c < "$A/helper/$V/aicc-helper"); z=$((z+0)); rm -f -- "\${A:?}/helper/\${V:?}/aicc-helper"; [ -e "$A/helper/$V/aicc-helper" ] && continue; rmdir -- "\${A:?}/helper/\${V:?}" 2>/dev/null; g="$g $V:$z"; done; fi`,
   'r helpers-removed $g',
   'r helpers-kept $j',
 ]
@@ -244,7 +335,7 @@ const OWN = [
 const CHECKOUT_ROOT = [
   'gw() { (cd "$w" && git rev-parse "$1" </dev/null 2>/dev/null); }',
   'cr() { command -v git >/dev/null 2>&1 || return 0',
-  'for v in $(env | cut -d= -f1 | grep -E "^GIT_[A-Za-z0-9_]+$"); do unset "$v"; done',
+  'for v in $(env | cut -d= -f1 | LC_ALL=C grep -E "^GIT_[A-Za-z0-9_]+$"); do unset "$v"; done',
   'GIT_DISCOVERY_ACROSS_FILESYSTEM=1; export GIT_DISCOVERY_ACROSS_FILESYSTEM',
   't=$(gw --show-toplevel) || return 0',
   't=$(cd "$t" 2>/dev/null && pwd -P) || return 0',
@@ -486,7 +577,7 @@ export const CLI_ARGS_RE = /^-{0,2}[a-z][a-z0-9-]{0,63}(?:,-{0,2}[a-z][a-z0-9-]{
  */
 const REVIEW_GIT = [
   'G=$(command -v git 2>/dev/null); case "$G" in /*) ;; *) no no-git;; esac',
-  'for v in $(env | cut -d= -f1 | grep -E "^GIT_[A-Za-z0-9_]+$"); do unset "$v"; done',
+  'for v in $(env | cut -d= -f1 | LC_ALL=C grep -E "^GIT_[A-Za-z0-9_]+$"); do unset "$v"; done',
   'GIT_OPTIONAL_LOCKS=0; GIT_TERMINAL_PROMPT=0; GIT_NO_LAZY_FETCH=1; export GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_NO_LAZY_FETCH',
   'X="--no-pager -c core.fsmonitor=false -c core.pager=cat -c diff.external= -c protocol.allow=never"',
   'Y="--no-ext-diff --no-textconv --no-color --ignore-submodules=all"',
@@ -512,18 +603,18 @@ const REVIEW_WORKING = [
   '[ -n "$gd" ] && [ -n "$gc" ] && [ -n "$fm" ] || gf git-failed',
   'case "$gc" in /*) ;; *) gc=$w/$gc;; esac',
   'case "$fm" in sha1) E=4b825dc642cb6eb9a060e54bf8d69288fbee4904;; sha256) E=6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321;; *) no bad-object-format;; esac',
-  'hd=; if gr rev-parse --verify --quiet --end-of-options "HEAD^{commit}"; then IFS= read -r hd < "$T/out"; case "$hd" in *[!0-9a-f]*|"") no bad-head;; esac; [ ${#hd} -eq 40 ] || [ ${#hd} -eq 64 ] || no bad-head; elif gr rev-parse --verify --quiet --end-of-options HEAD; then no head-not-a-commit; fi',
+  'hd=; if gr rev-parse --verify --quiet --end-of-options "HEAD^{commit}"; then IFS= read -r hd < "$T/out"; case "$hd" in *' + NOT_HEX + '*|"") no bad-head;; esac; [ ${#hd} -eq 40 ] || [ ${#hd} -eq 64 ] || no bad-head; elif gr rev-parse --verify --quiet --end-of-options HEAD; then no head-not-a-commit; fi',
   'gr config --get-regexp "^core[.](filemode|symlinks|ignorecase|precomposeunicode|trustctime|autocrlf|safecrlf|eol|checkstat)$"; e=$?; [ $e = 0 ] || [ $e = 1 ] || gf git-failed',
   'c1=; c2=; c3=; c4=; c5=; c6=; c7=; c8=; c9=',
-  'while read -r ky vl xs; do [ -z "$xs" ] || continue; l=$(echo "$vl" | tr A-Z a-z); case "$ky" in core.filemode) case "$l" in true|false|yes|no|on|off|1|0) c1=$l;; esac;; core.symlinks) case "$l" in true|false|yes|no|on|off|1|0) c2=$l;; esac;; core.ignorecase) case "$l" in true|false|yes|no|on|off|1|0) c3=$l;; esac;; core.precomposeunicode) case "$l" in true|false|yes|no|on|off|1|0) c4=$l;; esac;; core.trustctime) case "$l" in true|false|yes|no|on|off|1|0) c5=$l;; esac;; core.autocrlf) case "$l" in true|false|input|yes|no|on|off|1|0) c6=$l;; esac;; core.safecrlf) case "$l" in true|false|warn|yes|no|on|off|1|0) c7=$l;; esac;; core.eol) case "$l" in lf|crlf|native) c8=$l;; esac;; core.checkstat) case "$l" in default|minimal) c9=$l;; esac;; esac; done < "$T/out"',
+  'while read -r ky vl xs; do [ -z "$xs" ] || continue; l=$(echo "$vl" | tr ' + UPPER + ' ' + LOWER + '); case "$ky" in core.filemode) case "$l" in true|false|yes|no|on|off|1|0) c1=$l;; esac;; core.symlinks) case "$l" in true|false|yes|no|on|off|1|0) c2=$l;; esac;; core.ignorecase) case "$l" in true|false|yes|no|on|off|1|0) c3=$l;; esac;; core.precomposeunicode) case "$l" in true|false|yes|no|on|off|1|0) c4=$l;; esac;; core.trustctime) case "$l" in true|false|yes|no|on|off|1|0) c5=$l;; esac;; core.autocrlf) case "$l" in true|false|input|yes|no|on|off|1|0) c6=$l;; esac;; core.safecrlf) case "$l" in true|false|warn|yes|no|on|off|1|0) c7=$l;; esac;; core.eol) case "$l" in lf|crlf|native) c8=$l;; esac;; core.checkstat) case "$l" in default|minimal) c9=$l;; esac;; esac; done < "$T/out"',
   'O=$T/git; mkdir "$O" "$O/refs" "$O/objects" "$O/objects/info" || no cannot-prepare',
   'if [ -n "$hd" ]; then echo "$hd" > "$O/HEAD"; else echo "ref: refs/heads/unborn" > "$O/HEAD"; fi',
   '{ echo "[core]"; if [ "$fm" = sha1 ]; then echo "repositoryformatversion = 0"; else echo "repositoryformatversion = 1"; fi; echo "bare = false"; [ -n "$c1" ] && echo "filemode = $c1"; [ -n "$c2" ] && echo "symlinks = $c2"; [ -n "$c3" ] && echo "ignorecase = $c3"; [ -n "$c4" ] && echo "precomposeunicode = $c4"; [ -n "$c5" ] && echo "trustctime = $c5"; [ -n "$c6" ] && echo "autocrlf = $c6"; [ -n "$c7" ] && echo "safecrlf = $c7"; [ -n "$c8" ] && echo "eol = $c8"; [ -n "$c9" ] && echo "checkstat = $c9"; if [ "$fm" != sha1 ]; then echo "[extensions]"; echo "objectformat = $fm"; fi; } > "$O/config" || no cannot-prepare',
   'echo "$gc/objects" > "$O/objects/info/alternates" || no cannot-prepare',
-  'for n in $(ls -A "$gd" 2>/dev/null); do case "$n" in sharedindex.*) s=${n#sharedindex.}; case "$s" in *[!0-9a-f]*) continue;; esac; [ ${#s} -ge 40 ] && [ ${#s} -le 64 ] && cp -- "$gd/$n" "$O/$n";; esac; done',
+  'for n in $(ls -A "$gd" 2>/dev/null); do case "$n" in sharedindex.*) s=${n#sharedindex.}; case "$s" in *' + NOT_HEX + '*) continue;; esac; [ ${#s} -ge 40 ] && [ ${#s} -le 64 ] && cp -- "$gd/$n" "$O/$n";; esac; done',
   'GIT_INDEX_FILE=$gd/index; export GIT_INDEX_FILE',
   '( cd "$T" && "$G" $X --git-dir="$O" config --get-regexp "^filter[.]" ) </dev/null > "$T/out" 2> "$T/err"; e=$?; [ $e = 0 ] || [ $e = 1 ] || gf git-failed',
-  'Z=; while read -r ky xs; do case "$ky" in [Ff][Ii][Ll][Tt][Ee][Rr].*) ;; *) continue;; esac; x=${ky#*.}; nm=${x%.*}; [ "$nm" != "$x" ] && [ -n "$nm" ] || no bad-filter; case "$nm" in *[!A-Za-z0-9._-]*) no bad-filter;; esac; [ ${#nm} -le 100 ] || no bad-filter; case " $Z " in *" $nm "*) ;; *) Z="$Z $nm";; esac; done < "$T/out"',
+  'Z=; while read -r ky xs; do case "$ky" in [Ff][Ii][Ll][Tt][Ee][Rr].*) ;; *) continue;; esac; x=${ky#*.}; nm=${x%.*}; [ "$nm" != "$x" ] && [ -n "$nm" ] || no bad-filter; case "$nm" in *' + NOT_NAME + '*) no bad-filter;; esac; [ ${#nm} -le 100 ] || no bad-filter; case " $Z " in *" $nm "*) ;; *) Z="$Z $nm";; esac; done < "$T/out"',
   'K=; for nm in $Z; do K="$K -c filter.$nm.clean= -c filter.$nm.smudge= -c filter.$nm.process= -c filter.$nm.required=false"; done',
   'dg "$G" $X $K --git-dir="$O" --work-tree="$w" diff $Y --end-of-options "${hd:-$E}" --',
 ]
@@ -533,7 +624,7 @@ const REVIEW_WORKING = [
  *  characters, after --end-of-options. */
 const REVIEW_RANGE = [
   'IFS= read -r q || q=',
-  'case "$q" in -*|*[!A-Za-z0-9._/~^@{}-]*|"") no bad-range;; esac',
+  `case "$q" in -*|*${NOT_REVISION}*|"") no bad-range;; esac`,
   'case "$q" in *..*) ;; *) no bad-range;; esac',
   'dg "$G" $X --work-tree="$w" diff $Y --end-of-options "$q" --',
 ]
@@ -596,9 +687,13 @@ const SPECS = {
       // by the same lookup (its version only within 10 s where `timeout` is
       // there), and the exec's git, for a review on the machine.
       ...REVIEW_PROBE_READS,
+      // 2.1.3-beta.25 plan phase 4, fix round 1: Claude Code's version, by the
+      // same lookup and bound, for a Claude review there (its read-only argv
+      // needs a Claude Code that knows its flags).
+      'command -v claude >/dev/null 2>&1 && r claude-version "$($W claude --version </dev/null 2>/dev/null | head -n 1)"',
       // `$` alone, so the PATH and the lookup expand in the login shell, not here.
       'v="$"',
-      'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; echo AICC-RESULT $N il-claude ${v}(command -v claude 2>/dev/null); echo AICC-RESULT $N il-codex ${v}(command -v codex 2>/dev/null); echo AICC-RESULT $N il-codex-version ${v}(command -v codex >/dev/null 2>&1 && $W codex --version </dev/null 2>/dev/null | head -n 1)" </dev/null 2>/dev/null;; esac',
+      'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; echo AICC-RESULT $N il-claude ${v}(command -v claude 2>/dev/null); echo AICC-RESULT $N il-claude-version ${v}(command -v claude >/dev/null 2>&1 && $W claude --version </dev/null 2>/dev/null | head -n 1); echo AICC-RESULT $N il-codex ${v}(command -v codex 2>/dev/null); echo AICC-RESULT $N il-codex-version ${v}(command -v codex >/dev/null 2>&1 && $W codex --version </dev/null 2>/dev/null | head -n 1)" </dev/null 2>/dev/null;; esac',
       'r end ok',
     ]),
   },
@@ -613,7 +708,7 @@ const SPECS = {
       'N=$1; D=$2; I=$3; S=$4',
       ...CHECKS,
       'umask 077',
-      'case "$S" in *[!0-9]*|"") no bad-size;; esac',
+      `case "$S" in *${NOT_DIGIT}*|"") no bad-size;; esac`,
       '[ -e "$HOME/.aicc" ] || mkdir "$HOME/.aicc" || no cannot-make-aicc-folder',
       'pv "$HOME/.aicc" || no aicc-folder-not-private',
       'if [ -e "$A" ]; then pv "$A" || no device-folder-not-private; mk || no not-this-install; else mkdir "$A" || no cannot-make-device-folder; echo "aicc-owner 1 $D $I" > "$A/owner" || no cannot-write-owner; fi',
@@ -641,7 +736,7 @@ const SPECS = {
       ...CHECKS,
       ...EXISTING,
       'case "$F" in */*|.*|"") no bad-helper-folder;; esac',
-      'case "$K" in *[!0-9a-f]*|"") no bad-nonce;; esac',
+      `case "$K" in *${NOT_HEX}*|"") no bad-nonce;; esac`,
       'T=$A/helper/.new-$K; Q=$A/helper/$F',
       '[ -d "$T" ] && [ ! -L "$T" ] && [ -f "$T/aicc-helper" ] && [ ! -L "$T/aicc-helper" ] || no nothing-staged',
       'if [ -e "$Q" ]; then [ -d "$Q" ] && [ ! -L "$Q" ] || no helper-folder-not-a-folder; rm -f -- "$Q/aicc-helper"; rmdir -- "$Q" || no cannot-replace; fi',
@@ -656,7 +751,7 @@ const SPECS = {
       'N=$1; D=$2; I=$3; K=$4',
       ...CHECKS,
       ...EXISTING,
-      'case "$K" in *[!0-9a-f]*|"") no bad-nonce;; esac',
+      `case "$K" in *${NOT_HEX}*|"") no bad-nonce;; esac`,
       'T=$A/helper/.new-$K',
       'rm -f -- "$T/aicc-helper"; rmdir -- "$T" 2>/dev/null',
       '[ -e "$T" ] && no still-there',
@@ -699,7 +794,20 @@ const SPECS = {
     values: [FOLDER, HASH],
     text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" selftest --nonce "$N"']),
   },
-  /** `aicc-helper list --store ~/.aicc/<did>/store`, through the launcher. */
+  /** `aicc-helper list --store ~/.aicc/<did>/store`, through the launcher:
+   *  the sessions the helper keeps (section 1.2; list mode's one line,
+   *  printed as it is: the app reads it), and nothing else. The list Remove
+   *  and a tab's start take, and (kept.ts listKept) the one the app takes at
+   *  start-up, when the Machines page opens, before an End or a sign-out, and
+   *  for a session left running. It removes no session folder and no helper
+   *  copy: those lists run on connections the user did not start for a
+   *  clean-up, so a folder whose holder is gone goes, named, at the next
+   *  Check (`sweep`). From 2.1.3-beta.19 (section 6.3) to 2.1.3-beta.24 the
+   *  start-up list was a script of its own, `sessions`, that also removed
+   *  those folders, unnamed; from 2.1.3-beta.25 (aicc_planning#475) it is
+   *  this one. The helper's list mode still drops the store's records of
+   *  holders that have ended, with their socket files, and the store's old
+   *  temporary files (helper/src/store.rs list). */
   list: {
     values: [FOLDER, HASH],
     text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" list --store "$A/store"']),
@@ -783,7 +891,7 @@ const SPECS = {
       ...CHECKS,
       ...EXISTING,
       'umask 077',
-      'case "$X" in *[!A-Za-z0-9_-]*|"") no bad-session;; esac',
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
       'case "$C" in clip|none) ;; *) no bad-stand-in;; esac',
       'S=$A/sessions; Q=$S/$X',
       '[ -e "$S" ] || [ -L "$S" ] || mkdir "$S" || no cannot-make-sessions-folder',
@@ -802,6 +910,54 @@ const SPECS = {
       'r end ok',
     ]),
   },
+  /** 2.1.3-beta.25 (aicc_planning#484): whether the clipboard stand-in a
+   *  kept session's own launch wrote (`files`, CLIP_STAND_IN) is still in its
+   *  `bin/` folder, read when a start attaches to that session (an attach
+   *  writes no files). `clip ok` when the session's folder and its `bin/`
+   *  are private real folders of the user's, and `xclip` and `wl-paste`
+   *  there are each a regular file, not a link, the user may run, that
+   *  names this session; else `clip <why>`. Writes nothing. */
+  standin: {
+    values: [SESSION],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4',
+      ...CHECKS,
+      ...EXISTING,
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
+      'Q=$A/sessions/$X; B=$Q/bin',
+      'sn() { r clip "$1"; r end ok; exit 0; }',
+      'pv "$Q" || sn no-session-folder',
+      'pv "$B" || sn no-bin',
+      'for t in xclip wl-paste; do [ -f "$B/$t" ] && [ ! -L "$B/$t" ] && [ -x "$B/$t" ] || sn no-script; grep -q -F -e "$X" -- "$B/$t" 2>/dev/null || sn other-session; done',
+      'r clip ok',
+      'r end ok',
+    ]),
+  },
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): whether the data-control
+   *  socket a kept session's holder made for its launch (`wl` in the
+   *  session's folder, docs/remote/helper-protocol.md, the data-control
+   *  socket) is still there, read when a start attaches to that session (an
+   *  attach sends no launch, so no answer names it). `wl ok` when the
+   *  session's folder is a private real folder of the user's and `wl` in it
+   *  is a socket of the user's, not a link; else `wl <why>`. Writes nothing,
+   *  and never connects to the socket. */
+  wlsock: {
+    values: [SESSION],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4',
+      ...CHECKS,
+      ...EXISTING,
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
+      'Q=$A/sessions/$X; W=$Q/wl',
+      'sn() { r wl "$1"; r end ok; exit 0; }',
+      'pv "$Q" || sn no-session-folder',
+      'set -- $(ls -ldn "$W" 2>/dev/null)',
+      'case "$1" in srw-------|srw-------.) ;; s*) sn not-private;; l*) sn link;; "") sn no-socket;; *) sn not-a-socket;; esac',
+      '[ "$3" = "$u" ] || sn other-user',
+      'r wl ok',
+      'r end ok',
+    ]),
+  },
   /** 2.1.3-beta.18 section 3.2: a session's own folder goes, at its end. A
    *  session whose holder still has a record keeps it (`held`): the next
    *  Check's sweep takes it once that holder is gone. */
@@ -811,7 +967,7 @@ const SPECS = {
       'N=$1; D=$2; I=$3; X=$4',
       ...CHECKS,
       ...EXISTING,
-      'case "$X" in *[!A-Za-z0-9_-]*|"") no bad-session;; esac',
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
       'Q=$A/sessions/$X',
       '[ -e "$Q" ] || [ -L "$Q" ] || { r gone yes; r end ok; exit 0; }',
       '[ -e "$A/store/$X.json" ] && no held',
@@ -821,29 +977,15 @@ const SPECS = {
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.19 section 1.2 with 6.3: the sessions the helper keeps (list
-   *  mode's one line, printed as it is: the app reads it), then, as `sweep`
-   *  does, every session folder whose holder has no record goes, and one whose
-   *  holder runs is kept. The list the app takes at start-up and when the
-   *  Machines page opens: a folder a quit left goes at the next start. Through
-   *  the launcher. */
-  sessions: {
-    values: [FOLDER, HASH],
-    text: join([
-      'N=$1; D=$2; I=$3; F=$4; H=$5',
-      ...CHECKS,
-      ...LAUNCH,
-      '"$P" list --store "$A/store" </dev/null || exit $?',
-      ...SWEEP_GONE_FOLDERS,
-    ]),
-  },
   /** 2.1.3-beta.18 section 3.2, at Check: list mode first (it removes the
    *  records of holders that are gone), then, from 2.1.3-beta.19, the earlier
    *  builds' helper folders that no kept session's files name, each named in
    *  the answer (SWEEP_EARLIER_HELPERS; per folder from 2.1.3-beta.24), then
-   *  every session folder whose holder has no record goes. Through the
-   *  launcher. Only a Check runs it: the start-up list (`sessions`) never
-   *  removes a helper folder. */
+   *  every session folder whose holder has no record goes, each named in the
+   *  answer (SWEEP_GONE_FOLDERS; from 2.1.3-beta.25). Through the launcher.
+   *  Only a Check runs it: no other script removes a helper folder, and none
+   *  but a session's own end (`unsession`) and Remove removes a session
+   *  folder. */
   sweep: {
     values: [FOLDER, HASH],
     text: join([
@@ -883,7 +1025,7 @@ const SPECS = {
       'fr own id "$Y" "$Z"',
       'fr own cr "$V" "$K"',
       'B=$HOME/.aicc/accounts',
-      'if [ -e "$B" ] || [ -L "$B" ]; then pv "$B" || no accounts-folder-not-private; for X in $(ls -A "$B"); do case "$X" in [!a-z0-9]*|*[!a-z0-9-]*|"") continue;; esac; [ ${#X} -le 128 ] || continue; am "$B/$X" "$X" || { aw "$B/$X" "$X" && echo "AICC-FIELD $N $X old"; } || { ao "$B/$X" "$X" && echo "AICC-FIELD $N $X elsewhere"; continue; }; fr "$X" id ".aicc/accounts/$X/$J" "$Z"; fr "$X" cr ".aicc/accounts/$X/$C" "$K"; done; fi',
+      'if [ -e "$B" ] || [ -L "$B" ]; then pv "$B" || no accounts-folder-not-private; for X in $(ls -A "$B"); do case "$X" in ' + NOT_LOWER_ALNUM + '*|*' + NOT_PROFILE + '*|"") continue;; esac; [ ${#X} -le 128 ] || continue; am "$B/$X" "$X" || { aw "$B/$X" "$X" && echo "AICC-FIELD $N $X old"; } || { ao "$B/$X" "$X" && echo "AICC-FIELD $N $X elsewhere"; continue; }; fr "$X" id ".aicc/accounts/$X/$J" "$Z"; fr "$X" cr ".aicc/accounts/$X/$C" "$K"; done; fi',
       'r end ok',
     ]),
   },
@@ -915,9 +1057,9 @@ const SPECS = {
       ...ACCOUNT_MARK,
       ...MARK_WRITE,
       'umask 077',
-      'case "$P" in [!a-z0-9]*|*[!a-z0-9-]*|"") no bad-profile;; esac',
+      `case "$P" in ${NOT_LOWER_ALNUM}*|*${NOT_PROFILE}*|"") no bad-profile;; esac`,
       'case "$M" in make|refresh|adopt) ;; *) no bad-mode;; esac',
-      'case "$S" in keep) ;; *[!0-9]*|"") no bad-size;; esac',
+      `case "$S" in keep) ;; *${NOT_DIGIT}*|"") no bad-size;; esac`,
       'case "$R" in */*|.|..|"") no bad-home-folder;; esac',
       'case "$T" in */*|.*|"") no bad-settings-name;; esac',
       'B=$HOME/.aicc/accounts; Q=$B/$P; G=$HOME/$R',
@@ -972,10 +1114,10 @@ const SPECS = {
       ...EXISTING,
       ...ACCOUNT_MARK,
       'case "$O" in folder|own|list) ;; *) no bad-kind;; esac',
-      'case "$P" in *[!a-z0-9,-]*|"") no bad-profile;; esac',
-      'case "$E" in [!A-Z]*|*[!A-Z0-9_]*|"") no bad-variable;; esac',
-      'case "$X" in [!a-z]*|*[!a-z0-9-]*|"") no bad-program;; esac',
-      'case "$W" in *[!a-z0-9,-]*|"") no bad-words;; esac',
+      `case "$P" in *${NOT_PROFILES}*|"") no bad-profile;; esac`,
+      `case "$E" in ${NOT_UPPER}*|*${NOT_VARIABLE}*|"") no bad-variable;; esac`,
+      `case "$X" in ${NOT_LOWER}*|*${NOT_PROFILE}*|"") no bad-program;; esac`,
+      `case "$W" in *${NOT_PROFILES}*|"") no bad-words;; esac`,
       'S=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); [ -n "$S" ] || S=${SHELL:-/bin/sh}',
       'T=; command -v timeout >/dev/null 2>&1 && T="timeout 60"',
       // `$` alone, so `$0` and `$@` expand in the login shell: the program and its words, plain words all.
@@ -986,13 +1128,13 @@ const SPECS = {
       'if [ "$O" = own ]; then unset "$E"; lo "$@"; r logout $?; r end ok; exit 0; fi',
       'if [ ! -e "$B" ] && [ ! -L "$B" ]; then [ "$O" = folder ] && r gone yes; r end ok; exit 0; fi',
       'pv "$B" || no accounts-folder-not-private',
-      'if [ "$O" = folder ]; then case "$P" in [!a-z0-9]*|*[!a-z0-9-]*) no bad-profile;; esac; [ -e "$B/$P" ] || [ -L "$B/$P" ] || { r gone yes; r end ok; exit 0; }; am "$B/$P" "$P" || aw "$B/$P" "$P" || { ao "$B/$P" "$P" && no account-folder-elsewhere; no account-folder-not-the-apps; }; fi',
+      `if [ "$O" = folder ]; then case "$P" in ${NOT_LOWER_ALNUM}*|*${NOT_PROFILE}*) no bad-profile;; esac; [ -e "$B/$P" ] || [ -L "$B/$P" ] || { r gone yes; r end ok; exit 0; }; am "$B/$P" "$P" || aw "$B/$P" "$P" || { ao "$B/$P" "$P" && no account-folder-elsewhere; no account-folder-not-the-apps; }; fi`,
       'L=$(printf "%s" "$P" | tr "," " ")',
-      'for P in $L; do case "$P" in [!a-z0-9]*|*[!a-z0-9-]*|"") continue;; esac; Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue; export "$E=$Q"; lo "$@"; r out "$P" $?',
+      `for P in $L; do case "$P" in ${NOT_LOWER_ALNUM}*|*${NOT_PROFILE}*|"") continue;; esac; Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue; export "$E=$Q"; lo "$@"; r out "$P" $?`,
       ...DELETE_ACCOUNT_FOLDER,
       '[ -e "$Q" ] && no still-there',
       'r removed "$P"; done',
-      'if [ "$O" = list ]; then for P in $(ls -A "$B"); do case "$P" in [!a-z0-9]*|*[!a-z0-9-]*|"") continue;; esac; if am "$B/$P" "$P"; then r left "$P"; elif aw "$B/$P" "$P"; then r old "$P"; elif ao "$B/$P" "$P"; then r elsewhere "$P"; fi; done; fi',
+      `if [ "$O" = list ]; then for P in $(ls -A "$B"); do case "$P" in ${NOT_LOWER_ALNUM}*|*${NOT_PROFILE}*|"") continue;; esac; if am "$B/$P" "$P"; then r left "$P"; elif aw "$B/$P" "$P"; then r old "$P"; elif ao "$B/$P" "$P"; then r elsewhere "$P"; fi; done; fi`,
       'r end ok',
     ]),
   },
@@ -1009,7 +1151,7 @@ const SPECS = {
     text: join([
       'N=$1; D=$2; I=$3; F=$4; H=$5; T=$6',
       ...CHECKS,
-      'case "$T" in *[!0-9]*|"") no bad-timeout;; esac',
+      `case "$T" in *${NOT_DIGIT}*|"") no bad-timeout;; esac`,
       ...LAUNCH,
       'exec "$P" run --nonce "$N" --timeout "$T"',
     ]),
@@ -1072,9 +1214,9 @@ const SPECS = {
       ...EXISTING,
       HEX,
       'umask 077',
-      'case "$X" in [!a-z]*|*[!a-z0-9-]*|"") no bad-program;; esac',
-      'case "$W" in *[!a-z0-9,-]*|"") no bad-words;; esac',
-      'case "$E" in [!A-Z]*|*[!A-Z0-9_]*|"") no bad-variable;; esac',
+      `case "$X" in ${NOT_LOWER}*|*${NOT_PROFILE}*|"") no bad-program;; esac`,
+      `case "$W" in *${NOT_PROFILES}*|"") no bad-words;; esac`,
+      `case "$E" in ${NOT_UPPER}*|*${NOT_VARIABLE}*|"") no bad-variable;; esac`,
       'S=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); [ -n "$S" ] || S=${SHELL:-/bin/sh}',
       'T=$A/cli-$N',
       'cl() { [ -d "$T" ] && rm -rf -- "${A:?}/cli-${N:?}"; }',

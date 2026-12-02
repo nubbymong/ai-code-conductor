@@ -3,6 +3,7 @@ import WindowPickerModal from './WindowPickerModal'
 import { ReservedLabel } from './command-bar/chips'
 import { reportSnapPaste } from '../utils/imagePaste'
 import { usePasteHintStore } from '../stores/pasteHintStore'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { SNAP_NO_DESKTOP_TEXT, isSnapNotCaptured } from '../../shared/snap-engine'
 import { isSnapPasteAnswer, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type SnapItem } from '../../shared/clipboard-paste'
 
@@ -58,6 +59,7 @@ function afterTwoFrames(): Promise<void> {
 
 export default function ScreenshotButton({ sessionId }: Props) {
   const [showDropdown, setShowDropdown] = useState(false)
+  useMenuOccludesNativePanes(showDropdown)
   const [dropdownPos, setDropdownPos] = useState<{ left: number; bottom: number } | null>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
   const [capturing, setCapturing] = useState(false)

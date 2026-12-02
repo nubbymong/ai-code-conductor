@@ -14,7 +14,11 @@
  *   script and the session's files are still written;
  * - CLIP_STAND_IN_WRAPPER puts the folder first on PATH after what the rc
  *   files set (a login shell's own ~/.profile here), and an empty PATH gets
- *   the folder alone.
+ *   the folder alone;
+ * - (2.1.3-beta.25 plan phase 5, aicc_planning#481) the `wlsock` read an
+ *   attach to a kept Codex session makes says `wl ok` only over a socket
+ *   private to the account in the session's folder, says each other case,
+ *   ends ok, and changes nothing.
  *
  * Each run has only HOME and PATH (and nothing of this process's own
  * environment). The scripts refuse a home under a folder its group or others
@@ -35,6 +39,7 @@ import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import * as net from 'net'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
 import { CLIP_STAND_IN_WRAPPER } from '../../../src/main/remote-helper/session'
 
@@ -71,7 +76,7 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
   /** A home laid out as Add leaves it: the device folder, its marker, this
    *  build's helper (a stand-in that prints its arguments), and a real
    *  `xclip` and `wl-paste` on the exec's PATH. */
-  function home(name: string): { home: string; tools: string; helper: string; store: string; session: (sid: string) => string; run: (sid: string, word: string) => ReturnType<typeof sh> } {
+  function home(name: string): { home: string; tools: string; helper: string; store: string; session: (sid: string) => string; run: (sid: string, word: string) => ReturnType<typeof sh>; read: (sid: string) => ReturnType<typeof sh> } {
     const h = path.join(root, name)
     const device = path.join(h, '.aicc', D)
     fs.mkdirSync(path.join(device, 'helper', G), { recursive: true, mode: 0o700 })
@@ -86,8 +91,85 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
       home: h, tools, helper, store: path.join(device, 'store'),
       session: (sid) => path.join(device, 'sessions', sid),
       run: (sid, word) => sh(['-c', scriptText('files'), 'aicc', N, D, I, sid, 'settings.json:2', G, word], { HOME: h, PATH: `${tools}:/usr/bin:/bin` }, '{}'),
+      // 2.1.3-beta.25 (aicc_planning#484): the read an attach to a kept session makes.
+      read: (sid) => sh(['-c', scriptText('standin'), 'aicc', N, D, I, sid], { HOME: h, PATH: `${tools}:/usr/bin:/bin` }),
     }
   }
+
+  /** Every path under `dir`, with its mode, sorted: what a read must leave as it was. */
+  const tree = (dir: string): string[] => fs.readdirSync(dir, { recursive: true }).map(String).sort().map((p) => `${p} ${mode(path.join(dir, p)).toString(8)}`)
+
+  it('the standin read of a kept session: clip ok over the stand-in the files exec wrote, and nothing changed', () => {
+    const h = home('read-ok')
+    expect(h.run(SID, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)
+    const before = tree(h.session(SID))
+    const r = h.read(SID)
+    expect(r.out, r.err).toBe(`AICC-RESULT ${N} clip ok\nAICC-RESULT ${N} end ok\n`)
+    expect(tree(h.session(SID))).toEqual(before)
+  })
+
+  // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): the data-control socket
+  // a holder makes for a Codex session, as `<session folder>/wl`, 0600.
+  it('the wlsock read: wl ok over a private socket of the account\'s in the session folder, and nothing changed; each other case said, and the script ends ok', async () => {
+    const h = home('wl')
+    const read = () => sh(['-c', scriptText('wlsock'), 'aicc', N, D, I, SID], { HOME: h.home, PATH: '/usr/bin:/bin' })
+    const said = (word: string) => `AICC-RESULT ${N} wl ${word}\nAICC-RESULT ${N} end ok\n`
+    expect(read().out).toBe(said('no-session-folder'))
+    const folder = h.session(SID)
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+    fs.chmodSync(path.dirname(folder), 0o700)
+    fs.chmodSync(folder, 0o700)
+    expect(read().out).toBe(said('no-socket'))
+    const wl = path.join(folder, 'wl')
+    fs.writeFileSync(wl, '', { mode: 0o600 })
+    expect(read().out).toBe(said('not-a-socket'))
+    fs.rmSync(wl)
+    // A socket path has a short limit: it is made beside the homes, then moved into place.
+    const made = path.join(root, 'wl.sock')
+    const server = net.createServer()
+    await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(made, resolve) })
+    try {
+      fs.renameSync(made, wl)
+      fs.chmodSync(wl, 0o666)
+      expect(read().out).toBe(said('not-private'))
+      fs.chmodSync(wl, 0o600)
+      const before = tree(folder)
+      const r = read()
+      expect(r.out, r.err).toBe(said('ok'))
+      expect(tree(folder)).toEqual(before)
+      // A link in the socket's place, to that socket.
+      const real = path.join(h.home, 'wl-real')
+      fs.renameSync(wl, real)
+      fs.symlinkSync(real, wl)
+      expect(read().out).toBe(said('link'))
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it('the standin read: no session folder, no bin/, a link in a script\'s place, or a script of another session, each said, and the script ends ok', () => {
+    const h = home('read-not')
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip no-session-folder\nAICC-RESULT ${N} end ok\n`)
+    expect(h.run(SID, 'none').out).toBe(`AICC-RESULT ${N} end ok\n`)
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip no-bin\nAICC-RESULT ${N} end ok\n`)
+    expect(fs.existsSync(path.join(h.session(SID), 'bin'))).toBe(false)
+    expect(h.run(SID, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)
+    const bin = path.join(h.session(SID), 'bin')
+    const target = path.join(h.home, 'target')
+    fs.writeFileSync(target, '#!/bin/sh\n', { mode: 0o700 })
+    fs.rmSync(path.join(bin, 'wl-paste'))
+    fs.symlinkSync(target, path.join(bin, 'wl-paste'))
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip no-script\nAICC-RESULT ${N} end ok\n`)
+    // Another session's scripts copied in: they name that session.
+    const OTHER = 'rmfedcba9876543210fedcba98765432'
+    expect(h.run(OTHER, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)
+    for (const t of ['xclip', 'wl-paste']) {
+      fs.rmSync(path.join(bin, t), { force: true })
+      fs.copyFileSync(path.join(h.session(OTHER), 'bin', t), path.join(bin, t))
+      fs.chmodSync(path.join(bin, t), 0o700)
+    }
+    expect(h.read(SID).out).toBe(`AICC-RESULT ${N} clip other-session\nAICC-RESULT ${N} end ok\n`)
+  })
 
   it('asked: bin/ and each script 0700, in the two-line form, and a script passes its arguments to the helper exactly', () => {
     const h = home('clip')

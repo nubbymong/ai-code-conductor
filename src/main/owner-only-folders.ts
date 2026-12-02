@@ -953,17 +953,27 @@ const SDDL_FILE_RIGHTS: Readonly<Record<string, number>> = {
   SD: 0x10000, RC: 0x20000, WD: 0x40000, WO: 0x80000,
 }
 
+/** Whether SDDL may write the user's own account as LA rather than by SID:
+ *  it does for the computer's built-in Administrator, the account with the
+ *  relative id 500. One rule for every reader of a saved list: sddlAccount
+ *  here, and the folder-rights step (account-profiles.ts). A domain's own
+ *  built-in Administrator has that relative id too, while LA is still this
+ *  computer's; both are administrators, who can take any folder anyway. */
+export function sddlMayNameUserLA(userSid: string): boolean {
+  return /^S-1-5-21-\d+-\d+-\d+-500$/.test(userSid)
+}
+
 /** The SID an SDDL account stands for: a SID as written; SYSTEM's and the
  *  Administrators group's fixed abbreviations as their SIDs; LA (the
  *  computer's built-in Administrator, which SDDL writes for that account) as
- *  the user only when the user is the account with that relative id (500);
- *  any other abbreviation as itself, another account, which the verdict
- *  refuses. */
+ *  the user only when the user is the account with that relative id (500;
+ *  sddlMayNameUserLA); any other abbreviation as itself, another account,
+ *  which the verdict refuses. */
 function sddlAccount(token: string, userSid: string): string {
   if (token.startsWith('S-1-')) return token
   if (token === 'SY') return OWNER_ONLY_SYSTEM_SID
   if (token === 'BA') return OWNER_ONLY_ADMINISTRATORS_SID
-  if (token === 'LA' && /^S-1-5-21-\d+-\d+-\d+-500$/.test(userSid)) return userSid
+  if (token === 'LA' && sddlMayNameUserLA(userSid)) return userSid
   return token
 }
 
@@ -1014,9 +1024,13 @@ export function folderReadFromSddl(sddl: string, userSid: string): FolderAclRead
 class NoNativeAnswer extends Error {}
 
 /** The SIDs of the accounts SDDL writes as a fixed abbreviation, which icacls
- *  is handed by SID (`*S-1-...`). One not here (LA, LG: this computer's own
- *  accounts) cannot be named to it. */
-const SDDL_WELL_KNOWN: Readonly<Record<string, string>> = {
+ *  is handed by SID (`*S-1-...`). LA and LG (this computer's own built-in
+ *  Administrator and Guest) are not here because their SIDs are relative to
+ *  this computer; icacls does take them back starred (`*LA`, measured
+ *  2026-12-01), and the folder-rights step names them that way. Also how the
+ *  folder-rights read-back (account-profiles.ts, aclEntriesFromSddl) names
+ *  these accounts. */
+export const SDDL_WELL_KNOWN: Readonly<Record<string, string>> = {
   AN: 'S-1-5-7', AO: 'S-1-5-32-548', AU: 'S-1-5-11', BA: OWNER_ONLY_ADMINISTRATORS_SID, BG: 'S-1-5-32-546', BO: 'S-1-5-32-551',
   BU: 'S-1-5-32-545', CG: 'S-1-3-1', CO: 'S-1-3-0', ED: 'S-1-5-9', IU: 'S-1-5-4', LS: 'S-1-5-19', NO: 'S-1-5-32-556',
   NS: 'S-1-5-20', NU: 'S-1-5-2', OW: 'S-1-3-4', PO: 'S-1-5-32-550', PS: 'S-1-5-10', PU: 'S-1-5-32-547', RC: 'S-1-5-12',

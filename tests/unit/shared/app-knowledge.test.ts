@@ -144,6 +144,9 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(k).toMatch(/or has run \(the same, and what it returned\)/)
     expect(k).toMatch(/for the attention dot, for its notification rules and to follow which conversation/)
     expect(k).not.toMatch(/only tells the app/)
+    // 2.1.3-beta.25: the first session can show a second Codex screen, an offer of a newer model.
+    expect(k).toContain("Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with.")
+    expect(k).not.toContain('either choice works')
   })
 })
 
@@ -246,7 +249,9 @@ describe('app knowledge and tips after P3.15', () => {
     // ADR-032 (2.1.3-beta.21): the assistant's own clipboard paste, in a session on this computer or a helper tab; no path typed anywhere.
     expect(t.body).toMatch(/Press \*\*Alt\+V\*\* in a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(\*\*Option\+V\*\* on a Mac\)\. The app never types the image's path: it presses the assistant's own paste key, and the assistant reads the clipboard itself, so the image shows as \[Image #1\] in its prompt/)
     expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
-    expect(t.body).toMatch(/A Claude Code tab through the session helper on a Linux machine \(a preview\) works the same way: the image goes to the machine first/)
+    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there too
+    // (release review: a preview in the app on Windows only).
+    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine \(a preview in the app on Windows\) works the same way: the image goes to the machine first/)
     // Over SSH on the usual path (ADR-032 decision 9) the fetch request stays, from outside the terminal.
     expect(t.body).toMatch(/On an SSH tab that does not run through the session helper, press \*\*Alt\+V\*\* with focus outside the terminal and the app asks Claude to fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
@@ -1821,13 +1826,14 @@ describe('surfaces for GPT-6-Sol and GPT-6-Luna, and the GPT-5.5 retirement', ()
     expect(beta3().find((c) => c.description === ROW)!.type).toBe('improvement')
   })
 
-  it('Known issues has the GPT-5.5 retirement, read exactly as written, in plain ASCII, after the Codex over SSH entry', () => {
+  it('Known issues has the GPT-5.5 retirement, read exactly as written, in plain ASCII, after the Codex on another machine entry', () => {
     const paras = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n')
     const at = paras.indexOf(ENTRY)
     expect(at, 'the entry is in Known issues and workarounds').toBeGreaterThan(-1)
     expect(ENTRY).toMatch(/^[\x20-\x7E]+$/)
     expect(paras[at - 1]).toBe('')
-    expect(paras[at - 2]).toMatch(/^Codex does not run over SSH in this release\./)
+    // 2.1.3-beta.25 plan phase 2: the entry that said Codex does not run over SSH now says what Codex on another machine has yet.
+    expect(paras[at - 2]).toMatch(/^Codex on another machine \(preview\): /)
   })
 
   it('names models and a choice the Codex picker offers, under the labels it shows, GPT-5.5 still among them', () => {
@@ -1994,7 +2000,9 @@ describe('2.1.1: the stable entry and its known issues', () => {
   it('the Codex lines say Codex is local only, and that a Claude session could already ask for a Codex review in 2.1.0', () => {
     expect(rows()[0]).toMatch(/^Codex is a full assistant beside Claude Code/)
     expect(rows()[0]).toContain('Codex sessions and reviews run on this computer only, not over SSH.')
-    expect(paraStarting('Codex does not run over SSH in this release.')).toBeDefined()
+    // 2.1.3-beta.25 plan phase 2: the known issue now says what Codex on another machine has yet (the 2.1.1 entry is history, unchanged).
+    expect(paraStarting('Codex on another machine (preview): ')).toBeDefined()
+    expect(paraStarting('Codex does not run over SSH in this release.')).toBeUndefined()
     expect(rows().find((d) => d.startsWith('Code review now works both ways:'))).toContain('a Codex session can ask for a Claude review, as a Claude session already could for a Codex review')
   })
 })
@@ -2822,6 +2830,28 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
     expect(k).toContain('so none of them takes a picture through the helper.')
+    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there takes pictures now.
+    expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the Windows app to a Linux machine only.')
+    expect(k).not.toContain('takes no picture yet')
+    const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says Codex did not show the picture within 10 seconds')!
+    expect(codex).toContain('the commands Codex runs can read the picture as Codex does, and the session\'s socket serves one reader at a time')
+    expect(codex).toContain('Workaround: press Alt+V again once that command finishes.')
+    expect(codex).toContain('a session the machine kept (SSH Persistent) needs End first')
+    const m = body('machines')
+    expect(m).toContain("A Codex session on a Linux machine takes pictures the same way: its picture goes to the machine as above, then the app presses Ctrl+V, Codex's own paste key there, and types the sentence only once Codex shows [Image #1] on the screen that machine drew.")
+    expect(m).toContain('There a picture goes as a PNG of up to 20 MB, never as a JPEG.')
+    // Fix round 1 (review MAJOR 1 and 2): the strip and the card name it, and only a
+    // current reading of the account on this computer draws its bars.
+    expect(body('remote-sessions')).toContain("Its status line, and its card in the sidebar, also name the Codex account it runs on there: the name of your Codex account it runs on, with the email Codex there is signed in as when you point at it, or, on the machine's own Codex sign-in, that email, read at each start from Codex's own sign-in file there (that one field, never the whole file).")
+    expect(body('remote-sessions')).toContain("Its 5-hour and weekly bars are Codex's own figures from that machine. On one of your Codex accounts, while this computer has a current reading of that account (for example, while a Codex session on this computer uses it), they show that reading instead, with the account's limits by model, never read on the machine; otherwise a note beside them says Model limits: not available.")
+    expect(body('remote-sessions')).not.toContain('as this computer last read them')
+    // Fix round 1 (review NIT 5): only what was tried is said to be tried.
+    expect(k).toContain("Paste into a Claude Code tab there was tried on a Linux x86-64 machine. For a Codex session there, only the session helper's part (the socket Codex reads the picture from) was tried on such a machine; a whole paste from the app into Codex there has not been tried yet.")
+    expect(k).not.toContain('It was tried on a Linux x86-64 machine')
+    for (const text of [codex, m, body('remote-sessions')]) {
+      expect(text).not.toMatch(/—/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
     expect(k).not.toContain('so none can take a picture')
     expect(k).toContain('Workaround: a tab on the usual SSH path (one that does not run through the session helper) still takes a picture: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection.')
   })
@@ -2829,7 +2859,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
     const tools = body('tools')
     expect(tools).not.toContain('Code review runs in local sessions only')
-    expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, which runs on that machine (see Code review between Claude and Codex).')
+    expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, and a Codex session through it for a Claude review, each run on that machine (see Code review between Claude and Codex).')
   })
 
   it('says a review from a helper tab runs on its machine, on Linux x86-64, and what is refused', () => {
@@ -2845,32 +2875,147 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('known-issues')).not.toContain('reviews do not yet run on a remote session')
     const review = body('code-review')
     expect(review).toContain("that review runs on the tab's machine, not on this computer")
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a Claude review from a Codex session there.
+    expect(review).toContain("A Codex session through the session helper on a Linux machine can ask for a Claude review the same way, and that review runs on the session's machine too.")
+    expect(review).toContain("The review uses that machine's own Claude Code sign-in, not one of your Claude accounts signed in there")
+    expect(review).toContain('the last Check of that machine found Claude Code there')
+    expect(own).toContain("it uses that machine's own Claude Code sign-in, a session on a machine whose last Check found no Claude Code is not offered it")
     expect(review).toContain('Nothing falls back to this computer')
     expect(review).not.toContain('runs on this computer only')
   })
 
-  it('Codex runs on this computer only as a session; a review from a helper tab is the one exception, said where Codex is described', () => {
-    expect(body('codex')).toContain('In this release, Codex sessions run on this computer only, not over SSH.')
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // machine through the session helper only; the known issue says what such a
+  // session has yet, and the rest stays named until phases 3 to 5 land.
+  it('Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
+    expect(body('codex')).not.toContain('In this release, Codex sessions run on this computer only, not over SSH.')
+    expect(body('codex')).toContain('Codex sessions run on this computer, and, with the remote sessions preview on, a Codex config can also run on a Linux machine you added on the Machines page, through the session helper only')
+    expect(body('codex')).toContain("on that machine's own Codex sign-in")
+    expect(body('codex')).toContain('it never takes the usual SSH path')
     expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
-    const k = issue('Codex does not run over SSH in this release.')!
-    expect(k).toContain('Codex sessions run on this computer only')
-    expect(k).not.toContain('Codex sessions and Codex reviews run on this computer only')
-    expect(k).toContain('A Claude Code tab through the session helper can still ask for a Codex review that runs on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
+    expect(body('sessions')).not.toContain('Codex is local-only')
+    expect(body('remote-sessions')).toContain('A Codex config whose Connection is SSH or SSH Persistent runs through the session helper the same way, and only that way')
+    // 2.1.3-beta.25 plan phase 3: a Codex session through the session helper is watched too.
+    expect(body('session-watchdog')).toContain("for Codex sessions on this computer or through the session helper on a Linux machine (there it arms once the session first shows, and types a retry only while Codex's own input box and status bar are on the screen that machine drew)")
+    expect(body('session-watchdog')).not.toContain('not yet for a Codex session through the session helper on another machine')
+    expect(issue('Codex does not run over SSH in this release.')).toBeUndefined()
+    // Fix round 1: a Codex-only machine passes its Check (finding 5), and a
+    // restored tab carries on with its conversation (finding 6).
+    // Review round 2 (finding 4): only a tab the session helper keeps says to
+    // install Claude Code there; any other takes the usual SSH path.
+    expect(body('remote-sessions')).toContain('A machine with Codex and no Claude Code passes its Check too: a Claude Code tab for it takes the usual SSH path, and one whose session the session helper keeps starts nothing and says to install Claude Code there.')
+    expect(body('remote-sessions')).not.toContain('a Claude Code tab on it says to install Claude Code there')
+    expect(body('remote-sessions')).toContain('With its hooks trusted, Restart, an SSH Persistent session started again after its machine lost it, and a tab the app brings back when it starts again carry on with the conversation it was on.')
+    // Review round 2 (finding 3): Codex's own review of the hooks on each
+    // machine, again after a new session helper there, and what is lost without it.
+    expect(body('remote-sessions')).toContain("The first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Codex records that trust per account, in the account's own folder there. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, its status line stays empty, and Restart and a restart of the app may not carry on with the conversation it was on.")
+    // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
+    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
+    expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview in the app on Windows), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
+    const k = issue('Codex on another machine (preview): ')!
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
+    expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
+    expect(k).not.toContain('Codex accounts signed in on the machine')
+    // Fix round 1: what it has now (findings 3 and 6).
+    expect(k).toContain('its conversation across Restart and across a restart of the app')
+    expect(k).toContain('its hook events (the attention mark when Codex asks for approval among them, and canvas notes held to the end of Codex')
+    // Review round 2 (finding 3): the hooks review that comes back with a new session helper.
+    expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), because Codex records that trust per account, and again for the first after an app update brings a new session helper there")
+    expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
+    // 2.1.3-beta.25 plan phase 3: what it has now, and what it has not yet.
+    expect(k).toContain("its status line (the model, effort, tokens, context window and limits, read after each of its hook events from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, the model pill (Codex's own model and effort picker) and Plan mode's /plan, each typed only while Codex waits at an empty prompt")
+    expect(k).toContain('just after you pick another model in Codex')
+    expect(k).toContain('the Agent Canvas, the in-app browser and the vision browser each act for that tab')
+    expect(k).not.toContain('Not there yet: its status line')
+    expect(k).not.toContain("Plan mode's /plan included")
+    expect(k).not.toContain('Compact and the model pill (they type from')
+    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): the account name and weekly bars, and
+    // image paste and Snap, are there now, so nothing is left on the not-yet list.
+    expect(k).not.toContain('Not there yet')
+    expect(k).toContain("It also has its account name, the limits by model of one of your Codex accounts while this computer has a current reading of that account, and image paste and Snap (see The Machines page, Pictures and reviews).")
+    // Fix round 1 (review MAJOR 2): never "weekly bars as this computer last read them".
+    expect(k).not.toContain("that account's weekly bars")
+    expect(k).not.toContain('it is not enabled for that session')
+    // Fix round 1: the note above the terminal when Plan mode's /plan was not typed is there now.
+    expect(k).not.toContain("a note above the terminal when Plan mode's /plan could not be typed")
+    expect(k).toContain("Plan mode's /plan goes in at Codex's first ready prompt only, as on this computer: if you type, or a turn starts, first, or the prompt does not come within two minutes, a note above the terminal says Plan mode is not on and that the session started read-only.")
+    expect(k).toContain('Workaround: ')
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): reviews go both ways on the machine now.
+    expect(k).not.toContain('reviews asked for from it')
+    // Phase 4 merge review (finding 2): Codex accounts sign in on machines now
+    // (each machine's card lists them), so the known issue that said they could not is gone.
+    expect(body('known-issues')).not.toContain('Codex accounts cannot be signed in on machines yet')
+    expect(body('known-issues')).not.toContain('The Machines page lists no Codex accounts.')
+    // Fix round 1: a Codex session through the helper starts on its config's Codex
+    // account, signs in with Codex's own device sign-in, and has Switch Account;
+    // a Claude review there needs a Claude Code version the app runs.
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all).toContain("and a Codex session through the session helper on its config's Codex account (or, for a config with no account, on the machine's own Codex sign-in)")
+    expect(all).toContain("for a Codex account it runs Codex's own device sign-in there, and you approve its code in a browser")
+    expect(all).toContain("a Codex session's lists its Codex accounts, never this computer's own Codex sign-in, which no machine signs in")
+    expect(all).toContain('Where the version of Claude Code there did not read at that Check, or is older than the app runs, the review is refused and the reply says why, with nothing run')
+    // Fix round 2: a config on a Codex account that starts no session here starts none there either.
+    expect(all).toContain('A Codex config on a Codex account that starts no session on this computer now (made inactive or archived, or one that needs attention in Settings, Accounts) starts nothing on its machine either, even while it is signed in there: the tab says the account needs attention, and the session dialog marks it Needs attention. A session kept for such a tab on its machine until you end it (an SSH Persistent tab) is still re-attached when the tab opens again, because that starts nothing new.')
+    expect(k).toContain('A Codex session there can ask for a Claude review, and a Claude Code tab through the session helper for a Codex review, each run on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
+    for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
+      expect(text).not.toMatch(/—/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
     // The User Guide's Codex paragraph says the same limit (C-9): an arm64
     // machine refuses the review (codex-review-remote.ts REMOTE_REVIEW_PROVEN).
     const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
-    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead; see Code review between Claude and Codex.')
+    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead, and so does a Claude review asked for from a Codex session there; see Code review between Claude and Codex.')
     expect(guide).not.toContain('through the session helper on a Linux machine (a preview) runs on that machine instead')
+  })
+
+  // 2.1.3-beta.25 copy round: on another machine the app reads Codex's ready prompt by the
+  // session's own model (tabModels), so Try new model leaves its prompt buttons, canvas notes,
+  // Compact, model pill and Plan mode launch unable to reach the prompt until the first message.
+  // The copy steers to Use existing model and a known issue says what Try new model costs there.
+  // Last recheck of the round: picture paste and Snap go through the same check (helper-route.ts
+  // -> session-input pasteFromClipboard -> run-screen-doors.ts -> submitCodexClipboard, with
+  // footerModelsOf), so the entry names them; and a config on Default: follows Codex (model '',
+  // dropped by tabModels, so footerRe(null) takes any model) is not affected, so it says so.
+  // The integration recheck split the picture part: Snap and Alt+V with the focus outside the
+  // terminal wait for a ready composer and type nothing, while Alt+V or Ctrl+V in the terminal
+  // types the key at once and so does paste the picture; only the app's own reading fails.
+  it('Codex\'s offer of a newer model: the remote copy says to choose Use existing model, and a known issue says what Try new model costs there', () => {
+    const choice = "Codex may also offer a newer model in an account's first session: choose Use existing model to keep the model the session was set up with."
+    expect(body('remote-sessions')).toContain(choice)
+    expect(issue('Codex on another machine (preview): a Codex session on a Linux machine runs through the session helper only')!).toContain(choice)
+    const k = issue('Codex on another machine (preview): if ')!
+    expect(k).toBeDefined()
+    expect(k).toContain("if a config set to a model (not Default: follows Codex) starts an account's first session there, Codex offers a newer model and you choose Try new model")
+    expect(k).toContain('A config on Default: follows Codex names no model, so its sessions are not affected.')
+    expect(k).toContain("the app's prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact, the model pill and a Plan mode launch cannot reach Codex's prompt there until you send your first message in that session")
+    // Integration recheck: a press in the terminal types the key at once (helper-route.ts passes
+    // no sentence, session-screen.ts writes the key without a ready check), so Codex pastes the
+    // picture, but codexComposerDraft reads null under the new model's footer and the app then
+    // says Codex did not show it. The entry says so, and says not to press again.
+    expect(k).toContain("A picture pasted with Alt+V or Ctrl+V in the terminal does reach Codex's prompt, but the app does not recognise the prompt either, so it says Codex did not show the picture: do not press Alt+V again, or the picture is pasted twice.")
+    expect(k).not.toContain('picture paste (Alt+V, Ctrl+V)')
+    expect(k).toContain('Workaround: send one message in that session, and the prompt buttons, canvas notes, Alt+V with the focus outside the terminal, Snap, Compact and the model pill work again')
+    expect(k).toContain('next time, choose Use existing model.')
+    // The Ask Conductor on Codex entry names the questions Codex can show as askConductor.ts does.
+    expect(issue('Ask Conductor on Codex cannot pass on emoji')!).toContain('so you can first answer a question Codex shows (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval).')
+    for (const text of [body('remote-sessions'), k]) {
+      expect(text).not.toMatch(/\u2014/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+      expect(text).not.toContain('either choice works')
+    }
   })
 
   it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
     const m = body('machines')
-    expect(m).toContain("Pictures and reviews in a Claude Code tab through the helper (part of the remote sessions preview, from the Windows app to Linux machines).")
+    // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
+    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview, from the Windows app to Linux machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
+    expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
     expect(m).toContain('After an app update, press Check for the machine once')
     expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine (Linux x86-64 so far)')
-    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), as Code review between Claude and Codex says.')
+    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), and so does a Claude review asked for from a Codex session there, as Code review between Claude and Codex says.')
   })
 
   it('the Feature Guide says Send to all sessions from a right-click, and where it is greyed out', () => {
@@ -2903,13 +3048,46 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // reads as one asking (C-12).
   // 2.1.3-beta.23 (aicc_planning#464): the card note is the Machines page's
   // How remote tabs work now; its last point says what the preview lacks.
-  it('the remote switch text and the How remote tabs work note say Codex sessions, and the review that runs on the machine', () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex sessions are no
+  // longer on the not-yet list; a Codex config runs through the helper only.
+  it('the remote switch text and the How remote tabs work note say a Codex config runs through the helper only, and the review that runs on the machine', () => {
     const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
-    for (const text of [tail, REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
-      expect(text).toContain('and Codex sessions (a Codex review asked for from a Claude Code tab through the helper runs on the machine, on Linux x86-64 so far).')
+    const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
+    for (const text of [tail, notYet]) {
+      // Phase 4 merge review (finding 4): a Claude review asked for from a Codex
+      // session there runs on the machine too (claude-review-remote.ts, the same proof).
+      expect(text).toContain('and macOS and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('through the helper runs on the machine, on Linux x86-64 so far')
+      expect(text).not.toContain('and Codex sessions')
       expect(text).not.toContain('a Codex review asked for from such a tab')
       expect(text).not.toMatch(/and Codex\.(\s|$)/)
     }
+    for (const text of [tail, REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
+      // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
+      expect(text).toContain("A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine's own Codex sign-in)")
+      expect(text).toContain('nothing starts and the tab says what to change')
+    }
+    for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
+    // Plan phase 3 fix round 1: what a Codex config has there now.
+    // Plan phase 5 (aicc_planning#481): its account name and weekly bars, and image paste
+    // and Snap, are there now too, so the not-yet list is gone. Fix round 1 (review
+    // MAJOR 2): the bars of its limits by model are this computer's current reading only.
+    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill, Plan mode, its account name, the limits by model of its Codex account while this computer has a current reading of that account, and image paste and Snap;")
+    expect(tail).not.toContain('weekly bars')
+    expect(tail).not.toContain('not yet its account name')
+    expect(tail).not.toContain('or image paste;')
+    expect(tail).not.toContain('Codex accounts or reviews')
+    expect(tail).not.toContain('and its hooks so far')
+  })
+
+  // aicc_planning#475 (2.1.3-beta.25, with its review): only a Check removes
+  // a session's files a quit left on a machine, at most 1024 at once, and
+  // its message names them; the start-up list removes none of them.
+  it('the Remote sessions reference says only a Check removes the files a quit left, and that listing a machine\'s sessions removes none of them', () => {
+    const remote = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').find((p) => p.startsWith('Remote sessions through the session helper is a preview on Windows'))!
+    expect(remote).toContain('so the next Check on the Machines page removes any that a quit or a dropped connection left, up to 1024 at one Check with any more at the next, and its message says how many sessions\' files it removed and their size)')
+    expect(remote).toContain('listing a machine\'s sessions (at the app\'s start, or when the Machines page opens) removes none of them,')
+    expect(remote).not.toMatch(/next start, or a Check|removes nothing/)
   })
 
   it('the summary lines limit a review on a machine to Linux x86-64', () => {
@@ -2922,7 +3100,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {
     const ids = TIPS_LIBRARY.map((x) => x.id)
-    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine']) expect(ids, id).toContain(id)
+    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine']) expect(ids, id).toContain(id)
     const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-picture-ctrl-v')!.variants.primary.body
     expect(ctrl).toContain('With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture')
     expect(ctrl).toContain('With text on the clipboard, **Ctrl+V** pastes the text, as before.')
@@ -2932,7 +3110,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const texts = [
       body('draw'), body('shortcuts'), body('machines'), body('code-review'), body('codex'), body('remote-sessions'),
       ...NEW_ISSUES.map((s) => issue(s) ?? ''),
-      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
+      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
     ]
     for (const text of texts) {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)
@@ -3081,10 +3259,41 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
  */
 describe('a held terminal and a frozen app (aicc_planning#473)', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself', () => {
-    expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end, one the app took over after a crash or an update included: once the app answers again, its tab shows it again with what it printed meanwhile. A terminal that a version before 2.1.3-beta.24 started is not kept this way. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, with a note above it saying so. A partner terminal starts again by itself: the session beside it is left as it is.")
+  it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself, and one lost again within the minute is not restarted, the note saying so (aicc_planning#479)', () => {
+    expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end, one the app took over after a crash or an update included: once the app answers again, its tab shows it again with what it printed meanwhile. A terminal that a version before 2.1.3-beta.24 started is not kept this way. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, with a note above it saying so. Lost again within that minute, it is not restarted, and the note above it says so: use Restart to start it again. A partner terminal starts again by itself: the session beside it is left as it is.")
   })
-  it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, its partner terminal left running with its output', () => {
-    expect(body('machines')).toContain("Such a session does not survive a crash yet. While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, with a note above it saying so: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. A partner terminal that still runs is left running, its output still on screen.")
+  it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, one lost again within the minute is not restarted, the note saying so (aicc_planning#479), and its partner terminal left running with its output', () => {
+    expect(body('machines')).toContain("Such a session does not survive a crash yet. While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, with a note above it saying so: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. Lost again within that minute, it is not restarted, and the note above it says so: use Restart to start it again. A partner terminal that still runs is left running, its output still on screen.")
+  })
+  it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart (aicc_planning#479)', () => {
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.agent-sessions-helper')!.variants.primary
+    expect(tip.body).toContain("If a tab's session was lost all the same, the tab starts it again by itself, at most once a minute, with a note above it, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted, and the note says to use **Restart**.")
+  })
+})
+
+/**
+ * 2.1.3-beta.25 (aicc_planning#497): a classic right-click with nothing
+ * selected pastes only on the input line; anywhere else in the terminal it
+ * opens the terminal menu. The Feature Guide (and Ask Conductor) says so, as
+ * the Settings help line does.
+ */
+describe('right-click paste only on the input line (aicc_planning#497)', () => {
+  const shortcuts = () => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'shortcuts')!.body
+  it('the shortcuts section says where a right-click pastes and that anywhere else opens the menu', () => {
+    expect(shortcuts()).toContain('With nothing selected, a right-click on the input line pastes the clipboard\'s text straight in: the row the cursor is on, or any row of the box an assistant draws around its prompt, borders included.')
+    expect(shortcuts()).toContain('A right-click anywhere else in the terminal (the output above, a blank row, the pane\'s edge or its scrollbar) never pastes; it opens the terminal menu, with Copy, Paste and Repaint terminal, so Paste there is one more click.')
+  })
+  // Several lines open the menu only when the program has NOT turned on
+  // bracketed paste (blindPasteNeedsMenu); bash, zsh and fish turn it on at their
+  // prompt, so they paste straight in. The old wording said "a plain shell
+  // prompt", which is false for those shells.
+  it('the shortcuts section ties the several-lines menu to bracketed paste, not to a plain shell', () => {
+    expect(shortcuts()).toContain('Text of several lines going to a prompt that would run each line as it arrives (one that has not turned on bracketed paste) opens the menu first, so nothing runs unasked.')
+    expect(shortcuts()).not.toContain('going to a plain shell prompt')
+  })
+  it('the Settings help line for Classic terminal copy/paste says the same, and no longer that any right-click pastes', () => {
+    const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
+    expect(settings).toContain('with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes.')
+    expect(settings).not.toContain('right-click with nothing selected to paste')
   })
 })

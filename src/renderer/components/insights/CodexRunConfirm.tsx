@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import type { InsightsAccountChoice } from './insightsAccounts'
 import { externalSignInRetiring } from '../../stores/providerAccountsStore'
 
@@ -32,6 +33,7 @@ export interface CodexRunConfirmProps {
  */
 export default function CodexRunConfirm({ choice, onRun, onCancel, trigger }: CodexRunConfirmProps) {
   const [ticked, setTicked] = useState(false)
+  useMenuOccludesNativePanes()
   const ref = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLInputElement>(null)
   const dismiss = useCallback(() => {

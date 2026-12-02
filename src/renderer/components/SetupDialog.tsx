@@ -25,6 +25,7 @@ import { PathHintNotice, pathHintIsNote } from '../onboarding/PathHintNotice'
 import { installTerminalOptions } from '../utils/commandTerminal'
 import { generateId } from '../utils/id'
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
+import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 
 interface Props {
   /** `{ codexOnly: true }` when the user continued without Claude Code
@@ -193,6 +194,10 @@ function SetupHero({ titleId, mark, title, subtitle, big }: {
 }
 
 export default function SetupDialog({ onComplete, initialStep }: Props) {
+  // Every screen of setup, the Loading one included, fills the window: the native
+  // panes step aside for as long as it is up (the steps hold it again through their
+  // DialogOverlay; this one covers the Loading frame, which has no overlay).
+  useOccludesNativePanes()
   const [step, setStep] = useState(initialStep || 1)
   const [dataDir, setDataDir] = useState('')
   const [resourcesDir, setResourcesDir] = useState('')

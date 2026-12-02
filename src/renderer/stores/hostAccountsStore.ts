@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { HostAccountNotice, HostAccountsState, HostLaunchRefusal, HostMachineAccounts } from '../../shared/host-accounts'
 import type { RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
+import type { ProviderId } from '../../shared/types'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { useSessionStore } from './sessionStore'
 import { hostElsewhere, hostLaunchable, machineLabel, type AdoptTab } from '../utils/hostAccounts'
 
@@ -28,6 +30,9 @@ export type HostNoticeKind = 'launch' | 'switch'
 /** One not-signed-in notice. */
 export interface HostNotice {
   kind: HostNoticeKind
+  /** 2.1.3-beta.25 plan phase 4: the tab's provider, whose accounts the
+   *  notice names and signs in. Absent: Claude Code's. */
+  provider?: ProviderId
   /** The tab it is about. */
   sessionId: string
   did: string
@@ -102,8 +107,11 @@ interface HostAccountsStore {
   switchOn: boolean
   /** The added machines, as the Machines page lists them. */
   machines: RemoteMachineView[]
-  /** Each machine's accounts, by device id. */
+  /** Each machine's Claude Code accounts, by device id. */
   byDid: Record<string, HostMachineAccounts>
+  /** 2.1.3-beta.25 plan phase 4: each machine's accounts of every provider,
+   *  by provider, then device id (hostAccountsOf). */
+  byProvider: Record<string, Record<string, HostMachineAccounts>>
   /** The machines were read once this run. */
   loaded: boolean
   notices: HostNotice[]
@@ -172,6 +180,7 @@ const INITIAL = {
   switchOn: false,
   machines: [] as RemoteMachineView[],
   byDid: {} as Record<string, HostMachineAccounts>,
+  byProvider: {} as Record<string, Record<string, HostMachineAccounts>>,
   loaded: false,
   notices: [] as HostNotice[],
   waiting: [] as HostWaiting[],
@@ -206,13 +215,24 @@ export const useHostAccountsStore = create<HostAccountsStore>((set, get) => ({
 
   setAccounts: (state) => {
     const byDid: Record<string, HostMachineAccounts> = {}
-    for (const m of state.machines ?? []) if (m && typeof m.did === 'string') byDid[m.did] = m
-    set({ byDid })
+    const byProvider: Record<string, Record<string, HostMachineAccounts>> = {}
+    for (const m of state.machines ?? []) {
+      if (!m || typeof m.did !== 'string') continue
+      // 2.1.3-beta.25 phase 4: one entry per machine for each provider's accounts.
+      const p = m.provider ?? DEFAULT_PROVIDER_ID
+      byProvider[p] = { ...byProvider[p], [m.did]: m }
+      if (!m.provider) byDid[m.did] = m
+    }
+    set({ byDid, byProvider })
   },
 
   applyAccounts: (m) => {
     if (!m || typeof m.did !== 'string') return
-    set((s) => ({ byDid: { ...s.byDid, [m.did]: m } }))
+    const p = m.provider ?? DEFAULT_PROVIDER_ID
+    set((s) => ({
+      ...(m.provider ? {} : { byDid: { ...s.byDid, [m.did]: m } }),
+      byProvider: { ...s.byProvider, [p]: { ...s.byProvider[p], [m.did]: m } },
+    }))
   },
 
   openNotice: (n) => set((s) => ({
@@ -291,6 +311,12 @@ export function resetHostAccountsStore(): void {
   useHostAccountsStore.setState({ ...INITIAL })
 }
 
+/** 2.1.3-beta.25 plan phase 4: machine `did`'s accounts of `provider`
+ *  (absent: Claude Code's), as its last read found them. */
+export function hostAccountsOf(s: Pick<HostAccountsStore, 'byProvider'>, provider: ProviderId | undefined, did: string): HostMachineAccounts | undefined {
+  return s.byProvider[provider ?? DEFAULT_PROVIDER_ID]?.[did]
+}
+
 /** The notice a launch refusal asks (frame 2), or null: a refusal for a
  *  machine whose accounts could not be read says so in its tab and asks
  *  nothing here (its choices would not hold: nothing is known there). */
@@ -303,6 +329,8 @@ export function noticeOfRefusal(sessionId: string, r: HostLaunchRefusal, label?:
   if (r.state !== 'not-signed-in' && r.state !== 'someone-else') return null
   return {
     kind: 'launch',
+    // 2.1.3-beta.25 phase 4: whose accounts it names (a Codex session's are Codex's).
+    ...(r.provider ? { provider: r.provider } : {}),
     sessionId,
     did: r.did,
     // The machine's short name when its card is known here, else main's.
@@ -330,11 +358,13 @@ export function handleHostAccountNotice(n: HostAccountNotice): void {
     if (!s || s.remoteAccountSignIn) return
     const m = store.machines.find((x) => x.did === n.refusal?.did)
     const kept = s.remoteVia === 'helper' && s.sshConfig?.detachable !== false
+    // 2.1.3-beta.25 phase 4: the read of the tab's own provider's accounts there.
+    const acc = hostAccountsOf(store, n.refusal?.provider, n.refusal?.did ?? '')
     const notice = noticeOfRefusal(n.sessionId, n.refusal, m ? machineLabel(m) : undefined, {
       carry: startCarried(n.sessionId) || kept,
-      elsewhere: hostElsewhere(store.byDid[n.refusal?.did ?? ''], n.refusal?.profileId ?? ''),
+      elsewhere: hostElsewhere(acc, n.refusal?.profileId ?? ''),
       // Round 3 (R3-1): the machine's read decides as the cards decide.
-      ...(store.byDid[n.refusal?.did ?? '']?.readAt != null && store.byDid[n.refusal?.did ?? '']?.mayBeEarlierInstall !== true ? { adoptable: false } : {}),
+      ...(acc?.readAt != null && acc?.mayBeEarlierInstall !== true ? { adoptable: false } : {}),
     })
     if (notice) store.openNotice(notice)
     return

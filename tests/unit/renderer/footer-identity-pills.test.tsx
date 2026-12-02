@@ -165,6 +165,21 @@ describe('liveIdentityUsage (usage track MP5)', () => {
     }
   })
 
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex session on
+  // another machine runs on that machine's own sign-in, so it is counted under
+  // no account of this computer: not the default's, nor one a record names.
+  it('a Codex session on another machine is counted under no account of this computer', () => {
+    const out = liveIdentityUsage([
+      codex({ sessionType: 'ssh', usageBuckets: cxBuckets(90, 90) } as Partial<Session>),
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+      claude('b@x.com', { rateLimitCurrent: 1 }),
+    ], profiles, aliases, overrides, snapshot)
+    expect(out.map((i) => i.name)).toEqual(['Bravo'])
+    // The same session on this computer is the default's, as before.
+    const here = liveIdentityUsage([codex({ sessionType: 'local', usageBuckets: cxBuckets(90, 90) } as Partial<Session>)], profiles, aliases, overrides, snapshot)
+    expect(here.map((i) => [i.name, i.count])).toEqual([['Ann', 1]])
+  })
+
   it('two Codex accounts with nothing reported: "per token" only when both are; "no reading" when neither will report; none while one still may', () => {
     const word = (sessions: Session[]) => liveIdentityUsage(sessions, profiles, aliases, overrides, snapshot).find((i) => i.name === 'Ann')!.groups[0].word
     expect(word([codex({ providerAccountId: 'cx-5' }), codex({ providerAccountId: 'cx-7' })])).toBe('per token')

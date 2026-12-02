@@ -41,7 +41,10 @@
 // Claude Code marker whose type request was already sent (at most one per
 // session, the one at the head of its chain): the renderer may still type it.
 // Its canvas is told it was not sent all the same, and main logs the late
-// answer (claude-marker-typing.ts).
+// answer (claude-marker-typing.ts). 2.1.3-beta.25 (aicc_planning#484): a
+// Claude Code marker whose line is typed in an SSH Persistent tab through the
+// session helper, and whose Enter still goes as that tab lets go of its
+// session, is not told then: it is sent, or told once its Enter did not go.
 //
 // Not every marker that does not reach the agent reaches a canvas. These are
 // dropped with a log line only, and no canvas is told:

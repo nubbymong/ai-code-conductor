@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
-import { handOffAskQuestion, submitPrompt, type PromptButtonMode } from '../session-input'
+import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
 import { ASK_HELP_FOLDER_FAILED } from '../../shared/ask-conductor-provider'
 import { getResourcesDirectory } from './setup-handlers'
@@ -779,6 +779,14 @@ const promptSubmitSchema = z.object({
   text: z.string().min(1).max(PROMPT_BUTTON_MAX_CHARS),
 }).strict()
 
+/** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): `pty:submitCommand`'s
+ *  payload: the session and one of the two CLI commands the status strip and
+ *  the command bar type (CliBarCommand), exactly; strict. */
+const cliCommandSchema = z.object({
+  sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  command: z.enum(['/compact', '/model']),
+}).strict()
+
 /** #333: Settings, Custom Commands, "Prompt buttons": type only when the
  *  saved settings say exactly 'type'; anything else sends (the default). */
 export function promptButtonModeIn(settings: unknown): PromptButtonMode {
@@ -865,6 +873,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!parsed.success) return { outcome: 'not-sent', reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
     return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode())
+  })
+
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+  // strip) or the model pill (the command bar) on a Codex session on another
+  // machine through the session helper: main types the command by the run
+  // screen's rule, reading the holder's screen there (session-input
+  // submitCliCommand), never as a raw write. The app's window only; only
+  // /compact and /model; a partner terminal's id is refused (it runs no CLI).
+  ipcMain.handle(IPC.PTY_SUBMIT_COMMAND, async (e, args: unknown): Promise<SubmitTextResult> => {
+    if (!fromApp(e)) return { delivered: false, reason: 'session-gone' }
+    const parsed = cliCommandSchema.safeParse(args)
+    if (!parsed.success) return { delivered: false, reason: 'refused-text' }
+    if (isPartnerPtyId(parsed.data.sessionId)) return { delivered: false, reason: 'session-gone' }
+    return submitCliCommand(parsed.data.sessionId, parsed.data.command)
   })
 
   // The body of pty:spawn. `claim` holds the one-at-a-time gate's ticket for this
@@ -1003,15 +1025,19 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // WP2: a spawn that is to run on another machine is refused HERE, before
     // anything is installed, loaded or leased for it, when its provider's
     // sessions do not run there -- by the provider's `session.ssh` capability,
-    // not its name, so every provider is asked the same question (Codex runs
-    // on this computer only in this release). Asked about the provider an SSH
-    // launch starts and, for a terminal tab over SSH, about the one it names
-    // when it names one: pty-manager refuses every Codex SSH spawn, so nothing
-    // is prepared for one. With no accounts service to ask, the registry's own
-    // declaration answers, so a provider that declares sessions on another
-    // machine is not refused for want of the service, and one that declares
-    // none (or is not registered) still is.
-    const codexSession = options?.provider === 'codex' && !options.shellOnly
+    // not its name, so every provider is asked the same question. Asked about
+    // the provider an SSH launch starts and, for a terminal tab over SSH,
+    // about the one it names when it names one. With no accounts service to
+    // ask, the registry's own declaration answers, so a provider that declares
+    // sessions on another machine is not refused for want of the service, and
+    // one that declares none (or is not registered) still is.
+    // 2.1.3-beta.25 phase 2 (aicc_planning#481): Codex declares them, through
+    // the session helper only (pty-manager's SSH branch never starts it the
+    // usual way). Nothing of this computer's Codex is prepared for such a
+    // spawn: no account lease, realm or executable here. It runs on its Codex
+    // account signed in on the machine (its providerAccountId, bound there by
+    // remote-helper/index.ts, plan phase 4), or on the machine's own sign-in.
+    const codexSession = options?.provider === 'codex' && !options.shellOnly && !options.ssh
     const remoteProvider = options?.ssh ? (options.provider ?? launchProvider) : null
     if (remoteProvider) {
       const service = getAccountsService()
@@ -1209,7 +1235,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // leased and prepared by the accounts service, which refuses visibly
       // rather than fall back to another account or the ambient home. The
       // lease passes to pty-manager with the spawn; until pty-manager takes it,
-      // a failure here releases it.
+      // a failure here releases it. A Codex session here is one on this
+      // computer only (codexSession: an SSH spawn of Codex runs on its
+      // machine's own sign-in, 2.1.3-beta.25 phase 2), so none below is remote.
       if (codexSession) {
         const service = getAccountsService()
         if (!service) throw new Error('Codex session refused: accounts are not ready yet.')
@@ -1220,7 +1248,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           sessionId,
           ...(options?.providerAccountId !== undefined ? { providerAccountId: options.providerAccountId } : {}),
           ...(options?.acknowledgeRealmOnly === true ? { acknowledgeRealmOnly: true } : {}),
-          remote: !!options?.ssh,
+          remote: false,
         })
         if (!prepared.ok) throw new Error(`Codex session refused: ${prepared.message}`)
         codexLease = prepared.lease
@@ -1248,14 +1276,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // restored at start has its hooks; past the bound it starts without.
         // Round 5 (G4): only while the Hooks gateway listens (otherwise the
         // launch gets no hooks whatever the folders).
-        if (!options?.ssh && getGateway()?.status()?.listening === true) await awaitCodexHookFolders()
+        if (getGateway()?.status()?.listening === true) await awaitCodexHookFolders()
         // 2.1.3-beta.5: on macOS and Linux a launch that opens the resume list
         // runs it on the node the user's login shell names. That shell is asked
         // once, here, off the event loop, and the launch reads the answer kept
         // (providers/codex/spawn.ts resolveNodeExe), where it used to start
         // the shell in place and hold the main process for as long as its
         // start-up files took. Asked through the provider, nothing on Windows.
-        if (!options?.ssh && options?.useResumePicker === true && process.platform !== 'win32') {
+        if (options?.useResumePicker === true && process.platform !== 'win32') {
           await tryGetProvider('codex')?.warmResumeListNode?.()
         }
         // 2.1.3-beta.6: a launch that resumes a conversation compares the
@@ -1272,7 +1300,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // (never after the picker, or a respawn that starts a new
         // conversation). Best-effort: with no answer kept the launch
         // compares the exact spelling and asks the disk in place, as before.
-        if (!options?.ssh && options?.isAsk !== true) {
+        if (options?.isAsk !== true) {
           try {
             const resumeTarget = options?.resume ?? (options?.useResumePicker || carry?.fresh === true ? undefined : getKeptCodexConversation(sessionId))
             if (resumeTarget) await tryGetProvider('codex')?.warmResumeLookup?.(resumeTarget, prepared.sessionsDir, sessionId, options?.cwd)

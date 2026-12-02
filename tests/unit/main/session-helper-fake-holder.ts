@@ -62,8 +62,8 @@
  * `screen` answers `screen.read` from a connection that acked it with its
  * size (its last resize, else its launch's) and blank rows; `screenAnswer`
  * makes it answer an error, a reply that does not read, or nothing. Each read is
- * counted in `screenReads`. Not modelled: what the rows hold, and
- * `screen.tail`.
+ * counted in `screenReads`. What the rows hold is blank unless a test draws
+ * them (`screenDrawn`, 2.1.3-beta.25). Not modelled: `screen.tail`.
  *
  * Output frames (2.1.3-beta.13, plan section A3): `frameBytes` sets the most
  * bytes one raw frame carries, so a replay can be cut anywhere, inside an
@@ -317,12 +317,22 @@ export class FakeHolder {
   readonly relayTold: Array<{ stream: number; t: 'mcp.away' | 'mcp.back' | 'mcp.close' }> = []
   /** How it answers screen.read: its rows, an error, a reply that does not read, or not at all. */
   screenAnswer: 'rows' | 'error' | 'bad' | 'none' = 'rows'
+  /** 2.1.3-beta.25 phase 3 fix round 1: what its rows hold, top first (a
+   *  row's `typed` is its `text` unless given), read at each screen.read;
+   *  null, or a row not given: a blank row. */
+  screenDrawn: ((cols: number, rows: number) => ReadonlyArray<{ text: string; typed?: string; inverse?: string }>) | null = null
   /** The screen reads it was asked for, once launched, by a connection that acked `screen`, one it leaves unanswered (`screenAnswer` 'none') included. */
   screenReads = 0
   /** B1f: a Windows named pipe; the app's `end()` is not seen, only its handle's close. */
   noHalfClose = false
   /** B1f: answers term.detach; false leaves it unanswered. */
   answerDetach = true
+  /** 2.1.3-beta.25 plan phase 5 (`wayland`, a holder on Linux): what its
+   *  `term.launched` says of the data-control socket a launch asked for. A
+   *  holder whose `caps` do not offer `wayland` refuses the field as one from
+   *  before it does (`bad-field`), and so does one asked while the launch's
+   *  env names a variable it sets. */
+  waylandAnswer: string | null = 'ok'
   /** 2.1.3-beta.21 (section 15, `paste`): each picture stored, in order. */
   readonly pictures: Array<{ name: string; bytes: Buffer; sha256: string }> = []
   /** Each raw frame that came on a channel other than the terminal's, in order. */
@@ -539,14 +549,19 @@ export class FakeHolder {
         else pong()
         return
       }
-      case 'term.launch':
+      case 'term.launch': {
         if (this.launch) return err('busy', 'this holder has launched its session already')
+        const asked = 'wayland' in m
+        if (asked && (m.wayland !== true || !this.caps.includes('wayland'))) return err('bad-field', 'wayland')
+        const env = (m.env && typeof m.env === 'object' ? m.env : {}) as Record<string, unknown>
+        if (asked && Object.keys(env).some((k) => /^(WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$/i.test(k))) return err('bad-field', 'with wayland, env names neither variable the holder sets')
         this.launch = m
         this.child = 'running'
         this.writeRecord()
         this.onLaunch?.()
-        conn.sendJson({ t: 'term.launched', re, pid: 4242 })
+        conn.sendJson({ t: 'term.launched', re, pid: 4242, ...(asked && this.waylandAnswer !== null ? { wayland: this.waylandAnswer } : {}) })
         return
+      }
       case 'term.attach': {
         if (!this.launch) return err('not-found', 'nothing launched')
         if (this.endingNow) return err('not-found', 'the session is ending')
@@ -620,7 +635,14 @@ export class FakeHolder {
         const row = { text: '', typed: '', inverse: '', width: cols, end: 0 }
         const modes = { screen: 'normal', bracketed_paste: false, application_cursor: false, application_keypad: false, mouse: 'none', mouse_encoding: 'default', cursor_hidden: false }
         // 'bad': one row short of the screen with `cut` false, which no reader takes.
-        const lines = Array.from({ length: this.screenAnswer === 'bad' ? rows - 1 : rows }, () => ({ ...row }))
+        const lines = Array.from({ length: this.screenAnswer === 'bad' ? rows - 1 : rows }, (_, i) => {
+          // 2.1.3-beta.25 phase 3 fix round 1: the rows a test draws, each cut to the screen's width.
+          const drawn = this.screenDrawn?.(cols, rows)[i]
+          if (!drawn) return { ...row }
+          const cut = (s: string | undefined): string => [...(s ?? '')].slice(0, cols).join('').replace(/\s+$/, '')
+          const text = cut(drawn.text)
+          return { text, typed: cut(drawn.typed ?? drawn.text), inverse: cut(drawn.inverse), width: cols, end: Math.min(cols, [...text].length) }
+        })
         conn.sendJson({ t: 'screen.rows', re, cols, rows, cursor: { row: 0, col: 0 }, modes, cut: false, lines })
         return
       }

@@ -5,8 +5,9 @@
  * app's own Claude Code / Codex mark, ProviderMark), and a tip that applies to
  * both assistants, or to the app itself, carries none.
  *
- * The classification below was made against the code as it is (PR 4): Codex
- * runs on this computer only (no SSH, no SSH Persistent, no container
+ * The classification below was made against the code as it was at PR 4 and
+ * kept up since: Codex runs on this computer, and, since 2.1.3-beta.25, on a
+ * Linux machine through the session helper (no usual SSH path, no container
  * runtime), the Artifacts button is Claude Code's (Insights is both since P4.7), the Multiple
  * Accounts card is Claude's in the Feature Guide (needsClaude), and the tips
  * named for Codex are about Codex alone. Tips that need both assistants (Ask
@@ -32,14 +33,20 @@ const CLAUDE_ONLY = [
   'tip.container-runtime', 'tip.multi-account', 'tip.config-edit-guard',
   // 2.1.1-beta.3: Claude Code found through the PowerShell profile; SSH (Claude only) attention.
   'tip.claude-powershell-profile', 'tip.remote-attention',
-  // 2.1.3-beta.20: only Claude Code accounts sign in on a machine, and Switch Account on a helper tab is Claude Code's.
-  'tip.remote-account-sign-in', 'tip.switch-account-helper-tab',
+  // Since 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine,
+  // and Switch Account works on a Codex session through the helper, so
+  // tip.remote-account-sign-in and tip.switch-account-helper-tab are about
+  // both and carry no mark.
   // 2.1.3-beta.21: a Codex review asked for from a Claude Code helper tab runs on its machine.
   'tip.review-on-machine',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',
   'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox', 'tip.hello-codex-replay',
+  // 2.1.3-beta.25 plan phase 4: a Claude review asked for from a Codex session through the helper runs on its machine.
+  'tip.codex-claude-review-on-machine',
+  // 2.1.3-beta.25: a Codex session on a Linux machine through the helper.
+  'tip.codex-on-machine',
 ]
 
 describe('which tips carry a mark', () => {

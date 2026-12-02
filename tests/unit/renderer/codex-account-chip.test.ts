@@ -41,6 +41,7 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useProviderAccountsStore, accountDisplayName } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { resolveIdentityColor } = await import('../../../src/shared/identity-colors')
+const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 const { snapshot, work, personal, local, parked, claudeMain } = await import('./accounts-snapshot-harness')
 // One Codex account: the read-only chip, as a single-account Claude session
 // shows (two or more make it the Switch account pill, below).
@@ -83,6 +84,65 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     await strip({ id: 'x2', provider: 'codex', status: 'idle' })
     expect(chip()!.textContent).toBe('Work')
     expect(chipDot()).toBe(css('indigo'))
+  })
+
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex session on
+  // another machine whose record names no account runs on that machine's own
+  // sign-in, so its strip never names this computer's default account.
+  it('a Codex session on another machine never names this computer\'s default account', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2s', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(chip()).toBeNull()
+    expect(container.textContent).not.toContain('Work')
+    // The same session on this computer still shows the default's.
+    await strip({ id: 'x2u', provider: 'codex', status: 'idle', sessionType: 'local' })
+    expect(chip()!.textContent).toBe('Work')
+  })
+
+  // Plan phase 5 fix round 1 (review MAJOR 1, the phase 4 leftover): since
+  // phase 4 a Codex session on another machine runs on the account its record
+  // names, in that account's folder there, and its start reads the email Codex
+  // there is signed in as (session.accountEmail). Its strip names it as
+  // Claude Code's remote tab does; before, it showed no account at all.
+  it('a Codex session on another machine on one of your Codex accounts: that account\'s name and colour, the email Codex there is signed in as in its title', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2t', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: work.id, accountEmail: 'alex.w@work.example' })
+    expect(chip()!.textContent).toBe('Work')
+    expect(chipDot()).toBe(css('indigo'))
+    expect(chip()!.title).toBe('alex.w@work.example')
+    // Before its start's read on the machine lands: the account's own label.
+    await strip({ id: 'x2t2', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: work.id })
+    expect(chip()!.textContent).toBe('Work')
+    expect(chip()!.title).toBe('alex@work.example')
+  })
+
+  it('a Codex session on another machine on its own sign-in: named by the email its start read there, cut in the middle when long; nothing before that read', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2m', provider: 'codex', status: 'idle', sessionType: 'ssh', accountEmail: 'own@machine.example' })
+    expect(chip()!.textContent).toBe('own@machine.example')
+    expect(chip()!.title).toBe('own@machine.example')
+    expect(container.textContent).not.toContain('Work')
+    const long = 'a.very.long.local.part.indeed@machine.example'
+    await strip({ id: 'x2n', provider: 'codex', status: 'idle', sessionType: 'ssh', accountEmail: long })
+    expect(chip()!.textContent).toBe(middleTruncateEmail(long))
+    expect(chip()!.textContent).not.toBe(long)
+    expect(chip()!.title).toBe(long)
+    // A record naming this computer's own sign-in, which no machine signs in, is named by the machine's email too.
+    useProviderAccountsStore.setState({ snapshot: only(local), loaded: true })
+    await strip({ id: 'x2o', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: local.id, accountEmail: 'own@machine.example' })
+    expect(chip()!.textContent).toBe('own@machine.example')
+    await strip({ id: 'x2p', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(chip()).toBeNull()
+  })
+
+  it('a Codex session on another machine is not billed as this computer\'s default API-key account', async () => {
+    const keyed = { ...work, authMethod: 'apiKey' as const }
+    useProviderAccountsStore.setState({ snapshot: only(keyed), loaded: true })
+    const costTitle = () => Array.from(container.querySelectorAll('span')).find((s) => s.textContent?.startsWith('API eq'))!.title
+    await strip({ id: 'x2v', provider: 'codex', status: 'idle', sessionType: 'local', costUsd: 0.5 })
+    expect(costTitle()).toBe('Estimate at API list prices')
+    await strip({ id: 'x2w', provider: 'codex', status: 'idle', sessionType: 'ssh', costUsd: 0.5 })
+    expect(costTitle()).toBe('API-equivalent estimate')
   })
 
   it('this computer\'s own sign-in is named for what it is', async () => {
@@ -157,6 +217,15 @@ describe('the sidebar card shows it too (P3.6, row 20)', () => {
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
     card({ id: 'x8', provider: 'codex', status: 'idle', providerAccountId: personal.id })
     expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+  })
+
+  it('a Codex session on another machine never carries this computer\'s default account (2.1.3-beta.25 phase 2), and carries the one its record names there (phase 5 fix round 1)', () => {
+    card({ id: 'x8s', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+    // As the strip names it: the account it runs on there, in that account's own folder.
+    card({ id: 'x8t', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: personal.id, accountEmail: 'alex.p@home.example' })
+    expect(container.querySelector('[data-testid="account-name"]')!.textContent).toBe('Personal')
+    expect((container.querySelector('[data-testid="account-dot"]') as HTMLElement).style.backgroundColor).toBe(css('pink'))
   })
 
   it('a terminal-only tab carries no account line', () => {

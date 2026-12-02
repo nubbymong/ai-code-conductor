@@ -166,11 +166,23 @@ describe('a local launch the accounts service prepares waits for the warm-up; an
     expect(warm).toHaveBeenCalledTimes(2)
   })
 
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // machine through the session helper only, on that machine's own sign-in,
+  // so a remote Codex session is not prepared here at all; were a provider's
+  // remote session prepared here, it would still never be warmed.
   it('a launch for an SSH session is never warmed here, even where the provider runs over SSH', async () => {
     const { h, gate, warm } = await setup()
     gate.resolve(undefined)
     h.setCapabilities({ 'session.ssh': { state: 'supported' } } as never)
-    expect(await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 's2', remote: true })).toMatchObject({ ok: true, executable: CODEX_EXE })
+    expect(await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 's2', remote: true })).toMatchObject({ ok: false, code: 'unsupported' })
+    const session = h.codex.session as unknown as { remoteLaunch?: unknown }
+    const own = session.remoteLaunch
+    session.remoteLaunch = undefined
+    try {
+      expect(await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 's3', remote: true })).toMatchObject({ ok: true, executable: CODEX_EXE })
+    } finally {
+      session.remoteLaunch = own
+    }
     expect(warm).not.toHaveBeenCalled()
   })
 

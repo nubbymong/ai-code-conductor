@@ -678,3 +678,127 @@ fn the_status_mode_reads_a_store_and_a_session_left_out_from_the_environment() {
     app.nothing_more(Duration::from_secs(1), "a run with no session");
     end(&held.0);
 }
+
+/// 2.1.3-beta.25 plan phase 3: a Codex session's status line. Codex runs the
+/// hook mode at its hook events, with `AICC_HELPER_STATUS_FROM` set by the
+/// session's launch; the hook mode reads the end of the one session file the
+/// event names for its conversation, under `CODEX_HOME`, and posts its numbers
+/// and labels as the session's status. A connection that acked `status` gets
+/// it, with no text of the conversation; without the variable nothing is
+/// posted.
+#[cfg(unix)]
+#[test]
+fn a_codex_hook_event_posts_the_status_from_its_session_file() {
+    use aicc_helper::codex_status::{CODEX_HOME_ENV, STATUS_FROM_CODEX, STATUS_FROM_ENV};
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-codex");
+    let work = Folder::new("work-codex");
+    let codex_home = Folder::new("codex-home");
+    let sid = "status-codex-01";
+    let conversation = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b";
+    let day = codex_home.0.join("sessions/2026/12/02");
+    fs::create_dir_all(&day).expect("the day folder");
+    let file = day.join(format!("rollout-2026-12-02T00-59-00-{conversation}.jsonl"));
+    let lines = [
+        r#"{"timestamp":"2026-12-02T00:59:01.100Z","type":"turn_context","payload":{"cwd":"/home/dev/work","model":"gpt-5.5","effort":"high"}}"#,
+        r#"{"timestamp":"2026-12-02T00:59:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"a private prompt"}]}}"#,
+        r#"{"timestamp":"2026-12-02T01:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":12000,"cached_input_tokens":4000,"output_tokens":3000,"reasoning_output_tokens":1000,"total_tokens":15000},"last_token_usage":{"input_tokens":9000,"output_tokens":1000},"model_context_window":200000},"rate_limits":{"limit_id":"codex","primary":{"used_percent":12.4,"window_minutes":300,"resets_at":1764640000}}}}"#,
+    ];
+    fs::write(&file, lines.join("\n") + "\n").expect("the session file");
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &APP_CAPS);
+    launch_and_attach(&mut app, &work);
+    let event = format!(
+        r#"{{"hook_event_name":"Stop","session_id":"{conversation}","turn_id":"t1","transcript_path":"{}","cwd":"/home/dev/work"}}"#,
+        file.to_str().expect("a UTF-8 path")
+    );
+    let home_arg = codex_home.arg();
+    let hook = |extra: &[(&str, &str)]| {
+        let mut command = Command::new(HELPER);
+        command.arg("hook").env(STORE_ENV, store_dir.arg()).env(SESSION_ENV, sid).env(CODEX_HOME_ENV, &home_arg);
+        for (name, value) in extra {
+            command.env(name, value);
+        }
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("start the hook mode");
+        let mut stdin = child.stdin.take().expect("its standard input");
+        stdin.write_all(event.as_bytes()).expect("the event");
+        drop(stdin);
+        let out = child.wait_with_output().expect("wait for the hook mode");
+        assert!(out.status.code() == Some(0) && out.stdout.is_empty() && out.stderr.is_empty(), "the hook mode said {out:?}");
+    };
+    // Without the launch's variable: no status.
+    hook(&[]);
+    app.nothing_more(Duration::from_secs(1), "a hook event with no status asked for");
+    // With it: one status, its numbers and labels, no text.
+    hook(&[(STATUS_FROM_ENV, STATUS_FROM_CODEX)]);
+    let got = app.statuses(1).remove(0);
+    let payload = got.get("payload").expect("a payload");
+    assert_eq!(payload.get("model").and_then(Value::as_str), Some("gpt-5.5"), "{}", got.to_json());
+    assert_eq!(payload.get("tokens").and_then(|t| t.get("input")).and_then(Value::as_u64), Some(12000), "{}", got.to_json());
+    let text = got.to_json();
+    for never in ["private", "/home/dev", "sessions", conversation] {
+        assert!(!text.contains(never), "{never} reached the app: {text}");
+    }
+    end(&held.0);
+}
+
+/// 2.1.3-beta.25 phase 4 with phase 3: a Codex tab on an account signed in
+/// on the machine runs with CODEX_HOME at the account's folder, whose
+/// `sessions` is the app's link to `~/.codex/sessions` (the account
+/// script's `lk`), and Codex names its session file through that link. The
+/// hook mode follows that one link, to that folder only, and posts the
+/// status as it does for `~/.codex`.
+#[cfg(unix)]
+#[test]
+fn a_codex_hook_event_on_an_account_folder_posts_the_status_through_its_sessions_link() {
+    use aicc_helper::codex_status::{CODEX_HOME_ENV, SHARED_SESSIONS, STATUS_FROM_CODEX, STATUS_FROM_ENV};
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-codex-account");
+    let work = Folder::new("work-codex-account");
+    let user = Folder::new("user-codex-account");
+    let sid = "status-codex-02";
+    let conversation = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b";
+    let shared = user.0.join(SHARED_SESSIONS);
+    fs::create_dir_all(shared.join("2026/12/02")).expect("the day folder");
+    let account = user.0.join(".aicc/accounts/acct-0123456789abcdef");
+    fs::create_dir_all(&account).expect("the account's folder");
+    // The account script's link: `ln -s "$HOME/.codex/sessions" "$Q/sessions"`.
+    std::os::unix::fs::symlink(&shared, account.join("sessions")).expect("the account's sessions link");
+    let name = format!("rollout-2026-12-02T00-59-00-{conversation}.jsonl");
+    let lines = [
+        r#"{"timestamp":"2026-12-02T00:59:01.100Z","type":"turn_context","payload":{"cwd":"/home/dev/work","model":"gpt-5.5","effort":"high"}}"#,
+        r#"{"timestamp":"2026-12-02T01:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":12000,"output_tokens":3000,"total_tokens":15000},"model_context_window":200000}}}"#,
+    ];
+    fs::write(shared.join("2026/12/02").join(&name), lines.join("\n") + "\n").expect("the session file");
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &APP_CAPS);
+    launch_and_attach(&mut app, &work);
+    // Codex names its file under CODEX_HOME, through the link.
+    let named = account.join("sessions/2026/12/02").join(&name);
+    let event = format!(
+        r#"{{"hook_event_name":"Stop","session_id":"{conversation}","turn_id":"t1","transcript_path":"{}","cwd":"/home/dev/work"}}"#,
+        named.to_str().expect("a UTF-8 path")
+    );
+    let mut child = Command::new(HELPER)
+        .arg("hook")
+        .env(STORE_ENV, store_dir.arg())
+        .env(SESSION_ENV, sid)
+        .env(CODEX_HOME_ENV, account.to_str().expect("a UTF-8 path"))
+        .env("HOME", user.arg())
+        .env(STATUS_FROM_ENV, STATUS_FROM_CODEX)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the hook mode");
+    let mut stdin = child.stdin.take().expect("its standard input");
+    stdin.write_all(event.as_bytes()).expect("the event");
+    drop(stdin);
+    let out = child.wait_with_output().expect("wait for the hook mode");
+    assert!(out.status.code() == Some(0) && out.stdout.is_empty() && out.stderr.is_empty(), "the hook mode said {out:?}");
+    let got = app.statuses(1).remove(0);
+    let payload = got.get("payload").expect("a payload");
+    assert_eq!(payload.get("model").and_then(Value::as_str), Some("gpt-5.5"), "{}", got.to_json());
+    assert_eq!(payload.get("window").and_then(Value::as_u64), Some(200000), "{}", got.to_json());
+    end(&held.0);
+}

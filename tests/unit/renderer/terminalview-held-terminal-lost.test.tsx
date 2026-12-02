@@ -9,7 +9,9 @@
  * of the terminal that started again shows its one note above the terminal,
  * outside its buffer, once its start has started a process (VM finding V1:
  * on Windows a new PTY's first frame clears a line written in the
- * terminal).
+ * terminal). Lost again within a minute, nothing starts, and that note says
+ * so in place of the one that said it was started again (aicc_planning#479),
+ * for a Terminal only tab and for a Claude Code session alike.
  *
  * The harness is terminalview-replay-at-holder-size.test.tsx's: a mock
  * terminal that records its writes, the stores and the spawn tracker mocked,
@@ -188,17 +190,17 @@ const frame = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb(0)
 const microtasks = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
-const { _resetLostTerminalsForTest, LOST_TERMINAL_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
+const { _resetLostTerminalsForTest, LOST_TERMINAL_NOTES, LOST_AGAIN_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
 
 let container: HTMLDivElement
 let root: Root
 let mounts = 0
 
 /** The view mounted (a new key each time, as a Restart's remount gives it)
- *  and its start settled. */
-const mounted = async () => {
+ *  and its start settled. A Terminal only tab's, unless told otherwise. */
+const mounted = async (props: Record<string, unknown> = { shellOnly: true }) => {
   mounts++
-  act(() => { root.render(React.createElement(TerminalView as any, { key: `s-1-${mounts}`, sessionId: 's-1', cwd: 'C:/proj', isActive: true, shellOnly: true })) })
+  act(() => { root.render(React.createElement(TerminalView as any, { key: `s-1-${mounts}`, sessionId: 's-1', cwd: 'C:/proj', isActive: true, ...props })) })
   await act(async () => {
     frame() // initTerminal
     await microtasks()
@@ -208,7 +210,9 @@ const mounted = async () => {
 }
 const lostNotice = (id: string) => act(() => { H.subs.lost!(id) })
 const exitOf = (code: number) => act(() => { H.subs.exit!(code) })
-const exitLines = () => H.calls.filter((c) => /exited|lost this terminal/.test(c))
+const exitLines = () => H.calls.filter((c) => /exited|lost this (terminal|session)/.test(c))
+/** The words of the note above the terminal (without its dismiss button). */
+const noteText = () => container.querySelector('[data-testid="switch-note"] span')?.textContent ?? null
 
 beforeEach(() => {
   rafQueue = []
@@ -273,6 +277,54 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(spawn).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[data-testid="switch-note"]')?.textContent).toContain(LOST_TERMINAL_NOTES.terminal)
     expect(H.calls.some((c) => c.includes(LOST_TERMINAL_NOTES.terminal))).toBe(false)
+  })
+
+  it('a Terminal only tab lost again within a minute (aicc_planning#479): the note above it, which said it was started again, says it was not restarted and points to Restart, as the terminal\'s line does; nothing starts', async () => {
+    await mounted()
+    lostNotice('s-1')
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    H.spawned.clear()
+    await mounted()
+    expect(noteText()).toBe(LOST_TERMINAL_NOTES.terminal)
+    // Its new holder is lost too, well within the minute.
+    H.calls.length = 0
+    lostNotice('s-1')
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
+    expect(noteText()).toBe(LOST_AGAIN_NOTES.terminal)
+    expect(noteText()).not.toContain('started it again')
+    // The line in the terminal says the same words, in brackets.
+    expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.terminal}]`))).toBe(true)
+    expect(H.spawned.has('s-1')).toBe(false)
+  })
+
+  it('a Claude Code session held by the helper lost again within a minute (aicc_planning#479): the note that said it was restarted and its conversation resumed says it was not restarted and points to Restart, and the line in the terminal says the same words, naming the session too', async () => {
+    H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude' }]
+    const getResumeTarget = (globalThis as any).window.electronAPI.logsdb.getResumeTarget as ReturnType<typeof vi.fn>
+    getResumeTarget.mockResolvedValueOnce({ uuid: '11111111-2222-4333-8444-555555555555', cwd: 'C:/proj' })
+    const agent = { shellOnly: false, provider: 'claude' }
+    await mounted(agent)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    lostNotice('s-1')
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
+    H.spawned.clear()
+    await mounted(agent)
+    expect(spawn).toHaveBeenCalledTimes(2)
+    expect(noteText()).toBe(LOST_TERMINAL_NOTES.resumed)
+    H.calls.length = 0
+    lostNotice('s-1')
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
+    expect(noteText()).toBe(LOST_AGAIN_NOTES.session)
+    expect(noteText()).not.toMatch(/restarted it|resumed/)
+    expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.session}]`))).toBe(true)
+    expect(exitLines().some((c) => c.includes('lost this terminal'))).toBe(false)
+    expect(H.spawned.has('s-1')).toBe(false)
   })
 
   it('a decision whose exit reached no view (a pane not shown then) is forgotten once the new view\'s start has started a process: a later exit of the new run ends it as usual', async () => {

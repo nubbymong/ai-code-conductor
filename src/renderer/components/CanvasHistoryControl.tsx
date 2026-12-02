@@ -4,6 +4,7 @@ import { defaultPackName, verdictLabel } from '../../shared/canvas'
 import { CanvasArtifact, groupVersionsIntoArtifacts, locateVersion, splitArchived } from '../canvas/canvas-history'
 import { relativeTime } from '../utils/relativeTime'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 
 /**
  * Two-level history (item C, phase 4): the version identity in the pane chrome
@@ -102,6 +103,7 @@ function updatedLabel(iso: string, now: number): string {
 
 export default function CanvasHistoryControl({ versions, activeVersionId, title, configName, observationsByVersion, onSelectVersion, onArchive, onDelete }: Props) {
   const [open, setOpen] = useState(false)
+  useMenuOccludesNativePanes(open)
   /** Withdrawn versions stay out of the default list (C1) — the audit trail
    *  keeps them; this reveals them for the session. */
   const [showWithdrawn, setShowWithdrawn] = useState(false)

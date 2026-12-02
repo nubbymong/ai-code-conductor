@@ -123,14 +123,14 @@ describe('WatchdogManager — default-off / gating', () => {
     expect(instances).toHaveLength(1)
     expect(mgr.isActive('ssh1')).toBe(true)
     expect(instances[0].adapter.detectors).toBe(CLAUDE_DETECTORS)
-    expect(instances[0].adapter.requireClaudeChrome).toBe(true)
+    expect(instances[0].adapter.requireCliChrome).toBe(true)
     mgr.startWatchdog('local1', { provider: 'claude', ssh: false, shellOnly: false })
     expect(instances).toHaveLength(2)
     // P3.10: a local Codex session, with Codex's own detectors (never Claude's).
     mgr.startWatchdog('codex1', { provider: 'codex', ssh: false, shellOnly: false })
     expect(instances).toHaveLength(3)
     expect(instances[2].adapter.detectors).toBe(CODEX_DETECTORS)
-    expect(instances[2].adapter.requireClaudeChrome).toBe(false)
+    expect(instances[2].adapter.requireCliChrome).toBe(false)
   })
 
   it('never arms on an Ask Conductor one-shot (#266 MAJOR-5), by the kind flag not askPrompt', () => {

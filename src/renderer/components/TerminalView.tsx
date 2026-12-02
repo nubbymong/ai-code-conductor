@@ -30,6 +30,7 @@ import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn }
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
+import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
@@ -39,12 +40,12 @@ import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -566,6 +567,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unsubData: (() => void) | null = null
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
+    let unsubPlanNote: (() => void) | null = null
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
@@ -1266,9 +1268,32 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             startSpawn(resolvedProfileId, step.fields, failure)
           }
+          // Plan phase 4 fix round 2: a tab on another machine on a registry
+          // account this computer starts no session on now (made inactive,
+          // archived or blocked) starts nothing, saying so as a launch here
+          // does; main refuses the same. Judged once the snapshot has arrived.
+          // Not for a tab the helper may keep until it is ended (SSH
+          // Persistent: machineTabMayAttach): its start may be an attach to
+          // the session kept for it, which starts no CLI, so main decides.
+          const launchOnMachineAccount = async (resolvedProfileId: string | undefined, account: LaunchAccountFields) => {
+            const snapshot = await accountsSnapshotWhenLoaded()
+            if (disposed) return
+            const refusal = provider ? machineAccountLaunchRefusal(snapshot, provider, account.providerAccountId) : null
+            if (refusal) { settleOwnStart('nothing-started', refusal); return }
+            startSpawn(resolvedProfileId, account, {})
+          }
           const doSpawn = (resolvedProfileId: string | undefined) => {
-            if (provider === 'codex' && !shellOnly) { void launchCodex(resolvedProfileId); return }
-            startSpawn(resolvedProfileId, {}, {})
+            if (provider === 'codex' && !shellOnly && !ssh) { void launchCodex(resolvedProfileId); return }
+            // 2.1.3-beta.25 plan phase 4: a tab on another machine of a provider
+            // whose accounts sign in there as registry accounts (Codex) names
+            // its account as such; main binds it to that account's own sign-in
+            // there (a sign-in tab's too). With none, the machine's own sign-in.
+            // Nothing of this computer's sign-in is resolved or confirmed for it.
+            const onMachine = remoteSpawnAccount(session, provider, !!ssh)
+            // A sign-in tab starts no session on the account: it is not judged.
+            // Nor is a tab that may attach to a session kept for it (see above).
+            if (onMachine.providerAccountId && !session?.remoteAccountSignIn && !machineTabMayAttach(session?.sshConfig)) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }
+            startSpawn(resolvedProfileId, onMachine, {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted
           // account gate leaves the session unspawned and re-gates on remount.
@@ -1401,7 +1426,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // Codex's start-up is), within a bounded wait; a note above the
                 // terminal says so when it is not, and that the session is
                 // read-only.
-                if (!nothingStarted && provider === 'codex' && !shellOnly && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
+                // 2.1.3-beta.25 plan phase 3: on another machine main types it
+                // instead (remote-helper/index.ts), by the composer rule
+                // reading the session helper's screen there, and says when it
+                // could not (pty:planModeNote, listened to below).
+                if (!nothingStarted && provider === 'codex' && !shellOnly && !ssh && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
                   planModeWait?.cancel()
                   planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
                     timeoutMs: CODEX_PLAN_MODE_WAIT_MS,
@@ -1906,6 +1935,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (line) writeAppLine(line)
         markExited(null)
       })
+      // 2.1.3-beta.25 plan phase 3, fix round 1: a Codex Plan mode launch on
+      // another machine, whose /plan main types (remote-helper/index.ts), is
+      // told here when it could not be; the note above the terminal says so,
+      // and that the session started read-only, as a launch here says it.
+      // Listened to from the view's start, so a note never comes before it;
+      // main sends it only for a launch that names such a command.
+      if (!shellOnly && ssh && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
+        unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
+          if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why)))
+        })
+      }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
         // aicc_planning#473: what was decided when this terminal was lost
         // (utils/heldTerminalLost.ts), read at its exit whether this view
@@ -1915,6 +1955,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
         if (lost?.restarting) { markExited(null, true); return }
+        // aicc_planning#479: lost again within a minute, so nothing starts:
+        // the note above the terminal, which said it was started again, now
+        // says it was not and points to Restart, as the terminal's line does.
+        if (lost && !disposed) setSwitchNote(terminalNoteLine(lost.note))
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
 
@@ -2007,16 +2051,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // and MUST NOT be read as "paste, a copy already happened" — that
       // reading fed the clipboard into the PTY (and, at a shell prompt,
       // executed it). Blind paste survives only in its classic-mode home (no
-      // tracking, nothing selected, single-line or bracketed-paste target);
-      // everything ambiguous opens TerminalContextMenu, where Copy and Paste
-      // are explicit clicks. Paste routes through xterm's paste() so
-      // bracketed-paste mode (\x1b[200~...\x1b[201~) is respected.
+      // tracking, nothing selected, single-line or bracketed-paste target,
+      // and a click on the input area: the cursor's row or the box drawn
+      // around it, aicc_planning#497); everything else opens
+      // TerminalContextMenu, where Copy and Paste are explicit clicks. Paste
+      // routes through xterm's paste() so bracketed-paste mode
+      // (\x1b[200~...\x1b[201~) is respected.
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
         if (!term) return
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode)
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term))
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
         // A live selection still copies the selection (action==='copy') and wins.
@@ -2140,6 +2186,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (hiddenOutputRef.current === hiddenOutput) hiddenOutputRef.current = null
       unsubExit?.()
       unsubSpawnEnd?.()
+      unsubPlanNote?.()
       // DON'T kill PTY here - it survives HMR remounts.
       term?.dispose()
       terminalRef.current = null

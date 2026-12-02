@@ -265,8 +265,11 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')
     expect(body).toContain('filter the list by name or address, by kind (Windows, macOS, Linux or Raspberry Pi) and by status (Reachable, Not reachable or Not added yet), and sort it by Last seen (the default), Name or Kind')
     expect(body).toContain('Add a machine there (a Linux machine, x86-64 or arm64)')
-    expect(body).toContain('Each machine\'s card lists your Claude Code accounts under Accounts, folded to one line until you open it.')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
+    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a machine too.
+    expect(body).toContain('Each machine\'s card lists your Claude Code accounts, then your Codex accounts, under Accounts, folded to one line until you open it.')
+    expect(tip('tip.remote-account-sign-in').body).toContain('lists your Claude Code and Codex accounts under **Accounts**')
+    expect(tip('tip.remote-account-sign-in').body).toContain('or Codex\'s device sign-in, which shows a code to enter in your browser')
     expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (Linux, x86-64 or arm64)')
     expect(tip('tip.remote-account-sign-in').body).toContain('under **Accounts**, folded to one line until you open it')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
@@ -297,7 +300,9 @@ describe('the surface sweep for the Machines page', () => {
     expect(tip('tip.machines-page')).toContain('**Attached** or **Detached** (waiting for the app)')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     expect(tour).toContain('**Attached** or **Detached** (waiting for the app)')
-    expect(tour).toContain('**Sign in** on an account\'s row runs Claude Code\'s own sign-in there')
+    expect(tour).toContain('**Sign in** on an account\'s row runs that assistant\'s own sign-in there')
+    expect(tour).toContain('(a preview, for Claude Code and Codex accounts)')
+    expect(tour).not.toContain('Codex accounts do not sign in on machines yet')
     expect(tour).not.toContain('**Sign in on that machine** runs')
   })
 

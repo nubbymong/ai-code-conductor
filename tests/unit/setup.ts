@@ -213,6 +213,7 @@ const mockElectronAPI = {
     paneBounds: vi.fn(() => Promise.resolve({ ok: true })),
     paneVisible: vi.fn(() => Promise.resolve({ ok: true })),
     paneReload: vi.fn(() => Promise.resolve({ ok: true })),
+    paneCapture: vi.fn(() => Promise.resolve({ ok: true, image: null })),
     paneGetState: vi.fn(() => Promise.resolve({ ok: true, state: null })),
     onPaneState: vi.fn(() => () => {}),
     onPaneClosed: vi.fn(() => () => {}),

@@ -18,7 +18,7 @@ import path from 'node:path'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { isValidProfileId, profileIdFromHome, PROFILES_ROOT_DIRNAME } from './profile-id'
 import { atomicWriteFileSync } from './atomic-write'
-import { secureSignInFoldersWindows, OWNER_ONLY_INSIDE_REASONS, OWNER_ONLY_INSIDE_FAILED_REASONS } from './owner-only-folders'
+import { secureSignInFoldersWindows, OWNER_ONLY_INSIDE_REASONS, OWNER_ONLY_INSIDE_FAILED_REASONS, SDDL_WELL_KNOWN, sddlMayNameUserLA, sidFromWhoami } from './owner-only-folders'
 import type { OwnerOnlyFolderResult } from './owner-only-folders'
 import { logInfo, logWarn } from './debug-logger'
 import { noteMainThreadOp } from './main-thread-ops'
@@ -161,13 +161,13 @@ export function hardenCredentialFile(file: string): void {
 //     afterwards, alongside the two ACEs we had just added. That is the whole
 //     ACE this change exists to remove, so the DACL is now REPLACED, not added
 //     to: every principal currently on it is `/remove`d in the same invocation,
-//     ahead of the grants -- except the two being granted wherever their
-//     printed names are known: `/grant:r` replaces their entries that carry
-//     the grant's own flags, so those are not removed; a deny entry of theirs
-//     is (`/remove:d`), and so are their allow entries when one of them
-//     carries other flags, which `/grant:r` leaves in place (`/remove:g`,
-//     only in a write that grants them, ahead of the grants; aicc_planning#103,
-//     2.1.1-beta.3; see `hardenDirAclWindows`).
+//     ahead of the grants -- except the two being granted, known by the SIDs
+//     a read names them by (aclEntriesFromSddl): `/grant:r` replaces their
+//     entries that carry the grant's own flags, so those are not removed; a
+//     deny entry of theirs is (`/remove:d`), and so are their allow entries
+//     when one of them carries other flags, which `/grant:r` leaves in place
+//     (`/remove:g`, only in a write that grants them, ahead of the grants;
+//     aicc_planning#103, 2.1.1-beta.3; see `hardenDirAclWindows`).
 //   * `/grant:r` replaces only the principal's entries with the same
 //     inheritance flags as the grant. Measured on a Windows 11 VM
 //     (2026-10-11): a folder made under a parent that hands nothing down
@@ -207,13 +207,18 @@ export function hardenCredentialFile(file: string): void {
 //     debounced UI save.
 //   * A correctly hardened directory does NOT necessarily read back as two
 //     entries, and assuming it does is what broke the saving above. Measured
-//     2026-08-16: this box's creator-token default DACL carries
-//     `NT AUTHORITY\LogonSessionId_0_411756:(RX)`, which no `/remove` can take
-//     off (exit 1332 every time), so a fully hardened directory reads back as
-//     THREE. At the other end, a process running as SYSTEM settles on ONE:
-//     granting `S-1-5-18` twice in a single `/grant:r` yields one ACE
-//     (measured). Recognition is therefore "the learned principals, discounting
-//     the ones proven un-removable" -- never a count.
+//     2026-08-16, while reads still gave icacls' printed names: this box's
+//     creator-token default DACL carries
+//     `NT AUTHORITY\LogonSessionId_0_411756:(RX)`, and no `/remove` of that
+//     printed name could take it off (exit 1332 every time), so a fully
+//     hardened directory read back as THREE. A read now names that entry by
+//     its SID (aicc_planning#474), which icacls takes back (measured with
+//     `/findsid` on a VM, 2026-12-01), so the single replace may remove it and
+//     the folder settle at two; the un-removable memo still covers any SID
+//     icacls refuses with 1332. At the other end, a process running as SYSTEM
+//     settles on ONE: granting `S-1-5-18` twice in a single `/grant:r` yields
+//     one ACE (measured). Recognition is therefore "the learned principals,
+//     discounting the ones proven un-removable" -- never a count.
 //
 // Which is why the DACL is READ first and the write is skipped when it already
 // says exactly what we would write. The steady state -- every call after the
@@ -250,12 +255,37 @@ export function hardenCredentialFile(file: string): void {
 // minutes; and a failed write into the folder drops it at once.
 //   * Children need no pass of their own. Windows resolves inheritance live, so
 //     existing and future subdirectories/files reflect the new DACL at once.
+//
+// Every read names its principals by SID (aicc_planning#474). The read used
+// to be icacls' printed list, and icacls prints in the console's OEM code
+// page, which cannot hold most names. Measured on a Windows 11 VM (OEM code
+// page 437, 2026-12-01), for a folder named with an e-acute, an L-stroke, a
+// z-acute and two Japanese characters: the e-acute came out as byte 0x82,
+// which a UTF-8 read turns into U+FFFD; the L-stroke and the z-acute came out
+// as a plain L and z; the Japanese characters as `??`. Changing the console's
+// code page first changed nothing. No decoder can bring those back, so an
+// account or folder named with such a character never matched: not the
+// user's own entry, not the path icacls echoes ahead of the first entry. So a
+// read is `icacls <folder> /save <file>`, which writes the list as SDDL in
+// UTF-16 (measured: the folder's name exactly, then `D:` and its entries),
+// read back and deleted; the user's own entries are found by the SID
+// whoami.exe gives (userSidStep; or by LA, which SDDL writes for the
+// computer's built-in Administrator: userAclPrincipals), SYSTEM's by its
+// fixed SID, and every principal is handed back to icacls with the `*` that
+// makes it read a SID (measured: `*SY`, `*BA` and `*LA` are read as SYSTEM,
+// the Administrators group and the built-in Administrator; a SID no account
+// answers to is refused with 1332, as an unknown name was).
 const IS_WINDOWS = process.platform === 'win32'
 /** Absolute by intent. A step whose whole job is to REMOVE access must not be
  *  resolvable through PATH, where anything earlier on it would run instead. */
 const ICACLS = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe')
+/** whoami.exe, absolute for the same reason: it says which entries are the
+ *  user's own (userSidStep). */
+const WHOAMI = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe')
 /** SYSTEM by SID: the account NAME is localized, the SID never is. */
 const SYSTEM_SID = '*S-1-5-18'
+/** SYSTEM as a read names it (aclEntriesFromSddl). */
+const SYSTEM_SID_READ = SYSTEM_SID.slice(1)
 /** Best-effort has to mean bounded -- the resources dir may be a network share.
  *  Every icacls run has this limit, on the main thread or off it; a session
  *  start's wait for its folders is bounded from it (spawn-folders-ahead.ts). */
@@ -322,33 +352,163 @@ export function windowsAclPrincipals(user: string = currentUserName(), domain: s
   return isAclPrincipalPart(domain) ? [`${domain}\\${user}`, user] : [user]
 }
 
-/** The DACL entries icacls reports for `target`, one `principal:(flags)` per
- *  entry. Empty when the DACL cannot be read at all, which is a fallback
- *  signal and not an "it is empty" claim -- see `hardenDirAclWindows`.
+/** The DACL entries of `target`, one `principal:(flags)` per entry, every
+ *  principal by SID (aclEntriesFromSddl). Empty when the DACL cannot be read
+ *  at all, which is a fallback signal and not an "it is empty" claim -- see
+ *  `hardenDirAclWindows`.
  *
- *  icacls echoes the path on the first line, immediately followed by that
- *  line's ACE; later ACEs are indented. `:(` appears in every ACE and in
- *  neither the echoed path nor the trailing "Successfully processed" summary. */
+ *  icacls writes the list to a save file (aclReadArgs), not to what it
+ *  prints: what it prints is in the console's OEM code page, which cannot
+ *  hold most names (see the notes above). The file is read once and deleted
+ *  whatever happened. */
 export function windowsAclEntries(target: string): string[] {
-  let out: string
   icaclsCallsMade++
+  const saveFile = aclSaveFile()
+  let ran = false
   try {
-    // stdout captured, stderr discarded: an unreadable directory is a normal
+    // Nothing it prints is needed: an unreadable directory is a normal
     // outcome here (it falls back), not something to print on every config write.
-    out = execFileSync(ICACLS, [target], {
-      encoding: 'utf8', windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
-    })
-  } catch { return [] }
-  return aclEntriesIn(out, target)
+    execFileSync(ICACLS, aclReadArgs(target, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: 'ignore' })
+    ran = true
+  } catch { /* no entries: takeAclSaveFile reads nothing */ }
+  return takeAclSaveFile(saveFile, ran)
 }
 
-/** The entries in what icacls printed for a read of `target`
- *  (windowsAclEntries), however the read was started. */
-function aclEntriesIn(out: string, target: string): string[] {
-  return out
-    .split(/\r?\n/)
-    .map((line) => (line.startsWith(target) ? line.slice(target.length) : line).trim())
-    .filter((line) => line.includes(':('))
+/** A save file larger than this is not one read's answer: an access list is
+ *  at most 64 KiB, which SDDL writes in well under this. */
+const ACL_SAVE_MAX_BYTES = 1024 * 1024
+
+/** The entries in a read's save file, read once and deleted, for both ways a
+ *  read is started (windowsAclEntries, windowsAclEntriesOffThread). Read only
+ *  when that read `succeeded`; deleted whatever happened. A small file in
+ *  this user's temp folder, read in one go. Never throws. */
+function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] {
+  try {
+    if (!succeeded || fs.statSync(saveFile).size > ACL_SAVE_MAX_BYTES) return []
+    return aclEntriesInSave(fs.readFileSync(saveFile))
+  } catch {
+    return []
+  } finally {
+    try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
+  }
+}
+
+/** Where one read's save file goes: this user's temp folder, under a name no
+ *  other read uses. */
+function aclSaveFile(): string {
+  return path.join(os.tmpdir(), `aicc-acl-${process.pid}-${randomBytes(8).toString('hex')}.txt`)
+}
+
+/** The icacls arguments of a read of `target`: its list saved to `saveFile`
+ *  (UTF-16 text: the folder's name, then the list as SDDL), quietly. The same
+ *  on the main thread and off it. */
+function aclReadArgs(target: string, saveFile: string): string[] {
+  return [target, '/save', saveFile, '/Q']
+}
+
+/** The entries in a read's save file (windowsAclEntries), however the read
+ *  was started: its second and last line is the list. None when the file is
+ *  not that shape. */
+function aclEntriesInSave(saved: Buffer): string[] {
+  let text = saved.toString('utf16le')
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+  const lines = text.split(/\r?\n/)
+  if (lines[lines.length - 1] === '') lines.pop()
+  return lines.length === 2 ? aclEntriesFromSddl(lines[1]) : []
+}
+
+/** icacls' own markers for SDDL's entry flags, in the order it prints them. */
+const SDDL_ENTRY_FLAGS: ReadonlyArray<readonly [string, string]> = [['ID', '(I)'], ['OI', '(OI)'], ['CI', '(CI)'], ['IO', '(IO)'], ['NP', '(NP)']]
+/** The SDDL entry flags icacls has a marker of its own for (SDDL_ENTRY_FLAGS). */
+const SDDL_MARKED_FLAGS: ReadonlySet<string> = new Set(SDDL_ENTRY_FLAGS.map(([k]) => k))
+
+/**
+ * An SDDL access list (`D:`, its flags, its entries; anything from `S:` on
+ * is not read) as the entries the rest of this module reads, each written
+ * the way icacls prints one: `principal:` then `(DENY)` for a deny entry,
+ * `(I)` for an inherited one, how it is passed down (`(OI)(CI)`, `(IO)`,
+ * `(NP)`), then its rights, `(F)` for full control. The principal is the SID,
+ * or, for an account SDDL writes as an abbreviation relative to this machine
+ * or its domain (`LA`, `DU`, ...), that abbreviation, which icacls also
+ * reads after a `*`. An entry of another kind (a conditional or object
+ * entry) keeps its account and carries its kind in place of `(DENY)`, so it
+ * is named back like any other and is never read as the owner-only shape.
+ *
+ * None at all, as for a read that failed, when the text is not that shape or
+ * any entry cannot be read: an access list with no entries, or none at all
+ * (`D:NO_ACCESS_CONTROL`), reads the same way, and the caller writes.
+ *
+ * Exported so the parsing runs on every leg of the CI matrix.
+ */
+export function aclEntriesFromSddl(sddl: string): string[] {
+  const aces = sddlAccessListEntries(String(sddl))
+  if (!aces) return []
+  const entries: string[] = []
+  for (const ace of aces) {
+    const entry = aclEntryFromSddl(ace)
+    if (entry === null) return []
+    entries.push(entry)
+  }
+  return entries
+}
+
+/** The text inside each top-level `(...)` of an SDDL access list, in order;
+ *  null when it is not one. A conditional entry's condition may hold
+ *  parentheses and quoted text, so the scan counts both. */
+function sddlAccessListEntries(sddl: string): string[] | null {
+  const head = /^D:[A-Z]*/.exec(sddl)
+  if (!head) return null
+  const aces: string[] = []
+  let i = head[0].length
+  while (i < sddl.length && sddl[i] === '(') {
+    let depth = 0
+    let quoted = false
+    let end = i
+    for (; end < sddl.length; end++) {
+      const c = sddl[end]
+      if (quoted) {
+        if (c === '"') quoted = false
+      } else if (c === '"') {
+        quoted = true
+      } else if (c === '(') {
+        depth++
+      } else if (c === ')' && --depth === 0) {
+        break
+      }
+    }
+    if (end >= sddl.length) return null
+    aces.push(sddl.slice(i + 1, end))
+    i = end + 1
+  }
+  return i === sddl.length || sddl.startsWith('S:', i) ? aces : null
+}
+
+/** The rights SDDL writes as two letters each (generic, standard, file,
+ *  directory-service, registry and label rights). Only these are read, so
+ *  no rights text can spell one of icacls' markers, such as `(DENY)`. */
+const SDDL_RIGHT_TOKENS = new Set([
+  'GA', 'GR', 'GW', 'GX', 'RC', 'SD', 'WD', 'WO', 'RP', 'WP', 'CC', 'DC', 'LC', 'SW', 'LO', 'DT', 'CR',
+  'FA', 'FR', 'FW', 'FX', 'KA', 'KR', 'KW', 'KX', 'NR', 'NW', 'NX',
+])
+
+/** One SDDL entry (`type;flags;rights;object;inherited object;account[;...]`)
+ *  as aclEntriesFromSddl writes it; null when it cannot be read. */
+function aclEntryFromSddl(ace: string): string | null {
+  const [type, flagText, rights, objectType, inheritedType, account, ...rest] = ace.split(';')
+  if (account === undefined || !/^(?:A|D|[A-Z]{2})$/.test(type) || !/^(?:[A-Z]{2})*$/.test(flagText)) return null
+  const rightTokens: string[] = /^(?:[A-Z]{2})+$/.test(rights) ? rights.match(/[A-Z]{2}/g) ?? [] : []
+  if (!/^0x[0-9A-Fa-f]{1,8}$/.test(rights) && (rightTokens.length === 0 || !rightTokens.every((t) => SDDL_RIGHT_TOKENS.has(t)))) return null
+  let principal: string
+  if (/^S-1-\d+(?:-\d+)+$/.test(account)) principal = account
+  else if (/^[A-Z]{2}$/.test(account)) principal = SDDL_WELL_KNOWN[account] ?? account
+  else return null
+  const flags: string[] = flagText.match(/[A-Z]{2}/g) ?? []
+  const passed = SDDL_ENTRY_FLAGS.filter(([k]) => flags.includes(k)).map(([, t]) => t).join('')
+    + flags.filter((k) => !SDDL_MARKED_FLAGS.has(k)).map((k) => `(${k})`).join('')
+  const plain = (type === 'A' || type === 'D') && objectType === '' && inheritedType === '' && rest.length === 0
+  const kind = !plain ? `(${type})` : type === 'D' ? '(DENY)' : ''
+  const full = rights === 'FA' || /^0x0*1f01ff$/i.test(rights)
+  return `${principal}:${kind}${passed}(${full ? 'F' : rights})`
 }
 
 /** An ACE's principal is everything ahead of its first `:(`. */
@@ -364,8 +524,12 @@ function aclEntryPrincipal(entry: string): string {
 const ACL_MAX_REMOVALS = 32
 
 /**
- * `/remove <principal>` arguments for every principal on `entries`, spelled the
- * way icacls printed them -- which is the spelling it accepts back.
+ * `/remove <principal>` arguments for every principal on `entries`, each as a
+ * read names it: a SID, or SDDL's two-letter abbreviation for an account
+ * (aclEntriesFromSddl; aicc_planning#474), handed back with the `*` prefix
+ * that makes icacls read it as a SID instead of a name. icacls takes both
+ * back that way (measured: `*SY`, `*BA` and `*LA` are read as their accounts;
+ * a SID or abbreviation no account answers to is refused with 1332).
  *
  * Exported (with `windowsAclPrincipals`) so the parsing runs on every leg of the
  * CI matrix, not only the Windows one.
@@ -374,15 +538,13 @@ const ACL_MAX_REMOVALS = 32
  * batch: removing the other principals is still an improvement, and the caller
  * treats a partial result as a partial result. The rejects are the ones that
  * would be READ AS SOMETHING ELSE rather than merely fail to resolve -- a
- * leading `/` is an icacls option, `*` marks a literal SID, and `"` and control
- * bytes have no business in an account name. `\` and spaces are NOT rejected:
- * `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators` are the two most common
- * entries there are. A bare SID (an ACE whose account no longer resolves, which
- * icacls prints unadorned) is handed back with the `*` prefix that makes icacls
- * read it as a SID instead of a name.
+ * leading `/` is an icacls option, a leading `*` makes icacls read what
+ * follows as a SID, and `"` and control bytes have no business in a
+ * principal. A principal that is neither a SID nor an abbreviation (none a
+ * read gives) is handed back as it is, as an account name.
  *
- * `granted` names the principals the same call grants (upper-cased, in the
- * spelling icacls prints; aclPrincipalKey): those are not removed outright
+ * `granted` names the principals the same call grants (upper-cased, as a
+ * read names them; aclPrincipalKey): those are not removed outright
  * (aicc_planning#103, 2.1.1-beta.3). `/grant:r` replaces their entries that
  * carry the grant's flags, so all a removal of those could add is a moment
  * with no entry of theirs. A deny entry of theirs is still taken off, alone
@@ -406,10 +568,10 @@ export function windowsAclRemovalArgs(
     const raw = aclEntryPrincipal(entry)
     if (raw.length === 0 || raw.length > 256) continue
     if (/^[/*]/.test(raw) || raw.includes(String.fromCharCode(34)) || hasControlChar(raw)) continue
-    // `ignorable` is keyed on the spelling icacls PRINTS (`raw`), not the one it
-    // is handed back (`principal`, which stars a bare SID) -- the two differ for
+    // `ignorable` is keyed on the principal as a read NAMES it (`raw`), not as
+    // it is handed back (`principal`, which stars it) -- the two differ for
     // exactly the orphaned-SID case the memo exists to remember.
-    const principal = /^S-1-[\d-]+$/.test(raw) ? `*${raw}` : raw
+    const principal = /^(?:S-1-[\d-]+|[A-Z]{2})$/.test(raw) ? `*${raw}` : raw
     if (seen.has(principal) || ignorable?.has(raw)) continue
     seen.add(principal)
     const key = aclPrincipalKey(raw)
@@ -424,19 +586,13 @@ export function windowsAclRemovalArgs(
   return args
 }
 
-/** A principal as icacls prints it, compared as Windows compares account
- *  names: in any letter case. */
-function aclPrincipalKey(printed: string): string {
-  return printed.toUpperCase()
+/** A principal as a read names it (a SID or an SDDL abbreviation), compared
+ *  in any letter case, as Windows compares them. */
+function aclPrincipalKey(named: string): string {
+  return named.toUpperCase()
 }
 
-/** The account half of a principal (after its last `\`), compared as
- *  aclPrincipalKey compares: what a bare account-name spelling can match. */
-function aclAccountKey(printed: string): string {
-  return aclPrincipalKey(printed.slice(printed.lastIndexOf('\\') + 1))
-}
-
-/** An entry icacls prints as explicit Full Control passed to what is inside,
+/** An entry a read gives as explicit Full Control passed to what is inside,
  *  allow, not inherited: exactly what `/grant:r <who>:(OI)(CI)F` writes. */
 function isExplicitFullControl(entry: string): boolean {
   return entry === `${aclEntryPrincipal(entry)}:(OI)(CI)(F)`
@@ -537,13 +693,85 @@ function icaclsStatus(args: string[]): number | null {
 // sequence's, so the two cannot drift apart; only how a run is started and
 // waited for differs.
 
-/** One icacls run the sequence asks for: a read of a folder's list, or a run
- *  whose exit code is the answer. */
-type AclStep = { read: string } | { run: string[] }
-/** What a step is answered with: a read's entries (windowsAclEntries), or a
- *  run's exit code (icaclsStatus: null when it never exited on its own). */
-type AclAnswer = string[] | number | null
+/** One run the sequence asks for: an icacls read of a folder's list, an
+ *  icacls run whose exit code is the answer, or whoami.exe for the user's
+ *  SID (userSidStep). */
+type AclStep = { read: string } | { run: string[] } | { who: true }
+/** What a step is answered with: a read's entries (windowsAclEntries), a
+ *  run's exit code (icaclsStatus: null when it never exited on its own), or
+ *  the user's SID (whoamiUserSid: '' when whoami gave none). */
+type AclAnswer = string[] | number | string | null
 type AclSteps<T> = Generator<AclStep, T, AclAnswer>
+
+/** The current user's SID, once whoami.exe gave it (userSidStep). Per
+ *  process: it is the process's own account, which cannot change. */
+let currentUserSid: string | null = null
+
+/** The current user's SID, as the sequence asks for it: whoami.exe's answer
+ *  the first time one comes, then the remembered one. Null when whoami gave
+ *  none; the next call asks again. Every read names principals by SID, so
+ *  this is what tells the user's own entries from anyone else's. */
+function* userSidStep(): AclSteps<string | null> {
+  if (currentUserSid !== null) return currentUserSid
+  const answer = yield { who: true }
+  if (currentUserSid === null && typeof answer === 'string' && answer !== '') currentUserSid = answer
+  return currentUserSid
+}
+
+/** Every principal a read may name the user's own entries by: the user's
+ *  SID, and LA when the user is the computer's built-in Administrator, whose
+ *  entries SDDL writes as LA rather than by SID (sddlMayNameUserLA, the rule
+ *  owner-only-folders reads LA by too). The step grants, strips and proves
+ *  the user's entries by these alone. */
+function userAclPrincipals(userSid: string): string[] {
+  return sddlMayNameUserLA(userSid) ? [userSid, 'LA'] : [userSid]
+}
+
+/**
+ * What hardenDirAclWindows logs when whoami.exe gave no SID for the user, so
+ * the call changed nothing: fixed words, never a path or a SID. Once per
+ * process (logNoUserSid): every config and session folder asks, and a
+ * machine where whoami.exe gives no answer gives none to any of them.
+ */
+export const ACL_NO_USER_SID_LOG =
+  '[acl] folders were not narrowed to you alone: whoami.exe did not say which account the app runs as, so no folder\'s rights were changed'
+
+/** Whether ACL_NO_USER_SID_LOG was written in this process. */
+let noUserSidLogged = false
+
+/** ACL_NO_USER_SID_LOG, at most once per process. */
+function logNoUserSid(): void {
+  if (noUserSidLogged) return
+  noUserSidLogged = true
+  logWarn(ACL_NO_USER_SID_LOG)
+}
+
+/** What makes whoami.exe print the user's name and SID as one quoted CSV
+ *  line (sidFromWhoami). The name is in the OEM code page and is not used;
+ *  the SID is plain ASCII. */
+const WHOAMI_ARGS = ['/user', '/fo', 'csv', '/nh']
+
+/** The current user's SID from whoami.exe, run on this thread; '' when it
+ *  gave none. Never throws. */
+function whoamiUserSid(): string {
+  try {
+    return sidFromWhoami(execFileSync(WHOAMI, WHOAMI_ARGS, {
+      encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
+    }))
+  } catch { return '' }
+}
+
+/** whoamiUserSid with whoami.exe started by execFile and awaited: the same
+ *  program, arguments, time limit and answer. Never rejects. */
+function whoamiUserSidOffThread(): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      execFile(WHOAMI, WHOAMI_ARGS, { encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
+        resolve(err ? '' : sidFromWhoami(String(stdout)))
+      })
+    } catch { resolve('') }
+  })
+}
 
 /** A read of `target`'s list, as the sequence asks for it. */
 function* readAclStep(target: string): AclSteps<string[]> {
@@ -557,35 +785,43 @@ function* runAclStep(args: string[]): AclSteps<number | null> {
   return typeof answer === 'number' ? answer : null
 }
 
-/** Run `steps` on this thread: each icacls run holds it (execFileSync). */
+/** Run `steps` on this thread: each run holds it (execFileSync). */
 function runAclStepsHere<T>(steps: AclSteps<T>): T {
   let r = steps.next()
-  while (!r.done) r = steps.next('read' in r.value ? windowsAclEntries(r.value.read) : icaclsStatus(r.value.run))
+  while (!r.done) {
+    const step = r.value
+    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
+  }
   return r.value
 }
 
-/** Run `steps` with each icacls run started by execFile and awaited: the
- *  main thread is free while one runs. Rejects only if the sequence itself
+/** Run `steps` with each run started by execFile and awaited: the main
+ *  thread is free while one runs. Rejects only if the sequence itself
  *  throws, which it does not. */
 async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   let r = steps.next()
-  while (!r.done) r = steps.next('read' in r.value ? await windowsAclEntriesOffThread(r.value.read) : await icaclsStatusOffThread(r.value.run))
+  while (!r.done) {
+    const step = r.value
+    r = steps.next('read' in step ? await windowsAclEntriesOffThread(step.read) : 'run' in step ? await icaclsStatusOffThread(step.run) : await whoamiUserSidOffThread())
+  }
   return r.value
 }
 
 /** windowsAclEntries with icacls started by execFile and awaited: the same
- *  program, arguments and time limit, the same limit on what it may print
- *  (Node's default for both, past which the read is killed and fails), and
- *  the same answer (no entries when the read failed in any way). Never
- *  rejects. */
+ *  program, arguments and time limit, the same save file taken the same way
+ *  (takeAclSaveFile, once the run has ended), and the same answer (no
+ *  entries when the read failed in any way: a run that did not end on its
+ *  own with success is never read, whatever its file holds). What it prints
+ *  is one summary line, never near Node's limit. Never rejects. */
 function windowsAclEntriesOffThread(target: string): Promise<string[]> {
   icaclsCallsMade++
+  const saveFile = aclSaveFile()
   return new Promise((resolve) => {
     try {
-      execFile(ICACLS, [target], { encoding: 'utf8', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
-        resolve(err ? [] : aclEntriesIn(String(stdout), target))
+      execFile(ICACLS, aclReadArgs(target, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => {
+        resolve(takeAclSaveFile(saveFile, !err))
       })
-    } catch { resolve([]) }
+    } catch { resolve(takeAclSaveFile(saveFile, false)) }
   })
 }
 
@@ -655,13 +891,12 @@ const UNREMOVABLE_MEMO_MAX = 64
  * them -- the grants this hardening exists to REMOVE.
  *
  * A principal is only reliably identified by SID: the display names are
- * localized (`Everyone` is `Jeder`, `Todos`, ...) and icacls prints names, not
- * SIDs. But it prints a SID exactly when it could not resolve one, which is
- * exactly the case where a removal fails with `ERROR_NONE_MAPPED` and the memo
- * would otherwise swallow it -- so in the one case that is reachable, the SID
- * is right there to be checked. The reachable one is a DOMAIN group on a
+ * localized (`Everyone` is `Jeder`, `Todos`, ...). A read names every
+ * principal by SID (aclEntriesFromSddl), or by SDDL's abbreviation for a
+ * group of this machine's domain (`DU` for Domain Users, ...), so each is
+ * checked here as it is remembered. The reachable case is a DOMAIN group on a
  * machine that has lost contact with its DC: `S-1-5-21-<domain>-513`
- * (Domain Users) and friends print bare and fail to resolve back.
+ * (Domain Users) and friends fail to resolve back.
  *
  * Local well-known SIDs (`S-1-1-0`, `S-1-5-11`, `S-1-5-32-545`) resolve in both
  * directions without a DC -- measured, `/remove *S-1-5-11` exits 0 even on a
@@ -687,56 +922,56 @@ const BROAD_WELL_KNOWN_SIDS = new Set([
  *  domain: Domain Admins/Users/Guests/Computers/Controllers, Schema Admins,
  *  Enterprise Admins, Group Policy Creator Owners. */
 const BROAD_DOMAIN_RID_RE = /^S-1-5-21-[\d-]+-(512|513|514|515|516|518|519|520)$/
+/** The same groups as SDDL abbreviates them for this machine's own domain,
+ *  which a read keeps as written (aclEntriesFromSddl). */
+const BROAD_DOMAIN_ABBREVIATIONS = new Set(['DA', 'DU', 'DG', 'DC', 'DD', 'SA', 'EA', 'PA'])
 
 /**
- * Whether a single `/remove` of `printed` that exited `status` PROVES the
+ * Whether a single `/remove` of `named` that exited `status` PROVES the
  * principal cannot be named back -- the only thing that may enter the memo.
  *
  * Exported (with the parsing above) so it runs on every leg of the CI matrix
  * rather than only the Windows one; nothing else calls it.
  */
-export function aclRemovalProvesUnnameable(printed: string, status: number | null): boolean {
+export function aclRemovalProvesUnnameable(named: string, status: number | null): boolean {
   // Anything else is a failure of the CALL, not a fact about the principal: a
   // timeout (status null, the process was killed), a directory that went away
   // (2), access denied. Those used to memoise, which turned one blip into a
   // principal never removed again and discounted by the skip check for the life
   // of the process.
   if (status !== ERROR_NONE_MAPPED) return false
-  return !(BROAD_WELL_KNOWN_SIDS.has(printed) || BROAD_DOMAIN_RID_RE.test(printed))
+  return !(BROAD_WELL_KNOWN_SIDS.has(named) || BROAD_DOMAIN_RID_RE.test(named) || BROAD_DOMAIN_ABBREVIATIONS.has(named))
 }
 
 /**
- * Record that a single `/remove` of `printed` failed with `status`. Returns
+ * Record that a single `/remove` of `named` failed with `status`. Returns
  * whether the principal is now memoised as un-removable -- which is also the
  * answer to "will the skip check discount it", and so to "could a read-back of
  * this directory recognise anything".
  */
-function noteUnremovableAclPrincipal(printed: string, status: number | null): boolean {
-  if (unremovableAclPrincipals.has(printed)) return true
-  if (!aclRemovalProvesUnnameable(printed, status)) return false
+function noteUnremovableAclPrincipal(named: string, status: number | null): boolean {
+  if (unremovableAclPrincipals.has(named)) return true
+  if (!aclRemovalProvesUnnameable(named, status)) return false
   if (unremovableAclPrincipals.size >= UNREMOVABLE_MEMO_MAX) return false
-  unremovableAclPrincipals.add(printed)
+  unremovableAclPrincipals.add(named)
   return true
 }
 
 /**
- * The principals icacls PRINTS for the pair this module grants -- two of them,
+ * The principals a read gives for the pair this module grants -- two of them,
  * or one where both collapse to the same SID -- learned by reading a directory
  * back after a write that succeeded, and reused for every directory after that:
  * they are a property of the machine (this user, this machine's SYSTEM), not of
  * any one directory.
  *
- * It has to be LEARNED, and specifically read back rather than taken from the
- * grant arguments, because neither half is the string that was granted. SYSTEM
- * is granted as `*S-1-5-18` exactly because its display name is localized, and
- * comes back as that localized name; the user is granted `DOMAIN\user` or a
- * bare account name and comes back in whichever spelling icacls RESOLVED, which
- * is not necessarily either. Mapping a granted SID to its printed name needs the
- * lookup only icacls itself can do here, i.e. another process spawn on a path
- * that runs on every config write -- which is the read-back, with extra steps.
- * Until a write has been read back, nothing is recognised and every call writes
- * -- the same cost the single strip-and-grant always paid, so the unlearned
- * state is never worse than what shipped.
+ * It is LEARNED, read back rather than taken from the grant arguments: the
+ * user is granted `DOMAIN\user` or a bare account name, and the read gives the
+ * SID that name RESOLVED to, or LA for the computer's built-in Administrator
+ * (aclEntriesFromSddl; aicc_planning#474). When the reads named principals
+ * by their printed names, SYSTEM's came back localized too. Until a write
+ * has been read back, nothing is recognised and every call writes -- the
+ * same cost the single strip-and-grant always paid, so the unlearned state
+ * is never worse than what shipped.
  *
  * RESIDUAL: an attacker who can rewrite the DACL between our write and the read
  * back could teach this the wrong pair, and it is never re-learned. That takes
@@ -795,12 +1030,15 @@ function* learnHardenedPrincipals(dir: string): AclSteps<void> {
   if (principals.size === entries.length) hardenedPrincipals = principals
 }
 
-/** Test seam: the learned pair, the un-removable memo and the learn budget are
- *  per-PROCESS machine state, so a test that wants to watch LEARNING happen has
- *  to be able to put the module back to its unlearned state. The folders
- *  proven owner-only this run are forgotten with them. */
+/** Test seam: the learned pair, the un-removable memo, the learn budget and the
+ *  user's SID are per-PROCESS machine state, so a test that wants to watch
+ *  LEARNING happen has to be able to put the module back to its unlearned
+ *  state. The folders proven owner-only this run, and the log lines already
+ *  written, are forgotten with them. */
 export function _resetAclStateForTest(): void {
   hardenedPrincipals = null
+  currentUserSid = null
+  noUserSidLogged = false
   unremovableAclPrincipals.clear()
   learnAttemptsLeft = LEARN_ATTEMPT_MAX
   fallbackUnprovenLogged.clear()
@@ -944,31 +1182,20 @@ function logFallbackUnproven(dir: string): void {
 }
 
 /**
- * The principal, as icacls prints it, of the user's own explicit full-control
- * entry in `now` -- a read-back taken just after a strip-and-grant that granted
- * `spelling` -- or null when it cannot be told apart. `before` is the read
- * taken ahead of that write.
- *
- * A `DOMAIN\user` spelling is matched in full, in any letter case. A bare
- * account name is matched against the account half (after the last `\`) of
- * each entry, because icacls prints a user with the domain it resolved, never
- * bare: of the entries that match, the one the grant just made (in `now`, not
- * in `before`), else the only one there is. Two candidates are no answer, and
- * neither is an inherited, deny or narrower entry.
+ * The principal, as a read names it, of the user's own explicit full-control
+ * entry in `now` -- a read-back taken just after a strip-and-grant that
+ * granted the user -- or null when `now` holds none. The user is `userSid`
+ * (userSidStep), and whatever else a read may name the user's entries by
+ * (userAclPrincipals: LA, for the computer's built-in Administrator). Only
+ * the entry the grant writes counts: an inherited, deny or narrower entry of
+ * the user's does not, nor anyone else's.
  *
  * Exported so the matching runs on every leg of the CI matrix.
  */
-export function grantedUserEntryPrincipal(now: readonly string[], before: readonly string[], spelling: string): string | null {
-  const full = now.filter(isExplicitFullControl)
-  const key = aclPrincipalKey(spelling)
-  if (spelling.includes('\\')) {
-    const hit = full.find((e) => aclPrincipalKey(aclEntryPrincipal(e)) === key)
-    return hit ? aclEntryPrincipal(hit) : null
-  }
-  const matching = full.filter((e) => aclAccountKey(aclEntryPrincipal(e)) === key)
-  const made = matching.filter((e) => !before.includes(e))
-  const pick = new Set((made.length > 0 ? made : matching).map(aclEntryPrincipal))
-  return pick.size === 1 ? [...pick][0] : null
+export function grantedUserEntryPrincipal(now: readonly string[], userSid: string): string | null {
+  const mine = new Set(userAclPrincipals(userSid).map(aclPrincipalKey))
+  const hit = now.find((e) => isExplicitFullControl(e) && mine.has(aclPrincipalKey(aclEntryPrincipal(e))))
+  return hit ? aclEntryPrincipal(hit) : null
 }
 
 /**
@@ -979,19 +1206,19 @@ export function grantedUserEntryPrincipal(now: readonly string[], before: readon
  *
  * Each is named as the grants name it -- the user by `spelling`, SYSTEM by
  * its SID -- so each resolves exactly when its grant does, and none adds a
- * way for that write to fail. The user's is written when such an entry's
- * account half is the spelling's; SYSTEM's, whose printed name is localized
- * and may not be learned yet, when any other principal has one. Either may be
- * written where it takes nothing (a same-named account of another domain, an
- * entry of a third principal), which costs nothing: it takes only the named
- * principal's entries, in the write that grants that principal again.
+ * way for that write to fail. Which entries are whose is read by SID: the
+ * user's by `userSid` (userSidStep) and whatever else a read may name the
+ * user by (userAclPrincipals), SYSTEM's by its own (aicc_planning#474).
+ * The user's may be written where it takes nothing (the spelling resolving
+ * to another account than the process's), which costs nothing: it takes only
+ * the named principal's entries, in the write that grants it again.
  */
-function stripAndGrantRemovals(entries: readonly string[], spelling: string): string[] {
-  const user = aclAccountKey(spelling)
-  const left = entries.filter(entryGrantLeaves)
+function stripAndGrantRemovals(entries: readonly string[], spelling: string, userSid: string): string[] {
+  const left = new Set(entries.filter(entryGrantLeaves).map((e) => aclPrincipalKey(aclEntryPrincipal(e))))
+  const mine = userAclPrincipals(userSid).map(aclPrincipalKey)
   const out: string[] = []
-  if (left.some((e) => aclAccountKey(aclEntryPrincipal(e)) === user)) out.push('/remove:g', spelling)
-  if (left.some((e) => aclAccountKey(aclEntryPrincipal(e)) !== user)) out.push('/remove:g', SYSTEM_SID)
+  if (mine.some((p) => left.has(p))) out.push('/remove:g', spelling)
+  if (left.has(aclPrincipalKey(SYSTEM_SID_READ)) && !mine.includes(aclPrincipalKey(SYSTEM_SID_READ))) out.push('/remove:g', SYSTEM_SID)
   return out
 }
 
@@ -1012,9 +1239,9 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
   const namedBack = new Set<string>()
   const allowNamedBack = new Set<string>()
   for (let i = 1; i < removals.length; i += 2) {
-    const printed = removals[i].startsWith('*') ? removals[i].slice(1) : removals[i]
-    namedBack.add(printed)
-    if (removals[i - 1] !== '/remove:d') allowNamedBack.add(printed)
+    const named = removals[i].startsWith('*') ? removals[i].slice(1) : removals[i]
+    namedBack.add(named)
+    if (removals[i - 1] !== '/remove:d') allowNamedBack.add(named)
   }
   return new Set(entries
     .filter((e) => {
@@ -1034,9 +1261,12 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * Never an empty DACL, and never one without the user's own full control
  * (aicc_planning#103, 2.1.1-beta.3). Every removal is written in the same
  * invocation as the grants (remove, then grant). A principal the call grants
- * is not removed outright where its printed name is known: the user as
- * spelled or as learned, and SYSTEM once learned. A deny entry of its is
- * removed alone (`/remove:d`). Its allow entries are taken (`/remove:g`) only
+ * is not removed outright: the user and SYSTEM, each by SID (a read names
+ * every principal by SID, aicc_planning#474; the user's comes from whoami.exe,
+ * and also by LA for the computer's built-in Administrator, userAclPrincipals).
+ * Without the user's SID nothing is written: the call logs
+ * ACL_NO_USER_SID_LOG (once per process) and answers false. A deny entry of
+ * its is removed alone (`/remove:d`). Its allow entries are taken (`/remove:g`) only
  * by the two writes that grant it -- the single replace and the
  * strip-and-grant -- and only when one of them is an entry `/grant:r` leaves
  * in place (entryGrantLeaves); the one-at-a-time fallback never names a
@@ -1077,13 +1307,22 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
   const first = yield* readAndProve(dir)
   if (first.ownerOnly) return true
   const entries = first.entries
+  // Which entries are the user's: a read names them by SID, so the user's own
+  // is needed before anything is written. Without it nothing is: a removal
+  // could then name the user's own entry. Said once per process, in fixed
+  // words, as every folder after this one meets the same.
+  const userSid = yield* userSidStep()
+  if (userSid === null) {
+    logNoUserSid()
+    return false
+  }
 
   for (const principal of spellings) {
     const grants = ['/inheritance:r', '/grant:r', `${principal}:(OI)(CI)F`, `${SYSTEM_SID}:(OI)(CI)F`]
-    // The principals this call grants, in the spelling icacls prints: the user
-    // as spelled here, and the pair a write already read back (SYSTEM's
-    // printed name is localized, so it is known only once learned).
-    const granted = new Set<string>([aclPrincipalKey(principal), ...[...(hardenedPrincipals ?? [])].map(aclPrincipalKey)])
+    // The principals this call grants, as a read names them: the user (by
+    // SID, and by LA for the built-in Administrator; userAclPrincipals),
+    // SYSTEM by SID, and the pair a write already read back.
+    const granted = new Set<string>([...userAclPrincipals(userSid), SYSTEM_SID_READ, ...(hardenedPrincipals ?? [])].map(aclPrincipalKey))
     const removals = windowsAclRemovalArgs(entries, unremovableAclPrincipals, granted, true)
     const strandedAtStart = strandedPrincipals(entries, removals, granted)
 
@@ -1105,46 +1344,34 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
     // write (`/remove:g`, then the grants; stripAndGrantRemovals), so the
     // fallback below never has to name either. Those removals name the two as
     // the grants do, so they add no way for this write to fail.
-    if ((yield* runAclStep([dir, ...stripAndGrantRemovals(entries, principal), ...grants])) !== 0) continue
+    if ((yield* runAclStep([dir, ...stripAndGrantRemovals(entries, principal, userSid), ...grants])) !== 0) continue
     if (removals.length === 0) {
       if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
       return true
     }
 
     // Before anything is removed one at a time (aicc_planning#103): the user's
-    // own explicit full-control entry, read back, in the spelling icacls
-    // prints (which for a bare spelling carries a domain). None of the calls
-    // below removes it, so through it the process keeps the right to write
-    // this DACL (WRITE_DAC) for every one of them, whoever owns the folder.
-    // Without that read-back nothing more is removed.
+    // own explicit full-control entry, read back, by the principals a read
+    // names the user by (already in `granted`). None of the calls below
+    // removes it, so through it the process keeps the right to write this
+    // DACL (WRITE_DAC) for every one of them, whoever owns the folder. Without
+    // that read-back nothing more is removed. SYSTEM's SID is fixed, so its
+    // entries are known without one (when reads gave printed names, its
+    // localized name had to be guessed from what this write made).
     const now = yield* readAclStep(dir)
-    const own = grantedUserEntryPrincipal(now, entries, principal)
-    if (!own) {
+    if (grantedUserEntryPrincipal(now, userSid) === null) {
       logFallbackUnproven(dir)
       return false
     }
-    granted.add(aclPrincipalKey(own))
-    // The other principal granted is SYSTEM, whose printed name is localized.
-    // An explicit full-control entry the write above just made (in the
-    // read-back, not in the first read), other than the user's, is taken as
-    // SYSTEM's -- but only when there is exactly one; with more than one,
-    // none is, and the grants every removal carries put SYSTEM back in the
-    // same write that names it.
-    const madeOthers = new Set(now
-      .filter((e) => isExplicitFullControl(e) && !entries.includes(e))
-      .map((e) => aclPrincipalKey(aclEntryPrincipal(e)))
-      .filter((k) => !granted.has(k)))
-    if (madeOthers.size === 1) granted.add([...madeOthers][0])
 
     // Remove the rest one at a time -- each is independent, and a failure
     // names the principal that caused it. Doing this rather than giving up on
     // the removals is the difference between an explicit `Authenticated
     // Users` being removed on such a machine and surviving. Each removal
     // carries the grants in the same invocation (remove, then grant), so no
-    // write leaves the folder without them: a granted principal whose printed
-    // name is not known is put back in the same write that removed it. A
-    // granted principal's allow entries are never named here, only a deny
-    // entry of its; one that `/grant:r` leaves in place and that turned up
+    // write leaves the folder without them. A granted principal's allow
+    // entries are never named here, only a deny entry of its; one that
+    // `/grant:r` leaves in place and that turned up
     // after the strip-and-grant stays, counted as stranded, for the next
     // call's single replace. The list is the read-back's, so what is removed
     // and what counts as left is what the folder holds now (the inherited
@@ -1157,7 +1384,7 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
       const target = oneByOne[i]
       const status = yield* runAclStep([dir, option, target, ...grants])
       if (status === 0) continue
-      // Memoised in the spelling icacls PRINTS, which is what both the removal
+      // Memoised as a read names it, which is what both the removal
       // builder and the skip check compare against -- a bare SID is handed to
       // `/remove` with a `*` prefix, and remembering that starred form instead
       // matched neither, so the memo silently did nothing and the directory
@@ -1165,8 +1392,8 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
       // that is not a proven name-resolution failure, and everything too broad
       // to give up on whatever the exit code says. A granted principal's deny
       // entry that stays is never memoised: it is no name the app cannot say.
-      const printed = target.startsWith('*') ? target.slice(1) : target
-      if (option !== '/remove' || !noteUnremovableAclPrincipal(printed, status)) stranded++
+      const named = target.startsWith('*') ? target.slice(1) : target
+      if (option !== '/remove' || !noteUnremovableAclPrincipal(named, status)) stranded++
     }
     // The grants once more. Every call above carried them, so this repairs
     // nothing it did; its result is the answer -- reporting success after a

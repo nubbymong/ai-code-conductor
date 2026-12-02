@@ -62,6 +62,7 @@ const acted = vi.hoisted(() => ({
   closeAccountPanesForProfile: vi.fn(),
   getAccountPaneState: vi.fn(() => ({ sessionId: 's1' })),
   reloadAccountPane: vi.fn(),
+  captureAccountPane: vi.fn(async () => 'data:image/png;base64,AA=='),
   setAccountPaneBounds: vi.fn(),
   setAccountPaneVisible: vi.fn(),
   closeWebview: vi.fn(),
@@ -84,7 +85,7 @@ vi.mock('../../src/main/account-web/session-store', () => ({
 vi.mock('../../src/main/account-web/account-pane', () => ({
   openAccountPane: acted.openAccountPane, closeAccountPane: acted.closeAccountPane,
   closeAccountPanesForProfile: acted.closeAccountPanesForProfile, getAccountPaneState: acted.getAccountPaneState,
-  reloadAccountPane: acted.reloadAccountPane, setAccountPaneBounds: acted.setAccountPaneBounds,
+  reloadAccountPane: acted.reloadAccountPane, captureAccountPane: acted.captureAccountPane, setAccountPaneBounds: acted.setAccountPaneBounds,
   setAccountPaneVisible: acted.setAccountPaneVisible,
 }))
 vi.mock('../../src/main/account-profiles', () => ({ listProfiles: acted.listProfiles }))
@@ -114,6 +115,7 @@ const ROWS: Record<string, { args: unknown[]; does: () => unknown }> = {
   [IPC.ACCOUNT_WEB_PANE_BOUNDS]: { args: [{ sessionId: 's1', bounds: BOUNDS }], does: () => acted.setAccountPaneBounds },
   [IPC.ACCOUNT_WEB_PANE_VISIBLE]: { args: [{ sessionId: 's1', visible: false }], does: () => acted.setAccountPaneVisible },
   [IPC.ACCOUNT_WEB_PANE_RELOAD]: { args: ['s1'], does: () => acted.reloadAccountPane },
+  [IPC.ACCOUNT_WEB_PANE_CAPTURE]: { args: ['s1'], does: () => acted.captureAccountPane },
   [IPC.ACCOUNT_WEB_PANE_GET_STATE]: { args: ['s1'], does: () => acted.getAccountPaneState },
 }
 

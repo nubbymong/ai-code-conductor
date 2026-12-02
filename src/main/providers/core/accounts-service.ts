@@ -3411,6 +3411,11 @@ export class AccountsService {
     if (input.remote === true) {
       const remote = this.remoteLaunchRefusal(p.id)
       if (remote) return remote
+      // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a provider whose
+      // sessions on another machine run through the session helper only
+      // (Codex) runs them on that machine's own sign-in (its accounts there
+      // are plan phase 4): nothing of them is prepared, leased or run here.
+      if (p.session.remoteLaunch?.helperOnly === true) return failure('unsupported', `A ${p.displayName} session on another machine runs on that machine's own sign-in; nothing is prepared for it on this computer.`)
     }
     if (!this.capability(p, 'session.launch').enabled) return failure('capability-disabled')
     // The launch rule (launchRefusal), behind the gate every entry point asks

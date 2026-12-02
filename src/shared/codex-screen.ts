@@ -18,7 +18,9 @@
  * WP2 PR 4, P4.1: so are its MCP approval form and its sandbox set-up menu
  * (by title as well as footer); and main's submit primitive
  * (src/main/providers/codex/composer-submit.ts) reads a long paste's
- * placeholder and the composer's height from here.
+ * placeholder and the composer's height from here. 2.1.3-beta.25: and so is
+ * its offer of a newer model, the screen after the hooks review in an
+ * account's first session.
  */
 
 /** One row of a terminal's live screen. */
@@ -165,6 +167,17 @@ const BLOCKING_RE = [
   // depth for a pane that wraps or clips the footer).
   /\bAllow the .{1,80}? MCP server to run tool\b/i,
   /Set up the Codex agent sandbox/i,
+  // 2.1.3-beta.25 (the remote paste check's CI runs on Codex 0.157.1; probes
+  // P11 and b25-PR2): Codex's offer of a model newer than the session's, the
+  // second screen of an account's first session after the hooks review
+  // ("Meet <model>", "1. Try new model", "2. Use existing model", "enter/esc
+  // confirm"). It is a question of Codex's like the others, so a prompt sent
+  // meanwhile is told so ("Codex was showing a question of its own") and not
+  // that Codex was "still working". Only its option rows count, each the whole
+  // row as the menu draws it (the selection mark or two spaces, the number and
+  // a dot, the text and nothing after it), so a sentence or a list item of
+  // someone's that merely says "use existing model" is not it.
+  /^\s*(?:\u203a\s*)?\d\.\s+(?:Try new model|Use existing model)\s*$/i,
 ]
 /** A turn running (its status row). */
 const BUSY_RE = /esc to interrupt/i

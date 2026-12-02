@@ -34,6 +34,20 @@
 // computer's clipboard (after Alt+V of a copied file the picture is only
 // there).
 //
+// CODEX (2.1.3-beta.25 plan phase 5, ADR-032 R4). Codex on a Linux machine
+// reads a picture from a Wayland compositor's data-control protocol, so its
+// tab's launch asked its holder for the session's private data-control
+// socket, which serves the picture file.put stored (a PNG only). The route is
+// the same: the picture by file.put, then the tab's key (Ctrl+V) through the
+// door, which reads Codex's [Image #N] on the holder's screen by Codex's own
+// composer rule (providers/codex/session-screen.ts), the stricter check of
+// the tab's own model in the footer. A picture whose PNG is over the cap is
+// too large there (no JPEG: the socket serves none). The socket serves one
+// client at a time, so a paste while a command Codex runs holds it shows no
+// placeholder: after the door's wait the hint says so plainly
+// (HELPER_CODEX_NO_PLACEHOLDER_NOTE). A tab whose launch got no socket says
+// why in the hint (RemoteTabPaste.notAvailable).
+//
 // NOT AVAILABLE YET. A tab whose CLI the stand-in does not serve (its launch
 // did not ask, the host is not Linux, or the stand-in was not written there:
 // the plan's s5 fallback until probe PR1 passes on a host) answers "not
@@ -41,7 +55,8 @@
 // nothing typed. That covers a helper tab of a CLI whose remote launch asks
 // for no stand-in (plan Q7: the second CLI's remote sessions come in
 // 2.1.3-beta.24, after probe PR2), and an attach to a session kept for the
-// tab after the app restarts, whose start wrote no stand-in (the remote
+// tab after the app restarts whose own stand-in is not there any more (from
+// 2.1.3-beta.25, aicc_planning#484, such an attach reads it: the remote
 // helper's remoteTabPaste). A tab on the old SSH path never reaches this
 // route (plan Q9: the paste module keeps today's fetch request for it).
 //
@@ -67,8 +82,16 @@ import { fromDoor } from './door-result'
 
 /** What the route needs of the tab (the remote helper's RemoteTabPaste). */
 export interface HelperTabPaste {
-  /** The clipboard stand-in serves the tab's CLI on its machine. */
+  /** The clipboard stand-in, or (2.1.3-beta.25 plan phase 5) the session's
+   *  data-control socket, serves the tab's CLI on its machine. */
   readonly standIn: boolean
+  /** 2.1.3-beta.25 plan phase 5: it is the data-control socket (Codex), which
+   *  serves a PNG only, one client at a time. */
+  readonly dataControl?: boolean
+  /** 2.1.3-beta.25 plan phase 5: why image paste is not available in this
+   *  tab, as the paste hint says it, when the tab knows; absent: the paste
+   *  module's own "not available yet". */
+  readonly notAvailable?: string
   /** The key its launch gave for the CLI's image paste, or none. */
   readonly key: PasteKey | undefined
   /** The picture into the tab's session folder there (file.put). */
@@ -110,16 +133,20 @@ export const HELPER_NOT_SENT_NOTE = 'The picture could not be sent to the sessio
 export const HELPER_NO_PLACEHOLDER_NOTE = 'The picture was sent to the session\'s machine, but the session did not show it. Press Alt+V in the session to paste it.'
 export const HELPER_NO_KEY_NOTE = 'The picture was sent to the session\'s machine. Press Claude Code\'s image paste key in the session to paste it.'
 export const HELPER_BUSY_NOTE = 'The session was busy, so nothing was pasted. Press Alt+V in the session to try again.'
+/** 2.1.3-beta.25 plan phase 5: a Codex session's placeholder did not show within
+ *  the door's wait (CLIPBOARD_PLACEHOLDER_WAIT_MS, 10 s): the socket was held
+ *  by a command Codex runs, or Codex was not ready to take the key. */
+export const HELPER_CODEX_NO_PLACEHOLDER_NOTE = 'The picture was sent to the session\'s machine, but Codex did not show it within 10 seconds, so nothing more was typed. A command Codex is running may be reading its clipboard there: press Alt+V again once it finishes.'
 
 const noteOf = (reason: PasteNotPastedReason, note: string): PasteKeyResult => ({ outcome: 'not-pasted', reason, note })
 
 /** The door's answer as the press's, with this route's own hint where the
  *  paste module's names this computer's clipboard. */
-function fromHelperDoor(result: ClipboardPasteDoorResult): PasteKeyResult {
+function fromHelperDoor(result: ClipboardPasteDoorResult, dataControl: boolean): PasteKeyResult {
   const r = fromDoor(result)
   if (r.outcome !== 'not-pasted') return r
   switch (r.reason) {
-    case 'no-placeholder': return noteOf('no-placeholder', HELPER_NO_PLACEHOLDER_NOTE)
+    case 'no-placeholder': return noteOf('no-placeholder', dataControl ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : HELPER_NO_PLACEHOLDER_NOTE)
     case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
     case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
     default: return r
@@ -127,19 +154,27 @@ function fromHelperDoor(result: ClipboardPasteDoorResult): PasteKeyResult {
 }
 
 /** The bytes file.put takes for `picture`: its PNG, or its JPEG when the PNG
- *  is over the cap; 'too-large' when both are; null when it makes neither. */
-function encoded(picture: RoutePicture): { bytes: Buffer; kind: 'png' | 'jpg' } | 'too-large' | null {
+ *  is over the cap (never for `pngOnly`, the data-control socket's, which
+ *  serves no JPEG); 'too-large' when both are; null when it makes neither. */
+function encoded(picture: RoutePicture, pngOnly: boolean): { bytes: Buffer; kind: 'png' | 'jpg' } | 'too-large' | null {
   try {
     if (picture.isEmpty()) return null
     const png = picture.toPNG()
     if (!png || png.length === 0) return null
     if (png.length <= PASTE_PICTURE_MAX) return { bytes: png, kind: 'png' }
+    if (pngOnly) return 'too-large'
     const jpg = picture.toJPEG(HELPER_JPEG_QUALITY)
     if (jpg && jpg.length > 0 && jpg.length <= PASTE_PICTURE_MAX) return { bytes: jpg, kind: 'jpg' }
     return 'too-large'
   } catch {
     return null
   }
+}
+
+/** Not available in `tab`: why, when the tab says (a Codex session whose
+ *  launch got no data-control socket), else the paste module's own line. */
+function notAvailable(tab: HelperTabPaste): PasteKeyResult {
+  return typeof tab.notAvailable === 'string' && tab.notAvailable !== '' ? noteOf('not-available', tab.notAvailable) : notPasted('not-available')
 }
 
 /** A refused file.put, by its protocol code, as the paste hint says it. */
@@ -172,7 +207,8 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
   const send = async (sessionId: string, tab: HelperTabPaste, picture: RoutePicture, sentence: string | null): Promise<PasteKeyResult> => {
     const key = tab.key
     if (!key) return notPasted('not-available')
-    const bytes = encoded(picture)
+    const dataControl = tab.dataControl === true
+    const bytes = encoded(picture, dataControl)
     if (bytes === null) return noteOf('not-written', HELPER_NOT_SENT_NOTE)
     if (bytes === 'too-large') return noteOf('too-large', HELPER_TOO_LARGE_NOTE)
     try {
@@ -186,7 +222,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     // send leaves it for the CLI's own key there.
     if (key.bytes === null) return noteOf('no-key', HELPER_NO_KEY_NOTE)
     try {
-      return fromHelperDoor(await deps.door(sessionId, key.bytes, sentence))
+      return fromHelperDoor(await deps.door(sessionId, key.bytes, sentence), dataControl)
     } catch {
       return notPasted('session-gone')
     }
@@ -210,7 +246,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     // nothing to paste, or into a tab that is gone, answers as it does on
     // Windows (phase 5 review 2, R2-1).
     if (deps.platform !== 'win32') return notPasted('not-available')
-    if (!tab.standIn) return notPasted('not-available')
+    if (!tab.standIn) return notAvailable(tab)
     const taken = picture
     return inTurn(sessionId, () => send(sessionId, tab, taken, p.focused ? null : PASTE_SENTENCE))
   }
@@ -225,7 +261,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     if (deps.platform !== 'win32') return notPasted('not-available')
     const tab = deps.tab(sessionId)
     if (!tab) return notPasted('session-gone')
-    if (!tab.standIn) return notPasted('not-available')
+    if (!tab.standIn) return notAvailable(tab)
     return inTurn(sessionId, () => send(sessionId, tab, picture, sentence))
   }
 

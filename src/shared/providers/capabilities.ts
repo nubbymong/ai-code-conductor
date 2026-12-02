@@ -55,8 +55,9 @@ export type CapabilityKey = (typeof CAPABILITY_KEYS)[number]
 
 /** What must exist on the package for a key to be declared `supported` or
  *  `experimental`: an operation object (`setup`/`auth`/`realms`), a named
- *  method on the session provider, or `null` -- nothing on the package backs
- *  this key yet, so it may not be declared supported at all.
+ *  method on the session provider (a dotted name reaches a member's method,
+ *  `remoteLaunch.launch`), or `null` -- nothing on the package backs this
+ *  key yet, so it may not be declared supported at all.
  *
  *  Round 2 found the first shape of this map vacuous for five of the fourteen
  *  keys: all four `session.*` keys pointed at `'session'`, which
@@ -92,7 +93,11 @@ export const CAPABILITY_OPERATION: Readonly<Record<CapabilityKey, CapabilityBack
   // Cloud agents ship through cloud-agent-manager.ts, not through
   // SessionProvider: nothing here backs the key yet.
   'session.cloud': null,
-  'session.ssh': { sessionMethod: 'configureRemoteSettings' },
+  // 2.1.3-beta.25 phase 2 (aicc_planning#481): a session on another machine
+  // runs through the session helper there by the provider's remote launch
+  // (its `launch`, a dotted member), for Codex only that way; no longer the
+  // usual SSH path's configureRemoteSettings, which Codex never gets.
+  'session.ssh': { sessionMethod: 'remoteLaunch.launch' },
 }
 
 /** Keys a provider must have `supported` for WP1 setup/auth to be usable at

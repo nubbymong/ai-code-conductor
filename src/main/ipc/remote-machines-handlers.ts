@@ -29,13 +29,14 @@ import { getAuthMethod } from '../account-web/session-store'
 import { isValidProfileId } from '../../shared/profile-id'
 import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../../shared/host-accounts'
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
+import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { RemoteMachines, fileStore } from '../remote-helper/machines'
 import { bundledHelperPaths, manifestSha256For, readBundledLinuxHelpers } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner } from '../remote-helper/ssh-exec'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
-import { codexRemoteReview, setRemoteReviewDeps } from '../codex-review-mcp-tool'
+import { codexRemoteReview, registeredClaudeRemoteReview, setRemoteReviewDeps } from '../codex-review-mcp-tool'
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
 
@@ -148,6 +149,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.21 (aicc_planning#446): a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
       reviewer: codexRemoteReview,
+      // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
+      claudeReviewer: registeredClaudeRemoteReview,
     })
     // 2.1.3-beta.20 section 3.1.6: each read of a machine's accounts reaches the renderer as it lands.
     setHostAccountsListener((m) => {
@@ -175,6 +178,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       signals: remoteSignals,
       // 2.1.3-beta.19 fix round: its Session Watchdog, armed once its CLI runs in the holder.
       watchdog: remoteHelperWatchdog,
+      // 2.1.3-beta.25 plan phase 3: a launch's command for its CLI's first
+      // ready prompt (a Codex Plan mode launch's /plan), through the session
+      // input module's door.
+      typeFirstCommand: (id, command, o) => submitFirstCommand(id, command, o),
       registry: readDetachedRemotesRegistry,
       // 2.1.3-beta.20 section 3.1.4: a sign-in tab names its account's email to the
       // CLI's sign-in, by the account's own method (fix round, MINOR-5), as a sign-in

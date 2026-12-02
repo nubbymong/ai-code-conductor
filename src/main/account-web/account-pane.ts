@@ -1070,6 +1070,29 @@ export function setAccountPaneVisible(sessionId: string, visible: boolean): void
   }
 }
 
+/**
+ * A still image of one session's account view, as a PNG data URL (#501). The
+ * renderer shows it in the view's place while a menu is open over the pane:
+ * the view paints above all HTML, so it is hidden for the menu, and the image
+ * keeps the page from blanking out beside it. Only the view this session
+ * holds, and only while it is attached to the window (a detached view has
+ * nothing on screen to show). Null when there is nothing to take or the
+ * capture fails; the renderer then hides the view without an image.
+ */
+export async function captureAccountPane(sessionId: string): Promise<string | null> {
+  const entry = panes.get(sessionId)
+  if (!entry || entry.closed || entry.attachedTo.isDestroyed()) return null
+  try {
+    if (!entry.attachedTo.contentView.children.includes(entry.view)) return null
+    const image = await entry.view.webContents.capturePage()
+    if (entry.closed || image.isEmpty()) return null
+    return image.toDataURL()
+  } catch (err) {
+    logError(`[account-pane] capture failed: ${(err as Error)?.message ?? err}`)
+    return null
+  }
+}
+
 export function reloadAccountPane(sessionId: string): void {
   const entry = panes.get(sessionId)
   if (!entry) return

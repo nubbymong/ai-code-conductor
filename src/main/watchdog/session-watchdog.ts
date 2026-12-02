@@ -84,11 +84,14 @@ export interface WatchdogAdapter {
   isSessionAlive(): boolean
   /** SSH session: the pane is drawn by a REMOTE host and can be anything (a
    *  shell, a pager, a `[sudo] password:` prompt, a REPL), so the send gate is
-   *  hardened — it requires positive Claude input chrome AND reads raw (the
-   *  dim/non-dim companion is remote-controlled, so it is dropped, failing
-   *  closed on any caret text). Absent/false for a LOCAL session, whose pane is
-   *  always Claude's own renderer. */
-  requireClaudeChrome?: boolean
+   *  hardened — it requires positive input chrome of the session's own CLI
+   *  (its detectors' hasInputChrome: Claude Code's, or Codex's ready composer
+   *  and footer) AND reads raw (the dim/non-dim companion is remote-controlled,
+   *  so it is dropped, failing closed on any caret text). Absent/false for a
+   *  LOCAL session, whose pane is always the CLI's own renderer.
+   *  (2.1.3-beta.25 plan phase 3 fix round 1: named for any CLI, as a Codex
+   *  tab through the session helper takes it too.) */
+  requireCliChrome?: boolean
   send(text: string): void
   /** P3.10: the pane's live screen as rows (text, and with dim cells blanked),
    *  for a CLI whose send gate reads its screen's structure (Codex). */
@@ -808,18 +811,19 @@ export class SessionWatchdog {
    *  and no attempt consumed. */
   private sendGate(tail: string, now: number, deferMs: number): boolean {
     // SSH: the pane is drawn by the remote and may be a shell, pager, REPL, or
-    // auth/confirm prompt — none of which canSendNow (a denylist of CLAUDE
-    // chrome) knows to refuse. Require positive Claude input chrome first, so a
-    // retry can never be typed into a non-Claude pane (a bare shell, `[sudo]
-    // password:`, `[y/N]`), including the case where claude has exited to the
-    // shell mid-session. And read the gate RAW: the dim/non-dim companion is
+    // auth/confirm prompt — none of which canSendNow (a denylist of the CLI's
+    // chrome) knows to refuse. Require positive input chrome of the session's
+    // own CLI first (its detectors'), so a retry can never be typed into a pane
+    // that is not that CLI (a bare shell, `[sudo] password:`, `[y/N]`),
+    // including the case where the CLI has exited to the shell mid-session.
+    // And read the gate RAW: the dim/non-dim companion is
     // remote-controlled over SSH, and its one lever — "this row is dim" — would
     // flip a real draft to sendable, so it is dropped (fail closed on any caret
     // text). A LOCAL session keeps the exact prior behaviour.
-    if (this.adapter.requireClaudeChrome) {
+    if (this.adapter.requireCliChrome) {
       if (!this.d.hasInputChrome(tail, this.adapter.getScreen?.(), this.adapter.getTitle?.())) {
         this.waitUntil = now + deferMs
-        this.adapter.log('info', 'Retry deferred: the remote pane is not showing Claude — no automated line will be typed into it.')
+        this.adapter.log('info', "Retry deferred: the remote pane is not showing the session's CLI — no automated line will be typed into it.")
         return false
       }
       const sshGate = this.d.canSendNow(tail, undefined, this.adapter.getScreen?.(), this.adapter.getTitle?.())

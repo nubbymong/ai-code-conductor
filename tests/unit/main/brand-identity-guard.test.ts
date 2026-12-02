@@ -202,7 +202,10 @@ describe('brand identity guard', () => {
     // resolves to, so an unbounded climb would let an install at
     //   C:\Claude Conductor\dev\AI Code Conductor
     // treat C:\Claude Conductor as the legacy root.
-    expect(nsh).toMatch(/\$\{ElseIf\}\s+\$R7\s+!=\s+"\$\{APP_FILENAME\}"/)
+    // The app's own name is compared as Windows compares file names
+    // (CccNameIs), so a folder whose name only looks like it under lstrcmpi
+    // ends the climb too (aicc_planning #476).
+    expect(nsh).toMatch(/\$\{ElseIfNot\}\s+\$R7\s+CccNameIs\s+"\$\{APP_FILENAME\}"/)
   })
 
   it('the sweep demands proof of ownership before RMDir /r', () => {
@@ -278,7 +281,8 @@ describe('brand identity guard', () => {
     expect(header).toMatch(/FindFirst \$cccProveHandle \$cccProveName "\$cccProveCur\\Uninstall \*\.exe"/)
     expect(header).toMatch(/\$\{IfNot\} \$\{FileExists\} "\$cccProveCur\\\$cccProveName\\\*\.\*"/)
     expect(header).toMatch(/IsChainFolder "\$cccProveName"/)
-    expect(header).toMatch(/GetFileAttributes\} "\$cccProveCur\\\$cccProveName" "REPARSE_POINT"/)
+    // In the spelling the folder is read with (aicc_planning #476).
+    expect(header).toMatch(/GetFileAttributes\} "\$cccProveCur\\\$cccProveName\\" "REPARSE_POINT"/)
   })
 
   it('the uninstall record is only dropped once the install is committing', () => {

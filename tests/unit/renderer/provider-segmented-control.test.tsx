@@ -44,4 +44,23 @@ describe('ProviderSegmentedControl', () => {
       host = null
     }
   })
+
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH too,
+  // through the session helper; only Codex switched off holds its chip back.
+  it('offers Codex for an SSH config, and says how it runs there; Codex switched off still holds it back', () => {
+    const picked: string[] = []
+    const el = render({ sessionType: 'ssh', onChange: (next) => { picked.push(next) } })
+    const codex = [...el.querySelectorAll('[role="radio"]')].find((r) => r.textContent?.trim() === 'Codex') as HTMLButtonElement
+    expect(codex.disabled).toBe(false)
+    act(() => { codex.click() })
+    expect(picked).toEqual(['codex'])
+    expect(el.textContent).toContain('through the session helper only, on a Codex account signed in on that machine or on its own sign-in')
+    // 2.1.3-beta.25 release review: the remote preview is in the Windows app only.
+    expect(el.textContent).toContain('; a preview in the app on Windows).')
+    expect(el.textContent).not.toMatch(/not available for SSH/)
+    act(() => root?.unmount())
+    host?.remove()
+    const off = render({ sessionType: 'ssh', codexMasterOff: true })
+    expect(([...off.querySelectorAll('[role="radio"]')].find((r) => r.textContent?.trim() === 'Codex') as HTMLButtonElement).disabled).toBe(true)
+  })
 })

@@ -38,11 +38,24 @@ const prepareLaunch = vi.hoisted(() => vi.fn(async () => ({ ok: false, code: 'no
 vi.mock('../../../src/main/provider-accounts', () => ({
   getAccountsService: () => ({ reviewReady: () => true, prepareLaunch }),
 }))
-vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
+// A provider switched off here: main's one launch rule refuses it (a test sets
+// it), in both its forms; the logged form's refusals are kept, as the app log
+// would keep them (fix round 2: an offer asks the silent form).
+const offHere = vi.hoisted(() => ({ ids: new Set<string>(), logged: [] as string[] }))
+vi.mock('../../../src/main/provider-launch-gate', () => ({
+  providerLaunchRefusal: (id: string) => {
+    if (!offHere.ids.has(id)) return null
+    offHere.logged.push(id)
+    return { code: 'disabled', message: `${id} is off.` }
+  },
+  providerProbeRefusal: (id: string) => (offHere.ids.has(id) ? { code: 'disabled', message: `${id} is off.` } : null),
+}))
 vi.mock('../../../src/main/providers/core', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/providers/core')>()
   const { codexRemoteReview } = await import('../../../src/main/providers/codex/remote-review')
-  return { ...real, tryGetProviderPackage: (id: string) => (id === 'codex' ? { review: { run: async () => ({ ok: false, code: 'failed', message: 'no local review here' }), remote: codexRemoteReview } } : real.tryGetProviderPackage(id as never)) }
+  const { claudeRemoteReview } = await import('../../../src/main/providers/claude/remote-review')
+  const local = { run: async () => ({ ok: false, code: 'failed', message: 'no local review here' }) }
+  return { ...real, tryGetProviderPackage: (id: string) => (id === 'codex' ? { review: { ...local, remote: codexRemoteReview } } : id === 'claude' ? { review: { ...local, remote: claudeRemoteReview } } : real.tryGetProviderPackage(id as never)) }
 })
 // The running app's wiring gives no proof of its own: this build's
 // REMOTE_REVIEW_PROVEN decides. A test past the gate gives one here, for that
@@ -110,7 +123,7 @@ const MACHINE: RemoteMachineRecord = {
   did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
   path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
-  codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.157.1' }, git: '2.47.1',
+  codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.157.1' }, git: '2.47.1', claudeVersion: '2.1.332',
 }
 const machine = { value: MACHINE as RemoteMachineRecord }
 const run = vi.fn(async () => ({ outcome: { code: 0, signal: null, timeout: false, cut: false }, stdout: `${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Reviewed on the machine.' } })}\n`, stderr: '', timedOut: false, cancelled: false }))
@@ -119,6 +132,8 @@ const links: FakeLink[] = []
 
 beforeEach(async () => {
   machine.value = MACHINE
+  offHere.ids.clear()
+  offHere.logged.length = 0
   runningProof.value = null
   run.mockClear()
   read.mockClear()
@@ -134,8 +149,8 @@ afterEach(() => {
 
 /** A remote tab's tool stream, as its holder hands it over: the record a
  *  credential would make, with none made (remote-machines-handlers.ts). */
-function stream(sid: string): FakeLink {
-  server.recordHeldToolSession(sid, 'claude')
+function stream(sid: string, provider: 'claude' | 'codex' = 'claude'): FakeLink {
+  server.recordHeldToolSession(sid, provider)
   const link = new FakeLink()
   links.push(link)
   expect(server.serveToolStream(sid, link)).toBe(true)
@@ -196,5 +211,51 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
     sessions.registerRemoteReviewSession('rr-mcp-4', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
     server.unregisterCodexReviewSession('rr-mcp-4')
     expect(sessions.remoteReviewTarget('rr-mcp-4')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.25 plan phase 4 (nubbymong/aicc_planning#482): the other way
+// round. A Codex session through the session helper whose machine's record
+// names Claude Code is offered claude_review, and it runs on that machine.
+describe('claude_review for a Codex session through the session helper', () => {
+  const CLAUDE_RESULT = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Reviewed by Claude on the machine.', usage: { input_tokens: 10, output_tokens: 2 } }) + '\n'
+
+  it('is offered naming the machine, and runs Claude Code there: no account of this computer is asked for', async () => {
+    run.mockImplementationOnce(async () => ({ outcome: { code: 0, signal: null, timeout: false, cut: false }, stdout: CLAUDE_RESULT, stderr: '', timedOut: false, cancelled: false }))
+    expect(sessions.registerRemoteReviewSession('rr-mcp-c1', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)).toBe(true)
+    const link = stream('rr-mcp-c1', 'codex')
+    const tools = await link.tools()
+    expect(tools.map((t) => t.name)).not.toContain('codex_review')
+    const tool = tools.find((t) => t.name === 'claude_review')
+    expect(tool, 'claude_review is listed').toBeDefined()
+    expect(tool!.description).toContain('Rocky (dev@rocky.lan:22)')
+    const answer = await link.call(3, 'tools/call', { name: 'claude_review', arguments: { mode: 'working' } })
+    const text = answer.result.content[0].text as string
+    expect(answer.result.isError).toBeFalsy()
+    expect(text).toContain('Reviewed by Claude on the machine.')
+    expect(text).toContain("Claude review on Rocky (dev@rocky.lan:22), with Rocky (dev@rocky.lan:22)'s own Claude Code sign-in")
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect((run.mock.calls[0] as unknown[])[1]).toMatchObject({ argv: expect.arrayContaining([MACHINE.claudePath, '-p', '--restricted']), cwd: '/home/dev/proj' })
+    expect(prepareLaunch).not.toHaveBeenCalled()
+  })
+
+  // Fix round 1 (review MINOR): as the local offer and the other direction
+  // are, it is offered only while Claude Code is on here.
+  it('is not offered while Claude Code is off here, though the machine\'s record names it', async () => {
+    sessions.registerRemoteReviewSession('rr-mcp-c3', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
+    offHere.ids.add('claude')
+    const link = stream('rr-mcp-c3', 'codex')
+    expect((await link.tools()).map((t) => t.name)).not.toContain('claude_review')
+    expect(run).not.toHaveBeenCalled()
+    // Fix round 2 (review NIT): an offer starts nothing, so it logs no launch refusal.
+    expect(offHere.logged).toEqual([])
+  })
+
+  it('is not offered while the machine\'s record names no Claude Code', async () => {
+    sessions.registerRemoteReviewSession('rr-mcp-c2', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)
+    machine.value = { ...MACHINE, claudePath: null }
+    const link = stream('rr-mcp-c2', 'codex')
+    expect((await link.tools()).map((t) => t.name)).not.toContain('claude_review')
   })
 })

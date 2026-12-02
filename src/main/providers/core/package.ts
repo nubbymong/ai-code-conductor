@@ -454,14 +454,18 @@ export interface ProviderRemoteReview {
    *  values, each one whole element. Refused for a value the package would
    *  not pass to its CLI. */
   args(choice: { model?: string; effort?: string }): readonly string[] | { refused: string }
-  /** What the CLI printed on its standard output, read to the review. */
-  readOutput(stdout: string): { text: string | null; usage?: ReviewUsage; error?: string; dropped?: boolean }
+  /** What the CLI printed on its standard output, read to the review; with
+   *  `models`, the models its output names as having answered (2.1.3-beta.25
+   *  plan phase 4: Claude Code's result does). */
+  readOutput(stdout: string): { text: string | null; usage?: ReviewUsage; error?: string; dropped?: boolean; models?: readonly string[] }
   /** The read of the models the CLI's own picker lists, run on the machine
    *  in a fresh, empty config folder (the remote helper's `cliread` script):
-   *  its words, and the variable that names its config folder. */
-  readonly modelListRead: { readonly words: readonly string[]; readonly configVariable: string }
+   *  its words, and the variable that names its config folder. 2.1.3-beta.25
+   *  plan phase 4: absent for a CLI with no such list (Claude Code), whose
+   *  review on a machine takes this app's own model list. */
+  readonly modelListRead?: { readonly words: readonly string[]; readonly configVariable: string }
   /** That read's output to its model list, or null when it is not one. */
-  parseModelList(stdout: string): ReadonlyArray<{ id: string; label: string; efforts?: readonly string[] }> | null
+  parseModelList?(stdout: string): ReadonlyArray<{ id: string; label: string; efforts?: readonly string[] }> | null
 }
 
 /** WP2 PR 4, P4.5 (row 57): one headless background run (a Cloud Agent): a

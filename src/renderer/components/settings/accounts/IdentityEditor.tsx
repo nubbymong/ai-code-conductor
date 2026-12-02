@@ -20,6 +20,7 @@ import { canonicaliseEmail } from '../../../../shared/account-chip-color'
 import { useResolvedTheme } from '../../../hooks/useThemeController'
 import { useSettingsStore } from '../../../stores/settingsStore'
 import { useAccountProfilesStore } from '../../../stores/accountProfilesStore'
+import { useMenuOccludesNativePanes } from '../../../stores/paneOcclusionStore'
 import {
   providerAccountActions, providerView, identityOf, linkedAccounts, linkedAccountLabel, linkCandidates, canLinkIdentity, accountDisplayName,
 } from '../../../stores/providerAccountsStore'
@@ -82,6 +83,9 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
 }) {
   const theme = useResolvedTheme()
   const panelRef = useRef<HTMLDivElement>(null)
+  // Portalled onto document.body: it stays on screen when the Settings tab is
+  // hidden, so the hold does not follow the tab (onBody).
+  useMenuOccludesNativePanes(true, { onBody: true })
   const nameRef = useRef<HTMLInputElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const [error, setError] = useState<string | null>(null)

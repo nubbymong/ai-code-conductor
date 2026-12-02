@@ -203,8 +203,24 @@ export interface RemoteLaunchOptions {
   /** The config's extra arguments, as one string. */
   readonly extraArgs?: string
   readonly disableAutoMemory?: boolean
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a Codex config's own
+   *  options (its model, reasoning effort, permissions preset and extra
+   *  arguments), as pty:spawn checked them. Absent: not a Codex session. */
+  readonly codexOptions?: Readonly<CodexOptions>
   /** The tab starts again on its last conversation (its SSH options' `reconnect`). */
   readonly reconnect: boolean
+  /** 2.1.3-beta.25 phase 2: the conversation the tab's CLI was last on, by
+   *  the id its own hook events named this run (its provider's
+   *  conversationOf), kept across a Restart and forgotten when the tab is
+   *  closed. Untrusted text from the host: the provider checks it before an
+   *  argument carries it. Absent: none is known. */
+  readonly conversation?: string
+  /** 2.1.3-beta.25 phase 2 (review round 2): the user asked to pick the
+   *  conversation (Restart and pick a conversation): the provider opens its
+   *  CLI's own list of conversations there, never the one `conversation`
+   *  names. Only for a provider that resumes by its hook events (its
+   *  conversationOf). */
+  readonly pickConversation?: boolean
   /** The folder the session starts in on the host, absolute. */
   readonly cwd: string
   /** The app's saved settings as this start read them; null when they do not read. */
@@ -237,6 +253,11 @@ export interface RemoteLaunchMachine {
    *  `-il` lookup, else the exec's PATH); null: not found. A saved shape that
    *  changes when a second provider runs over SSH. */
   readonly claudePath: string | null
+  /** 2.1.3-beta.25 phase 2 (the second provider over SSH): where the check
+   *  found Codex on the host, by the same lookup, and its version as
+   *  `codex --version` printed it (null: it did not read). Absent: not
+   *  found, or no Check of 2.1.3-beta.21 or later wrote the record. */
+  readonly codex?: { readonly path: string; readonly version: string | null }
 }
 
 /** The session helper on the host, for a command a session's file names
@@ -274,6 +295,13 @@ export interface RemoteHostField {
  *  as its account field is: core looks nothing up for a provider that gives
  *  none (statusline-watcher.ts setHelperAccount). */
 export interface RemoteAccountUsage {
+  /** 2.1.3-beta.25 plan phase 5: the account this source reads for the tab,
+   *  by its id on this computer, for a provider whose accounts here carry no
+   *  email (Codex: the app never reads its sign-in here). The tab runs in that
+   *  account's own folder on its machine, so it is that account whatever
+   *  email the host's read names; the read names the label only. It is read
+   *  only while `profiles` lists it. Absent: the profile with the read's email. */
+  readonly account?: string
   /** The provider's account profiles on this computer, with the email each is signed in as. */
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string }>>
   /** One usage read of one of those profiles. */
@@ -298,14 +326,55 @@ export interface RemoteSignInFiles {
  * and the helper's field mode reads only the keys on its own list.
  */
 export interface RemoteAccounts {
+  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the provider these
+   *  accounts are. Core keeps each machine's reads, and what each tab and
+   *  sign-out names, per provider. Absent: the default provider (Claude
+   *  Code's, whose shapes name no provider, as before). */
+  readonly provider?: ProviderId
+  /** 2.1.3-beta.25 phase 4: which account folders under `~/.aicc/accounts/`
+   *  are this provider's: a folder name of its own accounts' id shape. A
+   *  read, Remove's sign-outs and what they name leave every other folder to
+   *  its own provider. Absent: every folder. */
+  owns?(folderName: string): boolean
+  /** 2.1.3-beta.25 phase 4: the spawn option that names a tab's account:
+   *  `profileId` (Claude Code's account profiles), or `providerAccountId`
+   *  (a provider whose sessions run under a registry account). Absent:
+   *  `profileId`. */
+  readonly accountOption?: 'profileId' | 'providerAccountId'
   /** The provider's accounts on this computer, in their order, each with
-   *  the email it is signed in as. */
-  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string }>>
+   *  the email it is signed in as, when this computer knows it. Plan phase 4
+   *  fix round 2: `stopped`, an account this computer starts no session on
+   *  now (Codex: made inactive, or blocked until its sign-in here is
+   *  confirmed); it is still listed, and a tab on it starts nothing there. */
+  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true }>>
+  /** 2.1.3-beta.25 plan phase 5: the provider's archived accounts on this
+   *  computer, each with its name. They are on no machine list (profiles
+   *  leaves them out), but they are still on this computer, so a tab on one
+   *  starts nothing and says the account needs attention, as for a `stopped`
+   *  one, never that it is no longer on this computer. Absent: none. */
+  archived?(): Promise<ReadonlyArray<{ id: string; name?: string }>>
   /** A sign-in's files: the host's own, and an account folder's. */
   readonly files: { readonly own: RemoteSignInFiles; readonly folder: RemoteSignInFiles }
   /** The keys of a sign-in's fields: the account its identity file names,
-   *  and its credentials' plan, tier and expiry (an integer, ms). */
-  readonly keys: { readonly identity: string; readonly plan: string; readonly tier: string; readonly expiresAt: string }
+   *  and its credentials' plan, tier (absent: the provider has none) and
+   *  expiry (an integer, in `expiresIn`). */
+  readonly keys: { readonly identity: string; readonly plan: string; readonly tier?: string; readonly expiresAt: string }
+  /** 2.1.3-beta.25 phase 4: the expiry's unit, `ms` (absent) or `s`. */
+  readonly expiresIn?: 'ms' | 's'
+  /** 2.1.3-beta.25 phase 4: when an account's own folder signed in there is
+   *  taken as that account's. `email` (absent): only when it names the email
+   *  this computer knows for the account. `folder`: also when this computer
+   *  knows no email for it (a provider whose accounts here carry none): the
+   *  folder was made for that account and signed in from its own sign-in
+   *  tab; never when this computer knows another email for it. The machine's
+   *  own sign-in is taken as an account's only by its email, either way. */
+  readonly folderMatch?: 'email' | 'folder'
+  /** 2.1.3-beta.25 phase 4: the CLI's name, and where a sign-in the app
+   *  could not sign out with the service is ended (the end of a sentence:
+   *  "in your Claude account settings on claude.ai"), for what main says.
+   *  Absent: Claude Code's. */
+  readonly cliName?: string
+  readonly endItThere?: string
   /** The account folder's links (section 3.1.3), each only ever into the
    *  CLI's own folder in the host user's home (`home`, a plain name): the
    *  folders, made there when missing, and the files. */
@@ -317,8 +386,10 @@ export interface RemoteAccounts {
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The account folder's settings file: its name, and its text from a
    *  launch's host reads (the host user's own settings made fit for an
-   *  account's folder); null content: none, and a copy there goes. */
-  settingsCopy(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
+   *  account's folder); null content: none, and a copy there goes.
+   *  2.1.3-beta.25 phase 4: absent, the folder's settings file is the CLI's
+   *  own (Codex's config.toml), and a launch leaves it as it is. */
+  settingsCopy?(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
 }
 
 /** A host read as it came back: its text, or null when it was not read (not
@@ -343,6 +414,13 @@ export interface RemoteLaunch {
   readonly files: ReadonlyArray<{ readonly name: string; readonly content: string }>
   readonly statusKeep: readonly string[]
   readonly hookKeep: readonly string[]
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): the hook kinds the CLI's
+   *  events are named by, as a held session on this computer declares them
+   *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
+   *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
+   *  connections report only events of them. Absent: the nine Claude Code's
+   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS). */
+  readonly hookKinds?: readonly string[]
   /** 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15, the
    *  clipboard stand-in): the CLI reads a picture by running `xclip` or
    *  `wl-paste`, which it finds by PATH. Core then, on a Linux host only
@@ -352,6 +430,16 @@ export interface RemoteLaunch {
    *  field, not a variable: a provider's `env` may not set PATH. Absent or
    *  false: neither. */
   readonly clipStandIn?: boolean
+  /** 2.1.3-beta.25 plan phase 3, fix round 1 (aicc_planning#481): the
+   *  provider's run screen types into the session by reading its holder's
+   *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
+   *  notes, the Watchdog's retry, Compact, the model pill, a Plan mode
+   *  launch's /plan), so the tab's own connection asks the holder for
+   *  `screen` and `title` (remote-helper/session.ts readsScreen), at a launch
+   *  and at an attach to a kept session alike. Absent or false: only a launch
+   *  with the clipboard stand-in reads the holder's screen (Claude Code's
+   *  paste placeholder), as before. */
+  readonly readsScreen?: boolean
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in
@@ -360,6 +448,21 @@ export interface RemoteLaunch {
    *  picks at most a chord from that table, never raw bytes). Absent: the
    *  session takes no image paste (a sign-in). */
   readonly imagePasteKey?: PasteKey
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4; aicc_planning#481): the CLI
+   *  reads a picture from a Wayland compositor's data-control protocol
+   *  (Codex, through arboard), so the launch asks its holder, on a Linux host
+   *  whose holder offers `wayland`, for the session's private data-control
+   *  socket, which serves the picture the app sent by file.put (a PNG). The
+   *  holder then sets WAYLAND_DISPLAY and DBUS_SESSION_BUS_ADDRESS for the
+   *  program, so the launch's own `env` names neither. Absent: none asked. */
+  readonly wayland?: true
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
+   *  commands the app types at the CLI's first ready prompt after this
+   *  launch, through the run screen of the tab's provider (a Codex Plan mode
+   *  launch's `/plan`: the session starts read-only, then Codex's own Plan
+   *  mode is turned on, as on this computer). Never on an attach to a kept
+   *  session. Absent: none. */
+  readonly firstCommand?: string
 }
 
 /** A status line as a provider gives it for the tab's strip: StatuslineData's
@@ -382,6 +485,26 @@ export interface ProviderRemoteLaunch {
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
+  /** 2.1.3-beta.25 phase 2 (aicc_planning#481; plan question Q1, decided):
+   *  true when the provider's tabs on another machine run through the session
+   *  helper only, with no usual SSH path at all (Codex): where the helper
+   *  cannot take such a tab, nothing starts and the tab says the step that
+   *  mends it (remote-helper/route.ts). Absent or false: such a tab takes the
+   *  usual SSH path then (Claude Code). */
+  helperOnly?: boolean
+  /** 2.1.3-beta.25 phase 2: the conversation one hook event of the tab
+   *  names, already cut to the launch's `hookKeep`, as an id the provider's
+   *  own resume takes, or null. Untrusted input from the host: only an id of
+   *  the provider's own shape. Core keeps the newest for the tab and hands it
+   *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
+   *  kept session gone on the host. Absent: none is kept. */
+  conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one hook event's
+   *  payload, already cut to the launch's `hookKeep`, as the provider keeps
+   *  it: each field only in its own shape, a field too long, of another type
+   *  or holding a path dropped. Untrusted input from the host. Absent: the
+   *  cut payload as it is. */
+  hookFields?(payload: Readonly<Record<string, unknown>>): Record<string, unknown>
   /** 2.1.3-beta.19 section 3 (aicc_planning#434): the host file field that
    *  names the account the tab's CLI is signed in as, which the tab's status
    *  line and header show (an email address, or nothing). Core reads it with
@@ -394,8 +517,12 @@ export interface ProviderRemoteLaunch {
    *  this computer's own reading of that account, when it holds it. Handed
    *  with each start's account read; the same source each time, so one
    *  reading serves every tab on an account. Absent: the tab shows no bars
-   *  of its own and says they are not available. */
-  accountUsage?(): RemoteAccountUsage
+   *  of its own and says they are not available. 2.1.3-beta.25 plan phase 5:
+   *  given the start's launch options, so a provider whose accounts here
+   *  carry no email names the tab's account by the folder its CLI runs in
+   *  (RemoteAccountUsage.account); undefined for a start it reads none for
+   *  (Codex on the machine's own sign-in). */
+  accountUsage?(options?: RemoteLaunchOptions): RemoteAccountUsage | undefined
   /** 2.1.3-beta.20 section 3 (Sign in on this machine): the provider's
    *  accounts as they sign in on a host, each in a folder of its own there
    *  (RemoteAccounts). Absent: its accounts are not signed in on hosts, and
@@ -404,8 +531,9 @@ export interface ProviderRemoteLaunch {
   /** 2.1.3-beta.21 (aicc_planning#446): true when a tab of this provider
    *  may ask for a review on its machine, in its folder there, by its
    *  reviewing provider (the tool host's rule, offeredReviewTool: a Claude
-   *  Code tab's reviewer is Codex). Core registers the tab for it at each
-   *  start (remote-helper/review-sessions.ts). Absent: never. */
+   *  Code tab's reviewer is Codex; 2.1.3-beta.25 plan phase 4, a Codex
+   *  tab's is Claude Code). Core registers the tab for it at each start
+   *  (remote-helper/review-sessions.ts). Absent: never. */
   reviewsOnMachine?: boolean
   /** The tab's status line from one status the CLI posted, already cut to
    *  the launch's `statusKeep` (2.1.3-beta.18 section 3.2). Untrusted input;
@@ -934,8 +1062,13 @@ export interface SessionRunScreen {
    *  helper may hold, which is known only once its first byte comes. Asked
    *  then: a read of the holder's screen, and no pane is opened; none (the
    *  terminal started the usual way, or its holder reads no screen), the pane
-   *  is opened then, before that byte is fed. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined }): void
+   *  is opened then, before that byte is fed. `remote` (2.1.3-beta.25 plan
+   *  phase 3, aicc_planning#481): the run is a tab through the session helper
+   *  on another machine, read from its holder there from its open and never
+   *  a pane, by the stricter check for a screen a remote machine drew (the
+   *  footer naming one of `models`, where known). A package that reads no
+   *  screen of its own does nothing with it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */
@@ -952,9 +1085,12 @@ export interface SessionRunScreen {
    *  the ready, empty composer. Never rejects. `readyBy` (Date.now()'s clock)
    *  ends that wait at the latest, time spent queued included; `stillWanted`
    *  says no and nothing is typed (2.1.3-beta.10 section A2: the Watchdog's
-   *  retry sets both). Absent (2.1.3-beta.18 section 4): the package reads
-   *  no screen to confirm a text on. */
-  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean }): Promise<SubmitTextResult>
+   *  retry sets both). `firstReady` (2.1.3-beta.25 plan phase 3, fix round
+   *  1: a launch's command for the CLI's first ready prompt): once the
+   *  screen shows the prompt taken first (the user's typing, a turn running),
+   *  nothing is typed and `interrupted` is told. Absent (2.1.3-beta.18
+   *  section 4): the package reads no screen to confirm a text on. */
+  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult>
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
@@ -1044,6 +1180,20 @@ export interface RunScreenTyping {
    *  paste, its placeholder). Absent for every other session, and for a tab
    *  whose connection reads no screen now. */
   readonly heldScreen?: () => Promise<HeldScreenRows>
+  /** 2.1.3-beta.25 (aicc_planning#484): for a tab through the session helper
+   *  on its machine, `data` written into the run the door was asked for once
+   *  `after` settles: through the write port while that run is still the
+   *  session's; and when the tab is closed, restarted or the app quits
+   *  meanwhile, a tab kept until it is ended (SSH Persistent) lets go of its
+   *  holder only once it went (a few seconds at most), so a line typed just
+   *  before (a canvas note's) is not left unsent at the prompt there.
+   *  Resolves true when it was written, false when the run ended first.
+   *  Absent for every other session. */
+  readonly owedWrite?: (data: string, after: Promise<void>) => Promise<boolean>
+  /** 2.1.3-beta.25: with owedWrite, true while the tab, closed, restarted or
+   *  quit, waits for what is owed to its session before it lets go of its
+   *  holder (an owed write may still go then). */
+  readonly lettingGo?: () => boolean
 }
 
 /** ADR-032: what a run screen's clipboard paste member did. `placeholder`:

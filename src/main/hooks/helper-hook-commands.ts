@@ -85,6 +85,21 @@ function helperModeCommand(target: HelperHookTarget, mode: 'hook' | 'status'): s
   return `${shellWord(exe)} ${mode} --store ${shellWord(store)} --session ${target.sid}`
 }
 
+/**
+ * 2.1.3-beta.25 phase 2 (aicc_planning#481): the hook mode by the helper's
+ * path alone, its store and session read from the CLI's environment instead
+ * (HOOK_MODE_ENV's store and session; helper/src/hook.rs parse_args_or_env),
+ * so the command is the same for every session of that helper copy. A CLI
+ * that asks the user to trust a hook command once and keeps that trust while
+ * the command is unchanged (Codex, providers/codex/hooks.ts) then asks once,
+ * not at every tab. Null when the path cannot be given to the launcher
+ * safely.
+ */
+export function helperHookCommandFromEnv(helperPath: string, launcher: HookLauncher): string | null {
+  const exe = launcherPath(helperPath, launcher)
+  return exe === null ? null : `${shellWord(exe)} hook`
+}
+
 /** How long Claude Code may give the hook mode, in seconds. The hook mode
  *  itself ends within 2 s; this bounds a launcher that hangs. */
 export const HELPER_HOOK_TIMEOUT_SECS = 10

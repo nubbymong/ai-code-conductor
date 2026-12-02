@@ -114,10 +114,13 @@ describe('the Switch account list for a Codex session', () => {
     expect(switchItemHint(items[1])).toBe(`${middleTruncateEmail('second-very-long-address@example-company.com')} ${MIDDOT} inactive`)
   })
 
-  it('offered for a local Codex session with two or more accounts, on every platform; never over SSH or for a terminal-only tab', () => {
+  it('offered for a local Codex session with two or more accounts, on every platform, and (2.1.3-beta.25 plan phase 4) a Codex tab through the session helper; never on the usual SSH path or for a terminal-only tab', () => {
     expect(canSwitchAccountForSession({ provider: 'codex', profileCount: 0, providerAccountCount: 2 })).toBe(true)
     expect(canSwitchAccountForSession({ provider: 'codex', profileCount: 5, providerAccountCount: 1 })).toBe(false)
     expect(canSwitchAccountForSession({ provider: 'codex', isSsh: true, profileCount: 0, providerAccountCount: 3 })).toBe(false)
+    // Its Codex accounts sign in on its machine, each in a folder of its own there.
+    expect(canSwitchAccountForSession({ provider: 'codex', isSsh: true, viaHelper: true, profileCount: 0, providerAccountCount: 2 })).toBe(true)
+    expect(canSwitchAccountForSession({ provider: 'codex', isSsh: true, viaHelper: true, profileCount: 5, providerAccountCount: 1 })).toBe(false)
     expect(canSwitchAccountForSession({ provider: 'codex', shellOnly: true, profileCount: 0, providerAccountCount: 3 })).toBe(false)
     const was = (window as any).electronPlatform
     ;(window as any).electronPlatform = 'darwin'

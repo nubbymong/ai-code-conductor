@@ -146,10 +146,11 @@ describe('canSwitchAccountForSession', () => {
     expect(canSwitchAccountForSession({ provider: 'claude', isSsh: true, viaHelper: false, profileCount: 5 })).toBe(false)
     expect(canSwitchAccountForSession({ provider: 'claude', isSsh: true, profileCount: 5 })).toBe(false)
   })
-  it('still refuses a shell-only pane through the helper, another provider\'s tab, or one account only', () => {
+  it('still refuses a shell-only pane through the helper, or one account only; another provider\'s tab there goes by its own accounts (2.1.3-beta.25 plan phase 4)', () => {
     const other = PROVIDER_IDS.find((p) => p !== 'claude')!
     expect(canSwitchAccountForSession({ provider: 'claude', isSsh: true, viaHelper: true, shellOnly: true, profileCount: 3 })).toBe(false)
-    expect(canSwitchAccountForSession({ provider: other, isSsh: true, viaHelper: true, profileCount: 3, providerAccountCount: 3 })).toBe(false)
+    expect(canSwitchAccountForSession({ provider: other, isSsh: true, viaHelper: true, profileCount: 3, providerAccountCount: 3 })).toBe(true)
+    expect(canSwitchAccountForSession({ provider: other, isSsh: true, viaHelper: true, profileCount: 3, providerAccountCount: 1 })).toBe(false)
     expect(canSwitchAccountForSession({ provider: 'claude', isSsh: true, viaHelper: true, profileCount: 1 })).toBe(false)
   })
 })

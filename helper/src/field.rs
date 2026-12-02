@@ -21,7 +21,10 @@
 //! string, or its integer (digits only, at most `MAX_INTEGER`, 2^53 - 1, so
 //! the app reads it exactly); `{}` when the file holds none of them; nothing
 //! at all when the file is not read. It exits 0 either way, and 2 on a command
-//! line it does not take, a key off the list included (`main.rs`):
+//! line it does not take, a key off the list included (`main.rs`). From
+//! 2.1.3-beta.25 the list also holds the claim keys of a Codex sign-in
+//! (`claims.rs`): each is one claim of the ID token in Codex's `auth.json`,
+//! never the token:
 //!
 //! - The path is relative to the home folder (`HOME`: an absolute path that
 //!   is not `/`), or absolute inside it; every part a plain name (no empty
@@ -82,12 +85,13 @@ pub const ALLOWED_KEYS: &[&str] = &[
 pub const SECRET_PARTS: &[&str] = &["accessToken", "refreshToken"];
 
 /// True when the field mode reads `key`: it is on `ALLOWED_KEYS` and no part
-/// of it names a secret.
+/// of it names a secret, or (2.1.3-beta.25) it is one of the claim keys of a
+/// Codex sign-in (`claims.rs` CLAIM_KEYS), each read from its ID token.
 pub fn key_allowed(key: &str) -> bool {
     if key.split('.').any(|part| SECRET_PARTS.iter().any(|s| part.eq_ignore_ascii_case(s))) {
         return false;
     }
-    ALLOWED_KEYS.contains(&key)
+    ALLOWED_KEYS.contains(&key) || crate::claims::is_claim_key(key)
 }
 
 /// Why `--keys` cannot be read as given, or None when it can: 1 to
@@ -203,6 +207,9 @@ fn printable(s: &str) -> bool {
 /// that breaks its rules, a member missing or named twice on the way, or a
 /// value that is not a string of 1 to 1 KiB with no control character.
 pub fn value_at(doc: &Value, key: &str) -> Option<String> {
+    if crate::claims::is_claim_key(key) {
+        return crate::claims::claim_at(doc, key)?.as_str().map(str::to_string);
+    }
     match member_at(doc, key)? {
         Value::Str(s) if printable(s) => Some(s.clone()),
         _ => None,
@@ -213,6 +220,9 @@ pub fn value_at(doc: &Value, key: &str) -> Option<String> {
 /// takes it, or an integer of 0 to `MAX_INTEGER` written with digits only (no
 /// sign, point or exponent); None for anything else.
 pub fn field_at(doc: &Value, key: &str) -> Option<Value> {
+    if crate::claims::is_claim_key(key) {
+        return crate::claims::claim_at(doc, key);
+    }
     match member_at(doc, key)? {
         Value::Str(s) if printable(s) => Some(Value::Str(s.clone())),
         n @ Value::Num(_) => n.as_u64().filter(|v| *v <= MAX_INTEGER).map(Value::uint),

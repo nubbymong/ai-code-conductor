@@ -41,6 +41,7 @@ import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
 import { listProfiles } from '../account-profiles'
 import {
+  captureAccountPane,
   closeAccountPane,
   closeAccountPanesForProfile,
   getAccountPaneState,
@@ -362,6 +363,18 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       return { ok: true }
     } catch (err) {
       return fail('paneReload', err)
+    }
+  })
+
+  // #501: a still image of the session's own account view, for the renderer to
+  // show in its place while a menu is open over the pane. The same answer
+  // rule as every pane control here: the app window's main frame only.
+  ipcMain.handle(IPC.ACCOUNT_WEB_PANE_CAPTURE, async (e, sessionId: unknown) => {
+    if (!trusted(e)) return refused('paneCapture')
+    try {
+      return { ok: true, image: await captureAccountPane(sessionIdSchema.parse(sessionId)) }
+    } catch (err) {
+      return fail('paneCapture', err)
     }
   })
 

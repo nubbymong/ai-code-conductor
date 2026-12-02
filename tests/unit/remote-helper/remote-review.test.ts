@@ -50,6 +50,7 @@ import { runRemoteCodexReview, type RemoteReviewDeps } from '../../../src/main/c
 import { GIT_HARDENING, DIFF_HARDENING, REVIEW_DIFF_MAX_BYTES, WORK_TREE_KEYS_PATTERN } from '../../../src/main/review-diff'
 import { codexCommandLine } from '../../../src/main/providers/codex/cli-runner'
 import { codexRemoteReview } from '../../../src/main/providers/codex/remote-review'
+import { claudeRemoteReview } from '../../../src/main/providers/claude/remote-review'
 import { mergeRegistry, type ModelRegistry } from '../../../src/shared/model-registry'
 import registryJson from '../../../resources/model-registry.json'
 
@@ -164,7 +165,7 @@ function host(over: Partial<Record<ExecCall['script'], (c: ExecCall) => FakeAnsw
         case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
         case 'selftest': return { stdout: `AICC-HASH ${n} ok ${SHA}\nAICC-RESULT ${n} {"ok":true,"helper":"0.1.0","checks":[{"name":"frames","ok":true}]}\n` }
         case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
-        case 'sweep': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${result(n, { swept: '0' })}` }
+        case 'sweep': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${result(n, {})}` }
         case 'cliread': return { stdout: result(n, { out: hex(`rc file text\nAICC-CLI ${n}\n${CATALOGUE}\n`) }) }
         default: return { code: 1 }
       }
@@ -180,7 +181,7 @@ function memoryStore(): MachineStore & { value: () => unknown } {
   return { read: () => v, write: (x) => { v = JSON.parse(JSON.stringify(x)) }, value: () => v }
 }
 
-const machinesOn = (ssh: SshRunner, store: MachineStore) => new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers: [HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview })
+const machinesOn = (ssh: SshRunner, store: MachineStore) => new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers: [HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview, claudeReviewer: () => claudeRemoteReview })
 
 async function added(ssh: FakeSsh, store: MachineStore = memoryStore()): Promise<RemoteMachines> {
   const m = machinesOn(ssh, store)
@@ -317,6 +318,44 @@ describe('a Check reads Codex, its model list and the git there', () => {
     expect([...codexRemoteReview.modelListRead.words]).toEqual(local.args)
     expect(codexRemoteReview.modelListRead.configVariable).toBe('CODEX_HOME')
     expect(() => scriptCommand('cliread', ['0'.repeat(32), MACHINE.did, INSTALL, 'codex', 'debug,models;id', 'CODEX_HOME'])).toThrow(/words/)
+  })
+})
+
+// 2.1.3-beta.25 plan phase 4, fix round 1: a Claude review there runs only
+// on a Claude Code whose version the last Check read as one this app runs.
+describe('a Check reads the version of Claude Code there', () => {
+  it('from the lookup its path came from, kept in the record through the records file', async () => {
+    const ssh = new FakeSsh(host({}, { 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': '2.1.332 (Claude Code)', claude: '/usr/bin/claude', 'claude-version': '2.1.100 (Claude Code)' }))
+    const store = memoryStore()
+    const [rec] = (await added(ssh, store)).list()
+    expect(rec.claudePath).toBe('/home/dev/.local/bin/claude')
+    expect(rec.claudeVersion).toBe('2.1.332')
+    const again = machinesOn(new FakeSsh(host()), { read: store.read, write: () => {} }).list()
+    expect(again[0].claudeVersion).toBe('2.1.332')
+  })
+
+  it('a Claude Code only the exec finds: its own version, never the -il one\'s', async () => {
+    const ssh = new FakeSsh(host({}, { 'il-claude': '', 'il-claude-version': '2.1.400 (Claude Code)', claude: '/usr/local/bin/claude', 'claude-version': '2.1.300 (Claude Code)' }))
+    const [rec] = (await added(ssh)).list()
+    expect(rec.claudePath).toBe('/usr/local/bin/claude')
+    expect(rec.claudeVersion).toBe('2.1.300')
+  })
+
+  it('a version that does not read, or no Claude Code there: none in the record', async () => {
+    const [garbled] = (await added(new FakeSsh(host({}, { 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': 'command not found' })))).list()
+    expect(garbled.claudeVersion).toBeUndefined()
+    const [none] = (await added(new FakeSsh(host({}, { 'il-claude': '', claude: '', 'claude-version': '2.1.300 (Claude Code)' })))).list()
+    expect(none.claudePath).toBeNull()
+    expect(none.claudeVersion).toBeUndefined()
+  })
+
+  it('the probe reads it within the same bound, once outside the -il lookup and once in it', () => {
+    const t = scriptText('probe')
+    const exec = 'command -v claude >/dev/null 2>&1 && r claude-version "$($W claude --version </dev/null 2>/dev/null | head -n 1)"'
+    const branch = t.indexOf('case "${S##*/}" in')
+    expect(t.indexOf(exec)).toBeGreaterThan(t.indexOf('W=; command -v timeout'))
+    expect(t.indexOf(exec)).toBeLessThan(branch)
+    expect(t.slice(branch)).toContain('il-claude-version ${v}(command -v claude >/dev/null 2>&1 && $W claude --version </dev/null 2>/dev/null | head -n 1)')
   })
 })
 

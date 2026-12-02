@@ -4,6 +4,7 @@
 // Semantic tokens only.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 export interface MenuItem {
   key: string
@@ -44,6 +45,10 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, trigger, w
   width?: number
 }) {
   const [open, setOpen] = useState(false)
+  // While open, the native panes (browser, artifacts) step aside: they paint above HTML.
+  // The menu is portalled onto document.body, so it stays on screen when its row's tab
+  // is hidden, and the hold stays with it (onBody).
+  useMenuOccludesNativePanes(open, { onBody: true })
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)

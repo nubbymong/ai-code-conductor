@@ -35,22 +35,40 @@
  * start-up list's reads (readRemoteAccounts) and Remove's sign-outs
  * (signOutForRemove).
  *
+ * 2.1.3-beta.25 phase 2 (aicc_planning#481): a tab whose provider's remote
+ * launch is helper-only (Codex) never takes the usual path: wherever this
+ * would answer null for it, it starts nothing and the tab says the step that
+ * mends it (route.ts HELPER_ONLY_STEP; decided Q1). Its provider may read
+ * the conversation its CLI is on from the tab's own hook events
+ * (conversationOf): the newest is kept for the tab across a Restart, and its
+ * next launch carries on with it; each save of the app's tabs writes it to
+ * the tab's record (remoteTabResumeTarget), so a tab the next run restores
+ * carries on with it too (its spawn's `resume`), also when its first start
+ * this run starts nothing. A Restart and pick a conversation
+ * (`useResumePicker`) opens the CLI's own list there instead.
+ *
+ * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): every provider whose remote
+ * launch gives accounts (Claude Code, and Codex) has them signed in on
+ * machines; each machine is read, signed out and removed per provider
+ * (remoteAccountsProviders), and a tab's account is the spawn option its
+ * provider names (RemoteAccounts.accountOption: Codex's registry account id).
+ *
  * This file imports nothing of Electron: the window is given as the little it
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC } from '../../shared/ipc-channels'
+import { IPC, ptyPlanModeNoteChannel } from '../../shared/ipc-channels'
 import { SSH_THROUGH_HELPER, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { DetachedRemote, DetachedRemoteLiveness } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
-import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions } from '../providers/types'
+import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route } from './route'
 import { NoticePty, RemoteDriver, RemoteHelperPty, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan, type RemoteTabAccount } from './session'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
@@ -88,6 +106,11 @@ export interface RemoteHelperDeps {
    *  readDetachedRemotesRegistry), read at an SSH Persistent tab's start for
    *  its config's tmux entries (2.1.3-beta.19). Absent: none. */
   registry?: () => readonly DetachedRemote[]
+  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the session input
+   *  module's door for a launch's command at its CLI's first ready prompt
+   *  (session-input submitFirstCommand), given by
+   *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
+  typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -135,6 +158,42 @@ const restoredTabs = new Set<string>()
 const keptOn = new Map<string, string>()
 /** The kept tabs whose terminal attached at least once this run, by app session id, until the tab is closed: only such a tab, one a restore brought back, or one opened by Re-attach launches again on its conversation when its kept session is gone; a tab whose first start failed starts fresh. */
 const keptShown = new Set<string>()
+/** 2.1.3-beta.25 (aicc_planning#484): the tabs with the away clock (whose
+ *  Connection is SSH) whose terminal attached at least once this run, by app
+ *  session id, until the tab is closed. A Restart ends such a tab's holder,
+ *  so its next start launches again on its conversation (--continue), as a
+ *  usual SSH tab's Restart does once its Claude ran; a tab whose first start
+ *  failed starts fresh. */
+const clockShown = new Set<string>()
+/** 2.1.3-beta.25 phase 2: the conversation each tab's CLI is on, by app
+ *  session id, as its provider read it from the tab's newest hook event that
+ *  named one (ProviderRemoteLaunch.conversationOf), or, until one does, the
+ *  one a restored tab was saved on (its spawn's `resume`, kept at its first
+ *  start this run, whether or not that start starts anything), with the
+ *  tab's folder on its machine; until the tab is closed. A Restart keeps it, so the
+ *  tab's next launch carries on with it, and each save of the app's tabs
+ *  writes it to the tab's record (remoteTabResumeTarget), so a tab the next
+ *  run restores carries on with it too. */
+const conversations = new Map<string, { id: string; cwd: string }>()
+
+/** A conversation id as the spawn's `resume` carries one (pty-handlers.ts
+ *  checks the same shape); the provider's launch checks its own again. */
+const SAVED_CONVERSATION_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+
+/** The conversation this app session's tab is on (see `conversations`);
+ *  undefined when none is known. */
+export function remoteTabConversation(sessionId: string): string | undefined {
+  return conversations.get(sessionId)?.id
+}
+
+/** The same as a save's resume target (session-resume-enrich.ts
+ *  getProviderResumeTarget): the conversation and the tab's folder on its
+ *  machine. The next run hands it back with the restored tab's spawn
+ *  (RemoteSpawnOptions.resume); only its id is used there. */
+export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
+  const c = conversations.get(sessionId)
+  return c ? { uuid: c.id, cwd: c.cwd } : undefined
+}
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
 export function remoteTabsOn(did: string): number {
@@ -154,10 +213,15 @@ export function isRemoteHelperTab(sessionId: string): boolean {
  *  (src/main/paste/helper-route.ts) needs of an open tab through the helper:
  *  whether the clipboard stand-in serves its CLI, the key its launch gave
  *  for the CLI's image paste, and its picture to its session's folder on the
- *  machine by file.put (the name it took and its hash back, never a path). */
+ *  machine by file.put (the name it took and its hash back, never a path).
+ *  2.1.3-beta.25 plan phase 5: `standIn` is true too while the session's
+ *  data-control socket serves its CLI (Codex: `dataControl`), and
+ *  `notAvailable` says why it does not, when its launch asked for one. */
 export interface RemoteTabPaste {
   readonly standIn: boolean
   readonly key: PasteKey | undefined
+  readonly dataControl?: boolean
+  readonly notAvailable?: string
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string }>
 }
 
@@ -166,7 +230,12 @@ export interface RemoteTabPaste {
 export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = openTabs.get(sessionId)
   if (!pty) return null
-  return { standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind) }
+  const notAvailable = pty.pasteNotAvailable
+  return {
+    standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
+    ...(pty.pasteByDataControl ? { dataControl: true } : {}),
+    ...(notAvailable !== undefined ? { notAvailable } : {}),
+  }
 }
 
 /** 2.1.3-beta.21 (ADR-032): the holder's screen read of this app session's
@@ -188,6 +257,10 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   restoredTabs.delete(sessionId)
   keptOn.delete(sessionId)
   keptShown.delete(sessionId)
+  clockShown.delete(sessionId)
+  conversations.delete(sessionId)
+  statusModels.delete(sessionId)
+  promptsSeen.delete(sessionId)
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
@@ -237,6 +310,20 @@ export interface RemoteSpawnOptions {
   permissionMode?: string
   extraArgs?: string
   disableAutoMemory?: boolean
+  /** 2.1.3-beta.25 phase 2: a Codex session's own options (its config's model,
+   *  effort, permissions preset and extra arguments, as pty:spawn checked them). */
+  codexOptions?: CodexOptions
+  /** 2.1.3-beta.25 phase 2: the conversation a restored tab was saved on
+   *  (remoteTabResumeTarget, at the last run's save), on its first start this
+   *  run; for a provider that resumes by it (conversationOf), kept for the
+   *  tab at that start, whatever the start does, while no hook event of the
+   *  tab named one this run. Its id, and its folder for the next save. */
+  resume?: { uuid: string; cwd: string }
+  /** The user asked to pick the conversation (Restart and pick a
+   *  conversation). For a provider that resumes by its hook events
+   *  (conversationOf), its CLI's own list there opens
+   *  (RemoteLaunchOptions.pickConversation). */
+  useResumePicker?: boolean
   /** The saved config the tab was started from (2.1.3-beta.19: its tmux state). */
   configId?: string
   /** The tab's saved mark (2.1.3-beta.19): its session is kept by the helper. */
@@ -245,21 +332,49 @@ export interface RemoteSpawnOptions {
    *  computer). Through the helper, it decides which sign-in the tab runs on
    *  there; absent, the machine's own sign-in, as before. */
   profileId?: string
+  /** 2.1.3-beta.25 plan phase 4: the account of a provider whose sessions run
+   *  under a registry account (Codex), as its spawn names it; it decides the
+   *  same for that provider's tab (RemoteAccounts.accountOption). */
+  providerAccountId?: string
   /** 2.1.3-beta.20 section 3.1.4 (shared/host-accounts.ts
    *  HOST_SIGN_IN_SPAWN_FIELD): a sign-in tab for `profileId` on the tab's
    *  machine. */
   remoteAccountSignIn?: boolean
 }
 
-/** 2.1.3-beta.20 section 3: the provider whose accounts sign in on hosts
- *  (the first registered one with remote accounts; Claude Code in this
- *  release), or null. */
-export function remoteAccountsProvider(): { provider: ProviderId; via: RemoteAccounts } | null {
+/** 2.1.3-beta.20 section 3: the providers whose accounts sign in on hosts,
+ *  in the registry's order (2.1.3-beta.25 plan phase 4: Claude Code and
+ *  Codex), each with its remote accounts, which name their provider. */
+export function remoteAccountsProviders(): Array<{ provider: ProviderId; via: RemoteAccounts }> {
+  const out: Array<{ provider: ProviderId; via: RemoteAccounts }> = []
   for (const id of PROVIDER_IDS) {
-    const via = tryGetProvider(id)?.remoteLaunch?.accounts?.()
-    if (via) return { provider: id, via }
+    let via: RemoteAccounts | undefined
+    try { via = tryGetProvider(id)?.remoteLaunch?.accounts?.() } catch { via = undefined }
+    if (via) out.push({ provider: id, via })
   }
-  return null
+  return out
+}
+
+/** The provider whose account folder `profileId` is (its `owns`), or null. */
+function accountsOwning(profileId: string): { provider: ProviderId; via: RemoteAccounts } | null {
+  return remoteAccountsProviders().find((a) => ownsFolder(a.via, profileId)) ?? null
+}
+
+/** 2.1.3-beta.25 phase 4: a tab's account, as its provider's spawn option
+ *  names it (RemoteAccounts.accountOption), when it is an id of an account
+ *  folder's shape; undefined otherwise (the machine's own sign-in). */
+export function tabAccountId(via: Pick<RemoteAccounts, 'accountOption'>, options: Pick<RemoteSpawnOptions, 'profileId' | 'providerAccountId'>): string | undefined {
+  const id = via.accountOption === 'providerAccountId' ? options.providerAccountId : options.profileId
+  return typeof id === 'string' && ACCOUNT_PROFILE_RE.test(id) ? id : undefined
+}
+
+/** What main says of a provider's CLI and where its sign-in is ended with the
+ *  service (RemoteAccounts.cliName, endItThere; Claude Code's when absent). */
+function cliOf(via: Pick<RemoteAccounts, 'cliName'>): string {
+  return via.cliName ?? 'Claude Code'
+}
+function endItThereOf(via: Pick<RemoteAccounts, 'endItThere'>): string {
+  return via.endItThere ?? END_IT_THERE
 }
 
 /** What a window must offer for the tab's output. */
@@ -286,23 +401,34 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * why, when a host read or a session file the launch names cannot be given to
  * the host, or the launch names a variable the session helper's launch sets
  * itself; the tab then takes the usual path, or, when it is marked as kept
- * by the helper, starts nothing and says the step.
+ * by the helper, starts nothing and says the step. `launchAs`: the
+ * account's own folder on the host and a sign-in tab's sign-in (2.1.3-beta.20
+ * section 3), and the conversation the tab is on, or the user's ask to pick
+ * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, account: Pick<RemoteLaunchOptions, 'configDir' | 'signIn'> = {}): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
-    ...(account.configDir ? { configDir: account.configDir } : {}),
-    ...(account.signIn ? { signIn: account.signIn } : {}),
+    ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
+    ...(launchAs.signIn ? { signIn: launchAs.signIn } : {}),
+    // 2.1.3-beta.25 phase 2: the conversation the tab's hook events named, for its provider's resume.
+    ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),
+    // Review round 2: a Restart and pick a conversation, for its provider's own list there.
+    ...(launchAs.pickConversation === true ? { pickConversation: true } : {}),
     model: options.model,
     effortLevel: options.effortLevel,
     permissionMode: options.permissionMode,
     extraArgs: options.extraArgs,
     disableAutoMemory: options.disableAutoMemory,
+    // 2.1.3-beta.25 phase 2: a Codex session's own options.
+    ...(options.codexOptions ? { codexOptions: options.codexOptions } : {}),
     // `resumes`: a marked tab whose kept session is gone launches again on
     // its conversation (2.1.3-beta.19), as a reconnect does: one whose
     // terminal attached this run, one a restore brought back, or one opened
-    // by Re-attach (remoteHelperPty); a tab whose first start failed starts fresh.
+    // by Re-attach (remoteHelperPty); so does the Restart of a tab with the
+    // away clock whose terminal attached this run (2.1.3-beta.25,
+    // aicc_planning#484); a tab whose first start failed starts fresh.
     reconnect: !!options.ssh?.reconnect || resumes,
     cwd: remoteCwd(remotePath, m.home),
     settings,
@@ -320,7 +446,10 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   if (first.files.length > 0) sessionFilesInput(first.files)
   // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
   const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder)
-  return { provider: options.provider ?? DEFAULT_PROVIDER_ID, via, options: launchOptions, helper, reads, first, spec }
+  const provider = options.provider ?? DEFAULT_PROVIDER_ID
+  // 2.1.3-beta.25 phase 2: its CLI's name, for the tab's notes.
+  const name = tryGetProvider(provider)?.displayName
+  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
 }
 
 /**
@@ -337,6 +466,28 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const ssh = options.ssh
   // 2.1.3-beta.20 section 3.1.4: a sign-in tab never takes the usual path.
   if (ssh && options.remoteAccountSignIn === true) return signInPty(win, sessionId, options, ssh, cols, rows)
+  // The launch is the tab's provider's, asked through the registry by its id.
+  const providerId = options.provider ?? DEFAULT_PROVIDER_ID
+  const provider = tryGetProvider(providerId)
+  // 2.1.3-beta.25 phase 2 (decided Q1): a tab whose provider runs on another
+  // machine through the helper only (Codex) never takes the usual path.
+  const helperOnly = provider?.remoteLaunch?.helperOnly === true
+  // Review round 2: a restored tab's saved conversation is the tab's from its
+  // first start this run, before anything decides whether the tab can start:
+  // a start that starts nothing (the switch off, a machine not checked, and
+  // the rest) keeps it for the next save and the next Restart, as one that
+  // starts does, while no hook event of the tab has named another.
+  if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.has(sessionId)) {
+    const saved = savedConversation(options.resume)
+    const savedCwd = options.resume?.cwd
+    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
+  }
+  if (ssh && helperOnly && !d) {
+    // Its deps are plugged in on Windows only (ipc/remote-machines-handlers.ts), early in the start.
+    return process.platform === 'win32'
+      ? helperOnlyNotStarted(win, sessionId, 'the session helper is not ready on this computer yet', 'Restart in a moment', cols, rows)
+      : helperOnlyNotStarted(win, sessionId, ROUTE_WHY.platform, HELPER_ONLY_STEP.platform, cols, rows)
+  }
   if (!d || !ssh) return null
   const usual = (why: string): null => {
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
@@ -353,10 +504,20 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')
   // Launched again on its conversation when its kept session is gone: only a
   // marked tab that showed its session this run, was restored, or is a Re-attach.
-  const resumes = marked && (keptShown.has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true)
+  // 2.1.3-beta.25 (aicc_planning#484): and a tab with the away clock that
+  // showed its session this run (its Restart ended that holder).
+  const resumes = marked
+    ? keptShown.has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
+    : !persistent && clockShown.has(sessionId)
   const startsNothing = (r: Extract<Route, { via: 'nothing' }>): IPty => {
-    d.log(`[remote-helper] ${sessionId}: nothing started, because its session is kept by the session helper and ${r.why}`)
-    const note = new NoticePty(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`, cols, rows)
+    // A helper-only tab not kept by the helper (its provider has no usual path) says so in its own words.
+    const kept = marked || !helperOnly
+    d.log(kept
+      ? `[remote-helper] ${sessionId}: nothing started, because its session is kept by the session helper and ${r.why}`
+      : `[remote-helper] ${sessionId}: nothing started, because its provider (${provider?.displayName ?? providerId}) runs on other machines through the session helper only and ${r.why}`)
+    const note = new NoticePty(kept
+      ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
+      : `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`, cols, rows)
     startedThroughHelper.set(sessionId, note)
     // Its note reaches the tab as a helper tab's output does (counted the same way).
     note.onData((data) => {
@@ -374,10 +535,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     }
     return usual(why)
   }
+  /** Where the helper cannot take the tab for `why`: a marked or a
+   *  helper-only tab starts nothing and says `step`; any other takes the
+   *  usual path. */
+  const cannotTake = (why: string, step: string): IPty | null => (marked || helperOnly ? startsNothing({ via: 'nothing', why, step }) : usualPath(why))
   // The switch first: while it is off, the machine records and the manifest
   // are not asked for (a dormant feature makes no file and fails no spawn).
   if (settings?.remoteSessionsThroughHelper !== true) {
-    const r = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: options.shellOnly === true, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false } })
+    const r = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: options.shellOnly === true, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false }, helperOnly })
     // Remembered all the same: a tab started on the usual path while the
     // switch was off stays there when it is turned on.
     return r.via === 'nothing' ? startsNothing(r) : usualPath(ROUTE_WHY.off)
@@ -399,36 +564,41 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       machine: d.machines.findByTarget(ssh),
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
+      helperOnly,
     })
   } catch (err) {
-    return marked
-      ? startsNothing({ via: 'nothing', why: `the session helper's records could not be read (${(err as Error).message})`, step: 'press Check on the Machines page, then Restart' })
-      : usualPath(`the session helper's records could not be read (${(err as Error).message})`)
+    return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
   }
   if (route.via === 'nothing') return startsNothing(route)
   if (route.via === 'today') return usualPath(route.why)
   const m = route.machine
   const kind: HolderKind = route.kind
-  // The launch is the tab's provider's, asked through the registry by its id.
-  const providerId = options.provider ?? DEFAULT_PROVIDER_ID
-  const provider = tryGetProvider(providerId)
   if (!provider?.remoteLaunch) {
     const why = `its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`
     return marked ? startsNothing({ via: 'nothing', why, step: 'End it on the Machines page' }) : usualPath(why)
   }
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
+  let firstCommand: string | undefined
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
     try { tools = d.signals?.toolsServed() === true } catch { tools = false }
+    // 2.1.3-beta.25 phase 2: for a provider that resumes by its hook events,
+    // the conversation this tab's hook events named (kept across a Restart),
+    // else the one a restored tab was saved on (kept at the top). Review
+    // round 2: a Restart and pick a conversation opens its CLI's own list
+    // there instead, never that one.
+    const pick = !!remote.conversationOf && options.useResumePicker === true && options.shellOnly !== true
+    const conversation = remote.conversationOf && !pick ? conversations.get(sessionId)?.id : undefined
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, account)
+      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) })
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
     const accounts = remote.accounts?.()
-    const profileId = typeof options.profileId === 'string' && ACCOUNT_PROFILE_RE.test(options.profileId) ? options.profileId : undefined
+    // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
+    const profileId = accounts ? tabAccountId(accounts, options) : undefined
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
@@ -443,14 +613,21 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       spec: plan.spec,
       plan,
       kind,
-      ...(d.signals ? { signals: d.signals } : {}),
+      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
       log: d.log,
     })
+    firstCommand = plan.first.firstCommand
   } catch (err) {
-    const why = (err as Error).message
-    return marked ? startsNothing({ via: 'nothing', why, step: 'press Check on the Machines page, then Restart' }) : usualPath(why)
+    return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
+  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the doors that type into
+  // the tab (session-input: the Watchdog's retry, prompt buttons and
+  // broadcast, canvas notes) read its holder's screen there, by its
+  // provider's composer rule with the stricter check for a screen a remote
+  // machine drew; a provider that reads no screen of its own does nothing.
+  promptsSeen.delete(sessionId)
+  openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
   d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
@@ -488,7 +665,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   })
   // 2.1.3-beta.19 fix round: the Watchdog arms once the CLI runs in the
   // holder (the tab's first attach), as an SSH tab's: the pane is drawn by
-  // the host, so its retry needs Claude Code's own chrome on screen.
+  // the host, so its retry needs the CLI's own chrome on screen (2.1.3-beta.25
+  // plan phase 3: a Codex session's too, with Codex's own detectors).
   pty.onRunning(() => {
     if (over) return
     try {
@@ -496,11 +674,23 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     } catch (err) {
       d.log(`[remote-helper] ${sessionId}: the Watchdog could not be armed (${(err as Error).message})`)
     }
+    // 2.1.3-beta.25 plan phase 3: a launch that names a command for the
+    // CLI's first ready prompt (a Codex Plan mode launch's /plan) has it
+    // typed there, once, by the run screen's rule; never on an attach to a
+    // session kept for the tab, which launched nothing.
+    if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
   })
+  // The tab showed its session: a kept tab's, or (2.1.3-beta.25,
+  // aicc_planning#484) one with the away clock's, for its next start's --continue.
+  const noteShown = (): void => {
+    if (!pty.everShown) return
+    if (pty.untilEnded) keptShown.add(sessionId)
+    else clockShown.add(sessionId)
+  }
   pty.onExit(() => {
-    // An exit of its own (a link given up on); a killed one was counted at its
-    // kill, and a close's exit comes after the close forgot the tab.
-    if (!over && pty.untilEnded && pty.everShown) keptShown.add(sessionId)
+    // An exit of its own (a link given up on, or its CLI ended); a killed one
+    // was counted at its kill, and a close's exit comes after the close forgot the tab.
+    if (!over) noteShown()
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
   })
@@ -510,10 +700,169 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
-    if (pty.untilEnded && pty.everShown) keptShown.add(sessionId)
+    noteShown()
     kill(signal)
   }
   return pty
+}
+
+/** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
+ *  hook events names (the provider's conversationOf, on the event as cut to
+ *  its launch's keep-list) kept for the tab while it is open, with its
+ *  folder on its machine (`cwd`); a late event of a tab already closed keeps
+ *  nothing. */
+function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string): RemoteSignalDeps {
+  return {
+    ...signals,
+    event: (appPtyId, e) => {
+      let id: string | null = null
+      try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
+      if (id && lastPath.has(appPtyId)) conversations.set(appPtyId, { id, cwd })
+      signals.event(appPtyId, e)
+    },
+  }
+}
+
+/** 2.1.3-beta.25 plan phase 3: the model each open tab's status line last
+ *  reported, by app session id, until the tab is closed: one of the models
+ *  its run screen's stricter check reads its footer by (openRemoteRunScreen). */
+const statusModels = new Map<string, string>()
+/** 2.1.3-beta.25 plan phase 3: the tabs whose hook events showed a prompt
+ *  sent since their latest start, by app session id: a command for the CLI's
+ *  first ready prompt is then no longer typed (typeFirstCommand). */
+const promptsSeen = new Set<string>()
+/** A model as a status line names one, kept for the footer check. */
+const STATUS_MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/
+
+/** 2.1.3-beta.25 plan phase 3: a tab's signals, noting for the typing doors
+ *  the model its status line names (statusModels) and a prompt its hook
+ *  events say was sent (promptsSeen), while the tab is open. */
+function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
+  return {
+    ...signals,
+    status: (appPtyId, line) => {
+      if (typeof line.model === 'string' && STATUS_MODEL_RE.test(line.model) && lastPath.has(appPtyId)) statusModels.set(appPtyId, line.model)
+      signals.status(appPtyId, line)
+    },
+    event: (appPtyId, e) => {
+      if (e.kind === 'UserPromptSubmit') promptsSeen.add(appPtyId)
+      signals.event(appPtyId, e)
+    },
+  }
+}
+
+/** The models a tab's footer must name, where known: its config's model and
+ *  the one its status line last reported; null when neither is known. */
+function tabModels(sessionId: string, options: RemoteSpawnOptions): readonly string[] | null {
+  const own = [options.codexOptions?.model, statusModels.get(sessionId)].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
+  return own.length > 0 ? [...new Set(own)] : null
+}
+
+/** 2.1.3-beta.25 plan phase 3: the tab's run screen, from its provider's
+ *  package (reached through the registry): its holder's screen there, read
+ *  each time a door looks, never a pane (no byte of the tab's output is
+ *  parsed for it), current while the tab's terminal is this one. A provider
+ *  that reads no screen of its own does nothing; a throw is logged. */
+function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, cols: number, rows: number, log: (m: string) => void): void {
+  const screen = provider.runScreen
+  if (!screen) return
+  try {
+    screen.open(sessionId, {
+      cols,
+      rows,
+      write: (data) => pty.write(data),
+      current: () => startedThroughHelper.get(sessionId) === pty,
+      // Required of every open; never used here: no pane is opened for a remote run.
+      clamp: (data) => data,
+      remote: {
+        read: () => {
+          const read = pty.screenRead
+          return read ? read() : Promise.reject(new Error('the tab reads no screen of its holder now'))
+        },
+        models: () => tabModels(sessionId, options),
+      },
+    })
+  } catch (err) {
+    log(`[remote-helper] ${sessionId}: its run screen could not be opened (${(err as Error).message})`)
+  }
+}
+
+/** How long a command for the CLI's first ready prompt waits for it: as long
+ *  as the renderer's Plan mode launch waits on this computer (the user may be
+ *  answering the folder-trust or the hooks review prompt first). */
+export const REMOTE_FIRST_COMMAND_WAIT_MS = 120_000
+
+/** 2.1.3-beta.25 plan phase 3: a launch's command for its CLI's first ready
+ *  prompt (RemoteLaunch.firstCommand: a Codex Plan mode launch's /plan),
+ *  through the session input module's door (RemoteHelperDeps.typeFirstCommand:
+ *  the run screen's rule, as one of the CLI's commands, at its ready, empty
+ *  composer only), within REMOTE_FIRST_COMMAND_WAIT_MS, and only while no
+ *  prompt was sent since the start (the tab's hook events) and the tab's
+ *  terminal is this one. Fix round 1: at the FIRST ready prompt only, as on
+ *  this computer: once its screen shows the prompt taken first (the user's
+ *  typing, a turn running), the door gives up (`interrupted`). One log line
+ *  says what came of it, and when it was not sent while the tab is still this
+ *  one, the tab is told why (pty:planModeNote), so the note above its terminal
+ *  says Plan mode is not on and the session started read-only, as a Plan mode
+ *  launch on this computer says. */
+function typeFirstCommand(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, pty: RemoteHelperPty, command: string): void {
+  const type = d.typeFirstCommand
+  if (typeof type !== 'function') return
+  let taken = false
+  const current = (): boolean => startedThroughHelper.get(sessionId) === pty
+  const wanted = (): boolean => !promptsSeen.has(sessionId) && current()
+  const log = d.log
+  const tell = (why: RemotePlanModeWhy): void => {
+    if (!current() || win.isDestroyed()) return
+    try { win.webContents.send(ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
+  }
+  let typed: Promise<SubmitTextResult>
+  try {
+    typed = type(sessionId, command, { readyWaitMs: REMOTE_FIRST_COMMAND_WAIT_MS, stillWanted: wanted, interrupted: () => { taken = true } })
+  } catch (err) {
+    typed = Promise.reject(err)
+  }
+  void typed.then(
+    (r) => {
+      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was ${r.delivered ? 'typed and sent' : `not sent (${taken ? 'the prompt was taken first' : r.reason})`}`)
+      if (!r.delivered) tell(firstCommandWhy(r.reason, taken || promptsSeen.has(sessionId)))
+    },
+    () => {
+      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was not sent`)
+      tell('not-sent')
+    },
+  )
+}
+
+/** Why a launch's command for the first prompt was not sent, in the words of
+ *  the tab's Plan mode note: the prompt taken first (`taken`: the user's
+ *  typing or a turn on screen, or a prompt sent by the hook events), the wait
+ *  run out, a question of the CLI's up, or anything else. */
+function firstCommandWhy(reason: SubmitNotDeliveredReason, taken: boolean): RemotePlanModeWhy {
+  if (taken) return 'interrupted'
+  if (reason === 'busy-timeout') return 'timeout'
+  if (reason === 'prompt-on-screen') return 'blocked'
+  return 'not-sent'
+}
+
+/** The conversation id a restored tab's spawn carries (RemoteSpawnOptions.resume),
+ *  when it is one of the shape a save writes; undefined otherwise. */
+function savedConversation(resume: RemoteSpawnOptions['resume']): string | undefined {
+  const id = resume?.uuid
+  return typeof id === 'string' && SAVED_CONVERSATION_RE.test(id) ? id : undefined
+}
+
+/** A helper-only tab (Codex) that cannot start before the helper's deps are
+ *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the
+ *  usual path. */
+function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
+  const note = new NoticePty(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${step}.`, cols, rows)
+  startedThroughHelper.set(sessionId, note)
+  note.onData((data) => {
+    if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
+  })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  return note
 }
 
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
@@ -556,8 +905,10 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
 function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, ssh: SSHOptions, cols: number, rows: number): IPty {
   const d = deps
   if (!d) return signInNotStarted(win, sessionId, ROUTE_WHY.platform, cols, rows)
-  const profileId = options.profileId
-  if (typeof profileId !== 'string' || !ACCOUNT_PROFILE_RE.test(profileId)) return signInNotStarted(win, sessionId, 'no account of this computer was named for it', cols, rows)
+  // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
+  const named = tryGetProvider(options.provider ?? DEFAULT_PROVIDER_ID)?.remoteLaunch?.accounts?.()
+  const profileId = named ? tabAccountId(named, options) : undefined
+  if (typeof profileId !== 'string') return signInNotStarted(win, sessionId, 'no account of this computer was named for it', cols, rows)
   let settings: Record<string, unknown> | null
   try { settings = d.settings() } catch { settings = null }
   if (settings?.remoteSessionsThroughHelper !== true) return signInNotStarted(win, sessionId, `${ROUTE_WHY.off}; turn it on in Settings, General, first`, cols, rows)
@@ -605,7 +956,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
       const a = acc.accounts.find((x) => x.profileId === profileId)
       const state = a?.state ?? 'not-read'
       d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}, it reads ${state}`)
-      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}) })
+      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}) })
     })
   })
   const kill = pty.kill.bind(pty)
@@ -622,11 +973,16 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
  *  the Machines page and the account cards (MACHINES_REMOTE_ACCOUNTS). */
 export async function remoteAccountsState(): Promise<HostAccountsState> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { machines: [] }
-  let profiles: readonly HostProfile[] = []
-  try { profiles = await a.via.profiles() } catch { profiles = [] }
-  return hostAccountsState(d.machines.list().map((m) => m.did), profiles)
+  if (!d) return { machines: [] }
+  const dids = d.machines.list().map((m) => m.did)
+  // 2.1.3-beta.25 phase 4: one entry per machine for each provider's accounts.
+  const machines: HostMachineAccounts[] = []
+  for (const a of remoteAccountsProviders()) {
+    let profiles: readonly HostProfile[] = []
+    try { profiles = await a.via.profiles() } catch { profiles = [] }
+    machines.push(...hostAccountsState(dids, profiles, a.via.provider).machines)
+  }
+  return { machines }
 }
 
 /** Section 3.1.6: a read of each machine named (all of them when absent),
@@ -634,15 +990,27 @@ export async function remoteAccountsState(): Promise<HostAccountsState> {
  *  start-up list. Each read goes to the listener as it lands. */
 export async function readRemoteAccounts(dids?: readonly string[]): Promise<HostMachineAccounts[]> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return []
+  if (!d) return []
   const machines = d.machines.list().filter((m) => !dids || dids.includes(m.did))
-  return Promise.all(machines.map((m) => readMachineAccounts(accountsCtx(d), m, a.via)))
+  // 2.1.3-beta.25 phase 4: one exec per machine for each provider's accounts;
+  // a provider other than the default (one whose accounts name it) is read
+  // only while this computer holds an account of it (none: nothing of it to
+  // show there).
+  const reads: Array<Promise<HostMachineAccounts>> = []
+  for (const a of remoteAccountsProviders()) {
+    if (a.via.provider) {
+      let held = 0
+      try { held = (await a.via.profiles()).length } catch { held = 0 }
+      if (held === 0) continue
+    }
+    for (const m of machines) reads.push(readMachineAccounts(accountsCtx(d), m, a.via))
+  }
+  return Promise.all(reads)
 }
 
-/** How a sign-out's exit status reads. */
-function signOutExitText(code: number | null): string {
-  if (code === 127) return 'Claude Code was not found there'
+/** How a sign-out's exit status reads; `cli`, the CLI's name. */
+function signOutExitText(code: number | null, cli = 'Claude Code'): string {
+  if (code === 127) return `${cli} was not found there`
   if (code === 124) return 'it did not finish within 60 s'
   return code === null ? 'it gave no exit status' : `it exited ${code}`
 }
@@ -674,11 +1042,15 @@ function aliasesNow(d: RemoteHelperDeps): Record<string, string> | undefined {
  */
 export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<HostSignOutResult> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { ok: false, message: 'Remote sessions through the session helper are not available here.' }
+  if (!d || remoteAccountsProviders().length === 0) return { ok: false, message: 'Remote sessions through the session helper are not available here.' }
   const m = d.machines.get(req.did)
   if (!m) return { ok: false, message: 'That machine is not on this computer\'s list.' }
   if (!ACCOUNT_PROFILE_RE.test(req.profileId)) return { ok: false, message: 'That is not an account of this computer.' }
+  // 2.1.3-beta.25 phase 4: the provider whose account folder that id is.
+  const a = accountsOwning(req.profileId)
+  if (!a) return { ok: false, message: 'That is not an account of this computer.' }
+  const cli = cliOf(a.via)
+  const endIt = endItThereOf(a.via)
   const name = machineName(m)
   // Open tabs on another account are known not to use this one's folder.
   const otherTabs = new Set<string>()
@@ -709,7 +1081,7 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   const machineOwn = acc?.state === 'machine-own'
   if (!machineOwn && !folder) return { ok: true, message: `${Who} is not signed in on ${name}.`, state: acc?.state ?? 'not-signed-in' }
   if (machineOwn && req.confirmMachineOwn !== true) {
-    return { ok: false, needsConfirm: 'machine-own', state: 'machine-own', message: `${Who} is signed in on ${name} by that machine's own sign-in (its ~/.claude), so signing it out signs out Claude Code there for everything that uses that sign-in.` }
+    return { ok: false, needsConfirm: 'machine-own', state: 'machine-own', message: `${Who} is signed in on ${name} by that machine's own sign-in (its ~/${a.via.links.home}), so signing it out signs out ${cli} there for everything that uses that sign-in.` }
   }
   const run = await signOutOnMachine(ctx, m, a.via, machineOwn ? 'own' : { profileId: req.profileId })
   // The machine's own sign-in out, a folder of the account left there goes too.
@@ -724,12 +1096,12 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   if (!machineOwn) {
     return told
       ? { ok: true, message: `Signed ${who} out on ${name}, and removed its folder there.`, signedOutWithService: true, ...withState }
-      : { ok: run.removed, message: `Removed the sign-in of ${who} from ${name}. Claude Code's sign-out there did not finish (${signOutExitText(run.logout)}), so to end that sign-in everywhere, sign it out ${END_IT_THERE}.`, signedOutWithService: false, ...withState }
+      : { ok: run.removed, message: `Removed the sign-in of ${who} from ${name}. ${cli}'s sign-out there did not finish (${signOutExitText(run.logout, cli)}), so to end that sign-in everywhere, sign it out ${endIt}.`, signedOutWithService: false, ...withState }
   }
   const strayText = stray && !stray.ok ? ` A folder of ${who} left there was not removed: ${stray.why}.` : stray ? ` A folder of ${who} left there was removed too.` : ''
   return told
     ? { ok: !stray || stray.ok, message: `Signed out ${name}'s own sign-in (${who}).${strayText}`, signedOutWithService: true, ...withState }
-    : { ok: false, message: `${name}'s own sign-in (${who}) was not signed out: Claude Code's sign-out there did not finish (${signOutExitText(run.logout)}). Run "claude auth logout" there, or end that sign-in ${END_IT_THERE}.${strayText}`, signedOutWithService: false, ...withState }
+    : { ok: false, message: `${name}'s own sign-in (${who}) was not signed out: ${cli}'s sign-out there did not finish (${signOutExitText(run.logout, cli)}). Run "${[a.via.signOut.program, ...a.via.signOut.args].join(' ')}" there, or end that sign-in ${endIt}.${strayText}`, signedOutWithService: false, ...withState }
 }
 
 /**
@@ -747,9 +1119,25 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
  * before, naming what is still signed in there.
  */
 export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: boolean; message: string }> {
+  // 2.1.3-beta.25 phase 4: each provider's folders there, by its own CLI's
+  // sign-out, in the registry's order; the first that cannot finish stops
+  // Remove, saying what each before it signed out.
+  const said: string[] = []
+  for (const a of remoteAccountsProviders()) {
+    const r = await signOutForRemoveOf(m, a.via)
+    if (r.message) said.push(r.message)
+    if (!r.ok) return { ok: false, message: said.join(' ') }
+  }
+  return { ok: true, message: said.join(' ') }
+}
+
+/** Remove's sign-outs of one provider's account folders on machine `m`. */
+async function signOutForRemoveOf(m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: boolean; message: string }> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { ok: true, message: '' }
+  const a = { via }
+  if (!d) return { ok: true, message: '' }
+  const cli = cliOf(via)
+  const endIt = endItThereOf(via)
   const name = machineName(m)
   let profiles: readonly HostProfile[] = []
   try { profiles = await a.via.profiles() } catch { profiles = [] }
@@ -761,7 +1149,7 @@ export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: bo
   const nameOf = accountNamer(profiles, aliasesNow(d))
   const held = new Set(profiles.map((p) => p.id))
   const isHeld = (id: string): boolean => held.has(id)
-  const ids = [...profiles.map((p) => p.id), ...machineAccounts(m.did, profiles).others]
+  const ids = [...profiles.map((p) => p.id), ...machineAccounts(m.did, profiles, via.provider).others]
   const run = await signOutListOnMachine(accountsCtx(d), m, a.via, ids)
   const done = namedAccounts(run.folders.filter((f) => f.removed && f.logout === 0).map((f) => f.profileId), nameOf, isHeld)
   const untold = namedAccounts(run.folders.filter((f) => f.removed && f.logout !== 0).map((f) => f.profileId), nameOf, isHeld)
@@ -770,25 +1158,25 @@ export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: bo
     const before = namedAccounts(run.folders.filter((f) => f.removed).map((f) => f.profileId), nameOf, isHeld)
     return { ok: false, message: `Nothing more was removed: the accounts signed in on ${name} could not all be signed out (${run.why ?? 'no answer'}).${before.count ? ` Signed out first: ${before.text}.` : ''}` }
   }
-  if (run.deviceGone) return { ok: true, message: (await accountsLeftText(m)).trim() }
+  if (run.deviceGone) return { ok: true, message: (await accountsLeftTextOf(m, via)).trim() }
   const parts: string[] = []
   if (done.count) parts.push(`Signed out ${done.text} there first.`)
   if (untold.count) {
     const one = untold.count === 1
-    parts.push(`Removed the ${one ? 'sign-in' : 'sign-ins'} of ${untold.text} from it; Claude Code's sign-out there did not finish for ${one ? 'it' : 'them'}, so end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`)
+    parts.push(`Removed the ${one ? 'sign-in' : 'sign-ins'} of ${untold.text} from it; ${cli}'s sign-out there did not finish for ${one ? 'it' : 'them'}, so end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`)
   }
   // Round 3 (F3-1): this install's folders the list did not name are for
   // accounts this computer does not hold, so they are named so (counted).
   if (run.left.length) {
     const one = run.left.length === 1
-    parts.push(`${sentenceStart(notHeldName(run.left.length))} ${one ? 'stays' : 'stay'} signed in there: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`)
+    parts.push(`${sentenceStart(notHeldName(run.left.length))} ${one ? 'stays' : 'stay'} signed in there: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`)
   }
   // Round 2 (R1): a folder with the marker of the builds before the install id
   // was in it, for an account this computer does not hold, is left and named
   // (round 3, F3-1: as every surface names such an account, never by its id).
   if (run.old.length) {
     const one = run.old.length === 1
-    parts.push(`${one ? 'The folder' : 'The folders'} an earlier build of the app made there for ${notHeldName(run.old.length)} ${one ? 'stays' : 'stay'} signed in there as ${one ? 'it is' : 'they are'}: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`)
+    parts.push(`${one ? 'The folder' : 'The folders'} an earlier build of the app made there for ${notHeldName(run.old.length)} ${one ? 'stays' : 'stay'} signed in there as ${one ? 'it is' : 'they are'}: sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`)
   }
   if (run.elsewhere.length) {
     const one = run.elsewhere.length === 1
@@ -809,10 +1197,13 @@ export async function signOutForRemove(m: RemoteMachineRecord): Promise<{ ok: bo
  */
 export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAdoptResult> {
   const d = deps
-  const a = remoteAccountsProvider()
-  if (!d || !a) return { ok: false, message: 'Remote sessions through the session helper are not available here.', adopted: [] }
+  if (!d || remoteAccountsProviders().length === 0) return { ok: false, message: 'Remote sessions through the session helper are not available here.', adopted: [] }
   const m = d.machines.get(req.did)
   if (!m) return { ok: false, message: "That machine is not on this computer's list.", adopted: [] }
+  // 2.1.3-beta.25 phase 4: the ids are one provider's (the first one's
+  // owner); an id of another provider's is refused with the rest by its rule.
+  const a = accountsOwning(req.profileIds[0] ?? '')
+  if (!a || !req.profileIds.every((id) => ownsFolder(a.via, id))) return { ok: false, message: "Nothing was adopted: only a folder the machine's last read names as another install's, for one of this computer's accounts, can be adopted.", adopted: [] }
   const r = await adoptAccountFolders(accountsCtx(d), m, a.via, req.profileIds, aliasesNow(d))
   // Final review round 2 (F2-2): main's sentence reaches the log only when some id was not adopted.
   d.log(`[remote-helper] Adopt on ${m.host}: ${r.adopted.length ? r.adopted.join(', ') : 'none'}${r.ok ? '' : ` (${r.message})`}`)
@@ -823,13 +1214,23 @@ export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAd
  *  there. The accounts its last answered read found there, and where to end
  *  each; '' when it found none (or it was never read this run, which says so). */
 export async function accountsLeftText(m: RemoteMachineRecord): Promise<string> {
-  const a = remoteAccountsProvider()
-  if (!a) return ''
+  // 2.1.3-beta.25 phase 4: each provider's, in the registry's order.
+  let out = ''
+  for (const a of remoteAccountsProviders()) out += await accountsLeftTextOf(m, a.via)
+  return out
+}
+
+/** accountsLeftText for one provider's accounts. */
+async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): Promise<string> {
+  const a = { via }
+  const endIt = endItThereOf(via)
   let profiles: readonly HostProfile[] = []
   try { profiles = await a.via.profiles() } catch { profiles = [] }
-  const acc = machineAccounts(m.did, profiles)
+  const acc = machineAccounts(m.did, profiles, via.provider)
   const name = machineName(m)
-  if (acc.readAt === null) return ` The app has not read which accounts are signed in on ${name} since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins ${END_IT_THERE}.`
+  // A provider other than the default that holds no account here, and was never read there, has nothing to say.
+  if (acc.readAt === null && via.provider && profiles.length === 0) return ''
+  if (acc.readAt === null) return ` The app has not read which ${via.provider ? `${cliOf(via)} ` : ''}accounts are signed in on ${name} since it started; any signed in there stay signed in until you sign them out there, or end those sign-ins ${endIt}.`
   // Final review round 2 (F2-1): named as the machine's card names them.
   // Round 3 (F3-1): its folders of accounts this computer does not hold
   // counted as the card counts them, never by their ids, and joined as the
@@ -840,7 +1241,7 @@ export async function accountsLeftText(m: RemoteMachineRecord): Promise<string> 
   const left = namedAccounts([...acc.accounts.filter((x) => x.folder).map((x) => x.profileId), ...acc.others], nameOf, (id) => held.has(id))
   if (left.count === 0) return ''
   const one = left.count === 1
-  return ` ${sentenceStart(left.text)} ${one ? 'stays' : 'stay'} signed in on ${name} until you sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${END_IT_THERE}.`
+  return ` ${sentenceStart(left.text)} ${one ? 'stays' : 'stay'} signed in on ${name} until you sign ${one ? 'it' : 'them'} out there, or end ${one ? 'that sign-in' : 'those sign-ins'} ${endIt}.`
 }
 
 /** One machine's sessions, by list mode (2.1.3-beta.19 section 1.2). */

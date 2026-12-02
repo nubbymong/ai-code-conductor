@@ -16,7 +16,7 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   with the `did` and app install id; `helper/<version>-<hash12>/aicc-helper`
   (first 12 hex of its SHA-256; never on `PATH`); `sessions/<sid>/` (0700: spec,
   provider files, socket `s`, `seq`, a bounded spool, the helper log, `holder`
-  from R9, `paste/`; from 2.1.3-beta.21 `bin/`, the clipboard stand-in's two scripts, 0700, section 15); `backup/`; and `edits` (section 8). Nothing is written,
+  from R9, `paste/`; from 2.1.3-beta.21 `bin/`, the clipboard stand-in's two scripts, 0700, section 15; from 2.1.3-beta.25 on Linux `wl`, the holder's data-control socket, 0600, section 15, with a short link to it in the run folder when its path is too long for a socket's address); `backup/`; and `edits` (section 8). Nothing is written,
   run or deleted in a `did` folder whose marker lacks this install's ids; the
   app never removes another install's folder, it only lists it (section 8).
 - **Step 1 as built (2.1.3-beta.17).** Under `~/.aicc/<did>/`: `owner`,
@@ -49,7 +49,8 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and moved over its name. Besides the host's own settings, they name the
   helper's path, the store and the session id only. `unsession` removes
   the folder once the holder's record is gone; at a Check, `sweep` removes
-  any folder whose holder is gone. Such a session's app connection acks
+  any folder whose holder is gone, and names each (from 2.1.3-beta.25,
+  aicc_planning#475); nothing else but Remove removes one. Such a session's app connection acks
   `status` and `hooks`, and `mcp` while the app serves its tools, beside
   `local`. From 2.1.3-beta.19 (section 3), beside `reads` at every start of
   such a session, launch or attach, the `field` script runs the helper's
@@ -280,10 +281,18 @@ a side connection (ADR-030 protocol change 16).
 From 2.1.3-beta.19 `hold` takes the holder kind K (`away` | `until-ended`):
 `away` runs `--away 120`, `until-ended` runs `--until-ended`. The app reads the
 record `hold` prints with `readRecord` and uses it only when its kind is the one
-asked for. `sessions` (section 1.2 with 6.3): through the launcher, list mode's
-one line printed as it is, then every private session folder whose holder has
-no record removed (`sweep`'s rule), then `AICC-RESULT swept <n>`; the app's
-start-up and Machines list. `probe` adds `logind-kill`, `logind-exclude` and
+asked for. `list` (section 1.2): through the launcher, list mode's one line
+printed as it is, and nothing else; the list Remove and a tab's start take,
+and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
+an End or a sign-out and for a session left running. It removes no session
+folder and no helper copy (aicc_planning#475: those lists run on connections
+the user did not start for a clean-up). From 2.1.3-beta.19 (section 6.3) to
+2.1.3-beta.24 the start-up and Machines list was a script of its own,
+`sessions`, that also removed every private session folder whose holder had
+no record and printed `AICC-RESULT swept <n>`; from 2.1.3-beta.25 that script
+is gone. The list mode `list` runs still drops the store's records of holders
+that have ended, with their socket files, and the store's old temporary
+files. `probe` adds `logind-kill`, `logind-exclude` and
 `linger` (`loginctl show-session -p KillUserProcesses` / `KillExcludeUsers
 --value`; `loginctl show-user <user> -p Linger --value`; empty when not read).
 From 2.1.3-beta.23 (aicc_planning#464) `probe` also adds `os-release` (the
@@ -306,12 +315,40 @@ not read, a `<sid>.json.<...>` being written, or a record of another name keeps
 them all, and a `helper/` that is not a private real folder of the user's (as
 the install requires) has nothing under it read or removed. It prints
 `AICC-RESULT helpers-removed <folder>:<bytes> ...` and
-`AICC-RESULT helpers-kept <folder> ...` before `swept <n>`; the app names both
+`AICC-RESULT helpers-kept <folder> ...`; the app names both
 in the Check's answer and logs one line per folder, also from an answer cut
 short before its end line, but never from a last line that no line end follows
 (it may be cut inside a word) (from 2.1.3-beta.24,
 aicc_planning#442; before it, `helpers <n>`, and none went while any holder had
-a record). `sessions` never removes a helper folder.
+a record). Last, each session folder whose holder has no record goes, and each
+whose holder has one stays: only when `sessions/` and the folder are private
+real folders of the user's (`pv`; a link is not one) and its name is a session
+id's (SID_RE: a letter or digit, then 7 to 31 letters, digits, `_` or `-`);
+any other is left and not named. Its files' size is read before it goes, from
+their metadata (`find -type f`, which follows no link, gives each file to
+`ls -lnq`, whose fifth word is its size; no file's bytes are read), and it is
+named only once it is gone. At most 1024 go at one Check (SWEEP_SESSIONS_MAX, the most
+the app names from one answer): the loop stops there and the rest wait for the
+next Check. It prints `AICC-RESULT sessions-removed <sid>:<bytes> ...` and
+`AICC-RESULT sessions-kept <sid> ...`; the app reads them as strictly (SID_RE,
+plain digits), says in the Check's answer how many ended sessions' files it
+removed and their total size, and logs one line per folder, removed or kept
+(from 2.1.3-beta.25, aicc_planning#475; before it, `swept <n>`). The script
+removes each folder inside its loop and prints a kind's lines after it, and a
+dropped link does not stop it on the machine, so an answer that ends after the
+launcher's hash line and before a kind's removed line says so in the log: any
+folder it removed is not named. `list` never removes a helper folder or a
+session folder.
+
+No script's shell pattern holds a character range (from 2.1.3-beta.25,
+aicc_planning#475 recheck): each bracket names its characters one by one
+(`[!0123456789abcdef]`, not `[!0-9a-f]`). A range follows the host's locale
+where bash before 5.0 runs as `/bin/sh` (globasciiranges is off; RHEL and
+Rocky 8 ship bash 4.4), so under a UTF-8 locale `[A-Za-z]` also takes an e
+with an acute accent, and a name check such as the sweep's would let through a
+folder the app does not read. A `grep` given a range (the helper folder check
+above, and the one that picks git's variables before git runs) runs under
+`LC_ALL=C`, whose ranges go by the characters' codes.
 
 **The one-shot run mode** (ADR-030 protocol change 6, from 2.1.3-beta.21;
 aicc_planning#446; probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is
@@ -604,6 +641,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | --- | --- | --- |
 | hello; a one-shot exec | 20 s; 60 s, from ssh start, paused while an askpass prompt is open | `no-hello`; ssh stopped, exec failed |
 | the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group when its standard output closes |
+| the `standin` read at an attach to a kept session (section 15's clipboard stand-in; from 2.1.3-beta.25) | 10 s, from ssh start (`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), just over ssh's 8 s `ConnectTimeout`: it runs before the terminal is shown | ssh stopped; read as no answer, so the tab's image paste is not available, and the attach goes on |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |
 | heartbeat; helper with no frame from the app | `ping` every 15 s; 60 s | no `pong` in 45 s: link dropped; the relay exits, the holder stays (from 2.1.3-beta.24 a clock holder on This computer stays past its away time while the app process that launched it, or last attached to it naming itself, runs, section 15's `appPid`, so a stalled app finds it and attaches again) |
@@ -1053,7 +1091,9 @@ makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
   runtime chooses, which would matter only to a holder that impersonates.
 - **macOS and Linux:** the Unix socket `/tmp/aicc-<uid>/<sid>-<16 hex>.sock`,
   at most 75 bytes (a 10-digit user id, a 32-character session id), under the
-  104 a socket path may have on macOS. The folder must be a real folder (not a
+  104 a socket path may have on macOS. From 2.1.3-beta.25 the run folder may
+  also hold `wl-<sid>`, a link to a session's data-control socket (Linux
+  only, below) whose own path is too long for a socket's address. The folder must be a real folder (not a
   link) owned by the user and is set to exactly 0700; the socket is 0600 from
   the moment it exists (it is bound under a umask of 0177). The holder serves
   a connection only when the peer's user id is its own (`SO_PEERCRED` on
@@ -1202,9 +1242,14 @@ from 2.1.3-beta.18 and
 `["core","local","hooks","mcp","away","screen","title","status","paste"]`
 from 2.1.3-beta.21 and
 `["core","local","hooks","mcp","away","screen","title","status","paste","app"]`
-from 2.1.3-beta.24, `session.state` is `new` before a launch and `live`
+from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
+`["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
+`session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
-launch and in an attach (below), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
+launch and in an attach (below), and an ack of it allows nothing more.
+`wayland` is only offered too, by a holder on Linux: it says the holder takes
+`wayland` in a launch (below, and the data-control socket at the end of this
+section), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -1246,7 +1291,7 @@ the last column of section 8's table):
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}` | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), and on Windows `line` and `conpty` if wanted (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, and on Linux `wayland` if wanted (from 2.1.3-beta.25) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
@@ -1357,6 +1402,31 @@ stream messages carry no id: a refusal of one has no `re`.
   it is. So a session the running app took over (after an update or a
   crash) is kept by it as one it launched is. A refused attach changes
   nothing. What it changes is the away clock, below.
+- **Launch: `wayland`** (from 2.1.3-beta.25, Linux only; ADR-032 R4). A
+  launch may ask for the session's private Wayland data-control socket with
+  `true`; any other value, the field on macOS or Windows, and a launch that
+  asks while its `env` names `WAYLAND_DISPLAY` or `DBUS_SESSION_BUS_ADDRESS`
+  (in any case: the holder sets both) are `bad-field`. A holder from before
+  2.1.3-beta.25 refuses the field with `bad-field`; a holder whose hello
+  offers `wayland` takes it, and the app sends it only then. The holder makes
+  and serves the socket before the program starts (the data-control socket,
+  at the end of this section) and adds two variables to the program's
+  environment: `WAYLAND_DISPLAY`, the socket's absolute path (or, when that
+  path is over the 107 bytes a socket's address holds, its short name in the
+  run folder, `/tmp/aicc-<uid>/wl-<sid>`), and `DBUS_SESSION_BUS_ADDRESS`,
+  `unix:path=/dev/null`, an address no bus can answer at. Its `term.launched`
+  then carries `wayland`: `ok`, or why there is no socket, one of
+  `path-too-long` (even its short name would be over 107 bytes: never for a
+  session id a holder takes, which is at most 32 characters), `not-private`
+  (the session's folder or `sessions/`, or the run folder when a short name
+  is needed, is a link, another user's, or open to other users), `in-the-way`
+  (something that is not a socket of the user's is where the socket goes, or
+  something that is not a link to it is where its short name goes) or `io`.
+  Without a socket the program still starts, with no `WAYLAND_DISPLAY` and
+  the bus address still set; image paste in that tab is then not
+  available. A reply
+  to any other launch is as before, with no `wayland`. A later launch after
+  one whose program did not start takes the same socket.
 - **Attach.** `from` is an offset in the output, as in section 11: past
   `ring_end` is `bad-field`; older than the ring holds is answered from
   `ring_start` with `truncated` true. The app on This computer then holds the
@@ -2029,6 +2099,22 @@ quote, a backslash or a control character gets no stand-in, and neither does
 a host that is not Linux (the machine's recorded system; Claude Code on macOS
 reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
 
+A start that attaches to a session kept until it is ended runs no `files`
+exec. From 2.1.3-beta.25 (aicc_planning#484), when its own launch would ask
+for the stand-in, it runs the fixed `standin` script instead (its one value
+the session id), which writes nothing: it answers `clip ok` when
+`sessions/<sid>/` and its `bin/` are private real folders of the user's (as
+the fixed scripts check one, section 1) and `xclip` and `wl-paste` there are
+each a regular file, not a link, that the user may run and that names the
+session; else `clip <why>` (`no-session-folder`, `no-bin`, `no-script`,
+`other-session`), and `end ok` either way. The launch that wrote those
+scripts put `bin/` first on its CLI's `PATH`, so `clip ok` means the kept
+session's image paste reads the pictures the tab sends. Any other answer, or
+none, leaves the tab's image paste not available; the attach goes on. The
+read runs before the terminal is shown, bounded by its own `timeoutMs`, 10 s
+(`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), not the one-shot
+exec's 60 s; a read past it counts as no answer.
+
 ```
 aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]
 ```
@@ -2076,6 +2162,159 @@ Windows a command line it takes exits 1; one it does not take exits 2.
 `bin/` goes with the session folder at the session's end.
 Code: `helper/src/clip.rs`, its tests `helper/tests/clip.rs`.
 
+**The data-control socket (capability `wayland`, from 2.1.3-beta.25, Linux
+only; ADR-032 R4; probe PR2 passed on the Rocky test host, 1 Dec 2026).**
+Codex on a Linux host reads a picture through arboard, which asks a Wayland
+compositor's data-control protocol first whenever `WAYLAND_DISPLAY` is set
+(ADR-032's table). For a launch that asks for it (`wayland`, above) the
+holder binds one Unix socket, `wl`, in the session's own folder
+(`<store>/../sessions/<sid>/wl`, the folder and `sessions/` made when missing
+and checked as `file.put` checks them: real folders of the user's own, open
+to nobody else; the socket 0600), serves it from a thread of its own before
+the program starts, and names it in the program's `WAYLAND_DISPLAY` by its
+absolute path. A socket left in its place by a holder of the same session
+that was killed before its end is taken away first (one holder of a session
+runs at a time); anything else there is left, and the launch's answer says
+`in-the-way`.
+
+A long home folder: the session folder's path is the home folder, then 84
+bytes (`/.aicc/`, a 32-character device id, `/sessions/`, a 32-character
+session id, `/wl`), and a socket's address holds 107, so a home folder of
+more than 23 bytes (`/home/` and a login of 18 characters or more, or a
+directory service's `/home/user@corp.example.com`) leaves the socket's own
+path out of reach. The socket is still made in the session folder, bound by
+a short name of that folder (its open descriptor under `/proc/self/fd`), and
+the program is given a short name for it: `wl-<sid>` in the user's run
+folder (`/tmp/aicc-<uid>`, the holder's own socket's folder, checked and set
+back to 0700 first), a link to the socket that a client's connect follows,
+at most 56 bytes. A link there that names the same socket (a holder of the
+session killed before its end) is taken away first; anything else there is
+left, and the answer says `in-the-way`. The holder keeps the link as it keeps
+its own socket in that folder: made again within a tick when it is gone (a
+cleaner of /tmp), but only while the run folder is still a real folder of
+the user's own and open to nobody else, as the holder's clients check it;
+and marked as used every hour. It goes with the socket at the session's
+end. The program's own connect through the link checks nothing of the
+folder (threat model 3.3).
+
+What it serves is the least of Wayland PR2 found Codex needs, and nothing
+more: three globals, `wl_seat` version 7 (no capabilities, named `seat0`;
+its pointer, keyboard and touch are refused with `missing_capability`),
+`ext_data_control_manager_v1` version 1 and `zwlr_data_control_manager_v1`
+version 2, and no `wl_compositor`, so nothing can draw a window on it. A
+data device's selection is the session's current picture (as the clipboard
+stand-in reads it, above, with the same checks) when that picture is a PNG,
+offered as `image/png` alone; with no picture, or a JPEG one (the stand-in's
+for Claude Code), the selection is empty. The primary selection is always
+empty. A `receive` of `image/png` from that offer gets the picture's bytes,
+written into the descriptor the client passed by a thread of the holder's
+within 10 s (2 s in a build with debug assertions), one picture at a time;
+a `receive` of any other type, or while a picture is being written, has its
+descriptor closed unwritten. A client that sets a selection (a copy, for
+`wl-copy`) has its source cancelled at once: the socket takes nothing from a
+client, and the selection stays the session's picture. The picture goes from
+`paste/` into the client's descriptor and nowhere else.
+
+The refusals, each ending the connection (a protocol error is sent first,
+as `wl_display.error`, and the connection closed, as a compositor does):
+
+- **Another user.** A connection whose peer user id is not the holder's is
+  closed before a byte is read or written, as on the holder's own socket.
+- **A second client.** One client is served at a time. A connection that
+  comes while another is served waits for it, at most 2 s, and is closed
+  unread if it is still served then. Codex opens three short connections per
+  paste, one after the other (PR2), so none waits.
+- **Time.** No request for 10 s (2 s in a build with debug assertions), or a
+  connection served for 60 s (6 s), and it is closed; so is one that does not
+  read its events within 5 s of their being written.
+- **Sizes.** A message over 4096 bytes (libwayland's own limit) or not a
+  whole number of 4-byte words, `invalid_method`; a string over 256 bytes
+  with its NUL, more than 64 objects on one connection, more than 4
+  descriptors held and not yet used, or more than 16 types offered by one
+  data source, `no_memory`. A picture over 20 MiB, or empty, is never
+  offered.
+- **Malformed requests.** An unknown object or new id taken or out of the
+  client's range, a bind to a global that is not there, of another
+  interface, or at version 0 or above the global's, an argument naming the
+  wrong kind of object: `invalid_object`. An unknown request, a body that is
+  not exactly its request's arguments, a string that is not UTF-8 or not
+  ended by its one NUL, a `receive` with no descriptor beside it:
+  `invalid_method`. A source set twice: the device's `used_source`; a type
+  offered after the source was set: the source's `invalid_offer`.
+
+The session bus: `DBUS_SESSION_BUS_ADDRESS` is `unix:path=/dev/null` for
+such a launch. PR2 recorded that Codex's start reached the login's session
+bus and that D-Bus then started that host's desktop services (portals,
+PipeWire, at-spi), leaving one failed on a host with no display. A helper
+tab's environment carries no bus address and no `XDG_RUNTIME_DIR` of its
+own, but a D-Bus client in Rust finds `/run/user/<uid>/bus` without either;
+an address that can be parsed and never answers is taken as "no session bus"
+by every D-Bus library, with no fallback and no autolaunch. A private
+`XDG_RUNTIME_DIR` was not taken: it would not stop a bus address the login
+shell's files export, and it would move what the agent's own commands find
+there (the user's systemd manager, rootless containers' run folder, agent
+sockets). The cost: Codex and the commands it runs have no session bus in
+such a tab (no OS keyring through the secret service, no desktop
+notifications by D-Bus).
+
+The commands Codex runs see `WAYLAND_DISPLAY` too, so they find a Wayland
+display with no compositor: GUI toolkits, `xdg-open`, `pinentry` and
+`wl-copy` or `wl-paste` take their Wayland path, and the first three fail
+there where they would have had no display at all before; `wl-paste` reads
+the session's picture, as the `xclip` stand-in gives it to Claude Code's
+commands. While a command holds a connection open, it holds the one
+client's turn: each of Codex's connections in that time waits 2 s and is
+then closed unread (the second-client refusal, above), so a paste then finds
+no picture. The paste is refused, not held back and made later. A quiet
+connection (`wl-paste --watch`, which sends no request while it waits) is
+closed after 10 s with no request; one that keeps sending requests is closed
+after 60 s.
+
+The app leaves Codex's `shell_environment_policy` as it is (2.1.3-beta.25
+plan phase 5 decided it): the commands Codex runs keep both variables. A
+`-c shell_environment_policy.exclude=[...]` on Codex's command line would
+replace the whole array the user's own Codex config on that machine sets,
+dropping the user's own exclusions (some of which may keep secrets from
+commands), and the app reads no Codex config on a machine to merge them
+(nor does it let a config's extra arguments carry `-c`). What it would keep
+from those commands is the session's own picture, which they can read
+through the socket as Claude Code's commands read it through the `xclip`
+stand-in: the same reach, for a picture the user sent into that session.
+What it would spare is bounded by the holder (a held connection ends after
+10 s quiet or 60 s), and the app's paste route says it plainly: a paste that
+shows no `[Image #N]` within 10 s says Codex did not show the picture, that
+a command Codex is running may be reading its clipboard there, and to press
+Alt+V again once it finishes, and types nothing more. A user who wants the
+commands without them sets `shell_environment_policy` in Codex's own config
+on that machine.
+
+The socket goes at the session's end, with its short name when it has one,
+and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
+`helper/tests/wayland.rs`.
+
+The app's side (2.1.3-beta.25 plan phase 5, aicc_planning#481): a Codex
+session's launch on a Linux machine asks for the socket (`wayland: true`)
+only from a holder whose hello offers `wayland`, and only when its `env`
+names neither variable the holder sets; otherwise it goes without the
+field, as before, and starts. It reads `term.launched.wayland`: with `ok`
+the tab's paste is served through the socket, and with any other answer, or
+none, the session still runs and a paste says image paste is not available
+in it, and why (the paste hint). An attach to a session kept for the tab
+sends no launch, so it reads whether that session's `wl` is there with the
+`wlsock` fixed script: `wl ok` only for a socket of the user's own, mode
+0600 and no link, in the session's private folder; it writes nothing and
+connects to nothing, and any other answer, or none, is not available. The
+paste route sends the picture by `file.put` as a PNG only (the socket
+offers no JPEG: a picture whose PNG is over 20 MiB is too large to send),
+presses Ctrl+V, Codex's own key there, on the holder's screen, and types
+the sentence and Enter once Codex's composer shows `[Image #N]` there, by
+Codex's run screen's stricter check (the footer names the tab's model).
+Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
+readKeptWayland), `src/main/paste/helper-route.ts`; tests:
+`tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a
+real Codex 0.157.1 through a holder in `tests/live/remote-paste.live.ts`
+(CI's `remote-helper-e2e` job).
+
 **Change.** The `hold` and `list` command lines and their exit codes, the
 record and the listing are frozen within version 1; new fields need a new
 record version or capability. A message may gain an optional field, as
@@ -2088,7 +2327,11 @@ before works the same. The `status` command line (2.1.3-beta.18) is frozen the
 same way: its options and variables, its exit status (always 0) and its
 silence. `term.launch` gained `hookKinds` (2.1.3-beta.18) as it gained `line`
 and `conpty`, and `appPid` (2.1.3-beta.24), which a holder whose hello offers
-the capability `app` takes, in `term.attach` too. The `mcp` command line (2.1.3-beta.10) is frozen too: its
+the capability `app` takes, in `term.attach` too, and `wayland` (2.1.3-beta.25,
+Linux only), which a holder whose hello offers the capability `wayland` takes;
+`term.launched` gained `wayland` with it, only in the reply to a launch that
+asked. The data-control socket's wire protocol is Wayland's own, as the three
+globals it serves define it. The `mcp` command line (2.1.3-beta.10) is frozen too: its
 options, its exit status (0 at the end of its input, 1 otherwise) and a
 standard output that carries only messages. The `capture` command line (2.1.3-beta.14) is frozen from
 2.1.3-beta.16, when the app's Snap began to run it (`src/main/snap/`): its

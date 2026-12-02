@@ -1,5 +1,6 @@
 import React, { useRef } from 'react'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 interface Props {
   x: number
@@ -28,6 +29,8 @@ const MENU_H = 40
 export default function DockRowMenu({ x, y, label, onHide, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   useClickOutside(ref, onClose)
+  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
+  useMenuOccludesNativePanes()
 
   const left = Math.max(4, Math.min(x, window.innerWidth - MENU_W - 4))
   const top = Math.max(4, Math.min(y, window.innerHeight - MENU_H - 4))

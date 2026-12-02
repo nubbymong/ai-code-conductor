@@ -142,20 +142,22 @@ test.describe('SessionDialog — driven flow permutations', () => {
     await expect(page.locator('text=Working directory')).toHaveCount(0)
   })
 
-  test('Codex × SSH is blocked in BOTH directions', async () => {
+  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH
+  // through the session helper only; the dialog offers it both ways and says so.
+  test('Codex × SSH is offered in BOTH directions, through the session helper', async () => {
     await openDialog()
-    // SSH first → Codex card disabled.
+    // SSH first → the Codex card stays offered.
     await providerCard('claude').click()
-    // Offered before SSH is picked, so it is SSH that greys it below.
     await expect(provider('codex'), 'Codex is not on in this app: the seed turns it on (codexEnabled with codexAnswered)').toBeEnabled()
     await transportCard('ssh').click()
-    await expect(provider('codex')).toBeDisabled()
-    await expect(page.locator("text=Codex can't run over SSH in this release")).toBeVisible()
-    // Codex first → SSH card disabled.
-    await transportCard('local').click()
+    await expect(provider('codex')).toBeEnabled()
     await providerCard('codex').click()
-    await expect(transport('ssh')).toBeDisabled()
-    await expect(page.locator('text=Codex runs on this computer only')).toBeVisible()
+    await expect(page.locator('text=On another machine Codex runs through the session helper only')).toBeVisible()
+    // Codex first → the SSH cards stay offered.
+    await transportCard('local').click()
+    await expect(transport('ssh')).toBeEnabled()
+    await expect(transport('ssh-persistent')).toBeEnabled()
+    await expect(page.locator("text=Codex can't run over SSH")).toHaveCount(0)
   })
 
   test('Terminal only × Local shows the command / arguments / secret fields', async () => {
