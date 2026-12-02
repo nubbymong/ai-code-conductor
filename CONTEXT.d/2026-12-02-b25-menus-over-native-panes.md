@@ -50,6 +50,18 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   identity editor register with `{ onBody: true }`. The guard checks both: every `createPortal`
   is covered one of those two ways, and `{ onBody: true }` is accepted only from a component that
   portals.
+- **Escape follows the same rule.** `useDialogEscape` is a window-level capture listener, so a
+  drawer or dialog left open in a hidden, kept-mounted tab still swallowed Escape: with the Memory
+  drawer left open, Ctrl+1 to a running session and Escape did not interrupt the run (the drawer
+  ate the key and closed itself unseen). The hook now asks `useSurfaceOnScreen()` (the same
+  context the pane flags use) and listens only while its tab is on screen; it listens again when
+  the tab comes back. A dialog portalled onto document.body stays on screen, so the component that
+  calls the hook and renders the portal passes `{ onBody: true }` as the hook's fourth argument:
+  `AddProviderAccountDialog`, `SignInAgainDialog` and the external-sign-in `ExternalAckDialog`
+  (all drawn by `AccountsModal`, whose `<PortalOnScreen>` sits below the hook, so the hook cannot
+  read it). `OAuthDeviceFlow` already sits inside `AddProfileModal`'s `<PortalOnScreen>`. The
+  guard checks the Escape callers too: a component that portals what it draws, or renders one that
+  does, must pass `{ onBody: true }`, and only such a component may.
 - **One new IPC channel**, `accountWeb:paneCapture`: app-window main frame only (the same sender
   check as every `accountWeb:*` pane control), session-keyed, captures only the view that session
   holds and only while attached; listed for the pre-stable security round (#320).
