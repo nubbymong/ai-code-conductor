@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T14:39:14.413Z",
-  "head": "433b0cffd1b70480e8647d98f9b48eb5bf400a96",
-  "tree": "9158a8fbc603c87e50405d1803c1ad048146fe6c",
+  "generatedAt": "2026-12-02T15:19:15.164Z",
+  "head": "1e8117ce1bf13ff45e64688f2ab3d7c7b22874b5",
+  "tree": "5a25075e1e18765016e86802e35052e869b4ac52",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5279,7 +5279,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 16
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",
@@ -7322,7 +7322,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 7
     },
     {
       "path": "tests/unit/providers/claude-cli-auth-runner.test.ts",
