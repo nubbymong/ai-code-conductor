@@ -144,6 +144,8 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(k).toMatch(/or has run \(the same, and what it returned\)/)
     expect(k).toMatch(/for the attention dot, for its notification rules and to follow which conversation/)
     expect(k).not.toMatch(/only tells the app/)
+    // 2.1.3-beta.25: the first session can show a second Codex screen, an offer of a newer model.
+    expect(k).toContain("Codex may also offer a newer model in an account's first session, and either choice works.")
   })
 })
 
