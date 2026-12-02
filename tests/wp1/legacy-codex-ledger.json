@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "18200fb83724d88039c31d7d05163d309afd28685d7a3c29fbdd7d1e8f4fbdf3",
-  "manifestHead": "ae353af9b379a6a7ef2ff2172996f0b9d815a1b3",
+  "manifestPathDigest": "9d1f0450313f92c59f54d19a05676b502fb1ac2ec380632e8f1030f16485ff37",
+  "manifestHead": "386c3145674441e73632de239581788e5f827d2d",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1788,6 +1788,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 (nubbymong/aicc_planning#446) probe support file (helper/probes/pv-codex-stand-in.cjs): a stand-in Codex the remote-helper-e2e job puts on the sshd account's login PATH for the review line, answering only --version, debug models --bundled and the review's exec with fixed JSON events, recording its argv, folder, variable names, terminals and parent; no network, no file but its record (WP1.68); tests/live/remote-review.live.ts, tests/unit/scripts/remote-helper-e2e-job.test.ts",
       "note": "the real Codex is proven on hosts by PV1; the review argv passes --ignore-user-config, so a real Codex review cannot be pointed at a loopback model in CI"
+    },
+    {
+      "path": "helper/src/field.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): the session helper's field mode names the claim keys of a Codex sign-in (helper/src/claims.rs) in its list; it reads display fields only, never a token; no legacy Codex code path (WP1.68); helper/src/claims.rs tests, tests/wp1/legacy-codex-gate.test.ts",
+      "note": "the claims are the email, plan and expiry of the ID token in Codex's auth.json on a remote machine"
     },
     {
       "path": "helper/src/serve.rs",
