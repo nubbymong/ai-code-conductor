@@ -25,6 +25,20 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pollingRef = useRef(true)
+  const openRef = useRef<HTMLButtonElement | null>(null)
+
+  // The card takes focus on its primary button when it appears. It is only ever
+  // shown from a click (Add account, re-sign-in, the setup step), so it is on
+  // screen here. Without this, focus stayed on the body, or, when AddProfileModal
+  // switches its focus trap off as the card shows, went back to the button that
+  // opened the dialog, which sits behind the card: a focus ring on a background
+  // control, and a screen reader announcing it instead of the sign-in. A mount
+  // effect, not autoFocus: that one runs before the trap's release does (React
+  // runs every release in a commit before any mount effect), so the release
+  // would take the focus straight back.
+  useEffect(() => {
+    openRef.current?.focus()
+  }, [])
 
   // Hold onDone in a ref so the polling effect can invoke it without listing
   // it as a dep. Inline-arrow props get a fresh identity on every parent
@@ -148,7 +162,7 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
           {/* Was `bg-blue text-base`: `text-base` is a font SIZE, so the label
               inherited its colour and sat unreadable on the brand fill (#360).
               The primary variant owns both the fill and the on-brand text. */}
-          <DialogButton variant="primary" onClick={openGitHub}>
+          <DialogButton variant="primary" onClick={openGitHub} ref={openRef}>
             Open GitHub
           </DialogButton>
         </DialogFooter>

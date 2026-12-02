@@ -569,6 +569,34 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
       expect(signInButton(), 'the form is back').toBeTruthy()
     })
 
+    it('when the code card shows, focus lands on its own button, not on the Add account button behind it', async () => {
+      // The dialog's focus trap hands focus back to the button that opened it as it switches off for the card.
+      const SettingsWithOpener = () => {
+        const [open, setOpen] = React.useState(false)
+        return (
+          <>
+            <button type="button" data-testid="add-account-opener" onClick={() => setOpen(true)}>Add account</button>
+            {open && <AddProfileModal onClose={() => setOpen(false)} />}
+          </>
+        )
+      }
+      await act(async () => { root.render(<Shell view="memory" page={<SettingsWithOpener />} session={<TerminalStandIn onKey={noop} />} />) })
+      await settle()
+      const opener = container.querySelector<HTMLButtonElement>('[data-testid="add-account-opener"]')!
+      await act(async () => { opener.focus() })
+      await act(async () => { opener.click() })
+      await settle()
+      expect(signInButton(), 'the dialog opened over the Settings page').toBeTruthy()
+      await act(async () => { signInButton().click() })
+      await settle()
+      const card = container.querySelector('[data-testid="memory-page"] [role="dialog"]')
+      expect(card?.textContent, 'the code card shows, inline on the Settings page').toContain('ABCD-1234')
+      const focused = document.activeElement
+      expect(focused, 'focus is not left on the button behind the card').not.toBe(opener)
+      expect(card?.contains(focused), 'focus is inside the code card').toBe(true)
+      expect(focused?.textContent, 'it is the primary button of the card').toBe('Open GitHub')
+    })
+
     it('the form, portalled onto document.body, is still on screen when Settings is hidden: it keeps Escape and closes', async () => {
       const onClose = vi.fn()
       const at = (view: 'sessions' | 'memory') => (

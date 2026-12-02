@@ -257,6 +257,8 @@ export interface DialogButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLB
   block?: boolean
   style?: React.CSSProperties
   testId?: string
+  /** The button element (React 19 hands `ref` to a function component as a prop; it goes to the button with the rest). */
+  ref?: React.Ref<HTMLButtonElement>
 }
 
 export function DialogButton({ variant = 'secondary', size = 'sm', block, className = '', style, testId, children, type = 'button', ...rest }: DialogButtonProps) {
