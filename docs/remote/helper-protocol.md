@@ -549,6 +549,44 @@ shell; `cwd` is absolute; `env` names come from the provider's fixed list, none
 secret-named (section 2); `files` go only into the session folder by declared
 names; `edits` name rows of the closed list below; `mode` is `external` or `held`.
 
+**A plain terminal's launch, and the post-connect command before it** (ADR-030
+protocol change 10 in part, D20; from 2.1.3-beta.26, planning #485). A Terminal
+only tab or a partner terminal through the helper is one `term.launch`
+(section 15) with no new message, field or capability: the holder sees an
+ordinary launch. Its `argv` is the host user's login shell from the machine's
+Check, `[<shell>, '-il']` for one of the sh family (bash, zsh, sh, dash, ksh,
+mksh, ash or yash, by its name, `machines.ts` `shellIsSh`) and
+`[<shell>, '-l']` for any other; its `cwd` is the home folder, or for a
+partner the config's remote folder there; its `env` is the host account's
+variables, `LANG`, `TERM`, `COLORTERM` and the light or dark scheme (`COLORFGBG`)
+(`remotePlainLaunchSpec`, `src/main/remote-helper/session.ts`). A partner's
+launch that the holder answers `io` (its folder is not there, say) is sent
+once more with `cwd` the home folder, and the tab says so in one line, as the
+usual path's failed `cd` left it at home; any other launch that fails is the
+tab's end. A Terminal only tab's saved post-connect command runs first, as a
+pre-launch step in that same terminal, only on an sh-family login shell:
+`argv` is `[<shell>, '-il', '-c', <wrapper>, <shell>]`, where the wrapper is
+the app's fixed text (`POST_CONNECT_WRAPPER`):
+
+```
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; trap 'unset aicc_post_connect; exec "$0" -i' INT; eval "$aicc_post_connect"; trap - INT; unset aicc_post_connect; exec "$0" -i
+```
+
+The command is the user's own saved text. It is carried in the launch's `env`
+as `AICC_POST_CONNECT`, never in `argv` (another user of the machine can read
+a process's arguments, not its environment) and never in a log line; the
+wrapper unsets the variable before the command runs, runs it after the rc
+files as the usual path's typed line runs at the prompt, and then starts the
+user's shell again as an interactive shell in its place (`exec "$0" -i`), also
+when Ctrl-C stops the command (the trap on INT, set only while the command
+runs). A command with a sudo password saved for it, or on a login shell
+outside the sh family, keeps the usual SSH path. Not built yet: change 10's
+"shown on the consent screen" (the command is not shown before it runs on
+the helper path, as it is not on the usual path, which types it at the first
+prompt); it goes with the pre-stable adversarial pass on the session helper
+(planning #320). A Claude Code tab's post-connect command (D8) is not built
+either: such a tab keeps the usual path.
+
 - `probe.report`: OS, kernel, architecture, userland bitness and ARM version,
   login shell, home (section 1) and its filesystem type, the device and inode
   numbers of `$HOME` and `~/.aicc`, machine identity, boot id, the hash tool

@@ -44,3 +44,35 @@ old SSH branch whatever the switch said, and a Codex config's plain terminals st
   command (stays usual by route), password and passphrase sign-in (#487), containers (#488).
 - **ADR-009.** PTY argv and remote exec construction changed (route.ts, session.ts, index.ts); the
   pass is deferred to pre-stable under the owner's beta rule and the files go on planning #320.
+
+### Review fix round (same day)
+
+- **Ctrl-C in the post-connect command.** With no trap, an interactive bash running a command
+  list gives the rest of the list up when its foreground job dies of SIGINT (jobs.c,
+  `executing_list`), so the `-c` shell exited and the tab ended where the usual path leaves a
+  prompt. `POST_CONNECT_WRAPPER` now sets `trap 'unset aicc_post_connect; exec "$0" -i' INT` for
+  the command only (`trap - INT` after it). Probed on this PC with a child that dies of SIGINT
+  (`sh -c 'kill -INT $$'`) under Git Bash's bash and dash in ConPTY: bash and dash both reach an
+  interactive shell, the variable gone; a plain `trap : INT` (the review's sketch) made a loop in
+  the command unbreakable in dash, so the trap starts the interactive shell itself. Left as a known
+  issue with a workaround: on a bash login shell, Ctrl-C inside a loop written in the command
+  still ends the tab (bash ends a loop's list at once with SIGINT trapped and runs no trap). A live
+  step sends a real Ctrl-C on the CI host.
+- **A partner's missing folder.** `RemoteSessionOptions.cwdFallback` (the home folder, for a
+  partner): a launch the holder answers `io` is sent once more there (the holder takes a later
+  launch after a failed one), and the tab gets one line naming the folder and why; the log names
+  no path. The known issue for it is gone. A live step proves the real holder's second launch.
+- **Started nothing is no shell.** Every note start (`startsNothing`, `helperOnlyNotStarted`,
+  `signInNotStarted`) and the flow-state catch-up now carry `nothing: true` beside
+  `through-helper`; the command bar counts such a partner as not at its shell and says why on a
+  press (preload and renderer types widened, a type-only change).
+- **Wording.** The shell family is named as `machines.ts` reads it (bash, zsh, sh, dash, ksh,
+  mksh, ash or yash), and a container config's partner is said to go through the helper on the
+  machine itself (`partnerSshOf` drops the container). `helper-protocol.md` now describes the
+  plain terminal's launch and the wrapper; change 10's consent-screen clause is recorded there as
+  not built.
+- **Tests.** remote-review's plain-terminal case expects through-helper; pty-manager-route adds the
+  output count, late output after a close, the folder fallback (and none for a Terminal only tab),
+  and a plain terminal holding no config under tmux on either path; the Codex route test pins
+  `nothing` on every note start and its catch-up; the command bar pins the started-nothing note.
+  The D20 live step's tmux server is killed in an outer finally.

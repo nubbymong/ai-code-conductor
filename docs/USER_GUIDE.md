@@ -58,15 +58,18 @@ instance of it. You can run many sessions from the same config.
   directory, and — if the repo is wired to GitHub — the repo + connection state.
 - **Plain terminals on another machine.** With *Remote sessions through the
   session helper* on (Windows, a preview, off by default), a **Terminal only**
-  SSH tab and the **partner terminal** beside an SSH tab, to a Linux machine you
+  SSH tab with no container, and the **partner terminal** beside any SSH tab
+  (on the machine itself, also for a container config), to a Linux machine you
   added and checked on the Machines page with key sign-in, run through the
   session helper there: the machine's login shell, in your home folder (a
-  partner opens in the session's folder), with nothing typed into it, ended
-  when you close the tab. A Terminal only tab's *After connecting, run* command
-  (a `tmux attach`, for example) runs first in that login shell, and you are at
-  your shell when it ends. A config that saves a sudo password for that
-  command, or a machine whose login shell is not bash, zsh, dash, ksh or sh,
-  keeps the usual SSH path, which types the command at the first prompt.
+  partner opens in the session's folder, or in your home folder when that
+  folder is not on the machine), with nothing typed into it, ended when you
+  close the tab. A Terminal only tab's *After connecting, run* command (a
+  `tmux attach`, for example) runs first in that login shell, and you are at
+  your shell when it ends or when you stop it with Ctrl-C. A config that saves
+  a sudo password for that command, or a machine whose login shell is not of
+  the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), keeps the usual
+  SSH path, which types the command at the first prompt.
 
 ### Naming the work in each window (rename)
 

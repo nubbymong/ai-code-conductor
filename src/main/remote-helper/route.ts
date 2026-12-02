@@ -112,8 +112,9 @@ export const ROUTE_WHY = {
    *  command's sudo prompt. */
   sudo: 'its config saves a sudo password for its post-connect command, which the session helper does not type in this preview',
   /** 2.1.3-beta.26 (planning #485): a Terminal only tab's post-connect command
-   *  on a machine whose login shell is not of the sh family (fish, tcsh). */
-  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, dash, ksh), and the session helper runs a post-connect command only in one of those in this preview',
+   *  on a machine whose login shell is not of the sh family (fish, tcsh), as
+   *  the machine's Check reads it (machines.ts shellIsSh). */
+  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview',
   password: 'it signs in with a password; the session helper uses key sign-in only in this preview',
   windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
