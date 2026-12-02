@@ -512,6 +512,48 @@ describe('Codex accounts in the same queue (#509)', () => {
     expect(h.lines.join('\n')).not.toMatch(/cx-\d|p-\d|example\.test|synthetic/)
   })
 
+  // A success resets the back-off (item 5): after a failure, a success, and a
+  // failure, the second pause is the first step again (about 15 minutes), not
+  // the second (about 30).
+  it('a Codex success resets its back-off: failure, success, failure pauses 15 minutes again, not 30', async () => {
+    const cx = codex(['cx-1', 'cx-2', 'cx-3'])
+    cx.state.answer = (id) => (id === 'cx-2' ? 'ok' : 'transient')
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(cx.reads.map((r) => r.id)).toEqual(['cx-1'])
+    const firstEnd = usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) as number
+    expect(firstEnd - cx.reads[0].at).toBeGreaterThanOrEqual(13.5 * MIN)
+    expect(firstEnd - cx.reads[0].at).toBeLessThanOrEqual(16.5 * MIN)
+    // The pause ends; the next account is read and answers.
+    await vi.advanceTimersByTimeAsync(firstEnd - Date.now() + 5_000)
+    expect(cx.reads.map((r) => r.id)).toEqual(['cx-1', 'cx-2'])
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(cx.reads.map((r) => r.id)).toEqual(['cx-1', 'cx-2', 'cx-3'])
+    const secondEnd = usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) as number
+    expect(secondEnd - cx.reads[2].at).toBeGreaterThanOrEqual(13.5 * MIN)
+    expect(secondEnd - cx.reads[2].at).toBeLessThanOrEqual(16.5 * MIN)
+  })
+
+  // A read the source answers `skipped` sent nothing (a young session reading
+  // stood, or the account stopped being one to read): it is no failure, so no
+  // pause and no log line, and no request of the account, so it is read again
+  // at the next turn.
+  it('a read answered skipped pauses nothing, logs nothing and is not counted', async () => {
+    const cx = codex(['cx-1'])
+    cx.state.answer = () => 'skipped'
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(cx.reads).toHaveLength(1)
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    expect(h.lines.filter((l) => l.includes(PROVIDER_USAGE_HOST))).toEqual([])
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(cx.reads).toHaveLength(2)
+    expect(cx.reads[1].at - cx.reads[0].at).toBeGreaterThanOrEqual(CHECK_SPACING_MS)
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    expect(h.lines.filter((l) => l.includes(PROVIDER_USAGE_HOST))).toEqual([])
+  })
+
   it('a rate limit pause on Anthropic does not hold a Codex read', async () => {
     h.profiles = [profile('p-1')]
     signIn('p-1', NOW + 48 * HOUR)
