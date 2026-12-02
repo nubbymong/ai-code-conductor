@@ -162,4 +162,40 @@ describe('HostPauses', () => {
     p.rateLimited('h', 600_000, 'x')
     expect(p.pausedUntil('h')).toBe(NOW + 600_000)
   })
+
+  // #509 recheck (X1): a pause carried over an app restart is the earlier
+  // run's pause, not a new 429. Its line says so, and the back-off stays at
+  // its first step, so the next 429 with no Retry-After waits 15 minutes.
+  it('a pause carried over a restart holds to its end, says so in its one line, and leaves the back-off at its first step', () => {
+    const { p, warn, info, advance, at } = pauses()
+    const changes: Array<[string, number | null]> = []
+    p.onChange((host, until) => { changes.push([host, until]) })
+    expect(p.adopt('api.anthropic.com', NOW + 2 * HOUR, 'a rate limit the earlier run was under')).toBe(NOW + 2 * HOUR)
+    expect(p.pausedUntil('api.anthropic.com')).toBe(NOW + 2 * HOUR)
+    expect(changes).toEqual([['api.anthropic.com', NOW + 2 * HOUR]])
+    expect(warn).toHaveBeenCalledTimes(1)
+    const line = warn.mock.calls[0][0] as string
+    expect(line).toContain('api.anthropic.com')
+    expect(line).toContain('carried over a restart (a rate limit the earlier run was under)')
+    expect(line).toContain('2026-12-02T13:00:00Z')
+    expect(line).not.toMatch(/Retry-After|back-off|rate limited by/)
+    advance(2 * HOUR)
+    expect(p.pausedUntil('api.anthropic.com')).toBeNull()
+    expect(info).toHaveBeenCalledTimes(1)
+    expect(info.mock.calls[0][0]).toContain('rate limit pause on api.anthropic.com ended at 2026-12-02T13:00:00Z')
+    expect(p.rateLimited('api.anthropic.com', null, 'usage read, HTTP 429') - at()).toBe(15 * MIN)
+  })
+
+  it('a carried-over end not after now changes nothing, and one before a pause under way leaves its end', () => {
+    const { p, warn } = pauses()
+    expect(p.adopt('h', NOW, 'x')).toBeNull()
+    expect(p.adopt('h', NOW - MIN, 'x')).toBeNull()
+    expect(p.pausedUntil('h')).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+    p.rateLimited('h', HOUR, 'y')
+    expect(p.adopt('h', NOW + MIN, 'x')).toBe(NOW + HOUR)
+    expect(p.adopt('h', NOW + 2 * HOUR, 'x')).toBe(NOW + 2 * HOUR)
+    expect(p.pausedUntil('h')).toBe(NOW + 2 * HOUR)
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
 })

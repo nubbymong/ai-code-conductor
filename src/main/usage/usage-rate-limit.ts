@@ -92,7 +92,8 @@ export interface HostPausesDeps {
 /**
  * Each host's pause. Every caller asks `pausedUntil(host)` before a call and
  * sends nothing while it is set; a 429 is `rateLimited(host, retryAfter)`, a
- * success `succeeded(host)`.
+ * success `succeeded(host)`, and a pause carried over an app restart
+ * `adopt(host, until, why)`.
  */
 export class HostPauses {
   private readonly hosts = new Map<string, HostState>()
@@ -166,6 +167,33 @@ export class HostPauses {
     const source = fromHeader ? 'its Retry-After' : 'the back-off'
     const what = kind === 'failure' ? `a background read from ${host} failed` : `rate limited by ${host}`
     ;(this.deps.warn ?? logWarn)(`[account-usage] ${what} (${why}); background checks to it pause until ${clockOf(until)} (${Math.round(wait / 1000)} s, ${source})`)
+    this.changed(host, until)
+    return until
+  }
+
+  /**
+   * A pause carried over an app restart (account-usage.ts adoptPauseFiles,
+   * nubbymong/aicc_planning#509): the host pauses until `until` (epoch ms),
+   * as the earlier run did. It is not a new rate limit, so the back-off step
+   * is left where it is (the first step, in a new run): the next 429 with no
+   * Retry-After waits about fifteen minutes. Its one log line says it was
+   * carried over, not where a wait came from. An end not after now changes
+   * nothing, and one before the end of a pause already under way leaves that
+   * end as it is. Returns the pause's end, or null when the host is not
+   * paused.
+   */
+  adopt(host: string, until: number, why: string): number | null {
+    const now = this.now()
+    if (!Number.isFinite(until) || until <= now) return this.pausedUntil(host)
+    const s = this.stateOf(host)
+    if (s.until !== null && s.until > now) {
+      if (until > s.until) { s.until = until; this.changed(host, until) }
+      return s.until
+    }
+    s.until = until
+    s.why = why
+    s.kind = 'rate limit'
+    ;(this.deps.warn ?? logWarn)(`[account-usage] a rate limit on ${host} carried over a restart (${why}); background checks to it pause until ${clockOf(until)} (${Math.round((until - now) / 1000)} s left)`)
     this.changed(host, until)
     return until
   }

@@ -469,7 +469,12 @@ describe('a rate limit pause carried over a restart (#509)', () => {
     expect(h.requests).toHaveLength(1)
     expect(h.requests[0].at).toBeGreaterThanOrEqual(NOW + 3 * HOUR)
     // One line for the pause carried over and one for its end; no account named.
-    expect(h.lines.filter((l) => l.includes('rate limited by'))).toHaveLength(1)
+    // The first says it was carried over a restart, not that a 429 came now
+    // with a Retry-After (the recheck's X1 on #509).
+    const carried = h.lines.filter((l) => l.includes('carried over a restart'))
+    expect(carried).toHaveLength(1)
+    expect(carried[0]).not.toMatch(/Retry-After|back-off/)
+    expect(h.lines.filter((l) => l.includes('rate limited by'))).toEqual([])
     expect(h.lines.filter((l) => l.includes('rate limit pause on'))).toHaveLength(1)
     expect(h.lines.join('\n')).not.toMatch(/p-\d|example\.test|synthetic/)
     // Its end took the files away.
@@ -498,6 +503,23 @@ describe('a rate limit pause carried over a restart (#509)', () => {
     for (const id of ['p-1', 'p-2', null]) expect(fs.existsSync(pauseFileIn(id))).toBe(false)
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
     expect(h.requests).toHaveLength(1)
+  })
+
+  it('a restart is no new rate limit: the first 429 with no Retry-After after the carried pause waits the first back-off step, not the second', async () => {
+    setUp()
+    writePause('p-1', NOW + HOUR)
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5) // no jitter
+    try {
+      startAccountUsageChecker()
+      h.status = 429 // and no Retry-After
+      await vi.advanceTimersByTimeAsync(HOUR + 10_000)
+      expect(h.requests).toHaveLength(1)
+      const sent = h.requests[0].at
+      expect(sent).toBeGreaterThanOrEqual(NOW + HOUR)
+      expect(usageHostPauses.pausedUntil('api.anthropic.com')).toBe(sent + 15 * MIN)
+    } finally {
+      random.mockRestore()
+    }
   })
 
   it('a pause 29 days off is carried, however far (the service\'s own time has no cap)', () => {

@@ -371,10 +371,12 @@ function readPauseFile(dir: string, now: number): number | null {
  * the pause in memory does not, so a restart in the middle of a long
  * Retry-After would send the next background check into the limit again while
  * the status line scripts still held off. The latest end the files name is
- * carried over as this run's pause (told again to every folder, with its one
- * log line); with none still to run, every old file is taken away. Nothing of
- * an account is read: the files hold the pause's end and nothing else. With
- * Claude Code switched off, nothing is read or written.
+ * carried over as this run's pause (HostPauses.adopt: told again to every
+ * folder, with its one log line saying it was carried over, and the back-off
+ * left at its first step, since a restart is no new rate limit); with none
+ * still to run, every old file is taken away. Nothing of an account is read:
+ * the files hold the pause's end and nothing else. With Claude Code switched
+ * off, nothing is read or written.
  */
 function adoptPauseFiles(now: number = Date.now()): void {
   if (!claudeAccountDataAllowed()) return
@@ -383,7 +385,7 @@ function adoptPauseFiles(now: number = Date.now()): void {
     const v = readPauseFile(dir, now)
     if (v !== null && (until === null || v > until)) until = v
   }
-  if (until !== null) usageHostPauses.rateLimited(USAGE_HOST, until - now, 'the pause the earlier run was under, carried over a restart')
+  if (until !== null) usageHostPauses.adopt(USAGE_HOST, until, 'a rate limit the earlier run was under')
   else writeUsagePauseFiles(null)
 }
 
