@@ -20,6 +20,23 @@ const STILL_CAPTURE_BUDGET_MS = 150
  *  the image underneath covers that moment instead of a blank. */
 const STILL_RELEASE_DELAY_MS = 100
 
+/**
+ * Decode a still image off screen before it goes into the page (#501). A pane
+ * photo is a multi-megabyte data URL on a large or hi-DPI pane, and the browser
+ * decodes an image the first time it paints it: put straight into the page, the
+ * decode can take longer than the round trip that detaches the native view, and
+ * the placeholder shows empty for a frame or more in between. Decoded first, the
+ * image paints the moment it is in the page. Resolves with the image, or null
+ * when it cannot be decoded; a browser with no ahead-of-time decode is trusted
+ * to have it ready.
+ */
+function decodeStill(src: string): Promise<string | null> {
+  const probe = new Image()
+  probe.src = src
+  if (typeof probe.decode !== 'function') return Promise.resolve(src)
+  return probe.decode().then(() => src, () => null)
+}
+
 interface Props {
   sessionId: string
   /**
@@ -130,6 +147,11 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const tryOpenRef = useRef<(() => void) | null>(null)
   /** True once main has a WebContentsView for this session. */
   const viewReadyRef = useRef(false)
+  /** Whether the view is painting right now, as far as this pane has told main: set when
+   *  a view opens and each time a show or hide goes out. A menu photographs the view only
+   *  when it was painting just before; a view a dialog or a page tab already hid is a
+   *  1x1 speck in main, and its photo would be stretched over the placeholder. */
+  const viewShownRef = useRef(false)
   const [frozenImage, setFrozenImage] = useState<string | null>(null)
   const [showFavourites, setShowFavourites] = useState(false)
   const [address, setAddress] = useState('')
@@ -166,11 +188,18 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // keeps painting, so the image and the hide land together.
   const holdForStill = menuOver && !menuStillSettled
   const stillReleaseTimerRef = useRef<number | null>(null)
+  /** Mirrors `menuOver` for the callbacks below, which outlive the render that made them. */
+  const menuOverRef = useRef(menuOver)
+  useEffect(() => { menuOverRef.current = menuOver }, [menuOver])
   /** The view is back over the image: drop the image a moment later. */
   const releaseStill = useCallback(() => {
+    // Another menu opened while the view was coming back: the view is hidden for it
+    // again, and the image standing in the placeholder is that menu's, not the last one's.
+    if (menuOverRef.current) return
     if (stillReleaseTimerRef.current !== null) window.clearTimeout(stillReleaseTimerRef.current)
     stillReleaseTimerRef.current = window.setTimeout(() => {
       stillReleaseTimerRef.current = null
+      if (menuOverRef.current) return
       setStill(null)
     }, STILL_RELEASE_DELAY_MS)
   }, [])
@@ -263,6 +292,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             return
           }
           viewReadyRef.current = true
+          viewShownRef.current = shownRef.current
           // Occlusion that arrived DURING the round trip: main attaches the
           // view on create, and a hide sent before the view existed was a
           // no-op there -- so a Settings tab clicked mid-open would end up
@@ -381,6 +411,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
           if (cancelled) return
           if (r.ok) {
             accountReadyRef.current = true
+            viewShownRef.current = shownRef.current
             // Same mid-open race as the ordinary view: a hide sent before main
             // registered this view was a no-op, so re-send it if the pane may
             // no longer show.
@@ -478,6 +509,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // Back from behind a menu's still image: bounds first (main left the hidden
     // view at 1x1), then the view, then the image goes.
     const restoring = visible && stillRef.current?.mode === 'account'
+    viewShownRef.current = visible
     const paneApi = window.electronAPI.accountWeb
     if (restoring && accountReadyRef.current) {
       const b = measure()
@@ -516,6 +548,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     }
     timer = window.setTimeout(() => settle(null), STILL_CAPTURE_BUDGET_MS)
     const capture = (): Promise<string | null> => {
+      // Not painting just before this menu (a dialog or a page tab hid it): nothing to photograph.
+      if (!viewShownRef.current) return Promise.resolve(null)
       if (mode === 'account') {
         // Older preloads have no account capture: hide without the image.
         const paneCapture = window.electronAPI.accountWeb?.paneCapture
@@ -526,7 +560,9 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       return window.electronAPI.webview.capture(sessionId)
     }
     try {
-      capture().then((image) => settle(typeof image === 'string' && image ? image : null), () => settle(null))
+      capture()
+        .then((image) => (typeof image === 'string' && image ? decodeStill(image) : null))
+        .then(settle, () => settle(null))
     } catch {
       settle(null)
     }
@@ -584,6 +620,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // Back from behind a menu's still image: bounds first (main left the hidden
     // view at 1x1), then the view, then the image goes.
     const restoring = visible && stillRef.current?.mode === 'page'
+    viewShownRef.current = visible
     if (restoring && viewReadyRef.current) {
       const b = measure()
       if (b && b.width >= 1 && b.height >= 1) window.electronAPI.webview.setBounds(sessionId, b).catch(() => { /* noop */ })

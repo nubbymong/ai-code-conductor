@@ -11,7 +11,9 @@
  * hides the view. When the last menu closes the view comes back, and the photo
  * goes once main has re-attached it. Full dialogs and page tabs keep the plain
  * hide. A capture that fails, or takes longer than 150 ms, hides without the
- * photo rather than keep the menu behind the view.
+ * photo rather than keep the menu behind the view. The photo is decoded before
+ * the view hides, so the placeholder is never empty between the two, and a
+ * long-lived card (the startup resume card) is not a menu: it holds no flag.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -51,6 +53,7 @@ api.onNavigated = vi.fn(() => () => {})
 const acct = (window as any).electronAPI.accountWeb
 
 const { default: WebviewPane } = await import('../../../src/renderer/components/WebviewPane')
+const { default: ResumeSessionsPrompt } = await import('../../../src/renderer/components/ResumeSessionsPrompt')
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useBrowserStore } = await import('../../../src/renderer/stores/browserStore')
 const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
@@ -62,6 +65,9 @@ const ACCOUNT_STILL = 'data:image/png;base64,YWNjb3VudA=='
 let sent: unknown[][] = []
 /** Was the still image in the page at the moment each hide went out? */
 let stillAtHide: boolean[] = []
+/** jsdom has no image decode: this stands in for it. Each call lands here, with the image's source. */
+let decodedSrcs: string[] = []
+let decodeImpl: () => Promise<void> = async () => {}
 
 let container: HTMLDivElement
 let root: Root
@@ -75,6 +81,12 @@ beforeEach(() => {
   for (const k of Object.keys(acct)) if (typeof acct[k]?.mockReset === 'function') acct[k].mockReset()
   sent = []
   stillAtHide = []
+  decodedSrcs = []
+  decodeImpl = async () => {}
+  ;(HTMLImageElement.prototype as any).decode = function (this: HTMLImageElement) {
+    decodedSrcs.push(this.src)
+    return decodeImpl()
+  }
   api.open.mockResolvedValue(true)
   api.navigate.mockResolvedValue(true)
   api.close.mockResolvedValue(true)
@@ -103,6 +115,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  delete (HTMLImageElement.prototype as any).decode
 })
 afterAll(() => rectSpy.mockRestore())
 
@@ -228,6 +241,90 @@ describe('the ordinary browser view under a menu', () => {
     expect(stillEl()).toBeNull()
   })
 
+  it('the image is decoded BEFORE the view hides: the hide waits for the decode, so no empty frame shows between the two', async () => {
+    decodeImpl = () => new Promise((r) => setTimeout(r, 80))
+    openPage()
+    render()
+    await wait(30)
+    openMenu()
+    await wait(40)
+    // The decode is still running (80 ms): the view keeps painting, and nothing is in the page yet.
+    expect(decodedSrcs).toEqual([STILL])
+    expect(lastVisible()).toBe(true)
+    expect(stillEl()).toBeNull()
+    await wait(100)
+    expect(lastVisible()).toBe(false)
+    expect(stillAtHide).toEqual([true])
+    expect(stillEl()?.getAttribute('src')).toBe(STILL)
+  })
+
+  it('a decode that outlasts the 150 ms budget: the view hides without the image, and the late image is not shown', async () => {
+    decodeImpl = () => new Promise((r) => setTimeout(r, 400))
+    openPage()
+    render()
+    await wait(30)
+    openMenu()
+    await wait(200)
+    expect(lastVisible()).toBe(false)
+    expect(stillAtHide).toEqual([false])
+    expect(stillEl()).toBeNull()
+    await wait(350)
+    expect(stillEl()).toBeNull()
+  })
+
+  it('an image that cannot be decoded: the view hides without it', async () => {
+    decodeImpl = () => Promise.reject(new Error('the image is broken'))
+    openPage()
+    render()
+    await wait(30)
+    openMenu()
+    await wait(30)
+    expect(lastVisible()).toBe(false)
+    expect(stillAtHide).toEqual([false])
+    expect(stillEl()).toBeNull()
+  })
+
+  it('a menu that opens while a dialog already hid the view takes no photo of it (main left it a 1x1 speck)', async () => {
+    openPage()
+    render()
+    await wait(30)
+    let releaseDialog: () => void = () => {}
+    act(() => { releaseDialog = usePaneOcclusionStore.getState().acquireOverlay() })
+    await wait(30)
+    expect(lastVisible()).toBe(false)
+    openMenu()
+    await wait(30)
+    // The dialog goes, the menu stays: the cover drops from full to menu, over a view that is still hidden.
+    act(() => { releaseDialog() })
+    await wait(60)
+    expect(api.capture).not.toHaveBeenCalled()
+    expect(decodedSrcs).toEqual([])
+    expect(lastVisible()).toBe(false)
+    expect(stillEl()).toBeNull()
+  })
+
+  it('a menu reopened while the view is still coming back: the new menu keeps its image, the old release does not take it', async () => {
+    // The show sent when the first menu closes is slow to be answered.
+    api.setVisible.mockImplementation(async (id: string, visible: boolean) => {
+      sent.push(['setVisible', id, visible])
+      if (!visible) stillAtHide.push(!!stillEl())
+      else await new Promise((r) => setTimeout(r, 70))
+    })
+    openPage()
+    render()
+    await wait(30)
+    const closeA = openMenu()
+    await wait(30)
+    expect(stillEl()).toBeTruthy()
+    closeA()
+    await wait(15)
+    // The show is out and unanswered. A second menu opens now.
+    openMenu()
+    await wait(300)
+    expect(visibles().at(-1)).toBe(false)
+    expect(stillEl()?.getAttribute('src')).toBe(STILL)
+  })
+
   it('a dialog keeps the plain hide: no capture, no image, hidden at once', async () => {
     openPage()
     render()
@@ -310,6 +407,23 @@ describe('the claude.ai account view (artifacts) under a menu: the owner report'
     expect(stillEl()).toBeNull()
   })
 
+  it('a menu that opens while a dialog already hid the account view takes no photo of it', async () => {
+    openArtifacts()
+    render()
+    await wait(30)
+    let releaseDialog: () => void = () => {}
+    act(() => { releaseDialog = usePaneOcclusionStore.getState().acquireOverlay() })
+    await wait(30)
+    expect(accountVisibles().at(-1)).toBe(false)
+    openMenu()
+    await wait(30)
+    act(() => { releaseDialog() })
+    await wait(60)
+    expect(acct.paneCapture).not.toHaveBeenCalled()
+    expect(accountVisibles().at(-1)).toBe(false)
+    expect(stillEl()).toBeNull()
+  })
+
   it('main answers no image (the view is gone): the view hides without one', async () => {
     acct.paneCapture = vi.fn(async () => ({ ok: true, image: null }))
     openArtifacts()
@@ -318,6 +432,45 @@ describe('the claude.ai account view (artifacts) under a menu: the owner report'
     openMenu()
     await wait(30)
     expect(accountVisibles().at(-1)).toBe(false)
+    expect(stillEl()).toBeNull()
+  })
+})
+
+// The startup resume card is not a menu: the user may leave it up while they work. If it
+// held the menu flag it would freeze a pane that is already open as a still image, and a
+// pane opened meanwhile would park, a blank placeholder, until the card was answered.
+describe('a long-lived card is not a menu: the pane stays live beside the startup resume card', () => {
+  const renderWithCard = () => {
+    act(() => {
+      root.render(React.createElement(React.Fragment, null,
+        React.createElement(WebviewPane, { sessionId: 's1', isActive: true } as never),
+        React.createElement(ResumeSessionsPrompt, { sessions: [{ id: 'a', label: 'Web App' }], onResume: () => {}, onDontOpen: () => {} } as never)))
+    })
+  }
+
+  it('a browser pane opened while the card is up opens and stays live: no hide, no photo', async () => {
+    openPage()
+    renderWithCard()
+    await wait(30)
+    expect(container.querySelector('#resume-sessions-heading')).toBeTruthy()
+    expect(api.open).toHaveBeenCalledTimes(1)
+    expect(lastVisible()).toBe(true)
+    expect(visibles()).not.toContain(false)
+    expect(api.capture).not.toHaveBeenCalled()
+    expect(stillEl()).toBeNull()
+    const occlusion = usePaneOcclusionStore.getState()
+    expect([occlusion.menus, occlusion.overlays]).toEqual([0, 0])
+  })
+
+  it('the artifacts pane too: it opens beside the card and is never hidden for it', async () => {
+    openArtifacts()
+    renderWithCard()
+    await wait(30)
+    expect(container.querySelector('#resume-sessions-heading')).toBeTruthy()
+    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
+    expect(accountVisibles().at(-1)).toBe(true)
+    expect(accountVisibles()).not.toContain(false)
+    expect(acct.paneCapture).not.toHaveBeenCalled()
     expect(stillEl()).toBeNull()
   })
 })
