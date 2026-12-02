@@ -1,5 +1,5 @@
 import React from 'react'
-import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen, type OcclusionOptions } from '../../stores/paneOcclusionStore'
 
 /**
  * E5 dialog primitives (#360).
@@ -350,10 +350,20 @@ let escapeHolds = 0
  *
  * While a surface holds Escape (useHoldEscape), this leaves the key alone
  * altogether: that surface paints above every dialog and handles it itself.
+ *
+ * A dialog or drawer left open in a kept-mounted tab that is hidden
+ * (TabOnScreen, in paneOcclusionStore) hears nothing: it cannot be seen, and
+ * an Escape it swallowed would never reach the terminal the user is looking
+ * at (it would not interrupt the run) while closing a drawer nobody can see.
+ * It listens again when its tab comes back. A dialog that portals onto
+ * document.body is NOT hidden with its tab: the component that calls this
+ * hook and renders the portal (AccountsModal's callers) passes
+ * `{ onBody: true }`, as the pane-flag hooks do.
  */
-export function useDialogEscape(onClose: (() => void) | undefined, enabled = true, when?: () => boolean) {
+export function useDialogEscape(onClose: (() => void) | undefined, enabled = true, when?: () => boolean, opts?: OcclusionOptions) {
+  const onScreen = useSurfaceOnScreen(opts)
   React.useEffect(() => {
-    if (!enabled || !onClose) return
+    if (!enabled || !onClose || !onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (escapeHolds > 0) return
@@ -364,7 +374,7 @@ export function useDialogEscape(onClose: (() => void) | undefined, enabled = tru
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose, enabled, when])
+  }, [onClose, enabled, when, onScreen])
 }
 
 /**

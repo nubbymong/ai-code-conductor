@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 interface PopupSection {
   title: string
@@ -24,13 +25,23 @@ interface Props {
 
 export default function ToolbarPopup({ sections, onSelect, onClose, alignRight }: Props) {
   const popupRef = useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
+  // The pickers (Switch account, Model and effort) sit in the session area,
+  // which stays mounted behind a page tab. Left open there they cannot be
+  // seen, so they hear no key: a 1 typed into a page's field must not switch
+  // the session's account or model (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
 
   useEffect(() => {
+    if (!onScreen) return
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose()
         return
       }
+      // Ctrl+3 jumps to a tab (Alt and Cmd chords belong elsewhere too): only
+      // a plain digit picks an item.
+      if (e.ctrlKey || e.altKey || e.metaKey) return
       const num = parseInt(e.key, 10)
       if (num >= 1 && num <= 9) {
         for (let si = 0; si < sections.length; si++) {
@@ -44,7 +55,7 @@ export default function ToolbarPopup({ sections, onSelect, onClose, alignRight }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [sections, onSelect, onClose])
+  }, [sections, onSelect, onClose, onScreen])
 
   // Clamp popup so it doesn't overflow the viewport on the right
   useEffect(() => {

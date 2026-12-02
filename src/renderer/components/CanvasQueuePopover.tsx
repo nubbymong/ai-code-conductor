@@ -15,6 +15,7 @@ import {
 } from '../lib/canvasQueue'
 import { useCanvasTotalsStore, type CanvasQueueRow } from '../stores/canvasTotalsStore'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import type { ResumableRow } from '../../shared/canvas'
 
 /**
@@ -43,6 +44,7 @@ interface Props {
 }
 
 export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
+  useMenuOccludesNativePanes()
   const rows = useCanvasQueueRows(sessionId)
   const resumables = useCanvasResumableRows(sessionId)
   const unknown = useCanvasTotalsStore((s) => s.bySessionId[sessionId]?.unknown ?? 0)

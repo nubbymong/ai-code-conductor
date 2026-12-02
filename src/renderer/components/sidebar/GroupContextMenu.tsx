@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react'
 import { ConfigSection } from '../../stores/configStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 interface GroupContextMenuProps {
   x: number
@@ -14,6 +15,8 @@ interface GroupContextMenuProps {
 
 export default function GroupContextMenu({ x, y, sections, currentSectionId, onMoveToSection, onCreateSection, onClose }: GroupContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
+  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
+  useMenuOccludesNativePanes()
   const [showNewInput, setShowNewInput] = useState(false)
   const [newName, setNewName] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)

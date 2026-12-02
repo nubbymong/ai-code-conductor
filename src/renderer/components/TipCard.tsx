@@ -8,6 +8,7 @@ import { LightbulbMark } from './ui/LightbulbMark'
 import { launchAskConductor } from '../lib/askConductor'
 import { ASK_CLAUDE_OFF, useAskConductorBlocked } from '../lib/askConductorGate'
 import { isContextMenuGesture } from '../lib/pointer'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import {
   DialogBody,
   DialogFooter,
@@ -143,6 +144,9 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
   const askOff = useAskConductorBlocked()
 
   const [overflowOpen, setOverflowOpen] = React.useState(false)
+  // The overflow menu steps the native panes aside; the card itself does not
+  // (it is a card the app stays live behind, not a menu: see the header note).
+  useMenuOccludesNativePanes(overflowOpen)
   const [anchor, setAnchor] = React.useState(anchorToPill)
 
   // Escape closes -- window CAPTURE with explicit arbitration, deliberately

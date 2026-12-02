@@ -1,5 +1,6 @@
 import React from 'react'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -1026,6 +1027,7 @@ function IdentityOverflow({
   snapshot: AccountsSnapshot | null
 }) {
   const [open, setOpen] = React.useState(false)
+  useMenuOccludesNativePanes(open)
   const [pos, setPos] = React.useState<{ left: number; bottom: number } | null>(null)
   const btnRef = React.useRef<HTMLButtonElement>(null)
   const popRef = React.useRef<HTMLDivElement>(null)

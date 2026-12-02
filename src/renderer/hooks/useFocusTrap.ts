@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useSurfaceOnScreen, type OcclusionOptions } from '../stores/paneOcclusionStore'
 
 // A disabled control cannot take focus, so it is never the first or last
 // stop: counting one there meant Tab from the last ENABLED control never
@@ -19,13 +20,24 @@ const FOCUSABLE =
  *
  * Use on any modal-style surface (role="dialog" aria-modal="true") so
  * keyboard users can't tab out of the overlay while it's visible.
+ *
+ * Keys count only while the surface can be seen: a modal left open in a
+ * kept-mounted tab that is hidden (TabOnScreen) takes no Escape and traps no
+ * Tab, so the key reaches the terminal or page in front. Read at the key, so
+ * hiding the tab moves no focus. A modal that portals onto document.body
+ * stays on screen when its tab hides: its component passes `{ onBody: true }`
+ * (the hook runs in that component's body, outside the portal).
  */
 export function useFocusTrap(
   containerRef: React.RefObject<HTMLElement | null>,
   active: boolean,
   onEscape?: () => void,
+  opts?: OcclusionOptions,
 ): void {
   const previouslyFocused = useRef<HTMLElement | null>(null)
+  const onScreen = useSurfaceOnScreen(opts)
+  const onScreenRef = useRef(onScreen)
+  onScreenRef.current = onScreen
 
   useEffect(() => {
     if (!active) return
@@ -39,6 +51,7 @@ export function useFocusTrap(
     firstFocusable?.focus()
 
     const onKey = (e: KeyboardEvent) => {
+      if (!onScreenRef.current) return
       if (e.key === 'Escape') {
         if (onEscape) {
           e.preventDefault()

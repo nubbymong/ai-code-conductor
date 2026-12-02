@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { generateId } from '../utils/id'
 import { COMMAND_SWATCHES, swatchesFor } from '../lib/command-swatches'
 import { ConfirmCard } from './command-bar/menus'
@@ -96,11 +96,16 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
   // with its own capture listener and stops propagation).
   const escapeRef = React.useRef<() => void>(() => {})
   escapeRef.current = () => { if (confirmDelete) setConfirmDelete(false); else onCancel() }
+  // Drawn by the command bar, which stays mounted behind a page tab: left open
+  // there it hears no Escape, so an unsaved note is not closed unseen
+  // (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); escapeRef.current() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [onScreen])
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="note-dialog">

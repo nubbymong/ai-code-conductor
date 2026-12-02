@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useConfigWriteLockStore } from '../../stores/configWriteLockStore'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import ConfigLoadFailedNotice from '../ConfigLoadFailedNotice'
 
 /**
@@ -31,6 +32,7 @@ const TOOLTIP = 'Your configuration could not be loaded -- saving is paused. Cli
 export default function ConfigLoadFailedRailIndicator() {
   const locked = useConfigWriteLockStore((s) => s.lockedReason !== null)
   const [open, setOpen] = useState(false)
+  useMenuOccludesNativePanes(open)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 // Explicit right-click menu for terminals — the fail-safe half of the
 // right-click fix. It appears exactly when a blind action would be wrong:
@@ -25,6 +26,7 @@ interface Props {
 
 export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onPaste, onRepaint, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
 
   // Clamp into the viewport after first paint (below-right of the pointer when
   // it fits; flipped/pinned otherwise). Rendered transparent until positioned.
@@ -44,8 +46,13 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
   }, [x, y])
 
   // Escape dismisses. Capture phase + stopPropagation so a modal / keybinding
-  // behind the menu does not also act on the same keystroke.
+  // behind the menu does not also act on the same keystroke. Only while its
+  // session is on screen: a menu left open in a session the user switched away
+  // from would otherwise swallow the Escape meant for the terminal in front
+  // (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
@@ -54,7 +61,7 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [onClose, onScreen])
 
   const itemClass =
     'w-full flex items-center justify-between gap-6 px-3 py-1.5 text-xs text-[var(--text-primary)] text-left ' +

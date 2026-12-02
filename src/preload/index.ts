@@ -448,6 +448,9 @@ export interface ElectronAPI {
     paneBounds: (args: { sessionId: string; bounds: { x: number; y: number; width: number; height: number } }) => Promise<{ ok: boolean }>
     paneVisible: (args: { sessionId: string; visible: boolean }) => Promise<{ ok: boolean }>
     paneReload: (sessionId: string) => Promise<{ ok: boolean }>
+    /** #501: a still image of the session's own account view (PNG data URL), shown in its
+     *  place while a menu is over the pane. image is null when there is no view to take. */
+    paneCapture: (sessionId: string) => Promise<{ ok: true; image: string | null } | { ok: false; error: string }>
     paneGetState: (sessionId: string) => Promise<{ ok: true; state: AccountPaneStateView | null } | { ok: false; error: string }>
     onPaneState: (cb: (state: AccountPaneStateView) => void) => () => void
     onPaneClosed: (cb: (e: { sessionId: string; reason?: string }) => void) => () => void
@@ -1259,6 +1262,7 @@ const electronAPI: ElectronAPI = {
     paneBounds: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_BOUNDS, args),
     paneVisible: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_VISIBLE, args),
     paneReload: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_RELOAD, sessionId),
+    paneCapture: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_CAPTURE, sessionId),
     paneGetState: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_PANE_GET_STATE, sessionId),
     onPaneState: (cb: (state: AccountPaneStateView) => void) =>
       onChannel(IPC.ACCOUNT_WEB_PANE_STATE, cb),

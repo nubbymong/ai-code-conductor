@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { SERVICE_ID } from '../../shared/service-health'
 import type {
   DiagnosticsSnapshot,
@@ -320,6 +321,7 @@ function WatchdogSection({ watchdog }: { watchdog: WatchdogMonitorSnapshot }) {
 }
 
 export default function ConductorServicesPanel({ open = true, onClose }: { open?: boolean; onClose: () => void }) {
+  useMenuOccludesNativePanes(open)
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
   const [entered, setEntered] = useState(false)
   const [copied, setCopied] = useState(false)

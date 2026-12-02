@@ -50,6 +50,7 @@ class FakeWebContentsView {
       getTitle: () => 'Artifacts',
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },
       reloadIgnoringCache: vi.fn(),
+      capturePage: vi.fn(async () => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,c3RpbGw=' })),
     }
     createdViews.push({ opts, view: this })
   }
@@ -94,6 +95,8 @@ const {
   closeAccountPanesForProfile,
   closeAllAccountPanes,
   getAccountPaneState,
+  captureAccountPane,
+  setAccountPaneVisible,
 } = await import('../../src/main/account-web/account-pane')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
 
@@ -429,5 +432,47 @@ describe('sign-in recording from the pane', () => {
     await flush(); await flush(); await flush()
     expect(storedSessions()).toHaveLength(0)
     closeAccountPane('sess-gone')
+  })
+})
+
+// #501: the still image the renderer shows in the view's place while a menu is
+// open over the pane. Only this session's own view, only while it is on screen.
+describe('the still image of the account view (a menu over the pane)', () => {
+  it('is the view this session holds, taken while it is attached', async () => {
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-still', 'profile-p1a', BOUNDS)
+    const view = createdViews[0].view
+    expect(await captureAccountPane('sess-still')).toBe('data:image/png;base64,c3RpbGw=')
+    expect(view.webContents.capturePage).toHaveBeenCalledTimes(1)
+  })
+
+  it("is nothing for a session with no account view: no other session's view is ever taken", async () => {
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-other', 'profile-p1a', BOUNDS)
+    expect(await captureAccountPane('sess-none')).toBeNull()
+    expect(createdViews[0].view.webContents.capturePage).not.toHaveBeenCalled()
+  })
+
+  it('is nothing while the view is hidden (detached), and nothing once it is closed', async () => {
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-hidden', 'profile-p1a', BOUNDS)
+    const view = createdViews[0].view
+    setAccountPaneVisible('sess-hidden', false)
+    expect(await captureAccountPane('sess-hidden')).toBeNull()
+    expect(view.webContents.capturePage).not.toHaveBeenCalled()
+    setAccountPaneVisible('sess-hidden', true)
+    closeAccountPane('sess-hidden')
+    expect(await captureAccountPane('sess-hidden')).toBeNull()
+    expect(view.webContents.capturePage).not.toHaveBeenCalled()
+  })
+
+  it('a capture that fails, or comes back empty, is nothing (the pane then hides without an image)', async () => {
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-fail', 'profile-p1a', BOUNDS)
+    const view = createdViews[0].view
+    view.webContents.capturePage.mockRejectedValueOnce(new Error('gpu lost'))
+    expect(await captureAccountPane('sess-fail')).toBeNull()
+    view.webContents.capturePage.mockResolvedValueOnce({ isEmpty: () => true, toDataURL: () => 'data:image/png;base64,' })
+    expect(await captureAccountPane('sess-fail')).toBeNull()
   })
 })

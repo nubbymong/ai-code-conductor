@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretRef, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
@@ -410,11 +410,17 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   escapeRef.current = () => {
     if (showNewSection) { setShowNewSection(false); setNewSectionName('') } else onCancel()
   }
+  // Only while it can be seen: opened from the command bar or Settings'
+  // Commands page, both of which stay mounted while another tab shows. Left
+  // open there it hears no Escape, so the key reaches the terminal or page in
+  // front and the half-made button is not thrown away unseen (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   React.useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); escapeRef.current() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [onScreen])
 
   const kindTile = (value: CommandKind, glyph: string, title: string, sub: string) => {
     const active = kind === value

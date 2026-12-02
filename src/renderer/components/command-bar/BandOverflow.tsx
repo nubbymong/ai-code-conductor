@@ -1,4 +1,5 @@
 import React from 'react'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { CommandIcon } from '../command-icons'
@@ -29,6 +30,7 @@ interface Props {
  */
 export default function BandOverflow({ plan, folded, caps, anchor, onRun, onContextMenu, onManage, onClose }: Props) {
   const [query, setQuery] = React.useState('')
+  useMenuOccludesNativePanes()
   const [active, setActive] = React.useState(0)
   const ref = React.useRef<HTMLDivElement>(null)
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: anchor.left })

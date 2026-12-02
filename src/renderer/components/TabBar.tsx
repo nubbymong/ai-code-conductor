@@ -1,6 +1,7 @@
 import React from 'react'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
@@ -150,6 +151,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
 
   // Right-click context menu (screen-positioned, one at a time).
   const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null)
+  useMenuOccludesNativePanes(menu !== null)
 
   // Inject styles on first render
   React.useEffect(() => {

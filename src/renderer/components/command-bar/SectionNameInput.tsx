@@ -1,4 +1,5 @@
 import React from 'react'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { COMMAND_SWATCHES } from '../../lib/command-swatches'
 import { ON_BRAND } from '../ui/Dialog'
 
@@ -15,6 +16,7 @@ export default function SectionNameInput({ x, y, initialName, initialColor, onCo
   const [name, setName] = React.useState(initialName || '')
   const [color, setColor] = React.useState<string | undefined>(initialColor)
   const ref = React.useRef<HTMLDivElement>(null)
+  useMenuOccludesNativePanes()
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: x })
 
   React.useEffect(() => {

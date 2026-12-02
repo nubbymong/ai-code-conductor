@@ -6,6 +6,7 @@ import { isContextMenuGesture } from '../../lib/pointer'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { tkAccountLabel, tkCostTooltip, TK_PROVIDER_LABEL } from './tk-labels'
 import { scrim } from '../ui/Dialog'
+import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 // ── Format helpers ─────────────────────────────────────────────────────────────
 
@@ -48,6 +49,7 @@ function DrawerContent({
   onClose: () => void
 }) {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  useOccludesNativePanes()
   const projectShort = detail.projectDir
     ? detail.projectDir.split(/[/\\]/).slice(-2).join('/')
     : null
