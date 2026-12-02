@@ -68,7 +68,7 @@ and text paste, and services with a measured cost.
 - **Replaced: the step plan R1 to R14**, by the ordered slices of D2. Probes
   P1 to P6 are carried; P6 no longer gates session launch (D8). Eleven probes
   are added.
-- ~~**Unchanged.** Codex over SSH stays in the feature queue.~~ **ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (ADR-032, owner 28 Nov); Codex remote sessions are planned for 2.1.3-beta.24.
+- ~~**Unchanged.** Codex over SSH stays in the feature queue.~~ **ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (ADR-032, owner 28 Nov); Codex remote sessions are planned for 2.1.3-beta.24. **Built in 2.1.3-beta.25 (2026-12-02):** see declared exception 2 and "Codex sessions as built" under Probes.
 
 ## Components
 
@@ -147,7 +147,11 @@ Rows are numbered so that "does not own" can name the owner.
     between machines. Lending an account from this computer (the Token kind
     above, nubbymong/aicc_planning#443) comes next and is not in this beta, so
     the Machines card offers one way to sign in and no Lend. Codex accounts do
-    not sign in on machines yet.
+    not sign in on machines yet. **2.1.3-beta.25 (2026-12-02):** they do, the same way:
+    a folder per account under `~/.aicc/accounts` (owner-only), used as the Codex
+    home, signed in by `codex login --device-auth` in a helper tab there, and read
+    by the helper's field mode for the email, plan and expiry in the sign-in's
+    claims (never a token). Lend for Codex still waits for P14.
 - **D8 SSH post-connect command.** Saved configs are unchanged. The helper
   runs the command in the session's own terminal through the host's login
   shell, then starts the CLI in the same shell, so the folder, the environment
@@ -262,7 +266,7 @@ cut over.
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
 | Remote host kinds | Not applicable | Live packs for Linux and macOS hosts and a prototype Windows path | The helper on Linux (x64, arm64, 32-bit ARM), macOS and Windows hosts (D10); anything else is a labelled plain terminal |
 | App accounts | Windows and Linux, by moving the home folder; off on macOS | The host's own login | D7: Token or Standard login per account; remote by Token in the launch frame, or the host's own login by the per-machine switch |
-| Codex sessions | Yes | Refused | ~~Remote Codex stays in the feature queue (declared exception 2)~~ **ADR-032 (2026-11-28):** Codex remote sessions come in 2.1.3-beta.24 (planned; declared exception 2 reopened) |
+| Codex sessions | Yes | Refused | ~~Remote Codex stays in the feature queue (declared exception 2)~~ **ADR-032 (2026-11-28):** Codex remote sessions come in 2.1.3-beta.24 (planned; declared exception 2 reopened). **Built in 2.1.3-beta.25 (2026-12-02):** a Codex config on a Linux machine runs through the helper only, never the usual SSH path; its launch, hooks, status line, typing, Watchdog, tools, pictures, accounts and reviews both ways are under "Codex sessions as built" |
 | Plain terminal | A shell PTY in main | An ssh terminal | The holder; an unsupported host opens as a labelled plain terminal |
 | First-run setup terminal | Its own PTY in the setup handlers | Not applicable | Through the helper, or the one PTY the app keeps (declared exception 10) |
 
@@ -336,9 +340,14 @@ slice's adversarial pass.
 1. Accounts. A Token account works on any machine. A Standard login account is
    not carried to a remote host. Claude Code Remote Control and extra-usage
    credits need Standard login (probe P12, result under Probes). Codex on a remote host uses the
-   host's sign-in until probe P14 passes. If probe P17 fails, Standard login
+   host's sign-in until probe P14 passes. **2.1.3-beta.25 (2026-12-02):** a Codex
+   account signs in on each machine itself (per-machine sign-in, as Claude Code's
+   does); P14 did not run (owed), so a central Codex sign-in used on several
+   machines still waits. If probe P17 fails, Standard login
    keeps the home move on Windows and Linux, so two binding methods remain.
-2. ~~Codex over SSH stays in the feature queue.~~ **Reopened by ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (the owner's answer to Q7); Codex remote sessions are planned for 2.1.3-beta.24.
+2. ~~Codex over SSH stays in the feature queue.~~ **Reopened by ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (the owner's answer to Q7); Codex remote sessions are planned for 2.1.3-beta.24. **Built in 2.1.3-beta.25 (2026-12-02):** Codex sessions run on a
+   Linux machine through the helper ("Codex sessions as built"). Still outside it: Windows and macOS
+   hosts, Codex on arm64 (PR3, PV1 and PV2 are owed) and a reviewer account per tab.
 3. Canvas rendering of a remote machine's project files waits for a canvas
    source seam. Remote canvas content is inline only. **Reopened by ADR-032 (2026-11-28):** remote canvas files are in 2.1.3, planned for 2.1.3-beta.28; until then this holds.
 4. The remote hook payload is cut down, so a permission answer from the app
@@ -1167,6 +1176,49 @@ result). Its check lines wrote the heartbeat as PowerShell's whole provider obje
 a line (fixed after the pack's check; a third run gave the same result, at 10.6 s and 61.4 s, in
 234 and 124 ms). So on a Windows host the holder makes the session's console terminal itself, started
 with job breakaway, and the app starts the helper with cmd.exe syntax unless DefaultShell is set.
+
+Probe pack at a glance (2.1.3-beta.25, plan phase 1; results as of 2 Dec 2026). The paragraphs
+above and the PR rows of ADR-032 carry each reading; this is the list. No host or address is named
+here: each probe ran on a Linux x86-64 test host, a Windows 11 test VM, a macOS 27 test VM or a
+Raspberry Pi arm64 test login.
+
+| Probe | Result | What follows |
+|---|---|---|
+| PR2 (Codex pastes from a private data-control socket) | PASS on the Linux x86-64 host: the picture attached with the same pixels in 3 of 3 runs. The Pi leg and the CI leg did not run | The holder serves the socket (built in 2.1.3-beta.25) |
+| P5 (sudo answered without a terminal) | PASS | Sudo through askpass frames is unblocked for 2.1.3-beta.26 |
+| P2 (Windows ssh asks the app's askpass) | FAIL on one cause: an askpass in a folder with a non-ASCII letter is never started; a space, a UNC path and the 8.3 short path all work | Password hosts need the in-process SSH library, unless the owner takes an ASCII-path askpass |
+| P3 on a clean-up host (Linux) | FAIL: no holder survives KillUserProcesses=yes without linger; with linger only a holder in a user scope of its own does | The Check's refusal of SSH Persistent where logind cleans up stays |
+| P3 on macOS | PASS: the holder outlives the ssh logout | None needed |
+| P6 on macOS | FAIL: an exec's PATH lacks what zsh -l adds | CLI paths come from the Check's login-shell lookup |
+| P13 (Claude Code's account folder on macOS) | FAIL on the third part: the login keychain refuses an ssh session. The account file and the keychain item name follow the config folder | Unlocking the keychain from the ssh session is not yet tried (owed); the owner decides before 2.1.3-beta.27 |
+| PR5 (the macOS pasteboard over ssh) | FAIL on the logged-out half: it works only with a desktop login | The prompt screen is owed to the owner at the Mac |
+| P15 (a Windows console terminal outlives ssh) | PASS with job breakaway; an exec's shell is cmd.exe | The holder makes the console terminal itself on a Windows host |
+| The macOS prompt list, PR3, PV1, PV2, P14 | Owed: the Pi's test login did not accept the VM's key, and the Mac screen checks need the owner | Scripts are committed with their decision lines and have not run |
+
+Codex sessions as built (2.1.3-beta.25, 2026-12-02; aicc_planning#481 and #482). The Codex package
+has a remote launch beside Claude Code's, marked helper-only: a Codex config on another machine runs
+through the helper and never on the usual SSH path, and where the helper cannot take it nothing starts
+and the tab says what to change. Linux hosts only. The launch is the local launch's arguments less its
+Windows shapes, with the conductor server as the helper's relay and the hooks run by the helper's hook
+mode. Codex's six hook kinds reach the app with only the kind, the conversation id and the turn, tool and
+call ids (no prompts, tool inputs, transcript path or folder). The status line has no Codex status
+command: the hook mode reads the end of Codex's one session file (its four folders and the file the
+user's own, at most 1 GiB, only the last 512 KiB read) at each hook event and posts numbers and labels.
+Typing reads the holder's screen with Codex's composer rule, so the Watchdog, prompt buttons, broadcast,
+canvas notes, Compact, the model pill and Plan mode's first command reach it; nothing is typed into a
+session kept for the tab. Pictures: the holder serves Codex's clipboard read from a private data-control
+socket in the session folder (capability `wayland`; PNG only; one client at a time; a copy is cancelled
+at once), the app presses Ctrl+V on the holder's screen and types its sentence only once [Image #N]
+shows. A launch with such a socket gets a session bus address that never answers, so Codex's start does
+not activate the user's desktop services; the commands Codex runs inherit WAYLAND_DISPLAY and can read
+the session's picture, as Claude Code's commands read it through the xclip stand-in, and while one holds
+the socket a paste times out and says so. `shell_environment_policy` is not overridden, because a
+command-line override would replace the user's own list on that machine. Accounts: see D7 above. A
+Codex session can ask for a Claude review, run on the machine by the run mode with the Claude package's
+review argv, behind the same REMOTE_REVIEW_PROVEN gate as the Codex review from a Claude Code tab, so
+arm64 is refused until PV1 and PV2 have run. Not built: a reviewer account for either direction, Lend
+for Codex (P14), Windows and macOS hosts, and remote canvas files (2.1.3-beta.28). Not tried: Codex on
+arm64 (PR3 owed); a whole Codex session on a real host belongs to the host lines of plan phase 7.
 
 ## Parked questions
 
