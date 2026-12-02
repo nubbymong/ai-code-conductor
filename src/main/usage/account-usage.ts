@@ -33,7 +33,7 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { listProfiles, getProfileConfigDir, readProfileAccountEmail } from '../account-profiles'
+import { listProfiles, getProfileConfigDir, readProfileAccountEmail, profileClaudeConfigDir } from '../account-profiles'
 import { isAccountActive } from '../../shared/account-types'
 import type { AccountProfile } from '../../shared/account-types'
 import { getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../claude-account-identity'
@@ -164,26 +164,150 @@ export async function readUsageThroughPause(read: () => Promise<RawResult>): Pro
   return res
 }
 
-/** Last successful usage per profile. When a later fetch can't complete but the
- *  account is still signed in (lapsed token, 429 burst, network blip), we show
- *  these last-known figures flagged stale instead of blanking the card.
+/** The newest reading per profile, whatever brought it (nubbymong/aicc_planning#509):
+ *  a background check, a session's status line, a tab through the session
+ *  helper, or a status line cache file adopted at start. When a later read
+ *  can't complete but the account is still signed in (lapsed token, 429,
+ *  network blip), these figures are shown flagged stale instead of blanking
+ *  the card: the newest reading, never an older one.
  *
- *  This used to be memory-only and was cleared on restart, which meant the one
- *  case it was most wanted in -- reopening the app and picking an account before
- *  any session has run -- was the one case it could not serve. It is now backed
- *  by usage-snapshots.json (see usage-snapshots.ts): the same map, rehydrated
- *  once per process and written through on every success. Nothing about the
- *  DECISION changes -- `resolveUsageOutcome` already models "stale figures with
- *  an age" and the UI already renders `stale` + `fetchedAt`. */
+ *  Backed by usage-snapshots.json (see usage-snapshots.ts): the same map,
+ *  rehydrated once per process, written through on every background check
+ *  and, a little later (SNAPSHOT_SAVE_DELAY_MS), on every session reading, so
+ *  the next start shows the newest figure the app saw. */
 const lastGoodUsage = new Map<string, UsageSnapshot>()
 
 let snapshotsLoaded = false
+let cachesAdopted = false
 
-/** Rehydrate from disk once per process, on first use. */
+/** Rehydrate from disk once per process, on first use; a figure already held
+ *  that is newer (a session reading before the first use) stays. Then, once
+ *  Claude Code is on, the status line cache files are adopted (adoptStatusLineCaches). */
 function hydrateSnapshots(): void {
-  if (snapshotsLoaded) return
-  snapshotsLoaded = true
-  for (const [id, snap] of loadSnapshots()) lastGoodUsage.set(id, snap)
+  if (!snapshotsLoaded) {
+    snapshotsLoaded = true
+    for (const [id, snap] of loadSnapshots()) {
+      const held = lastGoodUsage.get(id)
+      if (!held) lastGoodUsage.set(id, snap)
+      else if (snap.fetchedAt > held.fetchedAt) lastGoodUsage.set(id, mergeReadings(snap, held))
+      else lastGoodUsage.set(id, mergeReadings(held, snap))
+    }
+  }
+  if (!cachesAdopted && claudeAccountDataAllowed()) {
+    cachesAdopted = true
+    adoptStatusLineCaches()
+  }
+}
+
+/** When a figure's credits were read: their own time, or the figure's. */
+function creditsAt(s: UsageSnapshot): number {
+  return s.creditsFetchedAt ?? s.fetchedAt
+}
+
+/**
+ * A newer reading over an older one (nubbymong/aicc_planning#509): the newer
+ * one's windows, then each window the newer does not report taken from the
+ * older with that window's own time (`readingAt`), so a session's 5-hour and
+ * weekly windows do not drop the weekly limits by model an earlier full
+ * reading had. The credits are the newer one's, else the older one's with
+ * their own time. Exported for the tests.
+ */
+export function mergeReadings(newer: UsageSnapshot, older: UsageSnapshot | undefined): UsageSnapshot {
+  if (!older) return newer
+  const keys = new Set(newer.buckets.map((b) => b.key))
+  const kept = older.buckets
+    .filter((b) => !keys.has(b.key))
+    .map((b) => ({ ...b, readingAt: b.readingAt ?? older.fetchedAt }))
+  const out: UsageSnapshot = { buckets: kept.length > 0 ? [...newer.buckets, ...kept] : newer.buckets, fetchedAt: newer.fetchedAt }
+  if (newer.credits) {
+    out.credits = newer.credits
+    if (newer.creditsFetchedAt !== undefined) out.creditsFetchedAt = newer.creditsFetchedAt
+  } else if (older.credits) {
+    out.credits = older.credits
+    out.creditsFetchedAt = creditsAt(older)
+  }
+  return out
+}
+
+/**
+ * File one reading of a profile as its newest (nubbymong/aicc_planning#509).
+ * `whole`: a background check's answer, every window the account has (it
+ * replaces the held figure, credits and all); else a session's reading, only
+ * the windows its status line carries (merged over the held figure). A reading
+ * older than the one held only fills the windows the held one lacks.
+ */
+function rememberReading(profileId: string, reading: UsageSnapshot, whole: boolean): void {
+  hydrateSnapshots()
+  const held = lastGoodUsage.get(profileId)
+  if (!held || reading.fetchedAt >= held.fetchedAt) lastGoodUsage.set(profileId, whole ? reading : mergeReadings(reading, held))
+  else lastGoodUsage.set(profileId, mergeReadings(held, reading))
+}
+
+/** How long a session's reading waits before the snapshots are written: a
+ *  status line updates every few seconds, the file need not. */
+export const SNAPSHOT_SAVE_DELAY_MS = 30_000
+
+let snapshotSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Write the snapshots once SNAPSHOT_SAVE_DELAY_MS has passed (one write for
+ *  every reading in that time). The timer never keeps the app running. */
+function saveSnapshotsSoon(): void {
+  if (snapshotSaveTimer !== null) return
+  snapshotSaveTimer = setTimeout(() => { snapshotSaveTimer = null; saveSnapshots(lastGoodUsage) }, SNAPSHOT_SAVE_DELAY_MS)
+  try { (snapshotSaveTimer as { unref?: () => void }).unref?.() } catch { /* not unref-able */ }
+}
+
+/** Write the snapshots now, in place of any write still to come. */
+function saveSnapshotsNow(): void {
+  if (snapshotSaveTimer !== null) { clearTimeout(snapshotSaveTimer); snapshotSaveTimer = null }
+  saveSnapshots(lastGoodUsage)
+}
+
+/** The largest status line cache file adopted: a usage answer is a few KB. */
+const STATUS_LINE_CACHE_MAX_BYTES = 256 * 1024
+
+/** The key the status line script names an account's cache file by
+ *  (statusline-gather.ts SHIM_GATHER_JS cacheKey). */
+export function statusLineCacheKey(email: string): string {
+  return String(email || 'default').toLowerCase().replace(/[^a-z0-9]/g, '_')
+}
+
+/**
+ * At start (nubbymong/aicc_planning#509): each active profile's status line
+ * cache file (`<its Claude Code folder>/ccc-usage-cache-<key>.json`, the
+ * usage answer the status line script last read for that account, written
+ * when it read it) is adopted as the profile's reading when it is newer than
+ * the figure held. Only the file named by the profile's own email; a regular
+ * file, not a link, no larger than STATUS_LINE_CACHE_MAX_BYTES, not dated in
+ * the future, with windows to show. It holds no sign-in: only the answer.
+ * Nothing is sent.
+ */
+function adoptStatusLineCaches(now: number = Date.now()): void {
+  let adopted = false
+  let profiles: AccountProfile[] = []
+  try { profiles = listProfiles() } catch { profiles = [] }
+  for (const p of profiles) {
+    if (!isAccountActive(p) || typeof p.accountEmail !== 'string' || !p.accountEmail) continue
+    let file: string
+    try { file = path.join(profileClaudeConfigDir(p.id), `ccc-usage-cache-${statusLineCacheKey(p.accountEmail)}.json`) } catch { continue }
+    let at: number
+    try {
+      const st = fs.lstatSync(file)
+      if (!st.isFile() || st.size > STATUS_LINE_CACHE_MAX_BYTES) continue
+      at = st.mtimeMs
+    } catch { continue }
+    if (!Number.isFinite(at) || at > now) continue
+    const held = lastGoodUsage.get(p.id)
+    if (held && held.fetchedAt >= at) continue
+    let parsed: ReturnType<typeof parseUsage>
+    try { parsed = parseUsage(JSON.parse(fs.readFileSync(file, 'utf8'))) } catch { continue }
+    if (parsed.buckets.length === 0) continue
+    const snap: UsageSnapshot = { buckets: parsed.buckets, fetchedAt: at }
+    if (parsed.credits) snap.credits = parsed.credits
+    lastGoodUsage.set(p.id, snap)
+    adopted = true
+  }
+  if (adopted) saveSnapshotsNow()
 }
 
 // -- An account a session uses reads live from that session (plan P2; aicc_planning#378, #509) --
@@ -224,11 +348,6 @@ interface LiveUsageEntry {
   buckets: UsageBucket[]
   fetchedAt: number
 }
-
-/** Latest session-delivered usage per profile, from any session: what an
- *  idle account's card shows after its last session ended, when that is
- *  newer than its last background check. */
-const liveUsageByProfile = new Map<string, LiveUsageEntry>()
 
 /** Latest delivered usage per session, with the profile it was filed under:
  *  what an account in use shows (the newest of its open sessions'). */
@@ -275,13 +394,16 @@ function profileForReportedEmail(sessionId: string, email: string): string | und
 }
 
 /** File a reading a session delivered, under the profile it runs on: the
- *  profile's newest session reading, and the session's own. The session's
- *  entry is set again, not updated in place, so the maps keep the order of
- *  the last report and the bound drops the session that reported longest
- *  ago, never one still reporting. */
+ *  session's own, and the profile's newest reading, kept in the snapshots
+ *  (nubbymong/aicc_planning#509: every reading the app sees is kept, so an
+ *  idle account's card and the next start show the newest one). The
+ *  session's entry is set again, not updated in place, so the map keeps the
+ *  order of the last report and the bound drops the session that reported
+ *  longest ago, never one still reporting. */
 function fileLiveReading(sessionId: string, profileId: string, buckets: UsageBucket[], now: number): void {
   const entry = { buckets, fetchedAt: now }
-  liveUsageByProfile.set(profileId, entry)
+  rememberReading(profileId, { buckets, fetchedAt: now }, false)
+  saveSnapshotsSoon()
   liveUsageBySession.delete(sessionId)
   liveUsageBySession.set(sessionId, { ...entry, profileId })
   if (liveUsageBySession.size > LIVE_SESSIONS_MAX) { const first = liveUsageBySession.keys().next().value; if (first !== undefined) liveUsageBySession.delete(first) }
@@ -344,11 +466,13 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
 
 /** A helper tab's session is open on the account of `profileId` here, or,
  *  with null, ended (the tab ended, or a new start of it moved it to another
- *  account): its reading then goes with it. */
+ *  account). Either way the tab's earlier reading goes: a new start of it,
+ *  on the same account too, waits for its own session's first reading
+ *  (its earlier one stays the account's last reading, in the snapshots). */
 export function noteHelperTabSession(tabId: string, profileId: string | null): void {
   if (typeof tabId !== 'string' || !tabId) return
   noteRemoteSessionProfile(tabId, typeof profileId === 'string' ? profileId : '')
-  if (!profileId) liveUsageBySession.delete(tabId)
+  liveUsageBySession.delete(tabId)
 }
 
 /** The windows a helper tab's frame reported (remote-tab-usage.ts
@@ -395,7 +519,9 @@ function hasRunningSession(profileId: string): boolean {
  *  newest of the others that does: a helper tab reports only its 5-hour and
  *  weekly windows, so with a session on this computer open on the same
  *  account the card keeps that session's other windows (the weekly limits by
- *  model) rather than losing them each time the tab reports. */
+ *  model) rather than losing them each time the tab reports. A window none
+ *  of them reports is taken from the profile's newest reading, with its own
+ *  time (withLastCredits, mergeReadings). */
 function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
   const readings: LiveUsageEntry[] = []
   for (const sid of openSessionsOn(profileId)) {
@@ -423,26 +549,31 @@ interface ShownFigure {
   creditsFetchedAt?: number
 }
 
-/** A figure with the last fetched credits beside it (a delivered figure has
- *  none), with the time of that fetch. */
+/** An open session's figure, with each window it does not report taken from
+ *  the profile's newest reading (its own time on it), and the last fetched
+ *  credits beside it (a delivered figure has none), with the time of that
+ *  fetch. */
 function withLastCredits(profileId: string, f: LiveUsageEntry): ShownFigure {
   const last = lastGoodUsage.get(profileId)
-  const shown: ShownFigure = { buckets: f.buckets, fetchedAt: f.fetchedAt }
-  if (last?.credits) { shown.credits = last.credits; shown.creditsFetchedAt = last.fetchedAt }
+  const merged = mergeReadings({ buckets: f.buckets, fetchedAt: f.fetchedAt }, last ? { buckets: last.buckets, fetchedAt: last.fetchedAt } : undefined)
+  const shown: ShownFigure = { buckets: merged.buckets, fetchedAt: f.fetchedAt }
+  if (last?.credits) { shown.credits = last.credits; shown.creditsFetchedAt = creditsAt(last) }
   return shown
 }
 
-/** The newest figure the page has for a profile: the one its sessions last
- *  delivered, or the last one fetched (usage-snapshots.json), whichever is
- *  newer, or undefined for none. A delivered figure has no credits, so it
- *  takes the last fetched credits, with the time of that fetch. */
+/** The newest figure the page has for a profile (nubbymong/aicc_planning#509):
+ *  the newest reading main holds, whatever brought it (a session's status
+ *  line, a background check, a cache file adopted at start), or undefined
+ *  for none. Its credits carry their own time when that is not the
+ *  figure's. */
 function newestFigure(profileId: string): ShownFigure | undefined {
-  const live = liveUsageByProfile.get(profileId)
   const last = lastGoodUsage.get(profileId)
-  if (live && (!last || live.fetchedAt >= last.fetchedAt)) return withLastCredits(profileId, live)
   if (!last) return undefined
   const shown: ShownFigure = { buckets: last.buckets, fetchedAt: last.fetchedAt }
-  if (last.credits) shown.credits = last.credits
+  if (last.credits) {
+    shown.credits = last.credits
+    if (creditsAt(last) !== last.fetchedAt) shown.creditsFetchedAt = creditsAt(last)
+  }
   return shown
 }
 
@@ -473,11 +604,16 @@ async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: 
 }
 
 /** Test seam: the live cache is module state and outlives a test file otherwise. */
-export function _resetLiveUsageForTest(): void { liveUsageByProfile.clear(); liveUsageBySession.clear(); remoteProfileCache.clear() }
+export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear() }
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */
-export function _resetSnapshotsForTest(): void { lastGoodUsage.clear(); snapshotsLoaded = false }
+export function _resetSnapshotsForTest(): void {
+  lastGoodUsage.clear()
+  snapshotsLoaded = false
+  cachesAdopted = false
+  if (snapshotSaveTimer !== null) { clearTimeout(snapshotSaveTimer); snapshotSaveTimer = null }
+}
 
 /** Pure decision: given the account's signed-in state, whether its token was
  *  usable, the fetch result (if we made one), and any cached usage, produce the
@@ -608,8 +744,8 @@ const KNOWN_LABELS_MAX = 64
 const KNOWN_LABEL_MAX_LENGTH = 64
 
 /**
- * The bucket labels of the saved figures (usage-snapshots.json) and the live
- * ones sessions delivered, once each, in first-seen order: what the Settings
+ * The bucket labels of the saved figures (usage-snapshots.json: every reading
+ * the app saw, sessions' too), once each, in first-seen order: what the Settings
  * toggles list, with no network call and no credential read (usage track MP3).
  * Bounded: at most 64 labels of at most 64 characters.
  */
@@ -625,16 +761,13 @@ export function knownUsageLabels(): string[] {
     }
   }
   for (const snap of lastGoodUsage.values()) add(snap.buckets)
-  for (const live of liveUsageByProfile.values()) add(live.buckets)
   return out
 }
 
 /**
  * Each active profile's newest figure, as the Account usage page draws its
  * cards at once before their fresh reads land (nubbymong/aicc_planning#445):
- * the figure its sessions last delivered, or the last one fetched
- * (usage-snapshots.json), whichever is newer (newestFigure), marked stale and
- * with its own time. Read-only: no credential file, no request, and only the profile list's own names (no home is read). With
+ * its newest reading (newestFigure), marked stale and with its own time. Read-only: no credential file, no request, and only the profile list's own names (no home is read). With
  * Claude Code switched off (D5) nothing is read and the answer is none; a
  * parked profile is never read, so it has none here either.
  */
@@ -733,10 +866,13 @@ export async function fetchAccountUsage(profileId: string): Promise<AccountUsage
     }
   }
 
+  // A failed read falls back to the newest reading held, whatever brought it.
   const result = resolveUsageOutcome(base, { signedIn, tokenUsable, fetch: fetched }, lastGoodUsage.get(profileId))
   if (result.status === 'ok' && !result.stale) {
-    lastGoodUsage.set(profileId, { buckets: result.buckets, credits: result.credits, fetchedAt: result.fetchedAt })
-    saveSnapshots(lastGoodUsage)
+    const snap: UsageSnapshot = { buckets: result.buckets, fetchedAt: result.fetchedAt }
+    if (result.credits) snap.credits = result.credits
+    rememberReading(profileId, snap, true)
+    saveSnapshotsNow()
   }
   return result
 }
@@ -894,9 +1030,11 @@ export function startAccountUsageChecker(): void {
   checkerOf().start()
 }
 
-/** Stop it and its timer (main, on quit). */
+/** Stop it and its timer (main, on quit), and write any session reading
+ *  still waiting to be saved, so no timer outlives the quit. */
 export function stopAccountUsageChecker(): void {
   checker?.stop()
+  if (snapshotSaveTimer !== null) saveSnapshotsNow()
 }
 
 /** Each idle profile's place in the checker's queue now (none before it starts). */

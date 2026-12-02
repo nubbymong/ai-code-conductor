@@ -16,6 +16,11 @@ export interface UsageBucket {
   resetsAt: string
   /** API-provided colour hint; the renderer may map this or use its own ramp. */
   severity: UsageSeverity
+  /** When this window's figure was read (epoch ms), set only when it is older
+   *  than the reading it is shown with: a window a newer reading did not
+   *  report, kept from an older one with its own age
+   *  (nubbymong/aicc_planning#509). */
+  readingAt?: number
 }
 
 export interface CreditsInfo {
