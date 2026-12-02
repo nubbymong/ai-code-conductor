@@ -1,0 +1,263 @@
+/**
+ * Password sign-in through the session helper (2.1.3-beta.26, planning
+ * #487): the app's own remote-helper code, under Node, against a real sshd
+ * over real ssh, that takes a password and no key, with the app's askpass
+ * (src/main/remote-helper/askpass.ts, and the helper's askpass mode,
+ * helper/src/askpass.rs, as SSH_ASKPASS).
+ *
+ * Where it runs: the dispatch-only `remote-helper-e2e` job of ci.yml, after
+ * the device, review and paste checks: a second localhost sshd on the
+ * runner, on its own port, with password sign-in on and key sign-in off,
+ * its host key known here (ssh-keyscan) and the account's password a random
+ * one of the run's, in a file only the account reads. It is not part of any
+ * other suite (vitest.config.ts does not include tests/live), and it fails,
+ * never skips, when what it needs is not given:
+ *   npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0
+ *
+ * What it takes, from the environment:
+ *   REMOTE_HELPER_HOSTS     the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... });
+ *                           its host and user, with REMOTE_PASSWORD_PORT
+ *   REMOTE_PASSWORD_PORT    the password sshd's port
+ *   REMOTE_PASSWORD_FILE    a file holding the account's password (0600); the
+ *                           password is read from it here and is never in an
+ *                           argument, a variable, a log line or a reading
+ *   REMOTE_HELPER_BIN       the static Linux helper: the program ssh runs as its askpass,
+ *                           and the helper Add installs
+ *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
+ *   REMOTE_HELPER_OUT       a folder for the readings (optional)
+ *
+ * In order: the control (a key-only ssh to that port is refused, so what
+ * follows signs in by password); Add, through the Add list's own rule (the
+ * config offered), each ssh of it given the password once, at ssh's own
+ * prompt, with BatchMode off, one password prompt and a known host key
+ * only; Check; a Terminal only tab held by the helper, typed into and
+ * answered, its bridge's ssh signed in the same way; a wrong password:
+ * Check says the machine did not take it, the next automatic ssh starts
+ * nothing and says why, the next Check tries it again, and the right one
+ * signs in; a name of the machine whose host key is not known here: no
+ * password released and known_hosts unchanged; Remove. The password is in
+ * no argument and no environment variable of any ssh started, and in no log
+ * line.
+ *
+ * What it cannot reach (each named in the job's comment): the Windows ssh
+ * client and the app's named pipe (the CI runner is Linux: the unit tests
+ * hold the pipe's server; the helper's Windows askpass is compiled and unit
+ * tested by the Helper job), an app folder whose name has a letter outside
+ * ASCII (refused before ssh, unit tested), an OpenSSH older than 8.4 (the
+ * runner has a newer one; refused before ssh, unit tested), a host that
+ * offers keyboard-interactive sign-in only (refused by the argv: password
+ * and key only), and a key with a passphrase (not answered, by design).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { execFile, spawnSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { AskpassBroker, ASKPASS_TEXT, sshNames } from '../../src/main/remote-helper/askpass'
+import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { execArgv, newNonce, nodeSshRunner, runScript, sshEnv, sshFailure, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
+import { RemoteHelperPty, remotePlainLaunchSpec } from '../../src/main/remote-helper/session'
+import { plainTerminalOf } from '../../src/main/remote-helper'
+import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+
+const need = (name: string): string => {
+  const v = process.env[name]
+  if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
+  return v
+}
+
+const OUT = process.env.REMOTE_HELPER_OUT
+const readings: Record<string, unknown> = {}
+const note = (k: string, v: unknown) => { readings[k] = v }
+
+let target: SshTarget
+let helper: BundledLinuxHelper
+/** The password the account signs in with, read from its file; never written anywhere. */
+let password = ''
+/** What the saved config keeps now (a wrong one for the refused case). */
+let saved = ''
+let inUse = 0
+const logs: string[] = []
+const log = (m: string) => { logs.push(m) }
+/** Each ssh the app started: its argv and environment. */
+const started: Array<{ args: string[]; env: Record<string, string> }> = []
+/** Each ssh's end, as the askpass server saw it. */
+const ends: Array<{ host: string; released: boolean; refusedPrompts: number; failed: boolean }> = []
+let broker: AskpassBroker
+let runner: SshRunner
+let machines: RemoteMachines
+let machine: RemoteMachineRecord
+
+function memoryStore(): MachineStore {
+  let v: unknown = null
+  return { read: () => v, write: (x) => { v = JSON.parse(JSON.stringify(x)) } }
+}
+
+async function until(what: string, ok: () => boolean, ms = 30_000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
+/** The saved config the Add list and the password sign-in read (its password in the "credential store" here: `saved`). */
+const config = () => [{ id: 'cfg-e2e-password', label: 'Password e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, hasPassword: true } }]
+
+const KNOWN_HOSTS = path.join(os.homedir(), '.ssh', 'known_hosts')
+const ssh = () => 'ssh'
+
+beforeAll(async () => {
+  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host: string; user: string }
+  target = { host: hosts.host, port: Number(need('REMOTE_PASSWORD_PORT')), user: hosts.user }
+  // The unknown-host-key case reaches this machine as `localhost`, and the
+  // device folder is read on this computer: the job's own runner only.
+  if (target.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s password sshd on 127.0.0.1 only')
+  password = fs.readFileSync(need('REMOTE_PASSWORD_FILE'), 'utf8').replace(/\r?\n$/, '')
+  if (password.length < 16) throw new Error('the password file holds no password of the run')
+  saved = password
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
+  helper = bundled.helper
+  broker = new AskpassBroker({
+    platform: process.platform,
+    program: () => path.resolve(need('REMOTE_HELPER_BIN')),
+    // The run's configs: this machine's, and one that names it `localhost` (the unknown host key case).
+    password: (t) => ((t.host === target.host || t.host === 'localhost') && t.port === target.port && t.user === target.user ? { password: saved } : { none: true }),
+    names: sshNames(execFile as never, ssh, () => sshEnv(process.env)),
+    log,
+    observe: (e) => { ends.push({ host: e.target.host, released: e.released, refusedPrompts: e.refusedPrompts, failed: e.failed }) },
+  })
+  const base = nodeSshRunner(ssh, () => process.env, broker)
+  runner = {
+    ...base,
+    spawn: (file, args, opts) => {
+      started.push({ args: [...args], env: { ...((opts as { env?: Record<string, string> }).env ?? {}) } })
+      return base.spawn(file, args, opts)
+    },
+  }
+  broker.noteVersion(await runner.version())
+  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log })
+})
+
+afterAll(async () => {
+  await broker?.close()
+  // Nothing of the run carries the password: no argv, no environment, no log line, no reading.
+  const everything = JSON.stringify({ started, logs, readings, ends })
+  const leaked = password !== '' && everything.includes(password)
+  if (OUT) {
+    fs.mkdirSync(OUT, { recursive: true })
+    fs.writeFileSync(path.join(OUT, 'password-readings.json'), leaked ? '{"leaked":true}' : JSON.stringify({ readings, logs, ends, starts: started.length }, null, 2))
+  }
+  if (leaked) throw new Error('the password was found in an argv, an environment, a log line or a reading')
+})
+
+describe('password sign-in through the session helper (planning #487)', () => {
+  it('the control: that port refuses a key-only ssh, so what follows signs in by password', () => {
+    const r = spawnSync('ssh', execArgv(target, { version: null }, 'echo AICC-KEY-ONLY'), { env: sshEnv(process.env), timeout: 30_000, input: Buffer.alloc(0) })
+    note('control', { status: r.status, stderr: String(r.stderr).slice(0, 400) })
+    expect(r.status).toBe(255)
+    expect(String(r.stderr)).toMatch(/Permission denied/)
+    expect(String(r.stdout)).not.toContain('AICC-KEY-ONLY')
+  })
+
+  it('Add: the config is offered, and every ssh of it gets the password once, at its own prompt, with a known host key only', async () => {
+    expect(broker.problem()).toBeNull()
+    const [c] = machines.candidates(config())
+    expect(c).toMatchObject({ configId: 'cfg-e2e-password', addable: true })
+    const q = await machines.prepare(config(), 'cfg-e2e-password')
+    if (!q.ok) throw new Error(q.message)
+    const r = await machines.add(q.token)
+    note('add', r)
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    machine = machines.list()[0]
+    expect([machine.host, machine.port, machine.user]).toEqual([target.host, target.port, target.user])
+    expect(machine.check.ok).toBe(true)
+    expect(started.length).toBeGreaterThanOrEqual(3)
+    expect(ends.length).toBe(started.length)
+    for (const e of ends) expect(e).toEqual({ host: target.host, released: true, refusedPrompts: 0, failed: false })
+    for (const s of started) {
+      expect(s.args).toContain('BatchMode=no')
+      expect(s.args).toContain('NumberOfPasswordPrompts=1')
+      expect(s.args).toContain('StrictHostKeyChecking=yes')
+      expect(s.args).not.toContain('BatchMode=yes')
+      expect(s.env.SSH_ASKPASS).toBe(path.resolve(need('REMOTE_HELPER_BIN')))
+      expect(s.env.SSH_ASKPASS_REQUIRE).toBe('force')
+    }
+  })
+
+  it('Check, the same way', async () => {
+    const before = ends.length
+    const r = await machines.check(machine.did)
+    note('check', r)
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(ends.length).toBeGreaterThan(before)
+    for (const e of ends.slice(before)) expect(e.released && !e.failed).toBe(true)
+  })
+
+  it('a Terminal only tab: held by the helper, typed into and answered, its bridge signed in by password', async () => {
+    const id = 'e2e-password-plain'
+    const before = ends.length
+    const spec = remotePlainLaunchSpec(machine, plainTerminalOf(id, {}), {}, '~', 100, 30)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log })
+    let out = ''
+    pty.onData((x) => { out += x })
+    try {
+      pty.write('echo "PW1:$((6*7))"\r')
+      await until('the shell to answer', () => out.includes('PW1:42'))
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'password-plain.txt'), out) }
+    }
+    // The start's execs and the bridge: each given the password.
+    expect(ends.length).toBeGreaterThan(before)
+    for (const e of ends.slice(before)) expect(e.released && !e.failed).toBe(true)
+  })
+
+  it('a wrong password: Check says the machine did not take it, the next automatic ssh starts nothing, the next Check tries it again, and the right one signs in', async () => {
+    saved = `${password}-wrong`
+    const first = await machines.check(machine.did)
+    note('wrong-check', first)
+    expect(first.ok).toBe(false)
+    expect(String((first as { message?: string }).message)).toContain(ASKPASS_TEXT.passwordRefused)
+    expect(ends[ends.length - 1]).toEqual({ host: target.host, released: true, refusedPrompts: 0, failed: true })
+    // An automatic step (here an exec of the helper's version): no ssh starts, and the words say why.
+    const count = started.length
+    const auto = await runScript(runner, target, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256])
+    expect(started.length).toBe(count)
+    expect(auto.signInRefused).toBe(ASKPASS_TEXT.refusedBefore)
+    expect(sshFailure(auto)).toBe(ASKPASS_TEXT.refusedBefore)
+    // The user's own press tries it again.
+    const again = await machines.check(machine.did)
+    expect(again.ok).toBe(false)
+    expect(started.length).toBeGreaterThan(count)
+    saved = password
+    const right = await machines.check(machine.did)
+    note('right-check', right)
+    expect(right.ok, JSON.stringify(right)).toBe(true)
+  })
+
+  it('a name of the machine whose host key is not known here: refused before sign-in, no password released, known_hosts unchanged', async () => {
+    const known = fs.readFileSync(KNOWN_HOSTS)
+    const before = ends.length
+    const r = await runScript(runner, { ...target, host: 'localhost' }, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256])
+    note('unknown-key', { code: r.code, stderr: r.stderr.slice(0, 400) })
+    expect(r.code).toBe(255)
+    expect(r.stderr).toMatch(/Host key verification failed/)
+    expect(ends.slice(before)).toEqual([{ host: 'localhost', released: false, refusedPrompts: 0, failed: false }])
+    // It took the password path (no key could reach it): a known host key only, a first connection's included.
+    expect(started[started.length - 1].args).toContain('StrictHostKeyChecking=yes')
+    expect(started[started.length - 1].args).toContain('BatchMode=no')
+    expect(fs.readFileSync(KNOWN_HOSTS).equals(known)).toBe(true)
+  })
+
+  it('Remove takes it away: its device folder is gone', async () => {
+    const r = await machines.remove(machine.did)
+    note('remove', r)
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(fs.existsSync(path.join(os.homedir(), '.aicc', machine.did))).toBe(false)
+  })
+})

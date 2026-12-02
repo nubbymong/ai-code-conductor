@@ -286,6 +286,56 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain("codex = need('REMOTE_PASTE_CODEX')")
   })
 
+  // 2.1.3-beta.26 (planning #487): password sign-in through the session
+  // helper, against a second sshd that takes a password and no key, after
+  // the paste check and its verdict, before the upload.
+  it('then runs the password sign-in check: a second sshd with password sign-in on and key sign-in off, a random password of the run given by a file\'s path only, its own live file, retries off, its own report that must show a pass', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const prov = step('Provision a password sshd beside it')
+    const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
+    expect(prov.if).toBe('${{ !cancelled() }}')
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain('umask 077')
+    for (const l of ['Port 2223', 'ListenAddress 127.0.0.1', 'PasswordAuthentication yes', 'PubkeyAuthentication no', 'KbdInteractiveAuthentication no', 'PermitEmptyPasswords no', 'UsePAM no']) expect(lines, l).toContain(l)
+    // The password: random, masked, into chpasswd by standard input and into a file of the run's, never into an argument.
+    expect(lines).toContain('PW="$(openssl rand -hex 24)"')
+    expect(lines).toContain('echo "::add-mask::$PW"')
+    expect(lines).toContain(`printf '%s:%s\\n' "$(whoami)" "$PW" | sudo chpasswd`)
+    expect(lines).toContain(`printf '%s' "$PW" > "$D/password"`)
+    expect(lines).toContain('unset PW')
+    expect(lines.filter((l) => l.includes('$PW'))).toHaveLength(3)
+    // Its host key known here before the check, so the app's ssh (a known host key only, for a password) reaches it.
+    expect(lines).toContain('ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts')
+    const run = step('Run the password sign-in check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-password.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_PASSWORD_PORT).toBe('2223')
+    expect(run.env?.REMOTE_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_PASSWORD_FILE', 'REMOTE_PASSWORD_PORT'])
+    // The password's folder is not uploaded.
+    expect(String(step('Upload the two programs').with?.path)).not.toContain('sshd-password')
+    const check = step('Fail the password check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-password.json')
+    expect(at('Provision a password sshd beside it')).toBeGreaterThan(at('Fail the paste check when no test ran'))
+    expect(at('Run the password sign-in check on the machine')).toBeGreaterThan(at('Provision a password sshd beside it'))
+    expect(at('Fail the password check when no test ran')).toBeGreaterThan(at('Run the password sign-in check on the machine'))
+    expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the password check when no test ran'))
+    const live = read('tests/live/remote-password.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASSWORD_PORT', 'REMOTE_PASSWORD_FILE']) expect(live).toContain(v)
+    // The app's own askpass server and the helper's askpass mode: the built helper is ssh's askpass.
+    expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN'))")
+    expect(live).toMatch(/new AskpassBroker\(/)
+  })
+
   it('fails the job when no test ran or one did not pass, even after a red check step', () => {
     const check = step('Fail a run in which no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
