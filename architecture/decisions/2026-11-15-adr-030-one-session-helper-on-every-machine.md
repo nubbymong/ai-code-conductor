@@ -1152,8 +1152,10 @@ and none is held), so it never reaches a prompt nothing answers, which ssh would
 failed try against the account, and a password question the user cancels or lets time out ends
 that ssh before the askpass answers, for the same reason (it fails as "sign-in was cancelled");
 an automatic step asks nothing, answers from what is held, and otherwise ends as "sign-in
-needed". Every other ssh signs in by key exactly as before, a key config whose machine another
-config keeps a password for included, and so does a machine reached through a jump host. Not
+needed". Every other ssh signs in by key exactly as before, an Add's first connection from a key
+config whose machine another config keeps a password for included (a later Check or tab from
+that key config takes that saved password, as every config of its user, host and port does), and
+so does a machine reached through a jump host. Not
 built, and not measured by P2: a jump host and the app's ProxyCommand, a non-ASCII user name, a
 keyboard-interactive or one-time-code host (refused by the argv), a
 confirm prompt, and the cleaned text of a prompt in none of ssh's own forms (refused). An
