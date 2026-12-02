@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T23:16:04.347Z",
-  "head": "6cdd6932db87f67f4adba114b140911256e0bc93",
-  "tree": "cb5f29c813a6aaf31810f25e6fbf9a37bf012d8f",
+  "generatedAt": "2026-12-02T23:41:02.311Z",
+  "head": "b3d8cd420a3609a44941bfd784c10d18d05cfe8a",
+  "tree": "3e05046a0b14539bd6dd83184690f5067e92ff5b",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4268,
-  "excludedFileCount": 706,
+  "trackedFileCount": 4269,
+  "excludedFileCount": 707,
   "scannedFileCount": 3562,
   "unscopedFileCount": 15,
   "unscoped": [
@@ -9829,7 +9829,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 7
     },
     {
       "path": "tests/unit/shared/app-knowledge.test.ts",
