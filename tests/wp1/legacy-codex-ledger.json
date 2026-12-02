@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "bf8a6c94df7097edea234d7fead7c914c726b3127a317ce630af739846f8bf02",
-  "manifestHead": "cdc8cecc0596d1f3e7b7c6d4b2692043cd2d8f4f",
+  "manifestPathDigest": "1c0fe7bda9762c49f91c2c13dae3bcc8bdf7b8e98042459e88dbad403e919caf",
+  "manifestHead": "c5eb0b55c1e07506513b2eb0a996887db3bb9be8",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1852,6 +1852,16 @@
       "note": ""
     },
     {
+      "path": "helper/src/wayland.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 5, helper half (aicc_planning#481, ADR-032 R4): the holder's private Wayland data-control socket; its module comment names Codex as the CLI whose arboard reads a picture through it and probe PR2's record of Codex's start reaching the session bus; comment-level mention only, the socket serves any client of the session's user and names no CLI in code; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), its tests beside the helper's other integration tests, tests/wp1/legacy-codex-gate.test.ts",
+      "note": "the data-control socket's module comment"
+    },
+    {
       "path": "helper/tests/screen.rs",
       "predicates": [
         "P14"
@@ -1871,6 +1881,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex hook event run through the hook mode with the launch's variable posts the status read from its session file to a connection that acked status, with no conversation text, and none without the variable (WP1.68); the helper status integration test (a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
       "note": "P04: sets CODEX_HOME to the test's own folder for the hook mode it runs"
+    },
+    {
+      "path": "helper/tests/wayland.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 phase 5, helper half (aicc_planning#481, ADR-032 R4): the data-control socket's tests; one test name says the server serves back-to-back connections as Codex's three per paste come; test code only, never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "test code: names Codex in one test name; no Codex code path"
     },
     {
       "path": "package.json",

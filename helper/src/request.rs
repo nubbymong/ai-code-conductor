@@ -9,7 +9,12 @@
 //! id, a whole number from 1 to 2^32 - 1 (`serve::AppProcess`). A
 //! `term.attach` may carry it too, by the same rule: the process of the app
 //! that attaches (the next version after an update, or the app after a crash),
-//! which the holder keeps from then on in place of the one before.
+//! which the holder keeps from then on in place of the one before. From
+//! 2.1.3-beta.25 a `term.launch` may carry `wayland`, `true` alone, on Linux
+//! only (elsewhere `bad-field`): it asks for the holder's private Wayland
+//! data-control socket (`wayland.rs`, ADR-032 R4). The holder then sets the
+//! child's `WAYLAND_DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` itself, so such a
+//! launch whose `env` names either, in any case, is `bad-field`.
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -125,6 +130,9 @@ pub struct Launch {
     /// holder does not run out while that process runs
     /// (`serve::AppProcess`). None: not given.
     pub app_pid: Option<u32>,
+    /// Linux only: the launch asked for the holder's private Wayland
+    /// data-control socket (`wayland`, from 2.1.3-beta.25; `wayland.rs`).
+    pub wayland: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -175,7 +183,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -351,7 +359,31 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         None => None,
     };
     let app_pid = parse_app_pid(v, re)?;
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid })
+    let wayland = match v.get("wayland") {
+        Some(value) => parse_wayland(value, &folded, re)?,
+        None => false,
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland })
+}
+
+/// The variables the holder sets itself for a launch that asks for its
+/// data-control socket, as the environment check folds names.
+const WAYLAND_SETS: [&str; 2] = ["WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"];
+
+/// `wayland` (from 2.1.3-beta.25): `true` alone, on Linux only, and then the
+/// launch's environment (`folded`, its names upper-cased) names neither
+/// variable the holder sets for it.
+fn parse_wayland(v: &Value, folded: &[String], re: Option<u64>) -> Result<bool, Refusal> {
+    if v.as_bool() != Some(true) {
+        return refuse(CODE_BAD_FIELD, re, "wayland must be true, or left out");
+    }
+    if cfg!(not(target_os = "linux")) {
+        return refuse(CODE_BAD_FIELD, re, "wayland is for Linux only");
+    }
+    if folded.iter().any(|name| WAYLAND_SETS.contains(&name.as_str())) {
+        return refuse(CODE_BAD_FIELD, re, "with wayland, env names neither WAYLAND_DISPLAY nor DBUS_SESSION_BUS_ADDRESS: the holder sets them");
+    }
+    Ok(true)
 }
 
 /// A launch's or an attach's `appPid` (from 2.1.3-beta.24): a whole number
@@ -756,6 +788,39 @@ mod tests {
         }
         assert_eq!(code(&attach(",\"appPid\":1,\"appPid\":2")), CODE_BAD_FIELD, "given twice");
         assert_eq!(code(&attach(",\"hookKinds\":[]")), CODE_BAD_FIELD, "a launch's other field");
+        assert_eq!(code(&attach(",\"wayland\":true")), CODE_BAD_FIELD, "a launch's other field");
+    }
+
+    /// `wayland` (2.1.3-beta.25, ADR-032 R4): a launch on Linux may ask for
+    /// the holder's private data-control socket, with `true` and nothing
+    /// else. The holder then sets the child's WAYLAND_DISPLAY and its
+    /// session bus address itself, so a launch that asks may not name either
+    /// (in any case); one that does not ask may. On macOS and Windows the
+    /// field is refused, as the Windows fields are on Linux.
+    #[test]
+    fn the_data_control_socket_is_asked_for_with_true_on_linux_only() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let asked = |text: &str| match parsed(text).unwrap() {
+            Request::Launch(l) => l.wayland,
+            other => panic!("{other:?}"),
+        };
+        let with_env = |env: &str, more: &str| launch(&p, env).replace("\"rows\":24", &format!("\"rows\":24{more}"));
+        assert!(!asked(&launch(&p, "{}")), "a launch without it asks for nothing");
+        if cfg!(target_os = "linux") {
+            assert!(asked(&launch_with(&p, "\"wayland\":true")));
+            for taken in ["WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "wayland_display", "Dbus_Session_Bus_Address"] {
+                let text = with_env(&format!("{{\"{taken}\":\"x\"}}"), ",\"wayland\":true");
+                assert_eq!(code(&text), CODE_BAD_FIELD, "{taken} named beside wayland");
+                // Without the field the launch's environment is its own, as before.
+                assert!(!asked(&with_env(&format!("{{\"{taken}\":\"x\"}}"), "")), "{taken} without wayland");
+            }
+        } else {
+            assert_eq!(code(&launch_with(&p, "\"wayland\":true")), CODE_BAD_FIELD, "wayland off Linux");
+        }
+        for bad in ["false", "1", "\"true\"", "null", "{}", "[]"] {
+            assert_eq!(code(&launch_with(&p, &format!("\"wayland\":{bad}"))), CODE_BAD_FIELD, "wayland {bad}");
+        }
+        assert_eq!(code(&launch_with(&p, "\"wayland\":true,\"wayland\":true")), CODE_BAD_FIELD, "given twice");
     }
 
     #[test]

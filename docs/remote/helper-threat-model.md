@@ -237,6 +237,50 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session, as the agent can on a desktop: the same user, the same trust as the
   session. The picture stays in the session folder until the next picture or
   the session's end.
+- **The data-control socket serving it** (ADR-032 R4, from 2.1.3-beta.25,
+  Linux only). For a launch that asks for it (`wayland`, protocol section 15)
+  the holder serves a Wayland socket, `sessions/<sid>/wl` (the session folder
+  and `sessions/` checked open to nobody else, the socket 0600, every peer's
+  user id checked, a socket of another kind in its place left and none made),
+  named in the CLI's `WAYLAND_DISPLAY`. When that path is too long for a
+  socket's address (a home folder of more than 23 bytes) the CLI is given a
+  link to it in the user's run folder (`/tmp/aicc-<uid>/wl-<sid>`, the
+  folder checked and set back to 0700 first, as for the holder's own
+  socket); only a link that names the same socket is ever replaced or
+  removed, and anything else in its place is left and no socket is made.
+  The holder makes the link again (after a cleaner of /tmp) only in a run
+  folder that is still a real folder of the user's own, open to nobody else,
+  as its clients check it. The CLI's own connect through the link makes no
+  such check: if a cleaner of /tmp took the run folder and another user made
+  one of that name first, that user would control the name the CLI
+  connects to and could serve it a picture of their choosing, and would
+  receive whatever the CLI or its commands copy through that name (`wl-copy`);
+  the holder's own socket cancels every copy. That needs a
+  hostile program of another local user and a cleaner removing a folder
+  whose contents are marked as used every hour; it is recorded, not
+  guarded, and a home folder of 23 bytes or less never uses the link. It serves a seat with no
+  capabilities and the two data-control managers, no compositor, so no
+  window can be drawn; it offers only the session's current picture, and only
+  a PNG, read with the stand-in's checks, and writes it only into the
+  descriptor a client passes. It takes nothing from a client: a copy's source
+  is cancelled at once. Its work is bounded (one client at a time, idle and
+  lifetime limits, message, string, object, descriptor, type and picture
+  sizes, one picture written at a time within a time limit), and a
+  malformed request ends the connection. The same trust as the `xclip`
+  stand-in: any process of the session's user can read the current picture
+  through it. Such a launch also has `DBUS_SESSION_BUS_ADDRESS` pointed at an
+  address no bus answers, so the CLI's start cannot activate the host's
+  desktop services through the session bus. The commands the CLI runs
+  inherit both variables: they have no session bus, they find a Wayland
+  display with no compositor (`wl-paste` reads the picture, as `xclip` does
+  through the stand-in), and while one holds a connection open it holds the
+  one client's turn: each of the CLI's connections in that time waits 2 s
+  and is then closed unread, so a paste then finds no picture (refused, not
+  delayed). A quiet connection (such as `wl-paste --watch`) is closed after
+  10 s with no request, one that keeps sending requests after 60 s. That is
+  a nuisance the session's own commands can cause, not a way in; Codex's
+  `shell_environment_policy` can take `WAYLAND_DISPLAY` from its commands
+  alone, which the app side decides.
 
 ### 3.4 Other users, shared homes and containers
 

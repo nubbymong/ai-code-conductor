@@ -37,6 +37,8 @@ pub mod start;
 pub mod status;
 pub mod store;
 pub mod transport;
+#[cfg(target_os = "linux")]
+pub mod wayland;
 #[cfg(windows)]
 mod winproc;
 

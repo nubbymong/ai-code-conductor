@@ -148,7 +148,7 @@ puts the picture there, and when.
 | This computer, Linux | Claude Code | Ctrl+V (`16`) | `wl-paste --list-types` when `WAYLAND_DISPLAY` is set, else `xclip -selection clipboard -o -t TARGETS`; then the first of image/png, jpeg, jpg, webp, gif, bmp | `image/png` | The app, for Snap. A copied image file is not read on Linux (`src/main/clipboard-file.ts:138`, `:142`), as today. Without the tool its read needs (xclip under X11, as PL1 read; wl-paste under Wayland, not measured), the app sends no key and the hint names both |
 | This computer, Linux | Codex | Ctrl+V (`16`) | arboard: Wayland data-control, else X11 `image/png` | `image/png` | The app, for Snap only |
 | Linux host, helper tab | Claude Code | Ctrl+V (`16`), unless `keybindings.json` in the config folder that tab's Claude Code uses rebinds `chat:imagePaste` (`<configDir>` when the launch sets `CLAUDE_CONFIG_DIR`, `src/main/providers/claude/remote-launch.ts:78`, else `~/.claude`; read through a new host read beside `CLAUDE_HOST_READS`, `:93`; a `configDir` outside the home folder: Ctrl+V, as when there is no file) | `xclip` or `wl-paste` found first on `PATH`: the helper's stand-in, reached through a two-line fixed sh script under each name in the session's `bin/` folder that execs the helper by absolute path with `--store` and `--session` | The picture's own type (`image/png` or `image/jpeg`), from the session's `paste/` folder | The helper, from `file.put`'s file; no host clipboard is touched (2.1.3-beta.21) |
-| Linux host, helper tab | Codex | Ctrl+V (`16`) | arboard, Wayland first: `WAYLAND_DISPLAY` names the holder's private data-control socket in the session folder (R4) | `image/png` | The helper (2.1.3-beta.24, after PR2) |
+| Linux host, helper tab | Codex | Ctrl+V (`16`) | arboard, Wayland first: `WAYLAND_DISPLAY` names the holder's private data-control socket in the session folder (R4) | `image/png` | The holder, from `file.put`'s file; no host clipboard is touched. R4's helper half is built in 2.1.3-beta.25 after PR2 passed on the Rocky leg (capability `wayland`, the launch field `wayland`, `helper/src/wayland.rs`; `docs/remote/helper-protocol.md` section 15), with the session bus pointed nowhere for such a launch (PR2's D-Bus record; PR2 ran Codex with the login's `XDG_RUNTIME_DIR`, while a helper tab's CLI has none, so the bus address, not a run folder, is what is set) and, for a home folder too long for a socket's address, a short link to the socket in the user's run folder; arboard 3.6.1 read a picture through it on the Rocky test host. The app's side (the launch field, Ctrl+V and the tab's paste route) comes next in 2.1.3-beta.25; until it lands, image paste into a remote Codex session shows as not available yet |
 | Windows host | Claude Code and Codex | ESC v | As on this computer, inside the OpenSSH logon's window station | CF_DIB and `PNG` | The holder, from a message-only window (R1; 2.1.3-beta.27, after PR4). Two conditions PR4 sets: the holder breaks away from the sshd job (CREATE_BREAKAWAY_FROM_JOB, which needs the job's BREAKAWAY_OK; measured on Win32-OpenSSH 9.5.4.1 only, so beta.27 re-checks it on the OpenSSH it supports and refuses with the reason when breakaway is not allowed), and the holder starts the CLI (its descendant, sharing its window station), because each SSH connection is its own logon with its own window station and a later connection's shell sees an empty clipboard |
 | macOS host | Claude Code and Codex | Ctrl+V (`16`) | As on this computer | `public.png` and `public.tiff` | The holder (R6; 2.1.3-beta.26, after PR5; ties to aicc_planning#449) |
 
@@ -376,7 +376,7 @@ go on aicc_planning#320.
   only into `sessions/<sid>/paste/` (folder 0700, files 0600). 20 MiB each and
   100 MiB per session. The hash is checked, a partial file is removed, and the
   folder goes at session end. A host never names a local path. Threat model
-  3.6 (`docs/remote/helper-threat-model.md:359-366`, at `:330-335` before this ADR) is amended: the reply
+  3.6 (`docs/remote/helper-threat-model.md:413-421` from 2.1.3-beta.25, at `:330-335` before this ADR) is amended: the reply
   carries the hash only and nothing is pasted.
 - **The stand-in.** It is reached through a two-line fixed sh script per name
   in `sessions/<sid>/bin/` (folder 0700, each script 0700, not the 0600 of the
@@ -396,8 +396,15 @@ go on aicc_planning#320.
   `:178`), the folder is put in front of `hostAccountEnv`'s `PATH` (`:139`),
   where no rc file runs. Any process of the session's user on that host can
   read the current picture: the same user, the same trust as the session.
-- **Later hosts.** The Wayland stand-in (2.1.3-beta.24) adds a socket in the
-  session folder and must serve or ignore clipboard sets. The Windows host write
+- **Later hosts.** The Wayland stand-in (built 2.1.3-beta.25, R4) adds a socket
+  in the session folder (0600, its peers checked, one client at a time; a
+  short link to it in the user's 0700 run folder when a long home folder puts
+  its path out of a socket address's reach) and
+  ignores clipboard sets: a client's source is cancelled at once and nothing
+  is taken from it. Any process of the session's user can read the current
+  picture through it, as through the `xclip` stand-in. Such a launch also has
+  its session bus pointed nowhere, and the commands the CLI runs inherit
+  `WAYLAND_DISPLAY` with it (threat model 3.3). The Windows host write
   (2.1.3-beta.27) must not reach the console user's clipboard: PR4 found the
   console session's clipboard unchanged by it (its limit: that clipboard was
   empty throughout, and the reader's positive control ran in the SSH window

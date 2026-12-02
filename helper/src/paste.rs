@@ -269,10 +269,19 @@ fn make_private(folder: &Path, what: &str) -> io::Result<()> {
 /// folder of this user's own, open to nobody else.
 pub fn prepare(dir: &Path) -> io::Result<()> {
     let session = dir.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the picture folder has no session folder above it"))?;
+    prepare_session(session)?;
+    make_private(dir, "the session's picture folder")
+}
+
+/// Make `session`, a session's own folder, and `sessions/` above it, each
+/// when it is missing; each must then be a real folder of this user's own,
+/// open to nobody else (a folder that breaks that: `PermissionDenied`). The
+/// pictures' folder and the holder's data-control socket (`wayland.rs`,
+/// from 2.1.3-beta.25) are made in it only after this.
+pub fn prepare_session(session: &Path) -> io::Result<()> {
     let sessions = session.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the session folder has no sessions folder above it"))?;
     make_private(sessions, "the sessions folder")?;
-    make_private(session, "the session's folder")?;
-    make_private(dir, "the session's picture folder")
+    make_private(session, "the session's folder")
 }
 
 /// Every partial file an earlier upload left in `dir` goes (one upload at a

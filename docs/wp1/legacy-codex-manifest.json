@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T03:12:19.108Z",
-  "head": "cdc8cecc0596d1f3e7b7c6d4b2692043cd2d8f4f",
-  "tree": "9ea2b1d299ac2705cf28bb7c169299497765dbfc",
+  "generatedAt": "2026-12-02T03:39:32.295Z",
+  "head": "c5eb0b55c1e07506513b2eb0a996887db3bb9be8",
+  "tree": "e32495e28b68c2a1847e1049ee7f93893bbed6e8",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4206,
-  "excludedFileCount": 692,
-  "scannedFileCount": 3514,
+  "trackedFileCount": 4213,
+  "excludedFileCount": 697,
+  "scannedFileCount": 3516,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1209,
-  "pathDigest": "bf8a6c94df7097edea234d7fead7c914c726b3127a317ce630af739846f8bf02",
+  "matchedPathCount": 1211,
+  "pathDigest": "1c0fe7bda9762c49f91c2c13dae3bcc8bdf7b8e98042459e88dbad403e919caf",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -219,14 +219,14 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 20
+      "lineCount": 31
     },
     {
       "path": "docs/remote/helper-threat-model.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 7
+      "lineCount": 8
     },
     {
       "path": "docs/wp2/completion-plan.md",
@@ -1257,6 +1257,13 @@
       "lineCount": 2
     },
     {
+      "path": "helper/src/wayland.rs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 5
+    },
+    {
       "path": "helper/tests/screen.rs",
       "predicates": [
         "P14"
@@ -1270,6 +1277,13 @@
         "P14"
       ],
       "lineCount": 16
+    },
+    {
+      "path": "helper/tests/wayland.rs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "package.json",
