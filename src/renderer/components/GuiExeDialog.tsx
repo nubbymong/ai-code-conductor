@@ -13,7 +13,7 @@
  * carries the dialog role, and the recommended action is autofocused.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { shellOperatorsIn } from '../../shared/gui-exe'
 import { scrim } from './ui/Dialog'
 
@@ -42,13 +42,17 @@ export default function GuiExeDialog({ label, command, exePath, onChoose, onCanc
     captureRef.current?.focus()
   }, [])
 
+  // Drawn in the session area, which stays mounted behind a page tab: left
+  // open there it cannot be seen, so it hears no Escape (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onCancel() }
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [onCancel])
+  }, [onCancel, onScreen])
 
   const choose = (choice: 'capture' | 'terminal') => onChoose(choice, remember)
 

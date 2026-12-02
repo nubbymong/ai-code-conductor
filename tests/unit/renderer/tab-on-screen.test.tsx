@@ -21,6 +21,13 @@
  * drawer or dialog left open in a hidden tab swallowed the Escape meant for
  * the terminal the user was looking at, and closed itself unseen.
  * useDialogEscape hears nothing while its tab is hidden.
+ *
+ * So does every hand-written key listener of a layer drawn in a tab (follow-up
+ * 2): the command bar's confirms, popovers and dialogs, the send-to-every-
+ * session chooser's Enter, the terminal's right-click menu, the Insights
+ * confirm (useClickOutside) and the focus trap (useFocusTrap). Each asks
+ * useSurfaceOnScreen() and hears nothing while its tab is hidden; the
+ * architecture guard holds every other one to the same rule.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -30,13 +37,27 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const { usePaneOcclusionStore, nativePaneCover, TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
+const { usePaneOcclusionStore, nativePaneCover, TabOnScreen, PortalOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
 const { DialogOverlay, useDialogEscape } = await import('../../../src/renderer/components/ui/Dialog')
 const { RowMenu } = await import('../../../src/renderer/components/ui/RowMenu')
 const { AccountsModal } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { default: MemoryReadingDrawer } = await import('../../../src/renderer/components/memory/MemoryReadingDrawer')
 const { default: WindowPickerModal } = await import('../../../src/renderer/components/WindowPickerModal')
+const { ConfirmCard } = await import('../../../src/renderer/components/command-bar/menus')
+const { default: ArgsPopover } = await import('../../../src/renderer/components/command-bar/ArgsPopover')
+const { default: BroadcastChooser } = await import('../../../src/renderer/components/command-bar/BroadcastChooser')
+const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
+const { default: GuiExeDialog } = await import('../../../src/renderer/components/GuiExeDialog')
+const { default: CapturedRunModal } = await import('../../../src/renderer/components/CapturedRunModal')
+const { default: NoteDialog } = await import('../../../src/renderer/components/NoteDialog')
+const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
+const { default: CodexRunConfirm } = await import('../../../src/renderer/components/insights/CodexRunConfirm')
+const { useFocusTrap } = await import('../../../src/renderer/hooks/useFocusTrap')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { default: CloudAgentsPage } = await import('../../../src/renderer/components/CloudAgentsPage')
+const { useCloudAgentStore } = await import('../../../src/renderer/stores/cloudAgentStore')
+const { default: AiUsagePopover } = await import('../../../src/renderer/components/AiUsagePopover')
 
 const store = usePaneOcclusionStore
 const menus = () => store.getState().menus
@@ -159,11 +180,27 @@ function TerminalStandIn({ onKey }: { onKey: (e: KeyboardEvent) => void }) {
   return <textarea ref={ref} data-testid="terminal" />
 }
 
-/** Press Escape on an element, as the browser would: bubbling and cancelable. Returns the event. */
-function pressEscapeOn(el: Element): KeyboardEvent {
-  const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+/** Stands in for a field on a page tab (a search box, a Settings field): its own native key listener. */
+function PageField({ onKey }: { onKey: (e: KeyboardEvent) => void }) {
+  const ref = React.useRef<HTMLInputElement>(null)
+  React.useEffect(() => {
+    const el = ref.current!
+    el.addEventListener('keydown', onKey)
+    return () => el.removeEventListener('keydown', onKey)
+  }, [onKey])
+  return <input ref={ref} data-testid="page-field" />
+}
+
+/** Press a key on an element, as the browser would: bubbling and cancelable. Returns the event. */
+function pressOn(el: Element, key: string): KeyboardEvent {
+  const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
   act(() => { el.dispatchEvent(e) })
   return e
+}
+
+/** Press Escape on an element, as the browser would: bubbling and cancelable. Returns the event. */
+function pressEscapeOn(el: Element): KeyboardEvent {
+  return pressOn(el, 'Escape')
 }
 
 describe('Escape reaches what is on screen: a drawer or dialog in a hidden tab does not take it', () => {
@@ -201,27 +238,28 @@ describe('Escape reaches what is on screen: a drawer or dialog in a hidden tab d
     expect(passed.defaultPrevented).toBe(false)
   })
 
-  it('the Snap window picker left open in a background session does not close on an Escape meant for the session in front', async () => {
+  it('the Snap window picker left open in the session area does not close on an Escape pressed on a page tab', async () => {
     ;(window as any).electronAPI = { screenshot: { listWindows: () => Promise.resolve([]) } }
     try {
       const onCancel = vi.fn()
-      const terminalKey = vi.fn()
-      const picker = (shown: boolean) => (
-        <TabOnScreen shown={shown}>
-          <WindowPickerModal onCapture={noop} onCancel={onCancel} />
-        </TabOnScreen>
+      const pageKey = vi.fn()
+      // The picker belongs to the command bar, which App keys by the active
+      // session, so a session switch unmounts it; what leaves it open unseen is
+      // a page tab in front of the session area (Ctrl+Tab).
+      const at = (view: 'sessions' | 'memory') => (
+        <Shell view={view} session={<WindowPickerModal onCapture={noop} onCancel={onCancel} />} page={<PageField onKey={pageKey} />} />
       )
-      await act(async () => { root.render(<>{picker(false)}<TerminalStandIn onKey={terminalKey} /></>) })
-      const hidden = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      await act(async () => { root.render(at('memory')) })
+      const hidden = pressEscapeOn(container.querySelector('[data-testid="page-field"]')!)
       expect(onCancel).not.toHaveBeenCalled()
-      expect(terminalKey).toHaveBeenCalledTimes(1)
+      expect(pageKey).toHaveBeenCalledTimes(1)
       expect(hidden.defaultPrevented).toBe(false)
 
-      // Its session comes to the front: now it is on screen and takes Escape.
-      await act(async () => { root.render(<>{picker(true)}<TerminalStandIn onKey={terminalKey} /></>) })
-      pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      // The session area comes back to the front: now the picker is on screen and takes Escape.
+      await act(async () => { root.render(at('sessions')) })
+      pressEscapeOn(document.body)
       expect(onCancel).toHaveBeenCalledTimes(1)
-      expect(terminalKey).toHaveBeenCalledTimes(1)
+      expect(pageKey).toHaveBeenCalledTimes(1)
     } finally {
       delete (window as any).electronAPI
     }
@@ -247,6 +285,202 @@ describe('Escape reaches what is on screen: a drawer or dialog in a hidden tab d
     mount(<TabOnScreen shown={false}><InTab /></TabOnScreen>)
     pressEscapeOn(document.body)
     expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * One layer, its tab hidden then shown: a key pressed in what is in front
+ * reaches it, the layer does nothing, and the key is not prevented; with the
+ * tab shown again, the layer takes the key.
+ */
+function hiddenThenShown(opts: {
+  layer: React.ReactNode
+  /** Where the layer is drawn: the session area (with a page tab in front), or a page (with the session area in front). */
+  in: 'session-area' | 'page'
+  key?: string
+  acted: () => number
+}) {
+  const key = opts.key ?? 'Escape'
+  const front = vi.fn()
+  const field = opts.in === 'session-area' ? <PageField onKey={front} /> : <TerminalStandIn onKey={front} />
+  const at = (layerShown: boolean) => {
+    const view = (opts.in === 'session-area') === layerShown ? 'sessions' : 'memory'
+    return opts.in === 'session-area'
+      ? <Shell view={view} session={opts.layer} page={field} />
+      : <Shell view={view} session={field} page={opts.layer} />
+  }
+  mount(at(false))
+  const target = container.querySelector(opts.in === 'session-area' ? '[data-testid="page-field"]' : '[data-testid="terminal"]')!
+  const e = pressOn(target, key)
+  expect(front, 'the key reaches what is in front').toHaveBeenCalledTimes(1)
+  expect(e.defaultPrevented, 'nothing hidden prevents it').toBe(false)
+  expect(opts.acted(), 'the hidden layer does nothing').toBe(0)
+  mount(at(true))
+  pressOn(document.body, key)
+  expect(opts.acted(), 'on screen again, it takes the key').toBe(1)
+}
+
+describe('a hand-written key listener of a layer in a hidden tab hears nothing (follow-up 2)', () => {
+  afterEach(() => {
+    delete (window as any).electronAPI
+    useSessionStore.setState({ sessions: [] })
+  })
+
+  it('the Commands page\'s Delete confirm left open, then Ctrl+1 to a running session: Escape in the terminal reaches it, and the confirm stays', () => {
+    const onCancel = vi.fn()
+    hiddenThenShown({
+      in: 'page',
+      layer: <ConfirmCard title="Delete Review?" body="It goes from every session." actions={[{ label: 'Delete', danger: true, onClick: noop }]} onCancel={onCancel} />,
+      acted: () => onCancel.mock.calls.length,
+    })
+  })
+
+  it('the command bar\'s arguments popover left open, then Ctrl+Tab to a page: Escape in a page field reaches it, and the args typed are kept', () => {
+    const onClose = vi.fn()
+    hiddenThenShown({
+      in: 'session-area',
+      layer: <ArgsPopover cmd={{ id: 'c1', label: 'Run', command: 'run' } as any} rect={{ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 } as DOMRect} onRun={noop} onSetDefault={noop} onClose={onClose} />,
+      acted: () => onClose.mock.calls.length,
+    })
+  })
+
+  it('the send-to-every-session chooser left open, then Ctrl+Tab to a page: Enter in a page field sends the prompt nowhere', () => {
+    useSessionStore.setState({ sessions: [
+      { id: 's1', label: 'api', provider: 'claude', sessionType: 'local', status: 'idle', createdAt: 1 },
+      { id: 's2', label: 'web', provider: 'claude', sessionType: 'local', status: 'idle', createdAt: 2 },
+    ] as any })
+    const onAnswer = vi.fn()
+    hiddenThenShown({
+      in: 'session-area',
+      key: 'Enter',
+      layer: <BroadcastChooser label="Review" listed={['s1', 's2']} pressedId="s1" onAnswer={onAnswer} />,
+      acted: () => onAnswer.mock.calls.length,
+    })
+    expect(onAnswer).toHaveBeenCalledWith(['s1', 's2'])
+  })
+
+  it('the terminal\'s right-click menu left open in a session the user switched away from: Escape in the terminal in front reaches it, and the menu stays', () => {
+    const onClose = vi.fn()
+    const terminalKey = vi.fn()
+    const at = (shown: boolean) => (
+      <>
+        <TabOnScreen shown={shown}>
+          <TerminalContextMenu x={5} y={5} hasSelection={false} onCopy={noop} onPaste={noop} onRepaint={noop} onClose={onClose} />
+        </TabOnScreen>
+        <TerminalStandIn onKey={terminalKey} />
+      </>
+    )
+    mount(at(false))
+    const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+    expect(terminalKey).toHaveBeenCalledTimes(1)
+    expect(e.defaultPrevented).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+    mount(at(true))
+    pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(terminalKey).toHaveBeenCalledTimes(1)
+  })
+
+  const sessionAreaDialogs: Array<[string, (onCancel: () => void) => React.ReactNode]> = [
+    ['the "run it in a terminal or capture it" question', (onCancel) => (
+      <GuiExeDialog label="Viewer" command="viewer.exe" exePath="viewer.exe" onChoose={noop} onCancel={onCancel} />
+    )],
+    ['the captured run panel', (onCancel) => (
+      <CapturedRunModal runId={null} label="Viewer" command="viewer.exe" exePath="viewer.exe" onClose={onCancel} />
+    )],
+    ['the note dialog, with a note half written', (onCancel) => (
+      <NoteDialog configId="cfg" onSave={noop} onCancel={onCancel} />
+    )],
+    ['the command dialog, with a button half made', (onCancel) => (
+      <CommandDialog onConfirm={noop} onCancel={onCancel} />
+    )],
+  ]
+  for (const [name, layer] of sessionAreaDialogs) {
+    it(`${name}, left open in the session area, then Ctrl+Tab to a page: Escape in a page field reaches it, and it stays open`, () => {
+      ;(window as any).electronAPI = {
+        exe: { onRunData: () => noop, onRunExit: () => noop, releaseRun: () => Promise.resolve(), cancelRun: () => Promise.resolve() },
+        notes: { load: () => Promise.resolve('') },
+      }
+      const onCancel = vi.fn()
+      hiddenThenShown({ in: 'session-area', layer: layer(onCancel), acted: () => onCancel.mock.calls.length })
+    })
+  }
+
+  it('the Insights run confirm (useClickOutside) left open, then Ctrl+1 to a session: Escape in the terminal reaches it, and the run is not cancelled', () => {
+    const onCancel = vi.fn()
+    const trigger = { current: null }
+    hiddenThenShown({
+      in: 'page',
+      layer: <CodexRunConfirm choice={{ value: 'codex:a', provider: 'codex', id: 'a', label: 'Work', disabled: false, needsAck: true, external: false } as any} onRun={noop} onCancel={onCancel} trigger={trigger} />,
+      acted: () => onCancel.mock.calls.length,
+    })
+  })
+
+  it('the Cloud Agents page\'s agent menu left open, then Ctrl+1 to a session: Escape in the terminal reaches it, and the menu stays', () => {
+    ;(window as any).electronAPI = { cloudAgent: { onStatusChanged: () => noop, onOutputChunk: () => noop } }
+    useCloudAgentStore.setState({ agents: [{ id: 'ca-1', name: 'Fix the build', description: 'D', projectPath: 'demo', status: 'completed', createdAt: 1, output: '', cost: null }] as any, selectedAgentId: null, error: null })
+    try {
+      const terminalKey = vi.fn()
+      const at = (view: 'sessions' | 'memory') => <Shell view={view} session={<TerminalStandIn onKey={terminalKey} />} page={<CloudAgentsPage />} />
+      const menuOpen = () => (container.textContent ?? '').includes('Copy Description')
+      mount(at('memory'))
+      const card = [...container.querySelectorAll('[data-testid="memory-page"] *')].find((el) => el.textContent === 'Fix the build')!
+      act(() => { card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })) })
+      expect(menuOpen()).toBe(true)
+
+      mount(at('sessions'))
+      const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
+      expect(terminalKey).toHaveBeenCalledTimes(1)
+      expect(e.defaultPrevented).toBe(false)
+      expect(menuOpen(), 'the hidden menu stays open').toBe(true)
+
+      mount(at('memory'))
+      pressEscapeOn(document.body)
+      expect(menuOpen()).toBe(false)
+    } finally {
+      useCloudAgentStore.setState({ agents: [], selectedAgentId: null, error: null })
+    }
+  })
+
+  it('the usage popover: drawn in a hidden tab it takes no Escape; portalled as the chip draws it (<PortalOnScreen>), it stays on screen and does', () => {
+    const onClose = vi.fn()
+    const popover = <AiUsagePopover open onClose={onClose} />
+    mount(<TabOnScreen shown={false}>{popover}</TabOnScreen>)
+    pressEscapeOn(document.body)
+    expect(onClose).not.toHaveBeenCalled()
+    mount(<></>)
+    mount(<TabOnScreen shown={false}><PortalOnScreen>{popover}</PortalOnScreen></TabOnScreen>)
+    pressEscapeOn(document.body)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('a focus-trapped dialog (useFocusTrap) left open on a hidden page takes no Escape; on its page it does', () => {
+    const onEscape = vi.fn()
+    function Trapped() {
+      const ref = React.useRef<HTMLDivElement>(null)
+      useFocusTrap(ref, true, onEscape)
+      return <div ref={ref}><button type="button">Close</button></div>
+    }
+    hiddenThenShown({ in: 'page', layer: <Trapped />, acted: () => onEscape.mock.calls.length })
+  })
+
+  it('the account dialog, portalled onto document.body, still keeps Tab inside it after its Settings tab is hidden ({ onBody: true })', () => {
+    const modal = (shown: boolean) => (
+      <TabOnScreen shown={shown}>
+        <AccountsModal labelledBy="t" testId="acct-modal">
+          <h2 id="t">Add account</h2>
+          <button type="button" data-testid="first">First</button>
+          <button type="button" data-testid="last">Last</button>
+        </AccountsModal>
+      </TabOnScreen>
+    )
+    mount(modal(true))
+    mount(modal(false))
+    const last = document.querySelector<HTMLButtonElement>('[data-testid="last"]')!
+    act(() => { last.focus() })
+    const e = pressOn(last, 'Tab')
+    expect(e.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(document.querySelector('[data-testid="first"]'))
   })
 })
 
@@ -284,6 +518,12 @@ describe('a portal onto document.body stays on screen when its tab is hidden, so
 
 describe('App.tsx marks every kept-mounted tab with the condition that shows it', () => {
   const app = readFileSync(resolve(process.cwd(), 'src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
+
+  it('Escape closes the active session\'s browser pane only while the session area is the tab on screen', () => {
+    // Behind a page tab the pane is already hidden, so there is nothing to
+    // escape from; an Escape pressed in a page's field must not close it.
+    expect(app).toContain("const activeSessionHasWebview = view === 'sessions' && !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen")
+  })
 
   it('the session area: one condition for its display and for TabOnScreen', () => {
     expect(app).toContain("const sessionsShown = view === 'sessions'")

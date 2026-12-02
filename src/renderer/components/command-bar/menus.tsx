@@ -1,5 +1,5 @@
 import React from 'react'
-import { useMenuOccludesNativePanes, useOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import type { CustomCommand, CommandSection, CommandBand } from '../../stores/commandStore'
 import type { CoreToolId, CommandBarOverflow } from '../../stores/commandBarStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
@@ -450,11 +450,17 @@ export function ConfirmCard({ title, body, actions, onCancel, testId }: {
   actions: Array<{ label: string; onClick: () => void; primary?: boolean; danger?: boolean; disabled?: boolean; testId?: string }>
   onCancel: () => void; testId?: string
 }) {
+  // Drawn in its tab (the session area's command bar, Settings' Commands page),
+  // which stays mounted while another tab shows. Left open there it cannot be
+  // seen, so it hears no Escape: the key belongs to the terminal or page in
+  // front, and the confirm must not cancel itself unseen (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   React.useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onCancel])
+  }, [onCancel, onScreen])
   // Window-covering confirm with its own backdrop (not DialogOverlay): hold the
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()

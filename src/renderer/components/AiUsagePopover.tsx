@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useGitHubStore } from '../stores/githubStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useClaudeOff, CLAUDE_OFF_ACCOUNTS_LINE } from '../lib/claudeOff'
 import { usesCodex } from '../onboarding/provider-choice'
 import { formatCredits, formatBilledUsd, selectUsagePool } from '../lib/ai-usage-format'
@@ -164,8 +164,12 @@ function AiUsagePopoverBody({
     setEntered(false)
   }, [open])
 
+  // The chip portals it inside <PortalOnScreen>, so it stays on screen (and
+  // keeps its keys) when the session area is hidden. Drawn in a tab instead,
+  // it would hear nothing while that tab is hidden (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
-    if (!open) return
+    if (!open || !onScreen) return
     const onDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement
       // The chip owns its own toggle; ignore clicks on it so the toggle isn't
@@ -188,7 +192,7 @@ function AiUsagePopoverBody({
       document.removeEventListener('keydown', onKey)
       window.removeEventListener('resize', onResize)
     }
-  }, [open, onClose])
+  }, [open, onClose, onScreen])
 
   // Fixer 8b (IdentityOverflow's keyboard handling): focus moves into the
   // popover when it opens, so its buttons are reachable from the keyboard (it

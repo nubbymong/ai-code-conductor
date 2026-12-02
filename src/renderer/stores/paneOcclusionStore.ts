@@ -43,8 +43,10 @@ import type { ViewType } from '../types/views'
  * or popover left open in one is still mounted after a keyboard tab switch
  * (Ctrl+Tab, Ctrl+1-9); App.tsx marks each kept-mounted tab with
  * `<TabOnScreen>`, and a registration inside a hidden one holds nothing (see
- * TabOnScreen). Escape follows the same rule: useDialogEscape hears nothing
- * from a hidden tab (useSurfaceOnScreen). Which session's pane may paint is
+ * TabOnScreen). Keys follow the same rule: useDialogEscape, useFocusTrap,
+ * useClickOutside and every hand-written key listener of a layer drawn in a
+ * tab hear nothing from a hidden one (useSurfaceOnScreen; the architecture
+ * guard holds each listener to it). Which session's pane may paint is
  * NOT this store's job: that stays on the pane's `isActive` prop, per session.
  */
 interface PaneOcclusionState {
@@ -153,8 +155,11 @@ export interface OcclusionOptions {
  * Can the surface this component draws be seen right now? It can unless it is
  * drawn inside a hidden tab (TabOnScreen) and does not portal out of it
  * (`{ onBody: true }`). Everything that acts for a surface that may be left
- * open in a kept-mounted tab asks this: the pane flags below, and Escape
- * (useDialogEscape), which a hidden drawer must not swallow.
+ * open in a kept-mounted tab asks this: the pane flags below, and every key
+ * listener (useDialogEscape, useFocusTrap, useClickOutside, the menus' and
+ * pickers' own), which a hidden layer must not take: an Escape meant for the
+ * terminal in front, or a 1 typed into a page's field that the Switch account
+ * picker read as "switch to account 1".
  */
 export function useSurfaceOnScreen(opts?: OcclusionOptions): boolean {
   const tabOnScreen = useContext(TabOnScreenContext)

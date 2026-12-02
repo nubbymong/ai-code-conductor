@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCloudAgentStore, setupCloudAgentListener, agentProviderOf, agentLaunchBlockedReason } from '../stores/cloudAgentStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import type { CloudAgent, CloudAgentStatus } from '../types/electron'
 import { StatusDot, type SessionState } from './ui/StatusDot'
@@ -638,15 +638,18 @@ export default function CloudAgentsPage() {
     setupCloudAgentListener()
   }, [])
 
+  // Escape closes an open agent menu, only while this page is the tab on
+  // screen: it stays mounted behind another tab, and the key belongs to what
+  // is in front (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!contextMenu || !onScreen) return
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && contextMenu) {
-        setContextMenu(null)
-      }
+      if (e.key === 'Escape') setContextMenu(null)
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
-  }, [contextMenu])
+  }, [contextMenu, onScreen])
 
   const handleCardContextMenu = useCallback((e: React.MouseEvent, agentId: string) => {
     e.preventDefault()

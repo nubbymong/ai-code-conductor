@@ -432,7 +432,10 @@ export default function App() {
   // button and leave the user with no in-pane way out. This handler
   // runs at document level so it fires regardless of where focus is in
   // the renderer (the inner page only consumes Esc when *it* has focus).
-  const activeSessionHasWebview = !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen
+  // Only while the session area is the tab on screen: behind a page tab the
+  // pane is already hidden (nothing can be buried), and an Escape pressed in a
+  // page's field must not close the session's browser pane unseen.
+  const activeSessionHasWebview = view === 'sessions' && !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen
   const closeActiveWebview = useCallback(() => {
     if (!activeSessionId) return
     useWebviewStore.getState().setOpen(activeSessionId, false)

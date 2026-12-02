@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T04:43:11.043Z",
-  "head": "da192cd83a002daa5350443b113c8d0602539684",
-  "tree": "baf27a56018491c93233cd06d859da6a68bf7cd7",
+  "generatedAt": "2026-12-02T06:41:47.931Z",
+  "head": "e93b7e9fb2f744a205420a29602744d4ab645ca1",
+  "tree": "4c3107aaaec1359b903503f1bba85b6586981b44",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4217,
-  "excludedFileCount": 694,
-  "scannedFileCount": 3523,
+  "trackedFileCount": 4224,
+  "excludedFileCount": 695,
+  "scannedFileCount": 3529,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1231,
-  "pathDigest": "067f48f937335e74411b63d3d947ca3351ab357b13668163d023df55a00678d2",
+  "matchedPathCount": 1234,
+  "pathDigest": "b9f9e959225ec75d2160e3142c8744a68dfb52394188b4d586437388293d07c6",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -5226,6 +5226,13 @@
       "lineCount": 39
     },
     {
+      "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",
       "predicates": [
         "P13"
@@ -9256,6 +9263,20 @@
         "P13"
       ],
       "lineCount": 17
+    },
+    {
+      "path": "tests/unit/renderer/switch-account-picker-hidden-tab.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/tab-on-screen.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/terminal-line-selection.test.ts",

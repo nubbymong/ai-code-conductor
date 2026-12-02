@@ -199,7 +199,9 @@ export function AccountsModal({ labelledBy, testId, overlayTestId, width, role =
   children: React.ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
-  useFocusTrap(panelRef, true)
+  // onBody: the modal portals onto document.body (below), so it stays on
+  // screen when the Settings tab is hidden, and this hook runs outside it.
+  useFocusTrap(panelRef, true, undefined, { onBody: true })
   useEffect(() => {
     panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
   }, [focusKey])

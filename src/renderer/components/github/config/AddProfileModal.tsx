@@ -62,8 +62,10 @@ export default function AddProfileModal({ onClose }: Props) {
   // useDialogEscape here. One caveat: the trap listens on `document` in the
   // bubble phase, so while the device flow below is up -- it calls
   // useDialogEscape, which is window-capture -- Escape cancels the OAuth poll
-  // and leaves this dialog open. Innermost wins, deliberately.
-  useFocusTrap(dialogRef, true, onClose)
+  // and leaves this dialog open. Innermost wins, deliberately. onBody: the
+  // dialog below portals onto document.body, so it stays on screen when the
+  // Settings tab is hidden, and this hook runs outside that portal.
+  useFocusTrap(dialogRef, true, onClose, { onBody: true })
 
   const startOAuth = async () => {
     setStarting(true)

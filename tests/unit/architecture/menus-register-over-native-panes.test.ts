@@ -51,13 +51,27 @@
 // is accepted only from a component that portals, so it cannot be used to
 // dodge the tab rule.
 //
-// ESCAPE. The same rule holds for the Escape key: useDialogEscape hears
-// nothing while its tab is hidden (a drawer left open there would swallow the
-// Escape meant for the terminal in front and close itself unseen), so a
-// component that calls it and portals what it draws, or renders a component
-// that does (AccountsModal's callers: the hook runs in the dialog's own
-// component, OUTSIDE the portal's <PortalOnScreen>), passes `{ onBody: true }`
-// as its fourth argument, and only such a component may.
+// ESCAPE. The same rule holds for the Escape key: useDialogEscape and
+// useFocusTrap hear nothing while their tab is hidden (a drawer left open there
+// would swallow the Escape meant for the terminal in front and close itself
+// unseen). A component whose OWN surface is portalled onto document.body stays
+// on screen when its tab hides, and its hook runs in its own body, OUTSIDE the
+// portal's <PortalOnScreen>: so it passes `{ onBody: true }` as the hook's
+// fourth argument, and only such a component may. Its own surface is
+// portalled when it calls createPortal itself (AddProfileModal, AccountsModal),
+// or renders, directly, a wrapper that portals its `children` (AccountsModal's
+// callers). Rendering a component that portals only ITS OWN content (a RowMenu,
+// the usage chip's popover) does not count: that leaves the caller in its tab.
+//
+// KEYS. Every hand-written key listener (`addEventListener('keydown' | 'keyup'
+// | 'keypress', ...)`) under src/renderer, in .ts and .tsx alike, belongs to a
+// component or hook that asks `useSurfaceOnScreen()` and adds no listener
+// while it is false (a layer left open in a hidden, kept-mounted tab must not
+// take keys meant for the tab in front: the Switch account picker switched
+// the account on a 1 typed into a page's field), or that portals itself and
+// holds with `{ onBody: true }` (it stays on screen when its tab hides), or is
+// listed in KEYS_OUTSIDE_TABS with why: drawn outside every tab, or an
+// app-wide shortcut meant to work from any tab.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -105,6 +119,64 @@ const PINNED: Record<string, number> = {
   'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': 3, // the dialog card and the two frames around it: held while first-run or expanded; the collapsed help card is a corner card the app stays usable beside, deliberately NOT held
 }
 
+/**
+ * Hand-written key listeners that may hear keys from any tab, each with why:
+ * the component or hook is drawn outside every tab (the window-level overlays,
+ * the sidebar, the tab strip, the footer), or the listener is an app-wide
+ * shortcut, or it already acts only for what is on screen by its own test.
+ * Keyed `<path from the repo root>#<the component, hook or function that adds
+ * it>`, and pinned to how many such listeners it adds, so one added later is
+ * looked at too.
+ */
+const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
+  'src/renderer/App.tsx#App': { listeners: 1, why:
+    "the app itself, outside every tab; its one listener (Escape closes the active session's browser pane) acts only while the session area is the tab on screen (view === 'sessions')" },
+  'src/renderer/hooks/useKeyboardShortcuts.ts#useKeyboardShortcuts': { listeners: 2, why:
+    'the app-wide shortcuts (Ctrl+Tab, Ctrl+1-9, Ctrl+T, Ctrl+W, Ctrl+B, the glyph capture and repaint chords): meant to work from any tab; the repaint chord picks the terminal on screen itself' },
+  'src/renderer/components/Sidebar.tsx#Sidebar': { listeners: 1, why:
+    'the sidebar, outside every tab: its New config and Rename session shortcuts are app-wide' },
+  'src/renderer/components/github/GitHubPanel.tsx#GitHubPanel': { listeners: 1, why:
+    'Ctrl+/ toggles the GitHub panel, an app-wide shortcut the tips library documents as working from anywhere in the app' },
+  'src/renderer/components/TabBar.tsx#TabBar': { listeners: 1, why:
+    "the tab strip's own right-click menu: the strip is outside every tab and always on screen" },
+  'src/renderer/components/TipCard.tsx#TipCard': { listeners: 1, why:
+    'the tip card: a window-level card App draws outside every tab' },
+  'src/renderer/components/GuidedTour.tsx#GuidedTour': { listeners: 1, why:
+    'the guided tour: a window-level overlay App draws outside every tab' },
+  'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': { listeners: 1, why:
+    'the walkthrough: a window-level overlay App draws outside every tab' },
+  'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': { listeners: 1, why:
+    'the End notice: a window-level dialog App draws outside every tab, above every other dialog' },
+  'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': { listeners: 1, why:
+    "the dock's hide confirm, opened from the sidebar dock: a window-level modal outside every tab" },
+  'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': { listeners: 1, why:
+    "the footer's account overflow: the footer is outside every tab and always on screen" },
+  'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': { listeners: 1, why:
+    "the sidebar rail's config-load notice: the rail is outside every tab and always on screen" },
+  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': { listeners: 3, why:
+    'the Codex introduction: a window-level page App draws outside every tab' },
+  'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': { listeners: 1, why:
+    'a window-level onboarding page App draws outside every tab' },
+  'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': { listeners: 1, why:
+    'a window-level onboarding page App draws outside every tab' },
+  'src/renderer/onboarding/contain-focus.ts#useContainFocus': { listeners: 1, why:
+    'Tab containment for the window-level dialogs and onboarding pages (CloseDialog, SshCloseDialog, the End notice, OnboardingShell); a surface that is not on screen has no tab stops and traps nothing' },
+  'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings': { listeners: 1, why:
+    "the terminal's copy and paste chords: each terminal acts only while it is the active, shown one (opts.isActive) and no modal is open" },
+  'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage': { listeners: 1, why:
+    "the Snap overlay's own window, not the app window: it has no tabs" },
+  'src/renderer/components/DebugPanel.tsx#DebugPanel': { listeners: 1, why:
+    'not mounted anywhere in the app: nothing imports it' },
+  'src/renderer/components/AgentCanvasPane.tsx#CanvasSurface': { listeners: 2, why:
+    'Agent Canvas, which this change may not touch. The zoom chord acts only with focus inside the pane or the pointer over it, which a hidden pane cannot have; the Escape and ArrowUp listener acts on a canvas in a hidden session too, left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
+  'src/renderer/components/CanvasEvidenceRecall.tsx#CanvasEvidenceRecall': { listeners: 1, why:
+    'Agent Canvas, which this change may not touch: its arrow keys step evidence in a canvas in a hidden session too; left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
+  'src/renderer/components/CanvasHistoryControl.tsx#CanvasHistoryControl': { listeners: 1, why:
+    'Agent Canvas, which this change may not touch: Escape closes its history menu in a hidden session too; left for a canvas change (see the 2026-12-02 CONTEXT.d fragment)' },
+  'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary': { listeners: 1, why:
+    "Agent Canvas, which this change may not touch: its / and Escape act only on the library's own search box, which a hidden tab cannot focus, and / is taken from no field" },
+}
+
 type N = { type: string; loc?: { start: { line: number } }; [k: string]: any }
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'range'])
 
@@ -123,7 +195,8 @@ function walk(node: N, visit: (n: N, ancestors: N[]) => void, ancestors: N[] = [
 function parseTsx(code: string, label: string): N {
   let file: { program: N; errors?: Array<{ message?: string }> }
   try {
-    file = parse(code, { sourceType: 'module', plugins: ['typescript', 'jsx'], errorRecovery: true }) as unknown as typeof file
+    const plugins: Array<'typescript' | 'jsx'> = label.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript']
+    file = parse(code, { sourceType: 'module', plugins, errorRecovery: true }) as unknown as typeof file
   } catch (err) {
     throw new Error(`${label}: the parser could not read it: ${(err as Error).message}`)
   }
@@ -131,14 +204,27 @@ function parseTsx(code: string, label: string): N {
   return file.program
 }
 
-function tsxFiles(dir: string): string[] {
+function sourceFiles(dir: string, keep: (name: string) => boolean): string[] {
   const out: string[] = []
   for (const name of readdirSync(dir)) {
     const full = join(dir, name)
-    if (statSync(full).isDirectory()) out.push(...tsxFiles(full))
-    else if (name.endsWith('.tsx')) out.push(full)
+    if (statSync(full).isDirectory()) out.push(...sourceFiles(full, keep))
+    else if (keep(name)) out.push(full)
   }
   return out
+}
+const tsxFiles = (dir: string) => sourceFiles(dir, (n) => n.endsWith('.tsx'))
+/** Every .ts and .tsx under a folder, type declarations aside. */
+const tsAndTsxFiles = (dir: string) => sourceFiles(dir, (n) => (n.endsWith('.ts') || n.endsWith('.tsx')) && !n.endsWith('.d.ts'))
+
+/** Each file parsed once: the layer scan and the key scan both read them. */
+const programs = new Map<string, N>()
+function programOf(full: string): { file: string; program: N; text: string } {
+  const file = relative(ROOT, full).split(sep).join('/')
+  const text = readFileSync(full, 'utf8')
+  let program = programs.get(full)
+  if (!program) { program = parseTsx(text, file); programs.set(full, program) }
+  return { file, program, text }
 }
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
@@ -246,15 +332,35 @@ interface Portal extends Site {
 const portals: Portal[] = []
 /** Every registration hook called with `{ onBody: true }` (filled by scan()). */
 const onBodyHolds: Site[] = []
-/** Every `useDialogEscape(...)` call, and whether it passes `{ onBody: true }` as its fourth argument (filled by scan()). */
-interface EscapeCall extends Site { onBody: boolean }
-const escapeCalls: EscapeCall[] = []
-/** The components that portal, or render one that does, to any depth (filled by scan()). */
-const reachesPortal = new Set<string>()
+/** The key hooks that take `{ onBody: true }` as their fourth argument and hear nothing while their tab is hidden. */
+const KEY_HOOKS = new Set(['useDialogEscape', 'useFocusTrap'])
+/** Every key hook call, and whether it passes `{ onBody: true }` as its fourth argument (filled by scan()). */
+interface KeyHookCall extends Site { hook: string; onBody: boolean }
+const keyHookCalls: KeyHookCall[] = []
+/** The wrappers whose createPortal content holds their own `children` (AccountsModal): what a caller hands them is drawn on document.body (filled by scan()). */
+const childPortals = new Set<string>()
+/**
+ * The components whose own surface is portalled onto document.body: they call
+ * createPortal themselves, or render a childPortals wrapper directly (filled
+ * by scan()). Not: a component that renders one that portals only its own
+ * content (RowMenu, the usage chip).
+ */
+const portalsOwnSurface = new Set<string>()
 
 const isCreatePortal = (callee: N | undefined): boolean =>
   (callee?.type === 'Identifier' && callee.name === 'createPortal') ||
   (callee?.type === 'MemberExpression' && callee.property?.type === 'Identifier' && callee.property.name === 'createPortal')
+
+/** Whether an expression holds `{children}` (or `{props.children}`) as JSX content. */
+const holdsChildren = (node: N | undefined): boolean => {
+  let found = false
+  if (node) walk(node, (n) => {
+    if (n.type !== 'JSXExpressionContainer') return
+    const e = n.expression
+    if ((e?.type === 'Identifier' && e.name === 'children') || (e?.type === 'MemberExpression' && e.property?.type === 'Identifier' && e.property.name === 'children')) found = true
+  })
+  return found
+}
 
 /** `{ onBody: true }`, written as an object literal. */
 const saysOnBody = (arg: N | undefined): boolean =>
@@ -278,8 +384,7 @@ function scan(): Scanned[] {
   /** Every component, by name, whether or not it draws a layer: what it renders, and whether it calls a hook. */
   const components: Array<{ name: string; calls: boolean; renders: Set<string> }> = []
   for (const full of tsxFiles(RENDERER)) {
-    const file = relative(ROOT, full).split(sep).join('/')
-    const program = parseTsx(readFileSync(full, 'utf8'), file)
+    const { file, program } = programOf(full)
     walk(program, (n, ancestors) => {
       if (FUNCTIONS.has(n.type)) {
         const name = functionName(n, ancestors)
@@ -290,10 +395,11 @@ function scan(): Scanned[] {
       if (isCreatePortal(n.callee)) {
         const content = n.arguments?.[0]
         portals.push({ ...site, wrapped: content?.type === 'JSXElement' && pascalNameOf(content) === 'PortalOnScreen' })
+        if (holdsChildren(content)) childPortals.add(site.component)
       } else if (n.callee?.type === 'Identifier' && HOOKS.has(n.callee.name) && saysOnBody(n.arguments?.[1])) {
         onBodyHolds.push(site)
-      } else if (n.callee?.type === 'Identifier' && n.callee.name === 'useDialogEscape') {
-        escapeCalls.push({ ...site, onBody: saysOnBody(n.arguments?.[3]) })
+      } else if (n.callee?.type === 'Identifier' && KEY_HOOKS.has(n.callee.name)) {
+        keyHookCalls.push({ ...site, hook: n.callee.name, onBody: saysOnBody(n.arguments?.[3]) })
       }
     })
     walk(program, (n, ancestors) => {
@@ -348,14 +454,11 @@ function scan(): Scanned[] {
       if ([...c.renders].some((r) => registering.has(r))) { registering.add(c.name); grew = true }
     }
   }
-  // A component reaches a portal when it portals, or renders one that does.
-  for (const p of portals) reachesPortal.add(p.component)
-  for (let grew = true; grew;) {
-    grew = false
-    for (const c of components) {
-      if (reachesPortal.has(c.name)) continue
-      if ([...c.renders].some((r) => reachesPortal.has(r))) { reachesPortal.add(c.name); grew = true }
-    }
+  // A component's own surface is portalled when it portals, or renders a
+  // wrapper that portals its children directly (one level, not to any depth).
+  for (const p of portals) portalsOwnSurface.add(p.component)
+  for (const c of components) {
+    if ([...c.renders].some((r) => childPortals.has(r))) portalsOwnSurface.add(c.name)
   }
   return [...owners.values()].map((o) => {
     const calls = o.node ? hookCalls(o.node) : 'none'
@@ -444,32 +547,150 @@ describe('a portal onto document.body keeps its hold when its tab is hidden', ()
   })
 })
 
-describe('Escape: a dialog in a hidden tab hears nothing, unless it portals out of the tab', () => {
-  const at = (s: Site) => `${s.file}#${s.component} (line ${s.line})`
+describe('Escape: a dialog in a hidden tab hears nothing, unless its own surface portals out of the tab', () => {
+  const at = (c: KeyHookCall) => `${c.file}#${c.component} (${c.hook}, line ${c.line})`
 
-  it('the scan finds the Escape callers it must (a broken scan cannot pass empty)', () => {
-    const keys = new Set(escapeCalls.map((c) => `${c.file}#${c.component}`))
-    expect(escapeCalls.length).toBeGreaterThan(15)
+  it('the scan finds the key hook callers and the portal wrappers it must (a broken scan cannot pass empty)', () => {
+    const keys = new Set(keyHookCalls.map((c) => `${c.file}#${c.component}`))
+    expect(keyHookCalls.filter((c) => c.hook === 'useDialogEscape').length).toBeGreaterThan(15)
+    expect(keyHookCalls.filter((c) => c.hook === 'useFocusTrap').length).toBeGreaterThan(3)
     for (const k of [
       'src/renderer/components/memory/MemoryReadingDrawer.tsx#MemoryReadingDrawer',
       'src/renderer/components/WindowPickerModal.tsx#WindowPickerModal',
       'src/renderer/components/settings/accounts/ManagedAccountsSection.tsx#ExternalAckDialog',
       'src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx#AddProviderAccountDialog',
       'src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx#SignInAgainDialog',
+      'src/renderer/components/settings/accounts/accounts-ui.tsx#AccountsModal',
+      'src/renderer/components/github/config/AddProfileModal.tsx#AddProfileModal',
     ]) expect(keys.has(k), k).toBe(true)
-    for (const name of ['AccountsModal', 'ExternalAckDialog', 'AddProviderAccountDialog']) expect(reachesPortal.has(name), name).toBe(true)
+    expect([...childPortals]).toEqual(['AccountsModal'])
+    for (const name of ['AccountsModal', 'AddProfileModal', 'ExternalAckDialog', 'AddProviderAccountDialog', 'SignInAgainDialog']) {
+      expect(portalsOwnSurface.has(name), name).toBe(true)
+    }
+    // Rendering a component that portals only its own content leaves the caller in its tab.
+    for (const name of ['SessionHeader', 'SessionStatusStrip', 'MemoryReadingDrawer']) expect(portalsOwnSurface.has(name), name).toBe(false)
   })
 
-  it('a component that calls useDialogEscape and portals what it draws (or renders a component that does) passes { onBody: true }', () => {
-    const missing = escapeCalls.filter((c) => reachesPortal.has(c.component) && !c.onBody).map(at)
+  it('a component whose own surface is portalled passes { onBody: true } to useDialogEscape and useFocusTrap', () => {
+    const missing = keyHookCalls.filter((c) => portalsOwnSurface.has(c.component) && !c.onBody).map(at)
     expect(
       missing,
-      'this dialog is portalled onto document.body, so it stays on screen when its tab is hidden: pass { onBody: true } as the fourth argument of useDialogEscape, or it stops closing on Escape',
+      'this component portals what it draws onto document.body (it calls createPortal, or renders a wrapper that portals its children, such as AccountsModal), so it stays on screen when its tab is hidden; its hook runs in its own body, outside the portal, and would read the hidden tab: pass { onBody: true } as the fourth argument, or it stops hearing Escape (and Tab) after a tab switch',
     ).toEqual([])
   })
 
-  it('{ onBody: true } on useDialogEscape comes only from a component that reaches a portal', () => {
-    const stray = escapeCalls.filter((c) => c.onBody && !reachesPortal.has(c.component)).map(at)
-    expect(stray, 'drop { onBody: true }: this component draws in its tab, so it must stop hearing Escape when the tab is hidden').toEqual([])
+  it('{ onBody: true } on useDialogEscape or useFocusTrap comes only from a component whose own surface is portalled', () => {
+    const stray = keyHookCalls.filter((c) => c.onBody && !portalsOwnSurface.has(c.component)).map(at)
+    expect(
+      stray,
+      'drop { onBody: true }: this component draws in its tab (rendering a RowMenu or another component that portals its own content does not move it out), so it must stop hearing keys when the tab is hidden',
+    ).toEqual([])
+  })
+})
+
+/** A hand-written `addEventListener('keydown' | 'keyup' | 'keypress', ...)` and what adds it. */
+interface KeyListener extends Site {
+  /** The component or hook that adds it asks useSurfaceOnScreen(). */
+  checks: boolean
+}
+const KEY_EVENTS = new Set(['keydown', 'keyup', 'keypress'])
+const isUseName = (name: string) => /^use[A-Z]/.test(name)
+
+/** What adds a listener: the nearest enclosing component or hook; else the nearest named function; else the module. */
+function keyOwnerOf(ancestors: N[]): { name: string; node: N | null } {
+  let named: { name: string; node: N } | null = null
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const a = ancestors[i]
+    if (!FUNCTIONS.has(a.type)) continue
+    const name = functionName(a, ancestors.slice(0, i))
+    if (!name) continue
+    if (isPascal(name) || isUseName(name)) return { name, node: a }
+    named = named ?? { name, node: a }
+  }
+  return named ?? { name: '(module)', node: null }
+}
+
+const callsSurfaceCheck = (fn: N | null): boolean => {
+  let found = false
+  if (fn) walk(fn, (n) => { if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && n.callee.name === 'useSurfaceOnScreen') found = true })
+  return found
+}
+
+/** The literal event name of an addEventListener call, if it is one. */
+const eventName = (arg: N | undefined): string | null => {
+  if (arg?.type === 'StringLiteral') return arg.value
+  if (arg?.type === 'TemplateLiteral' && (arg.expressions ?? []).length === 0) return arg.quasis?.[0]?.value?.cooked ?? null
+  return null
+}
+
+/** Every hand-written key listener under src/renderer, .ts and .tsx, and how often the plain-text search finds one. */
+function scanKeys(): { listeners: KeyListener[]; textHits: number } {
+  const listeners: KeyListener[] = []
+  let textHits = 0
+  for (const full of tsAndTsxFiles(RENDERER)) {
+    const { file, program, text } = programOf(full)
+    textHits += (text.match(/addEventListener\(['"]key(down|up|press)/g) ?? []).length
+    walk(program, (n, ancestors) => {
+      if (n.type !== 'CallExpression' || n.callee?.type !== 'MemberExpression') return
+      const prop = n.callee.property
+      if (prop?.type !== 'Identifier' || prop.name !== 'addEventListener') return
+      const event = eventName(n.arguments?.[0])
+      if (!event || !KEY_EVENTS.has(event)) return
+      const owner = keyOwnerOf(ancestors)
+      listeners.push({ file, component: owner.name, line: n.loc?.start.line ?? 0, checks: callsSurfaceCheck(owner.node) })
+    })
+  }
+  return { listeners, textHits }
+}
+
+const keyScan = scanKeys()
+const keyOwner = (l: KeyListener) => `${l.file}#${l.component}`
+/** A component that portals itself and holds with { onBody: true } (RowMenu, the identity editor) stays on screen when its tab hides. */
+const portalledHolds = new Set(onBodyHolds.map((h) => `${h.file}#${h.component}`).filter((k) => portals.some((p) => `${p.file}#${p.component}` === k)))
+/** The listeners that may hear keys from a hidden tab: no check, not on the body, not allowed. */
+const unchecked = keyScan.listeners.filter((l) => !l.checks && !portalledHolds.has(keyOwner(l)))
+
+describe('keys: a hand-written key listener acts only while what it belongs to is on screen', () => {
+  it('the scan finds the key listeners it must (a broken scan cannot pass empty)', () => {
+    const owners = new Set(keyScan.listeners.map(keyOwner))
+    for (const k of [
+      'src/renderer/components/ToolbarPopup.tsx#ToolbarPopup',
+      'src/renderer/components/command-bar/menus.tsx#ConfirmCard',
+      'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
+      'src/renderer/components/command-bar/BroadcastChooser.tsx#BroadcastChooser',
+      'src/renderer/components/ui/Dialog.tsx#useDialogEscape',
+      'src/renderer/hooks/useFocusTrap.ts#useFocusTrap',
+      'src/renderer/hooks/useClickOutside.ts#useClickOutside',
+      'src/renderer/hooks/useKeyboardShortcuts.ts#useKeyboardShortcuts',
+      'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings',
+      'src/renderer/components/ui/RowMenu.tsx#RowMenu',
+    ]) expect(owners.has(k), k).toBe(true)
+    expect(keyScan.listeners.length).toBeGreaterThan(35)
+    // The plain-text search a person would run finds no listener the parse misses.
+    expect(keyScan.listeners.length).toBeGreaterThanOrEqual(keyScan.textHits)
+    expect(portalledHolds.has('src/renderer/components/ui/RowMenu.tsx#RowMenu')).toBe(true)
+  })
+
+  it('every one asks useSurfaceOnScreen(), portals itself with { onBody: true }, or is listed as outside every tab or app-wide, with why', () => {
+    const offenders = unchecked
+      .filter((l) => !(keyOwner(l) in KEYS_OUTSIDE_TABS))
+      .map((l) => `${keyOwner(l)} (line ${l.line})`)
+    expect(
+      offenders,
+      'this key listener still hears keys while its tab is hidden (a layer left open in a kept-mounted tab after Ctrl+Tab): read const onScreen = useSurfaceOnScreen() in this component or hook and add no listener while it is false (onScreen in the effect deps), or route Escape through useDialogEscape; if it is drawn outside every tab or is an app-wide shortcut, list it in KEYS_OUTSIDE_TABS with why',
+    ).toEqual([])
+  })
+
+  it('every KEYS_OUTSIDE_TABS entry still names one that adds exactly that many key listeners with no check', () => {
+    const counts = new Map<string, number>()
+    for (const l of unchecked) counts.set(keyOwner(l), (counts.get(keyOwner(l)) ?? 0) + 1)
+    const wrong = Object.entries(KEYS_OUTSIDE_TABS)
+      .filter(([k, e]) => counts.get(k) !== e.listeners)
+      .map(([k, e]) => `${k}: ${counts.get(k) ?? 0} unchecked key listener(s), listed at ${e.listeners}`)
+    expect(
+      wrong,
+      'a key listener was added to (or taken from) a listed component: check the new one is also outside every tab or app-wide (or give it the on-screen check), then update the count; remove an entry whose component now asks useSurfaceOnScreen()',
+    ).toEqual([])
+    for (const [k, e] of Object.entries(KEYS_OUTSIDE_TABS)) expect(e.why.trim().length, k).toBeGreaterThan(20)
   })
 })

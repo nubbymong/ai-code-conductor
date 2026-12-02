@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "067f48f937335e74411b63d3d947ca3351ab357b13668163d023df55a00678d2",
-  "manifestHead": "da192cd83a002daa5350443b113c8d0602539684",
+  "manifestPathDigest": "b9f9e959225ec75d2160e3142c8744a68dfb52394188b4d586437388293d07c6",
+  "manifestHead": "e93b7e9fb2f744a205420a29602744d4ab645ca1",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7550,6 +7550,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 (aicc_planning#501): menus, popovers and key listeners step aside for the native panes and hear no keys from a hidden tab; the guard names Codex only for the window-level Codex introduction and onboarding pages it allows, with no legacy Codex code path (WP1.68); tests/unit/architecture/menus-register-over-native-panes.test.ts",
+      "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",
       "predicates": [
         "P13"
@@ -13135,6 +13145,26 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5) test (tests/unit/renderer/strip-usage-consistency.test.ts): the strip reads Weekly, D2, the placeholder for any reporting provider and the Q1.5 cost wording (WP1.68)",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/switch-account-picker-hidden-tab.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 (aicc_planning#501): the status strip's Switch account picker left open behind a page tab takes no key; the test names Codex only to stand in for the strip's review-count hook, with no legacy Codex code path (WP1.68); tests/unit/renderer/switch-account-picker-hidden-tab.test.tsx",
+      "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/renderer/tab-on-screen.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 (aicc_planning#501): a layer left open in a hidden tab holds no pane flag and takes no key; the test names Codex only for the Insights run confirm of a Codex account, with no legacy Codex code path (WP1.68); tests/unit/renderer/tab-on-screen.test.tsx",
+      "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
     },
     {
       "path": "tests/unit/renderer/terminal-line-selection.test.ts",
