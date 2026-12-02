@@ -11,8 +11,9 @@
  *   variable the holder sets; with `ok` the tab's paste is served: Alt+V from
  *   outside the terminal sends the picture by file.put, then types only
  *   Ctrl+V, and once Codex shows [Image #1] on the holder's screen (the
- *   stricter check: the footer names the tab's own model), the sentence and
- *   Enter;
+ *   stricter check: the footer names the tab's own model once Codex has
+ *   reported it after a turn, and before that any model with one of Codex's
+ *   levels), the sentence and Enter;
  * - a holder that made no socket (`not-private`), or one from before it (no
  *   `wayland` offered, so the field is not sent and the launch is not
  *   refused): the session still starts, and a paste says image paste is not

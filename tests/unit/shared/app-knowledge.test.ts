@@ -2991,7 +2991,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).not.toContain('until you send your first message in that session')
     expect(all).not.toContain('about its offer of a newer model')
     // The model check that stays: once Codex has reported the session's model after a turn.
-    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it or the model the config names (just after you pick another model in Codex's picker, they wait for its next turn to report it)")
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it or the model the config names (just after you pick another model in Codex's picker, which the model pill opens, they wait for its next turn to report it, and a picture you paste with Alt+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not press Alt+V again, or the picture is pasted twice)")
     expect(remote).not.toContain("naming the session's own model once it is known")
     // The Ask Conductor on Codex entry names the questions Codex can show as askConductor.ts does.
     expect(issue('Ask Conductor on Codex cannot pass on emoji')!).toContain('so you can first answer a question Codex shows (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval).')

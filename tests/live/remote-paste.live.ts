@@ -55,7 +55,8 @@
  *      Codex runs with WAYLAND_DISPLAY set and the bus address at /dev/null,
  *      Ctrl+V is its key, and its composer reads on the holder's screen by
  *      Codex's own run screen (the stricter check: the footer names the tab's
- *      model). The run's CODEX_HOME is new to Codex, so, as on a user's first
+ *      model once Codex has reported it after a turn, and before that any
+ *      model with one of Codex's levels). The run's CODEX_HOME is new to Codex, so, as on a user's first
  *      Codex session on a machine, Codex first asks to review the app's six
  *      hooks ("Hooks need review"), then offers a newer model than the tab's;
  *      the app reads each of those screens as blocked and types nothing into
