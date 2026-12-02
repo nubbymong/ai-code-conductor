@@ -86,9 +86,12 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.26 (planning #487): the app's askpass server, which
       // tests/live/remote-password.live.ts runs under plain Node.
       import('../../../src/main/remote-helper/askpass'),
+      // and the dialogs' main side, which the live check's typed answers use.
+      import('../../../src/main/remote-helper/sign-in-dialog'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[24].AskpassBroker).toBe('function')
+    expect(typeof modules[25].SignInDialogs).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')
     expect(typeof modules[6].wireToolStreams).toBe('function')
     expect(typeof modules[7].listKept).toBe('function')

@@ -35,7 +35,9 @@ import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { RemoteMachines, fileStore } from '../remote-helper/machines'
 import { bundledHelperPaths, manifestSha256For, readBundledLinuxHelpers } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
-import { AskpassBroker, savedPasswordFor, sshNames } from '../remote-helper/askpass'
+import { AskpassBroker, savedPasswordFor, sshNames, windowsShortPath } from '../remote-helper/askpass'
+import { SignInDialogs } from '../remote-helper/sign-in-dialog'
+import * as path from 'path'
 import { loadCredential } from '../credential-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
@@ -144,6 +146,17 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   const where = { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }
   const recordsFile = instanceRecordPath('remote-machines.json', { isPackaged: app.isPackaged, userData: () => app.getPath('userData') })
   let machines: RemoteMachines | null = null
+  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the
+  // session helper's ssh asks the user for, shown in the app window and
+  // answered from it only (IPC.REMOTE_SIGN_IN_ANSWER below).
+  const signInDialogs = new SignInDialogs({
+    send: (ask) => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) return false
+      win.webContents.send(IPC.REMOTE_SIGN_IN_ASK, ask)
+      return true
+    },
+  })
   if (platform === 'win32' && recordsFile) {
     // 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
     // password signs in with it through the app's askpass: this computer's
@@ -156,8 +169,15 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       program: () => bundledHelperPath(where),
       password: (t) => savedPasswordFor(readConfig('configs'), t, loadCredential),
       names: sshNames((file, args, o, cb) => { execFile(file, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => sshProgram(), () => sshEnv(process.env)),
+      // Probe P2: an app folder whose name has a letter outside ASCII is given to ssh by its short (8.3) name.
+      shortPath: windowsShortPath((shell, args, o, cb) => { execFile(shell, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => {
+        const root = process.env.SystemRoot
+        return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
+      }),
+      ask: (q) => signInDialogs.ask(q),
       log: logInfo,
     })
+    void signIn.warm().catch(() => { /* problem() says why */ })
     const runner = nodeSshRunner(() => sshProgram(), undefined, signIn)
     // The local ssh's version for the route's first tab, read only while the switch is on.
     // Asked after this returns, and never able to fail the doors' registration.
@@ -237,6 +257,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     first.unref?.()
   }
   const refuse = (message: string): RemoteActionResult => ({ ok: false, message })
+
+  // 2.1.3-beta.26 (planning #487): the user's answer to one sign-in question, from the app window only.
+  ipcMain.handle(IPC.REMOTE_SIGN_IN_ANSWER, (event, a: unknown): boolean => {
+    if (!trusted(event)) { logWarn('[machines] a sign-in answer refused: not the app window'); return false }
+    return signInDialogs.answer(a)
+  })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_STATE, async (event): Promise<RemoteMachinesState> => {
     const switchOn = savedSettings()?.[REMOTE_SESSIONS_SETTING] === true

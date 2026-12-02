@@ -24,6 +24,10 @@
  *   REMOTE_HELPER_BIN       the static Linux helper: the program ssh runs as its askpass,
  *                           and the helper Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
+ *   REMOTE_PASSPHRASE_HOST  an ~/.ssh/config alias of the key sshd that offers one key only,
+ *                           a key with a passphrase (the job makes both)
+ *   REMOTE_PASSPHRASE_FILE  a file holding that key's passphrase (0600), read
+ *                           here as the password file is
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
  *
  * In order: the control (a key-only ssh to that port is refused, so what
@@ -35,25 +39,38 @@
  * Check says the machine did not take it, the next automatic ssh signs in by
  * key only (no askpass, so no password goes) and says why, the next Check
  * tries it again, and the right one signs in; a name of the machine whose host key is not known here: no
- * password released and known_hosts unchanged; Remove. The password is in
- * no argument and no environment variable of any ssh started, and in no log
- * line.
+ * password released and known_hosts unchanged; a password the user types
+ * for a config that keeps none (the dialog stood in for): an automatic step
+ * asks nothing, Check asks once, and with Keep a later automatic step signs
+ * in with it and asks nothing; a key with a passphrase: an automatic step
+ * asks nothing and its key sign-in fails, the user's press asks for that
+ * key's passphrase and the ssh signs in with it, and without Keep the next
+ * automatic step asks nothing again; Remove. The password and the passphrase
+ * are in no argument and no environment variable of any ssh started, and in
+ * no log line.
  *
  * What it cannot reach (each named in the job's comment): the Windows ssh
  * client and the app's named pipe (the CI runner is Linux: the unit tests
  * hold the pipe's server; the helper's Windows askpass is compiled and unit
  * tested by the Helper job), an app folder whose name has a letter outside
- * ASCII (refused before ssh, unit tested), an OpenSSH older than 8.4 (the
- * runner has a newer one; refused before ssh, unit tested), a host that
- * offers keyboard-interactive sign-in only (refused by the argv: password
- * and key only), and a key with a passphrase (not answered, by design).
+ * ASCII (given to ssh by its 8.3 short name; unit tested with cmd.exe's
+ * answer stood in), an OpenSSH older than 8.4 (the runner has a newer one;
+ * key sign-in as before, unit tested), a host that offers
+ * keyboard-interactive sign-in only (refused by the argv: password and key
+ * only), and the app's dialog itself (the check answers in its place). Not
+ * run over this sshd: an SSH Persistent tab's detach and re-attach, and a
+ * Claude Code tab. Each starts its ssh through the same two calls the
+ * Terminal only tab here does (runScript and openScriptStream, each given
+ * its sign-in per ssh, whatever the tab), and the device and paste checks
+ * run those tabs over the key sshd; what differs per tab kind is above the
+ * ssh, not in its sign-in.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFile, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { AskpassBroker, ASKPASS_TEXT, sshNames } from '../../src/main/remote-helper/askpass'
+import { AskpassBroker, ASKING_WINDOW_MS, ASKPASS_TEXT, sshNames } from '../../src/main/remote-helper/askpass'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { execArgv, newNonce, nodeSshRunner, runScript, sshEnv, sshFailure, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remotePlainLaunchSpec } from '../../src/main/remote-helper/session'
@@ -87,6 +104,19 @@ let broker: AskpassBroker
 let runner: SshRunner
 let machines: RemoteMachines
 let machine: RemoteMachineRecord
+/** The key with a passphrase's machine: the job's ~/.ssh/config alias of the key sshd. */
+let ppTarget: SshTarget
+/** That key's passphrase, read from its file; never written anywhere. */
+let passphrase = ''
+/** While true, no config keeps a password for the password sshd (a password the user types). */
+let typed = false
+/** The stand-in for the app's dialog: each question it was asked, and what the user answers. */
+const asked: Array<{ kind: string; subject: string; firstConnection: boolean }> = []
+let reply: () => { answer: string; keep: boolean } | null = () => null
+/** Added to the clock the askpass server reads: past ASKING_WINDOW_MS, a step is automatic again. */
+let skew = 0
+/** One exec of the helper's version on a machine, as the app's automatic steps run one. */
+const versionOn = (t: SshTarget) => runScript(runner, t, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256])
 
 function memoryStore(): MachineStore {
   let v: unknown = null
@@ -108,8 +138,11 @@ const KNOWN_HOSTS = path.join(os.homedir(), '.ssh', 'known_hosts')
 const ssh = () => 'ssh'
 
 beforeAll(async () => {
-  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host: string; user: string }
+  const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host: string; user: string; port: number }
   target = { host: hosts.host, port: Number(need('REMOTE_PASSWORD_PORT')), user: hosts.user }
+  ppTarget = { host: need('REMOTE_PASSPHRASE_HOST'), port: Number(hosts.port), user: hosts.user }
+  passphrase = fs.readFileSync(need('REMOTE_PASSPHRASE_FILE'), 'utf8').replace(/\r?\n$/, '')
+  if (passphrase.length < 16) throw new Error('the passphrase file holds no passphrase of the run')
   // The unknown-host-key case reaches this machine as `localhost`, and the
   // device folder is read on this computer: the job's own runner only.
   if (target.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s password sshd on 127.0.0.1 only')
@@ -123,7 +156,9 @@ beforeAll(async () => {
     platform: process.platform,
     program: () => path.resolve(need('REMOTE_HELPER_BIN')),
     // The run's configs: this machine's, and one that names it `localhost` (the unknown host key case).
-    password: (t) => ((t.host === target.host || t.host === 'localhost') && t.port === target.port && t.user === target.user ? { password: saved } : { none: true }),
+    password: (t) => (!typed && (t.host === target.host || t.host === 'localhost') && t.port === target.port && t.user === target.user ? { password: saved } : { none: true }),
+    ask: async (q) => { asked.push({ kind: q.kind, subject: q.subject, firstConnection: q.firstConnection }); return reply() },
+    now: () => Date.now() + skew,
     names: sshNames(execFile as never, ssh, () => sshEnv(process.env)),
     log,
     observe: (e) => { ends.push({ host: e.target.host, released: e.released, refusedPrompts: e.refusedPrompts, failed: e.failed }) },
@@ -144,12 +179,12 @@ afterAll(async () => {
   await broker?.close()
   // Nothing of the run carries the password: no argv, no environment, no log line, no reading.
   const everything = JSON.stringify({ started, logs, readings, ends })
-  const leaked = password !== '' && everything.includes(password)
+  const leaked = (password !== '' && everything.includes(password)) || (passphrase !== '' && everything.includes(passphrase))
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
     fs.writeFileSync(path.join(OUT, 'password-readings.json'), leaked ? '{"leaked":true}' : JSON.stringify({ readings, logs, ends, starts: started.length }, null, 2))
   }
-  if (leaked) throw new Error('the password was found in an argv, an environment, a log line or a reading')
+  if (leaked) throw new Error('the password or the passphrase was found in an argv, an environment, a log line or a reading')
 })
 
 describe('password sign-in through the session helper (planning #487)', () => {
@@ -259,6 +294,61 @@ describe('password sign-in through the session helper (planning #487)', () => {
     expect(started[started.length - 1].args).toContain('StrictHostKeyChecking=yes')
     expect(started[started.length - 1].args).toContain('BatchMode=no')
     expect(fs.readFileSync(KNOWN_HOSTS).equals(known)).toBe(true)
+  })
+
+  it('a password the user types, for a config that keeps none: an automatic step asks nothing, Check asks once, and with Keep a later automatic step signs in with it', async () => {
+    typed = true
+    try {
+      asked.length = 0
+      skew += ASKING_WINDOW_MS + 1
+      const before = await versionOn(target)
+      note('typed-automatic', { code: before.code, failure: sshFailure(before) })
+      expect(asked).toEqual([])
+      expect(before.code).toBe(255)
+      reply = () => ({ answer: password, keep: true })
+      const check = await machines.check(machine.did)
+      note('typed-check', { ok: check.ok, asked })
+      expect(check.ok).toBe(true)
+      expect(asked).toEqual([{ kind: 'password', subject: `${target.user}@${target.host}`, firstConnection: false }])
+      skew += ASKING_WINDOW_MS + 1
+      const later = await versionOn(target)
+      note('typed-later', { code: later.code, failure: sshFailure(later) })
+      expect(later.code).not.toBe(255)
+      expect(asked).toHaveLength(1)
+    } finally {
+      typed = false
+      reply = () => null
+    }
+  })
+
+  it('a key with a passphrase: an automatic step asks nothing and its key sign-in fails; the user\'s press asks for that key\'s passphrase and the ssh signs in with it; without Keep the next automatic step asks nothing', async () => {
+    asked.length = 0
+    skew += ASKING_WINDOW_MS + 1
+    const auto = await versionOn(ppTarget)
+    note('passphrase-automatic', { code: auto.code, failure: sshFailure(auto) })
+    expect(auto.code).toBe(255)
+    expect(asked).toEqual([])
+    expect(started[started.length - 1].args).toContain('BatchMode=yes')
+    expect(started[started.length - 1].env.SSH_ASKPASS).toBeUndefined()
+    // The user's press (Check's own retry), then its ssh.
+    broker.retry(ppTarget)
+    reply = () => ({ answer: passphrase, keep: false })
+    try {
+      const pressed = await versionOn(ppTarget)
+      note('passphrase-pressed', { code: pressed.code, failure: sshFailure(pressed), asked })
+      expect(pressed.code).not.toBe(255)
+      expect(asked).toHaveLength(1)
+      expect(asked[0].kind).toBe('passphrase')
+      expect(asked[0].subject).toContain('passphrase-key')
+      expect(started[started.length - 1].env.SSH_ASKPASS).toBe(path.resolve(need('REMOTE_HELPER_BIN')))
+      expect(started[started.length - 1].args).toContain('BatchMode=no')
+    } finally {
+      reply = () => null
+    }
+    skew += ASKING_WINDOW_MS + 1
+    const again = await versionOn(ppTarget)
+    expect(again.code).toBe(255)
+    expect(asked).toHaveLength(1)
   })
 
   it('Remove takes it away: its device folder is gone', async () => {

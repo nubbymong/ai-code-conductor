@@ -27,7 +27,11 @@
  * and password sign-in only, one password prompt, and a host key already
  * known (execArgv `password`). Where the saved password cannot be used now
  * (signIn's `keyOnly`), that ssh signs in by key exactly as before, and a
- * Permission denied says why (`signInNote`).
+ * Permission denied says why (`signInNote`). An ssh whose askpass may answer
+ * what the user types (a key's passphrase, a password no config keeps)
+ * gets the same argv, keeping accept-new on a first connection (the lease's
+ * `acceptNew`); its exec and bridge timers wait while that askpass waits on
+ * the user (waitingTimer).
  *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
@@ -111,6 +115,10 @@ export interface ExecArgvOptions {
    *  first connection's included, so a password is never sent to a key
    *  seen for the first time. */
   password?: boolean
+  /** With firstConnection and password: an askpass that gives no saved
+   *  password (a key's passphrase, a password the user types; askpass.ts):
+   *  accept-new is kept, as a key config's first connection has it. */
+  acceptNew?: boolean
 }
 
 /** The options a password sign-in adds (ExecArgvOptions.password). */
@@ -129,7 +137,7 @@ export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: stri
     if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
   }
   if (opts.password) for (const o of PASSWORD_OPTIONS) args.push('-o', o)
-  args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && !opts.password ? 'accept-new' : 'yes'}`)
+  args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && (!opts.password || opts.acceptNew === true) ? 'accept-new' : 'yes'}`)
   args.push('-p', String(target.port), '-l', target.user, '--', target.host, command)
   return args
 }
@@ -282,7 +290,7 @@ export function exitText(r: Pick<ExecResult, 'code' | 'signal'>): string {
 }
 
 /** sshFailure's words for a key sign-in the machine did not take. */
-export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (the session helper asks for no key passphrase: a key with a passphrase works only while the ssh agent holds it; a config that keeps a password signs in with it)'
+export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (for a key with a passphrase, or a password its config does not keep, press Check on the Machines page: the app asks you for it there; a config that keeps a password signs in with it)'
 
 /** An authentication or host key failure: never tried again by itself (section 11). */
 export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
@@ -298,6 +306,19 @@ async function signInFor(runner: SshRunner, target: SshTarget, version: [number,
   if (a === null) return { lease: null, keyNote: null }
   if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly }
   return { lease: a, keyNote: null }
+}
+
+/** A timer for one ssh: when it runs out while that ssh's askpass waits on
+ *  the user (a dialog, askpass.ts), it starts again instead of firing, so
+ *  the user's typing is not cut off by the exec's own limit. */
+function waitingTimer(fire: () => void, ms: number, lease: SignInLease | null): { clear(): void } {
+  let t: ReturnType<typeof setTimeout>
+  const arm = () => {
+    t = setTimeout(() => { if (lease?.waiting?.() === true) arm(); else fire() }, ms)
+    t.unref?.()
+  }
+  arm()
+  return { clear: () => clearTimeout(t) }
 }
 
 /** The note an ssh's end carries: its lease's, or, for one that signed in by
@@ -326,7 +347,7 @@ export async function runScript(
   // The target is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
-  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null }, command)
+  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
@@ -341,8 +362,7 @@ export async function runScript(
     let err = ''
     let timedOut = false
     let settled = false
-    const timer = setTimeout(() => { timedOut = true; try { child.kill() } catch { /* gone */ } }, opts.timeoutMs ?? EXEC_TIMEOUT_MS)
-    timer.unref?.()
+    const timer = waitingTimer(() => { timedOut = true; try { child.kill() } catch { /* gone */ } }, opts.timeoutMs ?? EXEC_TIMEOUT_MS, lease)
     // 2.1.3-beta.21: a stop (a review's cancel) ends ssh, so the exec closes
     // on the host and what it started there is ended (the run mode, run.rs).
     const stop = () => { try { child.kill() } catch { /* gone */ } }
@@ -357,7 +377,7 @@ export async function runScript(
     const done = (code: number | null, notStarted = false, signal?: string | null) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       opts.signal?.removeEventListener('abort', stop)
       const note = endNote(lease, keyNote, code, err)
       resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}) })
@@ -588,7 +608,7 @@ export async function openScriptStream(
     const stream = new ExecStream(child, nonce, (state) => {
       if (settled || state !== 'ok') return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       resolve({ stream, pid: child.pid, result })
     })
     // `final`: no new try will mend it (a sign-in or host key failure, a hash
@@ -596,12 +616,11 @@ export async function openScriptStream(
     const fail = (why: string, final: boolean, startError?: string) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       stream.destroy()
       reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }) }))
     }
-    const timer = setTimeout(() => fail('the machine did not answer in time', false), timeoutMs)
-    timer.unref?.()
+    const timer = waitingTimer(() => fail('the machine did not answer in time', false), timeoutMs, lease)
     stream.on('error', (e) => {
       if (child.pid === undefined) fail(SSH_NOT_STARTED, false, e.message)
       else fail(e.message, /hash check/.test(e.message))

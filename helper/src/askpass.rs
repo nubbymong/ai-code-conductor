@@ -1,6 +1,7 @@
 //! The askpass mode (2.1.3-beta.26, planning #487; protocol section 3 as
 //! built in this preview): how ssh on the app's own computer asks for the
-//! saved password of a machine whose config keeps one.
+//! saved password of a machine whose config keeps one, or for what the user
+//! types in the app (a key's passphrase, a password no config keeps).
 //!
 //! The app starts that ssh with `SSH_ASKPASS` naming this program,
 //! `SSH_ASKPASS_REQUIRE=force`, and two variables of that one ssh:
@@ -17,7 +18,8 @@
 //!
 //! What is answered is the app's decision alone (src/main/remote-helper/
 //! askpass.ts): the saved password, once per ssh, at ssh's own password
-//! prompt for that machine; never a key passphrase, a host key question or a
+//! prompt for that machine; a key's passphrase or a password the user typed
+//! in the app's dialog (or kept for the run); never a host key question or a
 //! code.
 //!
 //! The mode is chosen when `AICC_ASKPASS_TOKEN` is set and the first
@@ -41,9 +43,10 @@ pub const PROMPT_MAX: usize = 1024;
 pub const ANSWER_MAX: usize = 1024;
 /// The longest line read back: `ok `, the answer as hex, the line end.
 const LINE_MAX: usize = 3 + 2 * ANSWER_MAX + 1;
-/// How long the server has to answer (it answers at once: nothing waits on the user).
+/// How long the server has to answer: longer than the app's dialog waits on
+/// the user (90 s, shared/remote-sign-in.ts REMOTE_SIGN_IN_WAIT_MS).
 #[cfg(any(windows, target_os = "linux"))]
-const WAIT: Duration = Duration::from_secs(30);
+const WAIT: Duration = Duration::from_secs(120);
 /// The name of a Windows endpoint, before its 32 hex.
 pub const PIPE_PREFIX: &str = r"\\.\pipe\aicc-askpass-";
 /// The name of a Linux endpoint, in its private folder.

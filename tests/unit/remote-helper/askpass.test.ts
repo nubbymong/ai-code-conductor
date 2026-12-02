@@ -312,9 +312,13 @@ describe('a password the machine refused', () => {
   it('a Permission denied with nothing released is not that: the words say which prompt it did not answer, and nothing is held back', async () => {
     const { b } = broker()
     const l = await leaseOf(b)
-    expect(await ask(b, l, "Enter passphrase for key 'id_ed25519': ")).toBe('no\n')
+    expect(await ask(b, l, 'Verification code: ')).toBe('no\n')
     expect(l.end(denied)).toBe(ASKPASS_TEXT.otherPrompt)
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
+    // A passphrase on an ssh the user did not start: no dialog, and sign-in is needed.
+    const auto = await leaseOf(b)
+    expect(await ask(b, auto, "Enter passphrase for key 'id_ed25519': ")).toBe('no\n')
+    expect(auto.end(denied)).toBe(ASKPASS_TEXT.needed)
     const quiet = await leaseOf(b)
     expect(quiet.end(denied)).toBeNull()
     const fine = await leaseOf(b)

@@ -306,6 +306,25 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     killPty('route-password')
   })
 
+  it('a tab the user opens lets its machine\'s ssh ask them for a passphrase or a password; one a restore brought back does not', async () => {
+    plugIn(true)
+    const asking = vi.fn()
+    ssh.signIn = { ...signInOf(() => null), asking }
+    forgetRemoteHelperTab('route-asking')
+    expect(spawnSsh('route-asking', SSH_TAB)).toBeNull()
+    expect(isRemoteHelperTab('route-asking')).toBe(true)
+    expect(asking).toHaveBeenCalledWith({ host: 'rocky.lan', port: 22, user: 'ops' })
+    await until(() => ssh.calls.length > 0)
+    killPty('route-asking')
+    asking.mockClear()
+    forgetRemoteHelperTab('route-asking-restored')
+    noteRestoredRemoteTabs([{ id: 'route-asking-restored' }])
+    expect(spawnSsh('route-asking-restored', SSH_TAB)).toBeNull()
+    expect(isRemoteHelperTab('route-asking-restored')).toBe(true)
+    expect(asking).not.toHaveBeenCalled()
+    killPty('route-asking-restored')
+  })
+
   it('a Terminal only tab likewise', () => {
     forgetRemoteHelperTab('route-password-shell')
     plugIn(true)

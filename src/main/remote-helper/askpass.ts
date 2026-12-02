@@ -1,54 +1,76 @@
 /**
- * Password sign-in for the session helper's ssh (2.1.3-beta.26, planning
- * #487; ADR-030 probe P2; docs/remote/helper-protocol.md section 3, as built
- * in this preview).
+ * Sign-in through the app's askpass for the session helper's ssh
+ * (2.1.3-beta.26, planning #487; ADR-030 probe P2;
+ * docs/remote/helper-protocol.md section 3, as built in this preview).
  *
- * A machine whose saved SSH config keeps a password (its `hasPassword`, the
- * password itself in the credential store) is reached by every ssh the
- * remote module starts (an exec, a session's bridge) with the app's askpass:
- * `SSH_ASKPASS` names this computer's own session helper program (its
- * askpass mode, helper/src/askpass.rs), `SSH_ASKPASS_REQUIRE=force`, and two
- * variables of that one ssh: ASKPASS_ENDPOINT_ENV, this run's askpass server
- * (a named pipe on Windows; a socket in a private folder elsewhere, for the
- * CI check), and ASKPASS_TOKEN_ENV, random, that ssh's own. The password is
- * never in an argument, a variable or a file: the askpass sends the token
- * and ssh's prompt, and prints what this server answers. Nothing here logs a
- * password or a token.
+ * The ssh the remote module starts (an exec, a session's bridge) may be given
+ * the app's askpass: `SSH_ASKPASS` names this computer's own session helper
+ * program (its askpass mode, helper/src/askpass.rs), `SSH_ASKPASS_REQUIRE=
+ * force`, and two variables of that one ssh: ASKPASS_ENDPOINT_ENV, this run's
+ * askpass server (a named pipe on Windows; a socket in a private folder
+ * elsewhere, for the CI check), and ASKPASS_TOKEN_ENV, random, that ssh's
+ * own. No password or passphrase is ever in an argument, a variable or a
+ * file: the askpass sends the token and ssh's prompt, and prints what this
+ * server answers. Nothing here logs a password, a passphrase or a token.
  *
- * What is released (protocol section 3's rules, narrowed for this preview;
- * the saved password is dropped from the lease as it is released):
- *   - only the saved password of the configs whose host, port and user are
- *     the target's; configs for one target that keep different passwords
- *     release none, and say so;
- *   - only at ssh's own password prompt, `<user>@<host>'s password: `, with
- *     the target's user and its host (or the host name or host key alias its
- *     ssh configuration gives it, read with `ssh -G`), never at any other
- *     prompt: a key passphrase, a host key question, a one-time code and a
- *     keyboard-interactive prompt are refused (ssh-exec.ts also asks ssh for
- *     key and password sign-in only);
- *   - at most once per ssh, and at most ASKPASS_PROMPTS_MAX prompts read per ssh;
- *   - only on a host key already known (ssh-exec.ts: StrictHostKeyChecking=yes
- *     for such an ssh, a first connection's accept-new included);
- *   - not again for that machine and that password once the machine refused
- *     it (Permission denied after it was released), until the user presses
- *     Check or Add (retry), or the saved password changes: so automatic
- *     steps that run one after another (a reconnect, then the next) send a
- *     refused password once in all, not once each. ssh started at the same
- *     moment (several tabs re-attaching at start-up, the start-up list) can
- *     each send it once before the first refusal is known.
+ * What it answers:
+ *   - A config's saved password: only of the configs whose host, port and
+ *     user are the target's (configs for one target that keep different
+ *     passwords give none, and say so); only at ssh's own password prompt,
+ *     `<user>@<host>'s password: `, with the target's user and its host (or
+ *     the host name or host key alias its ssh configuration gives it, read
+ *     with `ssh -G`); at most once per ssh; only on a host key already known
+ *     (ssh-exec.ts: StrictHostKeyChecking=yes for such an ssh, a first
+ *     connection's included); and not again for that machine and that
+ *     password once the machine refused it (Permission denied after it was
+ *     released), until the user presses Check or Add (retry), or the saved
+ *     password changes: so automatic steps that run one after another (a
+ *     reconnect, then the next) send a refused password once in all, not
+ *     once each. ssh started at the same moment (several tabs re-attaching at
+ *     start-up, the start-up list) can each send it once before the first
+ *     refusal is known.
+ *   - What the user types (planning #487's prompts): a key's passphrase, at
+ *     ssh's own `Enter passphrase for key '<file>': `, and a password for a
+ *     machine none of whose configs keeps one, at the password prompt above.
+ *     The app asks in a dialog (deps.ask: sign-in-dialog.ts and the
+ *     renderer's RemoteSignInDialog) only for an ssh started while the user
+ *     is at that machine: within ASKING_WINDOW_MS of pressing Add or Check
+ *     (retry) or opening its tab (asking). Several ssh asking the same thing
+ *     at once share one dialog. The answer goes to that ssh, and is held in
+ *     memory for the rest of the run only when the user ticks Keep; a held
+ *     answer the machine refused is dropped at once. An automatic step (a
+ *     reconnect, the start-up list, a restored tab) shows no dialog: it
+ *     answers from what is held, or refuses, and its failure says that
+ *     sign-in is needed (ASKPASS_TEXT.needed). A typed password on a
+ *     machine's first connection (an Add) goes after ssh's accept-new, as a
+ *     plain SSH tab's goes after its yes; the dialog says so. A saved
+ *     password never does.
+ *   - Nothing else: a host key question, a one-time code and a
+ *     keyboard-interactive prompt are refused (ssh-exec.ts also asks ssh
+ *     for key and password sign-in only); at most ASKPASS_PROMPTS_MAX
+ *     prompts are read per ssh.
  *
- * A config that keeps a password signs in with it wherever its machine is
- * reached through the helper, except on a machine's first connection from a
- * config that keeps none (an Add from a key config: key sign-in as before,
- * accept-new included). Where the saved password cannot be used now (no
- * askpass program, one in a folder whose name has a letter outside ASCII,
- * an ssh older than 8.4, configs that keep different passwords, one that
- * does not read or is too long, one the machine refused this run), no
- * askpass is given: that ssh signs in by key exactly as before (BatchMode,
- * accept-new on a first connection), and the reason is only the note a
- * Permission denied shows (SignInAnswer `keyOnly`). The route keeps a tab
- * whose own config keeps such a password on the usual SSH path, and says
- * why (problem with a target).
+ * Which ssh gets the askpass: one to a machine whose configs keep a password
+ * the app can use now, one started while the user is at that machine (above),
+ * and one to a machine whose sign-in needed the user this run or for which an
+ * answer is held. Every other ssh signs in by key exactly as before
+ * (BatchMode, accept-new on a first connection). A machine's first connection
+ * from a config that keeps no password (an Add from a key config) never takes
+ * a saved password, whatever another config of that machine keeps. Where a
+ * saved password cannot be used now (no askpass program, one in a folder whose
+ * name has a letter outside ASCII and no short name, an ssh older than 8.4,
+ * configs that keep different passwords, one that does not read or is too
+ * long, one the machine refused this run), that ssh signs in by key (or with
+ * what the user types, as above) and the reason is the note a Permission
+ * denied shows (SignInAnswer `keyOnly`). The route keeps a tab whose own
+ * config keeps such a password on the usual SSH path, and says why (problem
+ * with a target).
+ *
+ * The askpass program is this computer's session helper. Probe P2: the
+ * Windows ssh client never starts an askpass in a folder whose name has a
+ * letter outside ASCII, so such a path is given by its short (8.3) name,
+ * looked up once (deps.shortPath, windowsShortPath); a folder with no ASCII
+ * short name keeps password sign-in off, and says why.
  *
  * This file imports nothing of Electron.
  */
@@ -58,6 +80,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import type { SshTarget } from './ssh-exec'
+import { REMOTE_SIGN_IN_WAIT_MS, signInAnswerProblem, type RemoteSignInQuestion, type RemoteSignInReply } from '../../shared/remote-sign-in'
 
 /** The variable that carries one ssh's token (askpass.rs TOKEN_ENV). */
 export const ASKPASS_TOKEN_ENV = 'AICC_ASKPASS_TOKEN'
@@ -70,12 +93,17 @@ export const ASKPASS_MIN_SSH: readonly [number, number] = [8, 4]
 export const ASKPASS_PROMPTS_MAX = 4
 /** The longest saved password released, in bytes (askpass.rs ANSWER_MAX). */
 export const ASKPASS_PASSWORD_MAX = 1024
+/** How long after the user pressed Add or Check, or opened a tab, an ssh to
+ *  that machine may ask them for a passphrase or a password. */
+export const ASKING_WINDOW_MS = 3 * 60_000
 /** The longest line the server reads: the askpass's request is far shorter. */
 const LINE_MAX = 8 * 1024
 /** A connection that sends no full line in this time is closed. */
 const LINE_WAIT_MS = 10_000
 /** How long `ssh -G` has to print a target's names. */
 const NAMES_WAIT_MS = 5_000
+/** How long the short-name lookup of the askpass program has. */
+const SHORT_PATH_WAIT_MS = 5_000
 
 /** What the configs of one target keep: a password, none (key sign-in), or a
  *  reason none is released. */
@@ -85,6 +113,12 @@ export type SavedPassword = { password: string } | { none: true } | { problem: s
 export interface SignInLease {
   /** The variables to add to that ssh's environment. */
   env: Record<string, string>
+  /** A first connection's ssh that gives no saved password: ssh keeps its
+   *  accept-new (ssh-exec.ts execArgv). */
+  acceptNew?: boolean
+  /** The askpass is waiting on the user now (a dialog): the exec's own timer
+   *  waits too (ssh-exec.ts). */
+  waiting?(): boolean
   /** That ssh ended: what it ended with. Answers the words its failure
    *  should say when the sign-in was the cause (null: ssh's own). */
   end(r: { code: number | null; stderr: string }): string | null
@@ -100,7 +134,7 @@ export interface LeaseOptions {
   /** The machine's first connection (Add). */
   firstConnection?: boolean
   /** With firstConnection: the config the Add is from keeps a password
-   *  itself. Otherwise that first connection signs in by key, as before. */
+   *  itself. Otherwise that first connection gives no saved password. */
   ownPassword?: boolean
 }
 
@@ -113,8 +147,12 @@ export interface SshSignIn {
   problem(target?: SshTarget): string | null
   /** For one ssh to `target`, with the local ssh's version. */
   lease(target: SshTarget, version: [number, number] | null, o?: LeaseOptions): Promise<SignInAnswer>
-  /** The user pressed Check or Add for `target`: a password it refused may be tried again. */
+  /** The user pressed Check or Add for `target`: a password it refused may be
+   *  tried again, and its ssh may ask the user (asking). */
   retry(target: SshTarget): void
+  /** The user opened a tab on `target`: for ASKING_WINDOW_MS its ssh may ask
+   *  them for a passphrase or a password. */
+  asking?(target: SshTarget): void
   /** Stop the server (tests; the app's lasts its run). */
   close(): Promise<void>
 }
@@ -127,11 +165,19 @@ export interface AskpassDeps {
   password: (target: SshTarget) => SavedPassword
   /** `ssh -G`'s host name and host key alias for a target, lower-case; [] when not read. */
   names?: (target: SshTarget) => Promise<string[]>
+  /** Ask the user (a dialog): their answer and whether to keep it for the
+   *  run, or null (cancelled, closed, no window, or no answer in time). */
+  ask?: (q: RemoteSignInQuestion) => Promise<RemoteSignInReply | null>
+  /** A path's short (8.3) name, or null (windowsShortPath). */
+  shortPath?: (file: string) => Promise<string | null>
   log: (message: string) => void
   /** Each ssh's end, for the tests and the log: whether its password was released and refused. */
   observe?: (e: { target: SshTarget; released: boolean; refusedPrompts: number; failed: boolean }) => void
   exists?: (file: string) => boolean
   tmpdir?: () => string
+  now?: () => number
+  /** How long a connection has to send its line (tests). */
+  lineWaitMs?: number
 }
 
 /** Why a password config keeps the usual path, and cannot be added, where
@@ -142,7 +188,7 @@ export const PASSWORD_SIGN_IN_ABSENT = 'this run of the app has no password sign
 /** Plain sentences, each after "it ..." or as a failure's reason. */
 export const ASKPASS_TEXT = {
   noProgram: 'this build of the app has no session helper program on this computer to answer ssh\'s password prompt',
-  nonAscii: 'the app\'s folder has a letter outside plain ASCII in its name, and the Windows ssh client cannot start a program from such a folder to ask it for a password',
+  nonAscii: 'the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, and the Windows ssh client cannot start a program from such a folder to ask it for a password',
   oldSsh: (v: [number, number]) => `the ssh on this computer (OpenSSH ${v[0]}.${v[1]}) is older than 8.4, which a password sign-in through the session helper needs`,
   differ: 'two or more of its saved configs for that machine keep different passwords, so none is used; make them the same, or remove the wrong one',
   unreadable: 'its saved password could not be read on this computer (the credential store did not open it); save it again in the config',
@@ -151,7 +197,12 @@ export const ASKPASS_TEXT = {
   /** A Permission denied on an ssh that signed in by key because its machine's saved password could not be used. */
   notSent: (why: string) => `it did not take a key sign-in, and its config's saved password was not sent: ${why}`,
   passwordRefused: 'it did not take the saved password of its config (correct it in the config, then press Check on the Machines page)',
-  otherPrompt: 'it did not take a key sign-in, and asked for something the session helper does not answer (a key\'s passphrase, a code, or a question other than ssh\'s own password prompt); a key with a passphrase works only while the ssh agent holds it',
+  otherPrompt: 'it did not take a key sign-in, and asked for something the app does not answer (a one-time code, or a question other than ssh\'s own password or key passphrase prompt)',
+  /** An automatic step's ssh asked for a passphrase or a password, which the app asks the user only for a step they started. */
+  needed: 'sign-in needed: it asked for a key passphrase or a password, which the app asks you for only when you press Check on the Machines page or open a tab on that machine (tick Keep there, and later steps of this run use it)',
+  cancelled: 'sign-in was cancelled: the passphrase or password it asked for was not given (no answer, or the dialog was closed)',
+  typedRefused: 'it did not take the password typed for it (nothing of it is kept; press Check on the Machines page to type it again)',
+  passphraseRefused: 'it did not take a key sign-in with the passphrase typed for it (a wrong passphrase, or a key the machine does not know; nothing of it is kept)',
   noEndpoint: (why: string) => `the app could not open its password sign-in for ssh (${why})`,
 } as const
 
@@ -164,19 +215,47 @@ export function passwordPromptHost(prompt: string, user: string): string | null 
   return m ? m[1].toLowerCase() : null
 }
 
+/** The key file a prompt is ssh's own passphrase prompt for, when it is
+ *  exactly `Enter passphrase for key '<file>':` (one trailing space or none);
+ *  else null. */
+export function passphrasePromptFile(prompt: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  const m = /^Enter passphrase for key '([^'\x00-\x1f]{1,1024})': ?$/.exec(prompt)
+  return m ? m[1] : null
+}
+
 /** A key for a target, as the configs and the machines name one. */
 const targetKey = (t: SshTarget): string => `${t.user}@${t.host}:${t.port}`
+const plainAscii = (s: string): boolean => /^[\x20-\x7e]+$/.test(s)
+const okLine = (answer: string): string => `ok ${Buffer.from(answer, 'utf8').toString('hex')}\n`
 
 interface Lease {
   target: SshTarget
+  /** The saved password given to this ssh; '' when none is (or once released). */
   password: string
+  /** It may ask the user (it started while the user was at that machine). */
+  ask: boolean
+  firstConnection: boolean
+  /** A password (saved or typed) went to it. */
   released: boolean
+  /** The held-answer key of the typed password that went to it. */
+  typed: string | null
+  /** The held-answer keys of the passphrases that went to it. */
+  passphrases: Set<string>
   prompts: number
   refusedPrompts: number
   ended: boolean
-  /** The password's fingerprint for this run (salted), never the password. */
+  /** The saved password's fingerprint for this run (salted), never the password. */
   print: string
   names: Promise<string[]> | null
+  /** Dialogs it waits on now. */
+  waiting: number
+  /** It asked for something only the user can answer, with no dialog. */
+  needed: boolean
+  /** The user's dialog gave no answer. */
+  cancelled: boolean
+  /** Why a saved password of its machine was not given to it. */
+  keyNote: string | null
 }
 
 /** The askpass server of the app's run, and the leases of its ssh. */
@@ -190,17 +269,36 @@ export class AskpassBroker implements SshSignIn {
   private readonly salt = randomBytes(32)
   /** The local ssh's version, as last given (lease). */
   private version: [number, number] | null = null
+  /** Answers the user typed and asked to keep for this run, by `passphrase <file>` or `password <target>`. */
+  private readonly held = new Map<string, string>()
+  /** A dialog in flight, by the same keys: ssh asking the same thing at once share it. */
+  private readonly pending = new Map<string, Promise<string | null>>()
+  /** Targets whose ssh asked for something only the user answers, this run. */
+  private readonly needsUser = new Set<string>()
+  /** Until when an ssh to a target may ask the user, by target. */
+  private readonly askingUntil = new Map<string, number>()
+  /** The askpass program's short name, once looked up: for which program, and the name (null: none). */
+  private short: { from: string; use: string | null } | null = null
+  private shortLookup: Promise<void> | null = null
 
   constructor(private readonly d: AskpassDeps) {}
 
+  private now(): number {
+    return (this.d.now ?? Date.now)()
+  }
+
   problem(target?: SshTarget): string | null {
     const program = this.d.program()
-    const exists = this.d.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
+    const exists = this.exists()
     if (!program || !exists(program)) return ASKPASS_TEXT.noProgram
     // Probe P2: the Windows ssh client never starts an askpass in a folder
     // whose name has a letter outside ASCII (a space, a UNC path and an 8.3
-    // short path all start).
-    if (!/^[\x20-\x7e]+$/.test(program)) return ASKPASS_TEXT.nonAscii
+    // short path all start): such a path goes by its short name, and until
+    // that is looked up (warm) it counts as none.
+    if (this.askpassProgram(program) === null) {
+      this.lookUpShort(program)
+      return ASKPASS_TEXT.nonAscii
+    }
     const v = this.version
     if (v && (v[0] < ASKPASS_MIN_SSH[0] || (v[0] === ASKPASS_MIN_SSH[0] && v[1] < ASKPASS_MIN_SSH[1]))) return ASKPASS_TEXT.oldSsh(v)
     if (target) {
@@ -208,6 +306,33 @@ export class AskpassBroker implements SshSignIn {
       if ('problem' in saved) return saved.problem
     }
     return null
+  }
+
+  /** Look up the askpass program's short name now, where it needs one (start-up). */
+  async warm(): Promise<void> {
+    const program = this.d.program()
+    if (!program || plainAscii(program)) return
+    this.lookUpShort(program)
+    await this.shortLookup
+  }
+
+  private exists(): (f: string) => boolean {
+    return this.d.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
+  }
+
+  /** The askpass program as ssh is given it: its own path in plain ASCII, or
+   *  its short name; null while that is not looked up, or when it has none. */
+  private askpassProgram(program: string): string | null {
+    if (plainAscii(program)) return program
+    return this.short && this.short.from === program ? this.short.use : null
+  }
+
+  private lookUpShort(program: string): void {
+    if (this.short?.from === program || this.shortLookup) return
+    const exists = this.exists()
+    const found = (use: string | null) => { this.short = { from: program, use: use !== null && plainAscii(use) && exists(use) ? use : null } }
+    if (!this.d.shortPath) { found(null); return }
+    this.shortLookup = this.d.shortPath(program).then(found, () => found(null)).finally(() => { this.shortLookup = null })
   }
 
   /** The saved password for a target as ssh can take it: a password, none, or why not. */
@@ -218,59 +343,93 @@ export class AskpassBroker implements SshSignIn {
     return saved
   }
 
+  /** Whether an ssh to `key` may use the user's answers now: they are at that
+   *  machine, an answer is held, or its sign-in needed them this run. */
+  private userMay(key: string): { ask: boolean; any: boolean } {
+    const ask = (this.askingUntil.get(key) ?? 0) > this.now()
+    let heldAny = this.held.has(`password ${key}`)
+    if (!heldAny) for (const k of this.held.keys()) if (k.startsWith('passphrase ')) { heldAny = true; break }
+    return { ask, any: ask || heldAny || this.needsUser.has(key) }
+  }
+
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
     if (version) this.version = version
-    // A machine's first connection from a config that keeps no password (an
-    // Add from a key config): key sign-in exactly as before, accept-new
-    // included, whatever another config of that machine keeps.
-    if (o.firstConnection && o.ownPassword !== true) return null
-    const saved = this.saved(target)
-    if ('none' in saved) return null
-    // The machine's configs keep a password. Where it cannot be used now,
-    // that ssh signs in by key exactly as before; the reason is only the
-    // note a Permission denied shows.
-    const keyOnly = (why: string): SignInAnswer => ({ keyOnly: ASKPASS_TEXT.notSent(why) })
-    if ('problem' in saved) return keyOnly(saved.problem)
-    const problem = this.problem()
-    if (problem) return keyOnly(problem)
-    const password = saved.password
+    if (this.shortLookup) await this.shortLookup
     const key = targetKey(target)
-    const print = createHash('sha256').update(this.salt).update(key).update('\0').update(password, 'utf8').digest('hex')
-    if (this.failed.get(key)?.has(print)) return keyOnly(ASKPASS_TEXT.refusedBefore)
+    const first = o.firstConnection === true
+    // A machine's first connection from a config that keeps no password (an
+    // Add from a key config) takes no saved password, whatever another
+    // config of that machine keeps.
+    const saved: SavedPassword = first && o.ownPassword !== true ? { none: true } : this.saved(target)
+    const appProblem = this.problem()
+    let password = ''
+    let print = ''
+    let keyNote: string | null = null
+    if ('password' in saved) {
+      print = createHash('sha256').update(this.salt).update(key).update('\0').update(saved.password, 'utf8').digest('hex')
+      if (appProblem) keyNote = appProblem
+      else if (this.failed.get(key)?.has(print)) keyNote = ASKPASS_TEXT.refusedBefore
+      else password = saved.password
+    } else if ('problem' in saved) {
+      keyNote = appProblem ?? saved.problem
+    }
+    const user = appProblem ? { ask: false, any: false } : this.userMay(key)
+    // No saved password to give, and nothing of the user's: key sign-in
+    // exactly as before (BatchMode, accept-new on a first connection); the
+    // reason a saved one was not given is only the note a Permission denied shows.
+    const keyOnly = (why: string | null): SignInAnswer => (why === null ? null : { keyOnly: ASKPASS_TEXT.notSent(why) })
+    if (password === '' && !user.any) return keyOnly(keyNote)
     let endpoint: string
     try {
       endpoint = await this.endpoint()
     } catch (err) {
-      return keyOnly(ASKPASS_TEXT.noEndpoint((err as Error).message))
+      return keyOnly(keyNote ?? ('password' in saved ? ASKPASS_TEXT.noEndpoint((err as Error).message) : null))
     }
+    const program = this.askpassProgram(this.d.program() as string) as string
     const token = randomBytes(32).toString('hex')
-    const l: Lease = { target, password, released: false, prompts: 0, refusedPrompts: 0, ended: false, print, names: null }
+    const l: Lease = { target, password, ask: user.ask, firstConnection: first, released: false, typed: null, passphrases: new Set(), prompts: 0, refusedPrompts: 0, ended: false, print, names: null, waiting: 0, needed: false, cancelled: false, keyNote }
     this.leases.set(token, l)
     return {
-      env: { SSH_ASKPASS: this.d.program() as string, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token },
+      env: { SSH_ASKPASS: program, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token },
+      ...(first && password === '' ? { acceptNew: true } : {}),
+      waiting: () => l.waiting > 0,
       end: (r) => {
         if (l.ended) return null
         l.ended = true
         this.leases.delete(token)
         l.password = ''
         const denied = r.code === 255 && /Permission denied/i.test(r.stderr)
-        const failed = denied && l.released
+        const failed = denied && l.released && l.typed === null
         if (failed) {
           const set = this.failed.get(key) ?? new Set<string>()
           set.add(print)
           this.failed.set(key, set)
           this.d.log(`[remote-helper] ${key}: it refused the saved password; the app sends it there again only after Check, Add or a change to the password`)
         }
+        // A held answer the machine refused is dropped at once.
+        if (denied && l.typed !== null) this.held.delete(l.typed)
+        if (denied && !l.released) for (const k of l.passphrases) this.held.delete(k)
+        if (r.code !== null && r.code !== 255) this.needsUser.delete(key)
         try { this.d.observe?.({ target, released: l.released, refusedPrompts: l.refusedPrompts, failed }) } catch { /* a test's */ }
+        if (!denied) return null
         if (failed) return ASKPASS_TEXT.passwordRefused
-        if (denied && l.refusedPrompts > 0) return ASKPASS_TEXT.otherPrompt
-        return null
+        if (l.typed !== null) return ASKPASS_TEXT.typedRefused
+        if (l.passphrases.size > 0) return ASKPASS_TEXT.passphraseRefused
+        if (l.cancelled) return ASKPASS_TEXT.cancelled
+        if (l.needed) return ASKPASS_TEXT.needed
+        if (l.refusedPrompts > 0) return ASKPASS_TEXT.otherPrompt
+        return l.keyNote === null ? null : ASKPASS_TEXT.notSent(l.keyNote)
       },
     }
   }
 
   retry(target: SshTarget): void {
     this.failed.delete(targetKey(target))
+    this.asking(target)
+  }
+
+  asking(target: SshTarget): void {
+    this.askingUntil.set(targetKey(target), this.now() + ASKING_WINDOW_MS)
   }
 
   /** The local ssh's version, read at start-up, for problem() before the first lease. */
@@ -284,6 +443,7 @@ export class AskpassBroker implements SshSignIn {
     this.listening = null
     for (const l of this.leases.values()) { l.ended = true; l.password = '' }
     this.leases.clear()
+    this.held.clear()
     if (s) await new Promise<void>((resolve) => s.close(() => resolve()))
     if (this.dir) { try { fs.rmSync(this.dir, { recursive: true, force: true }) } catch { /* gone */ } this.dir = null }
   }
@@ -329,7 +489,7 @@ export class AskpassBroker implements SshSignIn {
   private serve(sock: net.Socket): void {
     let buf = Buffer.alloc(0)
     let done = false
-    sock.setTimeout(LINE_WAIT_MS, () => sock.destroy())
+    sock.setTimeout(this.d.lineWaitMs ?? LINE_WAIT_MS, () => sock.destroy())
     sock.on('error', () => { /* the askpass ended first */ })
     sock.on('data', (c: Buffer) => {
       if (done) return
@@ -340,6 +500,8 @@ export class AskpassBroker implements SshSignIn {
         return
       }
       done = true
+      // The line is in: the answer may wait on the user (askpass.rs waits as long).
+      sock.setTimeout(0)
       const line = buf.subarray(0, nl).toString('latin1')
       buf.fill(0)
       void this.answer(line).then((reply) => {
@@ -357,6 +519,8 @@ export class AskpassBroker implements SshSignIn {
     l.prompts++
     if (l.prompts > ASKPASS_PROMPTS_MAX) return 'no\n'
     const prompt = Buffer.from(m[2], 'hex').toString('utf8')
+    const file = passphrasePromptFile(prompt)
+    if (file !== null) return this.userReply(l, 'passphrase', file, `passphrase ${file}`)
     const host = passwordPromptHost(prompt, l.target.user)
     if (host === null || l.released || !(await this.isTargetHost(l, host))) {
       l.refusedPrompts++
@@ -365,11 +529,59 @@ export class AskpassBroker implements SshSignIn {
     // Ended while its names were read: nothing goes to an ssh that is gone.
     // Released already by another prompt that waited on the same names: not twice.
     if (l.ended || l.released) return 'no\n'
+    if (l.password === '') return this.userReply(l, 'password', `${l.target.user}@${host}`, `password ${targetKey(l.target)}`)
     l.released = true
-    const reply = `ok ${Buffer.from(l.password, 'utf8').toString('hex')}\n`
+    const reply = okLine(l.password)
     // Not kept for the rest of that ssh's life (a bridge's can be hours).
     l.password = ''
     return reply
+  }
+
+  /** A prompt only the user answers: what is held for it, else a dialog for
+   *  an ssh they started, else nothing (sign-in needed). */
+  private async userReply(l: Lease, kind: RemoteSignInQuestion['kind'], subject: string, heldKey: string): Promise<string> {
+    if (kind === 'passphrase' && l.passphrases.has(heldKey)) { l.refusedPrompts++; return 'no\n' }
+    let answer = this.held.get(heldKey) ?? null
+    if (answer === null) {
+      if (!l.ask || !this.d.ask) {
+        l.needed = true
+        this.needsUser.add(targetKey(l.target))
+        return 'no\n'
+      }
+      answer = await this.askUser(l, { kind, machine: targetKey(l.target), subject, firstConnection: l.firstConnection }, heldKey)
+      if (answer === null) { l.cancelled = true; return 'no\n' }
+    }
+    if (l.ended) return 'no\n'
+    if (kind === 'password') {
+      if (l.released) return 'no\n'
+      l.released = true
+      l.typed = heldKey
+    } else {
+      l.passphrases.add(heldKey)
+    }
+    return okLine(answer)
+  }
+
+  /** One dialog per question at a time; an answer the user asked to keep is held. */
+  private async askUser(l: Lease, q: RemoteSignInQuestion, heldKey: string): Promise<string | null> {
+    let p = this.pending.get(heldKey)
+    if (!p) {
+      const ask = this.d.ask as NonNullable<AskpassDeps['ask']>
+      const asked = new Promise<string | null>((resolve) => {
+        const t = setTimeout(() => resolve(null), REMOTE_SIGN_IN_WAIT_MS + 5_000)
+        t.unref?.()
+        Promise.resolve().then(() => ask(q)).then((r) => {
+          clearTimeout(t)
+          if (!r || signInAnswerProblem(r.answer) !== null) { resolve(null); return }
+          if (r.keep) this.held.set(heldKey, r.answer)
+          resolve(r.answer)
+        }, () => { clearTimeout(t); resolve(null) })
+      })
+      p = asked.finally(() => { this.pending.delete(heldKey) })
+      this.pending.set(heldKey, p)
+    }
+    l.waiting++
+    try { return await p } finally { l.waiting-- }
   }
 
   /** Whether a prompt's host is the target's: its own name, or the host name
@@ -381,6 +593,31 @@ export class AskpassBroker implements SshSignIn {
     return (await l.names).includes(host)
   }
 }
+
+/** A Windows path's short (8.3) name, by cmd.exe's `%~s` (`comspec`, a full
+ *  path), or null: a path with a character cmd.exe would read as its own
+ *  (" % & ^ | < > ! or a control character), one not a full drive path, or
+ *  one cmd.exe does not answer for in time. The caller checks the answer is
+ *  plain ASCII and is there. */
+export function windowsShortPath(
+  execFileFn: (file: string, args: readonly string[], opts: { timeout: number; windowsHide: boolean; windowsVerbatimArguments: boolean; encoding: 'latin1' }, cb: (err: Error | null, stdout: string) => void) => void,
+  comspec: () => string | null,
+): (file: string) => Promise<string | null> {
+  return (file) => new Promise<string | null>((resolve) => {
+    const shell = comspec()
+    // eslint-disable-next-line no-control-regex
+    if (!shell || !/^[A-Za-z]:\\[^"%&^|<>!\x00-\x1f]+$/.test(file)) { resolve(null); return }
+    try {
+      execFileFn(shell, ['/d', '/v:off', '/s', '/c', `"for %I in ("${file}") do @echo %~sI"`], { timeout: SHORT_PATH_WAIT_MS, windowsHide: true, windowsVerbatimArguments: true, encoding: 'latin1' }, (err, stdout) => {
+        const lines = String(stdout ?? '').split(/\r?\n/).filter((x) => x.trim() !== '')
+        resolve(err || lines.length !== 1 ? null : lines[0].trim())
+      })
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
 
 /** The lines of `ssh -G` this reads: a host name and a host key alias. */
 export function readSshNames(text: string): string[] {

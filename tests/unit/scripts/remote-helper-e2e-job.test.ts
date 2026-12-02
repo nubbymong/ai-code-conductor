@@ -316,9 +316,22 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_PASSWORD_PORT).toBe('2223')
     expect(run.env?.REMOTE_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
+    // Review of planning #487: a key with a passphrase, its passphrase random, masked, in a 0600 file,
+    // given to ssh-keygen by an askpass that reads that file, never in an argument or a variable.
+    expect(run.env?.REMOTE_PASSPHRASE_HOST).toBe('aicc-passphrase')
+    expect(run.env?.REMOTE_PASSPHRASE_FILE).toBe('${{ runner.temp }}/sshd-password/passphrase')
+    expect(lines).toContain('PP="$(openssl rand -hex 24)"')
+    expect(lines).toContain('echo "::add-mask::$PP"')
+    expect(lines).toContain(`printf '%s' "$PP" > "$D/passphrase"`)
+    expect(lines).toContain('unset PP')
+    expect(lines.filter((l) => l.includes('$PP'))).toHaveLength(2)
+    expect(lines).toContain('SSH_ASKPASS="$D/passphrase-askpass" SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C aicc-e2e-passphrase -f "$D/passphrase-key" < /dev/null')
+    expect(lines.some((l) => l.startsWith('if ssh-keygen -y -P \'\' -f "$D/passphrase-key"') && l.includes('exit 1'))).toBe(true)
+    expect(lines).toContain('cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys')
+    expect(lines.some((l) => l.startsWith("printf 'Host aicc-passphrase") && l.includes('IdentitiesOnly yes'))).toBe(true)
     expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
-    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_PASSWORD_FILE', 'REMOTE_PASSWORD_PORT'])
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_PASSPHRASE_FILE', 'REMOTE_PASSPHRASE_HOST', 'REMOTE_PASSWORD_FILE', 'REMOTE_PASSWORD_PORT'])
     // The password's folder is not uploaded.
     expect(String(step('Upload the two programs').with?.path)).not.toContain('sshd-password')
     const check = step('Fail the password check when no test ran')
@@ -330,7 +343,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Fail the password check when no test ran')).toBeGreaterThan(at('Run the password sign-in check on the machine'))
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the password check when no test ran'))
     const live = read('tests/live/remote-password.live.ts')
-    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASSWORD_PORT', 'REMOTE_PASSWORD_FILE']) expect(live).toContain(v)
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASSWORD_PORT', 'REMOTE_PASSWORD_FILE', 'REMOTE_PASSPHRASE_HOST', 'REMOTE_PASSPHRASE_FILE']) expect(live).toContain(v)
     // The app's own askpass server and the helper's askpass mode: the built helper is ssh's askpass.
     expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN'))")
     expect(live).toMatch(/new AskpassBroker\(/)

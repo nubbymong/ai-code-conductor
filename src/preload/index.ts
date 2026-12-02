@@ -915,6 +915,10 @@ export interface ElectronAPI {
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest) => Promise<import('../shared/host-accounts').HostAdoptResult>
+      /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
+      onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
+      /** The user's answer to one question (null: Cancel); answered once. */
+      signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
     }
   }
   cli: {
@@ -1532,6 +1536,9 @@ const electronAPI: ElectronAPI = {
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => onChannel(IPC.REMOTE_ACCOUNT_NOTICE, cb),
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest): Promise<import('../shared/host-accounts').HostAdoptResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT, req),
+      onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => onChannel(IPC.REMOTE_SIGN_IN_ASK, cb),
+      signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer): Promise<boolean> =>
+        ipcRenderer.invoke(IPC.REMOTE_SIGN_IN_ANSWER, a),
     },
   },
   cli: {

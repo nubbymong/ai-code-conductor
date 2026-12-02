@@ -874,6 +874,10 @@ export interface ElectronAPI {
       onAccountNotice: (cb: (n: import('../../shared/host-accounts').HostAccountNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../../shared/host-accounts').HostAdoptRequest) => Promise<import('../../shared/host-accounts').HostAdoptResult>
+      /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
+      onSignInAsk: (cb: (a: import('../../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
+      /** The user's answer to one question (null: Cancel); answered once. */
+      signInAnswer: (a: import('../../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
     }
   }
   cli: {

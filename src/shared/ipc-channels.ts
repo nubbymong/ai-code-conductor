@@ -280,6 +280,10 @@ export const IPC = {
   REMOTE_ACCOUNT_NOTICE: 'remote:accountNotice',                        // main -> renderer: HostAccountNotice
   // Round 2 (R1): Adopt, the user's own choice to make folders that read as another computer's this computer's again.
   MACHINES_REMOTE_ACCOUNTS_ADOPT: 'machines:remote:accountsAdopt',      // (req: HostAdoptRequest) -> HostAdoptResult
+  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the user types for the session helper's
+  // ssh (shapes in shared/remote-sign-in.ts): main asks, and the renderer answers each question once.
+  REMOTE_SIGN_IN_ASK: 'machines:remote:signInAsk', // main -> renderer: RemoteSignInAsk
+  REMOTE_SIGN_IN_ANSWER: 'machines:remote:signInAnswer', // (a: RemoteSignInAnswer) -> boolean (it answered an open question)
 
   // CLI
   CLI_CHECK: 'cli:check',

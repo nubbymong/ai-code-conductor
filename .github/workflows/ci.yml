@@ -2164,11 +2164,23 @@ jobs:
       # run's, masked, set through chpasswd's standard input and kept in a
       # 0600 file whose path, never the password, the check is given. After
       # the paste check (never beside it: all of them use the account's
-      # ~/.aicc), also when that check was red. What it cannot reach: the
-      # Windows ssh client and the app's named pipe, an app folder whose name
-      # has a letter outside ASCII, an OpenSSH older than 8.4 (the unit tests
-      # hold those refusals and the pipe's server), a host that offers
-      # keyboard-interactive sign-in only, and a key with a passphrase.
+      # ~/.aicc), also when that check was red. It also makes a key with a
+      # passphrase (random, masked, kept in a 0600 file and given to
+      # ssh-keygen by an askpass that reads that file, never an argument or a
+      # variable), allowed by the key sshd on 2222 and reached through an
+      # ~/.ssh/config alias that offers that key only, for the passphrase the
+      # app's dialog asks for. What it cannot reach: the Windows ssh client
+      # and the app's named pipe, an app folder whose name has a letter
+      # outside ASCII (given by its 8.3 short name; unit tested with cmd.exe's
+      # answer stood in), an OpenSSH older than 8.4 (the unit tests hold those
+      # and the pipe's server), a host that offers keyboard-interactive
+      # sign-in only, and the app's dialog itself (the check stands in for the
+      # user's answer). Not run over this sshd: an SSH Persistent tab's
+      # detach and re-attach, and a Claude Code tab. Each starts its ssh
+      # through the same two calls the Terminal only tab here does (an exec
+      # and a bridge, each given its sign-in per ssh, whatever the tab), and
+      # the device and paste checks run those tabs over the key sshd; what
+      # differs per tab kind is above the ssh, not in its sign-in.
       - name: Provision a password sshd beside it (planning #487)
         if: ${{ !cancelled() }}
         shell: bash
@@ -2204,6 +2216,17 @@ jobs:
           nc -z 127.0.0.1 2223 || { echo "the password sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
           ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
           grep -q '^\[127\.0\.0\.1\]:2223 ' ~/.ssh/known_hosts || { echo "::error::the password sshd's host key was not read"; exit 1; }
+          PP="$(openssl rand -hex 24)"
+          echo "::add-mask::$PP"
+          printf '%s' "$PP" > "$D/passphrase"
+          unset PP
+          printf '#!/bin/sh\nexec cat "%s"\n' "$D/passphrase" > "$D/passphrase-askpass"
+          chmod 700 "$D/passphrase-askpass"
+          SSH_ASKPASS="$D/passphrase-askpass" SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C aicc-e2e-passphrase -f "$D/passphrase-key" < /dev/null
+          if ssh-keygen -y -P '' -f "$D/passphrase-key" >/dev/null 2>&1; then echo "::error::the passphrase key opens with no passphrase"; exit 1; fi
+          cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys
+          printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$D/passphrase-key" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
 
       - name: Run the password sign-in check on the machine (planning #487)
         if: ${{ !cancelled() }}
@@ -2214,6 +2237,8 @@ jobs:
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_PASSWORD_PORT: '2223'
           REMOTE_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
+          REMOTE_PASSPHRASE_HOST: aicc-passphrase
+          REMOTE_PASSPHRASE_FILE: ${{ runner.temp }}/sshd-password/passphrase
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-password.json"
 

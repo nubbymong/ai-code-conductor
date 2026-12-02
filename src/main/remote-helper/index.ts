@@ -77,7 +77,7 @@ import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
 import { machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
-import type { SshRunner } from './ssh-exec'
+import type { SshRunner, SshTarget } from './ssh-exec'
 import { registerRemoteReviewSession } from './review-sessions'
 
 export type { RemoteSignalDeps } from './signals'
@@ -141,6 +141,12 @@ function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'p
   const signIn = d.runner.signIn
   if (!signIn) return {}
   try { return { passwordSignIn: signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) } } catch (err) { return { passwordSignIn: (err as Error).message } }
+}
+
+/** The user is at machine `m` (they opened a tab there): its ssh may ask them
+ *  for a key passphrase or a password for a while (askpass.ts asking). */
+function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+  try { d.runner.signIn?.asking?.({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
 }
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
@@ -600,6 +606,10 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   if (route.via === 'nothing') return startsNothing(route)
   if (route.via === 'today') return usualPath(route.why)
   const m = route.machine
+  // 2.1.3-beta.26 (planning #487): a tab the user opens (or re-attaches) may
+  // ask them for a key passphrase or a password; a tab a restore brought back
+  // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
+  if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, m)
   const kind: HolderKind = route.kind
   // 2.1.3-beta.26 (planning #485): a plain terminal is its machine's login shell, with nothing of its provider.
   if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake)
@@ -1017,6 +1027,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   }
   if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
   const m = route.machine
+  askingOn(d, m)
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
   const remote = tryGetProvider(providerId)?.remoteLaunch
   const via = remote?.accounts?.()

@@ -168,6 +168,11 @@
    "how": "full-path",
    "reason": "`ssh -G` for the askpass server's names of a target (2.1.3-beta.26, planning #487; remote-helper/askpass.ts sshNames): the callback hands on the file sshNames gives it, the runner's own program, sshProgram(), found as pty-manager's SSH sites find it: on Windows ssh.exe by the full path found in PATH's fully qualified folders; none found: sshProgram throws, nothing starts and no name is read. Arguments as a list with no shell: -G, -p, -l, --, and the target's host, port and user, each checked by execArgv before any password sign-in starts; an allow-listed environment (sshEnv). It reads ssh's own configuration only; nothing is reached."
   },
+  "src/main/ipc/remote-machines-handlers.ts :: execFile(shell": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "cmd.exe for the short (8.3) name of the app's own session helper program, only where its path has a letter outside ASCII (2.1.3-beta.26, planning #487, probe P2; remote-helper/askpass.ts windowsShortPath): cmd.exe by its full path under SystemRoot, only when SystemRoot is a full Windows path (else nothing starts and password sign-in stays off). Fixed arguments /d /v:off /s /c and one for-loop that echoes the path's short name; the path is the installed helper's, taken only as a full drive path holding none of the characters cmd.exe would read as its own (double quote, percent, ampersand, caret, pipe, angle brackets, exclamation mark, control characters), with windowsVerbatimArguments and a 5 second limit. Its answer is used only when it is one line of plain ASCII naming a file that is there."
+  },
   "src/main/ipc/setup-handlers.ts :: pty.spawn(cmd": {
    "count": 1,
    "how": "full-path",
