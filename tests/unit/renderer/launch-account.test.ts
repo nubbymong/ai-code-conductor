@@ -19,7 +19,7 @@ import {
   sessionAccountOptions, defaultAccountId, accountFieldState, resolveLaunchAccount, launchStep, describeLaunchFailure,
   providerTooOldText, restartPicksConversation, noticeText,
   NEEDS_ATTENTION, NEEDS_ATTENTION_TEXT, SIGNED_IN_ELSEWHERE, SIGNED_IN_ELSEWHERE_TEXT, NOT_CHECKED,
-  switchAccountOptions, switchTarget, configRepointPatch, machineAccountNotice, machineAccountLaunchRefusal,
+  switchAccountOptions, switchTarget, configRepointPatch, machineAccountNotice, machineAccountLaunchRefusal, machineTabMayAttach,
 } from '../../../src/renderer/utils/launchAccount'
 import { grantLaunchAcknowledgement, consumeLaunchAcknowledgement, useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
@@ -377,7 +377,7 @@ describe('a saved account of a tab on another machine', () => {
 
   it('a tab on another machine asks it, once the snapshot has arrived, before it spawns on a saved account, and starts nothing when it refuses; a sign-in tab is not judged', () => {
     const view = readFileSync(resolve(__dirname, '../../../src/renderer/components/TerminalView.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(view).toContain('if (onMachine.providerAccountId && !session?.remoteAccountSignIn) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }\n')
+    expect(view).toContain('if (onMachine.providerAccountId && !session?.remoteAccountSignIn && !machineTabMayAttach(session?.sshConfig)) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }\n')
     expect(view).toContain([
       'const snapshot = await accountsSnapshotWhenLoaded()',
       'if (disposed) return',
@@ -385,5 +385,20 @@ describe('a saved account of a tab on another machine', () => {
       "if (refusal) { settleOwnStart('nothing-started', refusal); return }",
       'startSpawn(resolvedProfileId, account, {})',
     ].join('\n            '))
+  })
+
+  // Follow-up round: an attach to a session the helper keeps for the tab
+  // starts no CLI, so main (which attaches, and refuses a launch) decides for
+  // a tab that may attach; only a tab that cannot is judged before the spawn.
+  // The rendered TerminalView is in terminalview-account-launch.test.tsx.
+  it('a tab the helper may keep until it is ended may attach, so its saved account is left to main; a plain SSH tab cannot, so it is judged first', () => {
+    // detachable is opt-out: an SSH Persistent tab names none or true.
+    expect(machineTabMayAttach({})).toBe(true)
+    expect(machineTabMayAttach({ detachable: true })).toBe(true)
+    expect(machineTabMayAttach({ detachable: undefined })).toBe(true)
+    expect(machineTabMayAttach({ detachable: false })).toBe(false)
+    // A tab with no SSH config is not a tab on another machine.
+    expect(machineTabMayAttach(undefined)).toBe(false)
+    expect(machineTabMayAttach(null)).toBe(false)
   })
 })

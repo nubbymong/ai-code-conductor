@@ -44,9 +44,21 @@ session there can ask for a Claude review that runs on the machine.
   this computer now (made inactive or archived, or blocked until its sign-in here is
   confirmed) starts nothing there either, as a launch here and Switch Account already refuse
   one: the renderer refuses it before the spawn, in the words a launch here uses (once the
-  accounts snapshot has arrived), and main refuses it too (the Codex package lists an
-  inactive or blocked account `stopped`, and an archived one not at all, as before; the tab's
-  note says why, with no notice, and an attach to a session kept for the tab still goes on).
+  accounts snapshot has arrived; not for a tab that may attach, see the follow-up round),
+  and main refuses it too (the Codex package lists an inactive or blocked account `stopped`,
+  and an archived one not at all, as before; the tab's note says why, with no notice, and an
+  attach to a session kept for the tab still goes on).
   The session dialog judges a saved machine account only once the snapshot has arrived, and
   marks one it does not offer (Needs attention). The remote
   `claude_review` offer asks the silent form of the launch rule, so an offer logs no refusal.
+- **Follow-up round.** The renderer's refusal above stopped a re-attach that main allows: an
+  SSH Persistent tab (kept on its machine until it is ended) whose account was made inactive,
+  archived or blocked after it started was refused by the renderer on a restart or a
+  re-attach from the Machines page, so the session kept on the machine could not be seen.
+  An attach starts no CLI and the kept session runs on its own sign-in there, so main keeps
+  the beta.20 rule (a session kept for the tab is still attached, whatever its account's
+  state). The renderer now leaves a tab that may attach to main (`machineTabMayAttach`:
+  `detachable !== false`, as the helper route counts SSH Persistent): main attaches when a
+  session is kept for it, and otherwise refuses a stopped account with the tab's note. Only
+  a plain SSH tab, which cannot attach, is still refused in the renderer, in the same words
+  as before. The Feature Guide says a kept session is still re-attached.

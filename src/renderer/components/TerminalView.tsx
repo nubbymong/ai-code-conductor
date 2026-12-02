@@ -40,7 +40,7 @@ import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
@@ -1271,6 +1271,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // account this computer starts no session on now (made inactive,
           // archived or blocked) starts nothing, saying so as a launch here
           // does; main refuses the same. Judged once the snapshot has arrived.
+          // Not for a tab the helper may keep until it is ended (SSH
+          // Persistent: machineTabMayAttach): its start may be an attach to
+          // the session kept for it, which starts no CLI, so main decides.
           const launchOnMachineAccount = async (resolvedProfileId: string | undefined, account: LaunchAccountFields) => {
             const snapshot = await accountsSnapshotWhenLoaded()
             if (disposed) return
@@ -1287,7 +1290,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // Nothing of this computer's sign-in is resolved or confirmed for it.
             const onMachine = remoteSpawnAccount(session, provider, !!ssh)
             // A sign-in tab starts no session on the account: it is not judged.
-            if (onMachine.providerAccountId && !session?.remoteAccountSignIn) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }
+            // Nor is a tab that may attach to a session kept for it (see above).
+            if (onMachine.providerAccountId && !session?.remoteAccountSignIn && !machineTabMayAttach(session?.sshConfig)) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }
             startSpawn(resolvedProfileId, onMachine, {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted

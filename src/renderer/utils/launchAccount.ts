@@ -223,6 +223,21 @@ export function machineAccountLaunchRefusal(snapshot: AccountsSnapshot | null, p
   return n ? `Not started: ${noticeText(n)}` : null
 }
 
+/**
+ * Plan phase 4 follow-up round (aicc_planning#482): whether a tab on another
+ * machine may be a start that attaches to a session the helper keeps for it
+ * until it is ended. That is an SSH Persistent tab (`detachable` is opt-out,
+ * as main's route.ts counts it, and a restored or re-attached tab is one). An
+ * attach starts no CLI, so the tab's saved account is not judged before the
+ * spawn: main decides, attaching when a session is kept for the tab and
+ * otherwise refusing an account this computer starts no session on, and
+ * saying on the tab that it needs attention. A tab that cannot attach is
+ * judged first (machineAccountLaunchRefusal).
+ */
+export function machineTabMayAttach(sshConfig: { detachable?: boolean } | null | undefined): boolean {
+  return !!sshConfig && sshConfig.detachable !== false
+}
+
 /** "Codex 0.150.2 is too old for this app..." for a CLI discovery found and
  *  judged too old. Main keeps the CLI it proved until it checks again, so
  *  updating alone does not reach a restarted session. "Check again" in
