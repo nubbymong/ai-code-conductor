@@ -95,12 +95,13 @@ describe('one date grammar', () => {
     // The day and the year come from the reader's locale: its digits (Latin,
     // Arabic-Indic, ...) and its calendar (Gregorian, Persian, Buddhist, ...).
     // So the expected parts are taken from a default-locale date, never pasted.
-    const part = (ts: number, type: 'day' | 'year') =>
+    const part = (ts: number, type: 'day' | 'month' | 'year') =>
       new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
         .formatToParts(ts)
         .find((p) => p.type === type)!.value
     const near = shortDate(on(DEC, 22), NOW)
     expect(near).toMatch(part(on(DEC, 22), 'day'))
+    expect(near).toMatch(part(on(DEC, 22), 'month'))
     expect(near).not.toMatch(part(on(DEC, 22), 'year'))
     expect(shortDate(on(DEC, 22, 9, 0, 2027), NOW)).toMatch(part(on(DEC, 22, 9, 0, 2027), 'year'))
     expect(fullDate(on(DEC, 2))).toMatch(part(on(DEC, 2), 'year'))
