@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "994b1a48398ed5df082b67f1bbe5e812e7e2e95ef5f5568ec8b644f8bc9f0919",
-  "manifestHead": "ab129dadbb14febb1e7841ae8dc37bceee09776b",
+  "manifestPathDigest": "d275e215d6acaae077b21d0ffeae196c4b5d7762e489d90537ae482a9134007a",
+  "manifestHead": "ed18c18ccddec882d7dbf9f5d895e570432fbaea",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11987,6 +11987,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.25 plan phase 7 (the user-facing sweep, nubbymong/aicc_planning#481) test: the Settings help, app-knowledge, the tips library, the Feature Guide cards, README and the Hello Codex launch page say that a Codex config runs on a Linux machine through the session helper on an account signed in on that machine, and no longer say Restart on a helper tab starts a new conversation or list Codex sessions as not through the helper (WP1.68); tests/unit/renderer/beta25-release-copy.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/beta26-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 user-facing surface sweep (nubbymong/aicc_planning#507, #508, #509, #487, #498) test: the beta.26 changelog entry names the Account usage page as the app does and drops the superseded lapsed-account sentence, and the Feature Guide reference, the Machines tour step, the user guide and the README say where the context meter, cost and limit bars come from and what the remote session helper now carries, with a Codex session on a machine whose logind gave no answer going through the helper not kept (WP1.68); tests/unit/renderer/beta26-release-copy.test.ts",
+      "note": "created by the 2.1.3-beta.26 surface sweep"
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
