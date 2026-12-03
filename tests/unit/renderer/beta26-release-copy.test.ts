@@ -82,17 +82,22 @@ describe('the 2.1.3-beta.26 changelog entry', () => {
       expect(part(start), start).toBeGreaterThan(intro)
       expect(entry.changes[part(start)].type, start).toBe('feature')
     }
-    const shell = lines[part('A config\'s After connecting, run command now goes through the helper too')]
-    expect(shell).toContain('a Codex session starts nothing and says what to change')
+    const shell = lines[part('A Claude Code tab keeps the usual SSH path when its After connecting, run command opens a shell of its own')]
+    expect(shell).toContain('where the machine\'s login shell is not bash, zsh, sh, dash, ksh, mksh, ash or yash')
+    expect(shell).toContain('In either case a Codex session starts nothing and says what to change')
+    const where = lines[part('Where the app cannot answer ssh\'s password prompt')]
+    expect(where).toContain('a Codex session starts nothing and says why')
     const sudo = lines[part('A sudo that an After connecting, run command calls by name')]
     expect(sudo).toContain('A Claude Code tab in a container keeps the usual SSH path, and a Codex session in one starts nothing')
   })
 
   it('says what a machine whose logind gave no answer does for Claude Code and for Codex', () => {
-    const l = lines.find((x) => x.startsWith('An SSH Persistent tab now goes through the helper on a Linux machine whose logind'))!
+    const l = lines.find((x) => x.startsWith('On a Linux machine whose logind gave the Check no answer'))!
     expect(l).toContain('a Claude Code SSH Persistent tab keeps the usual SSH path, as before')
     expect(l).toContain('a Codex SSH Persistent session there now goes through the helper, not kept, where in 2.1.3-beta.25 it started nothing')
     expect(l).not.toContain('keeps the usual SSH path, as before.')
+    // The earlier wording said the machine keeps the usual SSH path for every tab: true for Claude Code only.
+    expect(everything).not.toContain('A machine whose logind gave the Check no answer keeps the usual SSH path')
   })
 
   it('says who the cancelled password question and the typed password are for', () => {
