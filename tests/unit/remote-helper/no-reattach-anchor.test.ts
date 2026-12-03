@@ -33,7 +33,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS } from '../../../src/main/remote-helper/scripts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -197,6 +197,27 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     forgetRemoteHelperTab(id)
   })
 
+  // planning #489's review (NIT, S6): an anchor that ends while a close the
+  // app asked for runs its ending chain (after kill(), before closeAnchor)
+  // is no lost connection: nothing says it was.
+  it('an anchor that ends after the tab was closed, before the close let go of it, is not called a lost connection', async () => {
+    const id = 'nr-close-race'
+    forgetRemoteHelperTab(id)
+    const tab = await started(id)
+    const child = anchorChild()
+    let out = ''
+    tab.pty.onData((d) => { out += d })
+    tab.pty.kill()
+    // The host's side ends it at once: before the holder's end and the folder's removal let go of it.
+    child.finish(255)
+    await tab.pty.ended
+    await until('the holder ended', () => tab.holder.ended)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(logs.some((l) => l.includes('the connection that holds its session'))).toBe(false)
+    expect(out).not.toContain('the connection that held it there was lost')
+    forgetRemoteHelperTab(id)
+  })
+
   it('an anchor that ends while the tab runs ends the session, and the tab says so', async () => {
     const id = 'nr-lost'
     forgetRemoteHelperTab(id)
@@ -280,6 +301,18 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
 })
 
 describe('every tab on such a machine starts its holder from the anchor (planning #489)', () => {
+  // planning #489's review (NIT, S4): a session kept until it is ended
+  // outlives every connection, so an anchor (which ends it with its exec) is
+  // never asked for one.
+  it('a holder kept until it is ended is never anchored: such a terminal is refused at once', () => {
+    const spec = remoteLaunchSpec(ON, { program: ON.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
+    const make = (kind: 'away' | 'until-ended', anchored: boolean) => () => new RemoteHelperPty({ appPtyId: 'nr-kind-check', machine: ON, installId: 'f'.repeat(32), runner: ssh, spec, kind, ...(anchored ? { anchored: true } : {}), log: () => {} })
+    expect(make('until-ended', true)).toThrow('a holder kept until it is ended is never anchored')
+    expect(ssh.calls).toHaveLength(0)
+    // Either alone is a terminal (closed at once: nothing of it is started here).
+    for (const ok of [make('until-ended', false), make('away', true)]) ok().kill()
+  })
+
   it('a plain SSH tab (Connection SSH): anchored, with the away clock', async () => {
     const tab = await started('nr-plain', PLAIN)
     expect(ssh.scripts()).toContain('anchor')
