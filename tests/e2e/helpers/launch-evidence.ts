@@ -28,12 +28,17 @@ import fs from 'fs'
 import os from 'os'
 
 /** The prefixes of main's lines on a local Claude Code tab's way to its
- *  launch line. The last two are console only (index.ts): the scripts
- *  folders' check and deploys a launch waits for (awaitScriptFolders). */
+ *  launch line. '[canvas-plugin]' and '[acl]' are the work inside
+ *  hardenSpawnFoldersAhead's hold: ensureCanvasPluginOffThread catches its own
+ *  failure (canvas-plugin.ts) and returns null, and the ACL notes come from
+ *  the same off-thread hardening (account-profiles.ts), so foldersAhead's own
+ *  '[spawn]' catch never fires for them and these lines are the only record of
+ *  what that hold's work met. The last two are console only (index.ts): the
+ *  scripts folders' check and deploys a launch waits for (awaitScriptFolders). */
 export const LAUNCH_PATH_PREFIXES: readonly string[] = [
   '[pty]', '[pty-manager]', '[spawn]', '[spawn-claude]', '[scripts]', '[start]', '[profiles]',
   '[session-helper]', '[launch]', '[jank]', '[path]', '[setup]', '[claude-version]', '[claude-provider]',
-  '[managed-launch]',
+  '[managed-launch]', '[canvas-plugin]', '[acl]',
   '[main] Failed to check the scripts folders', '[main] Failed to deploy the scripts',
 ]
 

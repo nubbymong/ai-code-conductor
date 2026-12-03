@@ -90,10 +90,13 @@ describe('which of main\'s lines are kept: the launch path only', () => {
     for (const p of LAUNCH_PATH_PREFIXES) expect(isLaunchPathMessage(`${p} something`), p).toBe(true)
     // The holds' and the spawn's own prefixes are all among them.
     for (const p of ['[pty]', '[pty-manager]', '[spawn]', '[scripts]', '[start]', '[profiles]', '[session-helper]']) expect(LAUNCH_PATH_PREFIXES).toContain(p)
+    // The work inside hardenSpawnFoldersAhead's hold writes under these, not
+    // under '[spawn]': ensureCanvasPluginOffThread catches its own failure.
+    for (const p of ['[canvas-plugin]', '[acl]']) expect(LAUNCH_PATH_PREFIXES).toContain(p)
   })
 
   it('leaves out every other line, a prefix that only starts like one included', () => {
-    for (const m of ['[snap] new engine: cancelled; the helper took 12 ms', '[canvas] served', '[pty-integrity] x', '[ptyx] x', 'pty] x', ' [pty] indented', '[main] createWindow failed', '', 'Error: boom']) {
+    for (const m of ['[snap] new engine: cancelled; the helper took 12 ms', '[canvas] served', '[pty-integrity] x', '[ptyx] x', 'pty] x', ' [pty] indented', '[main] createWindow failed', '', 'Error: boom', '[canvas-plugins] x', '[aclx] x', '[canvas-plug] x']) {
       expect(isLaunchPathMessage(m), m).toBe(false)
     }
   })
@@ -115,6 +118,20 @@ describe('main\'s console lines: kept with the time the test saw them, scrubbed'
     const kept = launchPathMainLines(lines, SCRUB)
     expect(kept.map((k) => k.at)).toEqual(PLANTED_MESSAGES.map((_, i) => 100 + i))
     expectNoneSurvive(allText(kept.map((k) => k.line)))
+  })
+
+  it('keeps what the work inside the folders hold writes when it fails: [canvas-plugin] and [acl], with their folders put in place', () => {
+    const kept = launchPathMainLines([
+      { at: 1, text: `[canvas-plugin] could not restrict permissions on ${DATA}\\resources\\canvas-plugin; it keeps whatever access its parent grants` },
+      { at: 2, text: "[canvas-plugin] could not materialize the canvas plugin: Error: EPERM: operation not permitted, mkdir 'C:\\Users\\runneradmin\\x'" },
+      { at: 3, text: "[acl] folders were not narrowed to you alone: whoami.exe did not say which account the app runs as, so no folder's rights were changed" },
+      { at: 4, text: '[canvas] served' },
+    ], SCRUB)
+    expect(kept).toEqual([
+      { at: 1, line: '[canvas-plugin] could not restrict permissions on <data>\\resources\\canvas-plugin; it keeps whatever access its parent grants' },
+      { at: 2, line: "[canvas-plugin] could not materialize the canvas plugin: Error: EPERM: operation not permitted, mkdir '<home>\\x'" },
+      { at: 3, line: "[acl] folders were not narrowed to you alone: whoami.exe did not say which account the app runs as, so no folder's rights were changed" },
+    ])
   })
 
   it('keeps what a reader needs: prefixes, session ids, the stand-in by name, the times in ms', () => {
