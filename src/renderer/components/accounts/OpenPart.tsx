@@ -15,7 +15,9 @@
 // `tokenRow`, a row after the web session; `otherMachinesControl`, a control
 // beside the "On other machines" sentence.
 import React from 'react'
+import type { AccountLifecycle, KnownAuthState, OperationalState } from '../../../shared/providers'
 import { ProviderMark } from '../sidebar/Badges'
+import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { FormRow, LineButton, MUTED, type FormRowSpec } from './usage-parts'
 import { TONE_COLOUR } from './SignInLayers'
 import type { LedgerLayout } from './layout'
@@ -35,6 +37,9 @@ export interface LineMessage {
   /** Main's own words, said after the tabs (a removal that cleared the
    *  account's claude.ai sign-in before it was refused). */
   detail?: string
+  /** Check sign-in's answer, and the account's record when it landed: the
+   *  line drops the note once the record moves on from it (LedgerRow). */
+  checked?: { answer: KnownAuthState; authState: KnownAuthState; operationalState: OperationalState; lifecycle: AccountLifecycle }
 }
 
 export interface OpenPartProps {
@@ -74,12 +79,12 @@ function MessageRow({ message, onGoTo }: { message: LineMessage; onGoTo: (sessio
   return (
     <FormRow label="">
       <span role={message.tone === 'danger' ? 'alert' : 'status'} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 basis-full" data-testid="accounts-row-message">
-        <span style={{ color: colour }} data-testid="accounts-row-message-text">{message.text}</span>
+        <span style={{ color: colour }} data-testid="accounts-row-message-text">{noBreakHyphens(message.text)}</span>
         {message.sessions?.map((s) => (
           <LineButton key={s.id} onClick={() => onGoTo(s.id)} testId={`accounts-go-to-${s.id}`}>{`Go to ${s.title}`}</LineButton>
         ))}
         {!!message.more && <span style={{ color: colour }} data-testid="accounts-row-message-more">{`and ${message.more} more`}</span>}
-        {message.detail && <span className="basis-full" style={{ color: colour }} data-testid="accounts-row-message-detail">{message.detail}</span>}
+        {message.detail && <span className="basis-full" style={{ color: colour }} data-testid="accounts-row-message-detail">{noBreakHyphens(message.detail)}</span>}
       </span>
     </FormRow>
   )
@@ -107,12 +112,12 @@ export function OpenPart({ layout, cols, identity, linked, status, reviews, runn
       {message?.where === 'account' && <MessageRow message={message} onGoTo={onGoTo} />}
       {reviews && (
         <FormRow label="Reviews" testId="accounts-reviews-row">
-          <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-reviews">{reviews}</span>
+          <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-reviews">{noBreakHyphens(reviews)}</span>
         </FormRow>
       )}
       {running.length > 0 && (
         <FormRow label="Running" testId="accounts-running-row">
-          <span className="min-w-0">{`${running.length} running: ${running.join(', ')}`}</span>
+          <span className="min-w-0" data-testid="accounts-running">{running.join(', ')}</span>
         </FormRow>
       )}
       {usageRows.map((r) => <FormRow key={r.key} label={r.label} testId={r.testId}>{r.value}</FormRow>)}
@@ -123,7 +128,7 @@ export function OpenPart({ layout, cols, identity, linked, status, reviews, runn
       {layers}
       {tokenRow}
       <FormRow label="Other machines" testId="accounts-other-machines">
-        <span className="min-w-0" style={{ color: MUTED }}>{otherMachines}</span>
+        <span className="min-w-0" style={{ color: MUTED }}>{noBreakHyphens(otherMachines)}</span>
         {otherMachinesControl}
       </FormRow>
       {message?.where === 'sign-in' && <MessageRow message={message} onGoTo={onGoTo} />}

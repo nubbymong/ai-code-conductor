@@ -95,9 +95,13 @@ export interface AccountsPageSource {
   refreshWeb: (key: AccountKey) => Promise<void>
   /** The account list again (Try again; after a change to the list). */
   reload: () => void
-  /** A claude.ai sign-in for this profile has started (null: it ended):
-   *  its phase is read while it runs. */
-  trackWebSignIn: (profileId: string | null) => void
+  /** A claude.ai sign-in for this profile has started: its phase is read
+   *  while it runs. Main runs one at a time, so a second never takes the
+   *  first one's place (main refuses it). */
+  trackWebSignIn: (profileId: string) => void
+  /** That profile's claude.ai sign-in ended: it stops being followed. Another
+   *  profile's still running is left as it is. */
+  clearWebSignIn: (profileId: string) => void
 }
 
 export function useAccountsPageData(): AccountsPageSource {
@@ -108,6 +112,7 @@ export function useAccountsPageData(): AccountsPageSource {
   const savedSort = useSettingsStore((s) => s.settings.accountUsageSort)
   const savedProvider = useSettingsStore((s) => s.settings.accountUsageProvider)
   const colourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
+  const signInOpenTarget = useSettingsStore((s) => s.settings.signInOpenTarget)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const streamedAccounts = useMemo(() => selectProviderAccounts(snapshot, STREAMED_PROVIDER), [snapshot])
   const sessions = useSessionStore((s) => s.sessions)
@@ -344,8 +349,11 @@ export function useAccountsPageData(): AccountsPageSource {
     }, WEB_SIGN_IN_POLL_MS)
     return () => { stopped = true; clearInterval(t) }
   }, [webSignInFor])
-  const trackWebSignIn = useCallback((profileId: string | null) => {
-    setWebSignIn(profileId ? { profileId, phase: 'launching' } : null)
+  const trackWebSignIn = useCallback((profileId: string) => {
+    setWebSignIn((prev) => (prev && prev.profileId !== profileId ? prev : { profileId, phase: 'launching' }))
+  }, [])
+  const clearWebSignIn = useCallback((profileId: string) => {
+    setWebSignIn((prev) => (prev?.profileId === profileId ? null : prev))
   }, [])
 
   // Each Codex account's chatgpt.com session, as its Settings row read it;
@@ -447,6 +455,7 @@ export function useAccountsPageData(): AccountsPageSource {
       cliAuthMethod,
       authBrowser,
       webSignInMode,
+      signInOpenTarget: signInOpenTarget === 'window' || signInOpenTarget === 'pane' ? signInOpenTarget : null,
       webSignIn: claudeOff ? null : webSignIn,
       colourOverrides,
     },
@@ -463,5 +472,5 @@ export function useAccountsPageData(): AccountsPageSource {
     sort: savedSort,
     provider: savedProvider,
   }
-  return { data, refreshProfile, refreshWeb, reload, trackWebSignIn }
+  return { data, refreshProfile, refreshWeb, reload, trackWebSignIn, clearWebSignIn }
 }

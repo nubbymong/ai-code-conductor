@@ -80,6 +80,7 @@ const { useCodexWebStore } = await import('../../../src/renderer/stores/codexWeb
 const { resetAccountsPageMemory, ACCOUNTS_RENEWAL_LINE } = await import('../../../src/renderer/components/accounts/AccountsPage')
 const { CLAUDE_OFF_USAGE_LINE } = await import('../../../src/renderer/components/accounts/usage-parts')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { noBreakHyphens } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
@@ -412,6 +413,18 @@ describe('the first opening draws each line from its last known reading (aicc_pl
     latest().done()
   })
 
+  // F9 (R11): a reading that is ok but carries no figures is not a reading
+  // to date the line by.
+  it('an ok reading with no figures leaves the line\'s last reading as it was', async () => {
+    lastKnown.mockResolvedValue([old('a', 30, 6 * 86_400_000)])
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit({ ...usage('a', 0), buckets: [] }); await flush()
+    latest().emit({ ...usage('a', 0), status: 'needs-login', buckets: [], detail: 'session expired' }); latest().done(); await flush()
+    expect(rows()[0].dataset.state).toBe('sign-in')
+    expect(container.textContent).toContain('Last reading 6 days ago')
+  })
+
   it('a line that must sign in again says when it was last read, from the last known figure', async () => {
     lastKnown.mockResolvedValue([old('a', 30, 6 * 86_400_000)])
     list.mockResolvedValue([profile('a')])
@@ -644,6 +657,32 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
   }
 
   // Usage track MP8: the page closing stops its Codex stream in main.
+  // F9 (R3): the lines are placed once both streams have settled: Claude
+  // Code's ending is not enough while the Codex stream still runs.
+  it('settle waits for the Codex stream: nothing is placed until it ends', async () => {
+    modes({ claude: true, withCodex: true }, [cxAccount('w')])
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit(usage('a', 10)); latest().done(); await flush()
+    expect(bandIds()).toEqual([])
+    latestCx().emit(cxView('w', 20)); await flush()
+    expect(bandIds()).toEqual([])
+    latestCx().done({ ok: true, provider: 'on', accounts: 1 }); await flush()
+    expect(bandIds()).not.toEqual([])
+  })
+
+  it('...or until nothing has come from it for SETTLE_CAP_MS', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    modes({ claude: true, withCodex: true }, [cxAccount('w')])
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit(usage('a', 10)); latest().done(); await flush()
+    await act(async () => { vi.advanceTimersByTime(SETTLE_CAP_MS - 1_000) })
+    expect(bandIds()).toEqual([])
+    await act(async () => { vi.advanceTimersByTime(1_000) })
+    expect(bandIds()).toEqual(['accounts-band-free'])
+  })
+
   it('the page closing stops its Codex stream in main, and only then', async () => {
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
@@ -663,7 +702,7 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     expect(usageStream).not.toHaveBeenCalled()
     expect(foot()).toContain('Allowances only. Token use and estimated cost are in Tokenomics.')
     await click(one('accounts-readings'))
-    expect(foot()).toContain(ACCOUNTS_RENEWAL_LINE)
+    expect(foot()).toContain(noBreakHyphens(ACCOUNTS_RENEWAL_LINE))
     latest().done()
   })
 
@@ -1078,11 +1117,36 @@ describe('the web sign-in, as the Settings rows followed it', () => {
     await act(async () => { vi.advanceTimersByTime(WEB_SIGN_IN_POLL_MS) })
     await flush()
     expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'awaiting-user', notice: 'Checking your browser.' })
-    await act(async () => { src!.trackWebSignIn(null) })
+    await act(async () => { src!.clearWebSignIn('a') })
     expect(src!.data.profiles.webSignIn).toBeNull()
     signInState.mockClear()
     await act(async () => { vi.advanceTimersByTime(WEB_SIGN_IN_POLL_MS * 3) })
     expect(signInState).not.toHaveBeenCalled()
+  })
+
+  // F7: main runs one claude.ai sign-in at a time; a second one it refuses
+  // never takes the first one's place, and ending it stops following itself
+  // only.
+  it("a second profile's sign-in ending never stops following the first", async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    await probe()
+    await act(async () => { src!.trackWebSignIn('a') })
+    await act(async () => { src!.trackWebSignIn('b') })
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'launching' })
+    await act(async () => { src!.clearWebSignIn('b') })
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'launching' })
+    await act(async () => { src!.clearWebSignIn('a') })
+    expect(src!.data.profiles.webSignIn).toBeNull()
+  })
+
+  // F6: Settings' own choice for every account, which an account's choice
+  // from before #439 gives way to.
+  it("Settings' choice of where a claude.ai sign-in opens is on the data, null while unset", async () => {
+    list.mockResolvedValue([profile('a')])
+    await probe()
+    expect(src!.data.profiles.signInOpenTarget).toBeNull()
+    await act(async () => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'pane' }, isLoaded: true }) })
+    expect(src!.data.profiles.signInOpenTarget).toBe('pane')
   })
 
   it('a pane that signed an account in reads that account again; a pane not signed in reads nothing', async () => {

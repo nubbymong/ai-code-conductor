@@ -15,7 +15,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { AccountsPage, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
+import { AccountsPage, ACCOUNTS_RENEWAL_LINE, CLAUDE_ACCOUNTS_NOTE, READINGS_NOTE_ROOM_PX, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
+import { METER_COLS } from '../../../src/renderer/components/accounts/layout'
+import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
 import { FORM_LABEL_TRACK } from '../../../src/renderer/components/accounts/usage-parts'
 import { CLAUDE_OFF_USAGE_LINE } from '../../../src/renderer/components/accounts/usage-parts'
@@ -206,7 +208,8 @@ describe('the neatness pass, as the page is built', () => {
     const nameLine = one('accounts-row-toggle', work)!.parentElement!
     expect(nameLine.textContent).toBe('WorkUltra')
     expect(one('accounts-subline', work)!.querySelector('svg')).not.toBeNull()
-    expect(one('accounts-roles', work)!.textContent).toBe('w***@example.com · Primary · Reviewer · 2 running')
+    expect(one('accounts-email', work)!.textContent).toBe('w***@example.com')
+    expect(one('accounts-roles', work)!.textContent).toBe('Primary · Reviewer · 2 running')
     act(() => root.unmount())
     root = createRoot(container)
     await draw(firstSeed())
@@ -348,5 +351,152 @@ describe('an open line\'s actions reach the page\'s actions with the line\'s own
     const actions = await draw({ ...firstSeed(), platform: 'darwin' })
     expect(one('accounts-add')).toBeNull()
     expect(actions.addAccount).not.toHaveBeenCalled()
+  })
+})
+
+// F13, F17: the Account cell's lines. The name and plan; the email (the
+// provider's mark, when both providers show, in the gutter beside it); then
+// the roles and how many tabs run on it, on a line of their own.
+describe("the Account cell's lines", () => {
+  it('the email alone on line 2, the roles on line 3; the mark in the gutter, so name, email and roles share one edge', async () => {
+    await draw(ownerSeed())
+    const work = rowOf(profileKey('w0rk'))
+    const sub = one('accounts-subline', work)!
+    expect(sub.className).toContain('-ml-[34px]')
+    expect(sub.children).toHaveLength(2)
+    const gutter = sub.children[0] as HTMLElement
+    expect(gutter.dataset.testid).toBe('accounts-mark-gutter')
+    expect(gutter.className).toContain('w-[34px]')
+    expect(gutter.querySelector('svg')).not.toBeNull()
+    expect((sub.children[1] as HTMLElement).dataset.testid).toBe('accounts-email')
+    expect(sub.textContent).toBe('w***@example.com')
+    const third = one('accounts-roles-line', work)!
+    expect(third.className).toContain('h-5')
+    expect(third.className).toContain('text-[12px]')
+    expect(third.className).toContain('leading-5')
+    const roles = one('accounts-roles', third)!
+    expect(roles.className).toContain('truncate')
+    expect(roles.getAttribute('title')).toBe('Primary · Reviewer · 2 running')
+  })
+
+  it('no roles and nothing running: no third line', async () => {
+    await draw(ownerSeed())
+    const research = rowOf(profileKey('res3arch'))
+    expect(one('accounts-email', research)!.textContent).toBe('r***@example.org')
+    expect(one('accounts-roles-line', research)).toBeNull()
+    expect(one('accounts-roles', research)).toBeNull()
+  })
+
+  it('no email: the roles are line 2', async () => {
+    const s = ownerSeed()
+    const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, providerLabel: undefined } : a))
+    await draw({ ...s, accounts: { ...s.accounts!, accounts } })
+    const build = rowOf(registryKey(1))
+    expect(one('accounts-email', build)).toBeNull()
+    expect(one('accounts-roles', one('accounts-subline', build)!)!.textContent).toBe('Default · 1 running')
+    expect(one('accounts-roles-line', build)).toBeNull()
+  })
+})
+
+// F18: the folded cell's two values start at one x.
+it('narrow: each folded status phrase has its quiet label on a fixed 44 px track', async () => {
+  await draw(ownerSeed(), fakeActions(), { wide: false })
+  const labels = all('accounts-cell-label', rowOf(profileKey('w0rk')))
+  expect(labels.length).toBeGreaterThan(0)
+  for (const l of labels) expect(l.className).toBe('inline-block w-11 text-[11px]')
+})
+
+// F4: what Settings, Accounts' Claude card said, at the foot while Claude Code is on.
+describe('the foot', () => {
+  it('says what the email, the name and the accounts share, while Claude Code is on', async () => {
+    await draw(ownerSeed())
+    expect(one('accounts-claude-note')!.textContent).toBe(CLAUDE_ACCOUNTS_NOTE)
+    expect(one('accounts-foot')!.contains(one('accounts-claude-note'))).toBe(true)
+    act(() => root.unmount())
+    root = createRoot(container)
+    await draw(profilesOffSeed())
+    expect(one('accounts-claude-note')).toBeNull()
+  })
+
+  // F16: the note opens where its first lines can be seen.
+  it('How readings work opens upward with room above its link, downward without', async () => {
+    await draw(ownerSeed())
+    const link = one('accounts-readings')!
+    const at = (top: number) => { link.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 100, width: 100, height: 20, x: 0, y: top, toJSON: () => ({}) }) as DOMRect }
+    at(600)
+    await click(link)
+    let note = one('accounts-readings-note')!
+    expect(note.dataset.placement).toBe('above')
+    expect(note.className).toContain('bottom-full')
+    expect(note.textContent).toBe(noBreakHyphens(ACCOUNTS_RENEWAL_LINE))
+    await click(link)
+    expect(one('accounts-readings-note')).toBeNull()
+    at(READINGS_NOTE_ROOM_PX - 1)
+    await click(link)
+    note = one('accounts-readings-note')!
+    expect(note.dataset.placement).toBe('below')
+    expect(note.className).toContain('top-full')
+  })
+})
+
+// F9 (R10): a menu's Escape is the menu's.
+it("Escape in an open line's menu closes the menu only; the next Escape closes the line", async () => {
+  await draw(ownerSeed())
+  await click(one('accounts-menu', rowOf(profileKey('w0rk'))))
+  const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!
+  expect(menu).not.toBeNull()
+  const item = menu.querySelector<HTMLElement>('button')!
+  await act(async () => { item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  expect(document.body.querySelector('[role="menu"]')).toBeNull()
+  expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+  expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
+})
+
+// F21, F24 to F28: the neatness findings, as the page is built.
+describe('the neatness findings, as built', () => {
+  it('the whole-page lines start at the 34 px edge', async () => {
+    await draw(profilesOffSeed())
+    expect(one('accounts-claude-off')!.className).toContain('pl-[34px]')
+    act(() => root.unmount())
+    root = createRoot(container)
+    await draw(loadErrorSeed())
+    expect(one('accounts-load-error')!.className).toContain('pl-[34px]')
+  })
+
+  it("the summary's dot sits under the chips; each group's rule is as wide as its lines", async () => {
+    await draw(ownerSeed())
+    const dot = one('accounts-summary-dot')!
+    expect(dot.className).toContain('-ml-[14px]')
+    expect(dot.className).toContain('mr-2')
+    for (const rows of all('accounts-band-rows')) {
+      expect(rows.className).toContain('-mx-3 px-3')
+      expect(rows.className).toContain('border-t')
+    }
+  })
+
+  it('a closed line tints on hover as one box with its row; an open one does not', async () => {
+    await draw(ownerSeed())
+    const closed = rowOf(profileKey('stud10'))
+    expect(closed.className).toContain('hover:bg-')
+    expect(one('accounts-line', closed)!.className).not.toContain('hover:bg-')
+    expect(rowOf(profileKey('w0rk')).className).not.toContain('hover:bg-')
+  })
+
+  it("the header's Add account reads at 12 px", async () => {
+    await draw(ownerSeed())
+    const label = [...one('accounts-add')!.querySelectorAll('span')].find((e) => e.textContent === 'Add account')!
+    expect(label.className).toBe('text-[12px]')
+  })
+
+  it("a line's pending meters sit on the meters' own grid", async () => {
+    await draw(readingSeed())
+    const rows = all('accounts-meters-pending-row')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const r of rows) {
+      expect(r.className).toContain(METER_COLS)
+      expect(r.className).toContain('h-5')
+      expect(r.children).toHaveLength(4)
+    }
   })
 })

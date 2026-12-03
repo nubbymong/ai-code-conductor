@@ -149,7 +149,7 @@ export const DEFAULT_WEB_SIGN_IN_MODE: WebSignInMode = 'auto'
 /** Human labels for the picker. */
 export const WEB_SIGN_IN_MODE_LABELS: Record<WebSignInMode, string> = {
   auto: 'Sign-in window (default)',
-  'internal-pane': 'Internal browser pane',
+  'internal-pane': 'In-app browser pane',
 }
 
 /** True when the value is a known sign-in mode. */

@@ -77,7 +77,7 @@ function ClaudeWebPlacesSection() {
           <div className="flex-1 max-w-xs">
             <select id="web-sign-in-mode" value={signInTarget} onChange={(e) => save({ signInOpenTarget: e.target.value as ClaudeWebTarget })} className={SELECT_CLASS} data-testid="web-sign-in-mode">
               <option value="window">Sign-in window (default)</option>
-              <option value="pane">Internal browser pane</option>
+              <option value="pane">In-app browser pane</option>
             </select>
           </div>
         </div>

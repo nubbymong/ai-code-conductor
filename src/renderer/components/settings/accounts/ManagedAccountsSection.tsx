@@ -133,13 +133,13 @@ export function ManagedAccountsSection({ providerId }: { providerId: ProviderId 
       )}
       {archived.length > 0 && (
         <div data-testid={`archived-accounts-${providerId}`}>
-          <div className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>Archived ({archived.length})</div>
+          <div className="text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Archived ({archived.length})</div>
           {archived.map((a) => <ArchivedAccountRow key={a.id} account={a} provider={provider} snapshot={snapshot} />)}
         </div>
       )}
       {pending.length > 0 && (
         <div data-testid={`pending-setups-${providerId}`}>
-          <div className="text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Unfinished setups</div>
+          <div className="text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Unfinished setups</div>
           {pending.map((p) => {
             const replaces = p.replacesAccountId !== undefined ? snapshot.accounts.find((a) => a.id === p.replacesAccountId) : undefined
             return <PendingSetupRow key={p.accountId} setup={p} manageable={manageable} onResume={() => setResuming(p)} {...(replaces ? { replacesName: accountDisplayName(snapshot, replaces) } : {})} />

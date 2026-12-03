@@ -8,9 +8,14 @@
 //    sign-in is running on it, how to fix this computer's own sign-in, that
 //    that sign-in is being retired, what an earlier sign-in left behind, and
 //    offers "This is still my account" once its provider has blocked it.
+//    A profile's organisation, as Claude Code records it, is a row of its
+//    own under it (not when it only repeats the email).
 //  - The web session (claude.ai, chatgpt.com) that opens the account's
-//    artifacts: Sign in (again), Open my artifacts, Sign out; while a sign-in
-//    runs, what it is doing and Cancel.
+//    artifacts: who it is signed in as and since when, Sign in (again), Open
+//    my artifacts, Sign out; while a sign-in runs, what it is doing and
+//    Cancel. Main runs one claude.ai sign-in at a time, so while one runs
+//    every other line's claude.ai Sign in waits. An account's own choice of
+//    the in-app pane from before #439 is said, while Settings has none.
 // The setup token (#500) adds a row of its own after these; the page passes
 // it in (OpenPart's `tokenRow`), so this file does not change for it.
 import React, { useState } from 'react'
@@ -22,8 +27,9 @@ import {
   canOfferCheckSignIn, canOfferSignInAgain, externalSignInHint, externalSignInRetiring, oldSignInText, providerView, signInMethodLabel,
 } from '../../stores/providerAccountsStore'
 import { DIALOG_INPUT_STYLE } from '../ui/Dialog'
+import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { FormRow, LineButton, MUTED, TextButton } from './usage-parts'
-import { claudeWebState, codexWebState, endDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
+import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
 
 /** A claude.ai sign-in in flight, in words, by the phase main reports. */
@@ -35,6 +41,33 @@ export function webSignInPhaseText(phase: string): string {
 
 /** A chatgpt.com sign-in in flight. */
 export const CODEX_WEB_SIGNING_IN = 'Finish the sign-in in its window. It closes by itself once you are signed in.'
+
+/** A claude.ai Sign in on another line while one runs (main runs one at a time). */
+export const WEB_SIGN_IN_WAITS = 'Another sign-in is in progress'
+
+/** Under a claude.ai row whose account chose the in-app pane before the
+ *  choice was one for every account (#439), while Settings has none. */
+export const LEGACY_PANE_NOTE = 'Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)'
+
+/** Who a web session is signed in as, and since when, in the page's one date
+ *  grammar; an expired one says who it was. Null when no email is recorded. */
+export function webSignedInAs(email: string | null | undefined, state: 'active' | 'expired', acquiredAt: number | undefined, now: number): string | null {
+  const who = typeof email === 'string' ? email.trim() : ''
+  if (!who) return null
+  if (state === 'expired') return `Was signed in as ${who}`
+  const since = typeof acquiredAt === 'number' && Number.isFinite(acquiredAt) && acquiredAt > 0 ? ` since ${shortDate(acquiredAt, now)}` : ''
+  return `Signed in as ${who}${since}`
+}
+
+/** The organisation Claude Code records for the account, when it says more
+ *  than the email does (a personal account's default, "<email>'s
+ *  Organization", only repeats it). */
+export function organisationShown(org: string | undefined, emails: ReadonlyArray<string | undefined>): string | null {
+  const name = typeof org === 'string' ? org.trim() : ''
+  if (!name) return null
+  const lower = name.toLowerCase()
+  return emails.some((e) => !!e && lower.includes(e.trim().toLowerCase())) ? null : name
+}
 
 /** What each SSO browser needs, beside the choice. */
 export const AUTH_BROWSER_NOTE: Readonly<Record<AuthBrowser, string>> = {
@@ -105,6 +138,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
   const mismatch = item.auth?.identityMismatch && !blocked
     ? `Labelled ${item.auth.accountEmail} but signed in as ${item.auth.oauthEmail}.`
     : null
+  const organisation = organisationShown(item.auth?.organizationName, [item.auth?.oauthEmail, item.auth?.accountEmail, item.profile?.accountEmail])
   return (
     <>
       <FormRow label={providerName} testId="accounts-layer-cli">
@@ -145,7 +179,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
                   >
                     {AUTH_BROWSERS.map((b) => <option key={b} value={b}>{AUTH_BROWSER_LABELS[b]}</option>)}
                   </select>
-                  <span style={{ color: MUTED }} data-testid="accounts-auth-browser-note">{AUTH_BROWSER_NOTE[browser]}</span>
+                  <span className="basis-full min-w-0" style={{ color: MUTED }} data-testid="accounts-auth-browser-note">{noBreakHyphens(AUTH_BROWSER_NOTE[browser])}</span>
                 </>
               )}
             </span>
@@ -156,17 +190,23 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
               <TextButton onClick={open} disabled={busy} testId="accounts-auth-method-change">Change</TextButton>
             </>
           )}
-        {!parked && !blocked && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
+        {/* Not while the picker is open: the picker is the row. */}
+        {!parked && !blocked && choice === null && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
       </FormRow>
-      {dateLine && <FormRow label=""><span style={{ color: TONE_COLOUR[dateLine.tone] }} data-testid="accounts-sign-in-date">{dateLine.text}</span></FormRow>}
+      {organisation && (
+        <FormRow label="Organisation" testId="accounts-organisation-row">
+          <span className="min-w-0 truncate" title={organisation} data-testid="accounts-organisation">{organisation}</span>
+        </FormRow>
+      )}
+      {dateLine && <FormRow label=""><span style={{ color: TONE_COLOUR[dateLine.tone] }} data-testid="accounts-sign-in-date">{noBreakHyphens(dateLine.text)}</span></FormRow>}
       {mismatch && <FormRow label=""><span style={{ color: MUTED }} data-testid="accounts-mismatch">{mismatch}</span></FormRow>}
     </>
   )
 }
 
-/** A quiet line under a layer. */
-function NoteRow({ children, testId }: { children: React.ReactNode; testId: string }) {
-  return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} data-testid={testId}>{children}</span></FormRow>
+/** A quiet line under a layer; a sentence never breaks inside "sign-in". */
+function NoteRow({ children, testId }: { children: string; testId: string }) {
+  return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
 }
 
 /** A registry account's sign-in, with what its Settings row said of it. */
@@ -194,7 +234,7 @@ function RegistryCliLayer({ item, data, actions, providerName, blocked, busy, on
       {hint && <NoteRow testId="accounts-external-hint">{hint}</NoteRow>}
       {retiring && (
         <FormRow label="">
-          <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-external-retiring">{retiring}</span>
+          <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-external-retiring">{noBreakHyphens(retiring)}</span>
           <LineButton onClick={() => actions.addAccount(a.providerId)} testId="accounts-external-retiring-add">{`Add ${providerName} account`}</LineButton>
         </FormRow>
       )}
@@ -209,12 +249,20 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
   const profile = item.source === 'profile'
   const view = profile ? undefined : data.registry.web[key.id]
   const unread = profile && !!data.profiles.webUnread?.includes(key.id)
+  const session = profile ? data.profiles.web[key.id] : view
   const state = profile ? claudeWebState(data.profiles.web[key.id], unread, data.now) : codexWebState(view)
   const site = profile ? 'claude.ai' : 'chatgpt.com'
   // A sign-in running for this account: what it is doing, and Cancel (never
   // held back by the line's own wait, which is that sign-in).
   const run1 = profile ? data.profiles.webSignIn : null
   const inFlight = profile ? run1?.profileId === key.id : data.registry.webSigningIn === key.id
+  // Main runs one claude.ai sign-in at a time: another line's waits for it.
+  const waits = profile && !!run1 && run1.profileId !== key.id
+  // Who the session is signed in as: its own line, so the buttons stay together.
+  const signedInAs = state === 'active' || state === 'expired' ? webSignedInAs(session?.accountEmail, state, session?.acquiredAt, data.now) : null
+  // An account's own pane choice from before #439, honoured until Settings
+  // sets one for every account: said under the row.
+  const legacyPane = profile && data.profiles.signInOpenTarget == null && data.profiles.webSignInMode?.[key.id] === 'internal-pane'
   if (inFlight) {
     return (
       <FormRow label={site} testId="accounts-layer-web">
@@ -224,12 +272,16 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
       </FormRow>
     )
   }
+  const title = waits ? WEB_SIGN_IN_WAITS : undefined
   const signIn = (label: string, testId: string, quiet = false) => quiet
-    ? <TextButton onClick={() => run(() => actions.webSignIn(key))} disabled={busy} testId={testId}>{label}</TextButton>
-    : <LineButton onClick={() => run(() => actions.webSignIn(key))} disabled={busy} testId={testId}>{label}</LineButton>
+    ? <TextButton onClick={() => run(() => actions.webSignIn(key))} disabled={busy || waits} title={title} testId={testId}>{label}</TextButton>
+    : <LineButton onClick={() => run(() => actions.webSignIn(key))} disabled={busy || waits} title={title} testId={testId}>{label}</LineButton>
   const signOut = <LineButton onClick={() => run(() => actions.webSignOut(key))} disabled={busy} testId="accounts-web-sign-out">Sign out</LineButton>
   return (
+    <>
     <FormRow label={site} testId="accounts-layer-web">
+      {/* In the row's own colour while signed in; an expired one, quieter. */}
+      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} title={signedInAs} data-testid="accounts-web-email">{signedInAs}</span>}
       {state === 'unavailable'
         ? (
           // A record store a newer version of the app wrote: no sign-in here,
@@ -249,5 +301,7 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
           </>
         )}
     </FormRow>
+    {legacyPane && <NoteRow testId="accounts-web-legacy-pane">{LEGACY_PANE_NOTE}</NoteRow>}
+    </>
   )
 }

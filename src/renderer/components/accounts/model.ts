@@ -17,7 +17,7 @@
 import type { AccountProfile } from '../../../shared/account-types'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSignInMode } from '../../../shared/account-web-session'
-import type { AccountsSnapshot, IdentityConflictView, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
+import type { AccountsSnapshot, IdentityConflictView, KnownAuthState, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-types'
 import type { UsageProviderFilter, UsageSortKey } from '../../utils/accountUsageGrid'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
@@ -56,8 +56,13 @@ export interface ProfilesData {
    *  for every account (#439): an 'internal-pane' one is honoured until
    *  Settings sets the global choice. Absent until read. */
   webSignInMode?: Readonly<Record<string, WebSignInMode>>
+  /** Where Settings, Accounts opens a claude.ai sign-in for every account;
+   *  null or absent while it has not been set (each account's own choice from
+   *  before #439, webSignInMode, is honoured until then). */
+  signInOpenTarget?: 'window' | 'pane' | null
   /** The claude.ai sign-in running now, with what it is doing (main runs
-   *  one at a time): its words and Cancel show on that account's line. */
+   *  one at a time): its words and Cancel show on that account's line, and
+   *  every other line's claude.ai Sign in waits for it. */
   webSignIn?: WebSignInRun | null
   /** The colours chosen by email for a profile the registry does not hold
    *  yet (settings.accountColourOverrides, the legacy path). */
@@ -120,9 +125,11 @@ export interface HoldingTab {
  *  one), or refused, in main's words or with the tabs that hold the account
  *  (each with Go to) and how many more hold it that this window cannot name.
  *  `messageToo`: main's words say more than the tabs do, so they are said
- *  as well (a removal that cleared the account's claude.ai sign-in first). */
+ *  as well (a removal that cleared the account's claude.ai sign-in first).
+ *  `checked`: Check sign-in's answer, so the line can drop its note once the
+ *  account's record moves on from it. */
 export type ActionResult =
-  | { ok: true; note?: string }
+  | { ok: true; note?: string; checked?: KnownAuthState }
   | { ok: false; message: string; sessions?: readonly HoldingTab[]; more?: number; messageToo?: boolean }
 
 /** What the page asks for. The live page calls the app's bridge and stores

@@ -2,10 +2,13 @@
 //
 // 2.1.3-beta.20 section 5 (Accounts across machines; the owner-approved
 // mockup .ccc-canvas/accounts-machines-beta20-v1.html, frames 1 to 4): what
-// the account cards, the Machines card, the Switch Account list and the
-// not-signed-in notice say of one account's sign-in on one Linux machine, from
-// that machine's last read (shared/host-accounts.ts, phase 3). Pure, so each
-// line is pinned by a unit test.
+// the Machines card, the Switch Account list and the not-signed-in notice say
+// of one account's sign-in on one Linux machine, from that machine's last
+// read (shared/host-accounts.ts, phase 3). Pure, so each line is pinned by a
+// unit test. (Frame 1's account cards and their "to sign in on a machine"
+// count went with the Account usage page, nubbymong/aicc_planning#499: the
+// Accounts page names no machine, and the Machines page signs in, signs out
+// and adopts per machine.)
 //
 // Every machine signs in on itself (Q7, parked to nubbymong/aicc_planning#443):
 // Lend from this computer is not built yet. From 2.1.3-beta.25 (plan phase 4,
@@ -24,7 +27,7 @@ import type { TerminalConfig } from '../stores/configStore'
  *  (`warn`), or not signed in or not read (`none`: a hollow dot). */
 export type HostLineTone = 'ok' | 'warn' | 'none'
 
-/** One account on one machine, as a card or a row says it. */
+/** One account on one machine, as a Machines row says it. */
 export interface HostSignInLine {
   tone: HostLineTone
   text: string
@@ -128,39 +131,6 @@ export const EARLIER_INSTALL_TEXT = 'May be this computer\'s own from an earlier
  *  machine's own sign-in as the account still starts it). */
 const blockedElsewhere = (a: Pick<HostAccountSignIn, 'state'> | undefined, opts: HostLineOptions): boolean =>
   opts.elsewhere === true && a?.state === 'not-signed-in'
-
-/**
- * An account card's line for one machine (frame 1, "On machines"): signed in
- * there (its own folder, or the machine's own sign-in, which says so), not
- * signed in with "Sign in on <machine>", signed in as another account (never
- * used; signing in again there replaces it), a folder that may be this
- * computer's own from an earlier install (Adopt), used by the app on another
- * computer (nothing offered), or not read since the app started.
- */
-export function cardMachineLine(a: Pick<HostAccountSignIn, 'state' | 'facts'> | undefined, machine: string, opts: HostLineOptions = {}): HostSignInLine {
-  if (blockedElsewhere(a, opts) && opts.earlierInstall) return { tone: 'warn', text: EARLIER_INSTALL_TEXT, sub: `Its folder on ${machine} carries another install's mark`, action: 'adopt', muted: false }
-  if (blockedElsewhere(a, opts)) return { tone: 'none', text: ELSEWHERE_TEXT, sub: `Its folder on ${machine} is another computer's, which signs it in there`, muted: true }
-  switch (a?.state) {
-    case 'signed-in-here':
-      return { tone: 'ok', text: `Signed in on ${machine}`, muted: false }
-    case 'machine-own':
-      return {
-        tone: 'ok',
-        text: `Signed in on ${machine}`,
-        sub: `Its own sign-in, found when ${machine} was checked`,
-        title: `${machine} was already signed in as this account, so the app uses that sign-in.`,
-        muted: false,
-      }
-    case 'not-signed-in':
-      return { tone: 'none', text: 'Not signed in', action: 'sign-in', muted: true }
-    case 'someone-else': {
-      const as = a.facts?.identity ? `As ${a.facts.identity}, so it is not used` : 'As an account it does not name, so it is not used'
-      return { tone: 'warn', text: 'Signed in as another account', sub: as, action: 'sign-in', muted: false }
-    }
-    default:
-      return { tone: 'none', text: 'Not read yet', sub: `Press Check on ${machine}'s card on the Machines page`, muted: true }
-  }
-}
 
 /**
  * A row of a machine's Accounts (frame 4; 2.1.3-beta.23, aicc_planning#464:
@@ -538,16 +508,4 @@ export function removeNotAnsweringText(machine: string, listing: RemoveListing |
  */
 export function machineOwnSignOutText(machine: string, who: string, w: HostSignInWords = DEFAULT_HOST_SIGN_IN_WORDS): string {
   return `${sentenceStart(who)} is signed in on ${machine} by that machine's own sign-in (its ${w.home}), not one the app made. Signing it out signs ${w.cli} out on ${machine} for everything that uses that sign-in.`
-}
-
-/** How many of one provider's accounts are not signed in on a machine,
- *  counted once per machine (frame 1's summary), from `byDid`, that
- *  provider's reads. `active`: the accounts the page offers (a parked one is
- *  never signed in from it). */
-export function toSignInCount(machines: readonly Pick<HostMachineRef, 'did'>[], byDid: Readonly<Record<string, HostMachineAccounts | undefined>>, active: ReadonlySet<string>): number {
-  let n = 0
-  for (const m of machines) {
-    for (const a of byDid[m.did]?.accounts ?? []) if (active.has(a.profileId) && a.state === 'not-signed-in') n++
-  }
-  return n
 }

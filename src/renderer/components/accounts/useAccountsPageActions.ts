@@ -6,7 +6,7 @@
 // provider registry's actions and the codexWeb store. The two dialogs a
 // registry account's actions open (Add account, Sign in again) are state
 // here, drawn by AccountsRoute.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { canonicaliseEmail } from '../../../shared/account-chip-color'
 import { isAuthBrowser, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
 import type { AccountView, AccountsResult, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
@@ -78,7 +78,14 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
   const addProfile = useAddAccount()
   const reauth = useReauthAccount()
   const [dialog, setDialog] = useState<AccountsDialog | null>(null)
-  const { refreshProfile, refreshWeb, reload, trackWebSignIn } = source
+  // The page's data hook hands over a new source (and the route may hand a
+  // new navigation) on every render: read through refs, so the actions stay
+  // one object for the page's life and a quiet re-read gives no line new
+  // callbacks.
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+  const navRef = useRef(nav)
+  navRef.current = nav
   // Closing a dialog closes only that one: Sign in again that finds a
   // different account opens Add account to name it, then closes itself,
   // and that must not close Add account too.
@@ -86,7 +93,11 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
   const actions = useMemo<AccountsPageActions>(() => {
     const snapshot = () => useProviderAccountsStore.getState().snapshot
-    const profileOf = (id: string) => (source.data.profiles.list ?? []).find((p) => p.id === id)
+    const src = () => sourceRef.current
+    const refreshProfile = (profileId: string) => src().refreshProfile(profileId)
+    const refreshWeb = (key: AccountKey) => src().refreshWeb(key)
+    const reload = () => src().reload()
+    const profileOf = (id: string) => (src().data.profiles.list ?? []).find((p) => p.id === id)
     /** The registry account an action is on: a profile's mirror, or itself. */
     const registryOf = (key: AccountKey): AccountView | undefined => key.source === 'profile'
       ? accountForLegacyId(snapshot(), key.providerId, key.id)
@@ -115,19 +126,19 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
             window.alert(`The account was not added. ${formatSpawnError(err)}`)
             return
           }
-          nav.toSessions()
+          navRef.current.toSessions()
         })()
       },
 
       signInAgain: (key, problem?: UsageSignInProblem | null) => {
         if (key.source === 'registry') { setDialog({ kind: 'sign-in-again', accountId: key.id }); return }
         const p = profileOf(key.id)
-        const name = source.data.profiles.usage[key.id]?.name || p?.name || ''
+        const name = src().data.profiles.usage[key.id]?.name || p?.name || ''
         // The line's reason travels with the tab, so its banner names the
         // account to choose (#444).
         if (problem) reauth({ id: key.id, name }, () => void refreshProfile(key.id), problem)
         else reauth({ id: key.id, name }, () => void refreshProfile(key.id))
-        nav.toSessions()
+        navRef.current.toSessions()
       },
 
       setActive: (key, active) => guard(async () => {
@@ -170,7 +181,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       checkSignIn: (key) => guard(async () => {
         const r = await providerAccountActions.checkSignIn(key.id)
-        return r.ok ? { ok: true, note: signInCheckText(r.state) } : fromRegistry(r, registryOf(key))
+        return r.ok ? { ok: true, note: signInCheckText(r.state), checked: r.state } : fromRegistry(r, registryOf(key))
       }),
 
       // This computer's own sign-in is signed out (or archived) only with the
@@ -236,7 +247,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         // account's own choice from before that was one for every account)
         // and a session can host it; else the sign-in window.
         let note: string | undefined
-        const legacyPane = source.data.profiles.webSignInMode?.[key.id] === 'internal-pane'
+        const legacyPane = src().data.profiles.webSignInMode?.[key.id] === 'internal-pane'
         if (resolveSignInOpenTarget(useSettingsStore.getState().settings, legacyPane) === 'pane') {
           const host = paneHostSession()
           if (host) {
@@ -246,10 +257,11 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           note = PANE_FALLBACK_NOTE
         }
         // Main runs the sign-in for as long as the person takes: the line
-        // says what it is doing, with Cancel, until it ends.
-        trackWebSignIn(key.id)
+        // says what it is doing, with Cancel, until it ends. Main runs one
+        // at a time; ending this one never stops following another's.
+        src().trackWebSignIn(key.id)
         let r: Awaited<ReturnType<typeof window.electronAPI.accountWeb.signIn>>
-        try { r = await window.electronAPI.accountWeb.signIn(key.id) } finally { trackWebSignIn(null) }
+        try { r = await window.electronAPI.accountWeb.signIn(key.id) } finally { src().clearWebSignIn(key.id) }
         await refreshWeb(key)
         if (!r.ok) return failed(r.error)
         if (r.state?.phase === 'failed') return failed(r.state.error ?? 'Sign-in failed.')
@@ -278,7 +290,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         return r.ok ? OK : failed(r.error)
       }),
 
-      openTokenomics: nav.toTokenomics,
+      openTokenomics: () => navRef.current.toTokenomics(),
       openAccountsSettings: () => { window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } })) },
       goToSession: (sessionId) => { goToSession(sessionId) },
       resolveConflict: (c, keep) => guard(async () => {
@@ -287,7 +299,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       }),
       reload,
     }
-  }, [addProfile, reauth, source, nav, refreshProfile, refreshWeb, reload, trackWebSignIn])
+  }, [addProfile, reauth])
 
   return { actions, dialog, closeDialog, openDialog: setDialog }
 }

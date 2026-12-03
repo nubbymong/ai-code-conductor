@@ -10,7 +10,7 @@
 // One rhythm: every text line sits in a 20 px box, and every control is 24 px
 // high with 12 px text.
 import React from 'react'
-import { FORM_LABEL_TRACK } from './layout'
+import { FORM_LABEL_TRACK, METER_COLS } from './layout'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../../lib/claudeOff'
 import { countdownText } from '../../utils/accountUsageGrid'
 import { relAgo } from '../../../shared/usage-labels'
@@ -83,12 +83,13 @@ export function LineButton({ children, onClick, disabled, testId, title }: { chi
 
 /** A quieter button that reads as a link ("Change"): the same 24 px height
  *  and 12 px text as a LineButton, no border. */
-export function TextButton({ children, onClick, disabled, testId }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string }) {
+export function TextButton({ children, onClick, disabled, testId, title }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string; title?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className="relative z-[1] inline-flex items-center h-6 px-1 rounded-[6px] text-[12px] leading-none whitespace-nowrap shrink-0 focus-ring hover:underline disabled:opacity-40"
       style={{ color: 'var(--brand)' }}
       data-testid={testId}
@@ -156,17 +157,19 @@ export function Segmented<T extends string>({ label, showLabel, options, value, 
 }
 
 // A line's meters before its first reading: two 20 px lines of shimmer, the
-// height two windows take, so the line does not move when they arrive. No
+// height two windows take, on the meters' own grid (label, bar, "% used",
+// and the reset's track left empty), so nothing moves when they arrive. No
 // label is drawn: the windows are discovered from a reading, never assumed.
 export function MetersPending() {
   const shimmer = 'statusline-pending-track bg-surface1 rounded'
   return (
     <div className="flex flex-col" role="status" aria-busy="true" aria-label="Reading usage" data-testid="accounts-meters-pending">
       {[0, 1].map((i) => (
-        <div key={i} className="h-5 flex items-center gap-2.5">
-          <span className={`${shimmer} h-2.5 shrink-0`} style={{ width: 44 }} />
-          <span className={`${shimmer} h-1 flex-1 rounded-full`} />
-          <span className={`${shimmer} h-2.5 shrink-0`} style={{ width: 60 }} />
+        <div key={i} className={`grid ${METER_COLS} gap-x-2.5 items-center h-5`} data-testid="accounts-meters-pending-row">
+          <span className={`${shimmer} h-2.5`} style={{ width: 44 }} />
+          <span className={`${shimmer} h-1 rounded-full`} />
+          <span className={`${shimmer} h-2.5`} style={{ width: 60 }} />
+          <span />
         </div>
       ))}
     </div>

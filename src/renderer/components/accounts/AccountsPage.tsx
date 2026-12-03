@@ -30,6 +30,7 @@ import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MU
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
+import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
@@ -44,6 +45,24 @@ export const ACCOUNTS_RENEWAL_LINE = `${RENEWAL_BODY} The Sign-in column shows t
 /** The foot on macOS, where Claude Code keeps one sign-in for the whole
  *  app (the Settings, Accounts note, moved here). */
 export const MAC_ONE_ACCOUNT_LINE = 'Multiple Claude Code accounts are not available on macOS yet: Claude Code stores its sign-in token in the macOS Keychain, which is shared across the whole app, so added accounts could not be kept separate. Your single account works exactly as normal.'
+
+/** The foot while Claude Code is on: what an account keeps apart and what
+ *  its accounts share (the Settings, Accounts Claude card's note, moved here). */
+export const CLAUDE_ACCOUNTS_NOTE = 'The email is the account; the name is only a label. Memory, settings and history are shared between accounts. You pick the account when a session starts.'
+
+/** "How readings work" opens upward, unless the scrolling area above its
+ *  link has less room than this for the note (340 x 206 px and its gap);
+ *  then it opens downward. */
+export const READINGS_NOTE_ROOM_PX = 220
+
+/** The top of the nearest scrolling ancestor (the viewport's top when none). */
+function scrollAreaTop(el: HTMLElement): number {
+  for (let e = el.parentElement; e; e = e.parentElement) {
+    const y = getComputedStyle(e).overflowY
+    if (y === 'auto' || y === 'scroll') return e.getBoundingClientRect().top
+  }
+  return 0
+}
 
 /** Not in use's note when the group holds one line: nothing to sort. */
 const FREE_NOTE_ALONE = 'free to start on'
@@ -92,10 +111,18 @@ function useLayout(ref: React.RefObject<HTMLDivElement | null>): LedgerLayout {
   return layout
 }
 
-/** "How readings work": the renewal line, a click away. */
+/** "How readings work": the renewal line, a click away. It opens upward,
+ *  or downward when the scrolling area has too little room above the link
+ *  (one line listed, say), so its first lines are never cut off. */
 function ReadingsNote() {
   const [open, setOpen] = useState(false)
+  const [below, setBelow] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
+  const link = useRef<HTMLButtonElement>(null)
+  const toggle = () => {
+    if (!open && link.current) setBelow(link.current.getBoundingClientRect().top - scrollAreaTop(link.current) < READINGS_NOTE_ROOM_PX)
+    setOpen((o) => !o)
+  }
   useMenuOccludesNativePanes(open)
   const onScreen = useSurfaceOnScreen()
   useEffect(() => {
@@ -111,16 +138,18 @@ function ReadingsNote() {
   }, [open, onScreen])
   return (
     <span ref={box} className="relative inline-block">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-readings">
+      <button ref={link} type="button" aria-expanded={open} onClick={toggle} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-readings">
         How readings work
       </button>
       {open && (
         <span
           role="note"
-          className="absolute bottom-full left-0 mb-1.5 w-[340px] p-3 rounded-lg border text-[12px] leading-5 shadow-xl z-10"
+          className={`absolute ${below ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} left-0 w-[340px] p-3 rounded-lg border text-[12px] leading-5 shadow-xl z-10`}
           style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+          data-testid="accounts-readings-note"
+          data-placement={below ? 'below' : 'above'}
         >
-          {ACCOUNTS_RENEWAL_LINE}
+          {noBreakHyphens(ACCOUNTS_RENEWAL_LINE)}
         </span>
       )}
     </span>
@@ -239,7 +268,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         <RowMenu
           items={canAdd.map((p) => ({ key: p, label: `${providerName(p)} account`, onSelect: () => actions.addAccount(p) }))}
           label="Add account"
-          trigger={<>Add account<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5L5 6.5L8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg></>}
+          trigger={<><span className="text-[12px]">Add account</span><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5L5 6.5L8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg></>}
           testId="accounts-add"
           itemTestId={(k) => `accounts-add-${k}`}
         />
@@ -315,10 +344,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     <PageFrame title="Accounts" context={context} icon={peopleIcon} iconAccent="mauve" onClose={onClose} actions={headerActions}>
       <div ref={body} className="px-6 pt-2 pb-8 min-w-0" data-testid="accounts-body" data-layout={layout}>
         {!data.profiles.on && (
-          <p className="text-[12px] leading-5 pt-2" style={{ color: MUTED }} data-testid="accounts-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
+          <p className={`text-[12px] leading-5 pt-2 ${ACCOUNT_GUTTER}`} style={{ color: MUTED }} data-testid="accounts-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
         )}
         {data.profiles.loadError && (
-          <div className="flex items-center gap-3 pt-2" role="alert" data-testid="accounts-load-error">
+          <div className={`flex items-center gap-3 pt-2 ${ACCOUNT_GUTTER}`} role="alert" data-testid="accounts-load-error">
             <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }}>{`Could not load your accounts. ${data.profiles.loadError}`}</p>
             <LineButton onClick={actions.reload}>Try again</LineButton>
           </div>
@@ -338,7 +367,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           <>
             {live.length > 1 && summary && (
               <p className={`h-7 flex items-center ${ACCOUNT_GUTTER} text-[12px] leading-5 min-w-0`} style={{ color: 'var(--text-secondary)' }} role="status" data-testid="accounts-summary">
-                <span className="-ml-[22px] w-1.5 h-1.5 mr-4 rounded-full shrink-0" style={{ background: best ? 'var(--color-green)' : 'var(--text-muted)' }} aria-hidden="true" />
+                {/* Centred under the colour chips (x 23 of the gutter); the text keeps the 34 px edge. */}
+                <span className="-ml-[14px] w-1.5 h-1.5 mr-2 rounded-full shrink-0" style={{ background: best ? 'var(--color-green)' : 'var(--text-muted)' }} aria-hidden="true" data-testid="accounts-summary-dot" />
                 {summary}
               </p>
             )}
@@ -358,7 +388,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             {arrangement.bands.map((band) => (
               <section key={band.id} aria-label={band.title} data-testid={`accounts-band-${band.id}`}>
                 <BandHeading band={band} alone={live.length === 1} />
-                <div className="border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                {/* The group's rule runs as wide as the lines' and the headings'. */}
+                <div className={`${LEDGER_INSET} border-t`} style={{ borderColor: 'var(--border-subtle)' }} data-testid="accounts-band-rows">
                   {band.entries.map((e) => rowOf(e, band.id === 'in-use'))}
                 </div>
               </section>
@@ -378,6 +409,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
               <button type="button" onClick={actions.openTokenomics} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Tokenomics</button>.
               {data.profiles.on && <>{' '}<ReadingsNote /></>}
             </p>
+            {data.profiles.on && <p data-testid="accounts-claude-note">{CLAUDE_ACCOUNTS_NOTE}</p>}
             {data.profiles.on && data.platform === 'darwin' && <p data-testid="accounts-mac-note">{MAC_ONE_ACCOUNT_LINE}</p>}
             {leftovers && (
               <p data-testid="accounts-leftovers">

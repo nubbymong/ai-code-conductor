@@ -17,7 +17,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { AccountsPageActions, AccountKey } from '../../../src/renderer/components/accounts/model'
 import type { AccountsPageSource } from '../../../src/renderer/components/accounts/useAccountsPageData'
-import { ownerSeed, pid, rid, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
+import type { AccountView } from '../../../src/shared/providers'
+import { ownerSeed, pid, rid, registryKey, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -65,6 +66,7 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { AccountsPage } = await import('../../../src/renderer/components/accounts/AccountsPage')
 
 const seed = ownerSeed()
 const { initialOpen: _o, reloadProfiles: _r, ...data } = seed
@@ -74,7 +76,7 @@ const registry = (n: number): AccountKey => ({ providerId: REGISTRY, id: rid(n),
 let container: HTMLDivElement
 let root: Root
 let got: { actions: AccountsPageActions; dialog: unknown; closeDialog: (which?: never) => void; openDialog: (d: never) => void } | null = null
-const source: AccountsPageSource = { data, refreshProfile: vi.fn(async () => {}), refreshWeb: vi.fn(async () => {}), reload: vi.fn(), trackWebSignIn: vi.fn() }
+const source: AccountsPageSource = { data, refreshProfile: vi.fn(async () => {}), refreshWeb: vi.fn(async () => {}), reload: vi.fn(), trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
 const nav = { toSessions: vi.fn(), toTokenomics: vi.fn() }
 function Probe() {
   const r = useAccountsPageActions(source, nav)
@@ -85,7 +87,7 @@ function Probe() {
 beforeEach(async () => {
   for (const group of Object.values(api)) for (const f of Object.values(group)) (f as ReturnType<typeof vi.fn>).mockClear()
   addProfile.mockClear(); reauth.mockClear(); nav.toSessions.mockClear(); nav.toTokenomics.mockClear()
-  ;(source.refreshProfile as ReturnType<typeof vi.fn>).mockClear(); (source.refreshWeb as ReturnType<typeof vi.fn>).mockClear(); (source.reload as ReturnType<typeof vi.fn>).mockClear(); (source.trackWebSignIn as ReturnType<typeof vi.fn>).mockClear()
+  ;(source.refreshProfile as ReturnType<typeof vi.fn>).mockClear(); (source.refreshWeb as ReturnType<typeof vi.fn>).mockClear(); (source.reload as ReturnType<typeof vi.fn>).mockClear(); (source.trackWebSignIn as ReturnType<typeof vi.fn>).mockClear(); (source.clearWebSignIn as ReturnType<typeof vi.fn>).mockClear()
   useProviderAccountsStore.setState({ snapshot: seed.accounts, loaded: true })
   useAccountProfilesStore.setState({ hydrate: vi.fn(async () => {}) } as never)
   useSessionStore.setState({ sessions: [{ id: 's-1', label: 'landing-page' }] as never })
@@ -274,12 +276,30 @@ describe('a registry account\'s actions', () => {
 describe('lane 1.2: what the Settings rows did, bound for the line', () => {
   it('claude.ai: the line follows the sign-in while it runs, and stops following it however it ends', async () => {
     const track = source.trackWebSignIn as ReturnType<typeof vi.fn>
+    const clear = source.clearWebSignIn as ReturnType<typeof vi.fn>
     await A().webSignIn(profile('res3arch'))
-    expect(track.mock.calls).toEqual([[pid('res3arch')], [null]])
-    track.mockClear()
+    expect(track.mock.calls).toEqual([[pid('res3arch')]])
+    expect(clear.mock.calls).toEqual([[pid('res3arch')]])
+    track.mockClear(); clear.mockClear()
     api.accountWeb.signIn.mockRejectedValueOnce(new Error('gone'))
     expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: false, message: 'That did not work; try again.' })
-    expect(track.mock.calls).toEqual([[pid('res3arch')], [null]])
+    expect(track.mock.calls).toEqual([[pid('res3arch')]])
+    expect(clear.mock.calls).toEqual([[pid('res3arch')]])
+  })
+
+  // F7: main runs one claude.ai sign-in at a time. A second one, refused
+  // while the first runs, ends by clearing its own following only.
+  it("claude.ai: a second sign-in ending stops following itself, never the first one's", async () => {
+    const clear = source.clearWebSignIn as ReturnType<typeof vi.fn>
+    let finish: (v: unknown) => void = () => {}
+    api.accountWeb.signIn.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    const first = A().webSignIn(profile('res3arch'))
+    api.accountWeb.signIn.mockResolvedValueOnce({ ok: true, state: { phase: 'failed', error: 'Another sign-in is in progress.' } })
+    expect(await A().webSignIn(profile('stud10'))).toEqual({ ok: false, message: 'Another sign-in is in progress.' })
+    expect(clear.mock.calls).toEqual([[pid('stud10')]])
+    finish({ ok: true, state: { phase: 'done' } })
+    expect(await first).toEqual({ ok: true })
+    expect(clear.mock.calls).toEqual([[pid('stud10')], [pid('res3arch')]])
   })
 
   it("claude.ai: main's notice for the run is said on the line", async () => {
@@ -415,5 +435,60 @@ describe('the page\'s own links', () => {
     expect(await A().makeDefault(registry(1))).toEqual({ ok: false, message: 'That did not work; try again.' })
     api.accountWeb.openArtifacts.mockRejectedValueOnce(new Error('x'))
     expect(await A().openArtifacts(profile('w0rk'))).toEqual({ ok: false, message: 'That did not work; try again.' })
+  })
+})
+
+// F8: Make default, where the registry makes an account the default: active,
+// not blocked, not already the default (the Settings row's rule).
+describe("a registry account's Make default", () => {
+  async function menuOf(over: Partial<AccountView>): Promise<string[]> {
+    const accounts = seed.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, isProviderDefault: false, ...over } : a))
+    await act(async () => { root.render(<AccountsPage data={{ ...data, accounts: { ...seed.accounts!, accounts } }} actions={A()} />) })
+    const row = [...container.querySelectorAll<HTMLElement>('[data-testid="accounts-row"]')].find((r) => r.dataset.accountKey === registryKey(1))!
+    await act(async () => { row.querySelector<HTMLElement>('[data-testid="accounts-menu"]')!.click() })
+    return [...document.body.querySelectorAll<HTMLElement>('[data-testid^="accounts-menu-"]')].map((e) => e.dataset.testid!.slice('accounts-menu-'.length))
+  }
+
+  it('is offered on an active account that is not blocked and not the default', async () => {
+    expect(await menuOf({})).toContain('make-default')
+  })
+
+  it('is not offered on an inactive account', async () => {
+    const keys = await menuOf({ lifecycle: 'inactive' })
+    expect(keys).toContain('archive')
+    expect(keys).not.toContain('make-default')
+  })
+
+  it('is not offered on a blocked account', async () => {
+    const keys = await menuOf({ operationalState: 'blocked' })
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys).not.toContain('make-default')
+  })
+})
+
+// F11: the page's actions are one object for its life; each reads the
+// newest source and navigation it was handed.
+describe("the page's actions", () => {
+  it('stay one object across renders, and read the newest source and navigation', async () => {
+    const seen: AccountsPageActions[] = []
+    function Twice({ s, n }: { s: AccountsPageSource; n: typeof nav }) {
+      seen.push(useAccountsPageActions(s, n).actions)
+      return null
+    }
+    const first = { ...source, trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
+    const nav1 = { toSessions: vi.fn(), toTokenomics: vi.fn() }
+    await act(async () => { root.render(<Twice s={first} n={nav1} />) })
+    const second = { ...source, trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
+    const nav2 = { toSessions: vi.fn(), toTokenomics: vi.fn() }
+    await act(async () => { root.render(<Twice s={second} n={nav2} />) })
+    expect(seen.length).toBeGreaterThanOrEqual(2)
+    expect(seen[seen.length - 1]).toBe(seen[0])
+    seen[0].openTokenomics()
+    expect(nav2.toTokenomics).toHaveBeenCalledTimes(1)
+    expect(nav1.toTokenomics).not.toHaveBeenCalled()
+    await seen[0].webSignIn(profile('res3arch'))
+    expect(second.trackWebSignIn).toHaveBeenCalledWith(pid('res3arch'))
+    expect(second.clearWebSignIn).toHaveBeenCalledWith(pid('res3arch'))
+    expect(first.trackWebSignIn).not.toHaveBeenCalled()
   })
 })

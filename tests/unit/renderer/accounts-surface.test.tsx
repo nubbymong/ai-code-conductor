@@ -27,6 +27,7 @@ import type { AccountProfile } from '../../../src/shared/account-types'
 import { useProviderAccountsStore, canOfferMakeReviewer } from '../../../src/renderer/stores/providerAccountsStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import { WEB_SIGN_IN_MODE_LABELS } from '../../../src/shared/account-web-session'
 import { registerRendererProvider, _resetRendererProviderRegistryForTest } from '../../../src/renderer/providers/core'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { claudeDescriptor } from '../../../src/renderer/providers/claude'
@@ -562,6 +563,19 @@ describe('registry, adoption and pending setups', () => {
     expect(pa.probeExternal).not.toHaveBeenCalled()
   })
 
+  // nubbymong/aicc_planning#499 (review): the two subheads under the
+  // accounts read alike, 12 px with the same space under them.
+  it('Archived (N) and Unfinished setups read alike', () => {
+    const setup = { accountId: 'acc-half', providerId: 'codex' as const, method: 'browser' as const, state: 'credentials-written' as const, external: false, createdAt: 1, signingIn: false }
+    render(snapshot({ accounts: [work, gone], pendingSetups: [setup] }))
+    const archived = q('archived-accounts-codex')!.firstElementChild as HTMLElement
+    const pending = q('pending-setups-codex')!.firstElementChild as HTMLElement
+    expect(archived.textContent).toBe('Archived (1)')
+    expect(pending.textContent).toBe('Unfinished setups')
+    expect(archived.className).toBe('text-[12px] font-semibold mb-1')
+    expect(pending.className).toBe(archived.className)
+  })
+
   it('lists an unfinished setup with Discard, and Resume continues it at the naming step', async () => {
     const setup = { accountId: 'acc-half', providerId: 'codex' as const, method: 'browser' as const, state: 'credentials-written' as const, external: false, createdAt: 1, signingIn: false }
     pa.completeSetup.mockResolvedValue({ ok: true, accountId: 'acc-half' })
@@ -695,6 +709,11 @@ describe('where claude.ai sign-in and the artifacts open', () => {
     const select = q('web-sign-in-mode') as HTMLSelectElement
     expect(select.value).toBe('window')
     expect(Array.from(select.options).map((o) => o.value)).toEqual(['window', 'pane'])
+    // nubbymong/aicc_planning#499: both choices name the pane alike, and an
+    // account's line that still opens there says so in the same words.
+    expect(Array.from(select.options).map((o) => o.text)).toEqual(['Sign-in window (default)', 'In-app browser pane'])
+    expect(Array.from((q('artifacts-open-target') as HTMLSelectElement).options).map((o) => o.text)).toEqual(['Separate window (default)', 'In-app browser pane'])
+    expect(WEB_SIGN_IN_MODE_LABELS['internal-pane']).toBe('In-app browser pane')
     await choose('web-sign-in-mode', 'pane')
     expect(updateSettings).toHaveBeenCalledWith({ signInOpenTarget: 'pane' })
   })

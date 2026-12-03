@@ -36,6 +36,11 @@ export interface ProfileAuthInfo {
    *  answer carries (`organization.plan_display_name`). Display text, not a
    *  secret, already checked by accountPlanLabel's shape rule. */
   planDisplayName?: string
+  /** The organisation the account belongs to, as Claude Code records it
+   *  (`oauthAccount.organizationName` in the profile's `.claude.json`):
+   *  display text, not a secret; trimmed and at most 120 characters
+   *  (nubbymong/aicc_planning#499). */
+  organizationName?: string
   /**
    * When the credentials file was last written, epoch ms. This is how a past
    * failure gets retired: a run that failed authentication is only still relevant

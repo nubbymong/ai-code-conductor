@@ -9,17 +9,19 @@
 //
 // One rhythm: every text line sits in a 20 px box, with 12 px above and
 // below, so a closed line is 64 px with two lines and 84 px with three. The
-// Account cell is two lines (the name and plan; then the email and roles,
-// after the provider's mark when both providers are listed). The chevron and
-// the colour chip sit in a 34 px gutter of their own, so the column heading,
-// the name, the email and the roles share one left edge.
+// Account cell is the name and plan; then the email; then the roles and how
+// many tabs run on it, on a line of their own (only when there are any; with
+// no email they are the second line). The chevron and the colour chip sit in
+// a 34 px gutter of their own, and the provider's mark, when both providers
+// are listed, in the same gutter under the chip, so the column heading, the
+// name, the email and the roles share one left edge.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isAccountActive } from '../../../shared/account-types'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../../shared/usage-types'
 import type { UsageSortKey } from '../../utils/accountUsageGrid'
 import {
-  canOfferArchive, canOfferMakeActive, canOfferMakeInactive, canOfferMakeReviewer, providerView,
+  canOfferArchive, canOfferMakeActive, canOfferMakeInactive, canOfferMakeReviewer, identityOf, providerView,
 } from '../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../provider-names'
 import { ProviderMark } from '../sidebar/Badges'
@@ -38,11 +40,13 @@ import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } 
 import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, type LedgerLayout } from './layout'
 export { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, USAGE_FLOOR_PX, type LedgerLayout } from './layout'
 
-/** A status phrase on one 20 px line, with its quiet label when narrow. */
+/** A status phrase on one 20 px line, with its quiet label when narrow. The
+ *  label has a fixed 44 px track, so the two values of the folded cell start
+ *  at one x. */
 function Cell({ cell, label, testId }: { cell: CellText; label?: string; testId?: string }) {
   return (
     <div className="min-w-0 h-5 text-[12px] leading-5 truncate" title={cell.text} data-testid={testId}>
-      {label && <span className="text-[11px]" style={{ color: MUTED }}>{`${label} `}</span>}
+      {label && <span className="inline-block w-11 text-[11px]" style={{ color: MUTED }} data-testid="accounts-cell-label">{label}</span>}
       <span style={{ color: TONE_COLOUR[cell.tone] }}>{cell.text}</span>
     </div>
   )
@@ -113,7 +117,27 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
   const anchor = useRef<HTMLSpanElement>(null)
   const openNow = useRef(open)
   openNow.current = open
+  // The line as it is drawn now: an answer that lands later reads the
+  // account's record as it is then, not as it was when its button was pressed.
+  const itemNow = useRef(item)
+  itemNow.current = item
   useEffect(() => { if (!open) setMessage(null) }, [open])
+  // Check sign-in's answer goes once the account's record moves on from it,
+  // as its Settings row's did: a block, a lifecycle change, or a sign-in state
+  // that changes to anything but the answer. The answer can land before the
+  // record that holds it, so the record catching up to the answer keeps it.
+  const authNow = item.registry?.lastKnownAuthState
+  const opNow = item.registry?.operationalState
+  const lifeNow = item.registry?.lifecycle
+  useEffect(() => {
+    setMessage((m) => {
+      const c = m?.checked
+      if (!m || !c) return m
+      if (opNow !== c.operationalState || lifeNow !== c.lifecycle) return null
+      if (authNow === c.authState) return m
+      return authNow === c.answer ? { ...m, checked: { ...c, authState: authNow } } : null
+    })
+  }, [authNow, opNow, lifeNow])
   const now = data.now
   const snapshot = data.accounts
   const profile = item.source === 'profile'
@@ -131,7 +155,15 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
    *  each, with Go to, and how many more hold it; main's own words stay
    *  beside them when they say something more. */
   const show = (r: ActionResult, where: LineMessage['where'], verb?: string) => {
-    if (r.ok) { setMessage(r.note ? { text: r.note, tone: 'muted', where } : null); return }
+    if (r.ok) {
+      // Check sign-in's answer keeps the record it answered against.
+      const reg = itemNow.current.registry
+      const checked = r.checked && reg
+        ? { checked: { answer: r.checked, authState: reg.lastKnownAuthState, operationalState: reg.operationalState, lifecycle: reg.lifecycle } }
+        : {}
+      setMessage(r.note ? { text: r.note, tone: 'muted', where, ...checked } : null)
+      return
+    }
     if (verb && r.sessions && r.sessions.length) {
       setMessage({
         text: `${item.name} can’t be ${verb} while these use it:`,
@@ -189,7 +221,8 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
     }
   } else if (item.registry) {
     const a = item.registry
-    if (a.lifecycle === 'active' && !a.isProviderDefault) items.push({ key: 'make-default', label: 'Make default', onSelect: () => menuRun()(() => actions.makeDefault(key)) })
+    // The registry makes only an active account that is not blocked the default.
+    if (a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.isProviderDefault) items.push({ key: 'make-default', label: 'Make default', onSelect: () => menuRun()(() => actions.makeDefault(key)) })
     if (canOfferMakeReviewer(snapshot, a)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => menuRun()(() => actions.makeReviewer(key)) })
     // Which sign-in it ends: the provider's own, not the web session's.
     // This computer's own sign-in (external) signs the provider's CLI out
@@ -237,9 +270,19 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
   // A parked line dims its words, never its Make active button.
   const quiet = parked ? 'opacity-60' : ''
   const running = item.running
-  // The line under the name: the email, the roles, and in In use how many
-  // tabs run on it.
-  const subline = [...(item.email ? [item.email] : []), ...item.roles, ...(inUseBand && running.length > 0 ? [`${running.length} running`] : [])]
+  // The roles, and in In use how many tabs run on it: a line of their own.
+  const roles = [...item.roles, ...(inUseBand && running.length > 0 ? [`${running.length} running`] : [])]
+  const rolesText = roles.join(' · ')
+  // The provider's mark, when both providers are listed, sits in the gutter
+  // of the line under the name, centred under the colour chip.
+  const gutterMark = (
+    <span className="w-[34px] shrink-0 flex items-center justify-end pr-[5px]" data-testid="accounts-mark-gutter">
+      {multiProvider && <ProviderMark providerId={item.providerId} size={12} mono title={providerName} />}
+    </span>
+  )
+  const rolesSpan = <span className="truncate" title={rolesText} data-testid="accounts-roles">{rolesText}</span>
+  // Checking a sign-in leaves a note only while the account is usable.
+  const shownMessage = message?.checked && item.registry?.operationalState === 'blocked' ? null : message
 
   const status = item.primary
     ? <span style={{ color: MUTED }}>Primary account, always active.</span>
@@ -254,15 +297,16 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
 
   return (
     <div
-      className={`${LEDGER_INSET} border-b`}
+      // The hover tint and the open line's panel are one box: the inset row.
+      className={`${LEDGER_INSET} border-b ${open ? '' : 'hover:bg-[color-mix(in_srgb,var(--surface-panel)_55%,transparent)]'}`}
       style={{ borderColor: 'var(--border-subtle)', background: open ? 'var(--surface-panel)' : undefined }}
       data-testid="accounts-row"
       data-account-key={item.key}
       data-state={state}
       data-open={open ? 'true' : undefined}
     >
-      <div className={`relative grid ${cols} gap-x-4 items-start py-3 min-h-16 ${open ? '' : 'hover:bg-[color-mix(in_srgb,var(--surface-panel)_55%,transparent)]'}`} data-testid="accounts-line">
-        {/* Account: the chevron and chip in the gutter, then two lines. */}
+      <div className={`relative grid ${cols} gap-x-4 items-start py-3 min-h-16`} data-testid="accounts-line">
+        {/* Account: the chevron and chip in the gutter, then two or three lines (the name; the email; the roles). */}
         <div className={`min-w-0 ${ACCOUNT_GUTTER} ${quiet}`} data-testid="accounts-account-cell">
           <div className="-ml-[34px] flex items-center gap-2 h-5 min-w-0">
             <button
@@ -281,11 +325,16 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
             </button>
             {item.plan && <PlanPill testId="accounts-plan">{item.plan}</PlanPill>}
           </div>
-          {(subline.length > 0 || multiProvider) && (
-            <div className="flex items-center gap-1.5 h-5 min-w-0 text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-subline">
-              {multiProvider && <ProviderMark providerId={item.providerId} size={12} mono title={providerName} />}
-              <span className="truncate" title={subline.join(' · ')} data-testid="accounts-roles">{subline.join(' · ')}</span>
+          {(item.email || roles.length > 0 || multiProvider) && (
+            <div className="-ml-[34px] flex items-center h-5 min-w-0 text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-subline">
+              {gutterMark}
+              {item.email
+                ? <span className="truncate" title={item.email} data-testid="accounts-email">{item.email}</span>
+                : roles.length > 0 && rolesSpan}
             </div>
+          )}
+          {item.email && roles.length > 0 && (
+            <div className="flex items-center h-5 min-w-0 text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-roles-line">{rolesSpan}</div>
           )}
         </div>
         {/* Usage */}
@@ -326,7 +375,7 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
             tokenRow={slots?.tokenRow?.(item)}
             otherMachines={otherMachinesLine(providerName)}
             otherMachinesControl={slots?.otherMachinesControl?.(item)}
-            message={message}
+            message={shownMessage}
             onGoTo={actions.goToSession}
           />
         </Expand>
@@ -340,7 +389,9 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
           anchor={anchor}
           account={item.registry ?? null}
           snapshot={snapshot}
-          legacy={item.registry ? undefined : legacy}
+          // A Claude Code profile edits its own name and colour until its
+          // mirrored account has an identity; a registry account never does.
+          legacy={profile && !(item.registry && identityOf(snapshot, item.registry)) ? legacy : undefined}
           onClose={() => setEditing(false)}
           testId={`accounts-identity-${item.key}`}
         />

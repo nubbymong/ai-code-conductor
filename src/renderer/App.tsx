@@ -263,7 +263,7 @@ export default function App() {
     return () => window.removeEventListener('app:openSettings', onOpenSettings)
   }, [])
 
-  // The Accounts page's "Internal browser pane" sign-in (#439): bring the
+  // The Accounts page's "In-app browser pane" sign-in (#439): bring the
   // sessions view forward and open the target session's pane on its account
   // surface. The dispatcher (the page's web sign-in) has already validated that the
   // session exists and belongs to this flow; a stale id is simply a no-op.
