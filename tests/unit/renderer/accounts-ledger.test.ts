@@ -92,11 +92,14 @@ describe('one date grammar', () => {
   })
 
   it('a short date names its day and month, and its year only when it is far away', () => {
+    // The digits come from the reader's locale (Latin, Arabic-Indic, ...), so the
+    // expected numbers are built from the same default-locale Intl call, never pasted.
+    const num = (n: number) => new Intl.NumberFormat(undefined, { useGrouping: false }).format(n)
     const near = shortDate(on(DEC, 22), NOW)
-    expect(near).toMatch(/22/)
-    expect(near).not.toMatch(/2026/)
-    expect(shortDate(on(DEC, 22, 9, 0, 2027), NOW)).toMatch(/2027/)
-    expect(fullDate(on(DEC, 2))).toMatch(/2026/)
+    expect(near).toMatch(num(22))
+    expect(near).not.toMatch(num(2026))
+    expect(shortDate(on(DEC, 22, 9, 0, 2027), NOW)).toMatch(num(2027))
+    expect(fullDate(on(DEC, 2))).toMatch(num(2026))
   })
 
   it('the open line says the same end as a sentence, in the same tone the cell has', () => {

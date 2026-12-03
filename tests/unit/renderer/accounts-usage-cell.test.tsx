@@ -152,7 +152,7 @@ describe('the quiet notes: at most one on the closed line, the rest on the open 
     draw(props(itemOf(ownerSeed(), 'Work'), { expanded: true }))
     expect(one('accounts-credits-row')!.textContent).toBe(`Credits${money(37.6, 'USD')} left · as of 12 min ago`)
     draw(props(itemOf(ownerSeed(), 'Build'), { expanded: true }))
-    expect(one('accounts-credits')!.textContent).toBe('Credits412')
+    expect(one('accounts-credits')!.textContent).toBe(`Credits${count(412)}`)
     expect(one('accounts-source')!.textContent).toBe('Updated just now, from its open session')
     expect(creditsCount('1,250 credits')).toBe('1,250')
     expect(creditsCount('Unlimited')).toBe('Unlimited')
@@ -269,7 +269,7 @@ describe('the Credits row (P3.14, carried over)', () => {
 
     it('a balance is the count alone beside its "Credits" label; unlimited reads "Unlimited"', () => {
       draw(props(build(() => {}), { expanded: true }))
-      expect(one('accounts-credits')!.textContent).toBe('Credits412')
+      expect(one('accounts-credits')!.textContent).toBe(`Credits${count(412)}`)
       draw(props(build((s) => { s.registry.usage[rid(1)] = { ...view(s), credits: { hasCredits: true, unlimited: true, balance: null } } }), { expanded: true }))
       expect(one('accounts-credits')!.textContent).toBe('CreditsUnlimited')
     })
