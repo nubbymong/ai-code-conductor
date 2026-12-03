@@ -809,13 +809,14 @@ Terminal only tab's container entry after it) calls no sudo by that name
 (`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
 whose first word, past assignments and reserved words, is `sudo`), keeps the
 usual SSH path, which types the saved password at the first sudo prompt
-whatever ran it (`ROUTE_WHY.sudoNotByName`). A Codex tab, and a tab whose
-session the helper keeps, have no usual path and go through the helper all
-the same; their sudo asks in the terminal. A Terminal only tab with no
-command of its own runs only the app's composed container entry, which calls
-sudo by name or none, so it goes through the helper either way (the usual
-path would type nothing). A sign-in tab never runs the config's command, so
-its route does not read it.
+whatever ran it, sudo-rs's `[sudo: authenticate] Password:` included
+(planning #488's live check; `ROUTE_WHY.sudoNotByName`). A Codex tab, and a
+tab whose session the helper keeps, have no usual path and go through the
+helper all the same; their sudo asks in the terminal. A Terminal only tab
+with no command of its own runs only the app's composed container entry,
+which calls sudo by name or none, so it goes through the helper either way
+(the usual path would type nothing). A sign-in tab never runs the config's
+command, so its route does not read it.
 
 Not answered through the helper, so these ask in the terminal as typed: a
 sudo the command does not call by that name in a command that also calls
