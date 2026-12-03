@@ -93,6 +93,21 @@ describe('a bare Password: prompt after the post-command', () => {
     expect(writes()).toEqual([`${SUDO_SECRET}\r`])
   })
 
+  // planning #488's live check: sudo-rs (Ubuntu's sudo from 25.10) prompts
+  // `[sudo: authenticate] Password: `, which the old `\[sudo\]` shape missed,
+  // so the usual path never typed the saved sudo password on such a host.
+  it('sudo-rs\'s [sudo: authenticate] Password: prompt gets the SUDO secret too', () => {
+    const id = 'stage-sudo-rs'
+    spawn(id, { password: SSH_SECRET, sudoPassword: SUDO_SECRET, runtime: CONTAINER })
+    feed('user@host:~$ ')
+    getSshFlow(id)!.runPostCommand()
+    vi.advanceTimersByTime(201)
+    writeMock.mockClear()
+    feed('[sudo: authenticate] Password: ')
+    vi.advanceTimersByTime(101)
+    expect(writes()).toEqual([`${SUDO_SECRET}\r`])
+  })
+
   it('with no sudo secret saved, the prompt is left to the user: the SSH secret is not typed into sudo', () => {
     const id = 'stage-no-sudo'
     spawn(id, { password: SSH_SECRET, runtime: CONTAINER })

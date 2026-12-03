@@ -361,6 +361,33 @@ describe('IN is the sole proof, judged before the sudo auto-answer (Codex 1.2 / 
     vi.advanceTimersByTime(200)
     expect(writes()).toEqual([])
   })
+
+  // planning #488's live check: sudo-rs (Ubuntu's sudo from 25.10) prompts
+  // `[sudo: authenticate] Password: `. The host's is answered as the original
+  // sudo's is; the same prompt printed inside the container gets nothing.
+  it('sudo-rs: the HOST prompt raised by the entry itself is answered once, then IN arrives, then the same prompt inside gets nothing', () => {
+    const id = 'entry-host-sudo-rs-then-in'
+    enterContainer(id, 'ccc-test', { sudo: true, sudoPassword: SECRET })
+    feed('[sudo: authenticate] Password: ')
+    vi.advanceTimersByTime(200)
+    expect(writes()).toEqual([`${SECRET}\r`])
+    writeMock.mockClear()
+    feed(`\r\n${IN(id)}${INNER_PROMPT}`)
+    expect(getSshFlow(id)?.getState()).toEqual({ state: 'awaiting-claude', info: 'inner' })
+    feed('[sudo: authenticate] Password: ')
+    vi.advanceTimersByTime(200)
+    expect(writes()).toEqual([])
+  })
+
+  it('sudo-rs: IN and a container-side [sudo: authenticate] Password: in ONE chunk, the host secret unsent: it is NOT typed', () => {
+    const id = 'entry-in-plus-sudo-rs'
+    enterContainer(id, 'ccc-test', { sudoPassword: SECRET })
+    feed(`${IN(id)}[sudo: authenticate] Password: `)
+    expect(getSshFlow(id)?.getState()).toEqual({ state: 'awaiting-claude', info: 'inner' })
+    vi.advanceTimersByTime(200)
+    expect(writes()).toEqual([])
+    expect(wrote(SECRET)).toBe(false)
+  })
 })
 
 describe('after IN, the entry is not a permanent latch (Codex 4-A / plan-review condition 1)', () => {
