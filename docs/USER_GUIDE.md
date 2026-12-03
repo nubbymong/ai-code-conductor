@@ -645,8 +645,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Each direction has its own switch in **Settings → General → Built-in Tools →
   Code review**: *Codex review* (Claude sessions can ask Codex) and *Claude
   review* (Codex sessions can ask Claude). Each row names the account reviews
-  will use and, when a review cannot run, says why. Changes there or in
-  Settings → Accounts apply to sessions started after them.
+  will use and, when a review cannot run, says why. Changes there, or to the
+  reviewer account on the Accounts page, apply to sessions started after them.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.

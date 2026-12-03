@@ -3613,4 +3613,24 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(art).not.toContain('Add Codex account')
     expect(art).toContain('>Add account</span>')
   })
+
+  // Round 4, X1: the reviewer choice moved to the Accounts page (Make reviewer, and
+  // Make default when no reviewer is set). The Code reviews lines that stay in
+  // Settings, Accounts only show it (accounts-ui.tsx ReviewerLineBlock has no
+  // control), so no sentence sends a reader there to change it. The Built-in
+  // Tools note already reads 'Changes here or in Accounts apply to sessions
+  // started after them.' (CodeReviewTools).
+  it('the Code review sentence sends a change of reviewer to the Accounts page, not to Settings, Accounts (round 4, X1)', () => {
+    const root = path.resolve(__dirname, '..', '..', '..')
+    const guide = fs.readFileSync(path.join(root, 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    const knowledge = all.replace(/\s+/g, ' ')
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.review-switches')!.variants.primary.body.replace(/\s+/g, ' ')
+    const NEW = 'Changes there, or to the reviewer account on the Accounts page, apply to sessions started after them.'
+    expect(knowledge).not.toContain('Changes there or in Settings, Accounts apply')
+    expect(tip).not.toContain('Changes there or in Settings, Accounts apply')
+    expect(guide).not.toContain('Changes there or in Settings → Accounts apply')
+    expect(knowledge).toContain(NEW)
+    expect(tip).toContain(NEW)
+    expect(guide).toContain(NEW)
+  })
 })

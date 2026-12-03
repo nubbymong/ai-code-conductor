@@ -1204,7 +1204,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Ask the other assistant to review your work',
         title: 'Code Review, Both Ways',
-        body: 'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**. Each review is a separate, one-off, read-only reviewer in the session\'s project, on your reviewer account -- never one of your open sessions.\n\nEach direction has **its own switch** in **Settings, General, Built-in Tools**, under Code review. Each row names the account reviews will use and, when a review cannot run, says why.\n\nChanges there or in Settings, Accounts apply to sessions started after them.',
+        body: 'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**. Each review is a separate, one-off, read-only reviewer in the session\'s project, on your reviewer account -- never one of your open sessions.\n\nEach direction has **its own switch** in **Settings, General, Built-in Tools**, under Code review. Each row names the account reviews will use and, when a review cannot run, says why.\n\nChanges there, or to the reviewer account on the Accounts page, apply to sessions started after them.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings, General -- Built-in Tools, Code review',
