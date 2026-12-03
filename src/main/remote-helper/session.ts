@@ -128,6 +128,7 @@ import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
  *  id, never one a local terminal or agent session gets (`rm` and 30 hex). */
@@ -359,7 +360,13 @@ const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
  * session given to that sudo only (an alias named sudo is dropped first, as
  * it would break the function's definition): sudo then asks the app for the
  * password the tab's config saves through the holder (helper/src/sudo.rs),
- * and the password is never typed into the terminal. The function is
+ * and the password is never typed into the terminal. That sudo is given no
+ * AICC_ASKPASS_TOKEN or AICC_ASKPASS_ENDPOINT (the lane merge's recheck, L1):
+ * an ssh config that sends AICC_* (SendEnv) to a machine that accepts them
+ * (AcceptEnv) would bring the app's own ssh askpass variables, and the
+ * helper picks its askpass mode before its sudo mode (helper/src/main.rs),
+ * so its ask would go to an askpass server that is not on the machine and
+ * the saved sudo password would never be given. The function is
  * forgotten after the command (SUDO_FORGET). With no token nothing changes:
  * sudo asks in the terminal, as before. A sudo the command does not call by
  * that name (one in a script, or by its full path) asks in the terminal too.
@@ -371,7 +378,7 @@ export const SUDO_STEP = [
   `aicc_sudo_sid=\${${SUDO_ENV.session}-}`,
   `aicc_sudo_pass=\${${SUDO_ENV.askpass}-}`,
   `unset ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} ${SUDO_ENV.askpass}`,
-  `case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( ${SUDO_ENV.token}=$aicc_sudo; ${SUDO_ENV.store}=$aicc_sudo_store; ${SUDO_ENV.session}=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} SUDO_ASKPASS; command sudo -A "$@"; )' ;; esac`,
+  `case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( ${SUDO_ENV.token}=$aicc_sudo; ${SUDO_ENV.store}=$aicc_sudo_store; ${SUDO_ENV.session}=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} SUDO_ASKPASS; unset ${ASKPASS_TOKEN_ENV} ${ASKPASS_ENDPOINT_ENV}; command sudo -A "$@"; )' ;; esac`,
   'case $aicc_sudo_a in 1) set -a ;; esac',
   'unset aicc_sudo_a',
 ].join('; ')

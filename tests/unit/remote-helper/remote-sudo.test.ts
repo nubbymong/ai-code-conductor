@@ -129,10 +129,25 @@ describe('SUDO_STEP: the wrappers\' step before the command', () => {
       'aicc_sudo_sid=${AICC_SUDO_SESSION-}',
       'aicc_sudo_pass=${AICC_SUDO_ASKPASS-}',
       'unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS',
-      'case $aicc_sudo in \'\') ;; *) unalias sudo 2>/dev/null; eval \'sudo() ( AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; command sudo -A "$@"; )\' ;; esac',
+      'case $aicc_sudo in \'\') ;; *) unalias sudo 2>/dev/null; eval \'sudo() ( AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@"; )\' ;; esac',
       'case $aicc_sudo_a in 1) set -a ;; esac',
       'unset aicc_sudo_a',
     ].join('; '))
+  })
+
+  // planning #488's lane-merge recheck (L1): an ssh config that sends AICC_*
+  // (SendEnv) to a machine that accepts them (AcceptEnv) brings the app's own
+  // ssh askpass variables into the login shell. The helper picks its askpass
+  // mode before its sudo mode (helper/src/main.rs), so a sudo given them
+  // would ask an askpass server that is not on the machine, and the saved
+  // sudo password would never be given. The function's subshell drops both.
+  it('the sudo function\'s subshell unsets the app\'s ssh askpass variables after its own export and before `command sudo -A`', () => {
+    const fn = /eval 'sudo\(\) \((.*)\)' ;; esac/.exec(SUDO_STEP)?.[1] ?? ''
+    expect(fn).not.toBe('')
+    const unset = fn.indexOf(' unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT;')
+    expect(unset).toBeGreaterThan(-1)
+    expect(fn.indexOf('export AICC_SUDO_TOKEN')).toBeLessThan(unset)
+    expect(unset).toBeLessThan(fn.indexOf('command sudo -A'))
   })
 })
 

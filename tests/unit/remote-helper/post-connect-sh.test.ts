@@ -33,7 +33,9 @@
  *   with a launch's token the command's sudo runs `sudo -A` with the token,
  *   the store, the session and SUDO_ASKPASS given to that sudo only; the
  *   command, the CLI and the shell after it see none of them and no sudo
- *   function, on every way out, under an rc file's `set -a` too; with no
+ *   function, on every way out, under an rc file's `set -a` too; that sudo
+ *   is given none of the app's ssh askpass variables, even where the login
+ *   shell has them (the lane-merge recheck, L1); with no
  *   token sudo is the machine's own, as before. The live job runs it with
  *   the real sudo and the real helper (tests/live/remote-sudo.live.ts).
  *
@@ -70,6 +72,8 @@ let folder = ''
 let bin = ''
 /** planning #488: a folder holding the stand-in sudo. */
 let fake = ''
+/** planning #488's lane-merge recheck (L1): one holding a stand-in sudo that prints the askpass variables. */
+let fakeAsk = ''
 const TOKEN = 'ab'.repeat(32)
 /** A launch's sudo variables (SUDO_ENV), as the app gives them beside a command. */
 const SUDO_VARS = { AICC_SUDO_TOKEN: TOKEN, AICC_SUDO_STORE: '/s', AICC_SUDO_SESSION: 'sid', AICC_SUDO_ASKPASS: '/h/aicc-helper' }
@@ -94,6 +98,10 @@ beforeAll(() => {
   fake = path.join(home, 'fake')
   fs.mkdirSync(fake)
   fs.writeFileSync(path.join(fake, 'sudo'), '#!/bin/sh\nprintf "SUDO:%s:%s:%s:%s:%s\\n" "$*" "${AICC_SUDO_TOKEN-unset}" "${AICC_SUDO_STORE-unset}" "${AICC_SUDO_SESSION-unset}" "${SUDO_ASKPASS-unset}"\n', { mode: 0o755 })
+  // planning #488's lane-merge recheck (L1): a stand-in sudo that prints the app's ssh askpass variables it was given.
+  fakeAsk = path.join(home, 'fake-ask')
+  fs.mkdirSync(fakeAsk)
+  fs.writeFileSync(path.join(fakeAsk, 'sudo'), '#!/bin/sh\nprintf "ASK:%s:%s:%s:%s\\n" "$*" "${AICC_SUDO_TOKEN-unset}" "${AICC_ASKPASS_TOKEN-unset}" "${AICC_ASKPASS_ENDPOINT-unset}"\n', { mode: 0o755 })
 })
 afterAll(() => { if (home) fs.rmSync(home, { recursive: true, force: true }) })
 
@@ -202,6 +210,18 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         const r = sudoCli('sudo -v x; printf "IN:%s:%s\\n" "${AICC_SUDO_TOKEN-unset}" "${SUDO_ASKPASS-unset}"')
         expect(r.out, r.err).toBe(`SUDO:-A -v x:${TOKEN}:/s:sid:/h/aicc-helper\nIN:unset:unset\nCLI:unsetunsetunsetunsetunset:unset:${fake}/sudo\n`)
         expect(r.code).toBe(0)
+      })
+
+      // planning #488's lane-merge recheck (L1): the app's own ssh askpass
+      // variables, brought by an ssh config's SendEnv to a machine whose
+      // sshd accepts them, never reach the command's `sudo -A` (the helper
+      // would take its askpass mode over its sudo mode).
+      it('both: the app\'s ssh askpass variables in the login shell are not given to the command\'s `sudo -A`', () => {
+        const more = { PATH: `${fakeAsk}:/usr/bin:/bin`, ...SUDO_VARS, AICC_ASKPASS_TOKEN: 'cd'.repeat(32), AICC_ASKPASS_ENDPOINT: '/x/askpass.sock' }
+        const started = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/bin/sh', '-c', 'echo CLI', 'cli'], 'sudo -v', '', more)
+        expect(started.out, started.err).toBe(`ASK:-A -v:${TOKEN}:unset:unset\nCLI\n`)
+        const plain = run(sh, POST_CONNECT_WRAPPER, [], 'sudo -v; exit 0', '', more)
+        expect(plain.out, plain.err).toBe(`ASK:-A -v:${TOKEN}:unset:unset\n`)
       })
 
       it('CLI: with no token, sudo is the machine\'s own, given nothing, as before', () => {
