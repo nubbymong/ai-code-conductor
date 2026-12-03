@@ -92,14 +92,18 @@ describe('one date grammar', () => {
   })
 
   it('a short date names its day and month, and its year only when it is far away', () => {
-    // The digits come from the reader's locale (Latin, Arabic-Indic, ...), so the
-    // expected numbers are built from the same default-locale Intl call, never pasted.
-    const num = (n: number) => new Intl.NumberFormat(undefined, { useGrouping: false }).format(n)
+    // The day and the year come from the reader's locale: its digits (Latin,
+    // Arabic-Indic, ...) and its calendar (Gregorian, Persian, Buddhist, ...).
+    // So the expected parts are taken from a default-locale date, never pasted.
+    const part = (ts: number, type: 'day' | 'year') =>
+      new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+        .formatToParts(ts)
+        .find((p) => p.type === type)!.value
     const near = shortDate(on(DEC, 22), NOW)
-    expect(near).toMatch(num(22))
-    expect(near).not.toMatch(num(2026))
-    expect(shortDate(on(DEC, 22, 9, 0, 2027), NOW)).toMatch(num(2027))
-    expect(fullDate(on(DEC, 2))).toMatch(num(2026))
+    expect(near).toMatch(part(on(DEC, 22), 'day'))
+    expect(near).not.toMatch(part(on(DEC, 22), 'year'))
+    expect(shortDate(on(DEC, 22, 9, 0, 2027), NOW)).toMatch(part(on(DEC, 22, 9, 0, 2027), 'year'))
+    expect(fullDate(on(DEC, 2))).toMatch(part(on(DEC, 2), 'year'))
   })
 
   it('the open line says the same end as a sentence, in the same tone the cell has', () => {
