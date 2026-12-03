@@ -201,7 +201,9 @@
  * times; the launch path's lines only, scrubbed (helpers/launch-evidence.ts).
  * A hold that ends within its bound writes no line, so these give the holds'
  * total and the tab's own PowerShell, and name a hold only when it ran out its
- * bound (the header of that file).
+ * bound (the header of that file). The stand-in's records are in readings.json
+ * twice: readings.launches (D1, once the Snap button shows) and
+ * readings.launchesAtClose (afterAll, whatever D1 did).
  *
  * PART TWO, A CODEX TAB WHILE CODEX SHOWS ITS WARNING COUNT (plan
  * 2.1.3-beta.18, section 7.5; aicc_planning#428). An app of its own, in a
@@ -469,6 +471,13 @@ const part1Main: Array<{ at: number; text: string }> = []
  *  own PowerShell ('[pty-manager] Launching Claude via shell', the launch line
  *  typed 300 ms after it, to launches[].at), and name a hold only when it ran
  *  out its bound.
+ *  The end anchor, 'the tab's own PowerShell', is read two ways. D1's
+ *  readings.launches is set only once the Snap button has shown, and D1's
+ *  budget can run out before that. So afterAll also sets
+ *  readings.launchesAtClose (the stand-in's records as the app closes) and
+ *  readings.terminalAtClose (the tab's text then): the anchor that survives
+ *  every way D1 can end, a stand-in that starts after D1 stopped polling
+ *  included.
  *  Never throws: a file not written is said in the job's log; when the scrub
  *  itself cannot be made nothing is written (never a line unscrubbed), and
  *  that is said too; the caller closes the app all the same (the hook's
@@ -490,7 +499,7 @@ function writePart1LaunchEvidence(): void {
     }
   }
   write('part1-main-lines.json', () => JSON.stringify({
-    clock: 'Date.now() on the runner: the clock of readings.submitAt, readings.snapButtonAt and launches[].at',
+    clock: 'Date.now() on the runner: the clock of readings.submitAt, readings.snapButtonAt, and the at of readings.launches and readings.launchesAtClose',
     lines: launchPathMainLines(part1Main, scrub),
   }, null, 2))
   write('part1-app.log', () => {
@@ -982,6 +991,25 @@ test.describe('Snap on Windows', () => {
   test.afterAll(async () => {
     test.setTimeout(120_000)
     try {
+      // The end anchor of the launch evidence that survives every way D1 can
+      // end (aicc_planning#513): the stand-in's records and the tab's text as
+      // they are when the app closes. D1's own readings.launches is set only
+      // once the Snap button has shown, and D1's budget (TAB_MS + 10 s) can run
+      // out before that, or the stand-in can start after D1 stopped polling;
+      // closeIsolatedApp deletes launches.jsonl, so this is the last read.
+      // The tab's text is bounded: a page that does not answer must not stop
+      // the app from being closed below.
+      if (ctx) {
+        readings.launchesAtClose = launches()
+        try {
+          readings.terminalAtClose = await Promise.race([
+            terminalText(ctx.page).catch((e: Error) => `unread: ${e.message}`),
+            new Promise<string>((resolve) => setTimeout(() => resolve('unread: the page did not answer in 5 s'), 5_000)),
+          ])
+        } catch (e) {
+          readings.terminalAtClose = `unread: ${e instanceof Error ? e.message : String(e)}`
+        }
+      }
       fs.mkdirSync(OUT, { recursive: true })
       fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify(readings, null, 2))
       console.log(`[snap-e2e] readings ${JSON.stringify(readings)}`)
