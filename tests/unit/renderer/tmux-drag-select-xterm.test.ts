@@ -1,0 +1,458 @@
+// @vitest-environment jsdom
+// planning #512, on the app's xterm (@xterm/xterm 6.0.0) in jsdom, its cell
+// measured as 9x17 as terminal-line-selection.test.ts does. The mouse goes
+// through xterm's own handlers (SelectionService), the keys through the real
+// #85 wheel controller, and the copy through the real Ctrl+Shift+C keybinding
+// (terminalKeybindings.ts) with the getSelection TerminalView gives it.
+//
+// The remote end is a model of tmux that answers the wheel keys with the escape
+// sequences a tmux client writes (insert/delete lines, rows drawn by cursor
+// position, the [n/m] position marker over the right end of row 0). That shape
+// is what only a live host can confirm; the drag's checks stop on any other.
+//
+// Before #512 a drag past the top of a tmux session's screen sent nothing to
+// tmux and copied the visible rows only: every test that expects keys, or a
+// copy longer than the screen, fails on the old code.
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { Terminal } from '@xterm/xterm'
+import { installTmuxDragSelect, STEP_TIMEOUT_MS, type TmuxDragSelectHandle } from '../../../src/renderer/components/terminal/tmuxDragSelect'
+import { createTmuxWheelScroll, type TmuxWheelScroll } from '../../../src/renderer/components/terminal/tmuxWheelScroll'
+import { installTerminalKeybindings } from '../../../src/renderer/components/terminal/terminalKeybindings'
+import { keepLineSelection } from '../../../src/renderer/components/terminal/lineSelectionKeep'
+import { TMUX_WHEEL_UP_KEY, TMUX_WHEEL_DOWN_KEY, TMUX_WHEEL_EXIT_KEY } from '../../../src/shared/tmux-wheel'
+
+const COLS = 30
+const ROWS = 10
+const CELL_W = 9
+const CELL_H = 17
+const RTT = 30
+
+const stubbed: Array<{ proto: object; key: string; was: PropertyDescriptor | undefined }> = []
+function stub(proto: object, key: string, value: PropertyDescriptor): void {
+  stubbed.push({ proto, key, was: Object.getOwnPropertyDescriptor(proto, key) })
+  Object.defineProperty(proto, key, { configurable: true, ...value })
+}
+
+beforeAll(() => {
+  stub(HTMLElement.prototype, 'offsetWidth', { get: () => CELL_W * 32 })
+  stub(HTMLElement.prototype, 'offsetHeight', { get: () => CELL_H })
+  stub(HTMLCanvasElement.prototype, 'getContext', { value: () => null, writable: true })
+  if (!window.matchMedia) {
+    stub(window, 'matchMedia', { value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }), writable: true })
+  }
+})
+
+afterAll(() => {
+  for (const { proto, key, was } of stubbed.reverse()) {
+    if (was) Object.defineProperty(proto, key, was)
+    else delete (proto as Record<string, unknown>)[key]
+  }
+})
+
+/** tmux as its client draws it into xterm's alternate screen. */
+class XtermTmux {
+  inCopy = false
+  oy = 0
+  constructor(public lines: string[]) {}
+  get hist(): number {
+    return this.lines.length - ROWS
+  }
+  private at(r: number): string {
+    return this.lines[this.hist - this.oy + r] ?? ''
+  }
+  private row(r: number): string {
+    return `\x1b[${r + 1};1H${this.at(r)}\x1b[K`
+  }
+  private marker(): string {
+    const m = `[${this.oy}/${this.hist}]`
+    return `\x1b[1;${COLS - m.length + 1}H${m}`
+  }
+  full(): string {
+    let s = '\x1b[H'
+    for (let r = 0; r < ROWS; r++) s += this.row(r)
+    return this.inCopy ? s + this.marker() : s
+  }
+  /** The bytes tmux writes back for one key. */
+  answer(k: string): string {
+    if (k === TMUX_WHEEL_UP_KEY) {
+      if (!this.inCopy) {
+        this.inCopy = true
+        return this.marker()
+      }
+      const d = Math.min(this.oy + 3, this.hist) - this.oy
+      if (d === 0) return '\x1b[1;1H'
+      this.oy += d
+      let s = `\x1b[H\x1b[${d}L`
+      for (let r = 0; r < d; r++) s += this.row(r)
+      // The old row 0 again, without the marker it carried.
+      return s + this.row(d) + this.marker()
+    }
+    if (k === TMUX_WHEEL_DOWN_KEY) {
+      if (!this.inCopy) return ''
+      const d = this.oy - Math.max(this.oy - 3, 0)
+      this.oy -= d
+      if (this.oy === 0) {
+        this.inCopy = false
+        return this.full()
+      }
+      let s = `\x1b[H\x1b[${d}M`
+      for (let r = ROWS - d; r < ROWS; r++) s += this.row(r)
+      return s + this.row(0) + this.marker()
+    }
+    if (k === TMUX_WHEEL_EXIT_KEY) {
+      this.inCopy = false
+      this.oy = 0
+      return this.full()
+    }
+    return ''
+  }
+}
+
+let term: Terminal
+let tmux: XtermTmux
+let wheel: TmuxWheelScroll
+let handle: TmuxDragSelectHandle
+let keys: string[]
+let copied: string[]
+let unbind: () => void
+let unkeep: { dispose(): void } | null = null
+
+/** Let xterm parse what was written (its write buffer runs on timers). */
+const flush = (): void => {
+  vi.advanceTimersByTime(5)
+}
+
+function open(content: string[], { alternate = true, armed = true } = {}): void {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  term = new Terminal({ cols: COLS, rows: ROWS, scrollback: 200 })
+  term.open(host)
+  const screen = term.element!.querySelector('.xterm-screen') as HTMLElement
+  screen.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: COLS * CELL_W, height: ROWS * CELL_H, right: COLS * CELL_W, bottom: ROWS * CELL_H, x: 0, y: 0, toJSON() { return {} } }) as DOMRect
+  tmux = new XtermTmux(content)
+  keys = []
+  copied = []
+  wheel = createTmuxWheelScroll((k) => {
+    keys.push(k)
+    setTimeout(() => term.write(tmux.answer(k)), RTT)
+  })
+  wheel.setEnabled(armed)
+  // As TerminalView wires them: the #422 line keeper first, then the drag.
+  unkeep = keepLineSelection(term)
+  handle = installTmuxDragSelect(term, wheel, { newline: '\n' })
+  // TerminalView's wiring of the copy chord (getSelection / clearSelection).
+  unbind = installTerminalKeybindings({
+    term: { getSelection: () => handle.selectionText(), paste: () => {}, clearSelection: () => handle.clear() },
+    isActive: () => true,
+    readText: async () => '',
+    writeText: async (t) => {
+      copied.push(t)
+    },
+    doc: document,
+    hasModalOpen: () => false,
+    getActiveElement: () => null,
+  })
+  term.write(alternate ? '\x1b[?1049h' + tmux.full() : content.join('\r\n'))
+  flush()
+}
+
+const screenEl = (): HTMLElement => term.element!.querySelector('.xterm-screen') as HTMLElement
+const at = (x: number, y: number, extra: MouseEventInit = {}): MouseEventInit => ({ clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true, ...extra })
+/** The right edge of a row: a press there anchors after its last cell. */
+const rowEnd = (row: number): [number, number] => [COLS * CELL_W - 1, row * CELL_H + 8]
+
+function press(x: number, y: number, detail = 1): void {
+  screenEl().dispatchEvent(new MouseEvent('mousedown', at(x, y, { detail })))
+}
+function moveTo(x: number, y: number): void {
+  document.dispatchEvent(new MouseEvent('mousemove', at(x, y, { buttons: 1 })))
+}
+function letGo(x = 0, y = 0): void {
+  document.dispatchEvent(new MouseEvent('mouseup', at(x, y, { detail: 1 })))
+}
+async function copy(): Promise<string | undefined> {
+  const before = copied.length
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'C', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+  await Promise.resolve()
+  return copied.length > before ? copied[copied.length - 1] : undefined
+}
+
+const lines = (n: number): string[] => Array.from({ length: n }, (_, i) => `line ${i}`)
+const live = (row: number): number => tmux.hist + row
+const span = (a: number, b: number): string => tmux.lines.slice(a, b + 1).join('\n')
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  handle?.dispose()
+  unbind?.()
+  unkeep?.dispose()
+  unkeep = null
+  term?.dispose()
+  document.body.replaceChildren()
+  vi.useRealTimers()
+})
+
+describe('a drag-select past the edge of a tmux session, on xterm itself (planning #512)', () => {
+  it('a drag past the top sends tmux the entry key, then a scroll once the entry is checked (old code: nothing at all)', () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    expect(keys).toEqual([TMUX_WHEEL_UP_KEY])
+    vi.advanceTimersByTime(300)
+    expect(keys.length).toBeGreaterThanOrEqual(2)
+    expect(keys.every((k) => k === TMUX_WHEEL_UP_KEY)).toBe(true)
+    expect(tmux.oy).toBeGreaterThan(0)
+  })
+
+  it('Ctrl+Shift+C copies the history lines the drag scrolled over and then the anchor\'s, in order, with no [n/m] marker', async () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(1200)
+    // Back onto the start of row 1 (row 0 carries the marker); let a step still out land.
+    moveTo(0, CELL_H + 8)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    letGo(0, CELL_H + 8)
+    vi.advanceTimersByTime(500)
+    expect(tmux.oy).toBeGreaterThan(ROWS)
+    const text = await copy()
+    expect(text).toBe(span(tmux.hist - tmux.oy + 1, live(5)))
+    expect(text).not.toMatch(/\[\d+\/\d+\]/)
+    // What xterm itself holds is the screen only: the anchor has gone off its
+    // bottom, which is exactly the copy the bug gave.
+    expect(text!.split('\n').length).toBeGreaterThan(ROWS)
+  })
+
+  it('a drag to the very top of the history copies all of it but the one line under the marker', async () => {
+    open(lines(ROWS + 7))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(10_000)
+    letGo()
+    vi.advanceTimersByTime(500)
+    expect(tmux.oy).toBe(7)
+    expect(await copy()).toBe(span(1, live(5)))
+  })
+
+  it('copies exactly what xterm\'s own copy gives for the same cells: trimmed rows, a wrapped row joined, a wide character whole', async () => {
+    // No history: the drag past the top only enters copy-mode, so the
+    // selection is the screen's own rows and xterm's copy is the reference.
+    open([])
+    term.write('\x1b[?1049h\x1b[H\x1b[2J' + ['head  ', 'x'.repeat(COLS) + 'tail', 'wide 中文 end', 'plain', 'anchor row'].join('\r\n'))
+    flush()
+    // Rows: 0 head, 1-2 a wrapped line, 3 wide, 4 plain, 5 anchor.
+    // xterm's own drag over the same cells, as the reference.
+    press(...rowEnd(5))
+    moveTo(0, 2)
+    letGo(0, 2)
+    flush()
+    const reference = term.getSelection()
+    // xterm keeps spaces that were written; only never-written cells trim.
+    expect(reference).toBe(`head  \n${'x'.repeat(COLS)}tail\nwide 中文 end\nplain\nanchor row`)
+    term.clearSelection()
+    tmux.lines = Array(ROWS).fill('') // tmux's model: no history (only the marker is drawn)
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS * 2)
+    letGo()
+    vi.advanceTimersByTime(500)
+    expect(keys[0]).toBe(TMUX_WHEEL_UP_KEY)
+    expect(term.buffer.active.getLine(0)!.translateToString(true)).toMatch(/\[0\/0\]$/)
+    expect(await copy()).toBe(reference)
+  })
+
+  it('when output moved the screen before copy-mode froze it, tmux is sent back to the live screen and xterm\'s own copy never takes the marker', async () => {
+    open(lines(60))
+    const answer = tmux.answer.bind(tmux)
+    tmux.answer = (k: string) => {
+      if (k === TMUX_WHEEL_UP_KEY && !tmux.inCopy) {
+        tmux.lines.push('new output')
+        tmux.inCopy = true
+        return tmux.full()
+      }
+      return answer(k)
+    }
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(500)
+    expect(keys).toEqual([TMUX_WHEEL_UP_KEY, TMUX_WHEEL_EXIT_KEY])
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    letGo()
+    flush()
+    expect(keys).toHaveLength(2)
+    const text = await copy()
+    expect(text).toBeTruthy()
+    expect(text).not.toMatch(/\[\d+\/\d+\]/)
+  })
+
+  it('after the wheel scrolled up, a drag past the bottom steps back down to the live screen and copies from the anchor to the bottom', async () => {
+    open(lines(60))
+    wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(500)
+    expect(tmux.oy).toBe(9)
+    keys = []
+    press(1, 2 * CELL_H + 8)
+    moveTo(100, ROWS * CELL_H + 40)
+    vi.advanceTimersByTime(4000)
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys.every((k) => k === TMUX_WHEEL_DOWN_KEY)).toBe(true)
+    expect(tmux.oy).toBe(0)
+    letGo()
+    vi.advanceTimersByTime(500)
+    // The anchor was row 2 of the view 9 lines up; the copy runs to the end of
+    // the live screen's last row.
+    expect(await copy()).toBe(span(tmux.hist - 9 + 2, live(ROWS - 1)))
+  })
+
+  it('a step still out when the button goes up moves the view, not the selection, and the selection stays', async () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(600)
+    // Let go the moment the next step goes out, before its redraw lands.
+    const before = keys.length
+    for (let ms = 0; ms < 3000 && keys.length === before; ms++) vi.advanceTimersByTime(1)
+    expect(keys.length).toBeGreaterThan(before)
+    letGo()
+    const up = tmux.oy
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+    expect(tmux.oy).toBeGreaterThan(up)
+    const text = await copy()
+    // From the top row below the marker as it was when the button went up.
+    expect(text).toBe(span(tmux.hist - up + 1, live(5)))
+  })
+
+  it('the same going down: a down-step still out at the release leaves the selection as it was', async () => {
+    open(lines(80))
+    wheel.handleWheel({ deltaY: -1000, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(1000)
+    const start = tmux.oy
+    expect(start).toBeGreaterThan(20)
+    keys = []
+    press(1, 2 * CELL_H + 8)
+    moveTo(100, ROWS * CELL_H + 40)
+    vi.advanceTimersByTime(600)
+    const before = keys.length
+    expect(before).toBeGreaterThan(0)
+    for (let ms = 0; ms < 3000 && keys.length === before; ms++) vi.advanceTimersByTime(1)
+    expect(keys.length).toBeGreaterThan(before)
+    letGo()
+    const at = tmux.oy
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+    expect(tmux.oy).toBeLessThan(at)
+    // From the anchor (row 2 of the view it started in) to the end of the
+    // last row as it was when the button went up.
+    expect(await copy()).toBe(span(tmux.hist - start + 2, tmux.hist - at + ROWS - 1))
+  })
+
+  it('a session that is not armed (local, bare SSH, a helper tab) sends nothing, and xterm\'s own drag-scroll still moves its viewport', () => {
+    open(lines(60), { alternate: false, armed: false })
+    expect(term.buffer.active.type).toBe('normal')
+    const before = term.buffer.active.viewportY
+    expect(before).toBeGreaterThan(0)
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(300)
+    expect(keys).toEqual([])
+    expect(term.buffer.active.viewportY).toBeLessThan(before)
+    letGo()
+  })
+
+  it('while the remote app tracks the mouse, the drag is not taken over and nothing is sent', () => {
+    open(lines(60))
+    term.write('\x1b[?1000h')
+    flush()
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(3000)
+    expect(keys).toEqual([])
+    letGo()
+  })
+
+  it('a drag that never crosses an edge stays xterm\'s own: no keys, and the copy is xterm\'s selection (#546)', async () => {
+    open(lines(60))
+    press(2 * CELL_W + 1, 3 * CELL_H + 8)
+    moveTo(6 * CELL_W + 8, 5 * CELL_H + 8)
+    letGo(6 * CELL_W + 8, 5 * CELL_H + 8)
+    vi.advanceTimersByTime(3000)
+    expect(keys).toEqual([])
+    const own = term.getSelection()
+    expect(own).toBe(`${tmux.lines[live(3)].slice(2)}\n${tmux.lines[live(4)]}\n${tmux.lines[live(5)].slice(0, 7)}`)
+    expect(await copy()).toBe(own)
+  })
+
+  it('typing after a drag-scroll leaves copy-mode first and drops the drag\'s selection (xterm clears on input)', async () => {
+    open(lines(60))
+    const sent: string[] = []
+    // TerminalView's onData: the leave key in front of real input.
+    term.onData((d) => {
+      const leave = wheel.exitPrefixForInput()
+      if (leave) sent.push(leave)
+      sent.push(d)
+    })
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(800)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(await copy()).toBeTruthy()
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(800)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    term.input('x', true)
+    expect(sent).toEqual([TMUX_WHEEL_EXIT_KEY, 'x'])
+    expect(await copy()).toBeUndefined()
+  })
+
+  describe('the watchdog: no key goes out on a timer once the drag has ended', () => {
+    const start = (): void => {
+      open(lines(400))
+      press(...rowEnd(5))
+      moveTo(100, -40)
+      vi.advanceTimersByTime(600)
+      expect(keys.length).toBeGreaterThan(1)
+    }
+    const quietAfter = (end: () => void): void => {
+      end()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+      const sent = keys.length
+      vi.advanceTimersByTime(10_000)
+      expect(keys.length).toBe(sent)
+    }
+    it('the button let go', () => {
+      start()
+      quietAfter(() => letGo())
+    })
+    it('the window losing focus mid-drag', () => {
+      start()
+      quietAfter(() => window.dispatchEvent(new Event('blur')))
+    })
+    it('the app going hidden mid-drag', () => {
+      start()
+      const was = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      try {
+        quietAfter(() => document.dispatchEvent(new Event('visibilitychange')))
+      } finally {
+        if (was) Object.defineProperty(document, 'visibilityState', was)
+        else delete (document as unknown as Record<string, unknown>).visibilityState
+      }
+    })
+    it('the PTY exiting (the wheel disarmed) mid-drag, which also drops the drag\'s selection', async () => {
+      start()
+      quietAfter(() => wheel.setEnabled(false))
+      expect(term.hasSelection()).toBe(false)
+      expect(await copy()).toBeUndefined()
+    })
+    it('the terminal disposed mid-drag', () => {
+      start()
+      quietAfter(() => handle.dispose())
+    })
+  })
+})

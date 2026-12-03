@@ -258,3 +258,133 @@ describe('createTmuxWheelScroll (#85)', () => {
     expect(wheel.exitPrefixForInput()).toBe('')
   })
 })
+
+// planning #512: a drag-select past an edge steps tmux through THIS controller
+// (tmuxDragSelect.ts), so the wheel and the drag share one queue, one pacer and
+// one copy-mode belief and can never disagree about where tmux is.
+describe('stepFromDrag: the drag-select steps through the wheel controller (planning #512)', () => {
+  it('sends the entry key ALONE the first time and says nothing will move (0)', () => {
+    // The drag checks the entry on its own before it scrolls: a scroll key
+    // riding along would move the screen it is checking.
+    expect(wheel.stepFromDrag('up')).toBe(0)
+    drain()
+    expect(sent()).toBe(TMUX_WHEEL_UP_KEY)
+    expect(wheel.inCopyMode()).toBe(true)
+    expect(wheel.linesUp()).toBe(0)
+  })
+
+  it('then sends one up-key per key asked for and says how many lines that asks tmux for', () => {
+    wheel.stepFromDrag('up')
+    drain()
+    written = []
+    expect(wheel.stepFromDrag('up', 2)).toBe(6)
+    drain()
+    expect(sent()).toBe(TMUX_WHEEL_UP_KEY.repeat(2))
+    expect(wheel.linesUp()).toBe(6)
+  })
+
+  it('paces the keys of one step like the wheel\'s (one per PACE_MS) and reports itself busy until they are out', () => {
+    wheel.stepFromDrag('up')
+    drain()
+    written = []
+    wheel.stepFromDrag('up', 3)
+    expect(written).toEqual([TMUX_WHEEL_UP_KEY])
+    expect(wheel.busy()).toBe(true)
+    vi.advanceTimersByTime(PACE_MS)
+    expect(written).toEqual([TMUX_WHEEL_UP_KEY, TMUX_WHEEL_UP_KEY])
+    drain()
+    expect(wheel.busy()).toBe(false)
+  })
+
+  it('sends nothing down at the live bottom (-1), and down-keys once in copy-mode', () => {
+    expect(wheel.stepFromDrag('down')).toBe(-1)
+    drain()
+    expect(written).toEqual([])
+    wheel.stepFromDrag('up')
+    wheel.stepFromDrag('up', 2)
+    drain()
+    written = []
+    expect(wheel.stepFromDrag('down', 1)).toBe(3)
+    drain()
+    expect(sent()).toBe(TMUX_WHEEL_DOWN_KEY)
+    expect(wheel.linesUp()).toBe(3)
+  })
+
+  it('leaves the copy-mode belief when its down-steps reach the live bottom, as the wheel does', () => {
+    wheel.stepFromDrag('up')
+    wheel.stepFromDrag('up', 1)
+    wheel.stepFromDrag('down', 1)
+    drain()
+    expect(wheel.inCopyMode()).toBe(false)
+    expect(wheel.exitPrefixForInput()).toBe('')
+  })
+
+  it('is inert while disarmed (-1, nothing sent)', () => {
+    wheel.setEnabled(false)
+    expect(wheel.isEnabled()).toBe(false)
+    expect(wheel.stepFromDrag('up')).toBe(-1)
+    drain()
+    expect(written).toEqual([])
+  })
+
+  it('shares the belief with the wheel: after a drag entered copy-mode a notch does not send the entry key again, and typing leaves it', () => {
+    wheel.stepFromDrag('up')
+    wheel.stepFromDrag('up', 1)
+    drain()
+    written = []
+    wheel.handleWheel(ev(-WHEEL_NOTCH_PX))
+    drain()
+    expect(sent()).toBe(TMUX_WHEEL_UP_KEY) // a scroll, no second entry
+    expect(wheel.exitPrefixForInput()).toBe(TMUX_WHEEL_EXIT_KEY)
+  })
+
+  it('tells the drag listener when the belief is dropped from outside: typing, a reset, a disarm', () => {
+    const heard: string[] = []
+    wheel.setDragListener((why) => heard.push(why))
+    // Not in copy-mode: typing leaves nothing and tells nobody.
+    expect(wheel.exitPrefixForInput()).toBe('')
+    expect(heard).toEqual([])
+    wheel.stepFromDrag('up')
+    wheel.exitPrefixForInput()
+    wheel.reset()
+    wheel.setEnabled(false)
+    wheel.setEnabled(false) // no change: no second word
+    expect(heard).toEqual(['input', 'reset', 'disarm'])
+    wheel.setDragListener(null)
+    wheel.setEnabled(true)
+    wheel.reset()
+    expect(heard).toEqual(['input', 'reset', 'disarm'])
+  })
+
+  it('leaveFromDrag sends the leave key once in copy-mode, paced after the key before it, and tells no listener', () => {
+    const heard: string[] = []
+    wheel.setDragListener((why) => heard.push(why))
+    expect(wheel.leaveFromDrag()).toBe(false)
+    drain()
+    expect(written).toEqual([])
+    wheel.stepFromDrag('up')
+    expect(written).toEqual([TMUX_WHEEL_UP_KEY])
+    // The entry key went out this instant: the leave key waits its turn.
+    expect(wheel.leaveFromDrag()).toBe(true)
+    expect(written).toEqual([TMUX_WHEEL_UP_KEY])
+    vi.advanceTimersByTime(PACE_MS)
+    expect(written).toEqual([TMUX_WHEEL_UP_KEY, TMUX_WHEEL_EXIT_KEY])
+    expect(wheel.inCopyMode()).toBe(false)
+    expect(wheel.exitPrefixForInput()).toBe('')
+    expect(heard).toEqual([])
+    drain()
+    wheel.setEnabled(false)
+    written = []
+    expect(wheel.leaveFromDrag()).toBe(false)
+  })
+
+  it('drops a drag step\'s queued keys on a keystroke, like the wheel\'s', () => {
+    wheel.stepFromDrag('up')
+    drain()
+    wheel.stepFromDrag('up', 3)
+    wheel.exitPrefixForInput()
+    written = []
+    drain()
+    expect(written).toEqual([])
+  })
+})

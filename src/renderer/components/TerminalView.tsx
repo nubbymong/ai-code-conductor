@@ -56,6 +56,7 @@ import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource }
 import { typeWhenCodexComposerReady, planModeNote, CODEX_PLAN_MODE_WAIT_MS } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
+import { installTmuxDragSelect, type TmuxDragSelectHandle } from './terminal/tmuxDragSelect'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
@@ -223,6 +224,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const tmuxWheelRef = useRef<TmuxWheelScroll>(
     createTmuxWheelScroll((data) => window.electronAPI.pty.write(sessionId, data)),
   )
+  // planning #512: a drag-select past the top or bottom edge of a tmux-wrapped
+  // SSH session scrolls tmux's history through the wheel's controller, and holds
+  // the checked text of every line it covered (terminal/tmuxDragSelect.ts).
+  // Every copy and every "is anything selected" goes through these two, so a
+  // copy takes that text rather than only the rows xterm has on screen.
+  const dragSelectRef = useRef<TmuxDragSelectHandle | null>(null)
+  const selectionText = (): string =>
+    dragSelectRef.current ? dragSelectRef.current.selectionText() : (terminalRef.current?.getSelection() ?? '')
+  const clearSelection = (): void => {
+    if (dragSelectRef.current) dragSelectRef.current.clear()
+    else terminalRef.current?.clearSelection()
+  }
   // Explicit right-click menu (Copy/Paste). Opened by the contextmenu handler
   // whenever a blind copy-or-paste decision would be unsafe; null = closed.
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean; linkUri?: string } | null>(null)
@@ -875,6 +888,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // isMouseTracking: when the remote app has asked for mouse reports (CC's
         // clickable questions, a remote TUI) the wheel is ITS input, so the
         // controller declines and xterm forwards the report as usual.
+        // planning #512: a drag-select is stepping tmux's view; a wheel notch
+        // now would move it under the drag's own checks. Consumed, nothing sent.
+        if (dragSelectRef.current?.dragging()) {
+          event.preventDefault()
+          return false
+        }
         const tracking = isMouseTracking(term as unknown as { modes?: { mouseTrackingMode?: string } })
         if (!tmuxWheelRef.current.handleWheel(event, tracking)) return true
         event.preventDefault()
@@ -886,6 +905,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // columns change (terminal/lineSelectionKeep.ts). Its listeners and
       // markers are the terminal's, disposed with it.
       keepLineSelection(term)
+      // planning #512: inert unless the #85 wheel is armed (an SSH session in
+      // tmux) and the remote app is not taking the mouse. Joins lines with
+      // xterm's own line break (CRLF on Windows, as xterm's copy does).
+      dragSelectRef.current = installTmuxDragSelect(term, tmuxWheelRef.current, {
+        newline: window.electronPlatform === 'win32' ? '\r\n' : '\n',
+      })
 
       // Load WebGL renderer (Codex recommendation #2). This swaps
       // xterm's default DOM glyph rendering for GPU-textured
@@ -2046,9 +2071,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // listener is on `document`, shared by every mounted TerminalView.
       disposeKeybindings = installTerminalKeybindings({
         term: {
-          getSelection: () => term?.getSelection() ?? '',
+          getSelection: () => selectionText(),
           paste: (text) => term?.paste(text),
-          clearSelection: () => term?.clearSelection(),
+          clearSelection: () => clearSelection(),
         },
         isActive: () => isActiveRef.current,
         // Main-process clipboard read: focus-independent and retried for Windows
@@ -2093,21 +2118,27 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         e.stopPropagation()
         if (!term) return
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term))
+        // planning #512: "is anything selected" is the drag-select's when it
+        // holds one; the modes and the buffer are xterm's own.
+        const { action, bracketedPaste } = resolveContextMenuIntent(
+          { getSelection: selectionText, modes: term.modes, buffer: term.buffer },
+          classicMode,
+          contextMenuClickRow(e, term),
+        )
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
         // A live selection still copies the selection (action==='copy') and wins.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
-          setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection(), linkUri })
+          setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!selectionText(), linkUri })
           return
         }
         if (action === 'copy') {
-          const sel = term.getSelection()
+          const sel = selectionText()
           if (sel) {
             try {
               await navigator.clipboard.writeText(sel)
-              term.clearSelection()
+              clearSelection()
             } catch {
               // clipboard write denied (insecure context / not focused)
             }
@@ -2129,14 +2160,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (trackingNow || blindPasteNeedsMenu(text, bracketedPaste)) {
             // Ambiguous now, or multi-line into a non-bracketed prompt (which
             // submits line-by-line) — require the explicit menu click.
-            setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+            setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!selectionText() })
             return
           }
           term.paste(text)
           return
         }
         // action === 'menu'
-        setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+        setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!selectionText() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
 
@@ -2200,6 +2231,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
+      // planning #512: its listeners and any drag still out go with the terminal.
+      dragSelectRef.current?.dispose()
+      dragSelectRef.current = null
       // #85: the next terminal for this session starts at the live bottom, so
       // a copy-mode belief left over from this one must not survive the swap.
       tmuxWheelRef.current.reset()
@@ -2236,7 +2270,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     terminalRef.current?.focus()
   }
   const ctxMenuCopy = async () => {
-    const sel = terminalRef.current?.getSelection()
+    const sel = selectionText()
     setCtxMenu(null)
     if (sel) {
       try {
@@ -2248,7 +2282,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // Re-read the ref AFTER the await: the session can be disposed mid-await,
     // which nulls terminalRef — pasting/clearing into a captured-but-disposed
     // Terminal would throw.
-    terminalRef.current?.clearSelection()
+    clearSelection()
     terminalRef.current?.focus()
   }
   const ctxMenuPaste = async () => {

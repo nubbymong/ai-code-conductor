@@ -86,7 +86,46 @@ export interface TmuxWheelScroll {
   setEnabled(enabled: boolean): void
   /** Drop the copy-mode belief and the queue (respawn, reconnect, dispose). */
   reset(): void
+  /**
+   * planning #512: one step of a drag-select past the top or bottom edge
+   * (tmuxDragSelect.ts), through the same queue, pacer and copy-mode belief as
+   * the wheel, so the two can never disagree about where tmux is.
+   *
+   * 'up' when tmux is not yet in copy-mode sends the entry key ALONE and
+   * returns 0: the drag checks the entry on its own before it scrolls
+   * anything. Otherwise 'up' sends `keys` up-keys and returns the lines asked
+   * for. 'down' sends `keys` down-keys while in copy-mode and returns the lines
+   * asked for. Returns -1 when nothing was sent (disarmed, or 'down' at the
+   * live bottom).
+   */
+  stepFromDrag(direction: 'up' | 'down', keys?: number): number
+  /**
+   * planning #512: a drag-select that sent the entry key and then found the
+   * screen had moved under it gives the drag back to xterm and puts tmux back
+   * where it was: the leave key, when in copy-mode, through the queue. Unlike
+   * exitPrefixForInput it does not tell the drag listener (the drag asked).
+   * Returns whether a key was sent.
+   */
+  leaveFromDrag(): boolean
+  /** Whether the wheel translation is armed (an SSH session wrapped in tmux). */
+  isEnabled(): boolean
+  /** Whether the renderer believes tmux is in copy-mode. Read-only. */
+  inCopyMode(): boolean
+  /** Lines the renderer believes tmux has scrolled up. Read-only. */
+  linesUp(): number
+  /** Keys still queued or the pacer still running: the next key would wait. */
+  busy(): boolean
+  /**
+   * planning #512: told when the copy-mode belief is dropped from outside a
+   * drag -- 'input' (the leave key went out in front of typing), 'reset', or
+   * 'disarm' (setEnabled(false)). The drag-select stops stepping on any of
+   * them. One listener; null removes it.
+   */
+  setDragListener(listener: ((why: TmuxDragStopReason) => void) | null): void
 }
+
+/** Why the copy-mode belief was dropped under a drag-select (planning #512). */
+export type TmuxDragStopReason = 'input' | 'reset' | 'disarm'
 
 /**
  * Live controllers by session id, so code that types into a session WITHOUT
@@ -160,6 +199,8 @@ export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelS
   /** Keys not yet written, one per `PACE_MS`. */
   let queue: string[] = []
   let timer: ReturnType<typeof setTimeout> | null = null
+  /** planning #512: the drag-select listening for a dropped belief. */
+  let dragListener: ((why: TmuxDragStopReason) => void) | null = null
 
   const stopPacer = (): void => {
     if (timer !== null) clearTimeout(timer)
@@ -186,6 +227,30 @@ export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelS
     // A pacer already running will pick these up on its next tick; starting a
     // second one would put two keys in the same read and lose one of them.
     if (timer === null) pump()
+  }
+
+  /** Scroll up `notches` notches: the entry key first when not yet in copy-mode. */
+  const up = (notches: number): void => {
+    // The first key only ENTERS copy-mode (the root binding is a single
+    // `copy-mode -e`), so one extra is queued ahead of the scrolls.
+    const enter = inCopyMode ? [] : [TMUX_WHEEL_UP_KEY]
+    inCopyMode = true
+    linesUp += notches * TMUX_WHEEL_LINES_PER_NOTCH
+    enqueue([...enter, ...Array<string>(notches).fill(TMUX_WHEEL_UP_KEY)])
+  }
+
+  /** Scroll down `notches` notches; only ever called in copy-mode. */
+  const down = (notches: number): void => {
+    enqueue(Array<string>(notches).fill(TMUX_WHEEL_DOWN_KEY))
+    linesUp -= notches * TMUX_WHEEL_LINES_PER_NOTCH
+    // Back at (or past) the live bottom: tmux's `-e` has left copy-mode on
+    // its own, so stop believing otherwise. Without this the next up-notch
+    // spends its only key re-entering copy-mode and scrolls nothing -- and
+    // up-down-up is the commonest scrollback gesture there is.
+    if (linesUp <= 0) {
+      linesUp = 0
+      inCopyMode = false
+    }
   }
 
   /** Signed notch count for one event; sub-notch movement is carried over. */
@@ -225,25 +290,8 @@ export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelS
       // letting xterm see a sub-notch trackpad delta is what emitted an arrow
       // key. Sub-notch movement is banked in `accum` for the next event.
       if (notches === 0) return true
-      if (notches < 0) {
-        // Scroll up. The first key only ENTERS copy-mode (the root binding is a
-        // single `copy-mode -e`), so one extra is queued ahead of the scrolls.
-        const enter = inCopyMode ? [] : [TMUX_WHEEL_UP_KEY]
-        inCopyMode = true
-        linesUp += -notches * TMUX_WHEEL_LINES_PER_NOTCH
-        enqueue([...enter, ...Array<string>(-notches).fill(TMUX_WHEEL_UP_KEY)])
-      } else if (inCopyMode) {
-        enqueue(Array<string>(notches).fill(TMUX_WHEEL_DOWN_KEY))
-        linesUp -= notches * TMUX_WHEEL_LINES_PER_NOTCH
-        // Back at (or past) the live bottom: tmux's `-e` has left copy-mode on
-        // its own, so stop believing otherwise. Without this the next up-notch
-        // spends its only key re-entering copy-mode and scrolls nothing -- and
-        // up-down-up is the commonest scrollback gesture there is.
-        if (linesUp <= 0) {
-          linesUp = 0
-          inCopyMode = false
-        }
-      }
+      if (notches < 0) up(-notches)
+      else if (inCopyMode) down(notches)
       // Scrolling down while NOT in copy-mode is already at the live bottom:
       // nothing to send, and nothing for xterm to do either.
       return true
@@ -254,6 +302,7 @@ export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelS
       accum = 0
       linesUp = 0
       stopPacer()
+      dragListener?.('input')
       return TMUX_WHEEL_EXIT_KEY
     },
     setEnabled(next: boolean): void {
@@ -263,12 +312,51 @@ export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelS
       accum = 0
       linesUp = 0
       stopPacer()
+      if (!next) dragListener?.('disarm')
     },
     reset(): void {
       inCopyMode = false
       accum = 0
       linesUp = 0
       stopPacer()
+      dragListener?.('reset')
+    },
+    stepFromDrag(direction: 'up' | 'down', keys = 1): number {
+      if (!enabled) return -1
+      const n = Math.max(1, Math.floor(keys))
+      if (direction === 'up') {
+        // The entry key alone, unlike the wheel's first notch: the drag checks
+        // that the screen held still across the entry before it scrolls.
+        if (!inCopyMode) {
+          inCopyMode = true
+          enqueue([TMUX_WHEEL_UP_KEY])
+          return 0
+        }
+        up(n)
+        return n * TMUX_WHEEL_LINES_PER_NOTCH
+      }
+      // At the live bottom there is nothing below to bring on screen.
+      if (!inCopyMode) return -1
+      down(n)
+      return n * TMUX_WHEEL_LINES_PER_NOTCH
+    },
+    leaveFromDrag(): boolean {
+      if (!enabled || !inCopyMode) return false
+      inCopyMode = false
+      accum = 0
+      linesUp = 0
+      // Keys still queued are dropped; a pacer still running sends the leave
+      // key on its next tick, so it never shares a read with the key before.
+      queue = []
+      enqueue([TMUX_WHEEL_EXIT_KEY])
+      return true
+    },
+    isEnabled: () => enabled,
+    inCopyMode: () => inCopyMode,
+    linesUp: () => linesUp,
+    busy: () => timer !== null || queue.length > 0,
+    setDragListener(listener): void {
+      dragListener = listener
     },
   }
 }
