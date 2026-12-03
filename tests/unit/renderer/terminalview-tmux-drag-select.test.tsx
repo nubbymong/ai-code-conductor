@@ -104,7 +104,7 @@ const H = vi.hoisted(() => {
     // no longer shows its checked text does.
     held: false,
     letGoOnRead: false,
-    installed: [] as Array<{ term: unknown; scroller: unknown; opts: { newline: string } }>,
+    installed: [] as Array<{ term: unknown; scroller: unknown; opts: { newline: string; linuxPrimary?: boolean } }>,
     handle: {
       selectionText: () => {
         if (drag.letGoOnRead) drag.held = false
@@ -158,7 +158,7 @@ vi.mock('../../../src/renderer/components/terminal/terminalKeybindings', () => (
   },
 }))
 vi.mock('../../../src/renderer/components/terminal/tmuxDragSelect', () => ({
-  installTmuxDragSelect: (term: unknown, scroller: unknown, opts: { newline: string }) => {
+  installTmuxDragSelect: (term: unknown, scroller: unknown, opts: { newline: string; linuxPrimary?: boolean }) => {
     H.drag.installed.push({ term, scroller, opts })
     return H.drag.handle
   },
@@ -336,6 +336,17 @@ describe('TerminalView: every copy reads the tmux drag-select\'s text (planning 
     expect(H.drag.installed[0].opts.newline).toBe('\n')
   })
 
+  it.each([
+    ['no platform at all', undefined, false],
+    ['win32', 'win32', false],
+    ['darwin', 'darwin', false],
+    ['linux', 'linux', true],
+  ] as const)('keeps the primary selection (a middle click) on the drag-select\'s text on Linux only: %s', async (_name, platform, expected) => {
+    if (platform) (window as any).electronPlatform = platform
+    await mount()
+    expect(H.drag.installed[0].opts.linuxPrimary).toBe(expected)
+  })
+
   it('joins lines with CRLF on Windows, as xterm\'s own copy does there', async () => {
     ;(window as any).electronPlatform = 'win32'
     await mount()
@@ -408,9 +419,10 @@ describe('TerminalView: every copy reads the tmux drag-select\'s text (planning 
 
   // The routes below reach the terminal as a DOM 'copy' event, not through
   // selectionText(): macOS Cmd+C (isCopyChord rejects the meta key, xterm passes
-  // the key on, and the Edit menu's role 'copy' fires the event), Edit > Copy on
-  // every platform, Ctrl+Insert on Windows and Linux, and Ctrl+C where CCC does
-  // not claim it (a modal is open). xterm answers the event from ITS selection.
+  // the key on, and the Edit menu's role 'copy' fires the event) and a click on
+  // Edit > Copy (macOS only: the window is frameless elsewhere), and Ctrl+Insert
+  // on Windows and Linux (not run). Ctrl+C at a focused terminal is ^C to the
+  // PTY, never a copy event. xterm answers the event from ITS selection.
   describe('a native copy event (planning #512)', () => {
     /** What a native copy puts on the clipboard: every setData, and whether the event was claimed. */
     const nativeCopy = (target: Element) => {

@@ -130,7 +130,7 @@ const flush = (): void => {
   vi.advanceTimersByTime(5)
 }
 
-function open(content: string[], { alternate = true, armed = true, keep = true } = {}): void {
+function open(content: string[], { alternate = true, armed = true, keep = true, linux = false } = {}): void {
   const host = document.createElement('div')
   document.body.appendChild(host)
   term = new Terminal({ cols: COLS, rows: ROWS, scrollback: 200 })
@@ -155,7 +155,7 @@ function open(content: string[], { alternate = true, armed = true, keep = true }
   wheel.setEnabled(armed)
   // As TerminalView wires them: the #422 line keeper first, then the drag.
   unkeep = keep ? keepLineSelection(term) : null
-  handle = installTmuxDragSelect(term, wheel, { newline: '\n' })
+  handle = installTmuxDragSelect(term, wheel, { newline: '\n', linuxPrimary: linux })
   // TerminalView's wiring of the copy chord (getSelection / clearSelection).
   unbind = installTerminalKeybindings({
     term: { getSelection: () => handle.selectionText(), paste: () => {}, clearSelection: () => handle.clear() },
@@ -529,9 +529,12 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
   })
 
   // A native 'copy' event is the route of macOS Cmd+C (not CCC's copy chord: the
-  // Edit menu's role 'copy' fires it), Edit > Copy and Ctrl+Insert. xterm's own
-  // listener on term.element answers it from xterm's selection; TerminalView
-  // claims it first, in the capture phase on the container, with answerHeldCopy.
+  // Edit menu's role 'copy' fires it) and a click on Edit > Copy (macOS only: the
+  // window is frameless elsewhere), and of Ctrl+Insert on Windows and Linux (not
+  // run). Ctrl+C at a focused terminal is ^C to the PTY, never a copy event.
+  // xterm's own listener on term.element answers it from xterm's selection;
+  // TerminalView claims it first, in the capture phase on the container, with
+  // answerHeldCopy.
   describe('a native copy event, on xterm itself (planning #512)', () => {
     /** One native copy at the helper textarea, as the focused terminal gets it. */
     function nativeCopy(): { set: Array<[string, string]>; defaultPrevented: boolean } {
@@ -617,6 +620,192 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       expect(nativeCopy().set).toEqual([['text/plain', own]])
     })
   })
+
+  // On Linux a middle click pastes the primary selection, and xterm registers its
+  // own mouse selection there by writing it into its helper textarea, focusing and
+  // selecting it, on every move of ITS drag (CoreBrowserTerminal,
+  // onLinuxMouseSelection). Once CCC takes the drag over, term.select() ends
+  // xterm's drag and xterm writes nothing more: the textarea would hold the rows
+  // from before the entry. CCC (linuxPrimary) keeps it on what a copy takes.
+  //
+  // xterm's isLinux is false under vitest (it sees `process`, so its isNode is
+  // true), so its own write is not run here: xtermWritesPrimary() does what that
+  // listener does. A scratch probe ran xterm 6 itself in jsdom with a Linux
+  // navigator.platform and saw the write, and saw a later term.select() leave
+  // the old text in the textarea. What the OS does with the textarea (Chromium's
+  // primary selection) was NOT run on Linux.
+  describe('the Linux primary selection: the text a middle click pastes (planning #512)', () => {
+    const xtermWritesPrimary = (): string => {
+      const ta = term.textarea!
+      ta.value = term.getSelection()
+      ta.focus()
+      ta.select()
+      return ta.value
+    }
+    const primary = (): { value: string; selected: string; focused: boolean } => {
+      const ta = term.textarea!
+      return { value: ta.value, selected: ta.value.slice(ta.selectionStart, ta.selectionEnd), focused: document.activeElement === ta }
+    }
+    /** Settled on the live screen after a down-drag (the anchor, line 43, is off
+     *  the top of the screen): the stitched selection is held, the button is up. */
+    function settleOnTheLiveScreen(linux = true): string {
+      open(lines(60), { linux })
+      wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      keys = []
+      press(1, 2 * CELL_H + 8)
+      moveTo(100, ROWS * CELL_H + 40)
+      vi.advanceTimersByTime(4000)
+      letGo()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(handle.owned()).toBe(true)
+      return handle.selectionText()
+    }
+    /** claude draws the last row again in place, and the quiet a look waits for. */
+    function spinner(): void {
+      tmux.lines[tmux.lines.length - 1] = 'spinner 2'
+      term.write(`\x1b[${ROWS};1Hspinner 2\x1b[K`)
+      flush()
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+    }
+
+    it('after a stitched drag the textarea holds exactly what a copy takes, and never the rows xterm wrote there before the takeover', () => {
+      open(lines(60), { linux: true })
+      press(...rowEnd(5))
+      moveTo(0, 2 * CELL_H + 8)
+      const before = xtermWritesPrimary()
+      expect(before).toBe(span(live(2), live(5)))
+      moveTo(100, -40)
+      vi.advanceTimersByTime(1200)
+      expect(handle.owned()).toBe(true)
+      // Taken over, the button still held: none of xterm's old text is left there.
+      expect(primary().value).toBe('')
+      moveTo(0, CELL_H + 8)
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+      letGo(0, CELL_H + 8)
+      vi.advanceTimersByTime(500)
+      const text = handle.selectionText()
+      expect(text).toBe(span(tmux.hist - tmux.oy + 1, live(5)))
+      expect(text).not.toBe(before)
+      expect(primary()).toEqual({ value: text, selected: text, focused: true })
+    })
+
+    it('a drag reversed below the anchor never leaves the rows above it in the textarea', () => {
+      open(lines(60), { linux: true })
+      press(1, 5 * CELL_H + 8)
+      moveTo(0, 2 * CELL_H + 8)
+      const before = xtermWritesPrimary()
+      // The rows xterm wrote are the ones from the top down to the anchor.
+      expect(before).toContain(tmux.lines[live(2)])
+      moveTo(100, -3)
+      // One step up: the anchor (line 55) is on row 8 of the view, three lines up.
+      for (let ms = 0; ms < 3000 && tmux.oy < 3; ms++) vi.advanceTimersByTime(1)
+      expect(tmux.oy).toBe(3)
+      // Back down, onto the bottom row: below the anchor.
+      moveTo(100, 9 * CELL_H + 8)
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+      expect(primary().value).toBe('')
+      letGo(100, 9 * CELL_H + 8)
+      vi.advanceTimersByTime(500)
+      const text = handle.selectionText()
+      expect(text).toBe(span(live(5), live(6)))
+      expect(primary()).toEqual({ value: text, selected: text, focused: true })
+      expect(primary().value).not.toContain(tmux.lines[live(2)])
+      expect(primary().value).not.toContain(tmux.lines[live(4)])
+    })
+
+    it('a look that cuts a row writes the shorter text again, and a look that leaves nothing empties the textarea', () => {
+      const whole = settleOnTheLiveScreen()
+      expect(whole).toBe(span(43, 59))
+      expect(primary()).toEqual({ value: whole, selected: whole, focused: true })
+      spinner()
+      const cut = handle.selectionText()
+      expect(cut).toBe(span(43, 58))
+      expect(primary()).toEqual({ value: cut, selected: cut, focused: true })
+      // A line feed at the bottom moves every row: nothing is left to show.
+      tmux.lines.push('new output')
+      term.write(`\x1b[${ROWS};1H\r\nnew output`)
+      flush()
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(handle.selectionText()).toBe('')
+      expect(primary().value).toBe('')
+    })
+
+    it('a look with the focus nowhere in particular gives it back to the textarea, as xterm does for its own mouse selection', () => {
+      settleOnTheLiveScreen()
+      term.textarea!.blur()
+      expect(document.activeElement).toBe(document.body)
+      spinner()
+      expect(primary()).toEqual({ value: span(43, 58), selected: span(43, 58), focused: true })
+    })
+
+    it('a look that runs while the focus is elsewhere brings the text up to date and leaves the focus where it is', () => {
+      settleOnTheLiveScreen()
+      const other = document.createElement('input')
+      document.body.appendChild(other)
+      other.focus()
+      spinner()
+      expect(document.activeElement).toBe(other)
+      const ta = term.textarea!
+      expect(ta.value).toBe(span(43, 58))
+      expect(ta.value).toBe(handle.selectionText())
+      expect(ta.selectionStart).toBe(ta.selectionEnd)
+    })
+
+    it('off Linux the textarea is never touched', () => {
+      open(lines(60), { linux: false })
+      press(...rowEnd(5))
+      moveTo(0, 2 * CELL_H + 8)
+      const before = xtermWritesPrimary()
+      moveTo(100, -40)
+      vi.advanceTimersByTime(1200)
+      moveTo(0, CELL_H + 8)
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+      letGo(0, CELL_H + 8)
+      vi.advanceTimersByTime(500)
+      expect(handle.owned()).toBe(true)
+      expect(primary().value).toBe(before)
+    })
+
+    it.each([
+      ['a plain press, which starts a drag of its own', { detail: 1 }],
+      ['alt+press (xterm\'s column select), which xterm keeps', { detail: 1, altKey: true }],
+    ] as const)('%s lets the selection go and empties what CCC put in the textarea', (_name, extra) => {
+      const whole = settleOnTheLiveScreen()
+      expect(primary().value).toBe(whole)
+      screenEl().dispatchEvent(new MouseEvent('mousedown', at(20, 3 * CELL_H + 8, extra)))
+      expect(handle.owned()).toBe(false)
+      expect(primary().value).toBe('')
+      letGo()
+    })
+
+    it('typing leaves copy-mode and lets the selection go: the textarea is emptied with it', () => {
+      open(lines(60), { linux: true })
+      // TerminalView's onData: the leave key in front of real input.
+      term.onData(() => {
+        wheel.exitPrefixForInput()
+      })
+      press(...rowEnd(5))
+      moveTo(100, -40)
+      vi.advanceTimersByTime(800)
+      letGo()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+      expect(primary().value).toBe(handle.selectionText())
+      expect(primary().value).not.toBe('')
+      term.input('x', true)
+      expect(handle.owned()).toBe(false)
+      expect(primary().value).toBe('')
+    })
+
+    it('letting go takes back only what CCC put there: text xterm wrote since, for a selection of its own, stays', () => {
+      settleOnTheLiveScreen()
+      term.textarea!.value = 'a word xterm selected'
+      handle.clear()
+      expect(handle.owned()).toBe(false)
+      expect(term.textarea!.value).toBe('a word xterm selected')
+    })
+  })
+
 
   it('while the remote app tracks the mouse, the drag is not taken over and nothing is sent', () => {
     open(lines(60))

@@ -102,6 +102,9 @@ let keys: string[]
 /** When each key in `keys` went out (fake time). */
 let sentAt: number[]
 let lit: Array<[number, number, number]>
+/** What the drag told its host about the OS primary selection: the text a copy
+ *  takes (the host's `taken`), or null where CCC let go of its selection. */
+let primaryLog: Array<string | null>
 /** Milliseconds from a key to its redraw reaching xterm, by its index in `keys`. */
 let delayFor: (i: number, key: string) => number
 /** What the terminal says about the pressed line: rows it moved, or null when gone. */
@@ -128,6 +131,7 @@ function setup(content: string[], rows = ROWS): void {
   keys = []
   sentAt = []
   lit = []
+  primaryLog = []
   wheel = createTmuxWheelScroll((k) => {
     const i = keys.length
     keys.push(k)
@@ -148,6 +152,8 @@ function setup(content: string[], rows = ROWS): void {
     },
     highlight: (c, r, l) => lit.push([c, r, l]),
     anchorMoved: () => anchorMoved(),
+    taken: (text) => primaryLog.push(text),
+    released: () => primaryLog.push(null),
     newline: '\n',
   })
 }
@@ -289,6 +295,58 @@ describe('createTmuxDragSelect (planning #512)', () => {
     // What is highlighted is the part of the copy on screen: rows 1 to the end.
     expect(lastLit()).toEqual([0, 1, (ROWS - 1) * COLS])
     expect(litText()).toBe(text.split('\n').slice(0, ROWS - 1).join('\n'))
+  })
+
+  it('tells its host nothing is taken once the drag is taken over, and exactly what a copy takes once the selection has ended (the Linux primary selection)', () => {
+    setup(lines(40))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    // xterm still has the drag: whatever it wrote is its own.
+    expect(primaryLog).toEqual([])
+    vi.advanceTimersByTime(RTT + SETTLE_MS)
+    expect(drag.owned()).toBe(true)
+    // The takeover: xterm's own text (the rows from before the entry) is no longer the copy.
+    expect(primaryLog).toEqual([''])
+    vi.advanceTimersByTime(1000)
+    drag.move({ row: 1, col: 0 }, 0)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    // Held: the selection follows the pointer, and nothing is reported before it is final.
+    expect(primaryLog).toEqual([''])
+    drag.release()
+    vi.advanceTimersByTime(500)
+    const text = drag.text()
+    expect(text).toBe(span(tmux.hist - tmux.oy + 1, live(5)))
+    expect(primaryLog[0]).toBe('')
+    expect(primaryLog.length).toBeGreaterThan(1)
+    expect(primaryLog.slice(1).every((x) => x === text)).toBe(true)
+  })
+
+  it('lets its host know when it lets go of a selection it held, once -- and says nothing when it held none (xterm\'s own drag is not its to take back)', () => {
+    setup(lines(40))
+    drag.press({ row: 5, col: COLS })
+    drag.clear()
+    expect(primaryLog).toEqual([])
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(RTT + SETTLE_MS)
+    expect(primaryLog).toEqual([''])
+    drag.clear()
+    expect(primaryLog).toEqual(['', null])
+    drag.clear()
+    expect(primaryLog).toEqual(['', null])
+  })
+
+  it('a new press while a selection is held lets it go, and tells its host', () => {
+    setup(lines(40))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(600)
+    drag.release()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+    expect(drag.owned()).toBe(true)
+    primaryLog = []
+    drag.press({ row: 2, col: 0 })
+    expect(primaryLog).toEqual([null])
   })
 
   it('the selection is what it was when the button went up: a step still out moves the view, not the selection', () => {
@@ -528,6 +586,28 @@ describe('createTmuxDragSelect (planning #512)', () => {
       // Lines 29..35 are still what was checked; line 36 (row 4) is not.
       expect(litText()).toBe(span(32, 35))
       expect(drag.text()).toBe(span(29, 35))
+    })
+
+    it('each look that changes what a copy takes tells its host the new text, and a look that leaves nothing tells it the selection is gone', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(primaryLog[0]).toBe('')
+      expect(primaryLog[primaryLog.length - 1]).toBe(span(29, 39))
+      redraw(ROWS - 1, 'spinner 2')
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      // The look cut the row: the host is told what the copy takes now, not what it took.
+      expect(primaryLog[primaryLog.length - 1]).toBe(span(29, 38))
+      expect(primaryLog[primaryLog.length - 1]).toBe(drag.text())
+      expect(primaryLog).not.toContain(null)
+      // A line feed at the bottom moves every row: nothing is left to show.
+      tmux.lines.push('new output')
+      tmux.shown = tmux.render()
+      drag.written()
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expectLetGo()
+      expect(primaryLog[primaryLog.length - 1]).toBeNull()
+      expect(primaryLog.filter((x) => x === null)).toHaveLength(1)
     })
 
     it('output that scrolls the live screen after the drag ended leaves no row showing what was checked: the selection goes', () => {

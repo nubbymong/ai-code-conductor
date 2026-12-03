@@ -103,12 +103,17 @@ export function sanitizePasteIntoTerminal(
 
 // planning #512: the SINGLE answer to a native 'copy' event while CCC holds a
 // stitched drag-select selection (terminal/tmuxDragSelect.ts). A capture-phase
-// 'copy' listener on the terminal container funnels every native copy route
-// here: macOS Cmd+C (not CCC's copy chord, isCopyChord rejects the meta key, and
-// xterm passes it through to the Edit menu's {role:'copy'} -> webContents.copy()),
-// Edit > Copy on every platform, Ctrl+Insert on Windows and Linux, and Ctrl+C
-// where CCC does not claim it (a modal is open). xterm answers a 'copy' event
-// from its OWN selection, and while CCC holds a stitched one that is only the
+// 'copy' listener on the terminal container funnels the native copy routes that
+// reach the terminal here. On macOS: Cmd+C (not CCC's copy chord, isCopyChord
+// rejects the meta key, and xterm passes it through to the Edit menu's
+// {role:'copy'} -> webContents.copy()) and a click on Edit > Copy (the menu bar
+// exists only there: the window is frameless on Windows and Linux). On Windows
+// and Linux: Ctrl+Insert (xterm leaves that chord alone, Keyboard.ts; not run),
+// and any other webContents.copy(). Ctrl+C at a focused terminal is NOT a route:
+// xterm turns it into ^C for the PTY and cancels the keydown, so no copy event
+// follows (and with the focus in a modal the event goes to the modal, not here).
+// xterm answers a 'copy' event from its OWN selection, and while CCC holds a
+// stitched one that is only the
 // highlighted rows on screen: the pre-#512 copy, plus a row redrawn since the
 // last look, whose new text was never checked. So the event is claimed before
 // xterm's listener can see it, and the text is the one selectionText() every

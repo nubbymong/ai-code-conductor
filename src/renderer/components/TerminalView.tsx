@@ -908,9 +908,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       keepLineSelection(term)
       // planning #512: inert unless the #85 wheel is armed (an SSH session in
       // tmux) and the remote app is not taking the mouse. Joins lines with
-      // xterm's own line break (CRLF on Windows, as xterm's copy does).
+      // xterm's own line break (CRLF on Windows, as xterm's copy does). On
+      // Linux it also keeps the primary selection (a middle click) on the text a
+      // copy takes: xterm writes it there itself only until the drag is taken over.
       dragSelectRef.current = installTmuxDragSelect(term, tmuxWheelRef.current, {
         newline: window.electronPlatform === 'win32' ? '\r\n' : '\n',
+        linuxPrimary: window.electronPlatform === 'linux',
       })
 
       // Load WebGL renderer (Codex recommendation #2). This swaps
@@ -2201,9 +2204,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // The copy chord, right-click and the menu's Copy go through
       // selectionText() above; a native 'copy' event does not: macOS Cmd+C is not
       // the copy chord (isCopyChord rejects the meta key) and reaches the Edit
-      // menu's {role:'copy'}, Edit > Copy does the same on every platform, and
-      // Ctrl+Insert (or Ctrl+C past a modal) is Chromium's own copy. Each fires
-      // a DOM 'copy' event that xterm's listener on term.element answers from
+      // menu's {role:'copy'}, as does a click on Edit > Copy (only macOS has a
+      // menu bar to click; the window is frameless elsewhere), and Ctrl+Insert on
+      // Windows and Linux is Chromium's own copy (xterm leaves it alone; not run).
+      // Ctrl+C at a focused terminal is ^C to the PTY, never a copy event. Each
+      // route fires a DOM 'copy' event that xterm's listener on term.element answers from
       // ITS selection: the highlighted rows on screen only, plus any row redrawn
       // since the last look. Claimed in the CAPTURE phase on the container, an
       // ancestor of that element, so xterm's listener never runs while CCC holds
