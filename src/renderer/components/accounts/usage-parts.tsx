@@ -28,7 +28,10 @@ export const CLAUDE_OFF_USAGE_LINE = CLAUDE_OFF_ACCOUNTS_LINE
 export const NO_SESSION_YET_LINE = 'No session on this account yet. Its allowance shows after the first one.'
 export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 
-export const RENEWAL_LINE = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it. The countdown is the date you must sign in again.'
+/** How readings work, less the last sentence, which says where each page
+ *  shows the date a sign-in must be renewed by. */
+export const RENEWAL_BODY = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it.'
+export const RENEWAL_LINE = `${RENEWAL_BODY} The countdown is the date you must sign in again.`
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
 
 /** nubbymong/aicc_planning#509: an idle account with no reading at all yet.
@@ -46,7 +49,7 @@ const MISSING_NOTE = 'This account has no sign-in stored, so Claude Code needs y
 /** nubbymong/aicc_planning#444 review P4-1: what a duplicate or wrong-account
  *  card says under its reason, and the button that clears it. */
 const duplicateNote = (account: string | null) =>
-  `Both are signed in to ${account ?? 'one account'}, so each renewal in one spends the other's sign-in. Sign this profile in as its own account.`
+  `Both are signed in to ${account ?? 'one account'}, so each renewal in one spends the other’s sign-in. Sign this profile in as its own account.`
 const wrongAccountNote = (labelledAs: string | null) =>
   labelledAs ? `Sign it in again as ${labelledAs}, the account it is labelled with.` : 'Sign it in again as the account it is labelled with.'
 const DUPLICATE_ACTION = 'Sign in as its own account'
@@ -80,7 +83,7 @@ export function Segmented<T extends string>({ label, showLabel, options, value, 
             disabled={o.disabled}
             title={o.title}
             onClick={() => { if (!on) onChange(o.value) }}
-            className={`text-[11.5px] px-2 min-h-6 rounded-[5px] transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-surface0 text-text' : 'text-subtext0 hover:text-text'}`}
+            className={`text-[11.5px] px-2 min-h-6 rounded-[5px] whitespace-nowrap transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-surface0 text-text' : 'text-subtext0 hover:text-text'}`}
             data-testid={`${testId}-${o.value}`}
           >
             {o.label}
