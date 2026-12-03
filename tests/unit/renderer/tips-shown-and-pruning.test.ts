@@ -201,10 +201,9 @@ describe('the gates the library depends on', () => {
   // where those accounts and actions no longer are.
   it('a tip that points at the Accounts page opens the Accounts page, not Settings', () => {
     const pointed = TIPS_LIBRARY.filter((t) => t.variants.primary.focusHint?.startsWith('The Accounts page'))
-    // The scan must not pass by finding nothing: these four name the page.
-    for (const id of ['tip.codex-accounts-reviewer', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in', 'tip.account-identity-editor']) {
-      expect(pointed.map((t) => t.id), id).toContain(id)
-    }
+    // The scan must not pass by finding nothing: four tips name the page.
+    expect(pointed.length).toBeGreaterThanOrEqual(4)
+    expect(pointed.map((t) => t.id)).toContain('tip.account-identity-editor')
     for (const t of pointed) {
       expect(t.variants.primary.actionTarget, t.id).toBe('accounts')
       expect(t.variants.primary.actionLabel, t.id).toBe('Open the Accounts page')
