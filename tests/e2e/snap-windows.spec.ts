@@ -199,10 +199,11 @@
  * at the test's Date.now() (the clock of readings.submitAt, readings.snapButtonAt
  * and the stand-in's `at`), and part1-app.log, the app's log at main's own
  * times; the launch path's lines only, scrubbed (helpers/launch-evidence.ts).
- * A hold that ends within its bound writes no line, so these give the way to
- * the spawn (the renderer's request, then the holds) and the tab's own
- * PowerShell, and name a hold only when it ran out its bound or failed (the
- * header of that file). The stand-in's records are in readings.json
+ * A hold under a second that answered writes no line, so these give the way
+ * to the spawn (the renderer's request, then the holds) and the tab's own
+ * PowerShell, and name a hold when it took a second or more or ended still
+ * pending (the header of that file). readings.promptSeenAt is when D1 first
+ * saw that PowerShell's prompt. The stand-in's records are in readings.json
  * twice: readings.launches (D1, once the Snap button shows) and
  * readings.launchesAtClose (afterAll, whatever D1 did).
  *
@@ -268,7 +269,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
-import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, type EvidenceScrub } from './helpers/launch-evidence'
+import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -464,15 +465,16 @@ const part1Main: Array<{ at: number; text: string }> = []
  *  artifact is public. part1-main-lines.json: main's console lines from the
  *  window's start on, each at the test's time. part1-app.log: the app's log
  *  (the file appLogLines reads) from main's own start, each at main's time.
- *  What they can tell: a hold that ends within its bound writes no line
- *  (awaitScriptFolders and awaitClaudeLaunchWalk write none at all;
- *  hardenSpawnFoldersAhead's '[spawn] ...' and the start lookup's '[start] ...'
- *  are written only when they ran out their bound or failed). So they give the
- *  way to the spawn (readings.submitAt to '[pty] Spawning PTY for session':
- *  the renderer's request, then main's work before the spawn and the holds)
- *  and the tab's own PowerShell ('[pty-manager] Launching Claude via shell',
- *  the launch line typed 300 ms after it, to launches[].at), and name a hold
- *  only when it ran out its bound or failed.
+ *  What they can tell: each hold on the way to the spawn writes a '[spawn]
+ *  Session <id>: held ...' line when it took a second or more, or ended with
+ *  what it waited for still pending (pty-handlers.ts heldFor), and none
+ *  otherwise; hardenSpawnFoldersAhead's own '[spawn] ...' and the start
+ *  lookup's '[start] ...' are written only when they ran out their bound or
+ *  failed. So they give the way to the spawn (readings.submitAt to '[pty]
+ *  Spawning PTY for session': the renderer's request, then main's work before
+ *  the spawn and the holds) and the tab's own PowerShell ('[pty-manager]
+ *  Launching Claude via shell', the launch line typed 300 ms after it, to
+ *  readings.promptSeenAt, then to launches[].at).
  *  The end anchor, 'the tab's own PowerShell', is read two ways. D1's
  *  readings.launches is set only once the Snap button has shown, and D1's
  *  budget can run out before that. So afterAll also sets
@@ -1046,9 +1048,24 @@ test.describe('Snap on Windows', () => {
     await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
     readings.tabMs = Math.round(performance.now() - started)
     readings.snapButtonAt = Date.now()
+    // aicc_planning#513, step 2 review: when the tab's own Windows PowerShell
+    // first showed its prompt (readings.promptSeenAt, on the clock of
+    // submitAt), so a slow or red D1 splits into main's part (to the spawn),
+    // the shell's start (to its prompt) and the stand-in's (to its `at`).
+    // Read in the poll for the stand-in's start: the first read that shows
+    // the prompt, so up to one interval and one read late. Absent when no read
+    // showed it: the prompt never came within D1's budget, or the stand-in
+    // had cleared the screen before a read. Only the time is kept, never the
+    // text; a read that fails is let go (the poll waits for the stand-in).
+    const notePrompt = async (): Promise<void> => {
+      if (readings.promptSeenAt !== undefined) return
+      try {
+        if (showsPowerShellPrompt(await terminalText(page))) readings.promptSeenAt = Date.now()
+      } catch { /* the poll's own question is the stand-in's start */ }
+    }
     // The tab runs the stand-in on a terminal: a Snap's path is typed into it.
     try {
-      await expect.poll(() => launches().some((l) => l.stdinTty === true), { timeout: TAB_MS, intervals: [100] }).toBe(true)
+      await expect.poll(async () => { await notePrompt(); return launches().some((l) => l.stdinTty === true) }, { timeout: TAB_MS, intervals: [100] }).toBe(true)
       await expect.poll(() => terminalText(page), { timeout: TAB_MS, intervals: [100] }).toContain('stand-in Claude Code ready')
     } finally {
       readings.launches = launches()

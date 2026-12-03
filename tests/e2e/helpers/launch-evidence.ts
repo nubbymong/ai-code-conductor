@@ -10,19 +10,23 @@
  * anyone, so no user folder, account name, credential or token-shaped value
  * may stay in what is kept.
  *
- * What the lines can and cannot tell. A hold that ends within its bound writes
- * no line: awaitScriptFolders (script-folders.ts) and awaitClaudeLaunchWalk
- * (claude-launch-walk.ts) write none at all, and hardenSpawnFoldersAhead
- * ('[spawn] ...') and the start's lookup ('[start] ...') write one only when
- * they ran out their bound or failed. So the artifact gives the way to the
- * spawn, from the click on the session dialog's submit (readings.submitAt) to
+ * What the lines can and cannot tell. Each hold pty:spawn puts on a launch
+ * (step 2) says itself in one '[spawn] Session <id>: held <ms> ms for <hold>'
+ * line when it took a second or more, or when its wait ended with what it
+ * waited for still pending (pty-handlers.ts heldFor); a shorter hold that
+ * answered writes none. hardenSpawnFoldersAhead ('[spawn] ...') and the
+ * start's lookup ('[start] ...') also write one of their own when they ran
+ * out their bound or failed. So the artifact gives the way to the spawn, from
+ * the click on the session dialog's submit (readings.submitAt) to
  * '[pty] Spawning PTY for session': the renderer's request first (the dialog
  * closing, the tab mounting, its account gate, the IPC to pty:spawn), then
  * main's work before the spawn and the holds. And then the tab's own
  * PowerShell, from '[pty-manager] Launching Claude via shell' (the launch line
- * is typed 300 ms after it, pty-manager.ts) to the stand-in's `at`. It names a
- * hold only when that one ran out its bound or failed; it does not split the
- * way to the spawn between the renderer and the holds that did neither.
+ * is typed 300 ms after it, pty-manager.ts; for a resume-list launch it says
+ * whether the list's script was ready) to the stand-in's `at`, split by
+ * readings.promptSeenAt, when D1 saw the shell's prompt (showsPowerShellPrompt
+ * below). It does not split the way to the spawn between the renderer and
+ * holds under a second.
  *
  * No Playwright import, so the unit suite reads this directly
  * (tests/unit/e2e-launch-evidence.test.ts).
@@ -48,6 +52,19 @@ export const LAUNCH_PATH_PREFIXES: readonly string[] = [
 /** Whether a message of main's is one on the launch path. */
 export function isLaunchPathMessage(message: string): boolean {
   return LAUNCH_PATH_PREFIXES.some((p) => message.startsWith(p))
+}
+
+/** Windows PowerShell's prompt at the start of a row: `PS <location>>`, the
+ *  location's rows wrapped or not. */
+const POWERSHELL_PROMPT = /^PS [^>]*>/m
+
+/** Whether a terminal's text (one row per line) shows Windows PowerShell's
+ *  prompt: the tab's shell has started and reads its input. Its banner alone
+ *  ('Windows PowerShell', the copyright, the link to the newer one) does not,
+ *  nor does the stand-in's own screen. Reads the text only; what is kept of
+ *  it is the time it was seen, never the text (it names the data dir). */
+export function showsPowerShellPrompt(text: string): boolean {
+  return POWERSHELL_PROMPT.test(text)
 }
 
 /** One record of the app's log (debug-logger.ts formatMessage:

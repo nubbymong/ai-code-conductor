@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
 import {
   LAUNCH_PATH_PREFIXES, isLaunchPathMessage, appLogRecord, scrubEvidence, launchPathMainLines, launchPathAppLog,
-  EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, type EvidenceScrub,
+  showsPowerShellPrompt, EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, type EvidenceScrub,
 } from '../e2e/helpers/launch-evidence'
 
 const DATA = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\ccc-e2e-AbC123'
@@ -105,6 +105,29 @@ describe('which of main\'s lines are kept: the launch path only', () => {
     expect(appLogRecord('[2026-12-03T17:55:00.123Z] [INFO] [pty] x')).toEqual({ at: '2026-12-03T17:55:00.123Z', level: 'INFO', message: '[pty] x' })
     expect(appLogRecord('    at foo (C:\\x.js:1:2)')).toBeNull()
     expect(appLogRecord('[pty] no time first')).toBeNull()
+  })
+})
+
+// aicc_planning#513, step 2 review: D1 keeps when the tab's own Windows
+// PowerShell first showed its prompt (readings.promptSeenAt), so a red D1
+// splits between main's part and the shell's start. The texts are the tab's
+// rows as terminalText reads them, shaped as the forced red's
+// (run 47213083589) and the failing run's (47192226861, the banner alone).
+// Mutation to prove this can fail: take the banner for a prompt (match 'PS'
+// anywhere), or miss a prompt whose location wraps onto the next row.
+describe('the tab\'s Windows PowerShell prompt, as D1 reads it', () => {
+  const BANNER = 'Windows PowerShell 5.1\nCopyright (C) Microsoft Corporation. All rights reserved.\n\nInstall the latest PowerShell for new features and improvements! https://aka.ms/PSWindows\n'
+  it('the banner alone, an empty screen and the stand-in\'s own screen show no prompt', () => {
+    expect(showsPowerShellPrompt(BANNER)).toBe(false)
+    expect(showsPowerShellPrompt('')).toBe(false)
+    const rule = String.fromCodePoint(0x2500).repeat(40)
+    expect(showsPowerShellPrompt(`stand-in Claude Code ready\n\n${rule}\n${String.fromCodePoint(0x276f)}\n${rule}\n  ? for shortcuts\n`)).toBe(false)
+  })
+
+  it('the prompt shows, with the launch line typed after it or not, and with its location wrapped onto the next row', () => {
+    expect(showsPowerShellPrompt(`${BANNER}\nPS ${DATA}> `)).toBe(true)
+    expect(showsPowerShellPrompt(`${BANNER}\nPS ${DATA}> Microsoft.PowerShell.Management\\Set-Location -LiteralPath '${DATA}'; & '${DATA}\\stand-in-claude\\claude.cmd'`)).toBe(true)
+    expect(showsPowerShellPrompt(`${BANNER}\nPS C:\\Users\\RUNNER~1\\AppData\\Local\\Te\nmp\\ccc-e2e-AbC123> `)).toBe(true)
   })
 })
 
