@@ -403,7 +403,7 @@ Claude and Codex.
   [PRIVACY.md](../PRIVACY.md).)
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
   account stays as *This computer's Codex*, with the folder it checked, such
-  as *(~/.codex)*, and keeps working as described below. Its row says it is
+  as *(~/.codex)*, and keeps working as described below. Its line says it is
   being retired. To move off it: choose **Add Codex account**, choose **Make
   default** (and **Make reviewer**) on the new account, move each open
   session on it with **Switch account** (the conversation comes along),
@@ -525,13 +525,13 @@ Claude account can be to claude.ai:
   sign-in in that account's own browser storage in the app, apart from every
   other account, and nothing is copied from your own browser. The window
   closes by itself once the sign-in and your email are confirmed, and the row
-  then reads chatgpt.com: signed in as that email. If you close it yourself
+  then says *Signed in as* that email, and since when. If you close it yourself
   once you are signed in, the app still checks for a few seconds and keeps
   that sign-in. A sign-in that does not finish (the window closed before you
   signed in, Cancel, or five minutes with no sign-in) is cleared.
 - A Codex session's browser pane offers **chatgpt.com** on its start page,
   as the account the session runs under; you can sign in there too.
-- **Sign out of chatgpt.com** in the account's menu clears that storage.
+- **Sign out**, on that row, clears that storage.
   Archiving the account clears it first; if that clear fails, the archive
   is refused and the account stays. The Codex command-line tool's own
   **Sign out** leaves the chatgpt.com sign-in alone, as Claude Code's

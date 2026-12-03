@@ -2560,7 +2560,8 @@ describe('the 2.1.3-beta.11 sweep', () => {
   })
 
   it('the Code review section names Codex\'s own sign-in and the Accounts link (aicc_planning#367)', () => {
-    expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off: Codex's own sign-in on this computer cannot run reviews, so the row says to add a Codex account, and its Accounts link opens Settings, Accounts.")
+    // nubbymong/aicc_planning#499 (F3): the link opens the Accounts page (App.tsx's app:openAccounts).
+    expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off: Codex's own sign-in on this computer cannot run reviews, so the row says to add a Codex account, and its Accounts link opens the Accounts page, where Add account adds one.")
   })
 
   // beta.11 shipped a known issue for a held session's tools after a dropped
@@ -3438,5 +3439,75 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // minutes is gone.
     expect(all).not.toContain('checked again every few minutes')
     expect(all).toContain('is not checked: its card says Last reading, how long ago, and estimate')
+  })
+})
+
+// nubbymong/aicc_planning#499 (review F3, F19): each account is on the
+// Accounts page now. Every sentence that sends the reader to one account
+// names the page; "Settings, Accounts" stays only for what is still there
+// (the Providers card, Code reviews, the two web-page choices, archived and
+// unfinished accounts, Resuming sessions).
+describe('the Accounts page sweep (aicc_planning#499)', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+  const stepText = (id: string) => JSON.stringify(trainingSteps.find((s) => s.id === id)!)
+
+  it('every sentence about one account names the Accounts page', () => {
+    for (const said of [
+      "You can see exactly what was left out for any account, and why a session was refused, on the Accounts page: open the account's line.",
+      'Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page',
+      'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, on the Codex row of each Codex account\'s open line there',
+      "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its line's menu.",
+      'its Accounts link opens the Accounts page, where Add account adds one.',
+      'or to add a Codex account with Add account on the Accounts page and choose it as the Analysis account.',
+      'the Accounts page lists your Codex accounts and whether each is signed in',
+      'On the Accounts page, such an account shows as not checked on this Mac, not as signed out.',
+      'Check the Accounts page, then try again.',
+      "or use Make active on the account's line on the Accounts page.",
+      'Workaround: add that account on this computer (Add account, on the Accounts page), then Restart the tab.',
+      'rename yours, or add a Codex account with Add account on the Accounts page and run the session on it.',
+      "The Accounts page says plainly, on the account's open line, when a session was refused and why",
+      'add a Codex account with Add account on the Accounts page and choose Use an API key:',
+      "add a Codex account with Add account on the Accounts page, choose Make default in its line's menu,",
+    ]) expect(all, said).toContain(said)
+    for (const gone of [
+      'under Settings, Accounts.',
+      'and add one or more Codex accounts in Settings, Accounts:',
+      'your Codex accounts are in the Codex section below it',
+      'its Accounts link opens Settings, Accounts.',
+      'in Settings, Accounts with Add Codex account',
+      'In Settings, Accounts, such an account shows as not checked',
+      'Check Settings, Accounts, then try again.',
+      'or use Make active on the account in Settings, Accounts.',
+      '(Settings, Accounts), then Restart the tab.',
+      'Settings, Accounts says plainly when a session was refused',
+      'add a Codex account in Settings, Accounts',
+    ]) expect(all, gone).not.toContain(gone)
+  })
+
+  it("the chatgpt.com row signs out, and says who it is signed in as (F19, F1)", () => {
+    expect(all).toContain('Sign out on that row clears it, and archiving the account clears it first')
+    expect(all).toContain("and Sign out on the account's chatgpt.com row still clears the sign-in.")
+    expect(all).toContain("the chatgpt.com row of the account's line then says it is signed in as that email, and since when.")
+    expect(all).not.toContain("Sign out of chatgpt.com in the account's menu")
+    expect(all).toContain('saying who it is signed in as and since when')
+  })
+
+  it('the training steps: adding an account, the Providers and Accounts card, and a card for the page', () => {
+    expect(stepText('multi-account')).toContain('run /login in a session, or Add account on the Accounts page')
+    expect(stepText('multi-account')).not.toMatch(/Settings → Accounts → Add/)
+    const providers = stepText('provider-accounts')
+    expect(providers).toContain("Open an account's line on the **Accounts** page and choose **Edit**")
+    expect(providers).not.toMatch(/round \*\*chip\*\*|Each Codex account has a menu|A row reading/)
+    expect(providers).toContain('its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and **Archive**')
+    const page = stepText('accounts')
+    expect(page).toContain('**person icon** on the left rail')
+    expect(page).toContain('Three groups: **In use**')
+    expect(page).toContain('**Not in use**')
+    expect(page).toContain('**Not usable now**')
+    expect(page).toContain('Click a line to **open** it, for its sign-ins')
+    expect(page).toContain("**Add account**, in the page's header")
+    // Its place in the Feature tour: after the Providers and Accounts card.
+    const ids = trainingSteps.map((s) => s.id)
+    expect(ids.indexOf('accounts')).toBe(ids.indexOf('provider-accounts') + 1)
   })
 })
