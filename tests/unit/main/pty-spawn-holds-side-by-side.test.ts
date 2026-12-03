@@ -56,10 +56,6 @@ vi.mock('../../../src/main/pty-manager', () => ({
   isSessionWritable: (id: string) => live.has(id),
   isSessionLiveOrStarting: (id: string) => live.has(id) || pending.has(id),
   endAgentRunsInFolder: async () => true,
-  getKeptCodexConversationSource: () => undefined,
-  getKeptCodexConversation: () => undefined,
-  holdsCodexLaunchLease: () => false,
-  codexLaunchLeaseTaken: () => false,
 }))
 /** The other holds, as their modules time them (each stand-in on the fake clock):
  *  - the session folders' owner-only step does its work from the call
