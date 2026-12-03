@@ -33,11 +33,20 @@
 // the start of this run's check, not from each launch's ask
 // (aicc_planning#513): a check still running that long after it began is a
 // cold start's, which main saw take 8.8 to 13.6 s on a runner's first app,
-// and a launch that waited a bound of its own then started without the
-// scripts all the same, its wait spent on nothing. A folder the rule cannot
-// make owner-only (a network share, a FAT drive) is said once at start, and
-// the features its scripts serve are skipped for the run; the sessions still
-// start.
+// where a launch that waited a bound of its own started without the scripts
+// all the same. That is a trade, not a free gain. A tab asked for while the
+// check runs (restored at start, or opened in the first seconds) starts
+// sooner, by up to the time between the check's start and its ask (about
+// 2.5 s on the runner); but when the check ends 5 s or more after it began
+// and yet within 5 s of the ask, a bound from the ask would have waited for
+// it, and that tab now starts without the scripts: no status line of the
+// app's for the session's whole life, and the direct Claude Code line, not
+// the resume list. None of the checks measured so far ended in that window
+// (1.0 to 3.5 s, or 8.8 s and later); it is the owner's choice, raised with
+// #513, whether a small wait counted from the ask should cover it. A folder
+// the rule cannot make owner-only (a network share, a FAT drive) is said
+// once at start, and the features its scripts serve are skipped for the run;
+// the sessions still start.
 import * as fs from 'fs'
 import * as path from 'path'
 import { logWarn } from './debug-logger'
@@ -89,7 +98,10 @@ function noRead(a: Asked | undefined): boolean {
  *  (aicc_planning#513). As main saw the check (the owner-only call), it took
  *  1.0 to 1.6 s in every later app on a runner and 2.6 to 3.5 s with the
  *  disk cache purged; a runner's first app, whose first Windows PowerShell
- *  starts cold, took 8.8 to 13.6 s (CONTEXT.d/2026-11-27-b20-snap-d1.md). */
+ *  starts cold, took 8.8 to 13.6 s (CONTEXT.d/2026-11-27-b20-snap-d1.md).
+ *  The trade (the header of this file): a check that ends 5 s or more after
+ *  it began, but within 5 s of a launch's ask, is no longer waited for, and
+ *  that launch starts without its status line and resume list. */
 export const SCRIPT_FOLDERS_LAUNCH_WAIT_MS = 5000
 /** How much of the rule's reason a warning carries. */
 const DETAIL_MAX = 300
