@@ -35,11 +35,11 @@
  * container, entered with sudo (its Runtime's own), at its marker file, and
  * back on the machine once it leaves the container; a wrong saved password:
  * sudo's first try is answered with it, its next is declined and asked in
- * the terminal (the asker's own prompt, planning #488's review), where the
- * right one is typed, never shown, and the command runs; a second sudo that
- * asks again (after sudo -k): declined and asked in the terminal the same
- * way; a CLI tab's wrapper (a stand-in CLI): sudo answered before it
- * starts, and the CLI given none of it; Remove.
+ * the terminal (sudo's prompt, written there by the asker: planning #488's
+ * review), where the right one is typed, never shown, and the command runs;
+ * a second sudo that asks again (after sudo -k): declined and asked in the
+ * terminal the same way; a CLI tab's wrapper (a stand-in CLI): sudo
+ * answered before it starts, and the CLI given none of it; Remove.
  *
  * planning #488's live check (the dispatch at 540a87d45, on a runner of
  * ubuntu-26.04, whose sudo is sudo-rs): the prompt the asker writes in the
