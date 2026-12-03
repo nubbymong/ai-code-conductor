@@ -27,8 +27,9 @@ What changed (with the switch on; the old path is untouched and still taken with
   (after the folder's removal) and on every failure; an anchor that ends first ends the tab's
   session, and the tab and the log say why ("the connection that held it there was lost").
 - **Resume.** A noReattach tab's next start carries on its conversation once it showed it, was
-  restored or is a Re-attach: Claude Code by `--continue` (the newest conversation in that folder,
-  not by id), Codex by its conversation id (`resume --last` with none saved).
+  restored or is a Re-attach: Codex by its conversation id (`resume --last` with none saved);
+  Claude Code by `--continue` (the newest conversation in that folder, not by id), which the
+  review round changed to `--resume <id>` (2026-12-03-b26-remote-logind-review.md).
 - **Live.** The dispatch-only Remote helper e2e job gains a logind check: a drop-in setting
   KillUserProcesses=yes (read back from logind), linger off, a third sshd on 127.0.0.1:2224 with
   UsePAM yes whose logins are logind session scopes, and `tests/live/remote-logind.live.ts`

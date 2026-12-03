@@ -74,6 +74,9 @@ export function createAppSessionDurability(): SessionDurability {
       // the one its hook events named (remote-helper), so a restored tab
       // carries on with it there.
       getProviderResumeTarget: (id) => getKeptCodexConversation(id) ?? remoteTabResumeTarget(id) ?? null,
+      // planning #489's review (MINOR): a Claude tab through the session
+      // helper on another machine: the one its hook events there named.
+      getRemoteResumeTarget: (id) => remoteTabResumeTarget(id) ?? null,
       // P3.6: the conversations a Switch account never carries, kept across a relaunch.
       getUncertainProviderConversations: uncertainCodexConversationIds,
       // P3.7: each conversation's running time, carried on across a relaunch.

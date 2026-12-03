@@ -232,7 +232,8 @@ Rows are numbered so that "does not own" can name the owner.
   the away clock in an exec that stays open until the holder ended and its
   folder went), and an SSH Persistent tab there is not kept: its session ends
   with the tab, a quit or a lost connection, and its next start carries on
-  its conversation (--continue, or codex resume by id). A machine whose
+  its conversation by id (claude --resume <id> in the folder it ran in, or
+  codex resume <id>; planning #489's review). A machine whose
   logind gave the Check no answer (no loginctl there, or no logind) keeps
   what it had before (planning #489's review): the one-shot hold, and the
   usual SSH path for an SSH Persistent tab; a Codex tab there, which has no
@@ -1215,7 +1216,10 @@ log say why. Nothing moves the holder out of its login: no systemd-run, no linge
 3). An SSH Persistent tab there goes through the helper not kept ("no re-attach", the away
 clock, no saved mark), where it used to keep the usual SSH path (a Codex one started nothing);
 its next start carries on its conversation once it showed it, was restored or is a Re-attach
-(Claude Code by --continue, Codex by its conversation id). A restored tab with no mark goes
+(Claude Code by --resume and the conversation id its hook events named, in the folder it ran in,
+and --continue only with none known; Codex by its conversation id; planning #489's review: it used
+to be --continue for Claude Code, the newest in the folder, which could be another tab's). A
+restored tab with no mark goes
 through the helper there too, since no session under tmux the app started there outlived its
 connection; only a tab of the config that started on the usual path in this run holds the config
 there. The machine's card says SSH Persistent tabs are not kept there, and why. A record no Check

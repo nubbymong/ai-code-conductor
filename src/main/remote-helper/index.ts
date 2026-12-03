@@ -45,7 +45,10 @@
  * the tab's record (remoteTabResumeTarget), so a tab the next run restores
  * carries on with it too (its spawn's `resume`), also when its first start
  * this run starts nothing. A Restart and pick a conversation
- * (`useResumePicker`) opens the CLI's own list there instead.
+ * (`useResumePicker`) opens the CLI's own list there instead. planning
+ * #489's review: Claude Code's does too, and its reconnect resumes the
+ * conversation by id only in the folder it ran in (resumesInItsFolder);
+ * a tab that takes the usual path keeps none.
  *
  * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): every provider whose remote
  * launch gives accounts (Claude Code, and Codex) has them signed in on
@@ -587,6 +590,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     return note
   }
   const usualPath = (why: string): null => {
+    // planning #489's review (MINOR): on the usual path the tab's CLI is on
+    // a conversation no hook event of the helper's names, so the one kept
+    // (a restored tab's saved one) no longer says which: none is saved or
+    // resumed by id for it (as before Claude Code's tabs kept one).
+    conversations.delete(sessionId)
     if (persistent) {
       lastPath.set(sessionId, 'today')
       todayTabs.set(sessionId, options.configId)
@@ -677,7 +685,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // round 2: a Restart and pick a conversation opens its CLI's own list
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
-    const conversation = remote.conversationOf && !pick ? conversations.get(sessionId)?.id : undefined
+    const kept = remote.conversationOf && !pick ? conversations.get(sessionId) : undefined
+    // planning #489's review (MINOR): a provider that resumes by id only in
+    // the folder the conversation ran in (Claude Code) is handed it only for
+    // a launch in that folder; a reconnect elsewhere carries on with the
+    // newest one there, as before.
+    const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(ssh.remotePath, m.home)
+    if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
+    const conversation = kept && sameFolder ? kept.id : undefined
     // 2.1.3-beta.26 (planning #488): one sudo token for this start, in both
     // launches a tab on an account may run.
     const sudo = sudoAnswerOf(ssh, ssh.postCommand)
