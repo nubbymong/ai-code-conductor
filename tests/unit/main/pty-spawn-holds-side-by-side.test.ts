@@ -270,6 +270,10 @@ describe('the holds a first tab is held for run side by side: it waits for the l
     ["the start's look for Claude Code", "the session folders' owner-only step"],
     ["the start's profile steps", "the session folders' owner-only step"],
     ["the start's profile steps", "the start's look for Claude Code"],
+    // The steps the longer one: a launch that names no account still waits
+    // for them in full (mutation: hold for them without awaiting them).
+    ["the session folders' owner-only step", "the start's profile steps"],
+    ["the start's look for Claude Code", "the start's profile steps"],
   ]
   for (const [fiveSeconds, eightSeconds] of pairs) {
     it(`${fiveSeconds} (5 s) and ${eightSeconds} (8 s): the spawn runs at 8 s, not 13 s`, async () => {
