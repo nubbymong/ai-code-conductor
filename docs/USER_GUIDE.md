@@ -133,7 +133,9 @@ instance of it. You can run many sessions from the same config.
   or press Check. Such a config keeps the usual SSH path (a Codex config
   starts nothing) when the app is installed in a folder whose name has a
   letter outside plain ASCII and Windows keeps no plain short (8.3) name for
-  it, or when this computer's ssh is older than OpenSSH 8.4. A key with a
+  it, or when this computer's ssh is older than OpenSSH 8.4. In those two
+  cases nothing is asked, a key's passphrase included: use a key with no
+  passphrase, or one the ssh agent holds. Elsewhere, a key with a
   passphrase, or a password for a machine none of whose configs keeps a saved
   password the app can use, is asked for in a dialog when you press Add,
   Check or Remove on the Machines page or open (or re-attach) a tab there.

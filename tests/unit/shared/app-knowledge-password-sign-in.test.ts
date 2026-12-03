@@ -14,7 +14,10 @@
 // it or presses Check (the live check of planning #487). Each surface that
 // says when a passphrase or a typed password is asked names Remove beside Add
 // and Check, as machines.ts remove() opens the asking window too (the recheck
-// at the lane merge, F5).
+// at the lane merge, F5). The guide, the Settings text and How remote tabs
+// work say that in the two cases the app cannot run a password sign-in
+// (a folder name outside ASCII with no short name, an ssh before 8.4)
+// nothing is asked, a key's passphrase included (the lane-merge recheck, L3).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -42,6 +45,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
       // The second recheck, F1: a machine whose configs keep a password the app cannot use is asked for the passphrase and a typed password too.
       expect(text).not.toContain('a password no config of that machine keeps')
       expect(text).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
+      // The lane-merge recheck, L3: in the two cases the app cannot run a password sign-in, it asks for no passphrase either (machines.ts lease).
+      expect(text).toContain('or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused')
     }
     expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('A Claude Code tab whose saved config signs in by key or with its saved password, with no container,')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password, with no container,')
@@ -86,7 +91,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     expect(guide).toContain('**Signing in to another machine through the session helper.** A config that signs in with a key, or with the password saved in it, is taken.')
     expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
     expect(guide).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
-    expect(guide).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
+    // The lane-merge recheck, L3: the two cases with no password sign-in ask for no passphrase either; elsewhere the dialog asks.
+    expect(guide).toContain('or when this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. Elsewhere, a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
     expect(guide).not.toContain('passphrase works only while the ssh agent holds it')
     expect(guide).not.toContain('a password no config of that machine keeps')
     // The recheck of planning #487, F2 and F7.
