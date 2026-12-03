@@ -265,7 +265,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
-import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence } from './helpers/launch-evidence'
+import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, type EvidenceScrub } from './helpers/launch-evidence'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -469,10 +469,19 @@ const part1Main: Array<{ at: number; text: string }> = []
  *  own PowerShell ('[pty-manager] Launching Claude via shell', the launch line
  *  typed 300 ms after it, to launches[].at), and name a hold only when it ran
  *  out its bound.
- *  Never throws: a file not written is said in the job's log, and the app is
- *  closed all the same. */
+ *  Never throws: a file not written is said in the job's log; when the scrub
+ *  itself cannot be made nothing is written (never a line unscrubbed), and
+ *  that is said too; the caller closes the app all the same (the hook's
+ *  finally). */
 function writePart1LaunchEvidence(): void {
-  const scrub = localEvidenceScrub(ctx?.dataDir, path.resolve(__dirname, '../..'))
+  let scrub: EvidenceScrub
+  try {
+    scrub = localEvidenceScrub(ctx?.dataDir, path.resolve(__dirname, '../..'))
+  } catch {
+    // Nothing of the error: its message may name a folder.
+    console.warn('[snap-e2e] part-one launch evidence not written: the scrub could not be made')
+    return
+  }
   const write = (name: string, body: () => string): void => {
     try {
       fs.writeFileSync(path.join(OUT, name), body())
@@ -972,14 +981,19 @@ test.describe('Snap on Windows', () => {
 
   test.afterAll(async () => {
     test.setTimeout(120_000)
-    fs.mkdirSync(OUT, { recursive: true })
-    fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify(readings, null, 2))
-    console.log(`[snap-e2e] readings ${JSON.stringify(readings)}`)
-    writePart1LaunchEvidence()
-    await closeIsolatedApp(ctx)
-    // Part two shares `ctx`: never leave it naming this closed app, whose
-    // process id Windows may have given to another program by then.
-    ctx = undefined
+    try {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify(readings, null, 2))
+      console.log(`[snap-e2e] readings ${JSON.stringify(readings)}`)
+      writePart1LaunchEvidence()
+    } finally {
+      // Whatever the writes above did (a full disk, say), the tab's shell and
+      // the data dir are not left behind.
+      await closeIsolatedApp(ctx)
+      // Part two shares `ctx`: never leave it naming this closed app, whose
+      // process id Windows may have given to another program by then.
+      ctx = undefined
+    }
   })
 
   test('D1 START: one Claude Code tab opens and shows the Snap button', async () => {
