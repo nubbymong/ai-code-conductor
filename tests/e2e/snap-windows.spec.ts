@@ -196,9 +196,12 @@
  * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
  * answers, part one also keeps main's lines about the first tab's start
  * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
- * at the test's Date.now() (the clock of readings.snapButtonAt and of the
- * stand-in's `at`), and part1-app.log, the app's log at main's own times; the
- * launch path's lines only, scrubbed (helpers/launch-evidence.ts).
+ * at the test's Date.now() (the clock of readings.submitAt, readings.snapButtonAt
+ * and the stand-in's `at`), and part1-app.log, the app's log at main's own
+ * times; the launch path's lines only, scrubbed (helpers/launch-evidence.ts).
+ * A hold that ends within its bound writes no line, so these give the holds'
+ * total and the tab's own PowerShell, and name a hold only when it ran out its
+ * bound (the header of that file).
  *
  * PART TWO, A CODEX TAB WHILE CODEX SHOWS ITS WARNING COUNT (plan
  * 2.1.3-beta.18, section 7.5; aicc_planning#428). An app of its own, in a
@@ -445,7 +448,8 @@ const appLogLines = (): string[] => {
 const mark = (): Mark => ({ console: mainLines.length, fileLines: appLogLines().length })
 
 /** Part one's console lines, each at the time the test saw it (Date.now():
- *  the clock of readings.snapButtonAt and of the stand-in's `at`). */
+ *  the clock of readings.submitAt, readings.snapButtonAt and the stand-in's
+ *  `at`). */
 const part1Main: Array<{ at: number; text: string }> = []
 
 /** aicc_planning#513, step 1: main's lines about the first tab's start, kept
@@ -457,6 +461,14 @@ const part1Main: Array<{ at: number; text: string }> = []
  *  artifact is public. part1-main-lines.json: main's console lines from the
  *  window's start on, each at the test's time. part1-app.log: the app's log
  *  (the file appLogLines reads) from main's own start, each at main's time.
+ *  What they can tell: a hold that ends within its bound writes no line
+ *  (awaitScriptFolders and awaitClaudeLaunchWalk write none at all;
+ *  hardenSpawnFoldersAhead's '[spawn] ...' and the start lookup's '[start] ...'
+ *  are written only when they ran out their bound). So they give the holds'
+ *  total (readings.submitAt to '[pty] Spawning PTY for session') and the tab's
+ *  own PowerShell ('[pty-manager] Launching Claude via shell', the launch line
+ *  typed 300 ms after it, to launches[].at), and name a hold only when it ran
+ *  out its bound.
  *  Never throws: a file not written is said in the job's log, and the app is
  *  closed all the same. */
 function writePart1LaunchEvidence(): void {
@@ -469,7 +481,7 @@ function writePart1LaunchEvidence(): void {
     }
   }
   write('part1-main-lines.json', () => JSON.stringify({
-    clock: 'Date.now() on the runner: the clock of readings.snapButtonAt and of launches[].at',
+    clock: 'Date.now() on the runner: the clock of readings.submitAt, readings.snapButtonAt and launches[].at',
     lines: launchPathMainLines(part1Main, scrub),
   }, null, 2))
   write('part1-app.log', () => {
@@ -983,10 +995,12 @@ test.describe('Snap on Windows', () => {
     await page.locator('input[placeholder*="path"]').first().fill(ctx!.dataDir)
     await page.locator('input[placeholder="e.g. App Dev"]').fill(LABEL)
     await page.locator('[data-testid="session-dialog-submit"]').click()
+    // On the clock of the stand-in's `at` and part1-main-lines.json (aicc_planning#513):
+    // where the tab's start begins, whether or not the Snap button ever shows.
+    readings.submitAt = Date.now()
     await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
     await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
     readings.tabMs = Math.round(performance.now() - started)
-    // On the clock of the stand-in's `at` and part1-main-lines.json (aicc_planning#513).
     readings.snapButtonAt = Date.now()
     // The tab runs the stand-in on a terminal: a Snap's path is typed into it.
     try {

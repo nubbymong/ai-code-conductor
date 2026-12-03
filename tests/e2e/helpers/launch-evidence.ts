@@ -10,6 +10,17 @@
  * anyone, so no user folder, account name, credential or token-shaped value
  * may stay in what is kept.
  *
+ * What the lines can and cannot tell. A hold that ends within its bound writes
+ * no line: awaitScriptFolders (script-folders.ts) and awaitClaudeLaunchWalk
+ * (claude-launch-walk.ts) write none at all, and hardenSpawnFoldersAhead
+ * ('[spawn] ...') and the start's lookup ('[start] ...') write one only when
+ * they ran out their bound. So the artifact gives the holds' total, from the
+ * click on the session dialog's submit (readings.submitAt) to '[pty] Spawning
+ * PTY for session', and then the tab's own PowerShell, from '[pty-manager]
+ * Launching Claude via shell' (the launch line is typed 300 ms after it,
+ * pty-manager.ts) to the stand-in's `at`. It names a hold only when that one
+ * ran out its bound; it does not split the total between holds that did not.
+ *
  * No Playwright import, so the unit suite reads this directly
  * (tests/unit/e2e-launch-evidence.test.ts).
  */
@@ -96,6 +107,10 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // of that alphabet, with a capital and a small letter in it. A folder
   // written with slashes can be taken too: a lost path, never a kept secret.
   [/(?<![A-Za-z0-9+/_=-])(?=[A-Za-z0-9+/_=-]{32})(?=[A-Za-z0-9+/_=-]*[A-Z])(?=[A-Za-z0-9+/_=-]*[a-z])[A-Za-z0-9+/_=-]+/g, '[redacted]'],
+  // An e-mail address (a name is a person's). Tried only where its first word
+  // begins, and with no slash in it, so a scoped package's path
+  // (node_modules\@types\node.js) is not taken for one.
+  [/(?<![^\s@"'<>\\/])[^\s@"'<>\\/]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g, '[redacted]'],
 ]
 
 /** The longest a kept line may be: one runaway line cannot fill the artifact. */
@@ -107,10 +122,6 @@ export const EVIDENCE_LINE_MAX = 2000
  *  kept. So the cut is made safe on its own (see scrubEvidence), and marked. */
 export const SCRUB_INPUT_MAX = 4 * EVIDENCE_LINE_MAX
 
-  // An e-mail address (a name is a person's). Tried only where its first word
-  // begins, and with no slash in it, so a scoped package's path
-  // (node_modules\@types\node.js) is not taken for one.
-  [/(?<![^\s@"'<>\\/])[^\s@"'<>\\/]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g, '[redacted]'],
 /** What a value's characters can be for the shape rules below (base64, base64
  *  url, hex, a JWT's dots, a key's dashes). */
 const TOKEN_CHAR = /[A-Za-z0-9+/_=.~-]/
