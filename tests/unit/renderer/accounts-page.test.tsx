@@ -411,6 +411,8 @@ describe('the foot', () => {
   it('says what the email, the name and the accounts share, while Claude Code is on', async () => {
     await draw(ownerSeed())
     expect(one('accounts-claude-note')!.textContent).toBe(CLAUDE_ACCOUNTS_NOTE)
+    // F1: the note is true of Claude Code accounts only, and says so (Codex history is not shared).
+    expect(one('accounts-claude-note')!.textContent).toContain('Claude Code')
     expect(one('accounts-foot')!.contains(one('accounts-claude-note'))).toBe(true)
     act(() => root.unmount())
     root = createRoot(container)
@@ -450,6 +452,20 @@ it("Escape in an open line's menu closes the menu only; the next Escape closes t
   expect(document.body.querySelector('[role="menu"]')).toBeNull()
   expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+  expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
+})
+
+// Round 2, F3: the page's own guard. How readings work takes its Escape at the
+// document and marks it handled without stopping it, so only the page's
+// defaultPrevented check keeps that one Escape from closing the open line too.
+it("Escape in How readings work's note closes the note only; the next Escape closes the line", async () => {
+  await draw(ownerSeed())
+  await click(one('accounts-readings')!)
+  expect(one('accounts-readings-note')).not.toBeNull()
+  await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  expect(one('accounts-readings-note')).toBeNull()
+  expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+  await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
   expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
 })
 

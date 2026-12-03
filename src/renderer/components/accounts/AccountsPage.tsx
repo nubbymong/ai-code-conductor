@@ -48,7 +48,7 @@ export const MAC_ONE_ACCOUNT_LINE = 'Multiple Claude Code accounts are not avail
 
 /** The foot while Claude Code is on: what an account keeps apart and what
  *  its accounts share (the Settings, Accounts Claude card's note, moved here). */
-export const CLAUDE_ACCOUNTS_NOTE = 'The email is the account; the name is only a label. Memory, settings and history are shared between accounts. You pick the account when a session starts.'
+export const CLAUDE_ACCOUNTS_NOTE = 'For Claude Code accounts, the email is the account and the name is only a label, and memory, settings and history are shared between them. You pick the account when a session starts.'
 
 /** "How readings work" opens upward, unless the scrolling area above its
  *  link has less room than this for the note (340 x 206 px and its gap);

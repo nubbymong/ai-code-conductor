@@ -505,6 +505,17 @@ describe('the name, colour and links of a line’s account', () => {
     await flush()
     expect(inBody(`accounts-identity-${registryKey(1)}`)).toBeNull()
   })
+
+  // Round 2, F6: the profile rename belongs to a Claude Code line alone. A Codex
+  // line whose identity is not in the snapshot yet has no name field, so nothing
+  // typed there can reach accountProfiles.rename.
+  it('a Codex line with no identity yet has no name field, and is never renamed as a profile', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { identityId: 'ident-c0de-gone' }))
+    await click(one('accounts-edit-identity', rowOf(registryKey(1))))
+    expect(inBody(`accounts-identity-${registryKey(1)}`)).not.toBeNull()
+    expect(inBody(`accounts-identity-${registryKey(1)}-name`)).toBeNull()
+    expect(actions.rename).not.toHaveBeenCalled()
+  })
 })
 
 // AccountsPanel's legacy identity editor: while the account list is not
@@ -736,6 +747,18 @@ describe('while one claude.ai sign-in runs', () => {
     expect(actions.webCancel).toHaveBeenCalledWith(pk('w0rk'))
   })
 
+  // Round 2, F4: the quiet Sign in again of a line with an active session waits too.
+  it("a line with an active claude.ai session has its quiet Sign in again wait, and say why", async () => {
+    const s = ownerSeed()
+    const actions = await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user' } }, initialOpen: profileKey('l4b') })
+    const again = one('accounts-web-sign-in-again', rowOf(profileKey('l4b'))) as HTMLButtonElement
+    expect(again).not.toBeNull()
+    expect(again.disabled).toBe(true)
+    expect(again.getAttribute('title')).toBe(WEB_SIGN_IN_WAITS)
+    await click(again)
+    expect(actions.webSignIn).not.toHaveBeenCalled()
+  })
+
   it('a chatgpt.com line is not held back by it', async () => {
     const s = withRegistry(ownerSeed(), 1, {})
     await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user' } } })
@@ -797,5 +820,9 @@ describe('the open part says it plainly', () => {
     await pickMenu(row, 'archive')
     expect(one('accounts-row-message-text', row)!.textContent).toBe(noBreakHyphens('Its sign-in did not clear.'))
     expect(one('accounts-row-message-text', row)!.textContent).not.toContain('sign-in')
+    // Round 2, F5: Other machines holds its "sign-in" whole too.
+    const other = one('accounts-other-machines', row)!.textContent!
+    expect(other).toContain(noBreakHyphens('the sign-in stays'))
+    expect(other).not.toContain('the sign-in stays')
   })
 })
