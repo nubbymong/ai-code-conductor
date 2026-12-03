@@ -11,6 +11,8 @@
 //
 // The head is three short bands before the first account: the summary
 // (28 px), the column headings (24 px) and the first group's heading (32 px).
+// Above them, only when there is one: an account whose name or colour was
+// changed both here and in its provider, to settle (ConflictBanner).
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageFrame from '../PageFrame'
 import { useRenderEvery } from '../../hooks/useRenderEvery'
@@ -27,6 +29,7 @@ import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/pan
 import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RENEWAL_BODY, Segmented } from './usage-parts'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
+import { ConflictBanner } from './ConflictBanner'
 import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
@@ -37,6 +40,10 @@ export { WIDE_FROM_PX } from './layout'
 /** "How readings work" on this page: the renewal line, ending with where this
  *  page shows the date (its Sign-in column; it has no countdown of its own). */
 export const ACCOUNTS_RENEWAL_LINE = `${RENEWAL_BODY} The Sign-in column shows the date you must sign in again by.`
+
+/** The foot on macOS, where Claude Code keeps one sign-in for the whole
+ *  app (the Settings, Accounts note, moved here). */
+export const MAC_ONE_ACCOUNT_LINE = 'Multiple Claude Code accounts are not available on macOS yet: Claude Code stores its sign-in token in the macOS Keychain, which is shared across the whole app, so added accounts could not be kept separate. Your single account works exactly as normal.'
 
 /** Not in use's note when the group holds one line: nothing to sort. */
 const FREE_NOTE_ALONE = 'free to start on'
@@ -301,6 +308,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       : noneHasRoom ? 'No free account has room right now.' : null
   const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
   const leftovers = data.registry.on ? leftoversLine(snapshot) : null
+  const conflicts = snapshot?.registry.mode === 'ready' ? snapshot.conflicts : []
   const context = live.length > 0 ? `${live.length} account${live.length === 1 ? '' : 's'}` : undefined
 
   return (
@@ -315,6 +323,9 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             <LineButton onClick={actions.reload}>Try again</LineButton>
           </div>
         )}
+        {snapshot && conflicts.map((c) => (
+          <ConflictBanner key={`${c.identityId}-${c.field}-${c.legacyId}`} conflict={c} snapshot={snapshot} theme={theme} onResolve={actions.resolveConflict} />
+        ))}
         {empty && (
           <div className="flex flex-col items-center text-center gap-2 py-20" data-testid="accounts-empty">
             <span style={{ color: MUTED }}>{peopleIcon}</span>
@@ -367,6 +378,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
               <button type="button" onClick={actions.openTokenomics} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Tokenomics</button>.
               {data.profiles.on && <>{' '}<ReadingsNote /></>}
             </p>
+            {data.profiles.on && data.platform === 'darwin' && <p data-testid="accounts-mac-note">{MAC_ONE_ACCOUNT_LINE}</p>}
             {leftovers && (
               <p data-testid="accounts-leftovers">
                 {`${leftovers} Manage in `}

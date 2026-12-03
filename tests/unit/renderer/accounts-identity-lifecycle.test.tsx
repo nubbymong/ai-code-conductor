@@ -1,23 +1,20 @@
 // @vitest-environment jsdom
 /**
- * Settings, Accounts, P3.2 of the 2.1.1 completion plan (rows 7, 8, 10, 24),
- * to the approved design (canvas "Accounts: identities across providers" v1,
- * option B, 2026-09-26; design 5.1 to 5.3). Rendered from a fixture snapshot
- * with window.electronAPI.providerAccounts mocked; the editor and menus are
- * portalled, so every query is on the document.
+ * The identity editor (row 7) and Settings, Accounts' archived accounts
+ * (row 10), after nubbymong/aicc_planning#499 lane 1.2. The editor is the
+ * one an account's line opens on the Accounts page (Edit); it is driven here
+ * through a chip that opens it as a line does, so its own behaviour (name,
+ * colour, group, links, how it closes and where it sits) is tested apart
+ * from the page. The line's Edit, Linked with, the refusals that name the
+ * tabs holding an account, and an off provider's lines are the page's
+ * (accounts-line-parity.test.tsx, accounts-page.test.tsx); main's unnamed
+ * count is accounts-row-actions.test.tsx's.
  *
  * Verifies:
- *   - one row for both providers: the avatar chip opens the identity editor
- *     on a Codex row and on a Claude row; "Linked with <provider>: <label>";
- *   - "N running" shows each account's running sessions (Codex: main's
- *     lease count), and nothing at zero;
  *   - the identity editor: name, colour, group (and a new group), Unlink and
  *     Link, each through the registry's own operations; a Claude account's
  *     colour is mirrored to the email-keyed setting its chips read; this
  *     computer's own sign-in edits no name and links nothing;
- *   - a refused inactivate or archive names the sessions holding the
- *     account, each with Go to, and falls back to the count when this
- *     window has none of them open;
  *   - "Archived (N)" lists archived accounts with Restore (the request makes
  *     an archived account inactive), offered only while the provider is on.
  */
@@ -82,6 +79,27 @@ const accountProfiles = {
 ;(globalThis as any).window.electronPlatform = 'win32'
 
 const { AccountsSurface } = await import('../../../src/renderer/components/settings/accounts/AccountsSurface')
+const { IdentityEditor } = await import('../../../src/renderer/components/settings/accounts/IdentityEditor')
+
+/** A chip that opens the identity editor for one account, as an account's
+ *  line does (its Edit), with the account as the store has it now. */
+function EditorChip({ accountId, chipId, editorId }: { accountId: string; chipId: string; editorId: string }) {
+  const anchor = React.useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = React.useState(false)
+  const snap = useProviderAccountsStore((st) => st.snapshot)
+  const acct = snap?.accounts.find((a) => a.id === accountId) ?? null
+  return React.createElement(React.Fragment, null,
+    React.createElement('span', { ref: anchor, role: 'button', tabIndex: 0, 'data-testid': chipId, onClick: () => setOpen((o) => !o) }, 'chip'),
+    open && acct ? React.createElement(IdentityEditor, { anchor, account: acct, snapshot: snap, onClose: () => setOpen(false), testId: editorId }) : null)
+}
+function EditorChips() {
+  const snap = useProviderAccountsStore((st) => st.snapshot)
+  return React.createElement(React.Fragment, null, ...(snap?.accounts ?? []).filter((a) => a.lifecycle !== 'archived').map((a) => {
+    const key = a.providerId === 'claude' ? a.legacyId! : a.id
+    const chip = a.providerId === 'claude' ? `profile-chip-${key}` : `account-chip-${key}`
+    return React.createElement(EditorChip, { key: a.id, accountId: a.id, chipId: chip, editorId: `identity-editor-${key}` })
+  }))
+}
 
 function provider(over: Partial<ProviderInstallationView> & Pick<ProviderInstallationView, 'providerId' | 'displayName'>): ProviderInstallationView {
   const cap = { enabled: true, labelExperimental: false }
@@ -140,7 +158,7 @@ function render(s: AccountsSnapshot) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  act(() => { root.render(React.createElement(AccountsSurface, { onAddClaudeAccount: vi.fn() })) })
+  act(() => { root.render(React.createElement(React.Fragment, null, React.createElement(AccountsSurface), React.createElement(EditorChips))) })
 }
 const flush = () => act(async () => { for (let i = 0; i < 16; i++) await Promise.resolve() })
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
@@ -177,60 +195,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-})
-
-describe('one row for both providers (rows 8, 24)', () => {
-  it('a Codex row and a Claude row each say who they are linked with', () => {
-    render(snapshot())
-    expect(q('account-linked-acc-work-acc-claude-work')?.textContent).toBe('Linked with Claude Code: work@example.com')
-    expect(q('profile-linked-profile-work-acc-work')?.textContent).toBe('Linked with Codex: Work')
-    expect(q('account-linked-acc-spare-acc-work')).toBeNull()
-  })
-
-  it('"N running" is the account\'s running sessions, and nothing at zero', () => {
-    render(snapshot())
-    expect(q('account-running-acc-work')?.textContent).toBe('2 running')
-    expect(q('account-running-acc-spare')).toBeNull()
-  })
-
-  it('the chip opens the identity editor on a Codex row and on a Claude row; the same click closes it', async () => {
-    render(snapshot())
-    await click('account-chip-acc-work')
-    expect(q('identity-editor-acc-work')).not.toBeNull()
-    expect(q('identity-editor-acc-work')!.textContent).toContain('Name, colour and group show on every linked account.')
-    await click('account-chip-acc-work')
-    expect(q('identity-editor-acc-work')).toBeNull()
-    await click('profile-chip-profile-work')
-    expect((q('identity-editor-profile-work-name') as HTMLInputElement).value).toBe('Work')
-  })
-
-  it('a provider that is off lists its accounts without an editor', () => {
-    const s = snapshot()
-    s.providers[1] = { ...s.providers[1], enabled: false }
-    render(s)
-    expect(q('account-chip-acc-work')!.tagName).toBe('SPAN')
-  })
-
-  it('a row with neither a plan nor a sign-in method gives the name the plan track, on both providers', () => {
-    render(snapshot())
-    const nameCell = (id: string) => q(id)!.parentElement!
-    const spans = (id: string) => nameCell(id).classList.contains('col-span-2')
-    const cellCount = (id: string) => nameCell(id).parentElement!.children.length
-    // This computer's own sign-in: no method, and no plan before a usage read names one.
-    expect(q('account-plan-cell-acc-local')).toBeNull()
-    expect(spans('account-name-acc-local')).toBe(true)
-    expect(cellCount('account-name-acc-local')).toBe(5)
-    // A sign-in method alone keeps the plan cell.
-    expect(q('account-method-acc-work')?.textContent).toBe('ChatGPT sign' + String.fromCodePoint(0x2011) + 'in')
-    expect(spans('account-name-acc-work')).toBe(false)
-    expect(cellCount('account-name-acc-work')).toBe(6)
-    // Claude: the primary account's "Primary" is its plan cell; another account has none.
-    expect(q('primary-badge-profile-primary')?.textContent).toBe('Primary')
-    expect(spans('profile-name-profile-primary')).toBe(false)
-    expect(cellCount('profile-name-profile-primary')).toBe(6)
-    expect(spans('profile-name-profile-work')).toBe(true)
-    expect(cellCount('profile-name-profile-work')).toBe(5)
-  })
 })
 
 describe('the identity editor (row 7)', () => {
@@ -400,16 +364,6 @@ describe('the identity editor (row 7)', () => {
     expect(document.querySelector('[data-testid="identity-editor-acc-work"] [role="radio"], [data-testid="identity-editor-acc-work"] [role="radiogroup"]')).toBeNull()
   })
 
-  it('the editor closes when its provider is switched off while it is open (review Q8)', async () => {
-    render(snapshot())
-    await click('account-chip-acc-work')
-    expect(q('identity-editor-acc-work')).not.toBeNull()
-    const off = snapshot()
-    off.providers[1] = { ...off.providers[1], enabled: false }
-    await act(async () => { useProviderAccountsStore.setState({ snapshot: off, loaded: true }) })
-    expect(q('identity-editor-acc-work')).toBeNull()
-  })
-
   it('an operation that throws says so and frees the editor (review Q1)', async () => {
     pa.updateIdentity.mockRejectedValue(new Error('ipc gone'))
     render(snapshot())
@@ -426,64 +380,6 @@ describe('the identity editor (row 7)', () => {
     expect(q('identity-editor-acc-local-name')).toBeNull()
     expect(q('identity-editor-acc-local-linked')).toBeNull()
     expect(q('identity-editor-acc-local-colour-indigo')).not.toBeNull()
-  })
-})
-
-describe('lifecycle blockers name the sessions (row 10, design 5.3)', () => {
-  const base = { sessionType: 'local', provider: 'codex', status: 'idle', workingDirectory: 'C:/w', model: '', color: '' }
-
-  it('a refused inactivate names each open session holding the account, with Go to', async () => {
-    useSessionStore.setState({ sessions: [
-      { ...base, id: 's-docs', label: 'Docs site' },
-      { ...base, id: 's-blog', label: 'b', customName: 'Blog drafts' },
-    ] as never })
-    const spare = { ...codexSpare, lifecycle: 'active' as const }
-    pa.setLifecycle.mockResolvedValue({ ok: false, code: 'consumers', message: 'x', consumers: 3, sessions: ['s-docs', 's-blog', 's-elsewhere'] } as never)
-    const heard: string[] = []
-    const onGo = (e: Event) => { heard.push(((e as CustomEvent).detail as { sessionId: string }).sessionId) }
-    window.addEventListener('app:goToSession', onGo)
-    render(snapshot({ accounts: [codexWork, spare, claudeMain, claudeWork] }))
-    await click('account-menu-btn-acc-spare')
-    await click('account-menu-make-inactive-acc-spare')
-    expect(pa.setLifecycle).toHaveBeenCalledWith({ accountId: 'acc-spare', lifecycle: 'inactive' })
-    const blocker = q('account-blocker-acc-spare')!
-    expect(blocker.textContent).toContain("Spare can't be made inactive while these use it:")
-    expect([...blocker.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Go to Docs site', 'Go to Blog drafts'])
-    // Three consumers, two named here: the third is counted (review Q4).
-    expect(q('account-blocker-acc-spare-more')?.textContent).toBe('and 1 more')
-    expect(q('account-error-acc-spare')).toBeNull()
-    await click('account-blocker-acc-spare-go-s-docs')
-    expect(heard).toEqual(['s-docs'])
-    window.removeEventListener('app:goToSession', onGo)
-  })
-
-  it('"and N more" is main\'s unnamed count: a session and its own review add nothing; sign-ins add theirs (review round 3)', async () => {
-    useSessionStore.setState({ sessions: [{ ...base, id: 's-docs', label: 'Docs site' }] as never })
-    pa.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 2, sessions: ['s-docs'] } as never)
-    render(snapshot())
-    await click('account-menu-btn-acc-spare')
-    await click('account-menu-archive-acc-spare')
-    expect(q('account-blocker-acc-spare')).not.toBeNull()
-    expect(q('account-blocker-acc-spare-more')).toBeNull()
-    pa.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 4, sessions: ['s-docs'], unnamed: 2 } as never)
-    await click('account-menu-btn-acc-spare')
-    await click('account-menu-archive-acc-spare')
-    expect(q('account-blocker-acc-spare-more')?.textContent).toBe('and 2 more')
-  })
-
-  it('an archive refused for sessions says "archived"; with none of them open here, the count', async () => {
-    useSessionStore.setState({ sessions: [{ ...base, id: 's-docs', label: 'Docs site' }] as never })
-    pa.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 1, sessions: ['s-docs'] } as never)
-    render(snapshot())
-    await click('account-menu-btn-acc-spare')
-    await click('account-menu-archive-acc-spare')
-    expect(q('account-blocker-acc-spare')!.textContent).toContain("Spare can't be archived while these use it:")
-    expect(q('account-blocker-acc-spare-more')).toBeNull()
-    pa.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 2, sessions: ['s-elsewhere'] } as never)
-    await click('account-menu-btn-acc-spare')
-    await click('account-menu-archive-acc-spare')
-    expect(q('account-blocker-acc-spare')).toBeNull()
-    expect(q('account-error-acc-spare')?.textContent).toBe('This account is in use (2).')
   })
 })
 

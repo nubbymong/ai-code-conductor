@@ -55,6 +55,11 @@ const usageOne = vi.fn(async (_accountId: string, _opts?: { read?: boolean }): P
 const usageStreamStop = vi.fn(async (_providerId: string) => ({ ok: true }))
 /** Each profile's claude.ai session and saved sign-in flow (a local read). */
 const webStatus = vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, web: null }))
+/** A claude.ai sign-in's live state, read while one runs (lane 1.2). */
+const signInState = vi.fn(async (): Promise<unknown> => ({ ok: true, state: { phase: 'idle' } }))
+/** Main's word that a session's browser pane signed an account in (#439). */
+let paneState: ((st: { profileId: string; authed: boolean }) => void) | null = null
+const onPaneState = vi.fn((cb: (st: { profileId: string; authed: boolean }) => void) => { paneState = cb; return () => { paneState = null } })
 /** The saved settings (the sort and filter are kept there, per viewer). */
 const configSave = vi.fn(async (_key: string, _data: unknown) => true)
 
@@ -63,14 +68,15 @@ Object.defineProperty(window, 'electronAPI', {
   value: {
     accountProfiles: { list, authInfo },
     accountUsage: { fetchAllStream, fetchOne, lastKnown },
-    accountWeb: { webStatus },
+    accountWeb: { webStatus, signInState, onPaneState },
     providerAccounts: { usageStream, usageOne, usageStreamStop },
     config: { save: configSave },
   },
 })
 
 const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
-const { FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, LOAD_ERROR_LINE, forgetAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
+const { FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, LOAD_ERROR_LINE, WEB_SIGN_IN_POLL_MS, forgetAccountsPageData, useAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
+const { useCodexWebStore } = await import('../../../src/renderer/stores/codexWebStore')
 const { resetAccountsPageMemory, ACCOUNTS_RENEWAL_LINE } = await import('../../../src/renderer/components/accounts/AccountsPage')
 const { CLAUDE_OFF_USAGE_LINE } = await import('../../../src/renderer/components/accounts/usage-parts')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -119,7 +125,7 @@ async function pickMenu(row: Element, key: string) {
 beforeEach(() => {
   list.mockReset(); authInfo.mockReset(); fetchAllStream.mockClear(); fetchOne.mockReset(); streams.length = 0
   usageStream.mockClear(); usageOne.mockClear(); usageStreamStop.mockClear(); providerStreams.length = 0
-  configSave.mockClear(); reauth.mockClear(); lastKnown.mockReset(); webStatus.mockClear()
+  configSave.mockClear(); reauth.mockClear(); lastKnown.mockReset(); webStatus.mockClear(); signInState.mockClear(); onPaneState.mockClear(); paneState = null
   authInfo.mockResolvedValue([]); fetchOne.mockResolvedValue(null); lastKnown.mockResolvedValue([])
   forgetAccountsPageData()
   resetAccountsPageMemory()
@@ -1038,5 +1044,67 @@ describe('what the page keeps while the app runs', () => {
     expect(hydrate).toHaveBeenCalledTimes(1)
     expect(list).toHaveBeenCalledTimes(2)
     delete (window.electronAPI.accountProfiles as Record<string, unknown>).refreshIdentity
+  })
+})
+
+// Lane 1.2 of nubbymong/aicc_planning#499: what the Settings rows read that
+// the line now needs (the old settings/AccountWebSession.tsx and the Codex row's chatgpt.com line).
+describe('the web sign-in, as the Settings rows followed it', () => {
+  type Source = ReturnType<typeof useAccountsPageData>
+  let src: Source | null = null
+  function Probe() { src = useAccountsPageData(); return null }
+  async function probe() {
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+  }
+
+  it("an account's own pane choice from before #439 is read with its web session", async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    webStatus.mockImplementation(async (id: string) => ({ ok: true, web: null, ...(id === 'a' ? { webSignInMode: 'internal-pane' } : { webSignInMode: 'bogus' }) }))
+    await probe()
+    expect(src!.data.profiles.webSignInMode).toEqual({ a: 'internal-pane' })
+    webStatus.mockImplementation(async () => ({ ok: true, web: null }))
+  })
+
+  it('a claude.ai sign-in the line started: its phase and notice every WEB_SIGN_IN_POLL_MS, until it ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    list.mockResolvedValue([profile('a')])
+    await probe()
+    expect(src!.data.profiles.webSignIn).toBeNull()
+    await act(async () => { src!.trackWebSignIn('a') })
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'launching' })
+    expect(signInState).not.toHaveBeenCalled()
+    signInState.mockResolvedValueOnce({ ok: true, state: { phase: 'awaiting-user', notice: 'Checking your browser.' } })
+    await act(async () => { vi.advanceTimersByTime(WEB_SIGN_IN_POLL_MS) })
+    await flush()
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'awaiting-user', notice: 'Checking your browser.' })
+    await act(async () => { src!.trackWebSignIn(null) })
+    expect(src!.data.profiles.webSignIn).toBeNull()
+    signInState.mockClear()
+    await act(async () => { vi.advanceTimersByTime(WEB_SIGN_IN_POLL_MS * 3) })
+    expect(signInState).not.toHaveBeenCalled()
+  })
+
+  it('a pane that signed an account in reads that account again; a pane not signed in reads nothing', async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    await probe()
+    expect(onPaneState).toHaveBeenCalledTimes(1)
+    webStatus.mockClear()
+    await act(async () => { paneState!({ profileId: 'b', authed: false }) })
+    expect(webStatus).not.toHaveBeenCalled()
+    await act(async () => { paneState!({ profileId: 'b', authed: true }) })
+    await flush()
+    expect(webStatus.mock.calls).toEqual([['b']])
+  })
+
+  it('a chatgpt.com sign-in running for a Codex account is named on the data', async () => {
+    list.mockResolvedValue([profile('a')])
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...choiceSettings('both'), codexAnswered: true }, isLoaded: true })
+    useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('acct-1')]), loaded: true })
+    await probe()
+    expect(src!.data.registry.webSigningIn ?? null).toBeNull()
+    await act(async () => { useCodexWebStore.setState({ signingIn: 'acct-1' }) })
+    expect(src!.data.registry.webSigningIn).toBe('acct-1')
+    await act(async () => { useCodexWebStore.setState({ signingIn: null }) })
   })
 })

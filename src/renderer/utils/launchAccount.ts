@@ -19,12 +19,16 @@ import { isConfigLaunchBlocked } from '../hooks/useLaunchConfig'
  * Something the user has to do in Accounts, as a sentence whose own words
  * are the link: `lead`, then `link` (a button where one can be drawn), then
  * `tail`. Where no link can be drawn (the terminal) it reads as one sentence
- * (`noticeText`), so "Open Accounts" never reads twice.
+ * (`noticeText`), so "Open Accounts" never reads twice. The link opens the
+ * Accounts page, where each account is (nubbymong/aicc_planning#499); one
+ * about the provider itself (`settings`) opens Settings, Accounts, where
+ * the Providers card sets it up and checks it.
  */
 export interface AccountNotice {
   lead: string
   link: string
   tail: string
+  settings?: true
 }
 
 /** An account that cannot launch until it is looked at (inactive, archived
@@ -35,14 +39,26 @@ export const SIGNED_IN_ELSEWHERE: AccountNotice = { lead: 'This account signed i
 /** No Codex account to start a session on. */
 export const NO_ACCOUNT: AccountNotice = { lead: 'Sign in to Codex first.', link: 'Open Accounts', tail: '.' }
 /** Discovery has no answer about the CLI a launch would run. */
-export const NOT_CHECKED: AccountNotice = { lead: 'This app could not check Codex.', link: 'Open Accounts', tail: '.' }
+export const NOT_CHECKED: AccountNotice = { lead: 'This app could not check Codex.', link: 'Open Accounts', tail: '.', settings: true }
 /** The user has not said whether they use Codex (after an update, until
  *  they answer: owner decision 2026-09-26). Main refuses its launches with
  *  "Codex is not set up yet. Set it up in Settings, Accounts."; where a link
  *  can be drawn, these words are it. */
-export const NOT_SET_UP: AccountNotice = { lead: 'Codex is not set up yet.', link: 'Open Accounts', tail: ' to set it up.' }
+export const NOT_SET_UP: AccountNotice = { lead: 'Codex is not set up yet.', link: 'Open Accounts', tail: ' to set it up.', settings: true }
 
 export const noticeText = (n: AccountNotice): string => `${n.lead} ${n.link}${n.tail}`
+
+/** Where a notice's link goes: the Accounts page, or for the provider
+ *  itself Settings, Accounts. */
+export function openAccountsFor(where: 'page' | 'settings'): void {
+  if (where === 'page') window.dispatchEvent(new CustomEvent('app:openAccounts'))
+  else window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
+}
+
+/** Follow a notice's link. */
+export function openNotice(n: AccountNotice): void {
+  openAccountsFor(n.settings ? 'settings' : 'page')
+}
 export const NEEDS_ATTENTION_TEXT = noticeText(NEEDS_ATTENTION)
 export const SIGNED_IN_ELSEWHERE_TEXT = noticeText(SIGNED_IN_ELSEWHERE)
 

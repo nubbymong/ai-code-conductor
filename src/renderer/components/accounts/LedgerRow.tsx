@@ -2,7 +2,9 @@
 // closed line reads across the page's four columns, Account, Usage, Sign-in
 // and Web session, then the menu; what drops under it while it is open is
 // OpenPart.tsx, and its sign-in layers SignInLayers.tsx. No side panel, no
-// second surface. The whole line opens it (its name is the button, stretched
+// second surface. Under a profile's line, whatever its last managed launch
+// could not confirm for that account (AccountIsolationNotice; nothing when
+// all is well). The whole line opens it (its name is the button, stretched
 // over the line); its inline actions and its menu are their own tab stops.
 //
 // One rhythm: every text line sits in a 20 px box, with 12 px above and
@@ -23,6 +25,8 @@ import { PROVIDER_NAMES } from '../../provider-names'
 import { ProviderMark } from '../sidebar/Badges'
 import { RowMenu, type MenuItem } from '../ui/RowMenu'
 import { IdentityEditor, type LegacyIdentityEdit } from '../settings/accounts/IdentityEditor'
+import { AccountIsolationNotice } from '../settings/AccountIsolationNotice'
+import { ExternalAckDialog, type ExternalAck } from './ExternalAckDialog'
 import { LineButton, MUTED, PlanPill } from './usage-parts'
 import { UsageCell, usageMoreRows, type UsageCellProps } from './UsageCell'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from './SignInLayers'
@@ -104,6 +108,8 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
   const [message, setMessage] = useState<LineMessage | null>(null)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
+  // Signing out of, or archiving, this computer's own sign-in waits for a yes.
+  const [ack, setAck] = useState<ExternalAck | null>(null)
   const anchor = useRef<HTMLSpanElement>(null)
   const openNow = useRef(open)
   openNow.current = open
@@ -122,11 +128,20 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
 
   /** Show a change's answer: it sits in the open part, so a refusal opens
    *  the line to show it. A refusal for the tabs holding the account names
-   *  them. */
+   *  each, with Go to, and how many more hold it; main's own words stay
+   *  beside them when they say something more. */
   const show = (r: ActionResult, where: LineMessage['where'], verb?: string) => {
     if (r.ok) { setMessage(r.note ? { text: r.note, tone: 'muted', where } : null); return }
-    const text = verb && r.sessions && r.sessions.length ? `${item.name} can’t be ${verb} while these use it: ${r.sessions.join(', ')}.` : r.message
-    setMessage({ text, tone: 'danger', where })
+    if (verb && r.sessions && r.sessions.length) {
+      setMessage({
+        text: `${item.name} can’t be ${verb} while these use it:`,
+        tone: 'danger',
+        where,
+        sessions: r.sessions,
+        ...(r.more ? { more: r.more } : {}),
+        ...(r.messageToo ? { detail: r.message } : {}),
+      })
+    } else setMessage({ text: r.message, tone: 'danger', where })
     if (!openNow.current) onToggle()
   }
   const run = (where: LineMessage['where'], verb?: string) => (op: () => Promise<ActionResult>) => {
@@ -176,14 +191,31 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
     const a = item.registry
     if (a.lifecycle === 'active' && !a.isProviderDefault) items.push({ key: 'make-default', label: 'Make default', onSelect: () => menuRun()(() => actions.makeDefault(key)) })
     if (canOfferMakeReviewer(snapshot, a)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => menuRun()(() => actions.makeReviewer(key)) })
-    // Which sign-in it ends: the provider's own, not the web session's. An
-    // account the provider's own CLI signed in (external) asks first, in
-    // Settings, Accounts, which keeps that step for now.
-    if (a.lastKnownAuthState === 'signed-in' && !a.external) items.push({ key: 'sign-out', label: `Sign out of ${providerName}`, onSelect: () => menuRun()(() => actions.signOut(key)) })
-    if (canOfferArchive(a) && !a.external) {
-      items.push({ key: 'archive', label: 'Archive', separated: items.length > 0, onSelect: () => menuRun('archived')(() => actions.remove(key)) })
+    // Which sign-in it ends: the provider's own, not the web session's.
+    // This computer's own sign-in (external) signs the provider's CLI out
+    // for every app on this computer: it is named for that, comes last,
+    // and asks first. So does archiving it, which is final.
+    const signOutOffered = a.lastKnownAuthState !== 'signed-out' && !!providerView(snapshot, a.providerId)?.logout.enabled
+    if (signOutOffered && !a.external) items.push({ key: 'sign-out', label: `Sign out of ${providerName}`, onSelect: () => menuRun()(() => actions.signOut(key)) })
+    if (canOfferArchive(a)) {
+      items.push({
+        key: 'archive',
+        label: 'Archive',
+        separated: items.length > 0,
+        onSelect: () => { setMessage(null); if (a.external) setAck('archive'); else menuRun('archived')(() => actions.remove(key)) },
+      })
+    }
+    if (signOutOffered && a.external) {
+      items.push({ key: 'sign-out', label: `Sign ${providerName} out on this computer...`, separated: items.length > 0, onSelect: () => { setMessage(null); setAck('logout') } })
     }
   }
+  const confirmAck = () => {
+    const kind = ack
+    setAck(null)
+    if (kind === 'logout') menuRun()(() => actions.signOut(key, true))
+    else if (kind === 'archive') menuRun('archived')(() => actions.remove(key, true))
+  }
+  const ackProvider = item.registry ? providerView(snapshot, item.providerId) : undefined
 
   const chip = resolveIdentityColor(item.colourKey, theme)
   const legacy: LegacyIdentityEdit = {
@@ -285,7 +317,9 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
             layout={layout}
             cols={cols}
             identity={{ name: item.name, chip, onEdit: () => setEditing((e) => !e), anchor }}
+            linked={item.linked}
             status={status}
+            reviews={item.reviews}
             running={running}
             usageRows={usageMoreRows(usageProps)}
             layers={<><CliLayer {...layerProps} /><WebLayer {...layerProps} /></>}
@@ -293,8 +327,13 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
             otherMachines={otherMachinesLine(providerName)}
             otherMachinesControl={slots?.otherMachinesControl?.(item)}
             message={message}
+            onGoTo={actions.goToSession}
           />
         </Expand>
+      )}
+      {profile && data.profiles.on && <div className={`${ACCOUNT_GUTTER} [&:not(:empty)]:pb-3`} data-testid="accounts-isolation"><AccountIsolationNotice profileId={key.id} /></div>}
+      {ack && ackProvider && (
+        <ExternalAckDialog kind={ack} provider={ackProvider} snapshot={snapshot} onConfirm={confirmAck} onCancel={() => setAck(null)} />
       )}
       {editing && (
         <IdentityEditor

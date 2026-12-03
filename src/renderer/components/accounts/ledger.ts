@@ -17,7 +17,11 @@ import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT } from '../../../sha
 import { joinNames } from '../../../shared/host-accounts'
 import { accountViewEntry, usageRowEntry, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { profilesInAddedOrder } from '../../stores/accountProfilesStore'
-import { accountDisplayName, accountForLegacyId, accountState, identityOf, managedListProviders, providerView, selectProviderAccounts, showsReviewerBadge } from '../../stores/providerAccountsStore'
+import {
+  accountDisplayName, accountForLegacyId, accountState, confirmEachLaunchWhy, identityOf, linkedAccountLabel, linkedAccounts, managedListProviders,
+  providerView, selectProviderAccounts, showsReviewerBadge,
+} from '../../stores/providerAccountsStore'
+import { PROVIDER_NAMES } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
 
 /** The provider whose accounts are the app's own profiles (profiles.json):
@@ -119,8 +123,19 @@ export interface LedgerItem {
   colourKey: IdentityColorKey
   /** The plan the account reports; null for no pill. */
   plan: string | null
-  /** Primary, Reviewer, Default: plain words after the name. */
+  /** Primary, Reviewer, Default, Confirm each launch: plain words after
+   *  the email. */
   roles: string[]
+  /** The other live accounts on its identity, as "Linked with" names them. */
+  linked: LinkedAccount[]
+  /** Why it cannot run code reviews, as the open line says it; null when
+   *  nothing stops it. */
+  reviews: string | null
+  /** Its launches are confirmed each time (this computer's own sign-in, or
+   *  an unverified one): why, as a clause; null otherwise. */
+  confirmWhy: string | null
+  /** A profile whose sign-in never finished: no email is recorded for it. */
+  setupIncomplete: boolean
   /** Titles of the tabs running on it now. */
   running: readonly string[]
   /** It may be made inactive or active from the page: false for the primary. */
@@ -134,6 +149,33 @@ export interface LedgerItem {
   lastOkAt?: number
   // Codex only.
   view?: ProviderAccountUsageView
+}
+
+/** A linked account as its line names it. */
+export interface LinkedAccount {
+  providerId: ProviderId
+  providerName: string
+  label: string
+}
+
+/** The accounts linked with this one ("Linked with"), from the registry. */
+function linkedOf(snapshot: AccountsSnapshot | null, account: AccountView | undefined): LinkedAccount[] {
+  if (!account) return []
+  return linkedAccounts(snapshot, account).map((a) => ({
+    providerId: a.providerId,
+    providerName: providerView(snapshot, a.providerId)?.displayName ?? PROVIDER_NAMES[a.providerId],
+    label: linkedAccountLabel(snapshot, a),
+  }))
+}
+
+/** Why a profile cannot run code reviews, in the words its Settings row
+ *  used: the platform's own refusal (on macOS, said plainly), or that the
+ *  app could not tell. */
+function profileReviewRefusal(account: AccountView | undefined, platform: AccountsPageData['platform']): string | null {
+  const refusal = account?.reviewRefusal
+  if (!refusal) return null
+  if (refusal.reason === 'platform') return platform === 'darwin' ? 'Can’t run Claude reviews on macOS.' : refusal.message
+  return 'Can’t check whether this account can run reviews right now.'
 }
 
 /** The name a Claude Code line leads with, as its Account usage card does:
@@ -164,6 +206,8 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
       const roles: string[] = []
       if (p.isPrimary) roles.push('Primary')
       if (registry && showsReviewerBadge(registry)) roles.push('Reviewer')
+      const setupIncomplete = !p.accountEmail
+      if (setupIncomplete) roles.unshift('Setup incomplete')
       out.push({
         key,
         account: { providerId: PROFILES_PROVIDER, id: p.id, source: 'profile' },
@@ -175,6 +219,10 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
         colourKey: (identity?.colourKey as IdentityColorKey | undefined) ?? resolveAccountColourKey(p.accountEmail || undefined, d.profiles.colourOverrides as Record<string, IdentityColorKey> | undefined, p.colourKey),
         plan: accountPlanLabel(auth?.planDisplayName),
         roles,
+        linked: linkedOf(snapshot, registry),
+        reviews: profileReviewRefusal(registry, d.platform),
+        confirmWhy: null,
+        setupIncomplete,
         running: d.running[key] ?? [],
         primary: !!p.isPrimary,
         registry,
@@ -194,6 +242,10 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
       const roles: string[] = []
       if (a.lifecycle === 'active' && a.isProviderDefault) roles.push('Default')
       if (showsReviewerBadge(a)) roles.push('Reviewer')
+      // A sign-in confirmed at each launch cannot run reviews: the line says
+      // so in its roles, and the open line says why.
+      const confirmWhy = a.external || a.unverified ? confirmEachLaunchWhy(a) : null
+      if (confirmWhy) roles.push('Confirm each launch')
       out.push({
         key,
         account: { providerId: a.providerId, id: a.id, source: 'registry' },
@@ -205,6 +257,10 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
         colourKey: (identityOf(snapshot, a)?.colourKey as IdentityColorKey | undefined) ?? 'mauve',
         plan: view?.planLabel || a.planLabel || null,
         roles,
+        linked: linkedOf(snapshot, a),
+        reviews: confirmWhy ? `Cannot run reviews: ${confirmWhy}.` : null,
+        confirmWhy,
+        setupIncomplete: false,
         running: d.running[key] ?? [],
         primary: false,
         registry: a,

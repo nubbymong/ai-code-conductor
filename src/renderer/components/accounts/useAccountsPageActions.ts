@@ -8,18 +8,19 @@
 // here, drawn by AccountsRoute.
 import { useCallback, useMemo, useState } from 'react'
 import { canonicaliseEmail } from '../../../shared/account-chip-color'
-import type { CliAuthMethod } from '../../../shared/account-web-session'
+import { isAuthBrowser, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
 import type { AccountView, AccountsResult, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../../shared/usage-types'
 import { useAddAccount } from '../../hooks/useAddAccount'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
 import { paneHostSession, resolveSignInOpenTarget } from '../../lib/claude-web-targets'
+import { goToSession } from '../../lib/goToSession'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
 import {
   accountFailureText, accountForLegacyId, blockerSessions, managedListProviders, providerAccountActions, sessionTitle, signInCheckText,
-  useProviderAccountsStore,
+  unnamedHolders, useProviderAccountsStore,
 } from '../../stores/providerAccountsStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -27,7 +28,7 @@ import { formatSpawnError } from '../../utils/sessionLaunch'
 import type { UsageProviderFilter, UsageSortKey } from '../../utils/accountUsageGrid'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
-import type { AccountKey, AccountsPageActions, ActionResult } from './model'
+import type { AccountKey, AccountsPageActions, ActionResult, HoldingTab } from './model'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -49,25 +50,39 @@ export const PANE_FALLBACK_NOTE = 'No session is open to host the browser pane, 
 const OK: ActionResult = { ok: true }
 const failed = (message: string): ActionResult => ({ ok: false, message })
 
-/** The titles of the tabs a refusal names, from the ids main gave. */
-function holders(ids: readonly string[] | undefined): string[] {
-  return blockerSessions(useSessionStore.getState().sessions, ids ? [...ids] : undefined).map(sessionTitle)
+/** The tabs a refusal names, from the ids main gave: the ones this window
+ *  has open, each with its title (for Go to), and how many more hold the
+ *  account that this window cannot name (main's own count included). */
+function holders(ids: readonly string[] | undefined, unnamed?: number): { sessions: HoldingTab[]; more: number } {
+  const list = ids ? [...ids] : undefined
+  const named = blockerSessions(useSessionStore.getState().sessions, list)
+  return { sessions: named.map((s) => ({ id: s.id, title: sessionTitle(s) })), more: unnamedHolders(list, named, unnamed) }
+}
+
+/** A refusal that names the tabs holding the account, or main's words when
+ *  none of them is open here. */
+function refusedFor(message: string, held: { sessions: HoldingTab[]; more: number }, messageToo = false): ActionResult {
+  if (!held.sessions.length) return failed(message)
+  return { ok: false, message, sessions: held.sessions, ...(held.more ? { more: held.more } : {}), ...(messageToo ? { messageToo: true } : {}) }
 }
 
 /** A registry result as the page shows it. `verb` names a lifecycle change,
  *  refused for the tabs holding the account. */
 function fromRegistry(r: AccountsResult, account?: AccountView, verb?: boolean): ActionResult {
   if (r.ok) return OK
-  const sessions = verb && r.code === 'consumers' ? holders(r.sessions) : []
-  return sessions.length ? { ok: false, message: accountFailureText(r, account), sessions } : failed(accountFailureText(r, account))
+  const message = accountFailureText(r, account)
+  return verb && r.code === 'consumers' ? refusedFor(message, holders(r.sessions, r.unnamed)) : failed(message)
 }
 
-export function useAccountsPageActions(source: AccountsPageSource, nav: AccountsNavigation): { actions: AccountsPageActions; dialog: AccountsDialog | null; closeDialog: () => void; openDialog: (d: AccountsDialog) => void } {
+export function useAccountsPageActions(source: AccountsPageSource, nav: AccountsNavigation): { actions: AccountsPageActions; dialog: AccountsDialog | null; closeDialog: (which?: AccountsDialog) => void; openDialog: (d: AccountsDialog) => void } {
   const addProfile = useAddAccount()
   const reauth = useReauthAccount()
   const [dialog, setDialog] = useState<AccountsDialog | null>(null)
-  const { refreshProfile, refreshWeb, reload } = source
-  const closeDialog = useCallback(() => setDialog(null), [])
+  const { refreshProfile, refreshWeb, reload, trackWebSignIn } = source
+  // Closing a dialog closes only that one: Sign in again that finds a
+  // different account opens Add account to name it, then closes itself,
+  // and that must not close Add account too.
+  const closeDialog = useCallback((which?: AccountsDialog) => setDialog((cur) => (which === undefined || cur === which ? null : cur)), [])
 
   const actions = useMemo<AccountsPageActions>(() => {
     const snapshot = () => useProviderAccountsStore.getState().snapshot
@@ -119,8 +134,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         if (key.source === 'profile') {
           const res = await window.electronAPI.accountProfiles.setActive(key.id, active)
           if (res && res.ok === false) {
-            const sessions = res.code === 'in-use' ? holders(res.sessions) : []
-            return sessions.length ? { ok: false, message: res.error || 'That did not work.', sessions } : failed(res.error || 'That did not work.')
+            const message = res.error || 'That did not work.'
+            return res.code === 'in-use' ? refusedFor(message, holders(res.sessions)) : failed(message)
           }
           await listChanged()
           return OK
@@ -158,25 +173,37 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         return r.ok ? { ok: true, note: signInCheckText(r.state) } : fromRegistry(r, registryOf(key))
       }),
 
-      signOut: (key) => guard(async () => fromRegistry(await providerAccountActions.logout({ accountId: key.id }), registryOf(key))),
+      // This computer's own sign-in is signed out (or archived) only with the
+      // yes its line asked for; any other account never sends one.
+      signOut: (key, acknowledgeExternal) => guard(async () => fromRegistry(
+        await providerAccountActions.logout(acknowledgeExternal ? { accountId: key.id, acknowledgeExternal: true } : { accountId: key.id }),
+        registryOf(key),
+      )),
 
-      remove: (key) => guard(async () => {
+      remove: (key, acknowledgeExternal) => guard(async () => {
         if (key.source === 'profile') {
           const res = await window.electronAPI.accountProfiles.delete(key.id)
           if (!res?.ok) {
-            const sessions = res?.code === 'in-use' || res?.code === 'in-use-cleared' ? holders(res.sessions) : []
             const message = res?.error || 'Could not remove this account. Please try again.'
-            return sessions.length ? { ok: false, message, sessions } : failed(message)
+            // After its claude.ai sign-in was cleared, main's words say what
+            // did happen, so they stay beside the tabs.
+            return res?.code === 'in-use' || res?.code === 'in-use-cleared'
+              ? refusedFor(message, holders(res.sessions, res.unnamed), res.code === 'in-use-cleared')
+              : failed(message)
           }
           await listChanged()
           return OK
         }
         // An archive clears the chatgpt.com sign-in first, and may still be
         // refused after that: the web session is read afresh either way.
-        const r = await providerAccountActions.setLifecycle({ accountId: key.id, lifecycle: 'archived' })
+        const r = await providerAccountActions.setLifecycle(acknowledgeExternal
+          ? { accountId: key.id, lifecycle: 'archived', acknowledgeExternal: true }
+          : { accountId: key.id, lifecycle: 'archived' })
         void refreshWeb(key)
         return fromRegistry(r, registryOf(key), true)
       }),
+
+      reconcileSignIn: (key) => guard(async () => fromRegistry(await providerAccountActions.reconcileSignIn(key.id), registryOf(key))),
 
       setAuthMethod: (profileId, method: CliAuthMethod) => guard(async () => {
         const r = await window.electronAPI.accountWeb.setAuthMethod({ profileId, method })
@@ -184,16 +211,33 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         return r.ok ? OK : failed(r.error)
       }),
 
+      setAuthBrowser: (profileId, browser: AuthBrowser) => guard(async () => {
+        const r = await window.electronAPI.accountWeb.setAuthBrowser({ profileId, browser })
+        await refreshWeb({ providerId: PROFILES_PROVIDER, id: profileId, source: 'profile' })
+        return r.ok ? OK : failed(r.error)
+      }),
+
+      // The status call is the one that knows which browsers are installed;
+      // it is asked only when an SSO account's flow picker opens.
+      detectBrowsers: async (profileId) => {
+        try {
+          const r = await window.electronAPI.accountWeb.status(profileId)
+          return r.ok && Array.isArray(r.detectedBrowsers) ? r.detectedBrowsers.filter(isAuthBrowser) : []
+        } catch { return [] }
+      },
+
       webSignIn: (key) => guard(async () => {
         if (key.source === 'registry') {
           await useCodexWebStore.getState().signIn(key.id)
           const error = useCodexWebStore.getState().errors[key.id]
           return error ? failed(`chatgpt.com: ${error}`) : OK
         }
-        // #439: an in-app pane, when Settings chose one and a session can host
-        // it; else the sign-in window.
+        // #439: an in-app pane, when Settings chose one (or, until it has, the
+        // account's own choice from before that was one for every account)
+        // and a session can host it; else the sign-in window.
         let note: string | undefined
-        if (resolveSignInOpenTarget(useSettingsStore.getState().settings, false) === 'pane') {
+        const legacyPane = source.data.profiles.webSignInMode?.[key.id] === 'internal-pane'
+        if (resolveSignInOpenTarget(useSettingsStore.getState().settings, legacyPane) === 'pane') {
           const host = paneHostSession()
           if (host) {
             window.dispatchEvent(new CustomEvent('app:openAccountPane', { detail: { sessionId: host, profileId: key.id } }))
@@ -201,13 +245,22 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           }
           note = PANE_FALLBACK_NOTE
         }
-        const r = await window.electronAPI.accountWeb.signIn(key.id)
+        // Main runs the sign-in for as long as the person takes: the line
+        // says what it is doing, with Cancel, until it ends.
+        trackWebSignIn(key.id)
+        let r: Awaited<ReturnType<typeof window.electronAPI.accountWeb.signIn>>
+        try { r = await window.electronAPI.accountWeb.signIn(key.id) } finally { trackWebSignIn(null) }
         await refreshWeb(key)
         if (!r.ok) return failed(r.error)
         if (r.state?.phase === 'failed') return failed(r.state.error ?? 'Sign-in failed.')
         const notice = typeof r.state?.notice === 'string' && r.state.notice ? r.state.notice : note
         return notice ? { ok: true, note: notice } : OK
       }),
+
+      webCancel: (key) => {
+        if (key.source === 'registry') { void useCodexWebStore.getState().cancel(key.id); return }
+        void Promise.resolve().then(() => window.electronAPI.accountWeb.cancel(key.id)).catch(() => { /* the run ends on its own */ })
+      },
 
       webSignOut: (key) => guard(async () => {
         if (key.source === 'registry') {
@@ -227,9 +280,14 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       openTokenomics: nav.toTokenomics,
       openAccountsSettings: () => { window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } })) },
+      goToSession: (sessionId) => { goToSession(sessionId) },
+      resolveConflict: (c, keep) => guard(async () => {
+        const r = await providerAccountActions.resolveConflict({ identityId: c.identityId, field: c.field, providerId: c.providerId, legacyId: c.legacyId, keep })
+        return r.ok ? OK : failed(r.message)
+      }),
       reload,
     }
-  }, [addProfile, reauth, source, nav, refreshProfile, refreshWeb, reload])
+  }, [addProfile, reauth, source, nav, refreshProfile, refreshWeb, reload, trackWebSignIn])
 
   return { actions, dialog, closeDialog, openDialog: setDialog }
 }

@@ -263,9 +263,9 @@ export default function App() {
     return () => window.removeEventListener('app:openSettings', onOpenSettings)
   }, [])
 
-  // Settings → Accounts "Internal browser pane" sign-in (#439): bring the
+  // The Accounts page's "Internal browser pane" sign-in (#439): bring the
   // sessions view forward and open the target session's pane on its account
-  // surface. The dispatcher (AccountWebSession) has already validated that the
+  // surface. The dispatcher (the page's web sign-in) has already validated that the
   // session exists and belongs to this flow; a stale id is simply a no-op.
   useEffect(() => {
     const onOpenAccountPane = (e: Event) => {
@@ -1575,7 +1575,7 @@ export default function App() {
             host opens the one-time takeover on the first accounts snapshot
             that makes it due, once the boot gates are through and no dialog
             is open; it renders on its own turn (bootGate 'helloCodex'). A
-            replay from the Feature Guide or Settings, Accounts shows here
+            replay from the Feature Guide or the Accounts page shows here
             too, and writes the seen stamp only if the page was still due.
             Rendered BEFORE the close dialogs below, at z-50; they are on the
             top layer (WINDOW_CLOSE_Z), so they paint above it. */}

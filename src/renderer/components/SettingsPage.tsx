@@ -18,10 +18,9 @@ import HooksGatewaySection from './github/config/HooksGatewaySection'
 import PageFrame from './PageFrame'
 import { SectionLabel } from './ui/SectionLabel'
 import { resolveDefaultPanelTab, type PanelTab } from './sidebar/sessionsPanelState'
-import { resolveResumeAccountMode, formatSpawnError } from '../utils/sessionLaunch'
+import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
 import { trackUsage } from '../stores/tipsStore'
-import { useAddAccount } from '../hooks/useAddAccount'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
 import { CodeReviewTools } from './settings/CodeReviewTools'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
@@ -175,20 +174,6 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
 
   const openDebugFolder = async () => {
     await window.electronAPI.debug.openFolder()
-  }
-
-  // Add account: create a profile + open a login shell, then navigate to Sessions.
-  const addAccount = useAddAccount()
-  const handleAddAccount = async () => {
-    // Main refuses to add an account while the accounts list cannot be read;
-    // its sentence is shown, and the page stays where it is.
-    try {
-      await addAccount()
-    } catch (err) {
-      window.alert(`The account was not added. ${formatSpawnError(err)}`)
-      return
-    }
-    onNavigateToSessions?.()
   }
 
   const handleClearAllLogs = async () => {
@@ -372,7 +357,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
 
               {/* Built-in Tools (conductor MCP) -- the recovery surface for the
                   onboarding p6 master ("switch them on anytime in Settings"). */}
-              <BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => setActiveTab('accounts')} />
+              <BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))} />
 
               <Section title="Sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
@@ -706,7 +691,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
           )}
 
           {activeTab === 'accounts' && (
-            <AccountsSurface onAddClaudeAccount={handleAddAccount}>
+            <AccountsSurface>
               {/* #446: which account a RESUMED session (app-relaunch restore)
                   runs under. Only meaningful with 2+ accounts; default keeps
                   today's silent continue-under-last behaviour. */}

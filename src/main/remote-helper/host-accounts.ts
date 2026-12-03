@@ -404,7 +404,7 @@ export function accountNamer(profiles: readonly HostProfile[], aliases?: Readonl
 export function stoppedAccountText(profiles: readonly HostProfile[] | null, profileId: string, aliases?: Readonly<Record<string, string>>): string | null {
   if (!profiles?.some((p) => p.id === profileId && p.stopped === true)) return null
   const who = sentenceStart(accountNamer(profiles, aliases)(profileId))
-  return `${who} needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.`
+  return `${who} needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Restart, or start this tab on another account.`
 }
 
 /**

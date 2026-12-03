@@ -261,7 +261,7 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('The page has a card for This computer, led by the mark of its system (on a Mac, a plain laptop outline beside the name macOS), with the system\'s name and version (Windows 11, for example) and its architecture (x86-64 or arm64).')
     // The owner's decision (30 Nov 2026): no surface promises Apple's logo.
     expect(body).not.toMatch(/apple/i)
-    expect(body).toContain('Manage opens Settings, Accounts. The card beside it, Held terminals, lists the terminals the helper holds:')
+    expect(body).toContain('Manage opens the Accounts page. The card beside it, Held terminals, lists the terminals the helper holds:')
     expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')
     expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
     expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')

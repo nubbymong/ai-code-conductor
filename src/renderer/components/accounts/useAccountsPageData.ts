@@ -13,14 +13,16 @@
 //    opening draws at once; lines are placed once the readings settle, or
 //    once none has arrived for SETTLE_CAP_MS.
 // Added for the page: each profile's claude.ai web session and its saved
-// sign-in flow (accountWeb.webStatus: a local read, no CLI run), each Codex
-// account's chatgpt.com session (the codexWeb store), the tabs running on
+// sign-in settings (accountWeb.webStatus: a local read, no CLI run), read
+// again when a sign-in in an in-app pane lands; while a claude.ai sign-in
+// runs, its phase every second (what the line says, with Cancel); each Codex
+// account's chatgpt.com session (the codexWeb store); the tabs running on
 // each account, and Settings' reconcile of a profile whose sign-in finished
 // after its add-account poll gave up. Nothing here reads a machine.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountProfile } from '../../../shared/account-types'
-import { isWebSessionAccountId, type AccountWebSession, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
+import { isWebSessionAccountId, isWebSignInMode, type AccountWebSession, type AuthBrowser, type CliAuthMethod, type WebSignInMode } from '../../../shared/account-web-session'
 import type { ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage } from '../../../shared/usage-types'
 import { useClaudeOff } from '../../lib/claudeOff'
@@ -35,7 +37,7 @@ import {
 } from '../../stores/providerAccountsStore'
 import { sessionProviderAccount } from '../../utils/accountChip'
 import { PROFILES_PROVIDER } from './ledger'
-import type { AccountKey, AccountsPageData } from './model'
+import type { AccountKey, AccountsPageData, WebSignInRun } from './model'
 
 /** The registry provider whose usage main streams to the page (Codex's). */
 const STREAMED_PROVIDER: ProviderId = 'codex'
@@ -51,6 +53,9 @@ export const SETTLE_CAP_MS = 20_000
  *  what main holds, never a request to Anthropic. A page tab kept open behind
  *  another tab takes none, and takes them once as soon as it is shown again. */
 export const HELD_REREAD_MS = 10_000
+/** While a claude.ai sign-in runs, its phase is read this often (it is
+ *  human-paced: SSO, MFA). */
+export const WEB_SIGN_IN_POLL_MS = 1_000
 /** The account list failed to load: what the page says (the old page's words). */
 export const LOAD_ERROR_LINE = 'The page tries again by itself.'
 /** In the registry-change bookkeeping: the stream read this account, before
@@ -69,8 +74,9 @@ interface PageMemory {
   web: Record<string, AccountWebSession | null>
   cliAuthMethod: Record<string, CliAuthMethod>
   authBrowser: Record<string, AuthBrowser>
+  webSignInMode: Record<string, WebSignInMode>
 }
-const empty = (): PageMemory => ({ profiles: null, auth: {}, usage: {}, lastOkAt: {}, views: {}, web: {}, cliAuthMethod: {}, authBrowser: {} })
+const empty = (): PageMemory => ({ profiles: null, auth: {}, usage: {}, lastOkAt: {}, views: {}, web: {}, cliAuthMethod: {}, authBrowser: {}, webSignInMode: {} })
 const memory: PageMemory = empty()
 
 /** Forget what the page last showed: the next opening starts from nothing. */
@@ -89,6 +95,9 @@ export interface AccountsPageSource {
   refreshWeb: (key: AccountKey) => Promise<void>
   /** The account list again (Try again; after a change to the list). */
   reload: () => void
+  /** A claude.ai sign-in for this profile has started (null: it ended):
+   *  its phase is read while it runs. */
+  trackWebSignIn: (profileId: string | null) => void
 }
 
 export function useAccountsPageData(): AccountsPageSource {
@@ -103,6 +112,7 @@ export function useAccountsPageData(): AccountsPageSource {
   const streamedAccounts = useMemo(() => selectProviderAccounts(snapshot, STREAMED_PROVIDER), [snapshot])
   const sessions = useSessionStore((s) => s.sessions)
   const codexWeb = useCodexWebStore((s) => s.byAccount)
+  const codexWebSigningIn = useCodexWebStore((s) => s.signingIn)
 
   const [profiles, setProfiles] = useState<AccountProfile[] | null>(() => (claudeOff ? null : memory.profiles))
   const [usage, setUsage] = useState<Record<string, AccountUsage>>(() => (claudeOff ? {} : memory.usage))
@@ -112,6 +122,8 @@ export function useAccountsPageData(): AccountsPageSource {
   const [webUnread, setWebUnread] = useState<ReadonlySet<string>>(() => new Set())
   const [cliAuthMethod, setCliAuthMethod] = useState<Record<string, CliAuthMethod>>(() => (claudeOff ? {} : memory.cliAuthMethod))
   const [authBrowser, setAuthBrowser] = useState<Record<string, AuthBrowser>>(() => (claudeOff ? {} : memory.authBrowser))
+  const [webSignInMode, setWebSignInMode] = useState<Record<string, WebSignInMode>>(() => (claudeOff ? {} : memory.webSignInMode))
+  const [webSignIn, setWebSignIn] = useState<WebSignInRun | null>(null)
   // True while a stream is in flight: a line with no reading yet is pending
   // while it streams, and "couldn't load" once it has settled.
   const [streaming, setStreaming] = useState(true)
@@ -135,7 +147,7 @@ export function useAccountsPageData(): AccountsPageSource {
   const loadClaude = useCallback(async (opts: { quiet?: boolean } = {}) => {
     const gen = ++claudeGen.current
     if (claudeOff) {
-      setUsage({}); setAuth({}); setLastOkAt({}); setProfiles([]); setWeb({}); setCliAuthMethod({}); setAuthBrowser({})
+      setUsage({}); setAuth({}); setLastOkAt({}); setProfiles([]); setWeb({}); setCliAuthMethod({}); setAuthBrowser({}); setWebSignInMode({})
       setLoadError(false)
       setStreaming(false)
       return
@@ -289,6 +301,8 @@ export function useAccountsPageData(): AccountsPageSource {
         if (method) setCliAuthMethod((prev) => ({ ...prev, [profileId]: method }))
         const browser = r.authBrowser
         if (browser) setAuthBrowser((prev) => ({ ...prev, [profileId]: browser }))
+        const mode = r.webSignInMode
+        if (isWebSignInMode(mode)) setWebSignInMode((prev) => ({ ...prev, [profileId]: mode }))
         setWebUnread((prev) => { if (!prev.has(profileId)) return prev; const next = new Set(prev); next.delete(profileId); return next })
       } else {
         setWebUnread((prev) => withId(prev, profileId))
@@ -302,6 +316,37 @@ export function useAccountsPageData(): AccountsPageSource {
     if (claudeOff || !profileIds) return
     for (const id of profileIds.split('\n')) void readProfileWeb(id)
   }, [claudeOff, profileIds, readProfileWeb])
+  // A sign-in in a session's browser pane (#439) finishes outside the page:
+  // main says when an account's pane is signed in, and its line reads again.
+  useEffect(() => {
+    if (claudeOff) return
+    const off = window.electronAPI.accountWeb?.onPaneState?.((st) => {
+      if (st && typeof st.profileId === 'string' && st.authed === true) void readProfileWeb(st.profileId)
+    })
+    return () => { if (typeof off === 'function') off() }
+  }, [claudeOff, readProfileWeb])
+
+  // While a claude.ai sign-in runs: its phase and main's live notice (a
+  // browser check in progress), read every WEB_SIGN_IN_POLL_MS.
+  const webSignInFor = webSignIn?.profileId ?? null
+  useEffect(() => {
+    if (!webSignInFor) return
+    let stopped = false
+    const t = setInterval(() => {
+      void Promise.resolve()
+        .then(() => window.electronAPI.accountWeb.signInState())
+        .then((r) => {
+          if (stopped || !r || !r.ok) return
+          const notice = typeof r.state?.notice === 'string' && r.state.notice ? r.state.notice : undefined
+          setWebSignIn((prev) => (prev && prev.profileId === webSignInFor ? { profileId: webSignInFor, phase: String(r.state?.phase ?? prev.phase), ...(notice ? { notice } : {}) } : prev))
+        })
+        .catch(() => { /* the next read tries again */ })
+    }, WEB_SIGN_IN_POLL_MS)
+    return () => { stopped = true; clearInterval(t) }
+  }, [webSignInFor])
+  const trackWebSignIn = useCallback((profileId: string | null) => {
+    setWebSignIn(profileId ? { profileId, phase: 'launching' } : null)
+  }, [])
 
   // Each Codex account's chatgpt.com session, as its Settings row read it;
   // a sign-in main is still running shows again.
@@ -346,7 +391,8 @@ export function useAccountsPageData(): AccountsPageSource {
     memory.web = claudeOff ? {} : web
     memory.cliAuthMethod = claudeOff ? {} : cliAuthMethod
     memory.authBrowser = claudeOff ? {} : authBrowser
-  }, [claudeOff, profiles, usage, auth, lastOkAt, web, cliAuthMethod, authBrowser])
+    memory.webSignInMode = claudeOff ? {} : webSignInMode
+  }, [claudeOff, profiles, usage, auth, lastOkAt, web, cliAuthMethod, authBrowser, webSignInMode])
   useEffect(() => { memory.views = codexOn ? views : {} }, [codexOn, views])
 
   // Settle, then place: every stream finished, or none has delivered for
@@ -400,12 +446,15 @@ export function useAccountsPageData(): AccountsPageSource {
       webUnread: [...webUnread],
       cliAuthMethod,
       authBrowser,
+      webSignInMode,
+      webSignIn: claudeOff ? null : webSignIn,
       colourOverrides,
     },
     registry: {
       on: registryOn,
       usage: registryOn ? views : {},
       web: registryOn ? codexWeb : {},
+      webSigningIn: registryOn ? codexWebSigningIn : null,
     },
     accounts: snapshot,
     running,
@@ -414,5 +463,5 @@ export function useAccountsPageData(): AccountsPageSource {
     sort: savedSort,
     provider: savedProvider,
   }
-  return { data, refreshProfile, refreshWeb, reload }
+  return { data, refreshProfile, refreshWeb, reload, trackWebSignIn }
 }

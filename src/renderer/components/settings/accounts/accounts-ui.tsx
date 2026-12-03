@@ -116,8 +116,8 @@ export function RowButton({ children, onClick, disabled, testId, title, pressed 
 const NOT_READY = "Reviews can't run on it right now."
 
 /** What the reviewer line says when reviews cannot run on the account it
- *  names: why, and the next step with the controls on this card (the add
- *  button below the rows, Make reviewer in an account's menu). A platform
+ *  names: why, and the next step with the controls on the Accounts page
+ *  (its Add account, Make reviewer in an account's menu). A platform
  *  refusal gives its own message; anything else keeps the plain line. */
 function notReadyText(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string, platform: string): string {
   const account = snapshot?.accounts.find((a) => a.id === accountId)
@@ -128,12 +128,12 @@ function notReadyText(snapshot: AccountsSnapshot | null, providerId: ProviderId,
   const why = `Reviews can't run on it: ${confirmEachLaunchWhy(account)}.`
   const claude = providerId === 'claude'
   const name = claude ? 'Claude' : (providerView(snapshot, providerId)?.displayName ?? providerId)
-  if (kind === 'external-another' || kind === 'unverified-another') return `${why} Choose Make reviewer in another ${name} account's menu.`
-  // No account can take over: add one. The Claude card has no add button on
-  // macOS, where its accounts would share one Keychain sign-in.
+  if (kind === 'external-another' || kind === 'unverified-another') return `${why} On the Accounts page, choose Make reviewer in another ${name} account's menu.`
+  // No account can take over: add one. The Accounts page adds no second
+  // Claude account on macOS, where its accounts would share one Keychain
+  // sign-in.
   if (claude && platform === 'darwin') return why
-  const add = claude ? 'Add another account' : `Add ${name} account`
-  return `${why} Choose ${add} below, then Make reviewer in the new account's menu.`
+  return `${why} On the Accounts page, add another ${name} account, then choose Make reviewer in its menu.`
 }
 
 /**

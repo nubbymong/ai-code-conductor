@@ -200,7 +200,7 @@ describe('New agent: a Codex agent', () => {
     const ack = byTest<HTMLInputElement>('new-agent-codex-ack')!
     expect(ack.closest('label')!.textContent).toBe('Run this agent with the Codex sign-in already on this computer (alex@example.com)')
     // O5 (owner decision 2026-10-11): that sign-in is being retired, and the confirmation says so.
-    expect(byTest('new-agent-codex-ack-retiring')!.textContent).toBe('This sign-in is being retired: in Settings, Accounts, add a Codex account, make it the default, then make this one inactive and archive it.')
+    expect(byTest('new-agent-codex-ack-retiring')!.textContent).toBe('This sign-in is being retired: on the Accounts page, add a Codex account, make it the default, then make this one inactive and archive it.')
     act(() => { ack.click() })
     expect(byTest('new-agent-dispatch')!.disabled).toBe(false)
     // The tick belongs to the account it was given for: another account

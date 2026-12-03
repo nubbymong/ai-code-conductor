@@ -36,6 +36,8 @@ function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActio
     signOut: vi.fn(async () => OK), remove: vi.fn(async () => OK), setAuthMethod: vi.fn(async () => OK),
     webSignIn: vi.fn(async () => OK), webSignOut: vi.fn(async () => OK), openArtifacts: vi.fn(async () => OK),
     openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),
+    reconcileSignIn: vi.fn(async () => OK), setAuthBrowser: vi.fn(async () => OK), detectBrowsers: vi.fn(async () => []),
+    webCancel: vi.fn(), goToSession: vi.fn(), resolveConflict: vi.fn(async () => OK),
     ...over,
   }
 }
@@ -266,13 +268,14 @@ describe('an open line\'s actions reach the page\'s actions with the line\'s own
   })
 
   it('a refusal opens the line and names the tabs that hold the account', async () => {
-    const actions = fakeActions({ setActive: vi.fn(async () => ({ ok: false as const, message: 'In use.', sessions: ['landing-page'] })) })
+    const actions = fakeActions({ setActive: vi.fn(async () => ({ ok: false as const, message: 'In use.', sessions: [{ id: 's-1', title: 'landing-page' }] })) })
     await draw(ownerSeed(), actions)
     await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
     const studio = rowOf(profileKey('stud10'))
     await click(one('accounts-make-inactive', studio))
     await act(async () => { await Promise.resolve() })
-    expect(one('accounts-row-message', studio)!.textContent).toBe('Studio can’t be made inactive while these use it: landing-page.')
+    // Lane 1.2: each tab with Go to, as the Settings row named them.
+    expect(one('accounts-row-message', studio)!.textContent).toBe('Studio can’t be made inactive while these use it:Go to landing-page')
     expect(one('accounts-row-message', studio)!.getAttribute('role')).toBe('alert')
   })
 

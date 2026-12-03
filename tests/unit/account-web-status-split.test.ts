@@ -50,6 +50,7 @@ vi.mock('../../src/main/account-web/claude-cli-auth', () => ({
 vi.mock('../../src/main/account-web/session-store', () => ({
   getAuthBrowser: vi.fn(() => 'chrome'),
   getAuthMethod: vi.fn(() => 'claudeai'),
+  getWebSignInMode: vi.fn(() => 'internal-pane'),
   removeWebSession: vi.fn(),
   saveWebSession: vi.fn(() => true),
   setAuthBrowser: vi.fn(),
@@ -105,11 +106,23 @@ describe('accountWeb:webStatus', () => {
     expect(cliProbeCalls).toBe(0)
   })
 
+  // Lane 1.2: an account's own pane choice from before #439, so the line
+  // honours it as its Settings row did while the setting for every account
+  // is unset. Also a read of the same local JSON.
+  it("carries the account's own pane choice, still without the CLI probe", async () => {
+    const res = (await handlers[IPC.ACCOUNT_WEB_WEB_STATUS](APP_EVENT, PROFILE)) as { ok: boolean; webSignInMode?: string }
+    expect(res).toMatchObject({ ok: true, webSignInMode: 'internal-pane' })
+    const store = await import('../../src/main/account-web/session-store')
+    expect(store.getWebSignInMode).toHaveBeenCalledWith(PROFILE)
+    expect(cliProbeCalls).toBe(0)
+  })
+
   it('answers nothing, settings included, to a sender that is not the app window', async () => {
     const res = (await handlers[IPC.ACCOUNT_WEB_WEB_STATUS]({ sender: { id: 99 }, senderFrame: {} }, PROFILE)) as Record<string, unknown>
     expect(res.ok).toBe(false)
     expect(res).not.toHaveProperty('authMethod')
     expect(res).not.toHaveProperty('authBrowser')
+    expect(res).not.toHaveProperty('webSignInMode')
     expect(res).not.toHaveProperty('web')
   })
 

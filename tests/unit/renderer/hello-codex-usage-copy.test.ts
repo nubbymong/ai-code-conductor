@@ -32,7 +32,7 @@ describe('Hello Codex: usage and the hooks prompt, as 2.1.1 ships them', () => {
     for (const i of inputs) {
       const usage = helloCodexPages(i).find((p) => p.id === 'differences')!.points.find((p) => p.lead === 'Usage.')!
       expect(usage.rest).toContain('5-hour and weekly allowance')
-      expect(usage.rest).toContain('Account usage page')
+      expect(usage.rest).toContain('on the Accounts page')
       expect(usage.rest).toContain('API-key account is billed per token')
       expect(usage.rest).not.toMatch(/tokens per session and review/)
       expect(usage.rest).not.toMatch(/rate-limit figures do not apply/)
@@ -44,7 +44,7 @@ describe('Hello Codex: usage and the hooks prompt, as 2.1.1 ships them', () => {
     for (const i of inputs) {
       const rows = helloCodexComparison(i)
       expect(rows.find(([w]) => w === 'Usage shown'), 'the old row is gone').toBeUndefined()
-      const row = rows.find(([w]) => w === 'Account usage page')!
+      const row = rows.find(([w]) => w === 'Accounts page')!
       expect(row).toBeDefined()
       expect(row[2]).toContain('5-hour and weekly allowance')
       expect(row[2]).toContain('per token for an API key')

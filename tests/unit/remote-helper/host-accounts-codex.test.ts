@@ -248,7 +248,7 @@ describe('a Codex tab\'s account on its machine', () => {
     codexHeld = CODEX_PROFILES.map((p) => (p.id === WORK ? { ...p, stopped: true as const } : p))
     const id = 'codex-on-parked-work'
     start(id, { providerAccountId: WORK })
-    const note = 'Work needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
     await until(() => shown(id).includes(note))
     await new Promise((r) => setTimeout(r, 50))
     expect(ssh.scripts()).toEqual([])
@@ -286,7 +286,7 @@ describe('a Codex tab\'s account on its machine', () => {
     codexArchived = [{ id: WORK, name: 'Work' }]
     const id = 'codex-on-archived-work'
     start(id, { providerAccountId: WORK, ssh: { ...SSH_TAB, detachable: true } })
-    const note = 'Work needs attention on this computer, so this tab started nothing. Open Settings, Accounts to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
     await until(() => shown(id).includes(note))
     await new Promise((r) => setTimeout(r, 50))
     expect(shown(id)).not.toContain('no longer on this computer')

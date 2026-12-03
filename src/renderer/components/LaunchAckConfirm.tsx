@@ -20,8 +20,8 @@
 // this computer is no longer offered. An account 2.1.1-beta.2 registered for
 // it still launches after this confirm, which then says the sign-in is being
 // retired, with Open Accounts instead: that answers only this question No
-// (the launch starts nothing, as after Cancel) and opens Settings, Accounts,
-// as the New session dialog's Settings, Accounts link does. Any other launch
+// (the launch starts nothing, as after Cancel) and opens the Accounts page,
+// as the New session dialog's Open Accounts link does. Any other launch
 // waiting in the queue is still asked, one at a time, as before.
 //
 // O5, for those beta.2 users (owner-agreed 2026-10-11): where the launch
@@ -108,10 +108,10 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
   // Only for the sign-in already on this computer, as main knows it.
   const retiring = pending.external && !pending.unknown
   /** Open Accounts instead: this question is answered No (only once armed,
-   *  like Cancel), then Settings, Accounts opens. Nothing else is answered. */
+   *  like Cancel), then the Accounts page opens. Nothing else is answered. */
   const openAccountsInstead = () => {
     if (!reply(id, false)) return
-    window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
+    window.dispatchEvent(new CustomEvent('app:openAccounts'))
   }
   // O5: another Codex account instead, where this launch offers it.
   const others = retiring && pending.offerSwitch === true ? switchAccountOptions(snapshot, 'codex', pending.accountId) : []
@@ -135,7 +135,7 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
                 className="underline"
                 style={{ color: 'var(--brand)' }}
                 onClick={openAccountsInstead}
-                title={agent ? 'Do not retry this agent, and open Settings, Accounts' : 'Do not start this session, and open Settings, Accounts'}
+                title={agent ? 'Do not retry this agent, and open the Accounts page' : 'Do not start this session, and open the Accounts page'}
                 data-testid="launch-ack-open-accounts"
               >
                 Open Accounts instead

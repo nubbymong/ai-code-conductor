@@ -103,8 +103,10 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
 
   it('the Codex training step', () => {
     const step = trainingSteps.find((s) => s.id === 'codex-provider')!
-    expect(step.howToTrigger!.find((h) => h.label === 'Auth')!.value).toBe('Settings, Accounts: add a Codex account')
-    expect(step.proTip).toContain(NEW_POINTER)
+    // Lane 1.2 of nubbymong/aicc_planning#499: a Codex account is added on
+    // the Accounts page; Settings, Accounts keeps the provider switch.
+    expect(step.howToTrigger!.find((h) => h.label === 'Auth')!.value).toBe('The Accounts page: Add account')
+    expect(step.proTip).toContain('Sign in once per Codex account on the Accounts page')
     expect(JSON.stringify(step)).not.toMatch(OLD_POINTER)
   })
 

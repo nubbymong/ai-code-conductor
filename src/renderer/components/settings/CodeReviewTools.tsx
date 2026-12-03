@@ -22,8 +22,8 @@ export interface ReviewToolView {
   message: string | null
   /** A warning (no account can run it) rather than a plain state (off). */
   warn?: boolean
-  /** The message has the word "Accounts" in it as a link to Settings,
-   *  Accounts: the text before it and after it. `message` is always the whole
+  /** The message has the word "Accounts" in it as a link to the Accounts
+   *  page: the text before it and after it. `message` is always the whole
    *  line (before + "Accounts" + after), for a surface with no link to draw
    *  (the Conductor MCP card) and for a screen reader. Absent when the
    *  message has no link. */
@@ -72,7 +72,7 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
     // account id when the app holds an account that is only inactive (never
     // made the reviewer): the cause is then that account, so the computer's
     // own sign-in is not blamed. With no folder named, keep the short line.
-    // Either way "Accounts" is the link that opens Settings, Accounts, as the
+    // Either way "Accounts" is the link that opens the Accounts page, as the
     // Claude row's link does.
     if (!isCodex) return { message: 'No Claude account can run reviews right now.' }
     const folder = externalHomeFolder(snapshot, 'codex')

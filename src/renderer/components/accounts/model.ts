@@ -16,8 +16,8 @@
 // The setup token (#500) and Lend (#443) add their facts here later.
 import type { AccountProfile } from '../../../shared/account-types'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
-import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView } from '../../../shared/account-web-session'
-import type { AccountsSnapshot, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
+import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSignInMode } from '../../../shared/account-web-session'
+import type { AccountsSnapshot, IdentityConflictView, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-types'
 import type { UsageProviderFilter, UsageSortKey } from '../../utils/accountUsageGrid'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
@@ -52,9 +52,25 @@ export interface ProfilesData {
   cliAuthMethod: Readonly<Record<string, CliAuthMethod>>
   /** Each account's saved SSO browser; absent until read. */
   authBrowser?: Readonly<Record<string, AuthBrowser>>
+  /** Each account's saved web sign-in mode from before the choice was one
+   *  for every account (#439): an 'internal-pane' one is honoured until
+   *  Settings sets the global choice. Absent until read. */
+  webSignInMode?: Readonly<Record<string, WebSignInMode>>
+  /** The claude.ai sign-in running now, with what it is doing (main runs
+   *  one at a time): its words and Cancel show on that account's line. */
+  webSignIn?: WebSignInRun | null
   /** The colours chosen by email for a profile the registry does not hold
    *  yet (settings.accountColourOverrides, the legacy path). */
   colourOverrides?: Readonly<Record<string, IdentityColorKey>>
+}
+
+/** A claude.ai web sign-in in flight: whose, and the phase main reports
+ *  ('launching', 'awaiting-user', 'harvesting'), with main's live notice
+ *  (a browser check in progress, say). */
+export interface WebSignInRun {
+  profileId: string
+  phase: string
+  notice?: string
 }
 
 /** The accounts the provider registry manages itself (Codex's). */
@@ -63,6 +79,8 @@ export interface RegistryData {
   on: boolean
   usage: Readonly<Record<string, ProviderAccountUsageView>>
   web: Readonly<Record<string, CodexWebSessionView>>
+  /** The account whose chatgpt.com sign-in is running now, if any. */
+  webSigningIn?: string | null
 }
 
 /** Everything the page shows. */
@@ -92,9 +110,20 @@ export interface AccountsPageData {
   provider: unknown
 }
 
+/** A tab that holds an account, as a refusal names it (with Go to). */
+export interface HoldingTab {
+  id: string
+  title: string
+}
+
 /** What a change answers: done (with a quiet note to show, when it has
- *  one), or refused, in main's words or with the tabs that hold the account. */
-export type ActionResult = { ok: true; note?: string } | { ok: false; message: string; sessions?: readonly string[] }
+ *  one), or refused, in main's words or with the tabs that hold the account
+ *  (each with Go to) and how many more hold it that this window cannot name.
+ *  `messageToo`: main's words say more than the tabs do, so they are said
+ *  as well (a removal that cleared the account's claude.ai sign-in first). */
+export type ActionResult =
+  | { ok: true; note?: string }
+  | { ok: false; message: string; sessions?: readonly HoldingTab[]; more?: number; messageToo?: boolean }
 
 /** What the page asks for. The live page calls the app's bridge and stores
  *  (useAccountsPageActions); a test or the mockup's harness answers itself.
@@ -118,20 +147,37 @@ export interface AccountsPageActions {
   makeDefault(key: AccountKey): Promise<ActionResult>
   /** A registry account: ask the provider whether it is still signed in. */
   checkSignIn(key: AccountKey): Promise<ActionResult>
-  /** A registry account: sign it out of its provider. */
-  signOut(key: AccountKey): Promise<ActionResult>
+  /** A registry account: sign it out of its provider. `acknowledgeExternal`:
+   *  the user said yes to signing out the provider's own sign-in on this
+   *  computer, which other apps share. */
+  signOut(key: AccountKey, acknowledgeExternal?: boolean): Promise<ActionResult>
   /** A profile: remove it from the app (its own sign-in is not touched). A
-   *  registry account: archive it. */
-  remove(key: AccountKey): Promise<ActionResult>
+   *  registry account: archive it (`acknowledgeExternal` as for signOut). */
+  remove(key: AccountKey, acknowledgeExternal?: boolean): Promise<ActionResult>
+  /** A registry account its provider blocked after a sign-in it could not
+   *  match: the user says it is still the same account. */
+  reconcileSignIn(key: AccountKey): Promise<ActionResult>
   /** A profile: which sign-in flow the CLI runs for the account. */
   setAuthMethod(profileId: string, method: CliAuthMethod): Promise<ActionResult>
+  /** A profile signing in with SSO: which browser the sign-in opens. */
+  setAuthBrowser(profileId: string, browser: AuthBrowser): Promise<ActionResult>
+  /** The browsers this computer can run an SSO sign-in in, asked only when
+   *  an SSO account's flow picker opens. */
+  detectBrowsers(profileId: string): Promise<readonly AuthBrowser[]>
   /** The claude.ai (or chatgpt.com) web session the account opens artifacts with. */
   webSignIn(key: AccountKey): Promise<ActionResult>
+  /** Stop the web sign-in running for the account. */
+  webCancel(key: AccountKey): void
   webSignOut(key: AccountKey): Promise<ActionResult>
   openArtifacts(key: AccountKey): Promise<ActionResult>
   openTokenomics(): void
   /** Settings, Accounts (archived accounts and unfinished setups). */
   openAccountsSettings(): void
+  /** Show a tab a refusal named. */
+  goToSession(sessionId: string): void
+  /** An account's name or colour changed both here and in its provider:
+   *  keep this app's, or the provider's. */
+  resolveConflict(conflict: IdentityConflictView, keep: 'registry' | 'legacy'): Promise<ActionResult>
   /** The account list failed to load: read it again. */
   reload(): void
 }

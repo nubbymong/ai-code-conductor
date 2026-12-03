@@ -8,7 +8,7 @@
 // needs /login, and then as the same account. Either way the tab notices once
 // the account's credentials change (the re-auth poll).
 //
-// When the Account usage card opened the tab for a duplicate or wrong-account
+// When an Accounts page line opened the tab for a duplicate or wrong-account
 // profile (`problem`), "the same account" is the wrong advice: a duplicate is
 // cleared by signing this profile in as its own account, a wrong-account one
 // by signing it in as the account its label names.
