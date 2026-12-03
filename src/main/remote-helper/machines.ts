@@ -207,7 +207,7 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): 
  *  until ended by the helper (logind), or undefined where they are. From
  *  planning #489 an `on` machine takes them through the helper not kept ("no
  *  re-attach"); an `unread` one keeps them on the usual path, as before
- *  (planning #489's review), but for a Codex tab, which has none and goes
+ *  (planning #489's review), but for a Codex session, which has none and goes
  *  through the helper not kept; an `unknown` one keeps them on the usual
  *  path until a Check. */
 export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): string | undefined {
