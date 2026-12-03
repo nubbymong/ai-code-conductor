@@ -21,7 +21,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 const h = vi.hoisted(() => ({
-  writes: [] as string[], warns: [] as string[], builds: [] as Array<{ pickerScript?: string | null }>,
+  writes: [] as string[], warns: [] as string[], infos: [] as string[], builds: [] as Array<{ pickerScript?: string | null }>,
   files: { settings: '', mcp: '', plugin: '' }, res: '', bin: 'claude',
   lstat: null as null | ((p: unknown) => unknown),
 }))
@@ -54,7 +54,7 @@ vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => false },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (m: string) => { h.warns.push(String(m)) }, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(String(m)) }, logWarn: (m: string) => { h.warns.push(String(m)) }, logError: () => {}, logDebug: () => {} }))
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
   return {
@@ -130,6 +130,7 @@ beforeEach(() => {
   h.bin = process.platform === 'win32' ? 'C:\\Users\\u\\.local\\bin\\claude.exe' : 'claude'
   h.writes = []
   h.warns = []
+  h.infos = []
   h.builds = []
   h.lstat = null
   // As the start does before any launch: the scripts folder made the user's alone.
@@ -263,5 +264,25 @@ describe('a fresh local Claude session that does not ask for the resume list', (
     __resetScriptFoldersForTests()
     await launch(true)
     expect(h.warns.filter((w) => PICKER_SAID.test(w))).toHaveLength(1)
+  })
+})
+
+// aicc_planning#513: the moment the launch line goes into the shell is said,
+// so a slow first tab's log splits main's part (the holds, the spawn) from
+// the shell's own start. It names the session and whether the resume list's
+// script was ready, never a path. Mutation to prove this can fail: drop the
+// line.
+describe('the launch line written into the shell', () => {
+  const said = (): string[] => h.infos.filter((m) => m.startsWith('[pty] Launch line written'))
+  it('is said once it is written, with the resume list\'s script ready', async () => {
+    fs.writeFileSync(picker(), '// picker\n', { mode: 0o600 })
+    await launch()
+    expect(said()).toEqual([`[pty] Launch line written into the shell for ${SID} (the resume list's script ready)`])
+  })
+
+  it('and with it not ready (not deployed yet, as for a first tab started before the scripts folders\' check ended)', async () => {
+    await launch()
+    expect(said()).toEqual([`[pty] Launch line written into the shell for ${SID} (the resume list's script not ready)`])
+    expect(said().join('')).not.toContain(tmp)
   })
 })

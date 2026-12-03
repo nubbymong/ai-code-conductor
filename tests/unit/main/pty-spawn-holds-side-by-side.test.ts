@@ -1,0 +1,313 @@
+/**
+ * aicc_planning#513: the holds pty:spawn puts on a local launch before its
+ * spawn, on the clock.
+ *
+ * The Snap e2e's first Claude Code tab (runs 47213031983 and 47213083589)
+ * waited 5.4 to 5.5 s in main between its request and its spawn, and then
+ * started without the resume list: the scripts folders' check (one cold
+ * Windows PowerShell call at start) had not answered, the tab's wait ran out
+ * its own 5 s bound, and the other holds ran after it, one after another.
+ * Here:
+ *
+ * - a launch waits for the scripts folders' check at most until the run's
+ *   deadline, counted from the check's start (script-folders.ts
+ *   SCRIPT_FOLDERS_LAUNCH_WAIT_MS), not a bound of its own from its ask;
+ * - the holds it was held for run side by side, so it waits for the longest
+ *   of them, not their sum;
+ * - a sign-in tab is not held for the scripts folders, whose scripts it never
+ *   runs;
+ * - each hold that took SPAWN_HOLD_LOG_MS or longer says so in one line.
+ *
+ * Driven through the REAL pty:spawn handler on a fake ipcMain, with the REAL
+ * scripts-folders module (its check over a stand-in rule that never answers,
+ * on a fresh temp folder). The other holds are stand-ins that end on the
+ * fake clock; pty-manager is faked (a Set of session ids with a PTY, one of
+ * spawns it is still preparing), so nothing spawns, no PowerShell starts and
+ * no folder's access list is read or changed. setTimeout, clearTimeout,
+ * performance and Date are fake; setImmediate is real.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+import nodeFs from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+const handlers = new Map<string, (...a: unknown[]) => unknown>()
+vi.mock('electron', () => ({
+  ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, on: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) } },
+  BrowserWindow: class {},
+  app: { getVersion: () => '0.0.0-test' },
+}))
+const live = new Set<string>()
+const pending = new Set<string>()
+/** Each spawn that ran: its session id and when (the fake performance clock). */
+const spawned: Array<{ sid: string; at: number }> = []
+let preparations = 0
+const spawnNow = (sid: string): void => { live.add(sid); spawned.push({ sid, at: performance.now() }) }
+vi.mock('../../../src/main/pty-manager', () => ({
+  spawnPty: (_w: unknown, s: string) => spawnNow(s),
+  writePty: vi.fn(), resizePty: vi.fn(),
+  killPty: (id: string) => { live.delete(id); pending.delete(id) },
+  getSshFlow: () => undefined, endSshRemote: vi.fn(),
+  beginSpawnPreparation: (_w: unknown, sid: string) => {
+    preparations += 1
+    pending.add(sid)
+    return { get current() { return pending.has(sid) }, spawn: () => { pending.delete(sid); spawnNow(sid) }, abandon: () => { pending.delete(sid) } }
+  },
+  isSessionWritable: (id: string) => live.has(id),
+  isSessionLiveOrStarting: (id: string) => live.has(id) || pending.has(id),
+  endAgentRunsInFolder: async () => true,
+  getKeptCodexConversationSource: () => undefined,
+  getKeptCodexConversation: () => undefined,
+  holdsCodexLaunchLease: () => false,
+  codexLaunchLeaseTaken: () => false,
+}))
+/** The other holds, as their modules time them (each stand-in on the fake clock):
+ *  - the session folders' owner-only step does its work from the call
+ *    (spawn-folders-ahead.ts hardenSpawnFoldersAhead starts it there), `ms`
+ *    of it;
+ *  - the start's profile steps run from the start (index.ts), whoever waits,
+ *    and end at `settled`;
+ *  - the start's look for Claude Code runs from the start too, and here never
+ *    answers: a launch's wait ends at its own bound, `ms` from the call
+ *    (claude-start-lookup.ts awaitClaudeStartLookup). */
+const holds = vi.hoisted(() => ({
+  folders: { want: false, ms: 0 },
+  steps: { pending: false, settled: Promise.resolve() as Promise<void> },
+  lookup: { pending: false, ms: 0 },
+}))
+/** `ms` from now on the fake clock, then `end`. */
+const endsIn = (ms: number, end: () => void = () => {}): Promise<void> =>
+  new Promise<void>((resolve) => { setTimeout(() => { end(); resolve() }, ms) })
+vi.mock('../../../src/main/spawn-folders-ahead', () => ({
+  spawnFoldersWantHardeningAhead: () => holds.folders.want,
+  // With nothing wanted, done at once, as the real one is.
+  hardenSpawnFoldersAhead: () => (holds.folders.want ? endsIn(holds.folders.ms, () => { holds.folders.want = false }) : Promise.resolve()),
+}))
+vi.mock('../../../src/main/claude-launch-walk', () => ({
+  armClaudeLaunchWalk: () => {},
+  claudeLaunchWalkPending: () => false,
+  awaitClaudeLaunchWalk: async () => {},
+}))
+vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
+  startProfileStepsPending: () => holds.steps.pending,
+  startProfileStepsSettled: () => holds.steps.settled,
+}))
+vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
+  claudeStartLookupPending: () => holds.lookup.pending,
+  awaitClaudeStartLookup: () => endsIn(holds.lookup.ms),
+}))
+const logged = vi.hoisted(() => [] as string[])
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logged.push(String(m)) }, logWarn: vi.fn(), logError: vi.fn() }))
+vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
+vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))
+vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => ({ record: vi.fn(), report: vi.fn() }) }))
+vi.mock('../../../src/main/canvas/canvas-session-link', () => ({ noteSessionSpawnForCanvas: vi.fn() }))
+vi.mock('../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: vi.fn(() => '/res/help'), helpWorkspaceDir: (dir: string) => `${dir}/help` }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res' }))
+vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
+vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
+vi.mock('../../../src/main/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/hooks')>()),
+  getGateway: () => null,
+}))
+vi.mock('../../../src/main/provider-accounts', () => ({
+  getAccountsService: () => ({ launchRefusal: () => null, remoteLaunchRefusal: () => null, snapshot: () => ({ accounts: [] }) }),
+}))
+
+// The scripts folders' check itself: not a stand-in.
+const { secureScriptFolders, scriptFoldersDeployed, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS } = await import('../../../src/main/script-folders')
+const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+registerPtyHandlers(() => ({} as never))
+const spawn = handlers.get('pty:spawn')!
+// Claude Code's accounts sign in in a tab on this computer
+// (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts), so the real
+// rule makes the sign-in tab below a Claude Code launch, as in the app.
+const { registerProvider } = await import('../../../src/main/providers/core')
+registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
+
+const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
+const CLAUDE_TAB = { cwd: 'C:/w' }
+/** A sign-in tab on this computer (useAddAccount, useReauthAccount). */
+const SIGN_IN_TAB = { cwd: 'C:/w', shellOnly: true, provider: 'claude', localAccountSignIn: true, profileId: 'p1' }
+
+const PREFIX = 'ccc-spawn-holds-'
+const made: string[] = []
+/** A fresh resources folder for the real check (it makes the folder; the rule reads nothing). */
+function resourcesFolder(): string {
+  const dir = nodeFs.realpathSync.native(nodeFs.mkdtempSync(join(tmpdir(), PREFIX)))
+  made.push(dir)
+  return dir
+}
+/** The start's check of the scripts folders, begun now, whose owner-only
+ *  call never answers: a cold Windows PowerShell that has not come back. */
+function aCheckThatNeverAnswers(): void {
+  void secureScriptFolders(resourcesFolder(), () => new Promise(() => {}))
+}
+
+const outcome = async (p: unknown): Promise<string> => {
+  try {
+    const r = await p as { refused?: { code?: string }; started?: boolean } | undefined
+    return r?.refused?.code ?? (r?.started === false ? 'not-started' : 'started')
+  } catch (e) {
+    return `threw: ${(e as Error).message}`
+  }
+}
+/** Let every promise the handler waits on, other than the fake clock, settle (setImmediate is real). */
+const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
+/** What a spawn has answered by now; 'still held' while it waits. */
+const asItStands = (p: Promise<string>): Promise<string> => Promise.race([p, settle().then(() => 'still held')])
+/** Move the fake clock on by `ms`, running what falls due, then let the handler go on. */
+const after = async (ms: number): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); await settle() }
+
+/** Each hold, made to take `ms` for a launch asked for now. */
+const HOLDS: Record<string, (ms: number) => void> = {
+  "the scripts folders' check": (ms) => {
+    // The real check, begun now, whose call never answers: a launch asked for
+    // now is held to its deadline, which is this test's 5 s.
+    expect(ms).toBe(SCRIPT_FOLDERS_LAUNCH_WAIT_MS)
+    aCheckThatNeverAnswers()
+  },
+  "the session folders' owner-only step": (ms) => { holds.folders.want = true; holds.folders.ms = ms },
+  "the start's profile steps": (ms) => { holds.steps.pending = true; holds.steps.settled = endsIn(ms, () => { holds.steps.pending = false }) },
+  "the start's look for Claude Code": (ms) => { holds.lookup.pending = true; holds.lookup.ms = ms },
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
+  live.clear(); pending.clear(); spawned.length = 0; preparations = 0
+  logged.length = 0
+  holds.folders.want = false; holds.folders.ms = 0
+  holds.steps.pending = false; holds.steps.settled = Promise.resolve()
+  holds.lookup.pending = false; holds.lookup.ms = 0
+  __resetScriptFoldersForTests()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  __resetScriptFoldersForTests()
+})
+afterAll(() => {
+  // TEST CLEANUP GUARD: only this suite's own folders, by their prefix and parent.
+  const root = join(nodeFs.realpathSync.native(tmpdir()), PREFIX)
+  for (const dir of made) if (dir.startsWith(root)) nodeFs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('the scripts folders\' check, when it does not come in its usual time (the Snap e2e\'s first tab)', () => {
+  // Mutation to prove this can fail: count the bound from the launch's ask
+  // (script-folders.ts awaitScriptFolders: setTimeout(finish, waitMs)). The
+  // launch then waits 5 s of its own and starts at 8 s, without the scripts
+  // all the same.
+  it('a tab asked for 3 s into the check starts 2 s later, at the run\'s deadline, not 5 s later', async () => {
+    aCheckThatNeverAnswers()
+    await after(3000)
+    const asked = performance.now()
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS - 3000 - 1)
+    expect(await asItStands(started), 'held for the check until its deadline').toBe('still held')
+    expect(preparations).toBe(1)
+    await after(1)
+    expect(await asItStands(started), 'started at the run\'s deadline, 5 s after the check began').toBe('started')
+    expect(spawned).toEqual([{ sid: S, at: asked + 2000 }])
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held 2000 ms for the scripts folders' check (not done: it ran out its bound)`,
+    ])
+  })
+
+  // Mutation to prove this can fail: hold whenever the check still runs
+  // (drop scriptFoldersWaitLeft() > 0 from holdForScripts, and count the
+  // bound from the ask).
+  it('a tab asked for once the run\'s deadline has passed is not held for it at all', async () => {
+    aCheckThatNeverAnswers()
+    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS + 1000)
+    expect(await asItStands(outcome(spawn({}, S, CLAUDE_TAB)))).toBe('started')
+    expect(preparations, 'not even a prepared spawn').toBe(0)
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([])
+  })
+
+  // What the hold is for is kept: a check that comes in its usual time is
+  // waited for. Mutation to prove this can fail: never hold for the check.
+  it('a check that answers in its usual time is still waited for, and the tab starts once it and the deploys have run', async () => {
+    let answer = (): void => {}
+    const began = performance.now()
+    const checked = secureScriptFolders(resourcesFolder(), (dirs) => new Promise((resolve) => {
+      answer = () => resolve(dirs.map((d) => { nodeFs.mkdirSync(d, { recursive: true }); return { dir: d, ok: true } }))
+    }))
+    await after(500)
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(1000)
+    expect(await asItStands(started), 'held for the check').toBe('still held')
+    answer()
+    await checked
+    expect(await asItStands(started), 'and for the deploys after it').toBe('still held')
+    scriptFoldersDeployed()
+    expect(await asItStands(started)).toBe('started')
+    expect(spawned, 'started as the deploys ended, 1.5 s after the check began').toEqual([{ sid: S, at: began + 1500 }])
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held 1000 ms for the scripts folders' check (done)`,
+    ])
+  })
+
+  // A sign-in tab runs Claude Code with no settings and no resume list
+  // (local-sign-in-tab.ts localSignInLine): none of the scripts the check
+  // is for. Mutation to prove this can fail: drop !options?.shellOnly from
+  // holdForScripts.
+  it('a sign-in tab is not held for it', async () => {
+    aCheckThatNeverAnswers()
+    await after(1000)
+    expect(await asItStands(outcome(spawn({}, S, SIGN_IN_TAB)))).toBe('started')
+    expect(preparations).toBe(0)
+  })
+})
+
+describe('the holds a first tab is held for run side by side: it waits for the longest, not the sum', () => {
+  // One after another, a hold whose clock starts at its own call (a bound,
+  // or work begun there) began only once the hold before it was over, and
+  // the first tab paid both: in the evidence, the scripts folders' 5 s, then
+  // the session folders' work. Mutation to prove each can fail: await the
+  // holds one after another, as before #513 (the spawn then runs at 13 s).
+  const pairs: Array<[string, string]> = [
+    // The evidence's pair: the scripts folders' check (a launch held to its
+    // deadline) and the session folders made owner-only.
+    ["the scripts folders' check", "the session folders' owner-only step"],
+    ["the scripts folders' check", "the start's look for Claude Code"],
+    ["the start's look for Claude Code", "the session folders' owner-only step"],
+    ["the start's profile steps", "the session folders' owner-only step"],
+    ["the start's profile steps", "the start's look for Claude Code"],
+  ]
+  for (const [fiveSeconds, eightSeconds] of pairs) {
+    it(`${fiveSeconds} (5 s) and ${eightSeconds} (8 s): the spawn runs at 8 s, not 13 s`, async () => {
+      HOLDS[fiveSeconds](5000)
+      HOLDS[eightSeconds](8000)
+      const asked = performance.now()
+      const started = outcome(spawn({}, S, CLAUDE_TAB))
+      await after(7999)
+      expect(await asItStands(started)).toBe('still held')
+      await after(1)
+      expect(await asItStands(started), 'started when the longer hold ended').toBe('started')
+      expect(spawned).toEqual([{ sid: S, at: asked + 8000 }])
+      // One line for each, with its own time.
+      const lines = logged.filter((l) => l.startsWith('[spawn]'))
+      expect(lines).toHaveLength(2)
+      expect(lines.find((l) => l.includes(`for ${fiveSeconds} (`))).toContain(`held 5000 ms for ${fiveSeconds} (`)
+      expect(lines.find((l) => l.includes(`for ${eightSeconds} (`))).toContain(`held 8000 ms for ${eightSeconds} (`)
+    })
+  }
+})
+
+describe('what is said of the holds', () => {
+  // Mutation to prove this can fail: say every hold, whatever it took (the
+  // usual start would then write a line per launch).
+  it('a hold that took less than SPAWN_HOLD_LOG_MS says nothing; one that took that long or longer says its name, its time and whether it ran out', async () => {
+    const { SPAWN_HOLD_LOG_MS } = await import('../../../src/main/ipc/pty-handlers')
+    HOLDS["the start's profile steps"](SPAWN_HOLD_LOG_MS - 1)
+    HOLDS["the session folders' owner-only step"](SPAWN_HOLD_LOG_MS)
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(SPAWN_HOLD_LOG_MS)
+    expect(await asItStands(started)).toBe('started')
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held ${SPAWN_HOLD_LOG_MS} ms for the session folders' owner-only step (done)`,
+    ])
+    expect(SPAWN_HOLD_LOG_MS).toBe(250)
+  })
+})
