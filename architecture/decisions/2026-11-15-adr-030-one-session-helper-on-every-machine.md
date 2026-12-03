@@ -227,13 +227,16 @@ Rows are numbered so that "does not own" can name the owner.
   the first time, no sooner than the default 120 s after its start. It also
   ends at `term.end`, or with the machine. As built in 2.1.3-beta.26 (planning
   #489, after P3 on a clean-up host failed): on a machine whose logind ends a
-  login's processes at its end, or gave the Check no answer, no holder
-  outlives the exec that started it, so every tab's holder there is started
-  by the anchor script (a hold with the away clock in an exec that stays open
-  until the holder ended and its folder went), and an SSH Persistent tab there
-  is not kept: its session ends with the tab, a quit or a lost connection, and
-  its next start carries on its conversation (--continue, or codex resume by
-  id).
+  login's processes at its end, no holder outlives the exec that started it,
+  so every tab's holder there is started by the anchor script (a hold with
+  the away clock in an exec that stays open until the holder ended and its
+  folder went), and an SSH Persistent tab there is not kept: its session ends
+  with the tab, a quit or a lost connection, and its next start carries on
+  its conversation (--continue, or codex resume by id). A machine whose
+  logind gave the Check no answer (no loginctl there, or no logind) keeps
+  what it had before (planning #489's review): the one-shot hold, and the
+  usual SSH path for an SSH Persistent tab; a Codex tab there, which has no
+  usual path, goes through the helper not kept, on the one-shot hold.
 - **D14 Existing users and configs.** Every saved config shape maps to the new
   path automatically, with nothing re-entered, and the mapping is tested
   against real shapes. No screen is removed before its replacement is live and
@@ -303,7 +306,7 @@ cut over.
 | Session logging | Claude and Codex sessions | Never | Local unchanged. Remote: the helper forwards the conversation file to row 10's checked intake (D9) |
 | Usage index (Tokenomics) | Cost-only headline and chart; always on; no exclusions | None | Token counts and a tokens or cost switch; on or off in Settings; exclusion per account; counted walks (D11). Remote sessions and exclusion per machine with D9 |
 | Persistence, resume and update | Nothing survives the main process | A tmux ladder on POSIX hosts; Windows hosts have no re-attach | The holder survives an update, a crash and a dropped link on every system; replay by offset; tabs re-open and re-attach; the CLI's own resume only after a machine restart |
-| Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines. As built in 2.1.3-beta.26 (planning #489, P3 on a clean-up host): where logind ends a login's processes at its end, or gave the Check no answer, every tab's holder is held by an exec kept open for it, SSH Persistent is not kept ("no re-attach") and its next start carries on its conversation |
+| Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines. As built in 2.1.3-beta.26 (planning #489, P3 on a clean-up host): where logind ends a login's processes at its end, every tab's holder is held by an exec kept open for it, SSH Persistent is not kept ("no re-attach") and its next start carries on its conversation; where logind gave the Check no answer, as before (a Codex tab there not kept) |
 | Containers and sudo | Not applicable | A typed entry command and a typed sudo password | Container entry as a helper step; sudo through askpass frames. **As built in 2.1.3-beta.26 (planning #488):** sudo in a post-connect command, by its name, runs as `sudo -A` with the helper's asker mode as its askpass (a fixed step of both post-connect wrappers defines a `sudo` function for the command only, and forgets it after); the asker asks the session's holder (capability `sudo`, protocol section 15), which passes the ask to the app's connection; the app answers the first ask carrying its launch's one-time token with the config's saved sudo password, once, before the CLI's first hook event or status line and within 120 s, and declines every other. The password goes over the session's connection only, never in a launch, an argument, a variable or a log line. A Terminal only tab in a container runs its container's entry (the app's composed `exec` or `start`) as a step after its post-connect command, so it goes through the helper too; after the entry it prints one neutral line (`CONTAINER_LEFT`) before its login shell on the machine takes the tab. A CLI tab in a container keeps the usual SSH path (Codex: starts nothing): its CLI would run inside the container, where the helper is not, and placing one there (protocol section 14) is not built. A config that saves a sudo password while its own post-connect command (with a Terminal only tab's entry after it) calls no sudo by that name keeps the usual SSH path, which types the password at any sudo prompt (`ROUTE_WHY.sudoNotByName`, planning #488's review); a Terminal only tab with no command of its own goes through the helper, its composed entry calling sudo by name or none (the recheck at the lane merge, F7); a Codex tab and a kept tab, which have no usual path, go through the helper all the same. Not answered, so asked in the terminal: a sudo inside a script or called by its full path beside one called by name, `su`, `doas`, a sudo typed later. An ask the app declines (every ask after its one answer: a wrong saved password, a second sudo on a machine that asks for every one) is asked in the terminal by the asker itself, as an askpass on a terminal does (`/dev/tty`, echo off), and with no terminal to ask in it fails as before. The CI job's live check runs a real sudo with a password rule and `sudo docker exec -it` into a real container (P5's "not measured" engine step) |
 | SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password for a machine none of whose configs keeps one the app can use, typed in the app's dialog for an ssh the user started (Add, Check, Remove, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
@@ -1204,8 +1207,7 @@ The fallback as built (2.1.3-beta.26, planning #489). The result above also mean
 any kind could go through the helper on such a host: a plain SSH tab's holder, a Terminal only
 tab's and a Codex session's were each gone 10 s after the one-shot hold exec ended, so their
 start failed. Now every tab's holder on a machine whose logind reads on (KillUserProcesses yes,
-the user not excluded) or unread (this build's Check got no answer from logind) is started by
-the anchor script: the same hold with the away clock, in an exec whose standard input the app
+the user not excluded) is started by the anchor script: the same hold with the away clock, in an exec whose standard input the app
 keeps open (runScript `openWhen`), so the login, and with it the holder, lasts as long as the
 tab. The app closes it only once the holder ended and the session's folder went; one that ends
 first (its ssh link lost, or ended on the machine) ends the tab's session, and the tab and the
@@ -1217,7 +1219,16 @@ its next start carries on its conversation once it showed it, was restored or is
 through the helper there too, since no session under tmux the app started there outlived its
 connection; only a tab of the config that started on the usual path in this run holds the config
 there. The machine's card says SSH Persistent tabs are not kept there, and why. A record no Check
-of 2.1.3-beta.19 or later wrote keeps the usual path until a Check. The Remote helper e2e job's
+of 2.1.3-beta.19 or later wrote keeps the usual path until a Check. A machine whose logind gave
+the Check no answer (unread: no loginctl there, or no logind, where processes outlive a logout)
+is not such a host, and nothing measured it, so it keeps what it had before (planning #489's
+review): the one-shot hold for every tab, and the usual SSH path, where tmux keeps it, for an
+SSH Persistent one; a Codex tab, which has no usual path and started nothing there, goes through
+the helper not kept, on the one-shot hold. The Check reads the logind manager's own settings
+(`loginctl show-session` with no session named), not the ssh login's session, so an sshd's
+UsePAM changes nothing it reads: the CI job's sshd with UsePAM no read KillUserProcesses no
+(dispatched run 47007864093). On a KillUserProcesses yes host such a login still reads on, and
+its anchored holder, in no session scope there, outlives its exec, which does no harm. The Remote helper e2e job's
 logind check (tests/live/remote-logind.live.ts) shows P3 again on the runner, then an anchored
 tab alive past it and ended with its anchor.
 

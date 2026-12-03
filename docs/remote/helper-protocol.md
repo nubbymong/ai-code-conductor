@@ -532,8 +532,9 @@ exact version is matched, and nothing of it is written or read on the host.
   (KillUserProcesses no, Linger yes). macOS (2026-12-01): P3 held. On a host that does
   clean up (2026-12-01, KillUserProcesses yes, linger off): P3 FAILED, every holder gone
   10 s after the exec that started it ended. From 2.1.3-beta.26 (planning #489) the app
-  starts each holder on such a host, and on one whose logind gave the Check no answer,
-  with the `anchor` script (section 4), so the holder lives as long as that exec: the
+  starts each holder on such a host (not on one whose logind gave the Check no answer,
+  which keeps the one-shot `hold`) with the `anchor` script (section 4), so the holder
+  lives as long as that exec: the
   app keeps the exec's standard input open for the tab's life and ends it only once the
   holder ended and the session's folder went. Such a host keeps no session past its
   connection (no until-ended holder there; ADR-030 D13).

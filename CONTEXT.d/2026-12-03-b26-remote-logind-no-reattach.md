@@ -15,13 +15,14 @@ What changed (with the switch on; the old path is untouched and still taken with
   `openWhen` (ssh-exec.ts): it answers as soon as that line is out, with an `open` handle whose
   `close()` ends stdin and kills the ssh 5 s later if it is still running. Its sign-in lease ends
   at that answer, so a saved password or a live askpass token is not held for the tab's life.
-- **The route.** On a machine whose logind reads `on` or `unread`, every helper tab is
-  `anchored`; an unmarked SSH Persistent tab there takes the helper path with the away clock,
-  `noReattach` (not kept, no saved mark, not listed as kept). A restored unmarked tab goes through
-  the helper there too (no tmux session the app started there outlived its connection); only a
-  tab of the config that started on the usual path in this run holds the config there. `unknown`
-  (a record no Check of beta.19 or later wrote) keeps the usual path until a Check. A marked tab
-  on such a machine stays until-ended, as before.
+- **The route.** On a machine whose logind reads `on`, every helper tab is `anchored`; an
+  unmarked SSH Persistent tab there takes the helper path with the away clock, `noReattach` (not
+  kept, no saved mark, not listed as kept). A restored unmarked tab goes through the helper there
+  too (no tmux session the app started there outlived its connection); only a tab of the config
+  that started on the usual path in this run holds the config there. `unknown` (a record no Check
+  of beta.19 or later wrote) keeps the usual path until a Check. A marked tab on such a machine
+  stays until-ended, as before. (As first built, `unread` was routed as `on`; the review round,
+  2026-12-03-b26-remote-logind-review.md, put it back as it was, but for a Codex tab.)
 - **The session.** RemoteDriver (session.ts) holds the anchor for the tab's life, closes it last
   (after the folder's removal) and on every failure; an anchor that ends first ends the tab's
   session, and the tab and the log say why ("the connection that held it there was lost").
@@ -38,13 +39,11 @@ Not reached by the live check (named in ci.yml): a machine whose logind gave no 
 Claude Code or Codex tab's next start carrying on, the app's restore of such a tab, a link that
 drops on the network with neither end ended, and macOS or Windows machines.
 
-Open: the CI job's other sshds (2222, 2223) are UsePAM no, so their logins have no logind session
-and their Check reads `unread` (the probe reads the caller's own logind session); their tabs
-are now anchored too (the device, review, paste, password and sudo live files build their tabs
-with their own kind, not through the route). The card's line for an `unread` machine now names
-that case, and the known issue's workaround for it is UsePAM yes and a Check.
-An `unread` machine with no logind at all, or one reached through a UsePAM-no sshd, now runs SSH
-Persistent through the helper not kept where it used to keep tmux on the usual path. The
-renderer's keeper chip still reads an unmarked open tab as tmux. The helper itself is unchanged
-(no cargo on this host). The ADR-009 pass is deferred to pre-stable (planning #320): session.ts,
+Corrected by the review round (2026-12-03-b26-remote-logind-review.md): the build said here that the CI job's other sshds (2222,
+2223, UsePAM no) read `unread`, and the card and the known issue named "ssh logins that are not
+logind sessions" with UsePAM yes as the workaround. That was wrong: the Check's
+`loginctl show-session -p ... --value` names no session, so it reads the logind manager's own
+settings, and dispatched run 47007864093 recorded 2222 (UsePAM no) as kill no, linger yes, which
+reads `off`. An sshd's UsePAM changes nothing the Check reads; no surface names it now. The
+helper itself is unchanged (no cargo on this host). The ADR-009 pass is deferred to pre-stable (planning #320): session.ts,
 ssh-exec.ts, scripts.ts, route.ts, index.ts and machines.ts are on its list.
