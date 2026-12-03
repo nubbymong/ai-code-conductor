@@ -366,7 +366,7 @@ Claude and Codex.
   account cannot be made inactive, archived or removed because tabs use it,
   its line opens and names each one with **Go to**.
 - If an account's name or colour is changed both in CCC and in Claude's own
-  account list, its line on the Accounts page shows both and lets you pick one
+  account list, the top of the Accounts page shows both and lets you pick one
   (**Keep this app's** or **Use Claude Code's**).
 
 ### Managed Codex accounts and this computer's own sign-in

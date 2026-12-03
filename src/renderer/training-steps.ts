@@ -174,7 +174,7 @@ export const trainingSteps: TrainingStep[] = [
       'A line reading **Needs attention: signed in a different way than before** has a new kind of sign-in (say, an API key where it had a ChatGPT sign-in); **This is still my account**, on its open line, checks it again and confirms it',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Settings -> Accounts' },
+      { label: 'Providers', value: 'Settings -> Accounts (the Providers card)' },
       { label: 'Add a Codex account', value: 'The Accounts page -> Add account -> Codex account' },
       { label: 'First run', value: 'A fresh install asks: Which assistants will you use?' },
     ],

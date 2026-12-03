@@ -131,6 +131,10 @@ describe('the surfaces beside the entry name the Accounts page', () => {
   it('the guided tour step for the rail trigger names the page as the rail does', () => {
     const step = trainingSteps.find((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))!
     expect(step.howToTrigger!.find((t) => t.value === 'Click the person icon on the left rail')!.label).toBe('Accounts')
+    // The Providers step's first trigger says what Settings, Accounts is for now.
+    const providers = trainingSteps.find((s) => s.id === 'provider-accounts')!
+    expect(providers.howToTrigger!.find((t) => t.value === 'Settings -> Accounts (the Providers card)')!.label).toBe('Providers')
+    expect(providers.howToTrigger!.some((t) => t.label === 'Open' && t.value === 'Settings -> Accounts')).toBe(false)
   })
 
   it('has an Accounts card in the Feature Guide, and every surface names the page Accounts', () => {
@@ -150,5 +154,14 @@ describe('the surfaces beside the entry name the Accounts page', () => {
     expect(privacy).toContain('Opening the Accounts page sends nothing.')
     expect(privacy).toContain('For the Accounts page: only in the app\'s slow background check')
     expect(privacy).not.toMatch(/Account usage page/)
+  })
+
+  it('the README says a Codex account\'s sign-in has no date, and the user guide says where the name and colour conflict shows', () => {
+    const readme = read('README.md')
+    expect(readme).toContain('with its usage, its sign-in (for Claude Code, the date it must be signed in again by) and its claude.ai or chatgpt.com sign-in')
+    expect(readme).not.toContain('with its usage, when it must sign in again and its claude.ai')
+    const guide = read('docs/USER_GUIDE.md')
+    expect(guide).toContain('the top of the Accounts page shows both and lets you pick one')
+    expect(guide).not.toContain('its line on the Accounts page shows both')
   })
 })
