@@ -226,6 +226,27 @@ describe('the scrub on its own', () => {
     })
   })
 
+  it('a bare auth or key pair is scrubbed, a key ending in one too, and a word holding one is not', () => {
+    expect(scrubEvidence('[spawn] auth=abc123 key: "q1w2" x-auth=zzz ssh_key=hhh {"key":"v1"}', SCRUB))
+      .toBe('[spawn] auth=[redacted] key: "[redacted]" x-auth=[redacted] ssh_key=[redacted] {"key":"[redacted]"}')
+    const words = '[spawn] author=jane keyboard=us monkey=banana keys=3'
+    expect(scrubEvidence(words, SCRUB)).toBe(words)
+  })
+
+  it('an e-mail address is scrubbed, a scoped package\'s path is not', () => {
+    expect(scrubEvidence('[start] mail jane.doe+x@Example.co.uk and <a@b.io> and ssh://git@github.com/x', SCRUB))
+      .toBe('[start] mail [redacted] and <[redacted]> and ssh://[redacted]/x')
+    const path = '[path] C:\\x\\node_modules\\@types\\node.js and /x/node_modules/@types/node and @mention'
+    expect(scrubEvidence(path, SCRUB)).toBe(path)
+  })
+
+  it('another user\'s folder is taken whole when the name holds a space, and a following word is not taken for a name', () => {
+    expect(scrubEvidence('[path] C:\\Users\\Jane Doe\\bin and C:/Users/Mary Ann Smith/x and C:\\\\Users\\\\Jane Doe\\\\y', SCRUB))
+      .toBe('[path] C:\\Users\\<user>\\bin and C:/Users/<user>/x and C:\\\\Users\\\\<user>\\\\y')
+    expect(scrubEvidence('[path] cwd=C:\\Users\\bob into D:\\x and C:\\Users\\bob and then /srv/y', SCRUB))
+      .toBe('[path] cwd=C:\\Users\\<user> into D:\\x and C:\\Users\\<user> and then /srv/y')
+  })
+
   it('a long run of letters, with a key word in it or many, is scrubbed in bounded time', () => {
     const started = performance.now()
     const out = scrubEvidence(`[pty] ${'x'.repeat(1_500)}token=${'y'.repeat(6_000)}`, SCRUB)

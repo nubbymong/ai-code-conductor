@@ -60,8 +60,10 @@ function folderPattern(dir: string): RegExp {
 }
 
 /** A user's folder on Windows (C:\Users\<name>, a doubled backslash or a
- *  slash too) and on macOS or Linux (/Users/<name>, /home/<name>). */
-const WINDOWS_USER_FOLDER = /([A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+))([^\\/\s"'<>|:*?;,)\]]+)/gi
+ *  slash too) and on macOS or Linux (/Users/<name>, /home/<name>). A Windows
+ *  name may hold spaces (C:\Users\Jane Doe\x): the words after the first are
+ *  part of it when a separator follows them, else the name is its first word. */
+const WINDOWS_USER_FOLDER = /([A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+))((?:[^\\/\s"'<>|:*?;,)\]]+ )*[^\\/\s"'<>|:*?;,)\]]+(?=[\\/])|[^\\/\s"'<>|:*?;,)\]]+)/gi
 const POSIX_USER_FOLDER = /(^|[\s"'=(:;,[/])(\/(?:Users|home)\/)([^/\s"'<>|:;,)\]]+)/g
 
 /** Token-shaped values and what stands in their place, in order. */
@@ -74,8 +76,9 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(bearer)(\s+|[\\"']*\s*[:=]\s*[\\"']*)(?!\[redacted\])[^\s\\"',;}\]]+/gi, '$1$2[redacted]'],
   // key=value, key: value, "key":"value", where the key says what it is
   // (tried only where a key can begin, so a long run is not tried at every
-  // character).
-  [/(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|bearer|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|session[_-]?key)[A-Za-z0-9_.-]*[\\"']*\s*[:=]\s*)([\\"']*)(?!\[redacted\])[^\s\\"'&,;}\]]+/gi, '$1$2[redacted]'],
+  // character). A bare auth or key counts too, alone or as the last part of a
+  // key (x-auth, ssh_key), never inside a word (author, keyboard, monkey).
+  [/(?<![A-Za-z0-9_.-])((?:[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|bearer|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|session[_-]?key)[A-Za-z0-9_.-]*|(?:[A-Za-z0-9_.-]*[_.-])?(?:auth|key))[\\"']*\s*[:=]\s*)([\\"']*)(?!\[redacted\])[^\s\\"'&,;}\]]+/gi, '$1$2[redacted]'],
   // --token value, --api-key value.
   [/(?<![A-Za-z0-9-])(--?[A-Za-z0-9-]*(?:token|secret|password|bearer|api-?key)[A-Za-z0-9-]*)(\s+)(?![-[])[^\s"']+/gi, '$1$2[redacted]'],
   // Credentials known by their shape.
@@ -104,6 +107,10 @@ export const EVIDENCE_LINE_MAX = 2000
  *  kept. So the cut is made safe on its own (see scrubEvidence), and marked. */
 export const SCRUB_INPUT_MAX = 4 * EVIDENCE_LINE_MAX
 
+  // An e-mail address (a name is a person's). Tried only where its first word
+  // begins, and with no slash in it, so a scoped package's path
+  // (node_modules\@types\node.js) is not taken for one.
+  [/(?<![^\s@"'<>\\/])[^\s@"'<>\\/]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g, '[redacted]'],
 /** What a value's characters can be for the shape rules below (base64, base64
  *  url, hex, a JWT's dots, a key's dashes). */
 const TOKEN_CHAR = /[A-Za-z0-9+/_=.~-]/
