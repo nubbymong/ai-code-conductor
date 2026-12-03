@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T01:22:08.019Z",
-  "head": "7cd9278e2fb0c5f764b34a90bf9a20115bc4c01d",
-  "tree": "794ade047d0d10eaa6448bf79eb85fa58cf7ffd0",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-03T02:26:18.138Z",
+  "head": "4817fdb419b981655519c85a916dbb7251cd5af8",
+  "tree": "93623ec1a918d32c416e633ab33a4511c7627e6f",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4275,
-  "excludedFileCount": 709,
-  "scannedFileCount": 3566,
+  "trackedFileCount": 4277,
+  "excludedFileCount": 710,
+  "scannedFileCount": 3567,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1256,
-  "pathDigest": "0d71d90b700a050b80bda92c3569116486b8a0a0c0daad8185eac15ff7898850",
+  "matchedPathCount": 1261,
+  "pathDigest": "32b50dbd68ae0c064b411bc4d37fcd2b7ae88f7eb920ce9df8b91a99f03dd566",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 204
+      "lineCount": 205
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -2597,7 +2597,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 100
+      "lineCount": 101
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -2637,14 +2637,14 @@
         "P04",
         "P14"
       ],
-      "lineCount": 37
+      "lineCount": 40
     },
     {
       "path": "src/main/remote-helper/route.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 7
+      "lineCount": 9
     },
     {
       "path": "src/main/remote-helper/scripts.ts",
@@ -4121,7 +4121,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 216
+      "lineCount": 218
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4278,7 +4278,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 7
+      "lineCount": 10
     },
     {
       "path": "src/shared/sentinel-types.ts",
@@ -5248,7 +5248,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "tests/live/remote-paste.live.ts",
@@ -7959,6 +7959,13 @@
       "lineCount": 3
     },
     {
+      "path": "tests/unit/remote-helper/claude-remote-resume.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
       "predicates": [
         "P13"
@@ -7993,6 +8000,13 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/remote-helper/machines-logind.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/remote-helper/machines.test.ts",
       "predicates": [
         "P04",
@@ -8017,7 +8031,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 104
+      "lineCount": 110
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -8096,7 +8110,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 20
+      "lineCount": 25
     },
     {
       "path": "tests/unit/remote-helper/route-password.test.ts",
@@ -8105,6 +8119,13 @@
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/unit/remote-helper/route-persistent.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/remote-helper/route-plain-terminal.test.ts",
@@ -8737,6 +8758,13 @@
     },
     {
       "path": "tests/unit/renderer/insights-no-iframe.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/kept-by-helper-wording.test.tsx",
       "predicates": [
         "P13"
       ],
@@ -9925,6 +9953,13 @@
         "P13"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "tests/unit/shared/remote-logind-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/unit/shared/remote-sudo-surfaces.test.ts",

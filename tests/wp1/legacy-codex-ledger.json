@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "0d71d90b700a050b80bda92c3569116486b8a0a0c0daad8185eac15ff7898850",
-  "manifestHead": "7cd9278e2fb0c5f764b34a90bf9a20115bc4c01d",
+  "manifestPathDigest": "32b50dbd68ae0c064b411bc4d37fcd2b7ae88f7eb920ce9df8b91a99f03dd566",
+  "manifestHead": "4817fdb419b981655519c85a916dbb7251cd5af8",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11352,6 +11352,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/claude-remote-resume.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #489 review) test: a Claude Code tab through the remote session helper resumes the conversation its hook events named, by its id, only in the folder it ran in, and a save writes it; Codex is named only as the provider that already resumes by id, nothing of Codex is started (WP1.38, WP1.68); tests/unit/remote-helper/claude-remote-resume.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
       "predicates": [
         "P13"
@@ -11396,6 +11406,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 1.2 test (aicc_planning#437, its second fix round): a real Node process stands in for ssh, closes its output, then exits 3; the bridge stream keeps that exit status, so a kept tab whose holder is gone says so at its first try; its child's HOME, USERPROFILE, APPDATA, LOCALAPPDATA, CLAUDE_CONFIG_DIR and CODEX_HOME all point at its own temp folder; no provider name compared (WP1.68); tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
       "note": "P04 and P13: the child's CODEX_HOME isolation only; nothing of Codex started; HOST QUARANTINE (CI and VM only)"
+    },
+    {
+      "path": "tests/unit/remote-helper/machines-logind.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.19 test, changed 2.1.3-beta.26 (planning #489 review): the card's note for SSH Persistent tabs on a machine whose logind gave the Check no answer names a Codex one there as not kept; nothing of Codex is started (WP1.68); tests/unit/remote-helper/machines-logind.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/remote-helper/machines.test.ts",
@@ -11548,6 +11568,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 (planning #487) test: the route of a Claude Code or Codex SSH tab whose config keeps a password, through the remote session helper with the app's askpass where its sign-in can run, and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) with the reason it cannot run; the Add list offers such a config by the same rule (WP1.38, WP1.68); tests/unit/remote-helper/route-password.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-persistent.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.19 test, changed 2.1.3-beta.26 (planning #489 review): the route of an SSH Persistent tab by its machine's logind read; the card's note names a Codex one as not kept where logind gave no answer; nothing of Codex is started (WP1.38, WP1.68); tests/unit/remote-helper/route-persistent.test.ts",
       "note": ""
     },
     {
@@ -12424,6 +12454,16 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/kept-by-helper-wording.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.19 section 1.2 test, changed 2.1.3-beta.26 (planning #489 review): the header pill and the persistence chip of a tab through the helper that is held by a connection or not kept; a Codex one is named in a test name only, nothing of Codex is started (WP1.68); tests/unit/renderer/kept-by-helper-wording.test.tsx",
       "note": ""
     },
     {
@@ -14080,6 +14120,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/remote-logind-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #489) test, changed by its review: the user-facing text for SSH Persistent tabs on a machine whose logind ends your processes at logout (the Feature Guide, the switch text, the route points, the tip and the user guide), a Codex session named where it goes through the helper not kept, and no surface naming UsePAM (WP1.68); tests/unit/shared/remote-logind-surfaces.test.ts",
       "note": ""
     },
     {
