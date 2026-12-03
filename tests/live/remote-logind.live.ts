@@ -38,11 +38,13 @@
  * Claude Code 2.1.332 tab held by the anchor, as the app launches an SSH
  * Persistent one there (remoteLaunchOf, the away clock, anchored), on a
  * config folder of the run's own pointed at probe P11's model stand-in on
- * this computer's loopback: its prompt still reads 15 s after its start, a
- * turn there reaches the model, and its hook events name its conversation
- * (the package's conversationOf); then its next start, launched as a
- * reconnect is (resumes, with that id: --resume <id>), whose first turn
- * reaches the model carrying the earlier one; Remove.
+ * this computer's loopback: its prompt still reads 15 s after its start,
+ * where its start's SessionStart names no conversation to resume (planning
+ * #489's recheck, F4), a turn there reaches the model, and its hook events
+ * name its conversation (the package's conversationOf), whose transcript is
+ * then on the machine (its companion folder a reading); then its next
+ * start, launched as a reconnect is (resumes, with that id: --resume <id>),
+ * whose first turn reaches the model carrying the earlier one; Remove.
  *
  * What it cannot reach (each named in the job's comment): a machine whose
  * logind gave the Check no answer (the runner has loginctl and logind; that
@@ -100,6 +102,9 @@ let claude = ''
 let hostDir = ''
 /** The conversation the Claude Code tab's hook events named (the package's conversationOf). */
 let conversation: string | null = null
+/** planning #489's recheck (F4): the conversation each SessionStart named,
+ *  whatever conversationOf made of it, for the readings. */
+const started: string[] = []
 const claudeTabs: RemoteHelperPty[] = []
 
 let target: SshTarget
@@ -199,7 +204,10 @@ function put(file: string, text: string): void {
 const claudeSignals: RemoteSignalDeps = {
   toolsServed: () => false,
   status: () => {},
-  event: (_id, e) => { const id = claudeRemoteConversation(e.payload); if (id) conversation = id },
+  event: (_id, e) => {
+    if (e.kind === 'SessionStart' && typeof e.payload.session_id === 'string') started.push(e.payload.session_id)
+    const id = claudeRemoteConversation(e.payload); if (id) conversation = id
+  },
   serve: () => false,
   ended: () => {},
 }
@@ -423,9 +431,22 @@ describe('a machine whose logind ends a login\'s processes at its end (planning 
       expect(runsHere(anchor!)).toBe(true)
       note('claude-after-15s', await screenText(pty))
       expect(await claudeScreen(pty)).toBe('ready')
+      // planning #489's recheck (F4): its start's SessionStart names a
+      // conversation before any transcript of it (the reading says whether
+      // one was there), so it names none for a resume; a turn's event does.
+      const ids = started.filter((s) => /^[0-9a-f-]{36}$/i.test(s))
+      note('claude-session-start', started)
+      note('claude-transcript-at-start', ids.map((s) => sshRun(`ls ${quoted(hostDir)}/config/projects/*/${s}.jsonl 2>/dev/null; echo "TRANSCRIPT:$?"`).out))
+      expect(ids.length, 'its start\'s SessionStart').toBeGreaterThan(0)
+      expect(conversation).toBeNull()
       await turn(pty, 'p11 probe logind-first-1', 'logind-first-1', 'the turn to reach the model')
       await until('a hook event to name its conversation', () => conversation !== null, 60_000, 250)
       note('claude-conversation', conversation)
+      // The conversation it names has its transcript on the machine, which
+      // `--resume <id>` reads; whether its companion folder is there too
+      // (src/main/logging/companion-dir.ts) is a reading for the next step.
+      await until('its transcript on the machine', () => sshRun(`ls ${quoted(hostDir)}/config/projects/*/${conversation}.jsonl`).code === 0, 30_000, 1000)
+      note('claude-companion', sshRun(`ls -d ${quoted(hostDir)}/config/projects/*/${conversation} 2>/dev/null; echo "COMPANION:$?"`).out)
     } finally {
       pty.kill()
       await pty.ended
