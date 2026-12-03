@@ -1119,7 +1119,8 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
  * Section 3.1.4: a sign-in tab. The CLI's own sign-in runs in the account's
  * folder on the tab's machine (made at its start: scripts.ts `account
  * make`), through the session helper as a plain SSH tab (the away clock, no
- * tmux, no mark), with no status line, hooks or tools. It never takes the
+ * tmux, no mark; planning #489: anchored where the route says so, as a plain
+ * SSH tab is), with no status line, hooks or tools. It never takes the
  * usual path: when the helper cannot take it, it starts nothing and says
  * why. Its end (the sign-in done, given up, or the tab closed) reads the
  * machine again and tells the renderer the account's state there: signed in
@@ -1162,11 +1163,15 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     const signIn = { ...(held.email ? { email: held.email } : {}), ...(held.method ? { method: held.method } : {}) }
     // A sign-in starts its CLI's sign-in, never the config's post-connect command (planning #486).
     const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { configDir: accountFolder(m, profileId), signIn })
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', account: { profileId, via, signIn: true }, log: d.log })
+    // planning #489's review (MAJOR): on a machine whose logind ends a
+    // login's processes, its holder starts from an exec kept open for it, as
+    // every other tab's there: the one-shot hold's holder is gone 10 s after
+    // its exec ends (P3), before any sign-in could finish.
+    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true }, log: d.log })
   } catch (err) {
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)
   }
-  d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}`)
+  d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })

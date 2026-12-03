@@ -27,6 +27,7 @@ import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemot
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -159,6 +160,8 @@ function answer(c: ExecCall): FakeAnswer {
     }
     case 'remove': return { stdout: deviceGone ? result(n, { gone: 'yes' }) : result(n, {}) }
     case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    // planning #489: the anchored hold (a machine whose logind ends a login's processes), held open.
+    case 'anchor': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
     case 'reads': return { stdout: result(n, { f0: `ok ${Buffer.from(JSON.stringify({ apiKeyHelper: '/bin/key', theme: 'dark' })).toString('hex')}` }) }
     case 'files': case 'unsession': return { stdout: result(n, {}) }
@@ -335,6 +338,34 @@ describe('a sign-in tab (3.1.4)', () => {
     expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org' })
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
+  })
+
+  // planning #489's review (MAJOR): on a machine whose logind ends a login's
+  // processes (KillUserProcesses yes), the one-shot hold's holder is gone 10 s
+  // after its exec ends (P3), so a sign-in there could never finish. Its
+  // holder starts from the anchored hold, as every other tab's there, and the
+  // exec stays open until the sign-in ends.
+  it('on a machine whose logind ends a login\'s processes: its holder from the anchored hold, never the one-shot hold, open until the sign-in ends', async () => {
+    const on: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+    plugIn({ findByTarget: () => on, get: () => on, list: () => [on], installId: () => INSTALL } as unknown as RemoteMachines)
+    folders.delete('profile-personal')
+    const id = 'signin-anchored'
+    const pty = start(id, { profileId: 'profile-personal', remoteAccountSignIn: true }) as IPty & { anchorPid?: number }
+    await until(() => launchOf() !== null)
+    try {
+      expect(ssh.scripts()).toEqual(['account', 'anchor', 'bridge'])
+      expect(ssh.scripts()).not.toContain('hold')
+      const anchor = ssh.children[ssh.calls.findIndex((c) => c.script === 'anchor')]
+      expect(anchor.exitCode).toBeNull()
+      expect(pty.anchorPid).toBe(anchor.pid)
+      expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
+      expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: the sign-in of profile-personal on dev@rocky.lan:22`) && l.endsWith(', held by a connection kept open for it'))).toBe(true)
+      holder.exitChild(0)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      await until(() => anchor.exitCode !== null)
+    } finally {
+      forgetRemoteHelperTab(id)
+    }
   })
 
   // 2.1.3-beta.26 (planning #486's review fix round, MINOR): a sign-in tab may
