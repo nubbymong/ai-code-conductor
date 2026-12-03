@@ -30,7 +30,7 @@ import {
 
 interface InsightsPageProps {
   /** Switch to the sessions view. Re-auth opens a login shell session, so the
-   *  user has to be taken to it — same contract AccountUsagePanel uses. */
+   *  user has to be taken to it — same contract the Accounts page uses. */
   onNavigateToSessions?: () => void
 }
 
@@ -340,8 +340,8 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
   const reauthAccount = useReauthAccount()
   const handleReauth = (entry: ReauthEntry): void => {
     if (entry.provider === 'codex') {
-      // A Codex account signs in again from Settings, Accounts.
-      window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
+      // A Codex account signs in again from its line on the Accounts page.
+      window.dispatchEvent(new CustomEvent('app:openAccounts'))
       return
     }
     const profile = profiles.find((p) => p.id === entry.id)

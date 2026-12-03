@@ -1,0 +1,349 @@
+// @vitest-environment jsdom
+//
+// The Accounts page (nubbymong/aicc_planning#499) drawn from the seven
+// fixture states: the groups (#510), one line open at a time, Escape, a single
+// account open by itself, the empty page, a failed account list, the
+// profiles' provider off, the first drawing; and the neatness pass as the
+// page's structure states it (four columns, one gutter, the name line holds
+// the name and the plan, the provider mark only when both providers show, a
+// parked line dims its words but never Make active, "Anthropic Console" short
+// on the line, every open-part row on the one label track).
+//
+// The actions are fakes here; accounts-row-actions.test.tsx binds them to the
+// app's bridge.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { AccountsPage, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
+import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
+import { FORM_LABEL_TRACK } from '../../../src/renderer/components/accounts/usage-parts'
+import { CLAUDE_OFF_USAGE_LINE } from '../../../src/renderer/components/accounts/usage-parts'
+import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
+import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import {
+  NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, profilesOffSeed, readingSeed, troubleSeed, pid, rid, profileKey, registryKey, type Seed,
+} from './fixtures/accounts-page-seeds'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const OK: ActionResult = { ok: true }
+function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActions {
+  return {
+    setSort: vi.fn(), setProvider: vi.fn(), addAccount: vi.fn(), signInAgain: vi.fn(),
+    setActive: vi.fn(async () => OK), rename: vi.fn(async () => null), recolour: vi.fn(async () => null),
+    makeReviewer: vi.fn(async () => OK), makeDefault: vi.fn(async () => OK), checkSignIn: vi.fn(async () => OK),
+    signOut: vi.fn(async () => OK), remove: vi.fn(async () => OK), setAuthMethod: vi.fn(async () => OK),
+    webSignIn: vi.fn(async () => OK), webSignOut: vi.fn(async () => OK), openArtifacts: vi.fn(async () => OK),
+    openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),
+    ...over,
+  }
+}
+
+let container: HTMLDivElement
+let root: Root
+let width = 0
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  resetAccountsPageMemory()
+  width = 0
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return (this as HTMLElement).dataset?.testid === 'accounts-body' ? width : 0 } })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  document.body.innerHTML = ''
+  delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+  vi.useRealTimers()
+})
+
+async function draw(s: Seed, actions: AccountsPageActions = fakeActions(), opts: { wide?: boolean; shown?: boolean } = {}) {
+  width = opts.wide ? WIDE_FROM_PX : 900
+  const { initialOpen, reloadProfiles: _r, ...data } = s
+  await act(async () => {
+    root.render(<TabOnScreen shown={opts.shown ?? true}><AccountsPage data={data} actions={actions} initialOpen={initialOpen} /></TabOnScreen>)
+  })
+  await act(async () => { await Promise.resolve() })
+  return actions
+}
+const all = (id: string, r: ParentNode = container) => [...r.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
+const one = (id: string, r: ParentNode = container) => r.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const rowOf = (key: string) => all('accounts-row').find((r) => r.dataset.accountKey === key)!
+const names = (r: ParentNode = container) => all('accounts-name', r).map((e) => e.textContent)
+const click = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click() }) }
+async function pickMenu(row: HTMLElement, key: string) {
+  await click(one('accounts-menu', row))
+  await click(document.body.querySelector(`[data-testid="accounts-menu-${key}"]`))
+}
+
+describe('the groups: In use, Not in use, Not usable now (#510)', () => {
+  it('each line in its group, the groups in that order, most room first in Not in use', async () => {
+    await draw(ownerSeed())
+    const bands = all('accounts-band-heading').map((h) => one('accounts-band-title', h)!.textContent)
+    expect(bands).toEqual(['In use', 'Not in use', 'Not usable now'])
+    const sections = [...container.querySelectorAll('section')]
+    expect(names(sections[0])).toEqual(['Work', 'Studio', 'Build'])
+    expect(names(sections[1])).toEqual(['Family', 'Research', 'Lab', 'Hobby', 'Personal'])
+    expect(names(sections[2])).toEqual(['Client A', 'Client C', 'Teaching'])
+  })
+
+  it('the summary names the free account with the most room; each group heading is its title and one quiet phrase', async () => {
+    await draw(ownerSeed())
+    expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, 0% of 5h and 18% of the week used.')
+    const h = all('accounts-band-heading')[0]
+    expect(one('accounts-band-count', h)!.textContent).toBe('3 · a session is open on it now')
+    // Neatness 8: summary 28, column headings 24, group heading 32.
+    expect(one('accounts-summary')!.className).toContain('h-7')
+    expect(one('accounts-columns')!.className).toContain('h-6')
+    expect(h.className).toContain('h-8')
+  })
+
+  it('a line keeps its place while readings arrive (the first drawing has no groups), and the page says it is reading', async () => {
+    await draw(readingSeed())
+    expect(all('accounts-band-heading')).toHaveLength(0)
+    expect(one('accounts-summary')!.textContent).toBe('Reading each account’s usage…')
+    expect(all('accounts-meters-pending').length).toBeGreaterThan(5)
+    expect(one('accounts-unavailable')).toBeNull()
+  })
+})
+
+describe('one line open at a time', () => {
+  it('the seed\'s line opens first; opening another closes it; Escape closes the open one', async () => {
+    await draw(ownerSeed())
+    expect(all('accounts-open')).toHaveLength(1)
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
+    expect(rowOf(profileKey('stud10')).dataset.open).toBe('true')
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(all('accounts-open')).toHaveLength(0)
+  })
+
+  it('Escape does nothing while the page is behind another tab', async () => {
+    await draw(ownerSeed(), fakeActions(), { shown: false })
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(all('accounts-open')).toHaveLength(1)
+  })
+
+  it('a single account is open by itself, with no summary and no group note', async () => {
+    await draw(firstSeed())
+    expect(all('accounts-open')).toHaveLength(1)
+    expect(one('accounts-summary')).toBeNull()
+    expect(one('accounts-band-note')).toBeNull()
+  })
+})
+
+describe('whole-page states', () => {
+  it('no accounts: one sentence and Add account in the middle', async () => {
+    const actions = await draw(emptySeed())
+    expect(one('accounts-empty')!.textContent).toContain('No accounts yet')
+    expect(all('accounts-row')).toHaveLength(0)
+    // Both providers can add: the menu offers each by name.
+    expect(all('accounts-add')).toHaveLength(1)
+    expect(one('accounts-empty')!.contains(one('accounts-add'))).toBe(true)
+    await click(one('accounts-add'))
+    expect(document.body.querySelector('[data-testid="accounts-add-codex"]')!.textContent).toBe('Codex account')
+    await click(document.body.querySelector('[data-testid="accounts-add-claude"]'))
+    expect(actions.addAccount).toHaveBeenCalledWith('claude')
+  })
+
+  it('a failed account list: the reason and Try again; the registry\'s lines still show', async () => {
+    const actions = await draw(loadErrorSeed())
+    expect(one('accounts-load-error')!.textContent).toBe('Could not load your accounts. EBUSY: resource busy or locked' + 'Try again')
+    expect(names()).toEqual(['Build'])
+    await click(one('accounts-load-error')!.querySelector('button'))
+    expect(actions.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('the profiles\' provider off: the one line saying so, and the registry\'s lines', async () => {
+    await draw(profilesOffSeed())
+    expect(one('accounts-claude-off')!.textContent).toBe(CLAUDE_OFF_USAGE_LINE)
+    expect(names().sort()).toEqual(['Build', 'Fresh', 'Metered'])
+  })
+
+  it('the foot: Tokenomics, and the archived and unfinished Settings still manages', async () => {
+    const actions = await draw(ownerSeed())
+    await click([...one('accounts-foot')!.querySelectorAll('button')].find((b) => b.textContent === 'Tokenomics')!)
+    expect(actions.openTokenomics).toHaveBeenCalledTimes(1)
+    expect(one('accounts-leftovers')!.textContent).toBe('2 archived, 1 unfinished setup. Manage in Settings, Accounts.')
+    await click(one('accounts-leftovers')!.querySelector('button'))
+    expect(actions.openAccountsSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the neatness pass, as the page is built', () => {
+  it('four columns (no Setup token column yet), and two layouts: wide from WIDE_FROM_PX, folded below it', async () => {
+    await draw(ownerSeed(), fakeActions(), { wide: true })
+    expect(one('accounts-body')!.dataset.layout).toBe('wide')
+    expect(all('accounts-columns')[0].children).toHaveLength(5)
+    expect(['account', 'usage', 'sign-in', 'web'].map((k) => one(`accounts-column-${k}`)!.textContent)).toEqual(['Account', 'Usage', 'Sign-in', 'Web session'])
+    expect(container.textContent).not.toMatch(/Setup token|Lend/)
+    act(() => root.unmount())
+    root = createRoot(container)
+    await draw(ownerSeed(), fakeActions(), { wide: false })
+    expect(one('accounts-body')!.dataset.layout).toBe('narrow')
+    expect(one('accounts-column-sign-in')!.textContent).toBe('Sign-ins')
+    expect(one('accounts-column-web')).toBeNull()
+  })
+
+  it('the Account heading, the names and the group titles share one left edge: the 34 px gutter', async () => {
+    await draw(ownerSeed())
+    expect(one('accounts-column-account')!.className).toContain('pl-[34px]')
+    expect(all('accounts-band-heading')[0].className).toContain('pl-[34px]')
+    for (const cell of all('accounts-account-cell')) expect(cell.className).toContain('pl-[34px]')
+  })
+
+  it('the name line holds the name and the plan only; the provider mark leads the email line, only when both providers show', async () => {
+    await draw(ownerSeed())
+    const work = rowOf(profileKey('w0rk'))
+    const nameLine = one('accounts-row-toggle', work)!.parentElement!
+    expect(nameLine.textContent).toBe('WorkUltra')
+    expect(one('accounts-subline', work)!.querySelector('svg')).not.toBeNull()
+    expect(one('accounts-roles', work)!.textContent).toBe('w***@example.com · Primary · Reviewer · 2 running')
+    act(() => root.unmount())
+    root = createRoot(container)
+    await draw(firstSeed())
+    expect(one('accounts-subline')!.querySelector('svg')).toBeNull()
+  })
+
+  it('a parked line dims its account and sign-in cells, never its Make active button', async () => {
+    await draw(ownerSeed())
+    const teaching = rowOf(profileKey('t3ach'))
+    expect(one('accounts-account-cell', teaching)!.className).toContain('opacity-60')
+    expect(one('accounts-sign-in-cell', teaching)!.parentElement!.className).toContain('opacity-60')
+    const make = one('accounts-make-active', teaching)!
+    for (let e: HTMLElement | null = make; e && e !== teaching; e = e.parentElement) expect(e.className).not.toContain('opacity-60')
+  })
+
+  it('"Anthropic Console (API billing)" reads "Anthropic Console" on the line; the picker keeps the full label', async () => {
+    const actions = await draw(troubleSeed())
+    const research = rowOf(profileKey('res3arch'))
+    expect(one('accounts-auth-method', research)!.textContent).toBe('Anthropic Console')
+    await click(one('accounts-auth-method-change', research))
+    const select = one('accounts-auth-method-select', research) as HTMLSelectElement
+    expect([...select.options].map((o) => o.textContent)).toContain('Anthropic Console (API billing)')
+    await act(async () => { select.value = 'claudeai'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(actions.setAuthMethod).toHaveBeenCalledWith(pid('res3arch'), 'claudeai')
+  })
+
+  it('the open part is one form: every row on the one label track, a hairline above it', async () => {
+    await draw(ownerSeed())
+    const open = one('accounts-open')!
+    expect(open.className).toContain('border-t')
+    const rows = [...open.querySelectorAll('[data-form-row]')] as HTMLElement[]
+    expect(rows.length).toBeGreaterThanOrEqual(7)
+    for (const r of rows) expect(r.className).toContain(FORM_LABEL_TRACK)
+    expect(FORM_LABEL_TRACK).toBe('grid-cols-[96px_minmax(0,1fr)]')
+    expect(rows.map((r) => r.firstElementChild!.textContent)).toEqual(['Name and colour', 'Status', 'Running', 'Credits', 'Readings', 'Claude Code', 'claude.ai', 'Other machines'])
+    expect(one('accounts-other-machines', open)!.textContent).toContain('Claude Code signs in on the machine the first time a tab opens there')
+  })
+})
+
+describe('an open line\'s actions reach the page\'s actions with the line\'s own account', () => {
+  it('Sign in again, the web session\'s buttons, and Make inactive', async () => {
+    const actions = await draw(ownerSeed())
+    const work = rowOf(profileKey('w0rk'))
+    const key = { providerId: 'claude', id: pid('w0rk'), source: 'profile' }
+    await click(one('accounts-sign-in-again', work))
+    expect(actions.signInAgain).toHaveBeenCalledWith(key, undefined)
+    await click(one('accounts-open-artifacts', work))
+    expect(actions.openArtifacts).toHaveBeenCalledWith(key)
+    await click(one('accounts-web-sign-out', work))
+    expect(actions.webSignOut).toHaveBeenCalledWith(key)
+    // The primary is always active: no Make inactive.
+    expect(one('accounts-make-inactive', work)).toBeNull()
+    await click(one('accounts-row-toggle', rowOf(profileKey('res3arch'))))
+    const research = rowOf(profileKey('res3arch'))
+    await click(one('accounts-web-sign-in', research))
+    expect(actions.webSignIn).toHaveBeenCalledWith({ providerId: 'claude', id: pid('res3arch'), source: 'profile' })
+    await click(one('accounts-make-inactive', research))
+    expect(actions.setActive).toHaveBeenCalledWith({ providerId: 'claude', id: pid('res3arch'), source: 'profile' }, false)
+  })
+
+  it('a refusal opens the line and names the tabs that hold the account', async () => {
+    const actions = fakeActions({ setActive: vi.fn(async () => ({ ok: false as const, message: 'In use.', sessions: ['landing-page'] })) })
+    await draw(ownerSeed(), actions)
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    const studio = rowOf(profileKey('stud10'))
+    await click(one('accounts-make-inactive', studio))
+    await act(async () => { await Promise.resolve() })
+    expect(one('accounts-row-message', studio)!.textContent).toBe('Studio can’t be made inactive while these use it: landing-page.')
+    expect(one('accounts-row-message', studio)!.getAttribute('role')).toBe('alert')
+  })
+
+  it('a registry account: Check sign-in shows its answer quietly; chatgpt.com\'s Sign out', async () => {
+    const actions = fakeActions({ checkSignIn: vi.fn(async () => ({ ok: true as const, note: 'Still signed in.' })) })
+    await draw(ownerSeed(), actions)
+    await click(one('accounts-row-toggle', rowOf(registryKey(1))))
+    const build = rowOf(registryKey(1))
+    await click(one('accounts-check-sign-in', build))
+    await act(async () => { await Promise.resolve() })
+    expect(actions.checkSignIn).toHaveBeenCalledWith({ providerId: 'codex', id: rid(1), source: 'registry' })
+    expect(one('accounts-row-message', build)!.textContent).toBe('Still signed in.')
+    await click(one('accounts-web-sign-out', build))
+    expect(actions.webSignOut).toHaveBeenCalledWith({ providerId: 'codex', id: rid(1), source: 'registry' })
+  })
+
+  it('the menu: Sign in again now and Remove (asked first) for a profile; Make reviewer; a registry account\'s Make default, Sign out and Archive', async () => {
+    const actions = await draw(ownerSeed())
+    const studio = rowOf(profileKey('stud10'))
+    await pickMenu(studio, 'sign-in-now')
+    expect(actions.signInAgain).toHaveBeenCalledWith({ providerId: 'claude', id: pid('stud10'), source: 'profile' }, undefined)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    await pickMenu(rowOf(profileKey('res3arch')), 'remove')
+    expect(actions.remove).not.toHaveBeenCalled()
+    await pickMenu(rowOf(profileKey('res3arch')), 'remove')
+    expect(confirm).toHaveBeenCalledWith('Remove this account from AI Code Conductor? Your Claude login is not affected.')
+    expect(actions.remove).toHaveBeenCalledWith({ providerId: 'claude', id: pid('res3arch'), source: 'profile' })
+    await pickMenu(rowOf(profileKey('res3arch')), 'make-reviewer')
+    expect(actions.makeReviewer).toHaveBeenCalledWith({ providerId: 'claude', id: pid('res3arch'), source: 'profile' })
+    // The primary cannot be removed.
+    await click(one('accounts-menu', rowOf(profileKey('w0rk'))))
+    expect(document.body.querySelector('[data-testid="accounts-menu-remove"]')).toBeNull()
+  })
+
+  it('a registry account\'s menu', async () => {
+    const s = ownerSeed()
+    const second = { ...s.accounts!.accounts.find((a) => a.id === rid(1))!, id: rid(7), isProviderDefault: false, identityId: 'ident-c0de0007' }
+    // An inactive one, which Archive is offered for.
+    const third = { ...second, id: rid(8), lifecycle: 'inactive' as const, identityId: 'ident-c0de0008' }
+    const seeded: Seed = { ...s, accounts: { ...s.accounts!, accounts: [...s.accounts!.accounts, second, third], identities: [...s.accounts!.identities, { id: 'ident-c0de0007', friendlyName: 'Spare', colourKey: 'rose' }, { id: 'ident-c0de0008', friendlyName: 'Old', colourKey: 'plum' }] } }
+    const actions = await draw(seeded)
+    const spare = rowOf(registryKey(7))
+    const key = { providerId: 'codex', id: rid(7), source: 'registry' }
+    await pickMenu(spare, 'make-default')
+    expect(actions.makeDefault).toHaveBeenCalledWith(key)
+    await pickMenu(spare, 'sign-out')
+    expect(actions.signOut).toHaveBeenCalledWith(key)
+    await pickMenu(spare, 'make-reviewer')
+    expect(actions.makeReviewer).toHaveBeenCalledWith(key)
+    // Archive: an inactive account, never an active one.
+    await click(one('accounts-menu', spare))
+    expect(document.body.querySelector('[data-testid="accounts-menu-archive"]')).toBeNull()
+    await click(one('accounts-menu', spare))
+    await pickMenu(rowOf(registryKey(8)), 'archive')
+    expect(actions.remove).toHaveBeenCalledWith({ providerId: 'codex', id: rid(8), source: 'registry' })
+  })
+
+  it('the header: Add account by provider, the provider filter and the sort', async () => {
+    const actions = await draw(ownerSeed())
+    await click(one('accounts-add'))
+    await click(document.body.querySelector('[data-testid="accounts-add-codex"]'))
+    expect(actions.addAccount).toHaveBeenCalledWith('codex')
+    await click([...one('accounts-sort')!.querySelectorAll('button')].find((b) => b.textContent === 'Weekly')!)
+    expect(actions.setSort).toHaveBeenCalledWith('weekly')
+    await click([...one('accounts-provider')!.querySelectorAll('button')].find((b) => b.textContent === 'Codex')!)
+    expect(actions.setProvider).toHaveBeenCalledWith('codex')
+  })
+
+  it('on macOS a second Claude Code account cannot be added (its Keychain holds one sign-in)', async () => {
+    const actions = await draw({ ...firstSeed(), platform: 'darwin' })
+    expect(one('accounts-add')).toBeNull()
+    expect(actions.addAccount).not.toHaveBeenCalled()
+  })
+})

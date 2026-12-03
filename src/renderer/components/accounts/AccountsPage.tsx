@@ -1,43 +1,38 @@
 // The Accounts page (nubbymong/aicc_planning#499): every account on one calm
 // screen, one line each, in the Account usage page's bands (In use, Not in
-// use, Not usable now). A line reads across Account, Usage, Sign-in, Web
-// session and Setup token; opening it shows what manages each, under that
-// column. No machine is named here: Machines is its own page, any machine
-// can use any account, and signing in on a machine happens there, when a tab
-// first opens on it.
+// use, Not usable now). A line reads across Account, Usage, Sign-in and Web
+// session; opening it shows what manages it. No machine is named here:
+// Machines is its own page, any machine can use any account, and signing in
+// on a machine happens there, when a tab first opens on it.
 //
 // Presentational: what it shows and what it asks for come in as props
-// (model.ts). The page never fetches; it reads the clock at each render.
+// (model.ts; AccountsRoute.tsx binds them to the app). The page never
+// fetches; it reads the clock at each render.
+//
+// The head is three short bands before the first account: the summary
+// (28 px), the column headings (24 px) and the first group's heading (32 px).
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageFrame from '../PageFrame'
 import { useRenderEvery } from '../../hooks/useRenderEvery'
+import { useRenderAtNextReset } from '../../hooks/useRenderAtNextReset'
 import type { ProviderId } from '../../../shared/providers'
 import {
   arrangeCards, filterEntries, mostRoomDetail, resolveUsageProviderFilter, resolveUsageSort, USAGE_SORT_KEYS, USAGE_SORT_LABEL,
   type UsageBand, type UsageGridEntry, type UsageProviderFilter, type UsageSortKey,
 } from '../../utils/accountUsageGrid'
-import { providerView, selectProviderAccounts } from '../../stores/providerAccountsStore'
+import { managedListProviders, providerView } from '../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../provider-names'
 import { RowMenu } from '../ui/RowMenu'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
-import { RowButton } from '../settings/accounts/accounts-ui'
-import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MetersPending, RENEWAL_BODY, Segmented } from './usage-parts'
-import { leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
-import { LEDGER_INSET, LEDGER_TRACKS, LedgerRow, type LedgerLayout } from './LedgerRow'
-import { DeleteTokenDialog, SetupTokenDialog } from './TokenDialogs'
+import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RENEWAL_BODY, Segmented } from './usage-parts'
+import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
+import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
+import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
-const MUTED = 'var(--text-muted)'
 /** Lines' ages move on while the page stays open. */
 const AGE_TICK_MS = 30_000
-/** The page body's width (its padding included) where each layout takes over,
- *  chosen so every sign-in layer of the open part keeps its state and actions
- *  on one line at any width (the longest, the ChatGPT account's three parts,
- *  needs about 275px): from the first up the wide columns give the layers
- *  that; below it the three sign-in columns fold into one (narrow); below the
- *  second, the layers take a row under the usage notes (compact). */
-const WIDE_FROM_PX = 1150
-const COMPACT_BELOW_PX = 920
+export { WIDE_FROM_PX } from './layout'
 
 /** "How readings work" on this page: the renewal line, ending with where this
  *  page shows the date (its Sign-in column; it has no countdown of its own). */
@@ -46,7 +41,7 @@ export const ACCOUNTS_RENEWAL_LINE = `${RENEWAL_BODY} The Sign-in column shows t
 /** Not in use's note when the group holds one line: nothing to sort. */
 const FREE_NOTE_ALONE = 'free to start on'
 
-/** The person mark the rail's Accounts button shows. */
+/** The person mark the rail's Accounts button and the page's title show. */
 export const peopleIcon = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="12" cy="8" r="3.25" />
@@ -54,10 +49,11 @@ export const peopleIcon = (
   </svg>
 )
 
-/** The open line, kept while the app runs, so coming back finds it open. */
+/** The open line and where each line stood, kept while the app runs (never
+ *  saved), so coming back finds the page as it was left. */
 const memory: { open: string | null | undefined; basis: UsageGridEntry[] | null } = { open: undefined, basis: null }
 
-/** For the mockup's seed switch: start the next drawing afresh. */
+/** Start the next drawing afresh (tests, the harness's seed switch). */
 export function resetAccountsPageMemory(): void {
   memory.open = undefined
   memory.basis = null
@@ -70,6 +66,8 @@ export interface AccountsPageProps {
   theme?: 'dark' | 'light'
   /** The line open when the page first draws (with one account, it is open). */
   initialOpen?: string | null
+  /** Slots for later stages (LedgerRow.tsx). */
+  slots?: LedgerRowSlots
 }
 
 function useLayout(ref: React.RefObject<HTMLDivElement | null>): LedgerLayout {
@@ -77,7 +75,7 @@ function useLayout(ref: React.RefObject<HTMLDivElement | null>): LedgerLayout {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const measure = () => setLayout(el.clientWidth >= WIDE_FROM_PX ? 'wide' : el.clientWidth >= COMPACT_BELOW_PX ? 'narrow' : 'compact')
+    const measure = () => setLayout(el.clientWidth >= WIDE_FROM_PX ? 'wide' : 'narrow')
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
@@ -112,7 +110,7 @@ function ReadingsNote() {
       {open && (
         <span
           role="note"
-          className="absolute bottom-full left-0 mb-1.5 w-[340px] p-3 rounded-lg border text-[11.5px] leading-[17px] shadow-xl z-10"
+          className="absolute bottom-full left-0 mb-1.5 w-[340px] p-3 rounded-lg border text-[12px] leading-5 shadow-xl z-10"
           style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
         >
           {ACCOUNTS_RENEWAL_LINE}
@@ -122,36 +120,44 @@ function ReadingsNote() {
   )
 }
 
-/** A group's heading, in sentence case: its title, how many lines it holds,
- *  then its note. With one account on the page there is no note (there is
- *  nothing to compare it with); a group of one drops the sort from its note. */
+/** A group's heading, 32 px: its title (12 px, medium), then its count and
+ *  note in one quiet 11 px phrase. With one account on the page there is no
+ *  note (there is nothing to compare it with); a group of one drops the sort
+ *  from its note. */
 function BandHeading({ band, alone }: { band: UsageBand; alone: boolean }) {
   const note = alone ? null : band.id === 'free' && band.entries.length === 1 ? FREE_NOTE_ALONE : band.note
   return (
-    <h2 className="flex items-baseline gap-2 pt-4 pb-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+    <h2 className={`h-8 flex items-end gap-2 pb-1 ${ACCOUNT_GUTTER} text-[12px] leading-5 font-medium`} style={{ color: 'var(--text-secondary)' }} data-testid="accounts-band-heading">
       <span data-testid="accounts-band-title">{band.title}</span>
-      <span className="font-normal text-[11.5px] tabular-nums" style={{ color: MUTED }} data-testid="accounts-band-count">{band.entries.length}</span>
-      {note && <small className="font-normal text-[11.5px]" style={{ color: MUTED }} data-testid="accounts-band-note">{note}</small>}
+      <span className="text-[11px] font-normal tabular-nums" style={{ color: MUTED }} data-testid="accounts-band-count">
+        {band.entries.length}
+        {note && <span data-testid="accounts-band-note">{` · ${note}`}</span>}
+      </span>
     </h2>
   )
 }
 
-/** A line before Claude Code's list first resolves. */
+/** A line before the profiles' list first resolves. */
 function PendingRow({ layout }: { layout: LedgerLayout }) {
   return (
-    <div className={`${LEDGER_INSET} border-b`} style={{ borderColor: 'var(--border-subtle)' }} aria-hidden="true">
-      <div className={`grid ${LEDGER_TRACKS[layout]} gap-x-4 items-start py-3 min-h-14`}>
-        <span className="block h-3 w-28 rounded statusline-pending-track" />
+    <div className={`${LEDGER_INSET} border-b`} style={{ borderColor: 'var(--border-subtle)' }} aria-hidden="true" data-testid="accounts-pending-row">
+      <div className={`grid ${LEDGER_TRACKS[layout]} gap-x-4 items-start py-3 min-h-16`}>
+        <span className={`block ${ACCOUNT_GUTTER}`}><span className="block h-3 mt-1 w-28 rounded statusline-pending-track" /></span>
         <MetersPending />
       </div>
     </div>
   )
 }
 
-export function AccountsPage({ data: input, actions, onClose, theme = 'dark', initialOpen }: AccountsPageProps) {
+export function AccountsPage({ data: input, actions, onClose, theme = 'dark', initialOpen, slots }: AccountsPageProps) {
   // The countdown moves every second while one shows; ages every 30 s.
-  const counting = Object.values(input.claude.usage).some((u) => typeof u.rateLimitedUntil === 'number' && u.rateLimitedUntil > Date.now())
+  const counting = Object.values(input.profiles.usage).some((u) => typeof u.rateLimitedUntil === 'number' && u.rateLimitedUntil > Date.now())
   useRenderEvery(counting ? COUNTDOWN_TICK_MS : AGE_TICK_MS)
+  // A window reads 0% used the moment its reset passes, not at the next tick.
+  const resets: string[] = []
+  for (const u of Object.values(input.profiles.usage)) for (const b of u.buckets ?? []) if (b.resetsAt) resets.push(b.resetsAt)
+  for (const v of Object.values(input.registry.usage)) for (const b of v.buckets ?? []) if (b.resetsAt) resets.push(b.resetsAt)
+  useRenderAtNextReset(resets)
   const now = Date.now()
   const data: AccountsPageData = { ...input, now }
   const items = ledgerItems(data)
@@ -160,18 +166,18 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
 
   const snapshot = data.accounts
   const providerName = (id: ProviderId) => providerView(snapshot, id)?.displayName ?? PROVIDER_NAMES[id]
-  const profiles = data.claude.profiles
-  const codexAccounts = data.codex.on ? selectProviderAccounts(snapshot, 'codex') : []
-  const claudeShown = data.claude.on && (profiles === null || profiles.length > 0)
-  const codexShown = codexAccounts.length > 0
-  const shown: ProviderId[] = [...(claudeShown ? ['claude' as const] : []), ...(codexShown ? ['codex' as const] : [])]
+  const list = data.profiles.list
+  // The providers with lines: the profiles' while they are on (their list
+  // may still be on its way), then each registry provider with an account.
+  const shown: ProviderId[] = data.profiles.on && (list === null || list.length > 0) ? [PROFILES_PROVIDER] : []
+  for (const i of items) if (i.source === 'registry' && !shown.includes(i.providerId)) shown.push(i.providerId)
   const sort = resolveUsageSort(data.sort)
   const filter = resolveUsageProviderFilter(data.provider, shown)
 
   // Settle, then sort (the Account usage page's rule): lines keep their
   // places while a reading arrives and move once it has settled.
   const entries = items.map((i) => i.entry)
-  const settled = !data.reading && (!data.claude.on || profiles !== null)
+  const settled = data.settled ?? (!data.reading && (!data.profiles.on || list !== null))
   const [basis, setBasis] = useState<UsageGridEntry[] | null>(() => memory.basis)
   const entriesKey = JSON.stringify(entries)
   useLayoutEffect(() => {
@@ -183,14 +189,14 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const live = filterEntries(entries, filter)
   const arrangement = arrangeCards(live, basis ? filterEntries(basis, filter) : null, sort)
 
-  // One line open at a time. With one account, it is open.
-  const [openKey, setOpenKey] = useState<string | null>(() => {
-    if (memory.open !== undefined) return memory.open
-    if (items.length === 1) return items[0].key
-    return initialOpen ?? null
-  })
-  useEffect(() => { memory.open = openKey }, [openKey])
-  const toggle = (key: string) => setOpenKey((k) => (k === key ? null : key))
+  // One line open at a time. With one account, it is open until the user
+  // opens or closes a line (undefined: nobody has chosen yet), so a single
+  // account still opens by itself once the list arrives after the first
+  // drawing.
+  const [chosenKey, setOpenKey] = useState<string | null | undefined>(() => (memory.open !== undefined ? memory.open : initialOpen ?? undefined))
+  const openKey = chosenKey === undefined ? (items.length === 1 ? items[0].key : null) : chosenKey
+  useEffect(() => { memory.open = chosenKey }, [chosenKey])
+  const toggle = (key: string) => setOpenKey(openKey === key ? null : key)
   // Escape closes the open line, after any menu, editor or dialog has taken
   // its own Escape (they mark it handled).
   const onScreen = useSurfaceOnScreen()
@@ -212,21 +218,16 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const body = useRef<HTMLDivElement>(null)
   const layout = useLayout(body)
 
-  // The setup token's dialogs.
-  const [tokenDialog, setTokenDialog] = useState<{ kind: 'generate' | 'delete'; profileId: string } | null>(null)
-  const dialogItem = tokenDialog ? byKey.get(`claude:${tokenDialog.profileId}`) : undefined
-  const dialogFacts = tokenDialog ? data.setupTokens.find((t) => t.profileId === tokenDialog.profileId) : undefined
-
   // --- Header ---
   const canAdd: ProviderId[] = [
     // macOS keeps one Claude Code sign-in in its Keychain: no second account there.
-    ...(data.claude.on && data.platform !== 'darwin' ? ['claude' as const] : []),
-    ...(data.codex.on ? ['codex' as const] : []),
+    ...(data.profiles.on && data.platform !== 'darwin' ? [PROFILES_PROVIDER] : []),
+    ...(data.registry.on ? managedListProviders(snapshot).filter((p) => p.enabled).map((p) => p.providerId) : []),
   ]
   const addControl = canAdd.length === 0
     ? null
     : canAdd.length === 1
-      ? <RowButton onClick={() => actions.addAccount(canAdd[0])} testId="accounts-add">Add account</RowButton>
+      ? <LineButton onClick={() => actions.addAccount(canAdd[0])} testId="accounts-add">Add account</LineButton>
       : (
         <RowMenu
           items={canAdd.map((p) => ({ key: p, label: `${providerName(p)} account`, onSelect: () => actions.addAccount(p) }))}
@@ -236,7 +237,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           itemTestId={(k) => `accounts-add-${k}`}
         />
       )
-  const empty = settled && live.length === 0 && !data.claude.loadError
+  const empty = settled && live.length === 0 && !data.profiles.loadError
   const headerActions = (
     <>
       {shown.length > 1 && (
@@ -281,8 +282,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         inUseBand={inUseBand}
         theme={theme}
         nameOf={nameOf}
-        onGenerate={(profileId) => setTokenDialog({ kind: 'generate', profileId })}
-        onDelete={(profileId) => setTokenDialog({ kind: 'delete', profileId })}
+        slots={slots}
       />
     )
   }
@@ -297,55 +297,51 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const summary: React.ReactNode = firstDrawing
     ? 'Reading each account’s usage…'
     : best
-      ? <span>Most room now: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{best.name}</span>{mostRoomDetail(best, sort)}</span>
+      ? <span className="truncate">Most room now: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{best.name}</span>{mostRoomDetail(best, sort)}</span>
       : noneHasRoom ? 'No free account has room right now.' : null
-  const pendingRows = data.claude.on && profiles === null && !data.claude.loadError ? 2 : 0
-  // Only a Claude Code profile can hold a setup token: with no such line
-  // shown (or on its way), the column's heading stands over nothing and is
-  // left blank.
-  const tokenColumn = pendingRows > 0 || live.some((e) => byKey.get(e.key)?.source === 'profile')
-  const leftovers = data.codex.on ? leftoversLine(snapshot) : null
+  const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
+  const leftovers = data.registry.on ? leftoversLine(snapshot) : null
   const context = live.length > 0 ? `${live.length} account${live.length === 1 ? '' : 's'}` : undefined
 
   return (
     <PageFrame title="Accounts" context={context} icon={peopleIcon} iconAccent="mauve" onClose={onClose} actions={headerActions}>
-      <div ref={body} className="px-6 pb-8 min-w-0" data-testid="accounts-body">
-        {!data.claude.on && (
-          <p className="text-[12.5px] pt-4" style={{ color: MUTED }} data-testid="accounts-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
+      <div ref={body} className="px-6 pt-2 pb-8 min-w-0" data-testid="accounts-body" data-layout={layout}>
+        {!data.profiles.on && (
+          <p className="text-[12px] leading-5 pt-2" style={{ color: MUTED }} data-testid="accounts-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
         )}
-        {data.claude.loadError && (
-          <div className="flex items-center gap-3 pt-4" role="alert" data-testid="accounts-load-error">
-            <p className="text-[12.5px]" style={{ color: 'var(--status-danger)' }}>{`Could not load your accounts. ${data.claude.loadError}`}</p>
-            <RowButton onClick={actions.reload}>Try again</RowButton>
+        {data.profiles.loadError && (
+          <div className="flex items-center gap-3 pt-2" role="alert" data-testid="accounts-load-error">
+            <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }}>{`Could not load your accounts. ${data.profiles.loadError}`}</p>
+            <LineButton onClick={actions.reload}>Try again</LineButton>
           </div>
         )}
         {empty && (
           <div className="flex flex-col items-center text-center gap-2 py-20" data-testid="accounts-empty">
             <span style={{ color: MUTED }}>{peopleIcon}</span>
-            <p className="text-[14px] font-medium" style={{ color: 'var(--text-primary)' }}>No accounts yet</p>
-            <p className="text-[12.5px]" style={{ color: MUTED }}>Add an account to see its usage and sign-ins here.</p>
+            <p className="text-[13px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }}>No accounts yet</p>
+            <p className="text-[12px] leading-5" style={{ color: MUTED }}>Add an account to see its usage and sign-ins here.</p>
             {canAdd.length > 0 && <div className="pt-2">{addControl}</div>}
           </div>
         )}
         {(live.length > 0 || pendingRows > 0) && (
           <>
             {live.length > 1 && summary && (
-              <p className="flex items-center gap-2 pt-4 text-[12.5px]" style={{ color: 'var(--text-secondary)' }} role="status" data-testid="accounts-summary">
-                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: best ? 'var(--color-green)' : 'var(--text-muted)' }} aria-hidden="true" />
+              <p className={`h-7 flex items-center ${ACCOUNT_GUTTER} text-[12px] leading-5 min-w-0`} style={{ color: 'var(--text-secondary)' }} role="status" data-testid="accounts-summary">
+                <span className="-ml-[22px] w-1.5 h-1.5 mr-4 rounded-full shrink-0" style={{ background: best ? 'var(--color-green)' : 'var(--text-muted)' }} aria-hidden="true" />
                 {summary}
               </p>
             )}
             <div
-              className={`sticky top-0 z-[2] ${LEDGER_INSET} grid ${LEDGER_TRACKS[layout]} gap-x-4 pt-4 pb-1.5 border-b text-[11px]`}
+              className={`sticky top-0 z-[2] ${LEDGER_INSET} grid ${LEDGER_TRACKS[layout]} gap-x-4 h-6 items-center border-b text-[11px] leading-5`}
               style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-subtle)', color: MUTED }}
               role="presentation"
               data-testid="accounts-columns"
             >
-              <span>Account</span>
-              <span>Usage</span>
-              {layout !== 'wide'
-                ? <span>Sign-ins</span>
-                : <><span>Sign-in</span><span>Web session</span><span data-testid="accounts-column-token">{tokenColumn ? 'Setup token' : ''}</span></>}
+              <span className={ACCOUNT_GUTTER} data-testid="accounts-column-account">Account</span>
+              <span data-testid="accounts-column-usage">Usage</span>
+              {layout === 'wide'
+                ? <><span data-testid="accounts-column-sign-in">Sign-in</span><span data-testid="accounts-column-web">Web session</span></>
+                : <span data-testid="accounts-column-sign-in">Sign-ins</span>}
               <span />
             </div>
             {arrangement.bands.map((band) => (
@@ -365,11 +361,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           </>
         )}
         {!empty && (
-          <div className="pt-5 text-[11.5px] leading-relaxed" style={{ color: MUTED }} data-testid="accounts-foot">
+          <div className={`pt-4 ${ACCOUNT_GUTTER} text-[11px] leading-5`} style={{ color: MUTED }} data-testid="accounts-foot">
             <p>
               Allowances only. Token use and estimated cost are in{' '}
               <button type="button" onClick={actions.openTokenomics} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Tokenomics</button>.
-              {data.claude.on && <>{' '}<ReadingsNote /></>}
+              {data.profiles.on && <>{' '}<ReadingsNote /></>}
             </p>
             {leftovers && (
               <p data-testid="accounts-leftovers">
@@ -380,23 +376,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           </div>
         )}
       </div>
-      {tokenDialog?.kind === 'generate' && dialogItem && (
-        <SetupTokenDialog
-          name={dialogItem.name}
-          replacing={!!dialogFacts}
-          onGenerate={(signal) => actions.generateSetupToken(tokenDialog.profileId, signal)}
-          onClose={() => setTokenDialog(null)}
-        />
-      )}
-      {tokenDialog?.kind === 'delete' && dialogItem && dialogFacts && (
-        <DeleteTokenDialog
-          name={dialogItem.name}
-          facts={dialogFacts}
-          lent={data.remoteSignIn[tokenDialog.profileId] === 'lend'}
-          onDelete={() => actions.deleteSetupToken(tokenDialog.profileId)}
-          onClose={() => setTokenDialog(null)}
-        />
-      )}
     </PageFrame>
   )
 }

@@ -107,12 +107,17 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // Only a record that reads expired waits for that check (a partition cookie
   // read, up to LIVE_EXPIRY_READ_BOUND_MS); any other answers from the local
   // JSON read alone, and its check runs on behind the answer.
+  //
+  // The reply also carries the account's two saved sign-in settings (the CLI's
+  // sign-in flow and the SSO browser), so the Accounts page names them on an
+  // account's line without running `claude auth status` to learn a setting
+  // (nubbymong/aicc_planning#499). Both are reads of the same local JSON.
   ipcMain.handle(IPC.ACCOUNT_WEB_WEB_STATUS, async (e, profileId: unknown) => {
     if (!trusted(e)) return refused('webStatus')
     try {
       const id = profileIdSchema.parse(profileId)
       await refreshClaudeWebExpiry(id)
-      return { ok: true, web: viewFor(id) }
+      return { ok: true, web: viewFor(id), authMethod: getAuthMethod(id), authBrowser: getAuthBrowser(id) }
     } catch (err) {
       return fail('webStatus', err)
     }

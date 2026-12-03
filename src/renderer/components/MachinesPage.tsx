@@ -512,8 +512,8 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                     })}
                   </ul>
                   <RowButton
-                    title="Add or remove accounts in Settings, Accounts"
-                    onClick={() => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))}
+                    title="Add or remove accounts on the Accounts page"
+                    onClick={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))}
                     data-testid="machines-accounts-manage"
                   >
                     Manage

@@ -1,6 +1,6 @@
 // The Accounts page's ledger (nubbymong/aicc_planning#499): one line per
-// account, read across the same five columns (Account, Usage, Sign-in, Web
-// session, Setup token). Pure: no React, no IPC, no store state. Each line's
+// account, read across the same columns (Account, Usage, Sign-in, Web
+// session). Pure: no React, no IPC, no store state. Each line's
 // place comes from the Account usage page's own entries and bands
 // (accountUsageGrid.ts, unchanged), and every date on the page reads in one
 // grammar: "Until 22 Dec", "Ends in 5 days", "Expired 28 Nov". The 7 and 2
@@ -17,8 +17,12 @@ import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT } from '../../../sha
 import { joinNames } from '../../../shared/host-accounts'
 import { accountViewEntry, usageRowEntry, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { profilesInAddedOrder } from '../../stores/accountProfilesStore'
-import { accountDisplayName, accountForLegacyId, accountState, identityOf, providerView, selectProviderAccounts, showsReviewerBadge } from '../../stores/providerAccountsStore'
-import type { AccountKey, AccountsPageData, RemoteSignIn, SetupTokenFacts } from './model'
+import { accountDisplayName, accountForLegacyId, accountState, identityOf, managedListProviders, providerView, selectProviderAccounts, showsReviewerBadge } from '../../stores/providerAccountsStore'
+import type { AccountKey, AccountsPageData } from './model'
+
+/** The provider whose accounts are the app's own profiles (profiles.json):
+ *  Claude Code's. Every other provider's accounts are the registry's. */
+export const PROFILES_PROVIDER: ProviderId = 'claude'
 
 const DAY = 86_400_000
 /** A date further than this from now names its year ("2 Dec 2027"). */
@@ -101,8 +105,9 @@ export interface LedgerItem {
   /** The grid's key, `<provider>:<id>`. */
   key: string
   account: AccountKey
-  /** Where the account lives: a Claude Code profile (profiles.json, with
-   *  its own sign-in, web session and setup token), or a registry account. */
+  /** Where the account lives: one of the app's profiles (profiles.json, with
+   *  its own sign-in on this computer and its web session), or a registry
+   *  account. */
   source: 'profile' | 'registry'
   providerId: ProviderId
   /** Its place: state, band, figures (accountUsageGrid.ts). */
@@ -147,27 +152,27 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
   const out: LedgerItem[] = []
   const snapshot = d.accounts
   const loading = !!d.reading
-  if (d.claude.on) {
-    for (const p of profilesInAddedOrder(d.claude.profiles ?? [])) {
-      const row = d.claude.usage[p.id]
-      const auth = d.claude.auth[p.id]
-      const registry = accountForLegacyId(snapshot, 'claude', p.id)
+  if (d.profiles.on) {
+    for (const p of profilesInAddedOrder(d.profiles.list ?? [])) {
+      const row = d.profiles.usage[p.id]
+      const auth = d.profiles.auth[p.id]
+      const registry = accountForLegacyId(snapshot, PROFILES_PROVIDER, p.id)
       const identity = registry ? identityOf(snapshot, registry) : undefined
       const email = row?.email || p.accountEmail || null
       const { title, hasName } = claudeName(identity?.friendlyName ?? (p.name?.trim() || undefined), email, row?.name || p.name || 'Account')
-      const key = `claude:${p.id}`
+      const key = `${PROFILES_PROVIDER}:${p.id}`
       const roles: string[] = []
       if (p.isPrimary) roles.push('Primary')
       if (registry && showsReviewerBadge(registry)) roles.push('Reviewer')
       out.push({
         key,
-        account: { providerId: 'claude', id: p.id },
+        account: { providerId: PROFILES_PROVIDER, id: p.id, source: 'profile' },
         source: 'profile',
-        providerId: 'claude',
-        entry: usageRowEntry('claude', p.id, title, row, { active: isAccountActive(p), now: d.now, loading: loading && !row }),
+        providerId: PROFILES_PROVIDER,
+        entry: usageRowEntry(PROFILES_PROVIDER, p.id, title, row, { active: isAccountActive(p), now: d.now, loading: loading && !row }),
         name: title,
         email: hasName ? email : null,
-        colourKey: (identity?.colourKey as IdentityColorKey | undefined) ?? resolveAccountColourKey(email ?? undefined, undefined, p.colourKey),
+        colourKey: (identity?.colourKey as IdentityColorKey | undefined) ?? resolveAccountColourKey(p.accountEmail || undefined, d.profiles.colourOverrides as Record<string, IdentityColorKey> | undefined, p.colourKey),
         plan: accountPlanLabel(auth?.planDisplayName),
         roles,
         running: d.running[key] ?? [],
@@ -176,13 +181,13 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
         profile: p,
         row,
         auth,
-        lastOkAt: d.claude.lastOkAt[p.id],
+        lastOkAt: d.profiles.lastOkAt[p.id],
       })
     }
   }
-  if (d.codex.on) {
-    for (const a of selectProviderAccounts(snapshot, 'codex')) {
-      const view = d.codex.usage[a.id]
+  if (d.registry.on) {
+    for (const a of managedListProviders(snapshot).flatMap((p) => selectProviderAccounts(snapshot, p.providerId))) {
+      const view = d.registry.usage[a.id]
       const name = accountDisplayName(snapshot, a)
       const key = `${a.providerId}:${a.id}`
       const email = a.external ? null : a.providerLabel?.trim() || null
@@ -191,9 +196,9 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
       if (showsReviewerBadge(a)) roles.push('Reviewer')
       out.push({
         key,
-        account: { providerId: 'codex', id: a.id },
+        account: { providerId: a.providerId, id: a.id, source: 'registry' },
         source: 'registry',
-        providerId: 'codex',
+        providerId: a.providerId,
         entry: accountViewEntry(a, name, view, { now: d.now, loading: loading && !view }),
         name,
         email: email && email !== name ? email : null,
@@ -249,11 +254,13 @@ export function codexSignInCell(account: AccountView, blocked = false): CellText
   return { text: s.text, tone: s.tone === 'ok' ? 'plain' : s.tone === 'warn' ? 'warning' : 'muted' }
 }
 
-/** A web session's end. It only affects artifacts, so it is never red. */
+/** A web session's end. It only affects artifacts and never stops a session
+ *  starting, so it is never coloured: an end that is near, or past, reads in
+ *  the quiet tone, and its words say which. */
 function webEnd(expiresAt: number | null | undefined, now: number): CellText {
   if (typeof expiresAt !== 'number') return { text: 'Signed in', tone: 'plain' }
   const d = endDate(expiresAt, now)
-  return { text: d.text, tone: d.level === 'ok' ? 'plain' : 'warning' }
+  return { text: d.text, tone: d.level === 'ok' ? 'plain' : 'muted' }
 }
 
 /** The claude.ai web session (artifacts). Optional: none is a quiet "None",
@@ -269,7 +276,7 @@ export function codexWebCell(view: CodexWebSessionView | undefined, now: number)
   if (!view) return { text: 'Couldn’t check', tone: 'muted' }
   if (view.unavailable) return { text: 'Not available', tone: 'muted' }
   if (view.status === 'none') return { text: 'None', tone: 'muted' }
-  if (view.status === 'expired') return { text: typeof view.expiresAt === 'number' ? `Expired ${shortDate(view.expiresAt, now)}` : 'Expired', tone: 'warning' }
+  if (view.status === 'expired') return { text: typeof view.expiresAt === 'number' ? `Expired ${shortDate(view.expiresAt, now)}` : 'Expired', tone: 'muted' }
   return webEnd(view.expiresAt, now)
 }
 
@@ -288,51 +295,14 @@ export function codexWebState(view: CodexWebSessionView | undefined): WebState {
   return view.status
 }
 
-// --- Setup token and Lend (proposed, #500 and #443) ---
+// --- Other machines ---
 
-/** A token the app can still lend: stored, readable and not ended. */
-export function tokenUsable(facts: SetupTokenFacts | undefined, now: number): boolean {
-  return !!facts && !facts.unreadable && facts.expiresAt > now
-}
-
-/** The setup token cell. A token that cannot be used is quiet unless the
- *  account is lent (then other machines cannot start a session on it). */
-export function tokenCell(facts: SetupTokenFacts | undefined, lent: boolean, now: number): CellText {
-  if (!facts) return { text: 'None', tone: 'muted' }
-  const sub = lent ? 'Lent to other machines' : undefined
-  if (facts.unreadable) return { text: 'Can’t be read', tone: lent ? 'danger' : 'muted', sub }
-  const d = endDate(facts.expiresAt, now)
-  const tone: CellTone = d.level === 'ended' ? (lent ? 'danger' : 'muted') : LEVEL_TONE[d.level]
-  return { text: d.text, tone, sub }
-}
-
-/** The account's choice for its sessions on other machines; absent is
- *  "Sign in on that machine". */
-export function remoteSignInOf(d: Pick<AccountsPageData, 'remoteSignIn'>, profileId: string): RemoteSignIn {
-  return d.remoteSignIn[profileId] === 'lend' ? 'lend' : 'on-machine'
-}
-
-export const ON_MACHINE_LINE = 'Claude Code signs in on the machine the first time a tab opens there, and the sign-in stays on that machine.'
-export const LEND_LINE = 'Sessions on other machines get this account’s setup token from this computer; nothing is saved there. Remote Control and claude.ai connectors do not work on a token.'
-export const LEND_NEEDS_TOKEN_LINE = 'Lending needs a setup token. Generate one first.'
-export const CODEX_OTHER_MACHINES_LINE = 'On other machines: Codex signs in on the machine the first time a tab opens there.'
-
-/** What the "On other machines" line says for a Claude Code account: its
- *  choice, whether Lend can be chosen, and its one sentence. `canGenerate`:
- *  this computer can make a token now (it has a keyring); without one the
- *  sentence stops at what is wrong, and the keyring line says what to do. */
-export function otherMachinesLine(choice: RemoteSignIn, facts: SetupTokenFacts | undefined, now: number, canGenerate = true): { lendable: boolean; sentence: string; tone: CellTone; hint?: string } {
-  const usable = tokenUsable(facts, now)
-  if (choice === 'lend' && facts && !usable) {
-    const sentence = facts.unreadable
-      ? 'The setup token can’t be read, so sessions on other machines cannot start.'
-      : `The setup token expired on ${shortDate(facts.expiresAt, now)}, so sessions on other machines cannot start.${canGenerate ? ' Generate a new one.' : ''}`
-    return { lendable: true, sentence, tone: 'danger' }
-  }
-  if (choice === 'lend') return { lendable: true, sentence: LEND_LINE, tone: 'muted' }
-  return usable
-    ? { lendable: true, sentence: ON_MACHINE_LINE, tone: 'muted' }
-    : { lendable: false, sentence: ON_MACHINE_LINE, tone: 'muted', hint: canGenerate ? LEND_NEEDS_TOKEN_LINE : 'Lending needs a setup token.' }
+/** What an account's open line says of its sessions on other machines: the
+ *  provider signs in there, on that machine, the first time a tab opens
+ *  there. One sentence, the same for every provider, named by the provider's
+ *  own name. (Lending this computer's sign-in comes with #443.) */
+export function otherMachinesLine(providerName: string): string {
+  return `${providerName} signs in on the machine the first time a tab opens there, and the sign-in stays on that machine.`
 }
 
 /** The page foot's line ("2 archived, 1 unfinished setup."): the archived

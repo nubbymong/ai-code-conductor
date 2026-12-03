@@ -1,0 +1,418 @@
+// What the Accounts page shows, read from the app (nubbymong/aicc_planning#499).
+// The loading half of the Account usage page, which this page replaces,
+// lifted as a hook with its behaviour unchanged:
+//  - Claude Code's account list, each account's credential state and last
+//    known reading (local reads), then the usage stream; the page never asks
+//    Anthropic for a reading (#509): it shows what main holds, and while it
+//    is on screen it takes main's figures again every HELD_REREAD_MS;
+//  - Codex's accounts from the registry, their usage streamed from main, the
+//    stream stopped when the page closes, reloaded on window focus at most
+//    every FOCUS_REFRESH_MS, and one account read again when the registry
+//    changes it;
+//  - what the page last showed is kept while the app runs, so the next
+//    opening draws at once; lines are placed once the readings settle, or
+//    once none has arrived for SETTLE_CAP_MS.
+// Added for the page: each profile's claude.ai web session and its saved
+// sign-in flow (accountWeb.webStatus: a local read, no CLI run), each Codex
+// account's chatgpt.com session (the codexWeb store), the tabs running on
+// each account, and Settings' reconcile of a profile whose sign-in finished
+// after its add-account poll gave up. Nothing here reads a machine.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ProfileAuthInfo } from '../../../shared/account-auth'
+import type { AccountProfile } from '../../../shared/account-types'
+import { isWebSessionAccountId, type AccountWebSession, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
+import type { ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
+import type { AccountUsage } from '../../../shared/usage-types'
+import { useClaudeOff } from '../../lib/claudeOff'
+import { usesCodex } from '../../onboarding/provider-choice'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { useSessionStore } from '../../stores/sessionStore'
+import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
+import { useCodexWebStore } from '../../stores/codexWebStore'
+import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import {
+  claudeSessionsOnProfile, managedListProviders, providerView, selectProviderAccounts, sessionTitle, useProviderAccountsStore,
+} from '../../stores/providerAccountsStore'
+import { sessionProviderAccount } from '../../utils/accountChip'
+import { PROFILES_PROVIDER } from './ledger'
+import type { AccountKey, AccountsPageData } from './model'
+
+/** The registry provider whose usage main streams to the page (Codex's). */
+const STREAMED_PROVIDER: ProviderId = 'codex'
+
+/** A window focus reloads the page's Codex views at most this often. */
+export const FOCUS_REFRESH_MS = 60_000
+/** nubbymong/aicc_planning#445 (review F8): once no reading has arrived for
+ *  this long while a stream still runs, the lines are placed by what has
+ *  arrived, so one stream that never ends cannot hold every line's place. */
+export const SETTLE_CAP_MS = 20_000
+/** #509: how often the page, while it is on screen, takes main's figures
+ *  again (an open session's newest reading, a background check's): a read of
+ *  what main holds, never a request to Anthropic. A page tab kept open behind
+ *  another tab takes none, and takes them once as soon as it is shown again. */
+export const HELD_REREAD_MS = 10_000
+/** The account list failed to load: what the page says (the old page's words). */
+export const LOAD_ERROR_LINE = 'The page tries again by itself.'
+/** In the registry-change bookkeeping: the stream read this account, before
+ *  its sign-in state was known here. */
+const READ_BY_STREAM = 'read-by-stream'
+
+/** What the page last showed, kept while the app runs (never saved). Claude
+ *  Code's part is dropped while Claude Code is off, and Codex's while it is
+ *  off, so nothing of a switched-off provider is shown from here. */
+interface PageMemory {
+  profiles: AccountProfile[] | null
+  auth: Record<string, ProfileAuthInfo>
+  usage: Record<string, AccountUsage>
+  lastOkAt: Record<string, number>
+  views: Record<string, ProviderAccountUsageView>
+  web: Record<string, AccountWebSession | null>
+  cliAuthMethod: Record<string, CliAuthMethod>
+  authBrowser: Record<string, AuthBrowser>
+}
+const empty = (): PageMemory => ({ profiles: null, auth: {}, usage: {}, lastOkAt: {}, views: {}, web: {}, cliAuthMethod: {}, authBrowser: {} })
+const memory: PageMemory = empty()
+
+/** Forget what the page last showed: the next opening starts from nothing. */
+export function forgetAccountsPageData(): void {
+  Object.assign(memory, empty())
+}
+
+const withId = (set: ReadonlySet<string>, id: string): Set<string> => new Set(set).add(id)
+
+/** The page's input, and what its actions need to bring a line up to date. */
+export interface AccountsPageSource {
+  data: Omit<AccountsPageData, 'now'>
+  /** One profile's figure again from main (after a sign-in again). */
+  refreshProfile: (profileId: string) => Promise<void>
+  /** One account's web session again (after a web sign-in or sign-out). */
+  refreshWeb: (key: AccountKey) => Promise<void>
+  /** The account list again (Try again; after a change to the list). */
+  reload: () => void
+}
+
+export function useAccountsPageData(): AccountsPageSource {
+  // D5: with Claude Code switched off the page reads nothing of it.
+  const claudeOff = useClaudeOff()
+  // Codex has lines only once it is answered on.
+  const codexOn = useSettingsStore((s) => usesCodex(s.settings))
+  const savedSort = useSettingsStore((s) => s.settings.accountUsageSort)
+  const savedProvider = useSettingsStore((s) => s.settings.accountUsageProvider)
+  const colourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
+  const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  const streamedAccounts = useMemo(() => selectProviderAccounts(snapshot, STREAMED_PROVIDER), [snapshot])
+  const sessions = useSessionStore((s) => s.sessions)
+  const codexWeb = useCodexWebStore((s) => s.byAccount)
+
+  const [profiles, setProfiles] = useState<AccountProfile[] | null>(() => (claudeOff ? null : memory.profiles))
+  const [usage, setUsage] = useState<Record<string, AccountUsage>>(() => (claudeOff ? {} : memory.usage))
+  const [auth, setAuth] = useState<Record<string, ProfileAuthInfo>>(() => (claudeOff ? {} : memory.auth))
+  const [lastOkAt, setLastOkAt] = useState<Record<string, number>>(() => (claudeOff ? {} : memory.lastOkAt))
+  const [web, setWeb] = useState<Record<string, AccountWebSession | null>>(() => (claudeOff ? {} : memory.web))
+  const [webUnread, setWebUnread] = useState<ReadonlySet<string>>(() => new Set())
+  const [cliAuthMethod, setCliAuthMethod] = useState<Record<string, CliAuthMethod>>(() => (claudeOff ? {} : memory.cliAuthMethod))
+  const [authBrowser, setAuthBrowser] = useState<Record<string, AuthBrowser>>(() => (claudeOff ? {} : memory.authBrowser))
+  // True while a stream is in flight: a line with no reading yet is pending
+  // while it streams, and "couldn't load" once it has settled.
+  const [streaming, setStreaming] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [views, setViews] = useState<Record<string, ProviderAccountUsageView>>(() => (codexOn ? memory.views : {}))
+  const [codexStreaming, setCodexStreaming] = useState(codexOn)
+  // Main answered that Codex is off (switched off in between): no lines.
+  const [codexStreamOff, setCodexStreamOff] = useState(false)
+  // Generation guards, one per provider: a newer load supersedes one in
+  // flight, so a late result from the earlier stream is ignored.
+  const claudeGen = useRef(0)
+  const codexGen = useRef(0)
+  // A Claude Code load is under way: the quiet re-read waits for it.
+  const claudeInFlight = useRef(false)
+  // The Codex accounts (and each one's sign-in state) as of the last stream
+  // or registry change handled, so a change after it reads that account again.
+  const codexSeen = useRef<Map<string, string>>(new Map())
+  const streamedRef = useRef(streamedAccounts)
+  streamedRef.current = streamedAccounts
+
+  const loadClaude = useCallback(async (opts: { quiet?: boolean } = {}) => {
+    const gen = ++claudeGen.current
+    if (claudeOff) {
+      setUsage({}); setAuth({}); setLastOkAt({}); setProfiles([]); setWeb({}); setCliAuthMethod({}); setAuthBrowser({})
+      setLoadError(false)
+      setStreaming(false)
+      return
+    }
+    claudeInFlight.current = true
+    if (!opts.quiet) setStreaming(true)
+    setLoadError(false)
+    try {
+      const [profs, authList, last] = await Promise.all([
+        window.electronAPI.accountProfiles.list(),
+        // A quiet re-read does not log the duplicate warning again (#509).
+        (opts.quiet ? window.electronAPI.accountProfiles.authInfo({ quiet: true }) : window.electronAPI.accountProfiles.authInfo()).catch(() => [] as ProfileAuthInfo[]),
+        // #445: each profile's last known figure, kept in main (no network,
+        // no credential read), so every line is drawn at once.
+        Promise.resolve()
+          .then(() => window.electronAPI.accountUsage.lastKnown?.() ?? [])
+          .catch(() => [] as AccountUsage[]),
+      ])
+      if (claudeGen.current !== gen) return
+      setProfiles(profs)
+      setAuth(Object.fromEntries(authList.map((a) => [a.profileId, a])))
+      const known = (Array.isArray(last) ? last : []).filter((u): u is AccountUsage =>
+        !!u && typeof u.profileId === 'string' && u.status === 'ok' && Array.isArray(u.buckets) && typeof u.fetchedAt === 'number')
+      if (known.length > 0) {
+        setUsage((prev) => {
+          const next = { ...prev }
+          for (const u of known) if (!next[u.profileId]) next[u.profileId] = u
+          return next
+        })
+        setLastOkAt((prev) => {
+          const next = { ...prev }
+          for (const u of known) if (u.buckets.length > 0 && !((next[u.profileId] ?? -Infinity) >= u.fetchedAt)) next[u.profileId] = u.fetchedAt
+          return next
+        })
+      }
+      // Each account's usage streams in as it resolves (plan P3).
+      await window.electronAPI.accountUsage.fetchAllStream((u) => {
+        if (claudeGen.current !== gen) return
+        setUsage((prev) => ({ ...prev, [u.profileId]: u }))
+        if (u.status === 'ok' && u.buckets.length > 0) setLastOkAt((prev) => ({ ...prev, [u.profileId]: u.fetchedAt }))
+      })
+    } catch {
+      // A rejected list or stream must not leave the page animating.
+      if (claudeGen.current === gen) { setLoadError(true); setProfiles((prev) => prev ?? []) }
+    } finally {
+      if (claudeGen.current === gen) {
+        setStreaming(false)
+        claudeInFlight.current = false
+      }
+    }
+  }, [claudeOff])
+
+  // #509: the page never starts a Codex usage read; it shows what main holds.
+  const loadCodex = useCallback(async () => {
+    const gen = ++codexGen.current
+    setCodexStreamOff(false)
+    codexSeen.current = new Map(streamedRef.current.map((a) => [a.id, a.lastKnownAuthState]))
+    if (!codexOn) { setViews({}); setCodexStreaming(false); return }
+    setCodexStreaming(true)
+    try {
+      const api = window.electronAPI?.providerAccounts
+      if (!api?.usageStream) return
+      const r = await api.usageStream(STREAMED_PROVIDER, (view) => {
+        if (codexGen.current !== gen || !view || typeof view.accountId !== 'string') return
+        if (!codexSeen.current.has(view.accountId)) codexSeen.current.set(view.accountId, READ_BY_STREAM)
+        setViews((prev) => ({ ...prev, [view.accountId]: view }))
+      })
+      if (codexGen.current === gen && r && r.ok === true && r.provider === 'off') setCodexStreamOff(true)
+    } catch {
+      // A failed stream leaves the unresolved lines to read again, one each.
+    } finally {
+      if (codexGen.current === gen) setCodexStreaming(false)
+    }
+  }, [codexOn])
+
+  useEffect(() => { void loadClaude() }, [loadClaude])
+  useEffect(() => { void loadCodex() }, [loadCodex])
+  // #509: main's figures again, quietly, while the page is on screen; a page
+  // tab kept behind another takes none, and takes them once when shown again.
+  const onScreen = useSurfaceOnScreen()
+  const shownBefore = useRef(onScreen)
+  useEffect(() => {
+    const wasShown = shownBefore.current
+    shownBefore.current = onScreen
+    if (claudeOff || !onScreen) return
+    if (!wasShown && !claudeInFlight.current) void loadClaude({ quiet: true })
+    const timer = setInterval(() => { if (!claudeInFlight.current) void loadClaude({ quiet: true }) }, HELD_REREAD_MS)
+    return () => clearInterval(timer)
+  }, [claudeOff, loadClaude, onScreen])
+  // Usage track MP8: the page closing stops its Codex stream in main.
+  useEffect(() => () => {
+    try { void window.electronAPI?.providerAccounts?.usageStreamStop?.(STREAMED_PROVIDER)?.catch(() => {}) } catch { /* the page is going anyway */ }
+  }, [])
+  // Coming back to the window reloads Codex, quietly, at most once per
+  // FOCUS_REFRESH_MS. Claude Code's figures are main's, taken again above.
+  const lastFocusLoad = useRef(Date.now())
+  useEffect(() => {
+    const onFocus = () => {
+      const t = Date.now()
+      if (t - lastFocusLoad.current < FOCUS_REFRESH_MS) return
+      lastFocusLoad.current = t
+      void loadCodex()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [loadCodex])
+
+  // One account's figure again from main (after a sign-in again), never a
+  // request to Anthropic (#509).
+  const refreshProfile = useCallback(async (profileId: string) => {
+    try {
+      const one = await window.electronAPI.accountUsage.fetchOne(profileId)
+      if (one) {
+        setUsage((prev) => ({ ...prev, [profileId]: one }))
+        if (one.status === 'ok' && one.buckets.length > 0) setLastOkAt((prev) => ({ ...prev, [profileId]: one.fetchedAt }))
+      }
+    } catch { /* the line keeps what it had */ }
+  }, [])
+
+  // An account the registry changed shows what main holds for it again.
+  const refreshCodexOne = useCallback(async (accountId: string) => {
+    try {
+      const r = await window.electronAPI.providerAccounts.usageOne(accountId)
+      if (r && r.ok === true && r.usage) setViews((prev) => ({ ...prev, [accountId]: r.usage }))
+    } catch { /* the line keeps what it had */ }
+  }, [])
+
+  // The registry changed after the stream: an account added since, or one
+  // whose sign-in state changed, reads again, that account alone. A parked
+  // account reads nothing.
+  useEffect(() => {
+    if (!codexOn || codexStreaming) return
+    const seen = codexSeen.current
+    for (const a of streamedAccounts) {
+      if (a.lifecycle === 'inactive') continue
+      const before = seen.get(a.id)
+      if (before === READ_BY_STREAM) continue
+      if (before === undefined || before !== a.lastKnownAuthState) void refreshCodexOne(a.id)
+    }
+    codexSeen.current = new Map(streamedAccounts.map((a) => [a.id, a.lastKnownAuthState]))
+  }, [streamedAccounts, codexOn, codexStreaming, refreshCodexOne])
+
+  // Each profile's claude.ai web session and saved sign-in flow: a local
+  // read, once per account the page has not read yet.
+  const readProfileWeb = useCallback(async (profileId: string) => {
+    try {
+      const r = await window.electronAPI.accountWeb.webStatus(profileId)
+      if (r && r.ok) {
+        setWeb((prev) => ({ ...prev, [profileId]: (r.web ?? null) as AccountWebSession | null }))
+        const method = r.authMethod
+        if (method) setCliAuthMethod((prev) => ({ ...prev, [profileId]: method }))
+        const browser = r.authBrowser
+        if (browser) setAuthBrowser((prev) => ({ ...prev, [profileId]: browser }))
+        setWebUnread((prev) => { if (!prev.has(profileId)) return prev; const next = new Set(prev); next.delete(profileId); return next })
+      } else {
+        setWebUnread((prev) => withId(prev, profileId))
+      }
+    } catch {
+      setWebUnread((prev) => withId(prev, profileId))
+    }
+  }, [])
+  const profileIds = (profiles ?? []).map((p) => p.id).join('\n')
+  useEffect(() => {
+    if (claudeOff || !profileIds) return
+    for (const id of profileIds.split('\n')) void readProfileWeb(id)
+  }, [claudeOff, profileIds, readProfileWeb])
+
+  // Each Codex account's chatgpt.com session, as its Settings row read it;
+  // a sign-in main is still running shows again.
+  const enabledStreamed = !!providerView(snapshot, STREAMED_PROVIDER)?.enabled
+  const webIds = streamedAccounts.filter((a) => isWebSessionAccountId(a.id)).map((a) => a.id).join('\n')
+  useEffect(() => {
+    if (!codexOn || !enabledStreamed || !webIds) return
+    for (const id of webIds.split('\n')) void useCodexWebStore.getState().refresh(id)
+  }, [codexOn, enabledStreamed, webIds])
+  useEffect(() => { if (codexOn) void useCodexWebStore.getState().restore() }, [codexOn])
+
+  // On open, reconcile any profile whose setup is unfinished (Settings,
+  // Accounts did the same): the sign-in may have finished after the add
+  // account poll's window, so its own sign-in file is read again.
+  useEffect(() => {
+    if (claudeOff) return
+    let cancelled = false
+    void (async () => {
+      const incomplete = useAccountProfilesStore.getState().profiles.filter((p) => !p.accountEmail)
+      if (incomplete.length === 0) return
+      let found = false
+      for (const p of incomplete) {
+        try {
+          const res = await window.electronAPI.accountProfiles?.refreshIdentity?.(p.id)
+          if (res && res.email) found = true
+        } catch { /* best effort */ }
+      }
+      if (found && !cancelled) {
+        await useAccountProfilesStore.getState().hydrate()
+        if (!cancelled) void loadClaude({ quiet: true })
+      }
+    })()
+    return () => { cancelled = true }
+  }, [claudeOff, loadClaude])
+
+  // Keep what the page shows for its next opening.
+  useEffect(() => {
+    memory.profiles = claudeOff ? null : profiles
+    memory.usage = claudeOff ? {} : usage
+    memory.auth = claudeOff ? {} : auth
+    memory.lastOkAt = claudeOff ? {} : lastOkAt
+    memory.web = claudeOff ? {} : web
+    memory.cliAuthMethod = claudeOff ? {} : cliAuthMethod
+    memory.authBrowser = claudeOff ? {} : authBrowser
+  }, [claudeOff, profiles, usage, auth, lastOkAt, web, cliAuthMethod, authBrowser])
+  useEffect(() => { memory.views = codexOn ? views : {} }, [codexOn, views])
+
+  // Settle, then place: every stream finished, or none has delivered for
+  // SETTLE_CAP_MS (each reading that arrives starts the wait again).
+  const claudeSettled = claudeOff || (profiles !== null && !streaming)
+  const settled = claudeSettled && !codexStreaming
+  const [stalled, setStalled] = useState(false)
+  useEffect(() => {
+    setStalled(false)
+    if (settled) return
+    const t = setTimeout(() => setStalled(true), SETTLE_CAP_MS)
+    return () => clearTimeout(t)
+  }, [settled, usage, views])
+
+  // The tabs running on each account now, by title.
+  const running = useMemo(() => {
+    const out: Record<string, string[]> = {}
+    const primaryId = (profiles ?? []).find((p) => p.isPrimary)?.id
+    for (const p of profiles ?? []) {
+      const titles = claudeSessionsOnProfile(sessions, p.id, primaryId).map(sessionTitle)
+      if (titles.length) out[`${PROFILES_PROVIDER}:${p.id}`] = titles
+    }
+    const registry = new Set(managedListProviders(snapshot).map((p) => p.providerId))
+    for (const s of sessions) {
+      if (s.shellOnly || s.ptyExited || s.neverStarted) continue
+      const a = sessionProviderAccount(s, snapshot)
+      if (!a || !registry.has(a.providerId)) continue
+      const key = `${a.providerId}:${a.id}`
+      ;(out[key] ??= []).push(sessionTitle(s))
+    }
+    return out
+  }, [profiles, sessions, snapshot])
+
+  const refreshWeb = useCallback(async (key: AccountKey) => {
+    if (key.source === 'profile') await readProfileWeb(key.id)
+    else await useCodexWebStore.getState().refresh(key.id)
+  }, [readProfileWeb])
+  const reload = useCallback(() => { void loadClaude() }, [loadClaude])
+
+  const registryOn = codexOn && !codexStreamOff
+  const data: Omit<AccountsPageData, 'now'> = {
+    platform: (window.electronPlatform as AccountsPageData['platform']) ?? 'win32',
+    profiles: {
+      on: !claudeOff,
+      list: claudeOff ? [] : profiles,
+      loadError: loadError ? LOAD_ERROR_LINE : null,
+      auth,
+      usage,
+      lastOkAt,
+      web,
+      webUnread: [...webUnread],
+      cliAuthMethod,
+      authBrowser,
+      colourOverrides,
+    },
+    registry: {
+      on: registryOn,
+      usage: registryOn ? views : {},
+      web: registryOn ? codexWeb : {},
+    },
+    accounts: snapshot,
+    running,
+    reading: (!claudeOff && streaming) || codexStreaming,
+    settled: settled || stalled,
+    sort: savedSort,
+    provider: savedProvider,
+  }
+  return { data, refreshProfile, refreshWeb, reload }
+}

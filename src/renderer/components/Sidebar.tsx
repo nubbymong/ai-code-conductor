@@ -69,7 +69,6 @@ interface Props {
   currentView: ViewType
   onViewChange: (view: ViewType) => void
   collapsed?: boolean
-  onShowAccountUsage?: () => void
   onShowFirstRun?: () => void
   /** Raise the tip modal. The trigger lives in the dock, under Ask Conductor. */
   onShowTip?: () => void
@@ -98,7 +97,7 @@ interface Props {
 const PANEL_TAB_ICON_CLASS = 'shrink-0 @max-[13.75rem]/panel-tabs:hidden'
 const PANEL_TAB_CLASS = 'flex-1 min-w-0 h-8 px-1 @max-[13.75rem]/panel-tabs:px-0.5 rounded-lg flex items-center justify-center gap-1.5 @max-[13.75rem]/panel-tabs:gap-1 text-xs font-semibold transition-colors focus-ring'
 
-export default function Sidebar({ currentView, onViewChange, collapsed, onShowAccountUsage, onShowFirstRun, onShowTip, tourActive }: Props) {
+export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip, tourActive }: Props) {
   const launchConfig = useLaunchConfig()
   const sideType = useRegionTypography('sidebar')
   const { sessions: allSessions, activeSessionId, setActiveSession, updateSession } = useSessionStore()
@@ -871,7 +870,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowAc
           serverRunning={serverRunning}
           tokenomicsIndexComplete={tokenomicsIndexComplete}
           collapsed
-          onShowAccountUsage={onShowAccountUsage}
         />
         {/* #370: the config-load-failed notice below is in the EXPANDED list
             only, so the rail carries a danger glyph (tooltip + click opens the
@@ -1039,7 +1037,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowAc
         visionRunning={visionRunning}
         serverRunning={serverRunning}
         tokenomicsIndexComplete={tokenomicsIndexComplete}
-        onShowAccountUsage={onShowAccountUsage}
       />
 
       {/* Saved ⇄ Running — the two-mode head (design pass 2026-08-24). The

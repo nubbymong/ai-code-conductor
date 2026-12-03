@@ -18,7 +18,7 @@ describe('paneOcclusionStore', () => {
   })
 
   it('EVERY page tab occludes -- Settings, Tokenomics, the Feature Guide, all of them', () => {
-    const pages: ViewType[] = ['cloud-agents', 'logs', 'settings', 'insights', 'tokenomics', 'vision', 'memory', 'account-usage', 'help']
+    const pages: ViewType[] = ['cloud-agents', 'logs', 'settings', 'insights', 'tokenomics', 'vision', 'memory', 'accounts', 'machines', 'help']
     for (const v of pages) {
       store.getState().setActiveView(v)
       expect(occluded(), v).toBe(true)

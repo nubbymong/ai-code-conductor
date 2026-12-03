@@ -1,11 +1,16 @@
-// The Account usage copy and the small parts both account pages draw with: the
-// lines a reading shows in place of bars, why an account must sign in again,
-// when a figure is from, the plan pill, the credits row, the bar's colour, the
-// header's segmented choice and the meters' placeholder. Moved here word for
-// word from AccountUsagePanel.tsx (which imports them back), so the Accounts
-// page (nubbymong/aicc_planning#499) and the Account usage page cannot word
-// a state two ways.
+// The Account usage copy and the small parts the Accounts page draws with
+// (nubbymong/aicc_planning#499): the lines a reading shows in place of bars,
+// why an account must sign in again, when a figure is from, the plan pill,
+// the bar's colour, the header's segmented choice, the line's buttons and
+// the meters' placeholder. The words came here unchanged from the Account
+// usage page, which this page replaces.
+//
+// One type scale for the whole page: 13 px for an account's name, 12 px for
+// everything read, 11 px for quiet labels and notes; two weights (400, 500).
+// One rhythm: every text line sits in a 20 px box, and every control is 24 px
+// high with 12 px text.
 import React from 'react'
+import { FORM_LABEL_TRACK } from './layout'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../../lib/claudeOff'
 import { countdownText } from '../../utils/accountUsageGrid'
 import { relAgo } from '../../../shared/usage-labels'
@@ -17,7 +22,7 @@ import {
   type AccountUsage, type AllowanceCredits, type UsageSignInProblem,
 } from '../../../shared/usage-types'
 
-const MUTED = 'var(--text-muted)'
+export const MUTED = 'var(--text-muted)'
 
 /** D5 (usage UX, approved as drawn): the one line the page shows for Claude
  *  Code while it is switched off. */
@@ -28,10 +33,9 @@ export const CLAUDE_OFF_USAGE_LINE = CLAUDE_OFF_ACCOUNTS_LINE
 export const NO_SESSION_YET_LINE = 'No session on this account yet. Its allowance shows after the first one.'
 export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 
-/** How readings work, less the last sentence, which says where each page
+/** How readings work, less the last sentence, which says where the page
  *  shows the date a sign-in must be renewed by. */
 export const RENEWAL_BODY = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it.'
-export const RENEWAL_LINE = `${RENEWAL_BODY} The countdown is the date you must sign in again.`
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
 
 /** nubbymong/aicc_planning#509: an idle account with no reading at all yet.
@@ -47,20 +51,77 @@ export const LIVE_AGE_AFTER_MS = 2 * 60_000
 const EXPIRED_NOTE = 'Its long-lived sign-in ran out, so Claude Code needs you to sign in once.'
 const MISSING_NOTE = 'This account has no sign-in stored, so Claude Code needs you to sign in once.'
 /** nubbymong/aicc_planning#444 review P4-1: what a duplicate or wrong-account
- *  card says under its reason, and the button that clears it. */
+ *  account says under its reason, and the button that clears it. */
 const duplicateNote = (account: string | null) =>
   `Both are signed in to ${account ?? 'one account'}, so each renewal in one spends the other’s sign-in. Sign this profile in as its own account.`
 const wrongAccountNote = (labelledAs: string | null) =>
   labelledAs ? `Sign it in again as ${labelledAs}, the account it is labelled with.` : 'Sign it in again as the account it is labelled with.'
 const DUPLICATE_ACTION = 'Sign in as its own account'
-export const SIGNED_OUT_NOTE = 'It needs signing in again before its usage can be read.'
 
-/** nubbymong/aicc_planning#509: while a card counts down to a rate limit's
+/** nubbymong/aicc_planning#509: while a line counts down to a rate limit's
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
 
+/** A button on an account's line: 24 px high, 12 px text. In a 20 px line
+ *  box it reaches 2 px past it above and below, so the line keeps the page's
+ *  rhythm. */
+export function LineButton({ children, onClick, disabled, testId, title }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string; title?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      className="relative z-[1] inline-flex items-center h-6 px-2 rounded-[6px] border text-[12px] leading-none font-medium whitespace-nowrap shrink-0 focus-ring-strong transition-colors disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[var(--surface-overlay)]"
+      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+      data-testid={testId}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** A quieter button that reads as a link ("Change"): the same 24 px height
+ *  and 12 px text as a LineButton, no border. */
+export function TextButton({ children, onClick, disabled, testId }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="relative z-[1] inline-flex items-center h-6 px-1 rounded-[6px] text-[12px] leading-none whitespace-nowrap shrink-0 focus-ring hover:underline disabled:opacity-40"
+      style={{ color: 'var(--brand)' }}
+      data-testid={testId}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** One row of an open line's form: a quiet label and its value. */
+export interface FormRowSpec {
+  key: string
+  label: string
+  value: React.ReactNode
+  testId?: string
+}
+
+export { FORM_LABEL_TRACK } from './layout'
+
+/** One row of the open part's form, on a 28 px pitch: an 11 px quiet label
+ *  in the 96 px track, then the value and its buttons (24 px controls with
+ *  2 px above and below; a 20 px line of text centred in the same 28). A
+ *  value that wraps grows the row; its label stays on the first line. */
+export function FormRow({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
+  return (
+    <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-start`} data-testid={testId} data-form-row="">
+      <span className="text-[11px] leading-5 pt-1 truncate" style={{ color: MUTED }} title={label || undefined} data-testid="accounts-form-label">{label}</span>
+      <div className="min-w-0 min-h-7 py-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{children}</div>
+    </div>
+  )
+}
+
 // The header's segmented choice (the mockup's): one pressed button of a group.
-// An option may be disabled (the Accounts page's Lend, with no usable token).
 export function Segmented<T extends string>({ label, showLabel, options, value, onChange, testId }: {
   label: string
   /** Show the label inside the group (Sort), not only to assistive technology. */
@@ -83,7 +144,7 @@ export function Segmented<T extends string>({ label, showLabel, options, value, 
             disabled={o.disabled}
             title={o.title}
             onClick={() => { if (!on) onChange(o.value) }}
-            className={`text-[11.5px] px-2 min-h-6 rounded-[5px] whitespace-nowrap transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-surface0 text-text' : 'text-subtext0 hover:text-text'}`}
+            className={`text-[12px] px-2 h-6 rounded-[5px] whitespace-nowrap transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-surface0 text-text' : 'text-subtext0 hover:text-text'}`}
             data-testid={`${testId}-${o.value}`}
           >
             {o.label}
@@ -94,19 +155,18 @@ export function Segmented<T extends string>({ label, showLabel, options, value, 
   )
 }
 
-// A card's meters before its first reading: two rows of shimmer. No label is
-// drawn: the windows are discovered from a reading, never assumed.
+// A line's meters before its first reading: two 20 px lines of shimmer, the
+// height two windows take, so the line does not move when they arrive. No
+// label is drawn: the windows are discovered from a reading, never assumed.
 export function MetersPending() {
   const shimmer = 'statusline-pending-track bg-surface1 rounded'
   return (
-    <div className="flex flex-col gap-2.5" role="status" aria-busy="true" aria-label="Reading usage" data-testid="account-usage-loading">
+    <div className="flex flex-col" role="status" aria-busy="true" aria-label="Reading usage" data-testid="accounts-meters-pending">
       {[0, 1].map((i) => (
-        <div key={i}>
-          <div className="flex items-center gap-1.5 mb-1">
-            <span className={`${shimmer} h-3`} style={{ width: '2.75rem' }} />
-            <span className={`${shimmer} ml-auto h-3`} style={{ width: '4.5rem' }} />
-          </div>
-          <span className={`${shimmer} block h-[7px] rounded-full`} />
+        <div key={i} className="h-5 flex items-center gap-2.5">
+          <span className={`${shimmer} h-2.5 shrink-0`} style={{ width: 44 }} />
+          <span className={`${shimmer} h-1 flex-1 rounded-full`} />
+          <span className={`${shimmer} h-2.5 shrink-0`} style={{ width: 60 }} />
         </div>
       ))}
     </div>
@@ -114,35 +174,34 @@ export function MetersPending() {
 }
 
 /** A bar's fill, from the share USED: the same steps the status line paints
- *  at, so a card never disagrees with the footer's meter for the same window. */
+ *  at, so a line never disagrees with the footer's meter for the same window. */
 export function fillColour(percentUsed: number): string {
   const used = Math.min(100, Math.max(0, percentUsed))
   return used >= 90 ? 'var(--color-red)' : used >= 70 ? 'var(--color-peach)' : used >= 50 ? 'var(--color-yellow)' : 'var(--color-green)'
 }
 
-// A small rounded label on a card's heading: the plan, Primary, Default,
-// Inactive (`account-usage-pill`); In use carries its own test id and tone.
-// No Refreshing and no Most room pill (#509, #510): the page never reads an
-// account itself, and the groups and the summary already say which has room.
-export function CardPill({ children, tone = 'plain', testId = 'account-usage-pill' }: { children: React.ReactNode; tone?: 'plain' | 'plan' | 'live'; testId?: string }) {
-  const cls = tone === 'live' ? 'text-green border-green/35 inline-flex items-center gap-1' : 'border-surface1'
+/** The plan beside an account's name: a quiet 11 px label in a hairline. No
+ *  Refreshing and no Most room pill (#509, #510): the page never reads an
+ *  account itself, and the groups and the summary already say which has room. */
+export function PlanPill({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
     <span
-      className={`text-[0.625rem] font-normal border rounded-full px-1.5 leading-4 shrink-0 ${cls}`}
-      style={tone === 'plan' ? { color: 'var(--text-secondary)' } : tone === 'plain' ? { color: MUTED } : undefined}
+      className="inline-flex items-center h-4 text-[11px] leading-none font-normal border border-surface1 rounded-full px-1.5 shrink-0"
+      style={{ color: 'var(--text-secondary)' }}
       data-testid={testId}
     >
-      {tone === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-green" aria-hidden="true" />}
       {children}
     </span>
   )
 }
 
-/** #509: an idle card waiting out a rate limit says so, with the time left
- *  until the background check can read again, while it keeps its reading. */
+/** #509: an idle account waiting out a rate limit says so, with the time left
+ *  until the background check can read again, while it keeps its reading. A
+ *  quiet note: the limit is on the app's background check, and never stops a
+ *  session starting. */
 export function RateLimitedLine({ until, now }: { until: number; now: number }) {
   return (
-    <p className="text-[0.71875rem] text-peach tabular-nums" role="status" data-testid="account-usage-rate-limited">
+    <p className="text-[11px] leading-5 tabular-nums truncate" style={{ color: MUTED }} role="status" data-testid="accounts-rate-limited">
       Rate limited · next check in {countdownText(until, now)}
     </p>
   )
@@ -169,19 +228,7 @@ export function dayOf(ts: number): string {
   try { return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' }) } catch { return '' }
 }
 
-/** The Credits row of a card, one markup for both providers: the label on the
- *  left, the value on the right, under the bars. `muted` greys the value (an
- *  account whose credit is switched off). Only the Codex card names a test id. */
-export function CreditsRow({ value, muted, testId }: { value: string; muted?: boolean; testId?: string }) {
-  return (
-    <div className="flex items-center justify-between text-[0.8125rem] mt-1 pt-2 border-t border-surface0/60" data-testid={testId}>
-      <span className="text-overlay1">Credits</span>
-      <span className={`tabular-nums ${muted ? 'text-overlay1' : 'text-text'}`}>{value}</span>
-    </div>
-  )
-}
-
-/** A Codex account's credits as its card words them (ADR-023). Codex credits
+/** A Codex account's credits as the page words them (ADR-023). Codex credits
  *  are a COUNT, not money, so this is not Claude's money text: "Unlimited", or
  *  the balance and the CLI's own word for it ("1,250 credits"), to two
  *  fraction digits; a positive balance under the smallest figure that shows
@@ -207,16 +254,10 @@ export function creditsText(c: NonNullable<AccountUsage['credits']>): string {
   return `${fmtMoney(c.used, c.currency)} used`
 }
 
-/** The "Sign in again now" item's line: what it resets and what it opens. */
-export function signInNowDetail(days: number | null): string {
-  const countdown = typeof days === 'number' && days > 0 ? `the ${days}-day forced sign-in countdown` : 'the forced sign-in countdown'
-  return `Resets ${countdown}. Opens a terminal for this account.`
-}
-
 /**
- * Why a Claude Code card must sign in again, from its reading's own detail
- * (the shared constants main sets, nubbymong/aicc_planning#444): its red
- * reason line, the note under it and the button's words.
+ * Why a Claude Code account must sign in again, from its reading's own detail
+ * (the shared constants main sets, nubbymong/aicc_planning#444): its reason,
+ * the note under it and the button's words.
  * - a duplicate names the profiles on the same account; its button signs this
  *   one in as its own account (signing in as the same account cannot clear it);
  * - a wrong account names the account it is on and the one it is labelled;
@@ -254,7 +295,7 @@ export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, 
   return { reason: 'Not signed in', note: MISSING_NOTE, action: 'Sign in again' }
 }
 
-/** When a Codex card's figure is from: "Updated <age>" for a fresh read,
+/** When a Codex account's figure is from: "Updated <age>" for a fresh read,
  *  "Updated <age>, from its open session" for an open session's figure, "As
  *  of <age>, from its latest session" for the last one in its history. */
 export function readingLine(view: ProviderAccountUsageView, now: number): string | null {
