@@ -158,9 +158,10 @@ instance of it. You can run many sessions from the same config.
   Persistent chip when you point at them: the tab's session ends when you
   close it, quit the app or lose the connection, and its next start carries
   on with the conversation it was on, by that conversation's own id, never
-  another tab's in the same folder. On such a machine every tab through the helper
-  lasts only as long as its connection, and a line in the tab says so when
-  it ends that way. Turning linger on does not change this. To have such
+  another tab's in the same folder; a tab with no message sent yet carries
+  on with the newest conversation in its folder. On such a machine every tab
+  through the helper lasts only as long as its connection, and a line in the
+  tab says so when it ends that way. Turning linger on does not change this. To have such
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
   its logind settings, or to add your user to `KillExcludeUsers`, then press
   Check. Where the Check got no answer from logind (no loginctl there, or no
