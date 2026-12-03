@@ -54,7 +54,7 @@ import {
   CODEX_PRESETS,
 } from '../sanitize-restored-spawn-options'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
-import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
+import { scriptFoldersPending, scriptFoldersWaitLeft, awaitScriptFolders } from '../script-folders'
 import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-start-lookup'
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
@@ -746,6 +746,31 @@ function codexAccountOwnership(service: AccountsService, accountId: string): 'co
   }
 }
 
+/** aicc_planning#513: a hold on the way to a spawn that takes this long or
+ *  longer is said in one line, so a slow first tab can be read from the
+ *  app's log; a start whose holds answer at once writes none. */
+export const SPAWN_HOLD_LOG_MS = 250
+
+/** One hold on the way to a spawn (pty:spawn), timed. Once `wait` has
+ *  settled, when it took SPAWN_HOLD_LOG_MS or longer, one line says the hold's
+ *  name, how long it took, and whether what it waited for had come by then
+ *  (`stillWaiting()` true: the wait ended at its bound, or with no answer).
+ *  The line carries the session id and the hold's name, nothing else.
+ *  Rejects only when `wait` does (no hold here does). */
+async function heldFor(sessionId: string, hold: string, wait: Promise<unknown>, stillWaiting: () => boolean): Promise<void> {
+  const began = performance.now()
+  try {
+    await wait
+  } finally {
+    const ms = Math.round(performance.now() - began)
+    if (ms >= SPAWN_HOLD_LOG_MS) {
+      try {
+        logInfo(`[spawn] Session ${sessionId}: held ${ms} ms for ${hold} (${stillWaiting() ? 'not done: it ran out its bound' : 'done'})`)
+      } catch { /* the launch goes on all the same */ }
+    }
+  }
+}
+
 /** WP2 PR 4, P4.1: `canvas:sessionGuidance`'s payload: one session id. */
 const sessionGuidanceSchema = z.object({ sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict()
 
@@ -1068,8 +1093,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // resources folder's scripts folders, and the deploys into them, still
     // run (script-folders.ts) waits for them, bounded, as a prepared spawn,
     // so a tab restored at start gets its status line, resume list and hooks;
-    // past the bound it starts without them.
-    const holdForScripts = launchProvider !== null && !options?.ssh && scriptFoldersPending()
+    // past the bound it starts without them. The bound is the run's, counted
+    // from the check's start (scriptFoldersWaitLeft): a launch asked for once
+    // it has passed is not held for a check that has not come in its usual
+    // time (aicc_planning#513). A sign-in tab is not held for them: its line
+    // runs no script of the app's (local-sign-in-tab.ts localSignInLine).
+    const holdForScripts = launchProvider !== null && !options?.shellOnly && !options?.ssh && scriptFoldersPending() && scriptFoldersWaitLeft() > 0
     // On Windows, while the start still looks for Claude Code
     // (claude-start-lookup.ts: its walk of PATH and, when that finds none,
     // the PATH refresh, the first Claude Code lookup and the version probe):
@@ -1224,11 +1253,38 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         if (Object.keys(secrets).length > 0) resolvedOptions = { ...resolvedOptions, commandSecrets: secrets }
       }
 
-      // The scripts folders (holdForScripts above). Waited for before a Codex
-      // launch's own wait for its hook folders below: the start wires those
-      // only after the scripts folders' check and the deploys (index.ts), so
-      // each wait's bound then covers its own work alone.
-      if (holdForScripts) await awaitScriptFolders()
+      // The holds decided above, side by side (aicc_planning#513), so a launch
+      // waits for the longest of them, not for their sum: each waits for work
+      // of its own that none of the others reads or writes (the scripts
+      // folders, the start's profile steps, the start's look for Claude Code,
+      // the spawn's folders, the look for gsudo.exe). One after another, a
+      // first tab at start paid every bound in turn. The start's look and the
+      // launch's own walk of PATH stay one after the other (the start can
+      // bring PATH up to date, and the walk is for the PATH it leaves). What
+      // can have changed while they ran is asked again below, once all of
+      // them are over (the spawn's folders, the walk of PATH). Each is timed
+      // (heldFor). The scripts folders come before a Codex launch's own wait
+      // for its hook folders below: the start wires those only after the
+      // scripts folders' check and the deploys (index.ts), so each wait's
+      // bound then covers its own work alone.
+      const holds: Array<Promise<void>> = []
+      if (holdForScripts) holds.push(heldFor(sessionId, "the scripts folders' check", awaitScriptFolders(), scriptFoldersPending))
+      if (holdForStartSteps) holds.push(heldFor(sessionId, "the start's profile steps", startProfileStepsSettled(), startProfileStepsPending))
+      if (holdForClaudeLookup) {
+        holds.push((async () => {
+          await heldFor(sessionId, "the start's look for Claude Code", awaitClaudeStartLookup(), claudeStartLookupPending)
+          await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
+        })())
+      }
+      if (holdForSpawnFolders) holds.push(heldFor(sessionId, "the session folders' owner-only step", hardenSpawnFoldersAhead(), spawnFoldersWantHardeningAhead))
+      // The elevated terminal's look for gsudo.exe (holdForGsudo above),
+      // bounded by its own deadline; past it the launch is refused by
+      // buildClaudeLocalSpawn, never by a walk in place.
+      if (holdForGsudo) holds.push(heldFor(sessionId, 'the look for gsudo.exe', gsudoLookAnswered(), () => !gsudoAnswerKept()))
+      // Only when something holds: a launch held for nothing goes on in the
+      // same tick, as before, so a copy asked for in the same tick finds it
+      // started (the one-at-a-time rule, launch-one-at-a-time.ts).
+      if (holds.length > 0) await Promise.all(holds)
 
       // WP2 (plan A10): a Codex session runs in its account's realm -- the
       // account the request names, else the provider default -- validated,
@@ -1308,14 +1364,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         }
       }
 
-      // The start's profile steps (holdForStartSteps above), and the scripts
-      // folders before them, waited for before the check below, so nothing
-      // starts for a tab closed meanwhile.
-      if (holdForStartSteps) await startProfileStepsSettled()
-      // The start's walk of PATH and, when that found no Claude Code, its
-      // PATH refresh, first lookup and version probe (holdForClaudeLookup
-      // above).
-      if (holdForClaudeLookup) await awaitClaudeStartLookup()
+      // Every hold above is over by here, so nothing starts for a tab closed
+      // meanwhile (the check below).
+      //
       // The spawn's folders (holdForSpawnFolders above), made owner-only off
       // the main thread before the spawn writes into them. Asked again here,
       // as the walk below is, for a session start held for any wait above,
@@ -1323,25 +1374,22 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // can have changed while the launch waited for something else (a
       // folder's ten minutes as proven have run out, or another start has
       // begun the plugin's rebuild, which this one then joins rather than
-      // wiping the tree under it at its spawn). hardenSpawnFoldersAhead does
-      // only what is still wanted, and nothing once all of it is done. It
-      // waits at most SPAWN_FOLDERS_WAIT_MS (one icacls run's time limit and
-      // as long again); past that the launch goes on, and the spawn's writers
-      // do their folders themselves, as before. Before the walk below, not
-      // after it, so the walk is asked once this wait is over too.
-      if (preparation && startWritesSpawnFolders) await hardenSpawnFoldersAhead()
+      // wiping the tree under it at its spawn). Only what is still wanted is
+      // done, and nothing once all of it is done. It waits at most
+      // SPAWN_FOLDERS_WAIT_MS (one icacls run's time limit and as long
+      // again); past that the launch goes on, and the spawn's writers do their
+      // folders themselves, as before. Before the walk below, not after it,
+      // so the walk is asked once this wait is over too.
+      if (preparation && startWritesSpawnFolders && spawnFoldersWantHardeningAhead()) {
+        await heldFor(sessionId, "the session folders' owner-only step", hardenSpawnFoldersAhead(), spawnFoldersWantHardeningAhead)
+      }
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.
       // Asked again here, after every wait above, for any launch held for
       // any of them: an answer that was recent when the hold was decided
-      // can have run out while the launch waited for something else. One
-      // wait after the other, never side by side: the start's own first,
-      // then this.
-      if (preparation && localClaudeLaunch) await awaitClaudeLaunchWalk(opensResumeList)
-      // The elevated terminal's look for gsudo.exe (holdForGsudo above),
-      // bounded by its own deadline; past it the launch is refused by
-      // buildClaudeLocalSpawn, never by a walk in place.
-      if (holdForGsudo) await gsudoLookAnswered()
+      // can have run out while the launch waited for something else. Never
+      // side by side with the start's own look: that one first, then this.
+      if (preparation && localClaudeLaunch) await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
 
       // Closed, swept or superseded while it was prepared: start nothing, and
       // SAY so. The renderer holds any pty:exit that arrives while its own

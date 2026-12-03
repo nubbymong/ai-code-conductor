@@ -6669,12 +6669,12 @@ function spawnPtyResolved(
       launchWriteScheduled = true
       launchPendingSessions.add(sessionId)
       setTimeout(() => {
-        // Liveness guard (see shell-only branch): the 300ms launch-write can race
-        // a kill / Restart / app-quit; writing to a dead/replaced PTY from this
-        // timer would crash main. Only write when our PTY is still registered.
+        // Liveness guard (see shell-only branch): the 300ms launch-write can race a kill / Restart / app-quit;
+        // writing to a dead/replaced PTY from this timer would crash main. Only write when our PTY is still registered.
         if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
         try {
           ptyProcess.write(escapedCmd + '\r')
+          logInfo(`[pty] Launch line written into the shell for ${sessionId} (the resume list's script ${pickerScript ? 'ready' : 'not ready'})`)
           releaseLaunchHold()
         } catch { abandonLaunchHold() /* session died mid-launch */ }
       }, 300)
