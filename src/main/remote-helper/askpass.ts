@@ -128,6 +128,24 @@ export const ASKPASS_PASSWORD_MAX = 1024
 /** How long after the user pressed Add, Check or Remove, or opened a tab, an
  *  ssh to that machine may ask them for a passphrase or a password. */
 export const ASKING_WINDOW_MS = 3 * 60_000
+/** The longest path the askpass server's socket may have off Windows, in
+ *  bytes of UTF-8. The askpass takes only an endpoint shorter than 100 bytes
+ *  (helper/src/askpass.rs valid_endpoint), which is inside a Unix socket's
+ *  own limit too: its path and a NUL must fit sun_path, 104 bytes on macOS
+ *  and 108 on Linux. Past that a server cannot listen (PR #770's macOS CI:
+ *  listen EINVAL on a 108-byte path); from 100 bytes up to it, it listens but
+ *  the askpass refuses the endpoint and answers nothing. */
+export const ASKPASS_SOCKET_MAX = 99
+/** The askpass server's socket off Windows, in its private folder (askpass.rs SOCKET_NAME). */
+const SOCKET_NAME = 'askpass.sock'
+/** That folder's name, before the six characters of plain ASCII mkdtemp adds. */
+const SOCKET_DIR_PREFIX = 'aicc-askpass-'
+/** Where that folder is made when the temporary folder would give its socket a
+ *  longer path than ASKPASS_SOCKET_MAX (macOS's is a long /var/folders/...
+ *  path, and TMPDIR may name any folder), or is not a full path: short on
+ *  macOS and Linux (its socket's path is 37 bytes), and sticky there, so no
+ *  other user can move or remove a folder made in it. */
+const SHORT_TMPDIR = '/tmp'
 /** The longest line the server reads: the askpass's request is far shorter. */
 const LINE_MAX = 8 * 1024
 /** A connection that sends no full line in this time is closed. */
@@ -233,6 +251,9 @@ export interface AskpassDeps {
   /** Each ssh's end, for the tests and the log: whether its password was released and refused. */
   observe?: (e: { target: SshTarget; released: boolean; refusedPrompts: number; failed: boolean }) => void
   exists?: (file: string) => boolean
+  /** The folder the server's private folder is made in off Windows
+   *  (os.tmpdir()); /tmp instead where its socket's path would be too long
+   *  or is not a full path (ASKPASS_SOCKET_MAX). */
   tmpdir?: () => string
   now?: () => number
   /** How long a connection has to send its line (tests). */
@@ -589,7 +610,13 @@ export class AskpassBroker implements SshSignIn {
     this.held.clear()
     for (const k of [...this.forAction.keys()]) this.forget(k)
     if (s) await new Promise<void>((resolve) => s.close(() => resolve()))
-    if (this.dir) { try { fs.rmSync(this.dir, { recursive: true, force: true }) } catch { /* gone */ } this.dir = null }
+    if (this.dir) this.removeDir(this.dir)
+  }
+
+  /** Remove the server's private folder (off Windows), and forget it. */
+  private removeDir(dir: string): void {
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* gone */ }
+    if (this.dir === dir) this.dir = null
   }
 
   /** This run's server: started at the first lease, kept for the run. */
@@ -605,18 +632,22 @@ export class AskpassBroker implements SshSignIn {
 
   private listen(): Promise<string> {
     let endpoint: string
+    let dir: string | null = null
     if (this.d.platform === 'win32') {
       endpoint = `\\\\.\\pipe\\aicc-askpass-${randomBytes(16).toString('hex')}`
     } else {
-      // A private folder of its own (mkdtemp makes it 0700), which the askpass checks.
-      const dir = fs.mkdtempSync(path.join((this.d.tmpdir ?? os.tmpdir)(), 'aicc-askpass-'))
-      fs.chmodSync(dir, 0o700)
+      dir = this.socketDir()
       this.dir = dir
-      endpoint = path.join(dir, 'askpass.sock')
+      endpoint = path.posix.join(dir, SOCKET_NAME)
     }
     return new Promise<string>((resolve, reject) => {
       const server = net.createServer((sock) => this.serve(sock))
-      const failed = (err: Error) => reject(err)
+      const failed = (err: Error) => {
+        // A folder made for a server that never listened goes now; the next
+        // lease makes its own (one kept here would never be removed).
+        if (dir !== null) this.removeDir(dir)
+        reject(err)
+      }
       server.once('error', failed)
       server.listen(endpoint, () => {
         server.removeListener('error', failed)
@@ -627,6 +658,27 @@ export class AskpassBroker implements SshSignIn {
         resolve(endpoint)
       })
     })
+  }
+
+  /** The server's private folder off Windows, made now, which the askpass
+   *  checks (helper transport check_dir: a real folder of this user's that no
+   *  one else may open): mkdtemp makes it 0700, and that is set again here.
+   *  It is made in the temporary folder when its socket's path there is at
+   *  most ASKPASS_SOCKET_MAX bytes of UTF-8 and a full path, else in /tmp.
+   *  Its paths are POSIX paths (path.posix), as on every system this branch
+   *  is for, whatever system runs it (a test). */
+  private socketDir(): string {
+    const tmp = (this.d.tmpdir ?? os.tmpdir)()
+    // mkdtemp adds six characters of plain ASCII: the path as it will be, measured before anything is made.
+    const fits = path.posix.isAbsolute(tmp) && Buffer.byteLength(path.posix.join(tmp, `${SOCKET_DIR_PREFIX}XXXXXX`, SOCKET_NAME), 'utf8') <= ASKPASS_SOCKET_MAX
+    const dir = fs.mkdtempSync(path.posix.join(fits ? tmp : SHORT_TMPDIR, SOCKET_DIR_PREFIX))
+    try {
+      fs.chmodSync(dir, 0o700)
+    } catch (err) {
+      try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* gone */ }
+      throw err
+    }
+    return dir
   }
 
   /** One askpass connection: one line in, one line out, then closed. */

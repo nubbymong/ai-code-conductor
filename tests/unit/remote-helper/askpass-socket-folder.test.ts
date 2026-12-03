@@ -1,0 +1,204 @@
+/**
+ * Where the askpass server's socket goes off Windows (2.1.3-beta.26, planning
+ * #487; src/main/remote-helper/askpass.ts, socketDir): at a path the askpass
+ * and the system both take, whatever the temporary folder is. PR #770's macOS
+ * CI failed 67 tests on one error: the temporary folder there (macOS's long
+ * /var/folders/... one, with the test run's own folder in it) gave the socket
+ * a 108-byte path, past the 103 bytes and a NUL macOS's sun_path holds, so
+ * the server never listened (listen EINVAL) and no ssh was given a lease.
+ *
+ * The broker is told it runs on macOS, and the file system and the server are
+ * this file's fakes, so it runs the same on every host, Windows included,
+ * where the non-Windows branch never runs by itself (Node on Windows listens
+ * on named pipes only): mkdtemp gives each folder a known name, chmod and rm
+ * are recorded, and the server refuses a path past macOS's limit as macOS
+ * did. The real thing (a real socket in /tmp, its folder's mode, the askpass
+ * reaching it) is askpass.test.ts's, off Windows.
+ */
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { readFileSync } from 'fs'
+import * as path from 'path'
+import { ASKPASS_ENDPOINT_ENV, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, AskpassBroker, type AskpassDeps, type SignInLease } from '../../../src/main/remote-helper/askpass'
+import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+
+const h = vi.hoisted(() => ({
+  /** Every folder mkdtemp made, in order. */
+  made: [] as string[],
+  /** Each folder's mode as chmod last set it. */
+  modes: new Map<string, number>(),
+  /** Every folder rm removed, in order. */
+  removed: [] as string[],
+  /** Every path a server was asked to listen on, in order. */
+  listened: [] as string[],
+  /** How many of the next listens fail, and of the next chmods. */
+  failListens: 0,
+  failChmods: 0,
+  /** macOS's limit on a socket's path: sun_path holds 103 bytes and a NUL. */
+  MAC_SOCKET_MAX: 103,
+}))
+
+vi.mock('fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs')>()
+  const fake = {
+    // mkdtemp's six characters of plain ASCII, known: Q00000, Q00001, ...
+    mkdtempSync: (prefix: string) => {
+      const dir = `${prefix}Q${String(h.made.length).padStart(5, '0')}`
+      h.made.push(dir)
+      return dir
+    },
+    chmodSync: (file: string, mode: number) => {
+      if (h.failChmods > 0) {
+        h.failChmods--
+        throw Object.assign(new Error(`EPERM: operation not permitted, chmod '${file}'`), { code: 'EPERM' })
+      }
+      h.modes.set(file, mode)
+    },
+    rmSync: (file: string) => { h.removed.push(file) },
+  }
+  return { ...real, ...fake, default: { ...real, ...fake } }
+})
+
+vi.mock('net', async (importOriginal) => {
+  const real = await importOriginal<typeof import('net')>()
+  const { EventEmitter } = await import('events')
+  /** A server that takes a socket's path as macOS does: past its limit, EINVAL. A Windows pipe is taken as it is. */
+  class FakeServer extends EventEmitter {
+    listen(endpoint: string, ready: () => void): this {
+      h.listened.push(endpoint)
+      const refused = h.failListens > 0 || (!endpoint.startsWith('\\\\.\\pipe\\') && Buffer.byteLength(endpoint, 'utf8') > h.MAC_SOCKET_MAX)
+      if (h.failListens > 0) h.failListens--
+      setImmediate(() => {
+        if (refused) this.emit('error', Object.assign(new Error(`listen EINVAL: invalid argument ${endpoint}`), { code: 'EINVAL' }))
+        else ready()
+      })
+      return this
+    }
+    unref(): this { return this }
+    close(done?: () => void): this {
+      setImmediate(() => done?.())
+      return this
+    }
+  }
+  const createServer = () => new FakeServer()
+  return { ...real, createServer, default: { ...real, createServer } }
+})
+
+const T: SshTarget = { host: 'rocky.lan', port: 2222, user: 'dev' }
+/** A temporary folder as long as PR #770's macOS CI one (a /var/folders/...
+ *  folder with the test run's own folder in it). */
+const MAC_TMP = `/var/folders/zz/${'z'.repeat(24)}0000gn/T/ccc-vitest-0123abcd-AbCdEf`
+
+const brokers: AskpassBroker[] = []
+afterEach(async () => {
+  for (const b of brokers.splice(0)) await b.close()
+  h.made.length = 0
+  h.modes.clear()
+  h.removed.length = 0
+  h.listened.length = 0
+  h.failListens = 0
+  h.failChmods = 0
+})
+
+/** A broker on macOS for a config that keeps a saved password, so a lease needs only the server. */
+function broker(over: Partial<AskpassDeps>): AskpassBroker {
+  const b = new AskpassBroker({
+    platform: 'darwin',
+    program: () => '/opt/aicc/resources/helper/aicc-helper',
+    exists: () => true,
+    password: () => ({ password: 'correct horse battery staple' }),
+    log: () => {},
+    ...over,
+  })
+  brokers.push(b)
+  return b
+}
+
+async function leaseOf(b: AskpassBroker): Promise<SignInLease> {
+  const l = await b.lease(T, [9, 5])
+  if (l === null || 'keyOnly' in l) throw new Error(`no lease: ${JSON.stringify(l)}`)
+  return l
+}
+
+const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
+/** The folder mkdtemp makes n-th (from 0) in `base`, and the socket in a folder. */
+const folder = (base: string, n: number) => path.posix.join(base, `aicc-askpass-Q${String(n).padStart(5, '0')}`)
+const socket = (dir: string) => path.posix.join(dir, 'askpass.sock')
+
+describe('the askpass server\'s socket off Windows: a path the askpass and the system both take', () => {
+  it('a temporary folder as long as macOS CI\'s: the folder is made in /tmp, 0700, its socket listens there at a path the askpass takes, and the folder goes at close', async () => {
+    // The fault as macOS CI met it: a socket in that folder is past macOS's 103 bytes.
+    expect(bytes(socket(folder(MAC_TMP, 0)))).toBe(108)
+    const b = broker({ tmpdir: () => MAC_TMP })
+    const l = await leaseOf(b)
+    const dir = folder('/tmp', 0)
+    expect(l.env[ASKPASS_ENDPOINT_ENV]).toBe(socket(dir))
+    expect(bytes(l.env[ASKPASS_ENDPOINT_ENV])).toBeLessThanOrEqual(ASKPASS_SOCKET_MAX)
+    // Nothing is made in the long folder, and only that one path is listened on.
+    expect(h.made).toEqual([dir])
+    expect(h.listened).toEqual([socket(dir)])
+    expect(h.modes.get(dir)).toBe(0o700)
+    // The next lease is given the same server; nothing is removed while it runs.
+    expect((await leaseOf(b)).env[ASKPASS_ENDPOINT_ENV]).toBe(socket(dir))
+    expect(h.made).toHaveLength(1)
+    expect(h.removed).toEqual([])
+    await b.close()
+    expect(h.removed).toEqual([dir])
+  })
+
+  it('measured in bytes of UTF-8: a socket path of 99 bytes stays in the temporary folder; one of 100 goes to /tmp, and so does one of fewer characters but more bytes', async () => {
+    const fits = `/${'a'.repeat(65)}`
+    const over = `/${'a'.repeat(66)}`
+    // 34 characters, 67 bytes: u with diaeresis is two bytes of UTF-8.
+    const wide = `/${String.fromCodePoint(0xfc).repeat(33)}`
+    expect(bytes(socket(folder(fits, 0)))).toBe(ASKPASS_SOCKET_MAX)
+    expect(bytes(socket(folder(over, 0)))).toBe(ASKPASS_SOCKET_MAX + 1)
+    expect(socket(folder(wide, 0)).length).toBeLessThan(ASKPASS_SOCKET_MAX)
+    expect(bytes(socket(folder(wide, 0)))).toBe(ASKPASS_SOCKET_MAX + 1)
+    const cases: Array<[string, string]> = [[fits, fits], [over, '/tmp'], [wide, '/tmp']]
+    for (const [n, [tmp, base]] of cases.entries()) {
+      const l = await leaseOf(broker({ tmpdir: () => tmp }))
+      expect(l.env[ASKPASS_ENDPOINT_ENV], tmp).toBe(socket(folder(base, n)))
+      expect(bytes(l.env[ASKPASS_ENDPOINT_ENV]), tmp).toBeLessThanOrEqual(ASKPASS_SOCKET_MAX)
+      expect(h.modes.get(folder(base, n)), tmp).toBe(0o700)
+    }
+  })
+
+  it('a temporary folder that is not a full path (TMPDIR can name one): the folder is made in /tmp, since the askpass takes only a full path', async () => {
+    const l = await leaseOf(broker({ tmpdir: () => 'tmp' }))
+    expect(l.env[ASKPASS_ENDPOINT_ENV]).toBe(socket(folder('/tmp', 0)))
+    expect(path.posix.isAbsolute(l.env[ASKPASS_ENDPOINT_ENV])).toBe(true)
+  })
+
+  it('a folder whose server did not listen, or whose mode could not be set, is removed at once; the next lease makes its own, which goes at close', async () => {
+    const b = broker({ tmpdir: () => MAC_TMP })
+    h.failListens = 1
+    expect(await b.lease(T, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.notSent(ASKPASS_TEXT.noEndpoint(`listen EINVAL: invalid argument ${socket(folder('/tmp', 0))}`)) })
+    expect(h.removed).toEqual([folder('/tmp', 0)])
+    h.failChmods = 1
+    expect(await b.lease(T, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.notSent(ASKPASS_TEXT.noEndpoint(`EPERM: operation not permitted, chmod '${folder('/tmp', 1)}'`)) })
+    expect(h.removed).toEqual([folder('/tmp', 0), folder('/tmp', 1)])
+    const l = await leaseOf(b)
+    expect(l.env[ASKPASS_ENDPOINT_ENV]).toBe(socket(folder('/tmp', 2)))
+    expect(h.made).toEqual([0, 1, 2].map((n) => folder('/tmp', n)))
+    expect(h.listened).toEqual([socket(folder('/tmp', 0)), socket(folder('/tmp', 2))])
+    await b.close()
+    expect(h.removed).toEqual([0, 1, 2].map((n) => folder('/tmp', n)))
+  })
+
+  it('on Windows the server keeps its named pipe whatever the temporary folder: no folder is made', async () => {
+    const b = broker({ platform: 'win32', program: () => 'C:\\Program Files\\AI Code Conductor\\resources\\helper\\aicc-helper.exe', tmpdir: () => MAC_TMP })
+    const l = await leaseOf(b)
+    expect(l.env[ASKPASS_ENDPOINT_ENV]).toMatch(/^\\\\\.\\pipe\\aicc-askpass-[0-9a-f]{32}$/)
+    expect(h.listened).toEqual([l.env[ASKPASS_ENDPOINT_ENV]])
+    expect(h.made).toEqual([])
+    await b.close()
+    expect(h.removed).toEqual([])
+  })
+
+  it('ASKPASS_SOCKET_MAX is the askpass\'s own bound on an endpoint (helper/src/askpass.rs), inside macOS\'s limit and so inside Linux\'s', () => {
+    const rs = readFileSync(path.resolve(__dirname, '../../../helper/src/askpass.rs'), 'utf8')
+    expect(/p\.file_name\(\)[^\n]*&& endpoint\.len\(\) < (\d+)/.exec(rs)?.[1]).toBe(String(ASKPASS_SOCKET_MAX + 1))
+    expect(rs).toContain('pub const SOCKET_NAME: &str = "askpass.sock";')
+    expect(ASKPASS_SOCKET_MAX).toBeLessThanOrEqual(h.MAC_SOCKET_MAX)
+  })
+})
