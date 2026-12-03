@@ -838,7 +838,10 @@ covered above.
 - **Use per-session accounts** rather than switching your global login, so
   parallel work doesn't contend on one token.
 - **Mind the context meter** in the sidebar row; start a fresh session when a
-  conversation gets long rather than fighting a bloated context.
+  conversation gets long rather than fighting a bloated context. The meter
+  comes only from the session's own status line, so a figure in the
+  conversation (a reply that says 100% used, say) cannot move it, and a new
+  session shows none until its status line first reports.
 - **Testing changes to CCC itself?** Run the dev build with `ccc` so it can't
   touch your real config/sessions — see the dev-alongside-prod guide.
 
