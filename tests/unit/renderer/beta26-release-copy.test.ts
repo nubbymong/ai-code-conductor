@@ -72,7 +72,7 @@ describe('the 2.1.3-beta.26 changelog entry', () => {
     expect(entry.highlights).toContain('(a preview in the app on Windows, off by default)')
     expect(everything).not.toContain('a preview, off by default')
     // The live check reached no Codex session and no machine whose logind gave no answer.
-    expect(lines[intro]).toContain('They were tried on a Linux x86-64 machine, all but what they say of Codex sessions and of a machine whose logind gives the Check no answer, which tests alone cover.')
+    expect(lines[intro]).toContain('Most of what they say was tried on a Linux x86-64 machine. Tests alone cover the rest, among it Codex sessions, the password and passphrase dialog, Claude Code\'s one-click Update installed offer, a sign-in tab, and a machine whose logind gives the Check no answer.')
     const part = (start: string) => lines.findIndex((l) => l.startsWith(start))
     for (const start of [
       'A Claude Code or Codex session on another machine through the helper has a Restart menu',
