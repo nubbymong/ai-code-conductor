@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T03:04:27.045Z",
-  "head": "54174a3e749351a10ac352ae06147dda6b340353",
-  "tree": "a7fc9a0b8e8282dcfe2f757acec912782d85a7e2",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-03T03:58:12.377Z",
+  "head": "71b2becb87d76adae07777ef74995daa84ffdb8f",
+  "tree": "9ff056e2a3cd53c58bd1c007c312e43913200ac9",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4279,
-  "excludedFileCount": 712,
-  "scannedFileCount": 3567,
+  "trackedFileCount": 4286,
+  "excludedFileCount": 713,
+  "scannedFileCount": 3573,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1261,
-  "pathDigest": "32b50dbd68ae0c064b411bc4d37fcd2b7ae88f7eb920ce9df8b91a99f03dd566",
+  "matchedPathCount": 1269,
+  "pathDigest": "597ec0e4045a017da26363b7c2cfdd9ad92b8ed5515dcee5a3cf5589adbfe4d1",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -148,7 +148,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 115
+      "lineCount": 117
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 205
+      "lineCount": 210
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1963,7 +1963,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 6
+      "lineCount": 7
     },
     {
       "path": "src/main/ipc/tokenomics2-handlers.ts",
@@ -2629,7 +2629,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 23
+      "lineCount": 25
     },
     {
       "path": "src/main/remote-helper/machines.ts",
@@ -2637,7 +2637,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 40
+      "lineCount": 42
     },
     {
       "path": "src/main/remote-helper/route.ts",
@@ -2658,7 +2658,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 13
+      "lineCount": 15
     },
     {
       "path": "src/main/remote-helper/signals.ts",
@@ -3144,6 +3144,13 @@
         "P11"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "src/renderer/components/RemoteRestartControl.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
@@ -3642,6 +3649,13 @@
       "lineCount": 6
     },
     {
+      "path": "src/renderer/lib/remoteProgramRestart.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
       "path": "src/renderer/lib/session-capabilities.ts",
       "predicates": [
         "P05",
@@ -3872,7 +3886,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "src/renderer/providers/index.ts",
@@ -3998,7 +4012,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 292
+      "lineCount": 296
     },
     {
       "path": "src/renderer/training-steps.ts",
@@ -4121,7 +4135,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 218
+      "lineCount": 222
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4278,7 +4292,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 10
+      "lineCount": 15
     },
     {
       "path": "src/shared/sentinel-types.ts",
@@ -5258,6 +5272,13 @@
         "P13"
       ],
       "lineCount": 112
+    },
+    {
+      "path": "tests/live/remote-restart.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 11
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -6788,6 +6809,13 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/main/remote-kept-sessions-handlers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/main/review-provider-off.test.ts",
       "predicates": [
         "P04",
@@ -8102,7 +8130,14 @@
         "P08",
         "P13"
       ],
-      "lineCount": 79
+      "lineCount": 86
+    },
+    {
+      "path": "tests/unit/remote-helper/restart-program.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/remote-helper/route-helper-only.test.ts",
@@ -9070,6 +9105,20 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/remote-machines-section.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "tests/unit/renderer/remote-restart-control.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
       "predicates": [
         "P05",
@@ -9874,6 +9923,13 @@
       ],
       "lineCount": 578,
       "truncated": true
+    },
+    {
+      "path": "tests/unit/shared/claude-update-notice.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/shared/codex-image-screen.test.ts",

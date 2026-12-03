@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "32b50dbd68ae0c064b411bc4d37fcd2b7ae88f7eb920ce9df8b91a99f03dd566",
-  "manifestHead": "54174a3e749351a10ac352ae06147dda6b340353",
+  "manifestPathDigest": "597ec0e4045a017da26363b7c2cfdd9ad92b8ed5515dcee5a3cf5589adbfe4d1",
+  "manifestHead": "71b2becb87d76adae07777ef74995daa84ffdb8f",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4573,6 +4573,16 @@
       "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
+      "path": "src/renderer/components/RemoteRestartControl.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) component (src/renderer/components/RemoteRestartControl.tsx): the status strip's Restart menu for a tab through the session helper, with Restart Claude Code (or Codex) on its machine and Claude Code's one-click update offer; it names Codex only in comments, the CLI's name and the update rule coming from the provider's renderer descriptor. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
+      "note": "renderer presentation; no provider name compared"
+    },
+    {
       "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
       "predicates": [
         "P05",
@@ -5293,6 +5303,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 5 fix round 1 (nubbymong/aicc_planning#481): a helper tab's usage note in its provider's own words (remoteUsageNotShownText, by the tab's provider id as a key, never a name compared): a Codex session on a machine has no extra usage and its five-hour and weekly bars are Codex's own there, so its titles speak of the limits by model alone; Claude Code's are unchanged (WP1.68); tests/unit/renderer/session-status-strip-remote-usage.test.tsx",
       "note": "P11: the note's titles for a Codex session name Codex as the source of the bars beside it"
+    },
+    {
+      "path": "src/renderer/lib/remoteProgramRestart.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) module (src/renderer/lib/remoteProgramRestart.ts): Restart Claude Code (or Codex) on its machine, main first then the tab's Restart with its partner kept; the CLI's name is the descriptor's remoteSignInWords.cli and the update rule the descriptor's updateInstalledOnScreen (Codex gives none), so no provider name is compared. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
+      "note": "renderer presentation; pure but for the window door"
     },
     {
       "path": "src/renderer/lib/session-capabilities.ts",
@@ -7599,6 +7619,16 @@
       "note": ""
     },
     {
+      "path": "tests/live/remote-restart.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) live file (tests/live/remote-restart.live.ts): Restart Claude Code on its machine for a kept tab through the session helper (the session ended, the CLI launched again in a new holder on its conversation), in the dispatch-only remote_helper_e2e job; it names Codex for the version a Check reads and among the shapes it cannot reach (a Codex restart). No legacy Codex surface (WP1.68); tests/live/remote-restart.live.ts",
+      "note": ""
+    },
+    {
       "path": "tests/live/remote-review.live.ts",
       "predicates": [
         "P04",
@@ -9720,6 +9750,16 @@
       "note": "created by the 2.1.3-beta.14 section C9 fixer; electron and the accounts service are faked: no process, no folder, no network"
     },
     {
+      "path": "tests/unit/main/remote-kept-sessions-handlers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (planning #498): the handler test gains Restart Claude Code (or Codex) on its machine through the IPC door (bad ids and a stranger refused); it names Codex only in a comment. No legacy Codex surface (WP1.68); tests/unit/main/remote-kept-sessions-handlers.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/review-provider-off.test.ts",
       "predicates": [
         "P04",
@@ -11549,6 +11589,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/restart-program.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) test (tests/unit/remote-helper/restart-program.test.ts): a kept or clock tab's CLI restarted on its machine ends its session there and launches again on its conversation, never attaching to the kept holder; refusals for a plain terminal and a CLI not shown yet. Names Codex only in the action's words. No legacy Codex surface (WP1.68); tests/unit/remote-helper/restart-program.test.ts",
+      "note": "FakeSsh and FakeHolder: no process, no network"
+    },
+    {
       "path": "tests/unit/remote-helper/route-helper-only.test.ts",
       "predicates": [
         "P08",
@@ -12880,6 +12930,26 @@
       "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
+      "path": "tests/unit/renderer/remote-machines-section.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (planning #498): the Machines card names the Claude Code and Codex versions its last Check found (shown only); the test gains that line, with Codex's version alone too. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-machines-section.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/remote-restart-control.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) test (tests/unit/renderer/remote-restart-control.test.tsx): the strip's Restart menu for a tab through the session helper, Restart Claude Code (or Codex) on its machine asking main first, and the one-click update offer for Claude Code only (none for a Codex tab, by the descriptor's rule). No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
       "predicates": [
         "P05",
@@ -14011,6 +14081,16 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "existing test retained; its cases are unchanged; WP2 PR 3 P3.10 round 1 (S2): two cases added, the Session Watchdog guide covers Codex sessions under the one switch and says what differs, and Codex's one-time hooks review is explained (what to choose, what declining costs, how to trust later) (WP1.33); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.33): cases added for the round's fixes; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.33): cases added for the round's fixes; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.35): the overload backoff wording; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.35): the Codex extra CLI arguments sentence; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.11 round 1 (the text) (WP1.35): the round-1 wording of the Codex extra CLI arguments sentence; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.35): the P3.12 sentences, and nothing still says Codex conversations are not indexed; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 (rows 70, 71) (WP1.35): the Alt+V tip and Feature Guide line, the Windows sandbox known issue and its tip; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.35): the scoped Alt+V, sandbox known-issue and tip texts, and the tip's platforms; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 2 (the round 1 spec, code-quality and ADR-009 pass 2 findings) (WP1.35): the command named, and that both supported CLIs list it in their slash popup; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 3 (the VM at 98455d52) (WP1.35): the known issue for a tab left open after Codex quits; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 4 (the rounds 2-3 reviews and the P3.16a ADR-009 lenses) (WP1.35): the sandbox command's scope and the stuck tab; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 5 (the round 4 reviews) (WP1.35): the unanswered prompt and the close-the-tab advice, and no claim about a No; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 9 (gate 3, spec item 3, F2, row 42): the Sentinel section says at most three analyses in all (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 11 (ADR-009 lens D round 2 finding 5, gate 3 F11, row 42): the Sentinel section and the What's New line on a downgrade are pinned (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 12 (gate 3 F14 and F15, row 42): the Sentinel section and the What's New line pinned as reworded (the newest one checked; Claude Code, with Codex working the same way) (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 13 (gate 3 F16, row 42): the Sentinel section and the What's New line pinned as reworded (once that analysis is done; Re-run again) (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 ADR-009 round 2 (29df3867): changed by the pass's fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 VM checkpoint fixes (5e5d0478), review fixes (3e9ae9d6): changed by those fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 review fixes (988e02a0, 1e06a073): changed by those fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 (4bf3d0ac, 103a5b7b): the P4.11 sweep's copy pins (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 review (2cf39a0b, 1948b98a): the P4.11 review pins: the filter sentence, the 2.1.1 lines, the README image, the privacy reads (naming .codex/config.toml) and the first-launch known issue (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 (c1c34f1f): changed by those commits (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.7 fix pass 2: the privacy policy's Run all paragraph pinned (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP1.33 mapping: WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: the release record is held to saying the README images are not yet recaptured and await the owner's approval; WP1.33 mapping: the 2.1.1-beta.2 surfaces (WP1.35): five cases added (the entry lists each guarantee in plain ASCII; the review line and the handler line claim no more than their own flags and channels; the Claude Code extra CLI arguments rule and how to give a folder or a value; a Claude session whose account is gone; each new known issue carries its workaround), and the PR 4 What's New pin names Haiku 5.5; tests/unit/shared/app-knowledge.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/claude-update-notice.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) test (tests/unit/shared/claude-update-notice.test.ts): Claude Code's Update installed notice read from the footer under the prompt box only; a Codex tab reads none, its descriptor giving no rule. No legacy Codex surface (WP1.68); tests/unit/shared/claude-update-notice.test.ts",
       "note": ""
     },
     {
