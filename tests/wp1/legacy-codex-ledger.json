@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "f29c64592d84a5ce7f880103cc4adf164e225d4998a6b9004237aa0d59c21e25",
-  "manifestHead": "b8371f846b48e37e55a3a88dd30e46f315623398",
+  "manifestPathDigest": "968553bf40dc14d49e73abdc00b181f83e2e32ade85da4b0cebd194941e80ed3",
+  "manifestHead": "89e4516de739385e3f0173e82838680196babe0e",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -12118,6 +12118,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 user-facing surface sweep (nubbymong/aicc_planning#507, #508, #509, #487, #498) test: the beta.26 changelog entry names the Account usage page as the app does and drops the superseded lapsed-account sentence, and the Feature Guide reference, the Machines tour step, the user guide and the README say where the context meter, cost and limit bars come from and what the remote session helper now carries, with a Codex session on a machine whose logind gave no answer going through the helper not kept (WP1.68); tests/unit/renderer/beta26-release-copy.test.ts",
       "note": "created by the 2.1.3-beta.26 surface sweep"
+    },
+    {
+      "path": "tests/unit/renderer/beta27-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.27 user-facing surface sweep (nubbymong/aicc_planning#499) test: the beta.27 changelog entry names the Accounts page as the app does, says in its warnings where the Account usage page, a card's On machines lines, the Settings, Accounts rows and the links that opened them went, claims no more than the page does (a Codex account's sign-in is a state, never a date; Check sign-in and This is still my account are on a Codex line), and carries beta.26's warnings forward; the guided tour, PRIVACY.md, the README and the user guide name the Accounts page and no longer say Account usage page (WP1.68); tests/unit/renderer/beta27-release-copy.test.ts",
+      "note": "created by the 2.1.3-beta.27 surface sweep"
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
