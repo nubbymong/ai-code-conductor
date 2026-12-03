@@ -649,7 +649,19 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       const ta = term.textarea!
       return { value: ta.value, start: ta.selectionStart, end: ta.selectionEnd, focused: document.activeElement === ta }
     }
-    /** Every write, focus or selection made on the textarea from now on, by anyone. */
+    /** True when the code running now was called from CCC's renderer source (a frame under
+     *  src/renderer on the stack), directly or through xterm's own API (term.focus()).
+     *  xterm's own handlers, the test and jsdom have no such frame: xterm itself focuses
+     *  the textarea on a press, and xtermWritesPrimary() stands in for its Linux write. */
+    const calledFromCcc = (): boolean => {
+      const limit = Error.stackTraceLimit
+      Error.stackTraceLimit = 80
+      const stack = new Error().stack ?? ''
+      Error.stackTraceLimit = limit
+      return /[\\/]src[\\/]renderer[\\/]/.test(stack)
+    }
+    /** Every write, focus or selection CCC makes on the textarea from now on. Installed
+     *  before the press, so a touch at the press the drag accepts is in the log too. */
     function watchTextarea(): string[] {
       const ta = term.textarea!
       const log: string[] = []
@@ -662,7 +674,7 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
             return d.get!.call(this)
           },
           set(v: unknown) {
-            log.push(`${key}=${String(v)}`)
+            if (calledFromCcc()) log.push(`${key}=${String(v)}`)
             d.set!.call(this, v)
           },
         })
@@ -670,7 +682,7 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       for (const key of ['focus', 'blur', 'select', 'setSelectionRange', 'setRangeText'] as const) {
         const fn = ta[key] as (...a: unknown[]) => unknown
         ;(ta as unknown as Record<string, unknown>)[key] = (...a: unknown[]) => {
-          log.push(key)
+          if (calledFromCcc()) log.push(key)
           return fn.apply(ta, a)
         }
       }
@@ -713,13 +725,15 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
 
     it('the takeover, the steps, the end of the drag, a look that cuts a row and letting go leave the textarea as xterm\'s own drag left it', () => {
       open(lines(60))
+      const touched = watchTextarea()
       press(...rowEnd(5))
       moveTo(0, 2 * CELL_H + 8)
       xtermWritesPrimary()
       const before = textarea()
       const rows = span(live(2), live(5))
       expect(before).toEqual({ value: rows, start: 0, end: rows.length, focused: true })
-      const touched = watchTextarea()
+      // The press the drag accepts and the first move are CCC's own: they touched nothing.
+      expect(touched).toEqual([])
       moveTo(100, -40)
       vi.advanceTimersByTime(1200)
       expect(handle.owned()).toBe(true)
