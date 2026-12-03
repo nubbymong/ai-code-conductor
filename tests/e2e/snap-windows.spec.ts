@@ -193,7 +193,12 @@
  * from the file to its path. Each picture test now ends at its own Enter,
  * within OVERLAY_MS: about four and a half times that 2.2 s, not ten, and not
  * raised.
- * The readings go to the log and to $SNAP_E2E_OUT/readings.json.
+ * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
+ * answers, part one also keeps main's lines about the first tab's start
+ * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
+ * at the test's Date.now() (the clock of readings.snapButtonAt and of the
+ * stand-in's `at`), and part1-app.log, the app's log at main's own times; the
+ * launch path's lines only, scrubbed (helpers/launch-evidence.ts).
  *
  * PART TWO, A CODEX TAB WHILE CODEX SHOWS ITS WARNING COUNT (plan
  * 2.1.3-beta.18, section 7.5; aicc_planning#428). An app of its own, in a
@@ -257,6 +262,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
+import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence } from './helpers/launch-evidence'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -437,6 +443,41 @@ const appLogLines = (): string[] => {
   try { return fs.readFileSync(path.join(ctx!.dataDir, 'debug', 'app.log'), 'utf8').split(/\r?\n/) } catch { return [] }
 }
 const mark = (): Mark => ({ console: mainLines.length, fileLines: appLogLines().length })
+
+/** Part one's console lines, each at the time the test saw it (Date.now():
+ *  the clock of readings.snapButtonAt and of the stand-in's `at`). */
+const part1Main: Array<{ at: number; text: string }> = []
+
+/** aicc_planning#513, step 1: main's lines about the first tab's start, kept
+ *  whatever D1 answers. Written in part one's afterAll, before
+ *  closeIsolatedApp deletes the data dir and debug/app.log with it: a red D1
+ *  restarts the worker, so nothing after part one could write them. The
+ *  launch path's lines only (launch-evidence.ts LAUNCH_PATH_PREFIXES),
+ *  scrubbed of folders, the account name and anything token-shaped, as the
+ *  artifact is public. part1-main-lines.json: main's console lines from the
+ *  window's start on, each at the test's time. part1-app.log: the app's log
+ *  (the file appLogLines reads) from main's own start, each at main's time.
+ *  Never throws: a file not written is said in the job's log, and the app is
+ *  closed all the same. */
+function writePart1LaunchEvidence(): void {
+  const scrub = localEvidenceScrub(ctx?.dataDir, path.resolve(__dirname, '../..'))
+  const write = (name: string, body: () => string): void => {
+    try {
+      fs.writeFileSync(path.join(OUT, name), body())
+    } catch (err) {
+      console.warn(`[snap-e2e] ${name} not written: ${scrubEvidence(err instanceof Error ? err.message : String(err), scrub)}`)
+    }
+  }
+  write('part1-main-lines.json', () => JSON.stringify({
+    clock: 'Date.now() on the runner: the clock of readings.snapButtonAt and of launches[].at',
+    lines: launchPathMainLines(part1Main, scrub),
+  }, null, 2))
+  write('part1-app.log', () => {
+    if (!ctx) return 'no app: part one launched none\n'
+    const lines = launchPathAppLog(appLogLines().join('\n'), scrub)
+    return lines.length > 0 ? `${lines.join('\n')}\n` : 'no launch-path line in the app log\n'
+  })
+}
 
 /** Main's lines that start with `prefix` since `from`: from its console when it
  *  has any, else from the log file (the file's lines carry a time and a level first). */
@@ -909,7 +950,11 @@ test.describe('Snap on Windows', () => {
       }),
     })
     readings.launchMs = Math.round(performance.now() - started)
-    ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+    ctx.app.on('console', (m) => {
+      const text = m.text()
+      mainLines.push(text)
+      part1Main.push({ at: Date.now(), text })
+    })
     readings.appWindow = await placeAppWindow()
   })
 
@@ -918,6 +963,7 @@ test.describe('Snap on Windows', () => {
     fs.mkdirSync(OUT, { recursive: true })
     fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify(readings, null, 2))
     console.log(`[snap-e2e] readings ${JSON.stringify(readings)}`)
+    writePart1LaunchEvidence()
     await closeIsolatedApp(ctx)
     // Part two shares `ctx`: never leave it naming this closed app, whose
     // process id Windows may have given to another program by then.
@@ -940,6 +986,8 @@ test.describe('Snap on Windows', () => {
     await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
     await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
     readings.tabMs = Math.round(performance.now() - started)
+    // On the clock of the stand-in's `at` and part1-main-lines.json (aicc_planning#513).
+    readings.snapButtonAt = Date.now()
     // The tab runs the stand-in on a terminal: a Snap's path is typed into it.
     try {
       await expect.poll(() => launches().some((l) => l.stdinTty === true), { timeout: TAB_MS, intervals: [100] }).toBe(true)

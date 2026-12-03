@@ -1,0 +1,190 @@
+/**
+ * aicc_planning#513, step 1: the Snap e2e keeps main's lines about the first
+ * Claude Code tab's start (tests/e2e/snap-windows.spec.ts, part one's
+ * afterAll) in the job's artifact, which anyone can download from this public
+ * repo. The e2e harness cannot run here, so this pins the filter and the
+ * scrub it uses (tests/e2e/helpers/launch-evidence.ts, which imports no
+ * Playwright): only launch-path lines are kept, each with its time, and no
+ * planted credential, user folder or account name survives in what is kept.
+ *
+ * Touches no file: every value here is made in memory.
+ */
+import { describe, it, expect } from 'vitest'
+import crypto from 'crypto'
+import {
+  LAUNCH_PATH_PREFIXES, isLaunchPathMessage, appLogRecord, scrubEvidence, launchPathMainLines, launchPathAppLog,
+  EVIDENCE_LINE_MAX, type EvidenceScrub,
+} from '../e2e/helpers/launch-evidence'
+
+const DATA = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\ccc-e2e-AbC123'
+const SCRUB: EvidenceScrub = {
+  folders: [
+    { label: '<data>', dir: DATA },
+    { label: '<tmp>', dir: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp' },
+    { label: '<home>', dir: 'C:\\Users\\runneradmin' },
+    { label: '<repo>', dir: 'D:\\a\\ai-code-conductor\\ai-code-conductor' },
+  ],
+  user: 'runneradmin',
+}
+
+// Planted values, each the shape of one the app or a user's environment holds.
+const MCP_CREDENTIAL = crypto.createHmac('sha256', crypto.randomBytes(32)).update('run:nonce:session', 'utf8').digest('hex')
+const INSTALL_SECRET = crypto.randomBytes(32).toString('hex')
+const HOOKS_SECRET = crypto.randomUUID()
+// Fixed, not random: a random one can lack a digit (this one has none) or a
+// symbol, and the scrub must take it all the same.
+const BASE64_SECRET = 'q9Xk+Lm2/Pz7Rt5Wv8Yb1Nc4Hd6Jf3Gs0Ae+Ui7Ko2=='
+const BASE64URL_SECRET = 'QwErTyUiOpAsDfGhJkLzXcVbNmQwErTyUiOpAs_-QwEr'
+const SECRETS = {
+  mcp: MCP_CREDENTIAL,
+  install: INSTALL_SECRET,
+  hooks: HOOKS_SECRET,
+  base64: BASE64_SECRET,
+  base64url: BASE64URL_SECRET,
+  headerValue: 'q7.Zx-Header_Value9',
+  bearer: 'bEaReRvalue42xyz',
+  envToken: 's3cr3tTokenValue',
+  jsonToken: 'v4lueOfStatusToken',
+  escapedToken: 'escapedT0kenValue',
+  password: 'hunter2hunter2',
+  clientSecret: 'cl1entSecretValue',
+  apiKeyFlag: 'flagKeyValue77',
+  anthropic: `sk-ant-api03-${'A1b2C3d4'.repeat(6)}`,
+  github: `ghp_${'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3jL5'}`,
+  jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+  aws: 'AKIAIOSFODNN7EXAMPLE',
+  userName: 'runneradmin',
+  otherUser: 'some.one',
+  longUser: 'jane-doe',
+}
+
+/** Main's launch-path lines as it writes them, each carrying planted values. */
+const PLANTED_MESSAGES = [
+  `[profiles] session 0123456789abcdef01234567 account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=false USERPROFILE=${DATA}\\home`,
+  `[pty-manager] Launching Claude via shell in PTY: powershell.exe -> ${DATA}\\stand-in-claude\\claude.cmd cwd=${DATA} (resumePicker=false, resume=none)`,
+  `[pty] Session 0123456789abcdef01234567: mcp credential ${MCP_CREDENTIAL} install ${INSTALL_SECRET}`,
+  `[pty] hooks gateway secret ${HOOKS_SECRET} and a key ${BASE64_SECRET} and ${BASE64URL_SECRET}`,
+  `[pty] request headers {"Authorization":"Bearer ${SECRETS.headerValue}"} then Authorization: Bearer ${SECRETS.headerValue}`,
+  `[pty] escaped {\\"authorization\\":\\"Basic ${SECRETS.headerValue}\\"} and a lone bearer ${SECRETS.bearer}`,
+  `[spawn] env CCC_HOOKS_TOKEN=${SECRETS.envToken} and {"statusToken":"${SECRETS.jsonToken}"} and {\\"mcpToken\\":\\"${SECRETS.escapedToken}\\"}`,
+  `[start] password=${SECRETS.password}; client_secret: ${SECRETS.clientSecret}`,
+  `[claude-provider] argv --api-key ${SECRETS.apiKeyFlag} --token ${SECRETS.apiKeyFlag}`,
+  `[setup] Claude CLI found: ${SECRETS.anthropic} ${SECRETS.github} ${SECRETS.jwt} ${SECRETS.aws}`,
+  '[scripts] the scripts folder could not be made this user\'s alone (C:\\Users\\runneradmin\\AppData\\x), so it is skipped',
+  '[jank] main loop stalled 1100ms (expected ~100ms) near start of icacls.exe',
+  '[path] Added to PATH from the registry: C:\\\\Users\\\\some.one\\\\bin;C:/Users/jane-doe/tools;/home/jane-doe/.local/bin;/Users/some.one/bin',
+  `[session-helper] ${'d:\\a\\ai-code-conductor\\ai-code-conductor'}\\out\\main\\index.js under c:/users/runner~1/appdata/local/temp/ccc-e2e-abc123/home`,
+]
+
+const allText = (lines: string[]): string => lines.join('\n')
+function expectNoneSurvive(text: string): void {
+  for (const [name, value] of Object.entries(SECRETS)) {
+    expect(text.toLowerCase().includes(value.toLowerCase()), `${name} survived: ${text}`).toBe(false)
+  }
+  expect(text, 'the runner temp folder survived').not.toMatch(/RUNNER~1/i)
+  expect(text, 'a user folder survived').not.toMatch(/Users[\\/]+(?!<user>)[^\\/<\s]/i)
+}
+
+describe('which of main\'s lines are kept: the launch path only', () => {
+  it('keeps a line with each launch-path prefix', () => {
+    for (const p of LAUNCH_PATH_PREFIXES) expect(isLaunchPathMessage(`${p} something`), p).toBe(true)
+    // The holds' and the spawn's own prefixes are all among them.
+    for (const p of ['[pty]', '[pty-manager]', '[spawn]', '[scripts]', '[start]', '[profiles]', '[session-helper]']) expect(LAUNCH_PATH_PREFIXES).toContain(p)
+  })
+
+  it('leaves out every other line, a prefix that only starts like one included', () => {
+    for (const m of ['[snap] new engine: cancelled; the helper took 12 ms', '[canvas] served', '[pty-integrity] x', '[ptyx] x', 'pty] x', ' [pty] indented', '[main] createWindow failed', '', 'Error: boom']) {
+      expect(isLaunchPathMessage(m), m).toBe(false)
+    }
+  })
+
+  it('reads an app.log record\'s time, level and message, and nothing from a stack line', () => {
+    expect(appLogRecord('[2026-12-03T17:55:00.123Z] [INFO] [pty] x')).toEqual({ at: '2026-12-03T17:55:00.123Z', level: 'INFO', message: '[pty] x' })
+    expect(appLogRecord('    at foo (C:\\x.js:1:2)')).toBeNull()
+    expect(appLogRecord('[pty] no time first')).toBeNull()
+  })
+})
+
+describe('main\'s console lines: kept with the time the test saw them, scrubbed', () => {
+  it('keeps every planted launch-path line, in order, at its time, and none of what was planted in them', () => {
+    const lines = [
+      { at: 1, text: '[snap] new engine: not kept' },
+      ...PLANTED_MESSAGES.map((text, i) => ({ at: 100 + i, text })),
+      { at: 999, text: '[canvas] not kept' },
+    ]
+    const kept = launchPathMainLines(lines, SCRUB)
+    expect(kept.map((k) => k.at)).toEqual(PLANTED_MESSAGES.map((_, i) => 100 + i))
+    expectNoneSurvive(allText(kept.map((k) => k.line)))
+  })
+
+  it('keeps what a reader needs: prefixes, session ids, the stand-in by name, the times in ms', () => {
+    const kept = launchPathMainLines(PLANTED_MESSAGES.map((text, at) => ({ at, text })), SCRUB).map((k) => k.line)
+    expect(kept[0]).toBe('[profiles] session 0123456789abcdef01234567 account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=false USERPROFILE=<data>\\home')
+    expect(kept[1]).toBe('[pty-manager] Launching Claude via shell in PTY: powershell.exe -> <data>\\stand-in-claude\\claude.cmd cwd=<data> (resumePicker=false, resume=none)')
+    expect(kept[2]).toBe('[pty] Session 0123456789abcdef01234567: mcp credential [redacted] install [redacted]')
+    expect(kept[4]).toBe('[pty] request headers {"Authorization":"[redacted]"} then Authorization: [redacted]')
+    expect(kept[6]).toBe('[spawn] env CCC_HOOKS_TOKEN=[redacted] and {"statusToken":"[redacted]"} and {\\"mcpToken\\":\\"[redacted]\\"}')
+    expect(kept[11]).toBe('[jank] main loop stalled 1100ms (expected ~100ms) near start of icacls.exe')
+    expect(kept[12]).toBe('[path] Added to PATH from the registry: C:\\\\Users\\\\<user>\\\\bin;C:/Users/<user>/tools;/home/<user>/.local/bin;/Users/<user>/bin')
+    expect(kept[13]).toBe('[session-helper] <repo>\\out\\main\\index.js under <data>/home')
+  })
+})
+
+describe('the app log: launch-path records only, main\'s own times kept, scrubbed', () => {
+  const log = [
+    '[2026-12-03T17:55:00.001Z] [INFO] [snap] new engine: not kept',
+    ...PLANTED_MESSAGES.flatMap((m, i) => [
+      `[2026-12-03T17:55:0${i % 10}.${String(100 + i)}Z] [${i % 2 ? 'WARN' : 'INFO'}] ${m}`,
+      // The rest of a record's stack: never kept, whatever it holds.
+      `    at Object.<anonymous> (C:\\Users\\runneradmin\\x.js:1:2) ${MCP_CREDENTIAL}`,
+    ]),
+    '[2026-12-03T17:55:09.999Z] [DEBUG] [canvas] not kept',
+    '',
+  ].join('\r\n')
+
+  it('keeps one line per launch-path record, with its time and level, and none of what was planted', () => {
+    const kept = launchPathAppLog(log, SCRUB)
+    expect(kept).toHaveLength(PLANTED_MESSAGES.length)
+    kept.forEach((line, i) => expect(line.startsWith(`[2026-12-03T17:55:0${i % 10}.${String(100 + i)}Z] [${i % 2 ? 'WARN' : 'INFO'}] [`), line).toBe(true))
+    expectNoneSurvive(allText(kept))
+    expect(allText(kept)).not.toContain('Object.<anonymous>')
+  })
+
+  it('an empty or missing log keeps nothing', () => {
+    expect(launchPathAppLog('', SCRUB)).toEqual([])
+  })
+})
+
+describe('the scrub on its own', () => {
+  it('puts the data dir in place however it is spelt, and only where the folder ends', () => {
+    expect(scrubEvidence(`[pty] ${DATA.replace(/\\/g, '/')}/x and ${DATA.replace(/\\/g, '\\\\')}\\\\y`, SCRUB)).toBe('[pty] <data>/x and <data>\\\\y')
+    // A longer folder that starts with the data dir's name is not cut there.
+    expect(scrubEvidence(`[pty] ${DATA}9\\x`, SCRUB)).toBe('[pty] <tmp>\\ccc-e2e-AbC1239\\x')
+  })
+
+  it('puts the account name in place wherever it shows, and only as a whole word', () => {
+    expect(scrubEvidence('[pty] runneradmin ran; RunnerAdmin too; runneradmins is another word', SCRUB)).toBe('[pty] <user> ran; <user> too; runneradmins is another word')
+  })
+
+  it('a session id (24 hex digits) and a short hex value stay; 32 or more go', () => {
+    expect(scrubEvidence('[pty] 0123456789abcdef01234567 deadbeef', SCRUB)).toBe('[pty] 0123456789abcdef01234567 deadbeef')
+    expect(scrubEvidence(`[pty] x_${'a'.repeat(32)}_y`, SCRUB)).toBe('[pty] x_[redacted]_y')
+  })
+
+  it('cuts a runaway line, after the scrub', () => {
+    const long = `[pty] ${MCP_CREDENTIAL} ${'word '.repeat(2000)}`
+    const out = scrubEvidence(long, SCRUB)
+    expect(out.length).toBeLessThanOrEqual(EVIDENCE_LINE_MAX + 10)
+    expect(out.endsWith('...[cut]')).toBe(true)
+    expect(out).not.toContain(MCP_CREDENTIAL)
+  })
+
+  it('a long run of letters, with a key word in it or many, is scrubbed in bounded time', () => {
+    const started = performance.now()
+    const out = scrubEvidence(`[pty] ${'x'.repeat(1_500)}token=${'y'.repeat(6_000)}`, SCRUB)
+    scrubEvidence(`[pty] ${'token'.repeat(4_000)}`, SCRUB)
+    scrubEvidence(`[pty] ${'Ab'.repeat(20_000)}`, SCRUB)
+    expect(performance.now() - started).toBeLessThan(2_000)
+    expect(out).not.toContain('yyyy')
+  })
+})
