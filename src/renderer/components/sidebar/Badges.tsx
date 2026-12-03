@@ -101,6 +101,23 @@ export const PERSISTENT_TITLE: Record<PersistentKeeper, string> = {
   helper: 'Persistent SSH session, kept by the session helper on its machine until you end it; a dropped connection or a quit reattaches',
   tmux: 'Persistent SSH session — kept alive in tmux; a dropped connection reattaches',
   either: 'Persistent SSH session, kept on its machine by the session helper or in tmux, as the remote sessions switch and the Machines page decide at its start; a dropped connection reattaches',
+  // planning #489's review: its sessions go through the helper on a machine that does not keep them.
+  notKept: 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a session ends when you close its tab or quit, and its next start carries on with its conversation',
+}
+
+/**
+ * planning #489's review (MINOR): the header pill's title for a tab through
+ * the session helper that is not kept until it is ended, by how the helper
+ * holds it (the flow state at its start: utils/keptByHelper.ts
+ * noteHelperHold). `anchored`: from a connection kept open for it, on a
+ * machine whose logind ends a login's processes, so its session ends with
+ * that connection. `notKept`: an SSH Persistent tab its machine does not keep.
+ */
+export function throughHelperTitle(hold: { anchored: boolean; notKept: boolean }): string {
+  if (hold.notKept && hold.anchored) return 'SSH Persistent, but not kept on its machine, which ends your processes when you log out (no re-attach): the session is held by a connection kept open for it, so it ends with that connection, when you close the tab or when you quit, and its next start carries on with its conversation.'
+  if (hold.notKept) return 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a dropped connection comes back within two minutes with what you missed; closing the tab or quitting ends it, and its next start carries on with its conversation.'
+  if (hold.anchored) return 'Remote session over SSH through the session helper on its machine, held by a connection kept open for it, because its machine ends your processes when you log out: a lost connection ends it, and so does closing the tab.'
+  return 'Remote session over SSH through the session helper on its machine: a dropped connection comes back within two minutes with what you missed; closing the tab ends it.'
 }
 
 // SSH tmux enhancement (item 9): a distinct badge for a PERSISTENT SSH session

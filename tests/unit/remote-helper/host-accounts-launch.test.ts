@@ -23,7 +23,7 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
+import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperFlowState, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
@@ -360,6 +360,9 @@ describe('a sign-in tab (3.1.4)', () => {
       expect(pty.anchorPid).toBe(anchor.pid)
       expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
       expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: the sign-in of profile-personal on dev@rocky.lan:22`) && l.endsWith(', held by a connection kept open for it'))).toBe(true)
+      // Its flow state says so (planning #489's review, MINOR), pushed and caught up.
+      expect(sent.filter(([ch]) => ch === `ssh:flowState:${id}`).map(([, d]) => d)).toEqual([{ state: 'through-helper', anchored: true }])
+      expect(remoteHelperFlowState(id)).toEqual({ state: 'through-helper', anchored: true })
       holder.exitChild(0)
       await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
       await until(() => anchor.exitCode !== null)

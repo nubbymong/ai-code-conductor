@@ -250,6 +250,15 @@ export interface Session {
    *  and the restore's tmux probe leaves it out. */
   remoteVia?: 'helper'
   remoteDid?: string
+  /** planning #489's review (MINOR): how the session helper holds this SSH
+   *  tab's session, as main's flow state at its latest start said
+   *  (utils/keptByHelper.ts noteHelperHold): `remoteAnchored`, from a
+   *  connection kept open for it, on a machine whose logind ends a login's
+   *  processes, so it ends with that connection; `remoteNotKept`, an SSH
+   *  Persistent tab its machine does not keep (no re-attach). Run state,
+   *  never saved; cleared by a start that says neither. */
+  remoteAnchored?: true
+  remoteNotKept?: true
   /** 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts): the CLI's
    *  own sign-in for `profileId` on the machine its SSH config reaches,
    *  through the session helper (the spawn's remoteAccountSignIn). Always
@@ -496,6 +505,9 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // 2.1.3-beta.19: the persistence chip names the helper for a kept tab, and the
   // mark lands on one late tick (the start's flow state), as the fields above.
   'remoteVia',
+  // planning #489's review: the header pill's title for a tab held by a
+  // connection kept open for it, or not kept, lands on the same late tick.
+  'remoteAnchored', 'remoteNotKept',
   // 2.1.3-beta.24 (aicc_planning#473): the partner terminal's own key
   // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
   // again by it alone, and only a re-render of the shell does that.

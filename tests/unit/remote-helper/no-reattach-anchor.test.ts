@@ -32,7 +32,7 @@ import * as path from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS } from '../../../src/main/remote-helper/scripts'
@@ -164,7 +164,11 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
       const call = ssh.calls.find((c) => c.script === 'anchor')!
       expect(call.values).toHaveLength(7)
       expect(tab.pty.untilEnded).toBe(false)
-      expect(flows.get(id)).toEqual([{ state: 'through-helper' }])
+      // planning #489's review (MINOR): its flow state says how the helper
+      // holds it (pushed, and the catch-up the same), so its header pill and
+      // its config's chip can say it is not kept.
+      expect(flows.get(id)).toEqual([{ state: 'through-helper', anchored: true, noReattach: true }])
+      expect(remoteHelperFlowState(id)).toEqual({ state: 'through-helper', anchored: true, noReattach: true })
       expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on dev@rocky.lan:22`) && l.includes(', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'))).toBe(true)
       expect(REMOTE_AWAY_SECS).toBe(120)
     } finally {
@@ -318,7 +322,13 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     expect(ssh.scripts()).toContain('anchor')
     expect(ssh.scripts()).not.toContain('hold')
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-plain: through the session helper') && l.includes(', held by a connection kept open for it'))).toBe(true)
+    // planning #489's review (MINOR): anchored, and kept by nothing else (it is no SSH Persistent tab).
+    expect(flows.get('nr-plain')).toEqual([{ state: 'through-helper', anchored: true }])
+    expect(remoteHelperFlowState('nr-plain')).toEqual({ state: 'through-helper', anchored: true })
     tab.pty.kill()
+    forgetRemoteHelperTab('nr-plain', true)
+    // A Restart forgets it until the next start says it again.
+    expect(remoteHelperFlowState('nr-plain')).toBeNull()
     forgetRemoteHelperTab('nr-plain')
   })
 
@@ -329,6 +339,8 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(ssh.scripts()).toContain('anchor')
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-shell: a Terminal only tab through the session helper') && l.endsWith(', held by a connection kept open for it'))).toBe(true)
+    expect(flows.get('nr-shell')).toEqual([{ state: 'through-helper', anchored: true }])
+    expect(remoteHelperFlowState('nr-shell')).toEqual({ state: 'through-helper', anchored: true })
     pty.kill()
     forgetRemoteHelperTab('nr-shell')
   })
@@ -342,6 +354,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     expect(ssh.scripts()).not.toContain('anchor')
     expect(tab.pty.anchorPid).toBeUndefined()
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-unread-plain: through the session helper') && !l.includes('held by a connection') && !l.includes('not kept'))).toBe(true)
+    expect(flows.get('nr-unread-plain')).toEqual([{ state: 'through-helper' }])
     tab.pty.kill()
     forgetRemoteHelperTab('nr-unread-plain')
     const holder = new FakeHolder(remoteSessionId('nr-unread-shell'), 'nr-unread-shell', store)
@@ -352,6 +365,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     expect(ssh.calls.slice(calls).map((c) => c.script)).toContain('hold')
     expect(ssh.calls.slice(calls).map((c) => c.script)).not.toContain('anchor')
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-unread-shell: a Terminal only tab through the session helper') && !l.includes('held by a connection'))).toBe(true)
+    expect(flows.get('nr-unread-shell')).toEqual([{ state: 'through-helper' }])
     pty.kill()
     forgetRemoteHelperTab('nr-unread-shell')
   })
@@ -367,6 +381,8 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     expect(ssh.scripts()).toContain('hold')
     expect(ssh.scripts()).not.toContain('anchor')
     expect(pty.untilEnded).toBe(true)
+    // Kept: its machine named, and neither held by a connection nor not kept.
+    expect(flows.get('nr-off')).toEqual([{ state: 'through-helper', kept: { did: OFF.did } }])
     pty.kill()
     forgetRemoteHelperTab('nr-off')
   })

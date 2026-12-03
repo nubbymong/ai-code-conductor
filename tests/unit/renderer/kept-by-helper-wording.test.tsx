@@ -25,7 +25,7 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
 
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
-const { TransportBadge, PERSISTENT_TITLE } = await import('../../../src/renderer/components/sidebar/Badges')
+const { TransportBadge, PERSISTENT_TITLE, throughHelperTitle } = await import('../../../src/renderer/components/sidebar/Badges')
 const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
@@ -77,6 +77,16 @@ describe('the persistence chip', () => {
     expect(titles[0]).toContain('kept by the session helper on its machine until you end it')
     expect(titles[1]).toContain('tmux')
   })
+
+  // planning #489's review (MINOR): a config whose tab goes through the helper not kept.
+  it('says not kept, and never kept, tmux or reattaches, for a config whose sessions its machine does not keep', () => {
+    act(() => { root.render(<TransportBadge kind="persistent" keeper="notKept" />) })
+    const title = container.querySelector('[data-testid="ssh-persistent-badge"]')?.getAttribute('title') ?? ''
+    expect(title).toBe(PERSISTENT_TITLE.notKept)
+    expect(title).toContain('not kept on its machine (no re-attach')
+    expect(title).toContain('its next start carries on with its conversation')
+    expect(title).not.toMatch(/tmux|reattaches|until you end it|\u2014/)
+  })
 })
 
 describe("the header's connection pill", () => {
@@ -105,6 +115,46 @@ describe("the header's connection pill", () => {
     expect(title).not.toContain('tmux')
     expect(title).not.toContain('ends it and')
     expect(container.querySelector('[data-testid="ssh-persistent-pill"]')).not.toBeNull()
+  })
+
+  // planning #489's review (MINOR): a tab through the helper that is held by
+  // a connection kept open for it, or not kept, says so; the pill of one
+  // that is neither keeps its words.
+  describe('through the helper', () => {
+    const through = async (session: Session): Promise<string> => {
+      ;(globalThis as any).window.electronAPI = {
+        accountWeb: { status: vi.fn(async () => ({ ok: true, cli: { authenticated: false }, web: { status: 'none' } })) },
+        ssh: { onFlowState: () => () => {}, getState: vi.fn(async () => ({ state: 'through-helper' })) },
+      }
+      await act(async () => { root.render(<SessionHeader session={session} />) })
+      await act(async () => { await Promise.resolve() })
+      expect(pill()?.textContent).not.toContain('SSH-Persistent')
+      return pill()?.getAttribute('title') ?? ''
+    }
+    it('an SSH Persistent tab its machine does not keep, held by a connection: not kept, ends with that connection', async () => {
+      const title = await through(sshTab({ remoteAnchored: true, remoteNotKept: true }))
+      expect(title).toContain('SSH Persistent, but not kept on its machine, which ends your processes when you log out (no re-attach)')
+      expect(title).toContain('it ends with that connection, when you close the tab or when you quit')
+      expect(title).toContain('its next start carries on with its conversation')
+      expect(title).not.toContain('comes back within two minutes')
+    })
+    it('a Codex one there whose machine gave the Check no answer: not kept, a dropped connection still comes back', async () => {
+      const title = await through(sshTab({ remoteNotKept: true }))
+      expect(title).toContain('SSH Persistent, but not kept on its machine (no re-attach')
+      expect(title).toContain('a dropped connection comes back within two minutes')
+      expect(title).toContain('closing the tab or quitting ends it')
+    })
+    it('a tab whose Connection is SSH, held by a connection: a lost connection ends it', async () => {
+      const title = await through(sshTab({ remoteAnchored: true }))
+      expect(title).toContain('held by a connection kept open for it, because its machine ends your processes when you log out: a lost connection ends it')
+      expect(title).not.toContain('comes back within two minutes')
+      expect(title).not.toContain('SSH Persistent')
+    })
+    it('neither: as before', async () => {
+      const title = await through(sshTab({}))
+      expect(title).toBe('Remote session over SSH through the session helper on its machine: a dropped connection comes back within two minutes with what you missed; closing the tab ends it.')
+      expect(title).toBe(throughHelperTitle({ anchored: false, notKept: false }))
+    })
   })
 
   it('for a tmux tab keeps the tmux title, and a plain SSH tab keeps SSH', () => {

@@ -12,7 +12,7 @@ import { resolveAccountName, resolveAccountNameByEmail, middleTruncateEmail } fr
 import { chipColourKeyForEmail } from '../utils/accountChip'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { BrandMark } from './BrandMark'
-import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark } from './sidebar/Badges'
+import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark, throughHelperTitle } from './sidebar/Badges'
 import { containerNameOf, resolveTransportBadge } from './sidebar/transportBadge'
 import { useRestartSession } from '../hooks/useRestartSession'
 import { RowMenu } from './ui/RowMenu'
@@ -352,7 +352,8 @@ function SshConnectionPill({ session }: { session: Session }) {
               ? PERSISTENT_TITLE.helper
               : 'This remote session runs inside tmux — a dropped connection stays alive and reconnecting resumes it in place.'
             : throughHelper
-              ? 'Remote session over SSH through the session helper on its machine: a dropped connection comes back within two minutes with what you missed; closing the tab ends it.'
+              // planning #489's review: held by a connection kept open for it, or not kept.
+              ? throughHelperTitle({ anchored: session.remoteAnchored === true, notKept: session.remoteNotKept === true })
               : 'Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.'
       }
       testId="ssh-connection-pill"

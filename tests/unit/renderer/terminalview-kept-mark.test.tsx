@@ -153,7 +153,7 @@ type Settle = { resolve: (v?: unknown) => void; reject: (e: unknown) => void }
 const settles: Settle[] = []
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise((resolve, reject) => { settles.push({ resolve, reject }) }))
 /** The flow-state callback the view listening now gave main. */
-let flowState: ((msg: { state: string; kept?: { did: string } }) => void) | null = null
+let flowState: ((msg: { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) | null = null
 let fireExit: ((code: number) => void) | null = null
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
@@ -170,7 +170,7 @@ let sendData: ((data: string) => void) | null = null
   clipboard: { readText: vi.fn(async () => '') },
   ssh: {
     onSessionInfo: vi.fn(() => () => {}),
-    onFlowState: vi.fn((_id: string, cb: (msg: { state: string; kept?: { did: string } }) => void) => { flowState = cb; return () => { if (flowState === cb) flowState = null } }),
+    onFlowState: vi.fn((_id: string, cb: (msg: { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => { flowState = cb; return () => { if (flowState === cb) flowState = null } }),
   },
 }
 
@@ -272,6 +272,32 @@ describe('the mark of a tab the session helper keeps, between main and the rende
     await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, kept: { did: DID } }) })
     expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteVia: 'helper', remoteDid: DID } })
     expect(saved.count).toBe(1)
+  })
+
+  // planning #489's review (MINOR): how the helper holds the session, from
+  // its start's flow state, for the header pill and the config's chip.
+  it('a flow-state push that says the session is held by a connection, or not kept, keeps it on the session, unsaved; the usual path\'s states, and a start that started nothing, clear it', async () => {
+    mount(sshSession(), true)
+    await settle()
+    await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, anchored: true, noReattach: true }) })
+    expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteAnchored: true, remoteNotKept: true } })
+    expect(H.updates.some((u) => 'remoteVia' in u.patch)).toBe(false)
+    expect(saved.count).toBe(0)
+    // The session as the store now holds it.
+    H.sessionState.sessions = [sshSession({ remoteAnchored: true, remoteNotKept: true })]
+    H.updates.length = 0
+    await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, anchored: true, noReattach: true }) })
+    expect(H.updates).toEqual([])
+    await act(async () => { flowState!({ state: 'connecting' }) })
+    expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteAnchored: undefined, remoteNotKept: undefined } })
+    H.updates.length = 0
+    await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, anchored: true, nothing: true }) })
+    expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteAnchored: undefined, remoteNotKept: undefined } })
+    H.sessionState.sessions = [sshSession()]
+    H.updates.length = 0
+    await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, anchored: true }) })
+    expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteAnchored: true, remoteNotKept: undefined } })
+    expect(saved.count).toBe(0)
   })
 
   it('a flow-state push with no kept machine marks nothing', async () => {

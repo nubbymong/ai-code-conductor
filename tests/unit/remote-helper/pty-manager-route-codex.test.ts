@@ -496,8 +496,8 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(ssh.calls.find((c) => c.script === 'hold')!.values.at(-1)).toBe('away')
     expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes(', not kept (no re-attach: its machine\'s last check got no answer from logind)'))).toBe(true)
-    expect(remoteHelperFlowState(id)).toMatchObject({ state: SSH_THROUGH_HELPER })
-    expect(remoteHelperFlowState(id)).not.toHaveProperty('kept')
+    // planning #489's review (MINOR): not kept, and not held by a connection kept open for it.
+    expect(remoteHelperFlowState(id)).toEqual({ state: SSH_THROUGH_HELPER, noReattach: true })
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
   })

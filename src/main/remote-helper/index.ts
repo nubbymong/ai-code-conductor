@@ -274,6 +274,7 @@ export function remoteTabScreen(sessionId: string): (() => Promise<HeldScreenRow
  *  it, so the tab starts again on the path it started on. */
 export function forgetRemoteHelperTab(sessionId: string, restart = false): void {
   startedThroughHelper.delete(sessionId)
+  heldAs.delete(sessionId)
   if (restart) return
   lastPath.delete(sessionId)
   todayTabs.delete(sessionId)
@@ -300,14 +301,37 @@ export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxCon
   }
 }
 
-/** The flow state main answers for a tab through the helper (its catch-up):
- *  with the machine that keeps it, for a kept tab, and `nothing` for one
- *  whose start started nothing (a note, NOTHING_STARTED_FLOW). */
-export function remoteHelperFlowState(sessionId: string): { state: string; kept?: { did: string }; nothing?: true } | null {
+/** planning #489's review (MINOR): how the helper holds each tab's session
+ *  its latest start started, by app session id, as that start's route said:
+ *  `anchored`, from an exec kept open for it (its session ends with that
+ *  connection), and `noReattach`, an SSH Persistent tab its machine does not
+ *  keep. Absent: neither. Set at each start, forgotten at a Restart or a
+ *  close, so the renderer's header pill and persistence chip can say so. */
+const heldAs = new Map<string, HelperHold>()
+
+/** See heldAs. */
+type HelperHold = { anchored?: true; noReattach?: true }
+
+/** The flow state of a tab through the helper (src/preload/index.ts types it). */
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true } & HelperHold
+
+/** Keeps how the helper holds tab `sessionId`'s session now started (see heldAs). */
+function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
+  const as: HelperHold = { ...(hold.anchored === true ? { anchored: true as const } : {}), ...(hold.noReattach === true ? { noReattach: true as const } : {}) }
+  if (as.anchored || as.noReattach) heldAs.set(sessionId, as)
+  else heldAs.delete(sessionId)
+}
+
+/** The flow state main answers for a tab through the helper (its catch-up),
+ *  and the one each start pushes: with the machine that keeps it, for a
+ *  kept tab, `nothing` for one whose start started nothing (a note,
+ *  NOTHING_STARTED_FLOW), and how the helper holds a started one (heldAs). */
+export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | null {
   const started = startedThroughHelper.get(sessionId)
   if (!started) return null
   const did = keptOn.get(sessionId)
-  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...(started instanceof NoticePty ? { nothing: true as const } : {}) }
+  if (started instanceof NoticePty) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...heldAs.get(sessionId) }
 }
 
 /** 2.1.3-beta.26 (planning #485, review fix round): the flow state of a tab
@@ -770,7 +794,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // left on it (a Restart after the switch went on); its catch-up poll reads
   // the same from isRemoteHelperTab. A kept tab's names its machine, so the
   // renderer marks its saved record at this start (a crash keeps the mark).
-  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, kind === 'until-ended' ? { state: SSH_THROUGH_HELPER, kept: { did: m.did } } : { state: SSH_THROUGH_HELPER })
+  // planning #489's review (MINOR): and how the helper holds it (heldAs).
+  noteHeldAs(sessionId, { anchored, noReattach: route.noReattach })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
   pty.onData((data) => {
     if (over || win.isDestroyed()) return
@@ -921,8 +947,9 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   todayTabs.delete(sessionId)
   lastPath.set(sessionId, 'clock')
   keptOn.delete(sessionId)
+  noteHeldAs(sessionId, { anchored })
   // Its SSH flow overlay hides now, also over a card the usual path left on it.
-  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
   pty.onData((data) => {
     if (over || win.isDestroyed()) return
@@ -1189,7 +1216,8 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)
-  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { state: SSH_THROUGH_HELPER })
+  noteHeldAs(sessionId, { anchored: route.anchored })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
   pty.onData((data) => {
     if (over || win.isDestroyed()) return
