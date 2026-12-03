@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "597ec0e4045a017da26363b7c2cfdd9ad92b8ed5515dcee5a3cf5589adbfe4d1",
-  "manifestHead": "71b2becb87d76adae07777ef74995daa84ffdb8f",
+  "manifestPathDigest": "ddc080bde7f1f16a67c94b40265921629b37393c6210e635c7fac3a99d3289cf",
+  "manifestHead": "936268daa08e080845de422c762c07ce182b2503",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11591,6 +11591,8 @@
     {
       "path": "tests/unit/remote-helper/restart-program.test.ts",
       "predicates": [
+        "P07",
+        "P10",
         "P13"
       ],
       "category": "TEST",

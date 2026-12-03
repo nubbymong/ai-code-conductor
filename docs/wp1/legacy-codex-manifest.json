@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T03:58:12.377Z",
-  "head": "71b2becb87d76adae07777ef74995daa84ffdb8f",
-  "tree": "9ff056e2a3cd53c58bd1c007c312e43913200ac9",
+  "generatedAt": "2026-12-03T04:25:55.474Z",
+  "head": "936268daa08e080845de422c762c07ce182b2503",
+  "tree": "1b91b0dc013de778e52ab25d43e8ff4679c92bd2",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,7 +140,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1269,
-  "pathDigest": "597ec0e4045a017da26363b7c2cfdd9ad92b8ed5515dcee5a3cf5589adbfe4d1",
+  "pathDigest": "ddc080bde7f1f16a67c94b40265921629b37393c6210e635c7fac3a99d3289cf",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -5278,7 +5278,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 12
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -8135,9 +8135,11 @@
     {
       "path": "tests/unit/remote-helper/restart-program.test.ts",
       "predicates": [
+        "P07",
+        "P10",
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 22
     },
     {
       "path": "tests/unit/remote-helper/route-helper-only.test.ts",
