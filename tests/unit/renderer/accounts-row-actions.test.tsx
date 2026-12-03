@@ -161,6 +161,17 @@ describe('a profile\'s actions', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(alert.mock.calls[0][0]).toMatch(/^The account was not added\. /)
     expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    // Main rejects with one sentence while the accounts list (profiles.json)
+    // cannot be read; as the bridge hands a rejected call to the window, the
+    // page shows that sentence alone and stays where it is (the Settings
+    // button's own test said the same before the page took the button over).
+    const SENTENCE = 'The accounts list (profiles.json) could not be read, so nothing was changed.'
+    addProfile.mockRejectedValueOnce(new Error(`Error invoking remote method 'accountProfiles:create': Error: ${SENTENCE}`))
+    A().addAccount(PROFILES)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(alert).toHaveBeenLastCalledWith(`The account was not added. ${SENTENCE}`)
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    alert.mockRestore()
   })
 
   it('the sign-in flow: accountWeb.setAuthMethod, then the line reads it again', async () => {
