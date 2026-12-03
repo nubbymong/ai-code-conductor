@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T16:53:15.593Z",
-  "head": "8ddd07e45c15aba62bde3991f91b0f823f2ffb37",
-  "tree": "cffa92fdb87522709b67b87a7f5946dc302c6f42",
+  "generatedAt": "2026-12-03T17:27:10.917Z",
+  "head": "9ad825c74143f2a7e30a01b56f56d958079a18ea",
+  "tree": "7681b7abc4db2d80ff97b99bbc5464bd7c7ff0a9",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 209
+      "lineCount": 210
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -8309,7 +8309,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 22
+      "lineCount": 24
     },
     {
       "path": "tests/unit/renderer/accounts-p32-selectors.test.ts",
@@ -8331,7 +8331,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 9
+      "lineCount": 10
     },
     {
       "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
@@ -10064,7 +10064,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 602,
+      "lineCount": 607,
       "truncated": true
     },
     {
