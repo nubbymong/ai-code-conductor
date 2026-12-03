@@ -63,9 +63,11 @@ describe('the record keeps what it read', () => {
     expect(m.views(() => SHA)[0].persistentNote).toBeUndefined()
   })
 
-  it('KillUserProcesses yes: kept, and the card says SSH Persistent keeps the usual path, and why', async () => {
+  // planning #489: such a machine takes SSH Persistent tabs through the helper, not kept.
+  it('KillUserProcesses yes: kept, and the card says SSH Persistent tabs are not kept there, and why', async () => {
     const { m, record } = await added({ 'logind-kill': 'yes', 'logind-exclude': 'root', linger: 'yes' })
     expect(record.logind).toEqual({ kill: 'yes', exclude: 'root', linger: 'yes' })
+    expect(m.views(() => SHA)[0].persistentNote).toContain('SSH Persistent tabs are not kept here (no re-attach)')
     expect(m.views(() => SHA)[0].persistentNote).toContain('KillUserProcesses yes, Linger yes')
   })
 
@@ -74,7 +76,7 @@ describe('the record keeps what it read', () => {
   it('nothing read (no loginctl): kept as not read, and the card says logind gave no answer, with no Check asked for', async () => {
     const { m, record } = await added({ 'logind-kill': '', 'logind-exclude': '', linger: '' })
     expect(record.logind).toEqual({ kill: '', exclude: '', linger: '' })
-    expect(m.views(() => SHA)[0].persistentNote).toBe('SSH Persistent tabs keep the usual SSH path here: its last check got no answer from logind (no loginctl there, or no logind).')
+    expect(m.views(() => SHA)[0].persistentNote).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its last check got no answer from logind (no loginctl there, or no logind).')
   })
 
   it('a value that is not one logind gives is kept as not read', async () => {

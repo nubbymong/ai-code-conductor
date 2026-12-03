@@ -16,13 +16,31 @@
  * section 1.2; ADR-030 S25's second kind, D13). SSH (an explicit `detachable:
  * false`) keeps beta.18's away clock. SSH Persistent (a config with no
  * `detachable` value is SSH Persistent, shared/types.ts SshConfig.detachable)
- * is kept until it is ended, and goes through the helper only when the
- * machine's last Check read that logind does not end the user's processes at
- * logout (machines.ts logoutCleanUp), and the tab is not under tmux: its own
+ * is kept until it is ended where the machine's last Check read that logind
+ * does not end the user's processes at logout (machines.ts logoutCleanUp),
+ * and goes through the helper only when the tab is not under tmux: its own
  * session last started on the usual path (a Restart of such a tab, or a
  * restored tab saved with no mark), or its config has a session there (a
  * registry tmux entry, or an open tab on the usual path), so one config never
  * has sessions on both paths. A tab keeps the path it started on.
+ *
+ * planning #489 (ADR-030 probe P3 on a clean-up host, FAIL, and its decided
+ * fallback): where logind ends the user's processes at logout, or the Check
+ * got no answer from it, an SSH Persistent tab goes through the helper all the
+ * same, with the away clock and not kept (`noReattach`: "no re-attach"): no
+ * holder outlives the login that started it there, so its session ends with
+ * the tab, a quit or a lost connection, and its next start carries on its
+ * conversation (index.ts). Every tab on such a machine starts its holder from
+ * an exec that stays open until the tab ends (`anchored`; ./session.ts
+ * RemoteDriver, the `anchor` script): a holder started by the one-shot hold
+ * was gone 10 s after that exec ended, so before this no tab of any kind
+ * could start through the helper there. A restored tab with no mark is held
+ * to tmux (`restoredUnmarked`), since the app cannot tell whether its last
+ * run went through tmux, except on a machine whose logind reads `on`: there
+ * no session the app started under tmux outlived its connection, which the
+ * last run's quit closed (index.ts reads its config's tmux standing the same
+ * way). Only a record no Check of this build wrote (`unknown`) keeps the
+ * usual path for an SSH Persistent tab, and the reason says to press Check.
  *
  * A tab marked as kept by the helper (its saved record's remoteVia, or its
  * last start this run) never takes the usual path: where the helper cannot be
@@ -112,7 +130,21 @@ import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 export { PASSWORD_SIGN_IN_ABSENT }
 
 export type Route =
-  | { via: 'helper'; machine: RemoteMachineRecord; kind: HolderKind }
+  | {
+      via: 'helper'
+      machine: RemoteMachineRecord
+      kind: HolderKind
+      /** planning #489: the holder starts from an exec that stays open until
+       *  the tab ends (./session.ts RemoteSessionOptions.anchored), on a
+       *  machine whose logind ends the user's processes when the login that
+       *  started them ends, or did not answer the Check. Absent: the one-shot
+       *  hold, as before. */
+      anchored?: true
+      /** planning #489: an SSH Persistent tab its machine cannot keep (the
+       *  same machines): through the helper with the away clock, not kept
+       *  ("no re-attach"), and its next start carries on its conversation. */
+      noReattach?: true
+    }
   | { via: 'today'; why: string }
   /** A marked tab, or a helper-only one (RouteInput.helperOnly), the helper
    *  cannot take now: nothing starts, and the tab says `step`. */
@@ -122,10 +154,16 @@ export type Route =
 export interface PersistentStanding {
   /** Kept by the helper: the saved record's remoteVia, or its last start this run. */
   marked: boolean
-  /** Its own session last started on the usual path: a Restart of such a
-   *  tab, or a tab restored with no mark (saved before beta.19, or never
-   *  through the helper). */
+  /** Its own session last started on the usual path this run (a Restart of
+   *  such a tab). Before planning #489 a tab restored with no mark read so
+   *  too; it is `restoredUnmarked` now. */
   sessionUnderTmux: boolean
+  /** planning #489: a tab the last restore brought back with no mark, not
+   *  started since: saved before beta.19, last started on the usual path,
+   *  or (from planning #489) last started through the helper not kept,
+   *  which leaves no mark, so the app cannot tell whether a session of it
+   *  runs under tmux. Absent reads as false. */
+  restoredUnmarked?: boolean
   /** Its config has a registry tmux entry, or an open tab on the usual path. */
   configUnderTmux: boolean
 }
@@ -166,10 +204,13 @@ export const ROUTE_WHY = {
   off: 'the remote sessions switch is off',
   platform: 'remote sessions through the session helper run from Windows only in this preview',
   sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
+  /** planning #489: a restored tab with no mark (PersistentStanding.restoredUnmarked). */
+  restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper',
   configUnderTmux: 'its config has a session under tmux (left running, or open in another tab); End it to move this config to the helper',
-  cleanUpOn: 'its machine\'s logind ends your processes when you log out (KillUserProcesses), so an SSH Persistent session could not outlive its connection there',
+  /** From planning #489 the one logind reason left: a machine whose logind
+   *  reads `on`, or gave the Check no answer, takes the tab through the
+   *  helper not kept (Route.noReattach). */
   cleanUpUnknown: 'its machine\'s last check did not read whether logind ends your processes when you log out; press Check on the Machines page',
-  cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path',
   /** 2.1.3-beta.26 (planning #488): a CLI tab whose config runs in a
    *  container: the CLI would run inside the container, where the session
    *  helper is not (its status line, hook events, tools and image paste run
@@ -217,7 +258,6 @@ export const ROUTE_WHY = {
 export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
   container: 'it runs in a container, where the session helper does not run in this preview',
   containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
-  cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
   postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it',
   /** planning #488's review: never given to a helper-only tab (it goes
    *  through the helper all the same), worded for one all the same. */
@@ -238,10 +278,9 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
   platform: 'start it from the app on Windows, or use a config that runs on this computer',
   sessionUnderTmux: 'End that session, then Restart',
+  restoredUnmarked: 'End that session, then Restart',
   configUnderTmux: 'End that session, then Restart',
-  cleanUpOn: 'set its config\'s Connection to SSH, or have that machine keep your processes when you log out and press Check on the Machines page, then Restart',
   cleanUpUnknown: 'press Check on the Machines page, then Restart',
-  cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
   containerUnread: 'mend its config\'s Runtime settings (the container name or folder), then Restart',
   postCommandShell: 'remove its config\'s post-connect command (and, for a Terminal only tab in a container, set its Runtime to On the host), then Restart',
@@ -283,9 +322,15 @@ export function routeSshTab(i: RouteInput): Route {
   }
   if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
   if (i.platform !== 'win32') return today('platform')
+  // planning #489: what the machine's last Check read of logind, where one is added.
+  const cleanUp = i.machine ? logoutCleanUp(i.machine) : undefined
   if (persistent && !marked) {
     // A helper-only tab's own session never runs under tmux.
     if (!helperOnly && i.standing?.sessionUnderTmux) return today('sessionUnderTmux')
+    // planning #489: where logind reads `on`, no session the app started
+    // under tmux outlived the connection that started it, and the last
+    // run's quit closed every one, so a restore names none there.
+    if (!helperOnly && i.standing?.restoredUnmarked === true && cleanUp !== 'on') return today('restoredUnmarked')
     if (i.standing?.configUnderTmux) return today('configUnderTmux')
   }
   // 2.1.3-beta.26 (planning #488): a Terminal only tab enters its container
@@ -335,14 +380,20 @@ export function routeSshTab(i: RouteInput): Route {
   const command = helperPostConnect(ssh, i.shellOnly && i.partner !== true)
   const ownCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
   if (!helperOnly && !marked && !!ssh.sudoPassword && ownCommand && command !== undefined && !callsSudoByName(command)) return today('sudoNotByName')
-  // A new SSH Persistent session needs a machine that keeps it past a logout;
-  // a marked one is held there already, and its holder answers for itself.
-  if (persistent && !marked) {
-    const cleanUp = logoutCleanUp(i.machine)
-    if (cleanUp === 'on') return today('cleanUpOn')
-    if (cleanUp === 'unknown') return today('cleanUpUnknown')
-    if (cleanUp === 'unread') return today('cleanUpUnread')
-  }
+  // A new SSH Persistent session is kept only on a machine that keeps it
+  // past a logout; a marked one is held there already, and its holder
+  // answers for itself. A record no Check of this build wrote says nothing
+  // either way: press Check.
+  if (persistent && !marked && cleanUp === 'unknown') return today('cleanUpUnknown')
+  // planning #489: where logind ends the user's processes when the login
+  // that started them ends, or gave the Check no answer, a holder lives only
+  // while the exec that started it is open: every tab's holder starts from
+  // one kept open for it, and an SSH Persistent tab is not kept (P3's
+  // fallback, "no re-attach"). A marked tab's holder runs already: it is
+  // attached to as before.
+  const anchored = cleanUp === 'on' || cleanUp === 'unread'
+  if (anchored && persistent && !marked) return { via: 'helper', machine: i.machine, kind: 'away', anchored: true, noReattach: true }
+  if (anchored && !persistent) return { via: 'helper', machine: i.machine, kind: 'away', anchored: true }
   return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away' }
 }
 

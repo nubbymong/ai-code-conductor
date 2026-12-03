@@ -9,6 +9,13 @@
  * sets to hand back the holder's end of a connection (a FakeHolder's), after
  * the launcher's hash line, as the real bridge would. A bridge that finds no
  * holder ends as ssh does: its output closes first, its exit status after.
+ *
+ * planning #489: the anchored hold's exec (`anchor`) is answered by `answer`
+ * at once, as the host prints while the exec runs: an answer that ends 0 and
+ * carries the anchor's line (scripts.ts ANCHOR_HELD) keeps the exec open
+ * until its standard input ends (the app's close), and any other ends it
+ * with its code. A test ends it from the host's side by its child
+ * (`children[i]` for `calls[i]`).
  */
 import { EventEmitter } from 'events'
 import { PassThrough, type Duplex } from 'stream'
@@ -34,7 +41,7 @@ export interface FakeAnswer {
   code?: number
 }
 
-const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
+const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
 
 /** Which script and values a command line runs. */
 export function parseCommand(command: string): { script: ScriptName; values: string[] } {
@@ -145,6 +152,21 @@ export class FakeSsh implements SshRunner {
     }
     const chunks: Buffer[] = []
     child.stdin.on('data', (b: Buffer) => chunks.push(b))
+    if (script === 'anchor') {
+      setImmediate(() => {
+        if (this.host.hang?.(call)) return
+        const a = this.host.answer(call)
+        if (a.stdout) child.stdout.write(a.stdout)
+        if (a.stderr) child.stderr.write(a.stderr)
+        const held = (a.code ?? 0) === 0 && (a.stdout ?? '').includes(`AICC-RESULT ${values[0]} anchored yes\n`)
+        if (!held) { child.finish(a.code ?? 0); return }
+        // Open until the app ends its standard input; then the host's side ends.
+        const end = () => { call.stdin = Buffer.concat(chunks); child.finish(0) }
+        if (child.stdin.writableFinished) end()
+        else child.stdin.on('finish', end)
+      })
+      return child as unknown as ChildProcess
+    }
     child.stdin.on('finish', () => {
       call.stdin = Buffer.concat(chunks)
       setImmediate(() => {

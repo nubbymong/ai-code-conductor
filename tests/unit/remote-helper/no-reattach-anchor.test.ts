@@ -1,0 +1,389 @@
+/**
+ * planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its decided
+ * fallback): a machine whose logind ends the user's processes when the login
+ * that started them ends (KillUserProcesses yes), or whose logind gave the
+ * Check no answer.
+ *
+ * P3 found every holder the one-shot `hold` started there gone 10 s after
+ * that exec ended, so no tab of any kind could start through the helper on
+ * such a machine. Every tab's holder there now starts from the `anchor`
+ * exec, which stays open until the tab's holder has ended and its folder
+ * went; one that ends first ends the tab's session, saying so. An SSH
+ * Persistent tab there goes through the helper not kept ("no re-attach"):
+ * the away clock, no machine named as keeping it, and its next start
+ * carries on its conversation (--continue) once it showed it, was restored,
+ * or is a Re-attach. A restored tab with no mark goes through the helper
+ * there too (no tmux session the app started outlived its connection), as
+ * does a new tab of its config while it has not started; one started on the
+ * usual path this run still holds its config there.
+ *
+ * Mutants this must catch: the one-shot hold on such a machine (no anchor);
+ * the anchor closed before the holder ended or its folder went, or never; a
+ * lost anchor left unnoticed; an SSH Persistent tab there kept, or on the
+ * usual path; its next start with no --continue; a restored tab there held
+ * to tmux.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import type { SessionProvider } from '../../../src/main/providers/types'
+import { registerProvider } from '../../../src/main/providers'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { ANCHOR_HELD, REMOTE_AWAY_SECS } from '../../../src/main/remote-helper/scripts'
+import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
+import { IPC } from '../../../src/shared/ipc-channels'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import type { DetachedRemote } from '../../../src/shared/types'
+import { FakeHolder } from '../main/session-helper-fake-holder'
+import { FakeSsh, result, type FakeChild } from './fake-ssh'
+
+const SHA = 'a'.repeat(64)
+const OFF: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+}
+/** KillUserProcesses yes, the user not excluded, no linger: P3's clean-up host. */
+const ON: RemoteMachineRecord = { ...OFF, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+/** This build's Check got no answer from logind. */
+const UNREAD: RemoteMachineRecord = { ...OFF, logind: { kill: '', exclude: '', linger: '' } }
+/** SSH Persistent: a config with no `detachable` value. */
+const PERSISTENT: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work' }
+const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
+
+const provider = {
+  id: DEFAULT_PROVIDER_ID, displayName: 'The default provider', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+  detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: claudeRemoteLaunch,
+} as unknown as SessionProvider
+
+let store = ''
+let ssh: FakeSsh
+let machine: RemoteMachineRecord = ON
+let switchOn = true
+let registry: DetachedRemote[] = []
+let logs: string[] = []
+const flows = new Map<string, unknown[]>()
+const win = {
+  webContents: { send: (ch: string, msg: unknown) => { const m = new RegExp(`^${IPC.SSH_FLOW_STATE}:(.+)$`).exec(ch); if (m) flows.set(m[1], [...(flows.get(m[1]) ?? []), msg]) } },
+  isDestroyed: () => false,
+}
+
+function plugIn(): void {
+  ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  setRemoteHelperDeps({
+    platform: 'win32',
+    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    runner: ssh,
+    bundledSha256: () => SHA,
+    systemPrefersDark: () => true,
+    onOutput: () => {},
+    log: (m) => logs.push(m),
+    registry: () => registry,
+  })
+}
+
+const recordLine = (holder: FakeHolder, over: Record<string, unknown> = {}): string =>
+  JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...over })
+
+/** The host for one holder: the anchored hold prints its record, then the anchor's line, and stays open. */
+function host(holder: FakeHolder, anchor: (n: string) => { stdout: string; code?: number; stderr?: string } = (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder)}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` })): void {
+  ssh.host = {
+    answer: (c) => {
+      const n = c.values[0]
+      if (c.script === 'reads') return { stdout: result(n, {}) }
+      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
+      if (c.script === 'anchor') return anchor(n)
+      if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder)}\n` }
+      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      return { code: 1 }
+    },
+    bridge: () => (holder.ended ? null : holder.connect()),
+  }
+}
+
+async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+const argv = (h: FakeHolder): string[] => (h.launch as { argv: string[] }).argv
+const anchorChild = (): FakeChild => ssh.children[ssh.calls.findIndex((c) => c.script === 'anchor')]
+const open = (c: FakeChild): boolean => c.exitCode === null && c.signalCode === null
+
+/** Starts tab `id` against a new holder and waits for its launch and attach. */
+async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>>; shown: () => string }> {
+  const holder = new FakeHolder(remoteSessionId(id), id, store)
+  host(holder)
+  const pty = remoteHelperPty(win, id, { ssh: s, configId: 'cfg-rocky', ...extra }, 100, 30)
+  expect(pty, 'the tab goes through the helper').not.toBeNull()
+  let out = ''
+  pty!.onData((d) => { out += d })
+  await until('the launch', () => holder.launch !== null && holder.attached !== null)
+  return { holder, pty: pty!, shown: () => out }
+}
+
+beforeEach(() => {
+  store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-no-reattach-'))
+  registerProvider(provider)
+  machine = ON
+  switchOn = true
+  registry = []
+  logs = []
+  flows.clear()
+  plugIn()
+})
+afterEach(() => {
+  setRemoteHelperDeps(null)
+  fs.rmSync(store, { recursive: true, force: true })
+})
+
+describe('an SSH Persistent tab on a machine whose logind ends your processes at logout (planning #489)', () => {
+  it('goes through the helper not kept: its holder from the anchor (no one-shot hold), the away clock, no machine named as keeping it, and the log says so', async () => {
+    const id = 'nr-new'
+    forgetRemoteHelperTab(id)
+    const tab = await started(id)
+    try {
+      expect(ssh.scripts()).toContain('anchor')
+      expect(ssh.scripts()).not.toContain('hold')
+      // The anchor's hold is the away kind's: its script carries the away clock, and no kind value.
+      const call = ssh.calls.find((c) => c.script === 'anchor')!
+      expect(call.values).toHaveLength(7)
+      expect(tab.pty.untilEnded).toBe(false)
+      expect(flows.get(id)).toEqual([{ state: 'through-helper' }])
+      expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on dev@rocky.lan:22`) && l.includes(', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'))).toBe(true)
+      expect(REMOTE_AWAY_SECS).toBe(120)
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('its anchor stays open while the tab runs, and closes only once the holder ended and its folder went', async () => {
+    const id = 'nr-close'
+    forgetRemoteHelperTab(id)
+    const tab = await started(id)
+    const child = anchorChild()
+    // At the anchor's close: had the holder ended, and had its folder's removal (its files were sent) ended?
+    let atClose: { holderEnded: boolean; folderGone: boolean } | null = null
+    child.stdin.on('finish', () => {
+      atClose = { holderEnded: tab.holder.ended, folderGone: ssh.calls.some((c, i) => c.script === 'unsession' && ssh.children[i].exitCode !== null) }
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(open(child)).toBe(true)
+    expect(tab.pty.anchorPid).toBe(child.pid)
+    tab.pty.kill()
+    await until('the anchor closed', () => !open(child))
+    expect(tab.holder.ended).toBe(true)
+    expect(atClose).toEqual({ holderEnded: true, folderGone: true })
+    expect(child.exitCode).toBe(0)
+    expect(tab.pty.anchorPid).toBeUndefined()
+    // A close it asked for is not a lost connection.
+    expect(logs.some((l) => l.includes('the connection that holds its session'))).toBe(false)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('an anchor that ends while the tab runs ends the session, and the tab says so', async () => {
+    const id = 'nr-lost'
+    forgetRemoteHelperTab(id)
+    const tab = await started(id)
+    let exited = false
+    tab.pty.onExit(() => { exited = true })
+    // The host's side ends it (the login closed there).
+    anchorChild().finish(255)
+    await until('the tab ended', () => exited)
+    expect(tab.holder.ended).toBe(true)
+    expect(tab.shown()).toContain('[This tab\'s session on rocky.lan has ended: the connection that held it there was lost')
+    expect(tab.shown()).toContain('Restart starts it again.]')
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${remoteSessionId(id)}: the connection that holds its session on rocky.lan ended (`))).toBe(true)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a Restart after it showed its session carries on its conversation (--continue); a close and a new start does not', async () => {
+    const id = 'nr-restart'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    expect(argv(first.holder)).not.toContain('--continue')
+    first.pty.kill()
+    forgetRemoteHelperTab(id, true)
+    await until('the first holder ended', () => first.holder.ended)
+    const second = await started(id)
+    expect(argv(second.holder)).toContain('--continue')
+    second.pty.kill()
+    forgetRemoteHelperTab(id)
+    await until('the second holder ended', () => second.holder.ended)
+    const third = await started(id)
+    expect(argv(third.holder)).not.toContain('--continue')
+    third.pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a restored one with no mark goes through the helper there (no tmux session the app started outlived its connection) and carries on its conversation', async () => {
+    const id = 'nr-restored'
+    forgetRemoteHelperTab(id)
+    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-rocky' }])
+    const tab = await started(id)
+    try {
+      expect(argv(tab.holder)).toContain('--continue')
+      expect(ssh.scripts()).toContain('anchor')
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry, goes through the helper there; one started on the usual path this run holds it to tmux', async () => {
+    forgetRemoteHelperTab('nr-unshown')
+    noteRestoredRemoteTabs([{ id: 'nr-unshown', tmuxConfigId: 'cfg-rocky' }])
+    registry = [{ sessionId: 'left-1', configId: 'cfg-rocky', host: 'rocky.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'tmux', label: 'Rocky', detachedAt: 1 }]
+    const tab = await started('nr-fresh')
+    tab.pty.kill()
+    forgetRemoteHelperTab('nr-fresh')
+    // A tab of the config started on the usual path this run (the switch off then).
+    switchOn = false
+    expect(remoteHelperPty(win, 'nr-usual', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    switchOn = true
+    logs = []
+    expect(remoteHelperPty(win, 'nr-after', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    expect(logs).toContain(`[remote-helper] nr-after: the usual SSH path, because ${ROUTE_WHY.configUnderTmux}`)
+    for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
+  })
+
+  it('on a machine whose logind gave the Check no answer: the same, but a restored tab with no mark is held to tmux, saying the app cannot tell', async () => {
+    machine = UNREAD
+    const tab = await started('nr-unread')
+    expect(ssh.scripts()).toContain('anchor')
+    expect(flows.get('nr-unread')).toEqual([{ state: 'through-helper' }])
+    tab.pty.kill()
+    forgetRemoteHelperTab('nr-unread')
+    noteRestoredRemoteTabs([{ id: 'nr-unread-restored' }])
+    expect(remoteHelperPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
+    expect(logs).toContain(`[remote-helper] nr-unread-restored: the usual SSH path, because ${ROUTE_WHY.restoredUnmarked}`)
+    forgetRemoteHelperTab('nr-unread-restored')
+  })
+})
+
+describe('every tab on such a machine starts its holder from the anchor (planning #489)', () => {
+  it('a plain SSH tab (Connection SSH): anchored, with the away clock', async () => {
+    const tab = await started('nr-plain', PLAIN)
+    expect(ssh.scripts()).toContain('anchor')
+    expect(ssh.scripts()).not.toContain('hold')
+    expect(logs.some((l) => l.startsWith('[remote-helper] nr-plain: through the session helper') && l.includes(', held by a connection kept open for it'))).toBe(true)
+    tab.pty.kill()
+    forgetRemoteHelperTab('nr-plain')
+  })
+
+  it('a Terminal only tab: anchored', async () => {
+    const holder = new FakeHolder(remoteSessionId('nr-shell'), 'nr-shell', store)
+    host(holder)
+    const pty = remoteHelperPty(win, 'nr-shell', { ssh: PERSISTENT, shellOnly: true }, 100, 30)!
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(ssh.scripts()).toContain('anchor')
+    expect(logs.some((l) => l.startsWith('[remote-helper] nr-shell: a Terminal only tab through the session helper') && l.endsWith(', held by a connection kept open for it'))).toBe(true)
+    pty.kill()
+    forgetRemoteHelperTab('nr-shell')
+  })
+
+  it('on a machine whose logind does not end processes at logout: the one-shot hold, as before, and SSH Persistent kept until it is ended', async () => {
+    machine = OFF
+    const holder = new FakeHolder(remoteSessionId('nr-off'), 'nr-off', store)
+    host(holder)
+    const base = ssh.host.answer
+    ssh.host = { ...ssh.host, answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${recordLine(holder, { away: null, lifetime: 'until-ended' })}\n` } : base(c)) }
+    const pty = remoteHelperPty(win, 'nr-off', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)!
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(ssh.scripts()).toContain('hold')
+    expect(ssh.scripts()).not.toContain('anchor')
+    expect(pty.untilEnded).toBe(true)
+    pty.kill()
+    forgetRemoteHelperTab('nr-off')
+  })
+
+  it('a hold the anchor could not make: the start fails saying why, and no anchor is left open', async () => {
+    const holder = new FakeHolder(remoteSessionId('nr-fail'), 'nr-fail', store)
+    host(holder, (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 1, stderr: 'no room' }))
+    const pty = remoteHelperPty(win, 'nr-fail', { ssh: PLAIN }, 100, 30)!
+    let out = ''
+    pty.onData((d) => { out += d })
+    await until('the note', () => out.includes('could not start through the session helper'))
+    expect(out).toContain('could not start a holder (exit 1: no room)')
+    expect(open(anchorChild())).toBe(false)
+    pty.kill()
+    forgetRemoteHelperTab('nr-fail')
+  })
+
+  it('a holder an earlier run left for the session (the anchored hold exits 3): ended first, then a new one held by a new anchor, the first exec gone', async () => {
+    const id = 'nr-left'
+    forgetRemoteHelperTab(id)
+    const old = new FakeHolder(remoteSessionId(id), id, store)
+    old.launch = { t: 'term.launch' }
+    old.child = 'running'
+    const fresh = new FakeHolder(remoteSessionId(id), id, store)
+    let anchors = 0
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
+        if (c.script === 'anchor') {
+          anchors++
+          if (anchors === 1) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
+          return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(fresh)}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
+        }
+        if (c.script === 'list') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: old.ended ? [] : [JSON.parse(recordLine(old))], removed: 0, skipped: 0 })}\n` }
+        return { code: 1 }
+      },
+      bridge: () => (old.ended ? fresh.connect() : old.connect()),
+    }
+    const pty = remoteHelperPty(win, id, { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)!
+    await until('the new launch', () => fresh.launch !== null && fresh.attached !== null)
+    expect(old.endsAsked).toBe(1)
+    expect(logs).toContain(`[remote-helper] ${remoteSessionId(id)}: a holder an earlier run left for this tab is ended first`)
+    const execs = ssh.calls.map((c, i) => [c.script, ssh.children[i]] as const).filter(([s]) => s === 'anchor').map(([, c]) => c)
+    expect(execs).toHaveLength(2)
+    expect(execs[0].exitCode).toBe(3)
+    expect(open(execs[1])).toBe(true)
+    expect(pty.anchorPid).toBe(execs[1].pid)
+    pty.kill()
+    await until('the anchor closed', () => !open(execs[1]))
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a hold whose record does not read: the start fails saying so, and its anchor is closed', async () => {
+    const holder = new FakeHolder(remoteSessionId('nr-unread-record'), 'nr-unread-record', store)
+    host(holder, (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\nnot a record\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }))
+    const pty = remoteHelperPty(win, 'nr-unread-record', { ssh: PLAIN }, 100, 30)!
+    let out = ''
+    pty.onData((d) => { out += d })
+    await until('the note', () => out.includes('could not start through the session helper'))
+    expect(out).toContain('started a holder whose record does not read')
+    await until('the anchor closed', () => !open(anchorChild()))
+    expect(pty.anchorPid).toBeUndefined()
+    pty.kill()
+    forgetRemoteHelperTab('nr-unread-record')
+  })
+
+  it('a holder of another kind than asked: ended, then its anchor closed, and nothing is launched', async () => {
+    const holder = new FakeHolder(remoteSessionId('nr-kind'), 'nr-kind', store)
+    host(holder, (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder, { away: null, lifetime: 'until-ended' })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }))
+    const pty = remoteHelperPty(win, 'nr-kind', { ssh: PLAIN }, 100, 30)!
+    let out = ''
+    pty.onData((d) => { out += d })
+    await until('the note', () => out.includes('could not start through the session helper'))
+    expect(out).toContain('a holder of another kind than this tab asked for')
+    await until('the anchor closed', () => !open(anchorChild()))
+    expect(holder.launch).toBeNull()
+    pty.kill()
+    forgetRemoteHelperTab('nr-kind')
+  })
+})

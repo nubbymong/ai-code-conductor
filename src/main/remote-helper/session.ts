@@ -121,9 +121,9 @@ import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
-import { holderLabel, type HolderKind } from './scripts'
+import { ANCHOR_HELD, holderLabel, type HolderKind } from './scripts'
 import { untilEnded } from './kept'
-import { afterHashLine, exitText, localSshEnd, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
@@ -764,6 +764,13 @@ export interface RemoteSessionOptions {
   /** The holder's kind (2.1.3-beta.19 section 1.2): `away` (a plain SSH
    *  tab's; the default) or `until-ended` (an SSH Persistent tab's). */
   kind?: HolderKind
+  /** planning #489 (route.ts Route.anchored): the holder starts from an exec
+   *  that stays open until the tab ends (scripts.ts `anchor`), on a machine
+   *  whose logind ends the user's processes when the login that started them
+   *  ends, or did not answer the Check. That exec closes once the holder has
+   *  ended and its folder went; one that ends before then ends the tab's
+   *  session, saying so. The away kind only. */
+  anchored?: boolean
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
@@ -802,6 +809,13 @@ export class RemoteDriver implements HelperPtyDriver {
   closed = false
   /** The bridge exec's ssh process now (for the host line and the e2e job). */
   linkPid: number | undefined
+  /** planning #489: the anchored hold's exec, open from the hold until the
+   *  holder ended (RemoteSessionOptions.anchored). */
+  private anchor: OpenExec | undefined
+  /** planning #489: its ssh process now (the e2e job's). */
+  get anchorPid(): number | undefined { return this.anchor?.pid }
+  /** planning #489: that exec ended before the tab did, with why. */
+  onAnchorLost: ((why: string) => void) | undefined
   /** `direct` starts no program: it only says why (a NoticePty). */
   readonly startsNothing = true as const
   private why = ''
@@ -892,6 +906,8 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
+    // planning #489: a session kept until it is ended outlives every connection; an anchored one ends with its exec.
+    if (o.anchored && o.kind === 'until-ended') throw new Error('a holder kept until it is ended is never anchored')
   }
 
   /**
@@ -958,7 +974,48 @@ export class RemoteDriver implements HelperPtyDriver {
   private failWith(why: string, ownSteps = false): never {
     this.why = why
     this.whySteps = ownSteps ? why : undefined
+    // planning #489: a start that fails lets go of its anchored hold's exec
+    // (every caller is a step of the start; a holder it made was ended first).
+    this.closeAnchor()
     throw new Error(why)
+  }
+
+  /**
+   * planning #489: the hold's exec. On an anchored tab (RemoteSessionOptions
+   * .anchored) the `anchor` script: the same hold with the away clock, in an
+   * exec that answers once the holder's record is out (ANCHOR_HELD) and stays
+   * open, kept at once (keepAnchor), so every failure from here closes it.
+   */
+  private async holdExec(nonce: string, sid: string, label: string): Promise<ExecResult> {
+    if (!this.o.anchored) return runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'))
+    const r = await runScript(this.o.runner, this.target, 'anchor', this.values(nonce, sid, holderLabel(label)), { openWhen: (out) => markedLines(out, 'AICC-RESULT', nonce).includes(ANCHOR_HELD) })
+    if (r.open) this.keepAnchor(r.open, sid)
+    return r
+  }
+
+  /** planning #489: the anchored hold's exec, kept until closeAnchor. One
+   *  that ends first (its ssh link lost, or ended on the machine) takes the
+   *  holder with it on a machine whose logind ends a login's processes: the
+   *  log says so, and onAnchorLost ends the tab's session. */
+  private keepAnchor(open: OpenExec, sid: string): void {
+    this.anchor = open
+    void open.ended.then((end) => {
+      if (this.anchor !== open) return
+      this.anchor = undefined
+      if (this.closed) return
+      const local = localSshEnd(end)
+      const why = sshFailure(end) ?? (local !== null ? `the ssh link on this computer ended: ${local}` : `it ended on the machine (exit ${end.code ?? 'unknown'})`)
+      this.o.log(`[remote-helper] ${sid}: the connection that holds its session on ${this.o.machine.host} ended (${why}); a session there lasts only as long as it, so the session is ended`)
+      try { this.onAnchorLost?.(why) } catch { /* the app's own */ }
+    })
+  }
+
+  /** planning #489: the anchored hold's exec is let go of, when there is one. */
+  private closeAnchor(): void {
+    const open = this.anchor
+    if (!open) return
+    this.anchor = undefined
+    open.close()
   }
 
   /**
@@ -1429,7 +1486,7 @@ export class RemoteDriver implements HelperPtyDriver {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'))
+      const r = await this.holdExec(nonce, sid, label)
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       if (failed) this.failWith(`${host} could not be reached: ${failed}`)
@@ -1454,7 +1511,8 @@ export class RemoteDriver implements HelperPtyDriver {
         if (attempt === 0 && !abandoned()) { this.o.log(`[remote-helper] ${sid}: a holder runs for it, and list mode does not show it`); continue }
         this.failWith(`a session the app could not end still runs for this tab on ${host}`)
       }
-      if (r.code !== 0) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
+      // An anchored hold's exec that answered runs on (code null: planning #489).
+      if (r.code !== 0 && !r.open) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
       const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
       let held: HolderRecord | null = null
       try { held = line ? readRecord(JSON.parse(line), 'unix') : null } catch { held = null }
@@ -1708,9 +1766,13 @@ export class RemoteDriver implements HelperPtyDriver {
     // a new holder for the same id (a Restart, which reuses the tab's id)
     // waits for all of it.
     // A session kept until it is ended and only let go of keeps its folder.
+    // planning #489: an anchored hold's exec closes last, once the holder
+    // ended and its folder went (closed sooner, the machine's logind could
+    // end the holder before it dropped its record).
     const whole = done.catch(() => { /* ended either way */ })
       .then(() => { try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
+      .finally(() => this.closeAnchor())
     endings.set(sid, whole)
     void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
   }
@@ -1791,6 +1853,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver = new RemoteDriver(o)
     this.driver.onFirstAttach = () => this.running.fire()
     this.driver.onNote = (text) => this.data.fire(text)
+    this.driver.onAnchorLost = (why) => this.anchorLost(why)
     // Both launches a tab on an account may run are checked before anything starts.
     for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : [])]) {
       const problem = checkLaunch(spec, 'unix')
@@ -1860,6 +1923,19 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.resolveEnded()
   }
 
+  /** planning #489: the anchored hold's exec ended before the tab: on its
+   *  machine the holder ends with it (or the next login's end would end it),
+   *  so the session is ended now, and the tab says so, not a link that might
+   *  come back. Its Restart starts it again (a CLI tab's carries on its
+   *  conversation: index.ts). */
+  private anchorLost(why: string): void {
+    if (this.exited || this.driver.closed) return
+    this.data.fire(`\r\n[This tab's session on ${this.o.machine.host} has ended: the connection that held it there was lost (${why}), and on that machine a session lasts only as long as that connection. Restart starts it again.]\r\n`)
+    this.driver.closed = true
+    if (this.inner) this.inner.kill()
+    else this.early.killed = true
+  }
+
   get cols(): number { return this.inner?.cols ?? this.early.size?.cols ?? this.o.spec.cols }
   get rows(): number { return this.inner?.rows ?? this.early.size?.rows ?? this.o.spec.rows }
   get process(): string { return 'ssh' }
@@ -1873,6 +1949,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get onRunning(): IEvent<void> { return this.running.event }
   /** The bridge exec's ssh process now, when there is one. */
   get linkPid(): number | undefined { return this.driver.linkPid }
+  /** planning #489: the anchored hold's exec's ssh process, while it is open. */
+  get anchorPid(): number | undefined { return this.driver.anchorPid }
   /** Settles once the session is over, or let go of. */
   get ended(): Promise<void> { return this.endedP }
   get throughHelper(): boolean { return this.inner?.throughHelper ?? true }

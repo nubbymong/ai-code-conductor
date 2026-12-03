@@ -222,7 +222,27 @@ export interface ExecResult {
    *  as a refused sign-in does, with signInNote's words, and is final. Set by
    *  the app alone. */
   signInCancelled?: true
+  /** planning #489: runScript's `openWhen` read the exec's answer while it
+   *  runs on: it stays open (`code` is null until it ends, and `stdout` is
+   *  what it printed up to its answer). Set by the app alone. */
+  open?: OpenExec
 }
+
+/** planning #489: an exec that answered and stays open (the anchored hold,
+ *  scripts.ts `anchor`). */
+export interface OpenExec {
+  /** ssh's process id on this computer (the e2e job's). */
+  readonly pid: number | undefined
+  /** Settles once the exec has ended, with how it ended (`stdout` empty:
+   *  what it printed after its answer is not kept). */
+  readonly ended: Promise<ExecResult>
+  /** Ends it: its standard input ends, so the host's side ends; ssh is ended
+   *  on this computer when it has not exited OPEN_EXEC_CLOSE_MS later. */
+  close(): void
+}
+
+/** How long a closed open exec's ssh has to exit by itself before it is ended. */
+export const OPEN_EXEC_CLOSE_MS = 5_000
 
 /** sshFailure's words for an ssh that never started on this computer. A
  *  remote action never reads PATH again, so a change to it takes a restart. */
@@ -372,13 +392,21 @@ function endNote(lease: SignInLease | null, keyNote: string | null, code: number
  * Run one fixed script on `target` and collect what it prints. Never throws
  * for a failed ssh: the result says how it ended. `stdin`, when given, is
  * written whole and then closed; otherwise standard input closes at once.
+ *
+ * planning #489: with `openWhen` (and no `stdin`), standard input stays open,
+ * and once what the exec printed reads as its answer (`openWhen` is true of
+ * it), the result comes at once, with the exec still running (`open`): its
+ * time limit ends there, what it prints after is not kept, and its sign-in
+ * ends there too (it signed in: a saved password held for it is let go of
+ * and its askpass answers nothing more), not when the exec ends, which may
+ * be the tab's life later. An exec that ends first is answered as any other.
  */
 export async function runScript(
   runner: SshRunner,
   target: SshTarget,
   script: ScriptName,
   values: readonly string[],
-  opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal } = {},
+  opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal; openWhen?: (stdout: string) => boolean } = {},
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
@@ -413,26 +441,66 @@ export async function runScript(
     const stop = () => { try { child.kill() } catch { /* gone */ } }
     if (opts.signal?.aborted) stop()
     else opts.signal?.addEventListener('abort', stop, { once: true })
+    // planning #489: an open exec's end, once it answered (openWhen).
+    let ended: ((r: ExecResult) => void) | undefined
+    let signedIn = false
+    const answerOpen = () => {
+      settled = true
+      timer.clear()
+      opts.signal?.removeEventListener('abort', stop)
+      // It answered, so it signed in: its sign-in ends now, and not again at its end.
+      signedIn = true
+      const note = lease ? lease.end({ code: 0, stderr: err }) : null
+      const endedP = new Promise<ExecResult>((r) => { ended = r })
+      let closing = false
+      const open: OpenExec = {
+        pid: child.pid,
+        ended: endedP,
+        close: () => {
+          if (closing) return
+          closing = true
+          try { child.stdin?.end() } catch { /* gone */ }
+          const running = () => child.exitCode === null && child.signalCode === null
+          if (!running()) return
+          const t = setTimeout(() => { try { if (running()) child.kill() } catch { /* gone */ } }, OPEN_EXEC_CLOSE_MS)
+          t.unref?.()
+          child.once('close', () => clearTimeout(t))
+        },
+      }
+      resolve({ code: null, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut: false, open, ...(note ? { signInNote: note } : {}) })
+    }
     child.stdout?.on('data', (c: Buffer) => {
+      // Read on after an open exec's answer, and not kept.
+      if (opts.openWhen && settled) return
       outBytes += c.length
       if (outBytes > stdoutMax) { try { child.kill() } catch { /* gone */ } return }
       out.push(c)
+      if (opts.openWhen && !settled && opts.openWhen(Buffer.concat(out).toString('utf8'))) answerOpen()
     })
     child.stderr?.on('data', (c: Buffer) => { if (err.length < STDERR_MAX) err += c.toString('utf8').slice(0, STDERR_MAX - err.length) })
     const done = (code: number | null, notStarted = false, signal?: string | null) => {
+      const end = (stdout: string): ExecResult => {
+        const note = signedIn ? null : endNote(lease, keyNote, code, err)
+        return { code, stdout, stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}) }
+      }
+      if (ended) {
+        const tell = ended
+        ended = undefined
+        tell(end(''))
+        return
+      }
       if (settled) return
       settled = true
       timer.clear()
       opts.signal?.removeEventListener('abort', stop)
-      const note = endNote(lease, keyNote, code, err)
-      resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}) })
+      resolve(end(Buffer.concat(out).toString('utf8')))
     }
     // A spawn that failed (no process id) never started ssh.
     child.on('error', (e) => { err += e.message; done(null, child.pid === undefined) })
     child.on('close', (code, signal) => done(typeof code === 'number' ? code : null, false, signal))
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
     if (opts.stdin) child.stdin?.end(opts.stdin)
-    else child.stdin?.end()
+    else if (!opts.openWhen) child.stdin?.end()
   })
 }
 

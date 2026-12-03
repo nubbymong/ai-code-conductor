@@ -51,9 +51,8 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   ['noHelper', { bundledSha256: () => null }],
   ['oldHelper', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } }],
   ['configUnderTmux', { ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } }],
-  ['cleanUpOn', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } }],
+  // planning #489: logind on, or not read, is no reason any more (below); a record no Check of this build wrote is.
   ['cleanUpUnknown', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: undefined } }],
-  ['cleanUpUnread', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } }],
 ]
 
 describe('route: a helper-only (Codex) tab never takes the usual path', () => {
@@ -78,6 +77,20 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   it('its own session never runs under tmux, so a Restart or a restore with no mark is not held to tmux', () => {
     expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.sessionUnderTmux })
     expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+    // planning #489: a restore with no mark has a reason of its own.
+    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', why: ROUTE_WHY.restoredUnmarked })
+    expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+  })
+
+  // planning #489 (P3 on a clean-up host, its fallback): a Codex SSH
+  // Persistent tab there goes through the helper as a Claude Code one does,
+  // not kept, where it used to start nothing.
+  it('SSH Persistent on a machine whose logind ends your processes at logout, or gave no answer: through the helper, not kept, anchored, as a Claude Code tab', () => {
+    for (const logind of [{ kill: 'yes', exclude: 'root', linger: 'no' }, { kill: '', exclude: '', linger: '' }]) {
+      const machine = { ...MACHINE, logind }
+      expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual({ via: 'helper', machine, kind: 'away', anchored: true, noReattach: true })
+      expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual(claudeTab({ ssh: PERSISTENT, standing: NEW, machine }))
+    }
   })
 
   it('kept by the helper (marked): the marked tab\'s step, never the usual path, in words that fit it', () => {

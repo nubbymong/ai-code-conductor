@@ -52,10 +52,15 @@ describe('route: a plain terminal goes through the session helper, never kept', 
 
   it('no tmux standing and no logind read holds it back: it keeps nothing past its tab', () => {
     expect(shellTab({ standing: { ...NEW, sessionUnderTmux: true } })).toEqual(AWAY)
+    expect(shellTab({ standing: { ...NEW, restoredUnmarked: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, configUnderTmux: true } })).toEqual(AWAY)
-    expect(shellTab({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })
-    expect(shellTab({ machine: { ...MACHINE, logind: undefined } })).toMatchObject({ via: 'helper', kind: 'away' })
-    expect(shellTab({ machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })).toMatchObject({ via: 'helper', kind: 'away' })
+    // planning #489: where logind ends a login's processes, or gave no
+    // answer, its holder starts from an exec kept open for the tab.
+    expect(shellTab({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, anchored: true })
+    expect(shellTab({ machine: { ...MACHINE, logind: undefined } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: undefined } })
+    expect(shellTab({ machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } }, anchored: true })
+    // Never `noReattach`: it is never kept anywhere.
+    expect(shellTab({ ssh: { ...PERSISTENT, detachable: true }, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).not.toHaveProperty('noReattach')
   })
 
   it('a saved mark (a forged or stale remoteVia) does not make it kept, and the helper not taking it sends it the usual way, never to nothing', () => {

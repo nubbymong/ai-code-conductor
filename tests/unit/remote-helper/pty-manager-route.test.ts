@@ -159,7 +159,8 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // a machine whose last Check read logind as not cleaning up at logout.
     ['SSH Persistent (no detachable value) on a machine whose logind was not read', { ...SSH_TAB, detachable: undefined }, true, MACHINE, ROUTE_WHY.cleanUpUnknown],
     ['SSH Persistent (detachable true) on a machine whose logind was not read', { ...SSH_TAB, detachable: true }, true, MACHINE, ROUTE_WHY.cleanUpUnknown],
-    ['SSH Persistent on a machine whose logind ends the user\'s processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, ROUTE_WHY.cleanUpOn],
+    // planning #489: SSH Persistent on a machine whose logind ends the user's
+    // processes at logout goes through the helper, not kept (no-reattach-anchor.test.ts).
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, ROUTE_WHY.container],
     ['a legacy docker post-command', { ...SSH_TAB, postCommand: 'sudo docker exec -it dev bash' }, true, MACHINE, ROUTE_WHY.container],
     // 2.1.3-beta.26 (planning #488): Runtime settings the app does not

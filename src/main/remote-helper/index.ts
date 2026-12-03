@@ -78,7 +78,7 @@ import { listKept, machineSessions } from './kept'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
-import { machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
+import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import type { SshRunner, SshTarget } from './ssh-exec'
 import { registerRemoteReviewSession } from './review-sessions'
 
@@ -316,9 +316,17 @@ const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as con
 
 /** The left-running entries that hold a config under tmux: a tmux one (or
  *  one from before the field had another value) for this config, by its id,
- *  or by its host, user and port when the entry has no config id. */
-function configUnderTmux(d: RemoteHelperDeps, configId: string | undefined, ssh: SSHOptions, sessionId: string): boolean {
-  for (const [id, cfg] of todayTabs) if (id !== sessionId && configId !== undefined && cfg === configId) return true
+ *  or by its host, user and port when the entry has no config id.
+ *
+ *  planning #489: `startedOnly` (a machine whose logind reads `on`): only a
+ *  tab of the config that started on the usual path this run holds it. No
+ *  session the app started under tmux there outlived the connection that
+ *  started it, and the last run's quit closed every one, so a left-running
+ *  entry, and a tab the restore brought back that has not started since,
+ *  names none. */
+function configUnderTmux(d: RemoteHelperDeps, configId: string | undefined, ssh: SSHOptions, sessionId: string, startedOnly = false): boolean {
+  for (const [id, cfg] of todayTabs) if (id !== sessionId && configId !== undefined && cfg === configId && (!startedOnly || lastPath.get(id) === 'today')) return true
+  if (startedOnly) return false
   let entries: readonly DetachedRemote[] = []
   try { entries = d.registry?.() ?? [] } catch { entries = [] }
   return entries.some((e) => e.mux !== 'helper' && (configId !== undefined && e.configId !== undefined
@@ -559,13 +567,6 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const persistent = persistentTab(ssh, options.shellOnly === true)
   // A tab's mark (2.1.3-beta.19): its saved record's, or its last start's this run.
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')
-  // Launched again on its conversation when its kept session is gone: only a
-  // marked tab that showed its session this run, was restored, or is a Re-attach.
-  // 2.1.3-beta.25 (aicc_planning#484): and a tab with the away clock that
-  // showed its session this run (its Restart ended that holder).
-  const resumes = marked
-    ? keptShown.has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
-    : !persistent && clockShown.has(sessionId)
   const startsNothing = (r: Extract<Route, { via: 'nothing' }>): IPty => {
     // A helper-only tab not kept by the helper (its provider has no usual path) says so in its own words.
     const kept = marked || !helperOnly
@@ -606,11 +607,17 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   }
   let route: Route
   try {
+    const machine = d.machines.findByTarget(ssh)
+    // planning #489: on a machine whose logind reads `on`, only a session of
+    // this run's on the usual path is under tmux (configUnderTmux startedOnly).
+    const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
     const standing: PersistentStanding | undefined = persistent
       ? {
           marked,
-          sessionUnderTmux: lastPath.get(sessionId) === 'today' || (restoredTabs.has(sessionId) && options.remoteVia !== 'helper'),
-          configUnderTmux: !marked && configUnderTmux(d, options.configId, ssh, sessionId),
+          sessionUnderTmux: lastPath.get(sessionId) === 'today',
+          // planning #489: a restored tab with no mark, not started since (the route reads it with the machine's logind).
+          restoredUnmarked: !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
+          configUnderTmux: !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
         }
       : undefined
     route = routeSshTab({
@@ -620,7 +627,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       shellOnly: options.shellOnly === true,
       // planning #488's review: a partner terminal never enters its config's container.
       partner: isPartnerPtyId(sessionId),
-      machine: d.machines.findByTarget(ssh),
+      machine,
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
       helperOnly,
@@ -638,8 +645,21 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
   if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, m)
   const kind: HolderKind = route.kind
+  // planning #489: its holder starts from an exec kept open for the tab.
+  const anchored = route.anchored === true
+  // Launched again on its conversation when its kept session is gone: only a
+  // marked tab that showed its session this run, was restored, or is a Re-attach.
+  // 2.1.3-beta.25 (aicc_planning#484): and a tab with the away clock that
+  // showed its session this run (its Restart ended that holder).
+  // planning #489: and an SSH Persistent tab its machine cannot keep (no
+  // re-attach), as a kept one: its session ends with the tab, a quit or a
+  // lost connection, so its next start carries on its conversation once it
+  // showed it this run, was restored, or is a Re-attach.
+  const resumes = marked || route.noReattach === true
+    ? (marked ? keptShown : clockShown).has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
+    : !persistent && clockShown.has(sessionId)
   // 2.1.3-beta.26 (planning #485): a plain terminal is its machine's login shell, with nothing of its provider.
-  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake)
+  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored)
   if (!provider?.remoteLaunch) {
     const why = `its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`
     return marked ? startsNothing({ via: 'nothing', why, step: 'End it on the Machines page' }) : usualPath(why)
@@ -683,6 +703,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       spec: plan.spec,
       plan,
       kind,
+      ...(anchored ? { anchored: true } : {}),
       ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
@@ -701,7 +722,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
   // 2.1.3-beta.26 (planning #486): whether its post-connect command runs first; never the command.
   const preStep = options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
-  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${preStep}`)
+  // planning #489: what holds it on a machine whose logind ends a login's processes (or was not read).
+  const held = route.noReattach ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)' : anchored ? ', held by a connection kept open for it' : ''
+  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
   // there, in its folder there; never for the
@@ -851,7 +874,7 @@ export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, '
  * password through the helper (sudoAnswerOf; RemoteDriver.answerSudo), all
  * made by plainTerminalLaunchOf.
  */
-function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null): IPty | null {
+function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null, anchored = false): IPty | null {
   let plain: PlainTerminal
   let pty: RemoteHelperPty
   let sudo: { token: string; secret: string } | undefined
@@ -862,14 +885,15 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     const spec = launch.spec
     // A partner whose folder there cannot be opened opens in the home folder,
     // as the usual path's failed cd line left it (review fix round).
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
+    // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes (or was not read).
+    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
   const container = !plain.partner && isContainerRuntime(ssh.runtime)
   const first = container ? (ssh.postCommand?.trim() ? 'its post-connect command and its container entry first' : 'its container entry first') : 'its post-connect command first'
   const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab (${first}${sudo ? ', sudo answered with its saved sudo password' : ''})` : 'a Terminal only tab'
-  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}`)
+  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)
   // It holds nothing under tmux, whatever a restore said of it.

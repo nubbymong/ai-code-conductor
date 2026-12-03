@@ -51,6 +51,7 @@ import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result } from './fake-ssh'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
@@ -146,7 +147,8 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     // through (and from planning #488 with a sudo password saved for it too).
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, 'windowsHost'],
-    ['SSH Persistent on a machine whose logind ends your processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, 'cleanUpOn'],
+    // planning #489: SSH Persistent on a machine whose logind ends your processes
+    // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
   for (const [name, tab, switchOn, machine, reason] of cases) {
     it(`${name}: node-pty is never reached, no ssh starts, and the note names the reason and the step`, async () => {
@@ -414,6 +416,53 @@ describe('a Codex SSH tab through the session helper', () => {
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
     expect(remoteTabResumeTarget(id)).toBeUndefined()
+  })
+
+  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): where logind
+  // ends your processes at logout, an SSH Persistent Codex tab goes through
+  // the helper not kept, its holder from the anchored hold, and a restored one
+  // (no mark) carries on with the conversation it was saved on, by its id.
+  it('SSH Persistent on a machine whose logind ends your processes at logout: through the helper, not kept, anchored; restored, it launches `codex resume <id>`', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-anchored-'))
+    const id = 'cx-anchored'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } })
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'anchor') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        return { code: 1 }
+      },
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-codex' }])
+    captured = null
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex', resume: { uuid: ID, cwd: '/home/ops' } })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.scripts()).toContain('anchor')
+    expect(ssh.scripts()).not.toContain('hold')
+    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes('not kept (no re-attach'))).toBe(true)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+    // One restored with no conversation saved carries on with the newest there, as a kept one's does.
+    const id2 = 'cx-anchored-2'
+    const second = new FakeHolder(remoteSessionId(id2), id2, store)
+    forgetRemoteHelperTab(id2)
+    const answer = ssh.host.answer
+    ssh.host = {
+      answer: (c) => (c.script === 'anchor' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...second.record(), endpoint: `/tmp/aicc-1000/${second.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${c.values[0]} ${ANCHOR_HELD}\n` } : answer(c)),
+      bridge: () => (second.ended ? null : second.connect()),
+    }
+    noteRestoredRemoteTabs([{ id: id2, tmuxConfigId: 'cfg-codex' }])
+    spawnPty(tabWin, id2, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex' })
+    await until(() => second.attached !== null && second.launch !== null)
+    expect((second.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])
+    await endRemoteTab(id2)
+    forgetRemoteHelperTab(id2)
   })
 
   it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, or --last for a kept one', async () => {
