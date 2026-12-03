@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "0334addb879a5a552ae78aad0333230d41673a1da60de8c149f094a62055bc19",
-  "manifestHead": "7c507c39eb2990467a1b3b78fd3b2a96994b717f",
+  "manifestPathDigest": "f29c64592d84a5ce7f880103cc4adf164e225d4998a6b9004237aa0d59c21e25",
+  "manifestHead": "d3de05d23df2cc5df6ae02315a84613d51135bca",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -189,8 +189,8 @@
     },
     {
       "path": "tests/unit/renderer/accounts-panel.test.tsx",
-      "disposition": "replace",
-      "evidence": "WP1.39/WP1.58: the Claude profile panel was not replaced: the one Accounts surface renders it as its Claude section, so its cases stay in tests/unit/renderer/accounts-panel.test.tsx with every base case kept (WP1 added the per-account isolation notice case), and the surface around it, the Claude reviewer line, badges and Make reviewer included, is covered by tests/unit/renderer/accounts-surface.test.tsx"
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) deleted this file with the Claude profile panel; its cases moved to the Accounts page's tests: the isolation notice, the primary profile, an unnamed profile, an unfinished setup, the Make active refusal and the legacy identity editor to tests/unit/renderer/accounts-line-parity.test.tsx; Add, Remove, the delete refusals and a throw anywhere to tests/unit/renderer/accounts-row-actions.test.tsx; the rows to the page's groups in tests/unit/renderer/accounts-page.test.tsx; the self-heal to tests/unit/renderer/accounts-page-data.test.tsx (WP1.39); before that: WP1.39/WP1.58: the Claude profile panel was not replaced: the one Accounts surface renders it as its Claude section, so its cases stay in accounts-panel.test.tsx with every base case kept (WP1 added the per-account isolation notice case), and the surface around it, the Claude reviewer line, badges and Make reviewer included, is covered by tests/unit/renderer/accounts-surface.test.tsx"
     },
     {
       "path": "tests/unit/renderer/ask-conductor-launch.test.ts",
@@ -326,6 +326,11 @@
       "path": "tests/unit/account-usage-consumer-guard.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), whose live-session guard only this test pinned; nothing is renewed for any account now, covered by tests/unit/account-usage-no-renewal.test.ts and tests/unit/main/usage-path-no-sign-in-write.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/account-web-sign-in-mode.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) deleted this file with Settings, Accounts' claude.ai rows; the global sign-in and artifacts pickers moved to tests/unit/renderer/accounts-surface.test.tsx (\"where claude.ai sign-in and the artifacts open\"), the per-account pre-#439 pane choice and its routing to tests/unit/renderer/accounts-row-actions.test.tsx, and the SSO browser gate to tests/unit/renderer/accounts-line-parity.test.tsx (WP1.39, WP1.68)"
     }
   ],
   "entries": [
@@ -4376,8 +4381,10 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card offers \"Add an account\" when it lists none and no add while Claude Code is off (claudeCodeOn, from the Codex introduction's module, is the one test of Claude Code being on), and its notes use --text-muted (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-panel-claude-card.test.tsx; WP2 final fixes (VM capture at 7a3245ba): an inactive account's email, \"setup incomplete\" and the primary and inactive chips use --text-muted, not --color-overlay0, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the account rename field draws the strong keyboard focus ring and its placeholder is --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; the colour swatches, Remove account and Add an account draw the strong focus ring in place of a faint one, a selected swatch shows its selection as a box-shadow so the ring is not overridden, and the swatches' focus ring sits outside that one so a focused selected swatch shows both, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts",
-      "note": "matches P11 only through the claudeCodeOn import; no legacy Codex code"
+      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card offers \"Add an account\" when it lists none and no add while Claude Code is off (claudeCodeOn, from the Codex introduction's module, is the one test of Claude Code being on), and its notes use --text-muted (WP1.39, WP1.60 enable/disable); accounts-panel-claude-card.test.tsx (renamed in 2.1.3-beta.27 to tests/unit/renderer/settings-accounts-reviewer-off.test.tsx); WP2 final fixes (VM capture at 7a3245ba): an inactive account's email, \"setup incomplete\" and the primary and inactive chips use --text-muted, not --color-overlay0, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the account rename field draws the strong keyboard focus ring and its placeholder is --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; the colour swatches, Remove account and Add an account draw the strong focus ring in place of a faint one, a selected swatch shows its selection as a box-shadow so the ring is not overridden, and the swatches' focus ring sits outside that one so a focused selected swatch shows both, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts",
+      "note": "matches P11 only through the claudeCodeOn import; no legacy Codex code",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.27 (nubbymong/aicc_planning#499): the Claude profile panel is deleted with Settings, Accounts' account rows; each ability of its rows has a home on the account's line on the Accounts page, tested before the row went: Edit opens the identity editor (the legacy editor while the account list is not available), the primary profile has no Make inactive or Remove, an unnamed profile shows its email once, the per-account isolation notice, Make active and Make inactive with the tabs a refusal names, Remove, the sign-in flow and SSO browser, claude.ai Sign in, Open my artifacts and Sign out (WP1.39, WP1.58); tests/unit/renderer/accounts-line-parity.test.tsx, tests/unit/renderer/accounts-row-actions.test.tsx, tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/settings-accounts-reviewer-off.test.tsx"
     },
     {
       "path": "src/renderer/components/AgentCanvasPane.tsx",
@@ -5079,7 +5086,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.4 (parity row 14): with Claude Code off the registry callout no longer says the Claude accounts still work (WP1.2); tests/unit/renderer/accounts-surface.test.tsx; beta.13 C6 (aicc_planning#381): the provider-name comparison that picks the managed sections moved into managedListProviders (providerAccountsStore.ts), which the page and its All / Active / Inactive counts both read (WP1.39); tests/unit/renderer/accounts-steady-order-filter.test.tsx",
+      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.4 (parity row 14): with Claude Code off the registry callout no longer says the Claude accounts still work (WP1.2); tests/unit/renderer/accounts-surface.test.tsx; beta.13 C6 (aicc_planning#381): the provider-name comparison that picks the managed sections moved into managedListProviders (providerAccountsStore.ts), which the page and its All / Active / Inactive counts both read (WP1.39); tests/unit/renderer/accounts-added-order.test.ts; 2.1.3-beta.27 (nubbymong/aicc_planning#499): Settings, Accounts keeps the Providers card, Code reviews (only providers that are on), archived accounts and unfinished setups, and where claude.ai sign-in and artifacts open; its account rows moved to the Accounts page (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-surface.test.tsx, tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
       "note": "imports the Claude Code on check from onboarding/hello-codex; no Codex code path"
     },
     {
@@ -5092,17 +5099,6 @@
       "disposition": "added",
       "evidence": "WP2 commit 6b add-account and sign-in-again dialogs for managed accounts (WP1.39, WP1.25: an expired sign-in is actionable); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6e: opened from onboarding's Codex setup page at the chosen method, above the page (WP1.2); tests/unit/renderer/onboarding-codex-setup.test.tsx; WP2 reconfirm (owner decision 2026-09-26): adding an account of a provider the user has not answered for records the yes first (on, answered), and never adopts this computer's sign-in (WP1.39, WP1.43); tests/unit/renderer/codex-reconfirm-page.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx",
       "note": "the API key goes only through the one-way secret channel; nothing keeps it"
-    },
-    {
-      "path": "src/renderer/components/settings/accounts/ManagedAccountsSection.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g: Check sign-in in each account menu, its answer on the row, not on a blocked account (WP1.10); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g round 1: a check's answer goes once the record moves on (sign-in state, block, lifecycle) and on Sign in again or This is still my account; a signed-out or expired row for this computer's own home says to run codex login, then Check sign-in (WP1.10); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g: a check's answer never shows on a blocked row, whichever lands first (WP1.10); tests/unit/renderer/accounts-surface.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Yes, I use Codex only records the answer; this computer's sign-in is offered with honest text and taken in only by its button, which reads Check again after an attempt that could not finish (WP1.39, WP1.43); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): a Codex account's row shows its chatgpt.com session and offers Sign in to chatgpt.com and Sign out of chatgpt.com for that account, only for a registry account id of a Codex account that is not archived while the provider is on; the CLI Sign out never clears it (WP1.39, WP1.68); tests/unit/renderer/codex-web-account-row.test.tsx",
-      "note": "rows, menu and pending setups for managed (Codex) accounts"
     },
     {
       "path": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
@@ -5123,7 +5119,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the reviewer line is not shown for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-panel-claude-card.test.tsx",
+      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the reviewer line is not shown for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
       "note": "shared badges, status text, row menu and reviewer line"
     },
     {
@@ -5878,7 +5874,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.6 second half (row 58; ba13d06b): the renderer's view of each Codex account's chatgpt.com session (status, the run in flight, its error), through the codexWeb bridge, for the session menu and the Settings row (WP1.68); tests/unit/renderer/codex-web-account-row.test.tsx",
+      "evidence": "new WP2 PR 4 P4.6 second half (row 58; ba13d06b): the renderer's view of each Codex account's chatgpt.com session (status, the run in flight, its error), through the codexWeb bridge, for the session menu and the Settings row (WP1.68); tests/unit/renderer/codex-web-store.test.ts; 2.1.3-beta.27 (nubbymong/aicc_planning#499): the store's sign-in follower is now driven from the Accounts page's chatgpt.com row (WP1.68); tests/unit/renderer/codex-web-store.test.ts, tests/unit/renderer/accounts-line-parity.test.tsx, tests/unit/renderer/accounts-row-actions.test.tsx",
       "note": "created by WP2 PR 4 (P4.6)"
     },
     {
@@ -11850,6 +11846,29 @@
       "note": "created by aicc_planning#445"
     },
     {
+      "path": "tests/unit/renderer/accounts-added-order.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, renamed from accounts-steady-order-filter.test.tsx: the account selectors keep the order accounts were added, a Codex registry account's among them, and managedListProviders lists only providers that are on; the All / Active / Inactive filter it also tested became the Accounts page's groups (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-added-order.test.ts, tests/unit/renderer/accounts-page.test.tsx",
+      "note": "test fixtures name the codex provider; no Codex code path"
+    },
+    {
+      "path": "tests/unit/renderer/accounts-dialogs.test.tsx",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: the Accounts page's Add account and Sign in again dialogs for a registry account (Codex's), the methods offered, linking to an existing identity, and a dialog closing only itself so Sign in again's hand-over keeps Add account open (WP1.39, WP1.68); tests/unit/renderer/accounts-dialogs.test.tsx",
+      "note": "imports the Codex descriptor for the dialog fixtures; no Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
       "predicates": [
         "P04",
@@ -11870,6 +11889,16 @@
       "disposition": "added",
       "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: the ledger's rules for both providers' lines, the registry account's sign-in and chatgpt.com words among them (WP1.39); tests/unit/renderer/accounts-ledger.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/accounts-line-parity.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: every ability of a Settings, Accounts row has a home on the account's line, a Codex account's chatgpt.com layer, Confirm each launch and This is still my account among them (WP1.39, WP1.58, WP1.68); tests/unit/renderer/accounts-line-parity.test.tsx",
+      "note": "comments name the retired Codex row tests; no Codex code path"
     },
     {
       "path": "tests/unit/renderer/accounts-p32-selectors.test.ts",
@@ -11903,17 +11932,6 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/accounts-panel-claude-card.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card's add button wording, no add while Claude Code is off, readable notes, and no reviewer line for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-panel-claude-card.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
       "predicates": [
         "P13"
@@ -11933,17 +11951,6 @@
       "disposition": "added",
       "evidence": "WP2 commit 6c account binding at launch: the session names its account and an unverified sign-in is acknowledged per launch (WP1.42, WP1.45); tests/unit/renderer/launch-account.test.ts; WP2 PR 4 P4.7 fix pass 6 (d4c9fcb2): the provider fixture carries the in-use count every snapshot carries (WP1.60); tests/unit/renderer/launch-account.test.ts",
       "note": "fixture snapshots name Codex accounts"
-    },
-    {
-      "path": "tests/unit/renderer/accounts-steady-order-filter.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "beta.13 C6 (aicc_planning#381): Settings, Accounts keeps each list in the order its accounts were added and filters every list by All / Active / Inactive (WP1.39); tests/unit/renderer/accounts-steady-order-filter.test.tsx",
-      "note": "fixture snapshots name Codex accounts; the provider fixture marks Codex as managed"
     },
     {
       "path": "tests/unit/renderer/accounts-surface.test.tsx",
@@ -12383,15 +12390,14 @@
       "note": "created by 2.1.3-beta.13 section B2; a headless terminal and fakes, nothing started"
     },
     {
-      "path": "tests/unit/renderer/codex-web-account-row.test.tsx",
+      "path": "tests/unit/renderer/codex-web-store.test.ts",
       "predicates": [
         "P01",
-        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.6 second half (row 58; ba13d06b) test: a Codex account's Settings row shows its chatgpt.com status and offers to sign that account in and out of chatgpt.com, the CLI sign-out never clears it, and an archived account, a provider that is off or a non-registry id get none (WP1.39, WP1.33); tests/unit/renderer/codex-web-account-row.test.tsx",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, from the retired codex-web-account-row.test.tsx: the chatgpt.com store a Codex account's line follows: one sign-in at a time, cancel, the restored follower, another account's run and an already-followed run (WP1.68); tests/unit/renderer/codex-web-store.test.ts",
       "note": ""
     },
     {
@@ -13543,6 +13549,16 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, renamed from accounts-panel-claude-card.test.tsx: Settings, Accounts' Code reviews names only the providers that are on, Claude Code or Codex (WP1.60 enable/disable); tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
       "note": ""
     },
     {

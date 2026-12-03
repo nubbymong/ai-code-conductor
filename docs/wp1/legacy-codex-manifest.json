@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T14:39:52.094Z",
-  "head": "7c507c39eb2990467a1b3b78fd3b2a96994b717f",
-  "tree": "13b69a1a6c0a0b5055d42d75a49c40d62c76f9bb",
+  "generatedAt": "2026-12-03T15:46:39.608Z",
+  "head": "d3de05d23df2cc5df6ae02315a84613d51135bca",
+  "tree": "cad9c1674209da2e894b3d1ccc35fd64ed4f2624",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -117,8 +117,8 @@
     "^package-lock\\.json$"
   ],
   "trackedFileCount": 4324,
-  "excludedFileCount": 723,
-  "scannedFileCount": 3601,
+  "excludedFileCount": 724,
+  "scannedFileCount": 3600,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -140,7 +140,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1289,
-  "pathDigest": "0334addb879a5a552ae78aad0333230d41673a1da60de8c149f094a62055bc19",
+  "pathDigest": "f29c64592d84a5ce7f880103cc4adf164e225d4998a6b9004237aa0d59c21e25",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 210
+      "lineCount": 209
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -2987,13 +2987,6 @@
       "lineCount": 38
     },
     {
-      "path": "src/renderer/components/AccountsPanel.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "src/renderer/components/AgentCanvasPane.tsx",
       "predicates": [
         "P11"
@@ -3136,7 +3129,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 70
+      "lineCount": 72
     },
     {
       "path": "src/renderer/components/RemoteMachinesSection.tsx",
@@ -3262,7 +3255,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 2
+      "lineCount": 4
     },
     {
       "path": "src/renderer/components/accounts/UsageCell.tsx",
@@ -3297,14 +3290,14 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 7
+      "lineCount": 8
     },
     {
       "path": "src/renderer/components/accounts/useAccountsPageData.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 53
+      "lineCount": 55
     },
     {
       "path": "src/renderer/components/agent-hub/AgentHubOnboarding.tsx",
@@ -3470,14 +3463,6 @@
         "P11"
       ],
       "lineCount": 4
-    },
-    {
-      "path": "src/renderer/components/settings/accounts/ManagedAccountsSection.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "lineCount": 18
     },
     {
       "path": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
@@ -3910,7 +3895,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 54
+      "lineCount": 53
     },
     {
       "path": "src/renderer/onboarding/steps.ts",
@@ -4075,7 +4060,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 130
+      "lineCount": 129
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -8287,13 +8272,30 @@
       "lineCount": 11
     },
     {
+      "path": "tests/unit/renderer/accounts-added-order.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
+      "path": "tests/unit/renderer/accounts-dialogs.test.tsx",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 35
+    },
+    {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
       "predicates": [
         "P04",
         "P05",
         "P13"
       ],
-      "lineCount": 32
+      "lineCount": 26
     },
     {
       "path": "tests/unit/renderer/accounts-ledger.test.ts",
@@ -8301,6 +8303,13 @@
         "P13"
       ],
       "lineCount": 12
+    },
+    {
+      "path": "tests/unit/renderer/accounts-line-parity.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 21
     },
     {
       "path": "tests/unit/renderer/accounts-p32-selectors.test.ts",
@@ -8315,7 +8324,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 73
     },
     {
       "path": "tests/unit/renderer/accounts-page.test.tsx",
@@ -8325,19 +8334,11 @@
       "lineCount": 9
     },
     {
-      "path": "tests/unit/renderer/accounts-panel-claude-card.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 12
-    },
-    {
       "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 8
     },
     {
       "path": "tests/unit/renderer/accounts-snapshot-harness.ts",
@@ -8348,21 +8349,13 @@
       "lineCount": 11
     },
     {
-      "path": "tests/unit/renderer/accounts-steady-order-filter.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 36
-    },
-    {
       "path": "tests/unit/renderer/accounts-surface.test.tsx",
       "predicates": [
         "P04",
         "P05",
         "P13"
       ],
-      "lineCount": 168
+      "lineCount": 101
     },
     {
       "path": "tests/unit/renderer/accounts-usage-cell.test.tsx",
@@ -8676,13 +8669,12 @@
       "lineCount": 28
     },
     {
-      "path": "tests/unit/renderer/codex-web-account-row.test.tsx",
+      "path": "tests/unit/renderer/codex-web-store.test.ts",
       "predicates": [
         "P01",
-        "P05",
         "P13"
       ],
-      "lineCount": 43
+      "lineCount": 33
     },
     {
       "path": "tests/unit/renderer/command-bar-layout.test.ts",
@@ -9515,13 +9507,20 @@
       "lineCount": 3
     },
     {
+      "path": "tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/renderer/settings-codex-tab-retired.test.tsx",
       "predicates": [
         "P01",
         "P04",
         "P13"
       ],
-      "lineCount": 39
+      "lineCount": 40
     },
     {
       "path": "tests/unit/renderer/settings-footer-bars.test.tsx",
@@ -10065,7 +10064,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 587,
+      "lineCount": 589,
       "truncated": true
     },
     {
