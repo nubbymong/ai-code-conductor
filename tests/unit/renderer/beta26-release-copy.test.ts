@@ -67,8 +67,12 @@ describe('the 2.1.3-beta.26 changelog entry', () => {
     const intro = lines.findIndex((l) => l.startsWith('Remote sessions through the session helper now reach the Linux tab shapes'))
     expect(intro).toBeGreaterThanOrEqual(0)
     expect(entry.changes[intro].type).toBe('feature')
-    expect(lines[intro]).toContain('a preview, off by default')
-    expect(lines[intro]).toContain('tried on a Linux x86-64 machine')
+    // The switch is shown in the Windows app only (SettingsPage.tsx), as beta.25 said.
+    expect(lines[intro]).toContain('a preview in the app on Windows, off by default')
+    expect(entry.highlights).toContain('(a preview in the app on Windows, off by default)')
+    expect(everything).not.toContain('a preview, off by default')
+    // The live check reached no Codex session and no machine whose logind gave no answer.
+    expect(lines[intro]).toContain('They were tried on a Linux x86-64 machine, all but what they say of Codex sessions and of a machine whose logind gives the Check no answer, which tests alone cover.')
     const part = (start: string) => lines.findIndex((l) => l.startsWith(start))
     for (const start of [
       'A Claude Code or Codex session on another machine through the helper has a Restart menu',
@@ -102,8 +106,42 @@ describe('the 2.1.3-beta.26 changelog entry', () => {
 
   it('says who the cancelled password question and the typed password are for', () => {
     const l = lines.find((x) => x.startsWith('A key with a passphrase, or a password for a machine none of whose configs'))!
-    expect(l).toContain('When you cancel the question, or let it time out, nothing is sent to the machine')
+    // Only a password question's cancel ends the connection; a cancelled passphrase loads no key.
+    expect(l).toContain('When you cancel a password question, or let it time out, the connection is ended first, so nothing is sent and the machine counts no failed try; a cancelled passphrase loads no key.')
+    expect(l).not.toContain('When you cancel the question,')
     expect(l).toContain('It is held in memory only, never written to disk.')
+  })
+
+  it('names no fix for a key config blocked by another config: that never shipped (beta.25 refused only a tab\'s own password)', () => {
+    expect(everything).not.toContain('A key config is no longer blocked')
+    expect(everything).not.toContain('works through its short name')
+  })
+
+  it('says every tab with an After connecting, run command keeps the usual path on a login shell outside the sh family', () => {
+    const l = lines.find((x) => x.startsWith('A Claude Code tab keeps the usual SSH path when its After connecting, run command opens a shell of its own'))!
+    expect(l).toContain('and any tab with an After connecting, run command (or a Terminal only tab in a container) keeps it where the machine\'s login shell is not')
+    expect(l).not.toContain('any tab with such a command')
+  })
+
+  it('says what a helper tab\'s account figures were in beta.25: asked of Anthropic, not nothing', () => {
+    const l = lines.find((x) => x.startsWith('A Claude Code tab through the session helper on another machine now counts its account as in use'))!
+    expect(l).toContain('Before, the app asked Anthropic for the account\'s figures for the tab, at most once a minute, and the tab showed Model limits: not available when this computer had no current reading of it.')
+    expect(l).not.toContain('it showed nothing for an account no session on this computer was using')
+  })
+
+  it('has a fix line for a helper tab carrying on with its own conversation by id, where beta.25 took the newest', () => {
+    const at = lines.findIndex((x) => x.startsWith('Restart of a Claude Code tab through the session helper, and its restore when the app starts again, now carry on with that tab\'s own conversation, by its id.'))
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(entry.changes[at].type).toBe('fix')
+    expect(lines[at]).toContain('Before, a new start there took the newest conversation in its folder, so two tabs in one folder could come back on each other\'s.')
+    expect(lines[at]).toContain('A tab with no message sent yet still carries on with the newest one.')
+    expect(lines.filter((x) => x.includes('A tab with no message sent yet'))).toHaveLength(1)
+  })
+
+  it('says only an idle account whose sign-in has lapsed misses use made elsewhere', () => {
+    const w = entry.warnings!.find((x) => x.startsWith('The app no longer renews a Claude Code account\'s sign-in.'))!
+    expect(w).toContain('Until then an idle account whose sign-in has lapsed shows its last reading, marked as an estimate, and use made elsewhere on it does not show.')
+    expect(w).not.toContain('an account with no session open shows its last reading')
   })
 
   it('says the sudo-rs fix is on the usual SSH path', () => {
