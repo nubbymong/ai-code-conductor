@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T08:04:27.040Z",
-  "head": "5e6714a53bb8451eb105a523e00688b36d46a5ac",
-  "tree": "b277c8195257d7450728a9b6078e5a8ed7cd898e",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-03T14:39:52.094Z",
+  "head": "7c507c39eb2990467a1b3b78fd3b2a96994b717f",
+  "tree": "13b69a1a6c0a0b5055d42d75a49c40d62c76f9bb",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4311,
-  "excludedFileCount": 722,
-  "scannedFileCount": 3589,
+  "trackedFileCount": 4324,
+  "excludedFileCount": 723,
+  "scannedFileCount": 3601,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1279,
-  "pathDigest": "d275e215d6acaae077b21d0ffeae196c4b5d7762e489d90537ae482a9134007a",
+  "matchedPathCount": 1289,
+  "pathDigest": "0334addb879a5a552ae78aad0333230d41673a1da60de8c149f094a62055bc19",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2987,13 +2987,6 @@
       "lineCount": 38
     },
     {
-      "path": "src/renderer/components/AccountUsagePanel.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 85
-    },
-    {
       "path": "src/renderer/components/AccountsPanel.tsx",
       "predicates": [
         "P11"
@@ -3258,6 +3251,62 @@
       "lineCount": 49
     },
     {
+      "path": "src/renderer/components/accounts/LedgerRow.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "src/renderer/components/accounts/SignInLayers.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "src/renderer/components/accounts/UsageCell.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "src/renderer/components/accounts/ledger.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 10
+    },
+    {
+      "path": "src/renderer/components/accounts/model.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/renderer/components/accounts/usage-parts.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/renderer/components/accounts/useAccountsPageActions.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 7
+    },
+    {
+      "path": "src/renderer/components/accounts/useAccountsPageData.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 53
+    },
+    {
       "path": "src/renderer/components/agent-hub/AgentHubOnboarding.tsx",
       "predicates": [
         "P11"
@@ -3507,13 +3556,6 @@
         "P11"
       ],
       "lineCount": 11
-    },
-    {
-      "path": "src/renderer/components/sidebar/SidebarNav.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 6
     },
     {
       "path": "src/renderer/components/sidebar/sessionsPanelState.ts",
@@ -8245,20 +8287,6 @@
       "lineCount": 11
     },
     {
-      "path": "tests/unit/renderer/account-usage-panel-streaming.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 70
-    },
-    {
-      "path": "tests/unit/renderer/account-usage-panel.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 33
-    },
-    {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
       "predicates": [
         "P04",
@@ -8266,6 +8294,13 @@
         "P13"
       ],
       "lineCount": 32
+    },
+    {
+      "path": "tests/unit/renderer/accounts-ledger.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 12
     },
     {
       "path": "tests/unit/renderer/accounts-p32-selectors.test.ts",
@@ -8276,12 +8311,33 @@
       "lineCount": 18
     },
     {
+      "path": "tests/unit/renderer/accounts-page-data.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 67
+    },
+    {
+      "path": "tests/unit/renderer/accounts-page.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
       "path": "tests/unit/renderer/accounts-panel-claude-card.test.tsx",
       "predicates": [
         "P05",
         "P13"
       ],
       "lineCount": 12
+    },
+    {
+      "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/accounts-snapshot-harness.ts",
@@ -8307,6 +8363,13 @@
         "P13"
       ],
       "lineCount": 168
+    },
+    {
+      "path": "tests/unit/renderer/accounts-usage-cell.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 17
     },
     {
       "path": "tests/unit/renderer/active-indicator.test.tsx",
@@ -8755,6 +8818,13 @@
       "lineCount": 4
     },
     {
+      "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
       "path": "tests/unit/renderer/footer-hidden-buckets-migration.test.ts",
       "predicates": [
         "P13"
@@ -8831,7 +8901,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 86
+      "lineCount": 78
     },
     {
       "path": "tests/unit/renderer/image-transfer-fetch-request.test.ts",
@@ -9512,7 +9582,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 20
+      "lineCount": 14
     },
     {
       "path": "tests/unit/renderer/sidebar-ungrouped-configs-header.test.ts",
