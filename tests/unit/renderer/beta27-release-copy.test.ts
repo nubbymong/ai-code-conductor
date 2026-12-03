@@ -71,7 +71,40 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
     // The links that opened Settings, Accounts for an account.
     const links = w('Machines\' Manage button')
     expect(links).toContain('Insights\' Sign in again for a Codex account')
+    // Code review's Accounts links (Settings, General, Built-in Tools) opened
+    // Settings, Accounts at beta.26 and now dispatch app:openAccounts.
+    expect(links).toContain('the Accounts links in Code review (Settings, General, Built-in Tools)')
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain("<BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))} />")
     expect(links).toContain('A notice about Codex itself, not set up or not checked, still opens Settings, Accounts.')
+  })
+
+  it('names the Code review link among the changes, and keeps the change lines off their warnings\' words', () => {
+    expect(line('A launch notice about an account opens the Accounts page')).toContain('In Code review (Settings, General, Built-in Tools), Change in Accounts beside the account reviews use now opens the Accounts page')
+    expect(read('src/renderer/components/settings/CodeReviewTools.tsx')).toContain('. Change in{\' \'}')
+    expect(lines.some((l) => l.startsWith('Settings, Accounts now holds the Providers card'))).toBe(false)
+    expect(lines.some((l) => l.startsWith('Open Accounts in a launch notice'))).toBe(false)
+  })
+
+  it('says Add account adds only Codex accounts on macOS', () => {
+    expect(line('Add account is at the top of the Accounts page')).toContain('It is a menu when you can add both a Claude Code and a Codex account. On macOS, where Claude Code keeps one account, it adds Codex accounts only')
+    expect(read('src/renderer/components/accounts/AccountsPage.tsx')).toContain("...(data.profiles.on && data.platform !== 'darwin' ? [PROFILES_PROVIDER] : []),")
+  })
+
+  it('lists the re-pointed messages as some of them, the Sentinel\'s as from the Account usage page', () => {
+    const messages = line('Messages that sent you to Settings, Accounts')
+    expect(messages).toContain('Messages that sent you to Settings, Accounts, or to a card on the Account usage page, for an account now name the Accounts page. Among them:')
+    for (const m of ['a tab on another machine whose account needs attention on this computer', 'the Sentinel\'s messages about its analysis account', 'the refusal to restore or sign in again the Codex sign-in already on this computer']) expect(messages, m).toContain(m)
+    expect(messages).not.toContain('the Sentinel\'s signed-out message')
+    expect(read('src/main/remote-helper/host-accounts.ts')).toContain('needs attention on this computer, so this tab started nothing. Open the Accounts page')
+    expect(read('src/main/sentinel/index.ts')).toContain('or add a Codex account on the Accounts page with Add account')
+    expect(read('src/main/providers/core/accounts-service.ts')).toContain('Add a ${name} account on the Accounts page instead.')
+  })
+
+  it('names every surface the sweep moved, the page tab included', () => {
+    const sweep = line('The Feature Guide has an Accounts card')
+    expect(sweep).toContain('the page\'s tab reads Accounts')
+    for (const s of ['Hello Codex', 'the What\'s New feature pages', 'PRIVACY.md']) expect(sweep, s).toContain(s)
+    expect(read('src/renderer/page-tab-meta.tsx')).toContain("accounts: { label: 'Accounts'")
   })
 
   it('carries beta.26\'s warnings forward, each as it was, and drops only its go-back line', () => {
