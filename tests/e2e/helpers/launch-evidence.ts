@@ -14,12 +14,15 @@
  * no line: awaitScriptFolders (script-folders.ts) and awaitClaudeLaunchWalk
  * (claude-launch-walk.ts) write none at all, and hardenSpawnFoldersAhead
  * ('[spawn] ...') and the start's lookup ('[start] ...') write one only when
- * they ran out their bound. So the artifact gives the holds' total, from the
- * click on the session dialog's submit (readings.submitAt) to '[pty] Spawning
- * PTY for session', and then the tab's own PowerShell, from '[pty-manager]
- * Launching Claude via shell' (the launch line is typed 300 ms after it,
- * pty-manager.ts) to the stand-in's `at`. It names a hold only when that one
- * ran out its bound; it does not split the total between holds that did not.
+ * they ran out their bound or failed. So the artifact gives the way to the
+ * spawn, from the click on the session dialog's submit (readings.submitAt) to
+ * '[pty] Spawning PTY for session': the renderer's request first (the dialog
+ * closing, the tab mounting, its account gate, the IPC to pty:spawn), then
+ * main's work before the spawn and the holds. And then the tab's own
+ * PowerShell, from '[pty-manager] Launching Claude via shell' (the launch line
+ * is typed 300 ms after it, pty-manager.ts) to the stand-in's `at`. It names a
+ * hold only when that one ran out its bound or failed; it does not split the
+ * way to the spawn between the renderer and the holds that did neither.
  *
  * No Playwright import, so the unit suite reads this directly
  * (tests/unit/e2e-launch-evidence.test.ts).

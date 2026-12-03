@@ -199,9 +199,10 @@
  * at the test's Date.now() (the clock of readings.submitAt, readings.snapButtonAt
  * and the stand-in's `at`), and part1-app.log, the app's log at main's own
  * times; the launch path's lines only, scrubbed (helpers/launch-evidence.ts).
- * A hold that ends within its bound writes no line, so these give the holds'
- * total and the tab's own PowerShell, and name a hold only when it ran out its
- * bound (the header of that file). The stand-in's records are in readings.json
+ * A hold that ends within its bound writes no line, so these give the way to
+ * the spawn (the renderer's request, then the holds) and the tab's own
+ * PowerShell, and name a hold only when it ran out its bound or failed (the
+ * header of that file). The stand-in's records are in readings.json
  * twice: readings.launches (D1, once the Snap button shows) and
  * readings.launchesAtClose (afterAll, whatever D1 did).
  *
@@ -466,11 +467,12 @@ const part1Main: Array<{ at: number; text: string }> = []
  *  What they can tell: a hold that ends within its bound writes no line
  *  (awaitScriptFolders and awaitClaudeLaunchWalk write none at all;
  *  hardenSpawnFoldersAhead's '[spawn] ...' and the start lookup's '[start] ...'
- *  are written only when they ran out their bound). So they give the holds'
- *  total (readings.submitAt to '[pty] Spawning PTY for session') and the tab's
- *  own PowerShell ('[pty-manager] Launching Claude via shell', the launch line
- *  typed 300 ms after it, to launches[].at), and name a hold only when it ran
- *  out its bound.
+ *  are written only when they ran out their bound or failed). So they give the
+ *  way to the spawn (readings.submitAt to '[pty] Spawning PTY for session':
+ *  the renderer's request, then main's work before the spawn and the holds)
+ *  and the tab's own PowerShell ('[pty-manager] Launching Claude via shell',
+ *  the launch line typed 300 ms after it, to launches[].at), and name a hold
+ *  only when it ran out its bound or failed.
  *  The end anchor, 'the tab's own PowerShell', is read two ways. D1's
  *  readings.launches is set only once the Snap button has shown, and D1's
  *  budget can run out before that. So afterAll also sets
