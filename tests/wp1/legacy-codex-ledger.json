@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "393c3097429ba9482aa6a4bb8ef6bf369e79d8cdb9f75f385aa8d495bbcff204",
-  "manifestHead": "01544dfc024ab65f989e8b9cdff749b67e451008",
+  "manifestPathDigest": "0d71d90b700a050b80bda92c3569116486b8a0a0c0daad8185eac15ff7898850",
+  "manifestHead": "7cd9278e2fb0c5f764b34a90bf9a20115bc4c01d",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7575,6 +7575,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481): the device check gains a Codex tab through the helper on the fake CLI (the Codex package's launch, its session file, a hook event by the hook mode from the environment, a dropped link back with its replay, End), on the dispatch-only remote-helper-e2e job (WP1.38, WP1.68); tests/live/remote-helper-device.live.ts",
       "note": "never part of the unit suite: the default vitest config takes no live file"
+    },
+    {
+      "path": "tests/live/remote-logind.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #489) live file (tests/live/remote-logind.live.ts): SSH Persistent through the session helper where logind ends a login's processes at its end (an exec kept open for each holder, SSH Persistent not kept), in the dispatch-only remote_helper_e2e job; it names Codex only in its header, among the shapes it cannot reach (a real Claude Code or Codex tab's next start carrying on its conversation). No legacy Codex surface (WP1.68); tests/live/remote-logind.live.ts",
+      "note": ""
     },
     {
       "path": "tests/live/remote-paste.live.ts",

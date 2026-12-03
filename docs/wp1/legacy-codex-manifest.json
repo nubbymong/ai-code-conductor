@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-02T23:57:56.983Z",
-  "head": "01544dfc024ab65f989e8b9cdff749b67e451008",
-  "tree": "4e1c29c9af931341d82a81f4a7a13feccb34a59e",
+  "generatedAt": "2026-12-03T01:22:08.019Z",
+  "head": "7cd9278e2fb0c5f764b34a90bf9a20115bc4c01d",
+  "tree": "794ade047d0d10eaa6448bf79eb85fa58cf7ffd0",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4269,
-  "excludedFileCount": 707,
-  "scannedFileCount": 3562,
+  "trackedFileCount": 4275,
+  "excludedFileCount": 709,
+  "scannedFileCount": 3566,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1255,
-  "pathDigest": "393c3097429ba9482aa6a4bb8ef6bf369e79d8cdb9f75f385aa8d495bbcff204",
+  "matchedPathCount": 1256,
+  "pathDigest": "0d71d90b700a050b80bda92c3569116486b8a0a0c0daad8185eac15ff7898850",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -148,7 +148,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 113
+      "lineCount": 115
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -5244,6 +5244,13 @@
       "lineCount": 43
     },
     {
+      "path": "tests/live/remote-logind.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/live/remote-paste.live.ts",
       "predicates": [
         "P04",
@@ -8010,7 +8017,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 93
+      "lineCount": 104
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -8089,7 +8096,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 20
     },
     {
       "path": "tests/unit/remote-helper/route-password.test.ts",
