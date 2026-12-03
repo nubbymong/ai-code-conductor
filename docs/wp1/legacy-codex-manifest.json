@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T05:29:00.775Z",
-  "head": "f4a7d4d425c8b2baaffa03337ec8816c65827eb4",
-  "tree": "c95d1651e80aca868cc2893e3007257d2dadd6b9",
+  "generatedAt": "2026-12-03T05:55:37.024Z",
+  "head": "62298c11cdc0a4d1abf771aec22eebdf869523ee",
+  "tree": "c8a0a6cff8c61d3d1439f4ac8904a61561ceeadf",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -8412,7 +8412,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 17
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
