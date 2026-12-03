@@ -8,15 +8,13 @@
 // Windows nothing of it is made.
 //
 // PURE: ipcMain is the shared mock; the records file is in memory, ssh a fake
-// one, the credential store a map.
+// one, the credential store a map, and the one Windows helper path below is
+// there by the file system's word (fs.statSync), on every host.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ipcMain } from 'electron'
 import { FakeSsh } from '../remote-helper/fake-ssh'
 import { ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type SignInLease } from '../../../src/main/remote-helper/askpass'
 import { IPC } from '../../../src/shared/ipc-channels'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 
 const h = vi.hoisted(() => {
   const SHA = 'a'.repeat(64)
@@ -31,6 +29,9 @@ const h = vi.hoisted(() => {
     helperAsked: [] as unknown[],
     /** The session helper program's path (default: this test's own Node). */
     helperPath: null as string | null,
+    /** The session helper as the app's Windows build places it, in a folder
+     *  whose name has a letter outside ASCII: a full drive path, on every host. */
+    WIN_HELPER: `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`,
     /** What cmd.exe's short-name lookup prints. */
     shortName: '',
     /** Each `ssh -G` the askpass server's names asked for: the program and its arguments. */
@@ -45,6 +46,15 @@ vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   execFile: (file: string, args: string[], _o: unknown, cb: (err: Error | null, stdout: string) => void) => { h.named.push({ file, args: [...args] }); setImmediate(() => cb(null, /cmd\.exe$/i.test(file) ? h.shortName : h.sshG)) },
 }))
+// The askpass server's check that its program is there (askpass.ts, fs.statSync)
+// says WIN_HELPER is a file: a full drive path can be a real file only on
+// Windows, and this test runs on Linux CI too. Every other path is the real
+// file system's.
+vi.mock('fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs')>()
+  const statSync = ((file: unknown, ...rest: unknown[]) => (file === h.WIN_HELPER ? { isFile: () => true } : (real.statSync as (...a: unknown[]) => unknown)(file, ...rest))) as typeof real.statSync
+  return { ...real, statSync, default: { ...real, statSync } }
+})
 vi.mock('../../../src/main/ssh-program', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/ssh-program')>()),
   sshProgram: () => 'C:\\Windows\\System32\\OpenSSH\\ssh.exe',
@@ -215,13 +225,15 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
   })
 
   it('a helper program in a folder whose name has a letter outside ASCII is given to ssh by the short name cmd.exe gives it (probe P2)', async () => {
-    const dir = mkdtempSync(join(tmpdir(), `aicc-j${String.fromCodePoint(0xfc)}rgen-`))
+    // The Windows build's own path shape on every host. A folder made here
+    // under os.tmpdir() is a full drive path only on Windows ("/tmp/..." on
+    // Linux), and windowsShortPath never asks cmd.exe about a path that is not
+    // one (askpass.ts), so on Linux such a test never reached the lookup.
+    h.helperPath = h.WIN_HELPER
+    // Any plain ASCII file that is there stands for its short name.
+    h.shortName = `${process.execPath}\r\n`
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
     try {
-      h.helperPath = join(dir, 'aicc-helper.exe')
-      writeFileSync(h.helperPath, '')
-      // Any plain ASCII file that is there stands for its short name.
-      h.shortName = `${process.execPath}\r\n`
-      vi.stubEnv('SystemRoot', 'C:\\Windows')
       registerRemoteMachinesHandlers(() => win, 'win32')
       const signIn = signInOf()
       // Looked up at start-up, before anything asks (the route's first tab).
@@ -233,7 +245,6 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
       expect(l.env.SSH_ASKPASS).toBe(process.execPath)
     } finally {
       vi.unstubAllEnvs()
-      rmSync(dir, { recursive: true, force: true })
     }
   })
 
