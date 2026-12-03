@@ -59,7 +59,7 @@ import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-star
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
-import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead } from '../spawn-folders-ahead'
+import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
@@ -1272,6 +1272,27 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // for its hook folders below: the start wires those only after the
       // scripts folders' check and the deploys (index.ts), so each wait's
       // bound then covers its own work alone.
+      //
+      // The session folders have one bound for the whole launch,
+      // SPAWN_FOLDERS_WAIT_MS across every wait it makes for them (its hold
+      // here and the ask again below), never a fresh one per ask: the ask
+      // again joins the same work (the same icacls runs, the same rebuild of
+      // the plugin), so a fresh bound would hold a start whose work did not
+      // answer twice as long for it. A launch whose wait ran out its bound is
+      // not held for them again; one whose folders were done in time, and
+      // came to want doing again while it waited for a longer hold, waits at
+      // most what is left. Counted as time spent waiting for the folders, not
+      // from the first wait's start: before #513 the folders' one wait came
+      // after every other hold, so a launch held for a longer one still had
+      // folders wanted by then done off the main thread, and it still does.
+      let spawnFoldersWaitLeftMs = SPAWN_FOLDERS_WAIT_MS
+      const waitForSpawnFolders = async (): Promise<void> => {
+        const began = performance.now()
+        let inTime = false
+        await heldFor(sessionId, "the session folders' owner-only step",
+          hardenSpawnFoldersAhead(spawnFoldersWaitLeftMs).then((ended) => { inTime = ended }), () => !inTime)
+        spawnFoldersWaitLeftMs = inTime ? Math.max(0, spawnFoldersWaitLeftMs - (performance.now() - began)) : 0
+      }
       const holds: Array<Promise<void>> = []
       if (holdForScripts) holds.push(heldFor(sessionId, "the scripts folders' check", awaitScriptFolders(), scriptFoldersPending))
       if (holdForStartSteps) holds.push(heldFor(sessionId, "the start's profile steps", startProfileStepsSettled(), startProfileStepsPending))
@@ -1281,7 +1302,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
         })())
       }
-      if (holdForSpawnFolders) holds.push(heldFor(sessionId, "the session folders' owner-only step", hardenSpawnFoldersAhead(), spawnFoldersWantHardeningAhead))
+      if (holdForSpawnFolders) holds.push(waitForSpawnFolders())
       // The elevated terminal's look for gsudo.exe (holdForGsudo above),
       // bounded by its own deadline; past it the launch is refused by
       // buildClaudeLocalSpawn, never by a walk in place.
@@ -1380,14 +1401,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // folder's ten minutes as proven have run out, or another start has
       // begun the plugin's rebuild, which this one then joins rather than
       // wiping the tree under it at its spawn). Only what is still wanted is
-      // done, and nothing once all of it is done. It waits at most
-      // SPAWN_FOLDERS_WAIT_MS (one icacls run's time limit and as long
-      // again); past that the launch goes on, and the spawn's writers do their
-      // folders themselves, as before. Before the walk below, not after it,
-      // so the walk is asked once this wait is over too.
-      if (preparation && startWritesSpawnFolders && spawnFoldersWantHardeningAhead()) {
-        await heldFor(sessionId, "the session folders' owner-only step", hardenSpawnFoldersAhead(), spawnFoldersWantHardeningAhead)
-      }
+      // done, and nothing once all of it is done. It waits at most what is
+      // left of the launch's one bound for its folders (spawnFoldersWaitLeftMs
+      // above: SPAWN_FOLDERS_WAIT_MS, one icacls run's time limit and as long
+      // again, less what its hold above waited), and not at all when that
+      // hold ran out the bound; past it the launch goes on, and the spawn's
+      // writers do their folders themselves, as before. Before the walk
+      // below, not after it, so the walk is asked once this wait is over too.
+      if (preparation && startWritesSpawnFolders && spawnFoldersWaitLeftMs > 0 && spawnFoldersWantHardeningAhead()) await waitForSpawnFolders()
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.
       // Asked again here, after every wait above, for any launch held for

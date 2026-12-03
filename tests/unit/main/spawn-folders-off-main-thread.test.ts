@@ -1014,12 +1014,43 @@ describe.runIf(process.platform === 'win32')('a start waits a bounded time for i
     armSpawnFoldersAhead()
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
     const before = vi.getTimerCount()
-    await drive(hardenSpawnFoldersAhead())
+    const { value, answered } = await drive(hardenSpawnFoldersAhead())
+    expect(answered, 'its runs were made, and answered').toBeGreaterThan(0)
+    expect(value, 'it answers that the work ended in time').toBe(true)
     expect(credentialDirHardeningStartsIcacls(claudeDir()), 'done in time').toBe(false)
     expect(vi.getTimerCount() - before, 'the bound\'s timer is cleared once the work is done').toBe(0)
     vi.advanceTimersByTime(SPAWN_FOLDERS_WAIT_MS)
     await turns(3)
     expect(h.warned.filter((w) => w.includes('ahead of the start within')), 'no word of a bound it did not reach').toEqual([])
+  })
+
+  // aicc_planning#513 review: a start that asks again (pty-handlers.ts) waits
+  // only what its earlier wait left of the bound, and it reads whether the
+  // work ended in time, so a start whose wait ran out its bound is not held
+  // for the same work again. Mutations to prove this can fail: wait
+  // SPAWN_FOLDERS_WAIT_MS whatever is given (setTimeout(..., SPAWN_FOLDERS_WAIT_MS));
+  // answer nothing (resolve() at the bound, or once the work is done).
+  it('a wait given less of the bound waits only that and answers that the work did not end in time; a wait whose work ends in time answers so', async () => {
+    learnPairAtStart()
+    h.conductorOn = false
+    armSpawnFoldersAhead()
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
+    let answer: boolean | undefined
+    void hardenSpawnFoldersAhead(3000).then((v) => { answer = v })
+    await turns(5)
+    expect(h.pending.length, 'its first run started, and not answered').toBe(1)
+    vi.advanceTimersByTime(2999)
+    await turns(5)
+    expect(answer, 'still waiting, just short of what it was given').toBeUndefined()
+    vi.advanceTimersByTime(1)
+    await turns(5)
+    expect(answer, 'ran out at the 3 s it was given').toBe(false)
+    expect(h.warned.filter((w) => w.includes('ahead of the start within 3 s')), 'it logs the bound it was given').toHaveLength(1)
+    // The work goes on to its end; a wait for folders done by then answers
+    // that the work ended in time.
+    for (let i = 0; i < 50 && h.pending.length > 0; i++) await answerOne()
+    expect(credentialDirHardeningStartsIcacls(claudeDir()), 'proven once its runs answered').toBe(false)
+    expect((await drive(hardenSpawnFoldersAhead())).value).toBe(true)
   })
 
   // Every bound above is relative to one run's time limit, so only this holds

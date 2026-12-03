@@ -16,6 +16,9 @@
  *   of them, not their sum;
  * - a sign-in tab is not held for the scripts folders, whose scripts it never
  *   runs;
+ * - the session folders have one bound for the whole launch
+ *   (SPAWN_FOLDERS_WAIT_MS across its hold and the ask again after the
+ *   holds), so work that does not answer holds it once, not twice;
  * - a hold that took SPAWN_HOLD_LOG_MS or longer, or whose wait ended with
  *   what it waited for still pending, says so in one line.
  *
@@ -59,27 +62,43 @@ vi.mock('../../../src/main/pty-manager', () => ({
   endAgentRunsInFolder: async () => true,
 }))
 /** The other holds, as their modules time them (each stand-in on the fake clock):
- *  - the session folders' owner-only step does its work from the call
- *    (spawn-folders-ahead.ts hardenSpawnFoldersAhead starts it there), `ms`
- *    of it;
+ *  - the session folders' owner-only step: work that ends `ms` after it is
+ *    set (then nothing is wanted), or never; one work for every caller (a
+ *    call while it runs joins it, as the real one joins the same icacls runs
+ *    and the same rebuild), each call waiting at most the `waitMs` it is
+ *    given and answering whether the work ended in time
+ *    (spawn-folders-ahead.ts hardenSpawnFoldersAhead);
  *  - the start's profile steps run from the start (index.ts), whoever waits,
  *    and end at `settled`;
  *  - the start's look for Claude Code runs from the start too, and here never
  *    answers: a launch's wait ends at its own bound, `ms` from the call
  *    (claude-start-lookup.ts awaitClaudeStartLookup). */
 const holds = vi.hoisted(() => ({
-  folders: { want: false, ms: 0 },
+  folders: { want: false, work: null as Promise<void> | null, asked: [] as number[] },
   steps: { pending: false, settled: Promise.resolve() as Promise<void> },
   lookup: { pending: false, ms: 0 },
 }))
 /** `ms` from now on the fake clock, then `end`. */
 const endsIn = (ms: number, end: () => void = () => {}): Promise<void> =>
   new Promise<void>((resolve) => { setTimeout(() => { end(); resolve() }, ms) })
-vi.mock('../../../src/main/spawn-folders-ahead', () => ({
-  spawnFoldersWantHardeningAhead: () => holds.folders.want,
-  // With nothing wanted, done at once, as the real one is.
-  hardenSpawnFoldersAhead: () => (holds.folders.want ? endsIn(holds.folders.ms, () => { holds.folders.want = false }) : Promise.resolve()),
-}))
+vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/spawn-folders-ahead')>()
+  return {
+    ...real,
+    spawnFoldersWantHardeningAhead: () => holds.folders.want,
+    // With nothing wanted, done at once, as the real one is. Each call's
+    // `waitMs` is kept, so a test can read what each wait was given.
+    hardenSpawnFoldersAhead: (waitMs: number = real.SPAWN_FOLDERS_WAIT_MS): Promise<boolean> => {
+      holds.folders.asked.push(waitMs)
+      const work = holds.folders.want ? holds.folders.work : null
+      if (!work) return Promise.resolve(true)
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), waitMs)
+        void work.then(() => { clearTimeout(timer); resolve(true) })
+      })
+    },
+  }
+})
 vi.mock('../../../src/main/claude-launch-walk', () => ({
   armClaudeLaunchWalk: () => {},
   claudeLaunchWalkPending: () => false,
@@ -115,6 +134,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 
 // The scripts folders' check itself: not a stand-in.
 const { secureScriptFolders, scriptFoldersDeployed, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS } = await import('../../../src/main/script-folders')
+const { SPAWN_FOLDERS_WAIT_MS } = await import('../../../src/main/spawn-folders-ahead')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
@@ -158,6 +178,13 @@ const asItStands = (p: Promise<string>): Promise<string> => Promise.race([p, set
 /** Move the fake clock on by `ms`, running what falls due, then let the handler go on. */
 const after = async (ms: number): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); await settle() }
 
+/** The session folders wanted, by work that ends `ms` from now (then they
+ *  are wanted no more), or by work that never answers. */
+function foldersWork(ms: number | 'never'): void {
+  holds.folders.want = true
+  holds.folders.work = ms === 'never' ? new Promise<void>(() => {}) : endsIn(ms, () => { holds.folders.want = false })
+}
+
 /** Each hold, made to take `ms` for a launch asked for now. */
 const HOLDS: Record<string, (ms: number) => void> = {
   "the scripts folders' check": (ms) => {
@@ -166,7 +193,7 @@ const HOLDS: Record<string, (ms: number) => void> = {
     expect(ms).toBe(SCRIPT_FOLDERS_LAUNCH_WAIT_MS)
     aCheckThatNeverAnswers()
   },
-  "the session folders' owner-only step": (ms) => { holds.folders.want = true; holds.folders.ms = ms },
+  "the session folders' owner-only step": (ms) => foldersWork(ms),
   "the start's profile steps": (ms) => { holds.steps.pending = true; holds.steps.settled = endsIn(ms, () => { holds.steps.pending = false }) },
   "the start's look for Claude Code": (ms) => { holds.lookup.pending = true; holds.lookup.ms = ms },
 }
@@ -175,7 +202,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
   live.clear(); pending.clear(); spawned.length = 0; preparations = 0
   logged.length = 0
-  holds.folders.want = false; holds.folders.ms = 0
+  holds.folders.want = false; holds.folders.work = null; holds.folders.asked = []
   holds.steps.pending = false; holds.steps.settled = Promise.resolve()
   holds.lookup.pending = false; holds.lookup.ms = 0
   __resetScriptFoldersForTests()
@@ -325,5 +352,72 @@ describe('what is said of the holds', () => {
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
       `[spawn] Session ${S}: held 500 ms for the scripts folders' check (still pending when the wait ended)`,
     ])
+  })
+})
+
+describe('the session folders: one bound for the whole launch, not one per ask', () => {
+  // The review's probe: a launch held for the folders, whose work does not
+  // answer, ran out its bound at 10 s, then asked again after the holds,
+  // joined the same work and waited a fresh 10 s: the spawn at 20 s, with
+  // two lines. Mutation to prove this can fail: ask again whenever the
+  // folders are still wanted (drop `spawnFoldersWaitLeftMs > 0`, or leave
+  // the bound at its whole on a wait that ran out).
+  it('work that does not answer holds the launch SPAWN_FOLDERS_WAIT_MS once: the spawn runs at that bound, the folders are not asked again, and one line says the wait ran out', async () => {
+    foldersWork('never')
+    const asked = performance.now()
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(SPAWN_FOLDERS_WAIT_MS - 1)
+    expect(await asItStands(started)).toBe('still held')
+    await after(1)
+    expect(await asItStands(started), 'started at the bound, not a second bound later').toBe('started')
+    expect(spawned).toEqual([{ sid: S, at: asked + SPAWN_FOLDERS_WAIT_MS }])
+    expect(holds.folders.asked, 'asked once, with the whole bound').toEqual([SPAWN_FOLDERS_WAIT_MS])
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held ${SPAWN_FOLDERS_WAIT_MS} ms for the session folders' owner-only step (still pending when the wait ended)`,
+    ])
+  })
+
+  // Folders done in time (3 s), a longer hold (the start's profile steps,
+  // 8 s), and meanwhile the folders come to want doing again by work that
+  // does not answer: the ask again waits what is left of the bound, 7 s, so
+  // the spawn runs at 15 s, not 18 s. Mutation to prove this can fail: give
+  // the ask again the whole bound (hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS)).
+  it('folders done in time, then wanted again while a longer hold runs: the ask again waits only what the first wait left of the bound', async () => {
+    foldersWork(3000)
+    HOLDS["the start's profile steps"](8000)
+    const asked = performance.now()
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(6000)
+    foldersWork('never')
+    await after(2000 + (SPAWN_FOLDERS_WAIT_MS - 3000) - 1)
+    expect(await asItStands(started)).toBe('still held')
+    await after(1)
+    expect(await asItStands(started)).toBe('started')
+    expect(spawned).toEqual([{ sid: S, at: asked + 8000 + SPAWN_FOLDERS_WAIT_MS - 3000 }])
+    expect(holds.folders.asked).toEqual([SPAWN_FOLDERS_WAIT_MS, SPAWN_FOLDERS_WAIT_MS - 3000])
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held 3000 ms for the session folders' owner-only step (no longer pending)`,
+      `[spawn] Session ${S}: held 8000 ms for the start's profile steps (no longer pending)`,
+      `[spawn] Session ${S}: held ${SPAWN_FOLDERS_WAIT_MS - 3000} ms for the session folders' owner-only step (still pending when the wait ended)`,
+    ])
+  })
+
+  // What the ask again is for is kept: a launch held only by another hold,
+  // whose folders come to want doing while it waits, waits for them with the
+  // whole bound. Mutations to prove this can fail: count the bound from the
+  // launch's ask rather than from its waits for the folders; ask again only
+  // for a launch held for the folders.
+  it('a launch held only by another hold, whose folders come to want doing meanwhile, waits for them with the whole bound', async () => {
+    HOLDS["the start's profile steps"](4000)
+    const asked = performance.now()
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(2000)
+    foldersWork('never')
+    await after(2000 + SPAWN_FOLDERS_WAIT_MS - 1)
+    expect(await asItStands(started)).toBe('still held')
+    await after(1)
+    expect(await asItStands(started)).toBe('started')
+    expect(spawned).toEqual([{ sid: S, at: asked + 4000 + SPAWN_FOLDERS_WAIT_MS }])
+    expect(holds.folders.asked).toEqual([SPAWN_FOLDERS_WAIT_MS])
   })
 })

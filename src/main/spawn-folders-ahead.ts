@@ -11,9 +11,10 @@
 // ~/.claude and the plugin's six folders: 1.15-1.36 s under load on CI.
 //
 // pty:spawn now awaits hardenSpawnFoldersAhead first, holding the launch as a
-// prepared spawn (ipc/pty-handlers.ts), at most SPAWN_FOLDERS_WAIT_MS, and a
-// session start held for any other wait asks it again once that wait is
-// over: the same hardening, the same sequence,
+// prepared spawn (ipc/pty-handlers.ts), at most SPAWN_FOLDERS_WAIT_MS in all,
+// and a session start held for any other wait asks it again once that wait
+// is over, within what is left of that bound: the same hardening, the same
+// sequence,
 // with every icacls run started by execFile and awaited
 // (hardenCredentialDirOffThread), and the plugin's rebuild with it
 // (ensureCanvasPluginOffThread). What it proves is remembered by the rules
@@ -101,12 +102,15 @@ export function spawnFoldersWantHardeningAhead(): boolean {
 }
 
 /**
- * The most a held start waits for its folders: the time limit of one icacls
- * run, and as long again. The work takes a second or so even under load; a
- * start still waiting past this is waiting on a run that does not answer.
- * It then goes on, and the spawn's writers make their folders owner-only
- * themselves, on the main thread, as before. The work runs on to its own
- * end, each run bounded by its own limit.
+ * The most a held start waits for its folders, in all: the time limit of one
+ * icacls run, and as long again. The work takes a second or so even under
+ * load; a start still waiting past this is waiting on a run that does not
+ * answer. It then goes on, and the spawn's writers make their folders
+ * owner-only themselves, on the main thread, as before. The work runs on to
+ * its own end, each run bounded by its own limit. A start that asks again
+ * (pty-handlers.ts) does not get this bound afresh: the ask again joins the
+ * same work, so the start waits only what its earlier wait left of it
+ * (aicc_planning#513 review).
  */
 export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
 
@@ -115,22 +119,25 @@ export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
  * (made as its writers make it, then hardened; a link there is accepted, as
  * before, and never remembered as proven), then,
  * with the built-in tools on, the canvas plugin's tree. Each only when it
- * still wants it. Settles once that is done, or once SPAWN_FOLDERS_WAIT_MS
- * has passed, whichever comes first. Never rejects: whatever does not get
- * done here is done by the spawn's own writers, as before.
+ * still wants it. Settles once that is done, or once `waitMs` has passed,
+ * whichever comes first: true when the work ended in time (done, or left to
+ * the spawn's writers after a failure), false when the wait ran out first
+ * (the work runs on to its own end). `waitMs` is what the start has left of
+ * SPAWN_FOLDERS_WAIT_MS, all of it on its first wait. Never rejects: whatever
+ * does not get done here is done by the spawn's own writers, as before.
  */
-export function hardenSpawnFoldersAhead(): Promise<void> {
-  if (!armed) return Promise.resolve()
+export function hardenSpawnFoldersAhead(waitMs: number = SPAWN_FOLDERS_WAIT_MS): Promise<boolean> {
+  if (!armed) return Promise.resolve(true)
   const work = foldersAhead()
-  return new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     // Cleared once the work is done, so it runs only when the bound passed.
     const timer = setTimeout(() => {
       try {
-        logWarn(`[spawn] the session folders were not made owner-only ahead of the start within ${SPAWN_FOLDERS_WAIT_MS / 1000} s; the start goes on and does it itself`)
-      } catch { /* the wait ends all the same */ } finally { resolve() }
-    }, SPAWN_FOLDERS_WAIT_MS)
+        logWarn(`[spawn] the session folders were not made owner-only ahead of the start within ${Math.round(waitMs / 100) / 10} s; the start goes on and does it itself`)
+      } catch { /* the wait ends all the same */ } finally { resolve(false) }
+    }, waitMs)
     ;(timer as { unref?: () => void }).unref?.()
-    const done = (): void => { clearTimeout(timer); resolve() }
+    const done = (): void => { clearTimeout(timer); resolve(true) }
     void work.then(done, done)
   })
 }
