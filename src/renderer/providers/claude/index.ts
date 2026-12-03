@@ -2,6 +2,7 @@
 // Descriptor and copy only; every action is a provider-neutral request.
 import type { RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
+import { claudeUpdateInstalled } from '../../../shared/claude-screen'
 
 export const claudeDescriptor: RendererProviderDescriptor = {
   id: 'claude',
@@ -29,5 +30,9 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // nubbymong/aicc_planning#458: main starts Claude Code in a sign-in tab, so
   // the user only signs in, when it asks or with /login.
   localSignInTab: true,
+  // planning #498: Claude Code's footer says "Update installed ... restart to
+  // apply" once it has updated itself; a tab through the session helper then
+  // offers Restart Claude Code on its machine in one click.
+  updateInstalledOnScreen: claudeUpdateInstalled,
   actions: (ctx) => defaultProviderActions(claudeDescriptor, ctx),
 }

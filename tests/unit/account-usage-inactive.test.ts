@@ -24,10 +24,13 @@ vi.mock('../../src/main/account-profiles', () => ({
 vi.mock('../../src/main/claude-account-identity', () => ({
   isProfileInUseByLiveSession: () => false,
   sessionsOnProfile: () => [], // no Claude Code session runs on any profile here
+  // nubbymong/aicc_planning#509: no session on another machine here.
+  remoteSessionsOnProfile: () => [],
+  noteRemoteSessionProfile: () => {},
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logWarn: vi.fn(), logInfo: vi.fn() }))
 
-const { fetchAccountUsage, fetchAllAccountsUsage } = await import('../../src/main/usage/account-usage')
+const { fetchAccountUsage, allAccountsUsageNow } = await import('../../src/main/usage/account-usage')
 
 const profile = (over: Partial<AccountProfile>): AccountProfile => ({
   id: 'profile-x-1',
@@ -65,13 +68,13 @@ describe('fetchAccountUsage — parked accounts short-circuit', () => {
   })
 })
 
-describe('fetchAllAccountsUsage — inactive rows are listed but not networked', () => {
+describe('allAccountsUsageNow — inactive rows are listed but not networked', () => {
   it('returns a row for every account, inactive ones marked and short-circuited', async () => {
     profiles = [
       profile({ id: 'profile-parked-1', active: false }),
       profile({ id: 'profile-parked-2', active: false }),
     ]
-    const rows = await fetchAllAccountsUsage()
+    const rows = await allAccountsUsageNow()
     expect(rows.map((r) => r.profileId)).toEqual(['profile-parked-1', 'profile-parked-2'])
     expect(rows.every((r) => r.status === 'inactive' && r.active === false)).toBe(true)
   })

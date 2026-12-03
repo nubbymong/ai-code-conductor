@@ -15,6 +15,7 @@
  * process or opens a connection.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { notAppMainFrameEvents } from '../../helpers/app-window-events'
 
 const h = vi.hoisted(() => {
@@ -213,7 +214,9 @@ const ROWS: Record<string, Row> = {
 const CHANNELS = Object.keys(ROWS)
 
 const mainFrame = { name: 'main' }
-const webContents = { mainFrame, send: vi.fn() }
+// An event emitter with an id, as a webContents is: a sign-in is tied to the
+// webContents that starts it (aicc_planning#504, github-oauth-flow-owner.test.ts).
+const webContents = Object.assign(new EventEmitter(), { id: 1, mainFrame, send: vi.fn(), isDestroyed: () => false })
 let destroyed = false
 const win = { isDestroyed: () => destroyed, webContents }
 /** Read by main's getter at call time: null is "no window" (none yet, or a closed one not re-created). */
@@ -244,6 +247,7 @@ const refusalLines = () => h.logs.filter((l) => l.includes('not the app window')
 beforeEach(async () => {
   h.handlers.clear()
   h.listeners.clear()
+  webContents.removeAllListeners()
   destroyed = false
   current = win
   registerGitHubHandlers({

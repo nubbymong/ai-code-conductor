@@ -421,9 +421,12 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(switchNote()).toBeNull()
   })
 
-  // P3.8 round 3 (CM): Codex's footer says how much context is LEFT; the
-  // meter shows how much is used (the VM capture of 0.155.1's raw bytes).
-  it("reads Codex's \"100% context left\" as none used", async () => {
+  // P3.8 round 3 (CM): Codex's footer says how much context is LEFT, and it
+  // once read as a full, red meter (the VM capture of 0.155.1's raw bytes).
+  // planning #508: a Codex session's reading is its status line's (the
+  // rollout's share, tokens and window, as one), so the footer is no reading
+  // at all: never a full meter, and never a second figure beside the first.
+  it("takes no reading from Codex's \"100% context left\" footer", async () => {
     mount(codexSession())
     await settle()
     await act(async () => { settles[0].resolve({ started: true }) })
@@ -431,7 +434,7 @@ describe("a Codex session's account reaches pty:spawn", () => {
     const readings = () => H.updates.filter((u) => 'contextPercent' in u.patch).map((u) => u.patch.contextPercent)
     await act(async () => { sendData?.('\x1b[2mtab to queue message\x1b[22m\x1b[145X\x1b[2m\x1b[145C100% context left\x1b[22m  \r\n') })
     await act(async () => { await new Promise((r) => setTimeout(r, 400)) })
-    expect(readings()).toEqual([0])
+    expect(readings()).toEqual([])
   })
 
   // P3.6 VM finding V4: the note reads in the light theme too: the app's

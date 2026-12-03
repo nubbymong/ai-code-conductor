@@ -59,6 +59,10 @@ import {
   LOCAL_CAPS,
   MCP_CAP,
   PASTE_CAP,
+  SUDO_CAP,
+  readSudoAskFrame,
+  sudoSecretFits,
+  type SudoAskFrame,
   PASTE_CHANNEL,
   PASTE_CHUNK_WAIT_MS,
   PASTE_NAME_RE,
@@ -141,6 +145,11 @@ export interface ConnectionOptions {
    *  `paste` is acked when the holder offers it (2.1.3-beta.21; a tab through
    *  the session helper on another machine only, ADR-032). */
   paste?: boolean
+  /** This connection answers the session's sudo asks (`sudo.ask`,
+   *  answerSudo): `sudo` is acked when the holder offers it (2.1.3-beta.26,
+   *  planning #488; a tab through the session helper on another machine
+   *  whose launch carries a sudo token only). */
+  sudo?: boolean
   helloTimeoutMs?: number
   replyTimeoutMs?: number
   pingEveryMs?: number
@@ -335,6 +344,9 @@ export type HolderConnectionEvents = {
   event: [e: HookEventFrame]
   /** The newest status line the holder passed on; only on a connection that acked `status`. */
   status: [s: StatusFrame]
+  /** A sudo ask the holder passed on (2.1.3-beta.26); only on a connection
+   *  that acked `sudo`. Untrusted: its token decides (the remote driver). */
+  sudoAsk: [a: SudoAskFrame]
   /** A relay opened a tool stream (the holder's number for it); only on a
    *  connection that acked `mcp`, as are the next two. */
   mcpOpen: [stream: number]
@@ -368,6 +380,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   /** True when this connection acked `paste`: the holder offered it and the
    *  connection asked for it. Only then may it send a picture (putFile). */
   readonly paste: boolean
+  /** True when this connection acked `sudo`: the holder offered it and the
+   *  connection asked for it. Only then are sudo asks reported, and answered. */
+  readonly sudo: boolean
   /** A picture is being sent on this connection now (one at a time). */
   private putting = false
   private readonly stream: Duplex
@@ -415,12 +430,13 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.title = this.screen && opts.title === true && hello.caps.includes(TITLE_CAP)
     this.status = opts.status === true && hello.caps.includes(STATUS_CAP)
     this.paste = opts.paste === true && hello.caps.includes(PASTE_CAP)
+    this.sudo = opts.sudo === true && hello.caps.includes(SUDO_CAP)
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
     stream.on('data', (chunk: Buffer) => this.onBytes(chunk))
     stream.on('close', () => this.shut())
     stream.on('end', () => this.shut())
     stream.on('error', () => this.shut())
-    stream.write(encodeJsonFrame(helloAck(this.hooks, this.mcp, this.screen, this.title, this.status, this.paste)))
+    stream.write(encodeJsonFrame(helloAck(this.hooks, this.mcp, this.screen, this.title, this.status, this.paste, this.sudo)))
     if (rest.length > 0) this.onBytes(rest)
     stream.resume()
     const every = opts.pingEveryMs ?? PING_EVERY_MS
@@ -492,6 +508,22 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         reject(new HolderError('io', (err as Error).message))
       }
     })
+  }
+
+  /**
+   * 2.1.3-beta.26 (planning #488; section 15, capability `sudo`): the answer
+   * to the holder's sudo ask `ask`: the password (`secret`), or none, a
+   * decline. Resolves on the holder's `sudo.passed`. Rejects on a connection
+   * that did not ack `sudo`, a password that may not be passed on (none is
+   * sent), and the holder's error (`not-found`: the ask is gone). The
+   * password is never logged, and is in no error this throws.
+   */
+  async answerSudo(ask: number, secret: string | null): Promise<void> {
+    if (!this.sudo) throw new HolderError('unknown-type', 'this connection did not ack sudo')
+    if (!Number.isSafeInteger(ask) || ask < 1) throw new HolderError('bad-field', 'ask must be a whole number from 1')
+    if (secret !== null && !sudoSecretFits(secret)) throw new HolderError('bad-field', 'the password is empty, too long or holds a line end, so it was not passed on')
+    const reply = await this.request({ t: 'sudo.answer', ask, ...(secret !== null ? { secret } : {}) })
+    if (reply.t !== 'sudo.passed') throw new HolderError('internal', `the holder answered ${String(reply.t)}`)
   }
 
   /**
@@ -975,6 +1007,13 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         // strictly, and reported only on a connection that acked `status`.
         const s = this.status ? readStatusFrame(m, f.size) : null
         if (s) this.emit('status', s)
+        continue
+      }
+      if (m.t === 'sudo.ask') {
+        // A sudo ask (2.1.3-beta.26), read the same way: it carries no `re`,
+        // strictly, and reported only on a connection that acked `sudo`.
+        const a = this.sudo ? readSudoAskFrame(m) : null
+        if (a) this.emit('sudoAsk', a)
         continue
       }
       if (m.t === 'mcp.open' || m.t === 'mcp' || m.t === 'mcp.close') {

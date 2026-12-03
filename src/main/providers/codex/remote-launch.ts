@@ -338,9 +338,10 @@ function codexTabAccount(o: RemoteLaunchOptions | undefined): string | undefined
 }
 
 /** How far a reading of a Codex account on this computer may be from now and
- *  still stand for the account's use now: Claude Code's bound for a running
- *  session's figure (usage/account-usage.ts LIVE_USAGE_MAX_AGE_MS; not
- *  imported, because that module reaches Electron and this one must not). */
+ *  still stand for the account's use now: the bound Claude Code's running
+ *  session figure had until nubbymong/aicc_planning#509 (a Claude Code
+ *  account in use now reads live from its session, however old; Codex keeps
+ *  this bound). */
 export const CODEX_REMOTE_USAGE_CURRENT_MS = 90_000
 
 /** 2.1.3-beta.25 plan phase 5: this computer's own usage reading of one Codex
@@ -355,8 +356,9 @@ export const CODEX_REMOTE_USAGE_CURRENT_MS = 90_000
  *  (`read`), taken at most CODEX_REMOTE_USAGE_CURRENT_MS from now. The last
  *  one seen in this computer's own history (`last-seen`) never sees the
  *  machine's sessions, so it can be days behind the account's use there: it
- *  is marked `stale`, as Claude Code's source marks an idle session's last
- *  figure, so the strip draws none of it and keeps the machine's own
+ *  is marked `stale`, and this source does not set staleReadingShown (Claude
+ *  Code's does: its idle reading is Anthropic's figure for the account on
+ *  every machine), so the strip draws none of it and keeps the machine's own
  *  five-hour and weekly bars beside its note (usage/remote-tab-usage.ts
  *  usageViewOf). */
 async function codexAccountUsageRead(accountId: string): Promise<AccountUsage> {

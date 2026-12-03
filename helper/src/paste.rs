@@ -741,20 +741,13 @@ mod tests {
     }
 
     /// A folder of this test's own, its store's parent: `sessions/<sid>/paste`
-    /// lies under it. Removed when dropped.
+    /// lies under it. 0700 on Unix whatever the umask (`test_folder`).
+    /// Removed when dropped.
     struct Scratch(PathBuf);
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let dir = std::env::temp_dir().join(format!("aicc-paste-unit-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-            }
-            Scratch(dir)
+            Scratch(crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-paste-unit-{name}-{}", std::process::id()))))
         }
 
         fn paste(&self) -> PathBuf {
@@ -879,24 +872,6 @@ mod tests {
         assert!(!dir.exists());
     }
 
-    /// Each folder on the way to `at` that is missing, `at` included, made
-    /// one level at a time and set to 0700 before the next is made in it,
-    /// never left to the umask. The lib tests share one process and its umask,
-    /// and a socket bind beside them sets it to 0177 around each bind, and two
-    /// binds that overlap can leave it there for the rest of the run
-    /// (transport/unix.rs, `bind_private`): a level `create_dir_all` made
-    /// while it was 0177 was 0600, with no search bit, so the next level could
-    /// not be made inside it.
-    #[cfg(unix)]
-    fn folders_0700(at: &Path) {
-        use std::os::unix::fs::PermissionsExt;
-        let missing: Vec<&Path> = at.ancestors().take_while(|p| matches!(fs::symlink_metadata(p), Err(e) if e.kind() == io::ErrorKind::NotFound)).collect();
-        for level in missing.iter().rev() {
-            fs::create_dir(level).unwrap();
-            fs::set_permissions(level, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_folder_that_is_a_link_or_open_to_others_is_refused_io() {
@@ -904,12 +879,11 @@ mod tests {
         let s = Scratch::new("links");
         let dir = s.paste();
         let session = dir.parent().unwrap().to_path_buf();
-        // sessions/ and the session's folder, each 0700.
-        folders_0700(&session);
+        // sessions/ and the session's folder, each 0700 whatever the umask
+        // (`test_folder`).
+        crate::test_folder::made(&session);
         // paste/ a link to another folder: io, and nothing written there.
-        let elsewhere = s.0.join("elsewhere");
-        fs::create_dir(&elsewhere).unwrap();
-        fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o700)).unwrap();
+        let elsewhere = crate::test_folder::made(&s.0.join("elsewhere"));
         std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
         let slot = Slot::new();
         assert_eq!(Upload::begin(put_of("paste-1.png", b"x"), &dir, slot.take().unwrap()).err().unwrap().code, CODE_IO);

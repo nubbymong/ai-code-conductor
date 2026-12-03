@@ -86,16 +86,16 @@ describe('a helper tab\'s per-model weekly bars and extra usage', () => {
     draw()
     expect(note()?.textContent).toBe('Model limits: not available')
     expect(note()?.getAttribute('title')).toMatch(/^Not available: this machine uses its own sign-in\./)
-    expect(bars()).toEqual(['5h rate limit utilisation', 'Weekly rate limit utilisation'])
+    expect(bars()).toEqual(['5h rate limit used', 'Weekly rate limit used'])
     // No extra usage block, and no bar of any per-model limit.
     expect(container.textContent).not.toContain('extra:')
   })
 
-  it('held, with no current reading: "not available", the reason in its title, never a zero bar', () => {
+  it('held, with no usage reading yet: "not available", the reason in its title, never a zero bar', () => {
     helperTab({ rateLimitCurrent: 30, usageBuckets: [], remoteUsageNotShown: 'no-reading', rateLimitExtra: { enabled: false, utilization: 0, usedUsd: 0, limitUsd: 0 } })
     draw()
     expect(note()?.textContent).toBe('Model limits: not available')
-    expect(note()?.getAttribute('title')).toMatch(/has no current usage reading for it\.$/)
+    expect(note()?.getAttribute('title')).toMatch(/has no usage reading of it yet\. The tab shows its own 5-hour and weekly figures from its next status line update\.$/)
     expect(container.textContent).not.toContain('extra:')
     expect(container.textContent).not.toMatch(/\b0%/)
   })
@@ -120,7 +120,7 @@ describe('a helper tab\'s per-model weekly bars and extra usage', () => {
     })
     draw()
     expect(note()).toBeNull()
-    expect(bars()).toEqual(['5h rate limit utilisation', 'Weekly rate limit utilisation', 'Fable rate limit utilisation'])
+    expect(bars()).toEqual(['5h rate limit used', 'Weekly rate limit used', 'Fable rate limit used'])
     expect(container.textContent).toContain('extra: $5.00/$20')
   })
 
@@ -148,7 +148,7 @@ describe('a Codex session on another machine: the note in its own words', () => 
     expect(note()?.textContent).toBe('Model limits: not available')
     const title = note()!.getAttribute('title')!
     expect(title).toBe('Not available: the limits by model are read on this computer, which holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
-    expect(bars()).toEqual(['5h rate limit utilisation', 'Weekly rate limit utilisation'])
+    expect(bars()).toEqual(['5h rate limit used', 'Weekly rate limit used'])
   })
 
   it('no current reading: says so, and that one comes from a Codex session on this computer', () => {
@@ -226,10 +226,10 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     const n = note()!
     expect(n).not.toBeNull()
     expect(container.querySelector('[data-testid="rate-limit-not-reported"]')?.textContent).toBe('5h:not reported')
-    expect(bars()).toEqual(['Weekly rate limit utilisation'])
+    expect(bars()).toEqual(['Weekly rate limit used'])
     const middle = n.parentElement!.querySelector(':scope > .overflow-x-clip.min-w-0') as HTMLElement
     expect(middle).not.toBeNull()
-    expect(middle.contains(container.querySelector('[aria-label="Weekly rate limit utilisation"]'))).toBe(true)
+    expect(middle.contains(container.querySelector('[aria-label="Weekly rate limit used"]'))).toBe(true)
     // The row's basis is its content: never flex-1's 0.
     expect(middle.classList.contains('flex-auto')).toBe(true)
     expect(middle.classList.contains('flex-1')).toBe(false)
@@ -325,7 +325,7 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     // The text row does not grow, so the meters follow its last item.
     expect(middle.classList.contains('flex-initial')).toBe(true)
     expect(middle.classList.contains('flex-auto')).toBe(false)
-    const weekly = container.querySelector('[aria-label="Weekly rate limit utilisation"]') as HTMLElement
+    const weekly = container.querySelector('[aria-label="Weekly rate limit used"]') as HTMLElement
     expect(weekly).not.toBeNull()
     // The meters are not in the row's cut: the item right after it.
     expect(middle.contains(weekly)).toBe(false)
@@ -404,7 +404,7 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
     expect(tail.classList.contains('overflow-hidden')).toBe(false)
     expect(tail.contains(container.querySelector('[data-copilot-separator]'))).toBe(true)
     // After the meters, and the telemetry's last item.
-    const weekly = container.querySelector('[aria-label="Weekly rate limit utilisation"]') as HTMLElement
+    const weekly = container.querySelector('[aria-label="Weekly rate limit used"]') as HTMLElement
     const meters = [...telemetry.children].find((el) => el.contains(weekly)) as HTMLElement
     expect(meters).toBeDefined()
     expect(meters).not.toBe(tail)
@@ -416,12 +416,34 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
     localTabWithCopilot(false)
     draw()
     expect(container.querySelector('[data-ai-usage-chip]')).toBeNull()
-    const weekly = container.querySelector('[aria-label="Weekly rate limit utilisation"]') as HTMLElement
+    const weekly = container.querySelector('[aria-label="Weekly rate limit used"]') as HTMLElement
     const telemetry = weekly.closest('.flex-auto.min-w-0.overflow-x-clip') as HTMLElement
     expect(telemetry).not.toBeNull()
     const tail = telemetry.lastElementChild as HTMLElement
     expect(tail.contains(weekly)).toBe(false)
     expect(tail.childNodes.length).toBe(0)
     expect(tail.classList.contains('empty:hidden')).toBe(true)
+  })
+})
+
+/**
+ * planning #498: a tab that runs Claude Code on another machine through the
+ * session helper has a Restart menu, with Restart Claude Code on its machine
+ * (components/RemoteRestartControl.tsx, tested there); any other tab keeps
+ * its one Restart button.
+ */
+describe('the Restart of a tab on another machine (planning #498)', () => {
+  it('a helper tab: the Restart menu in place of the Restart button', () => {
+    helperTab({ remoteVia: 'helper' })
+    draw()
+    expect(container.querySelector('[data-testid="remote-restart"]')).not.toBeNull()
+    expect(container.querySelector('button[title="Restart session"]')).toBeNull()
+  })
+
+  it('a tab not through the helper (a usual SSH tab, a local tab): the Restart button as before', () => {
+    helperTab()
+    draw()
+    expect(container.querySelector('[data-testid="remote-restart"]')).toBeNull()
+    expect(container.querySelector('button[title="Restart session"]')).not.toBeNull()
   })
 })

@@ -1,0 +1,258 @@
+// src/main/usage/usage-checker.ts
+//
+// nubbymong/aicc_planning#509: the one thing in the app that asks for an idle
+// account's usage. The Account usage page never does: it shows what main
+// already holds (account-usage.ts accountUsageNow). An account a session uses
+// reads live from that session's status line, and an idle account's usage
+// does not grow, so its last reading stands, with each window past its reset
+// read as 0% used. This checker reads idle accounts in the background only to
+// catch use made elsewhere (claude.ai, another machine). A check is a usage
+// read only, never a sign-in renewal, and its rules are fixed:
+//  - one account at a time, and never two checks at once;
+//  - at least CHECK_SPACING_MS (10 minutes) between the starts of any two
+//    checks, whatever account they are for;
+//  - an account at most once per IDLE_CHECK_INTERVAL_MS (3 hours), whatever
+//    a check came to, and not while its newest reading (its last session's or
+//    its last check's) is younger; a failed read is never tried again sooner;
+//  - a read the service refused (its sign-in is not accepted) is not tried
+//    again until the account's sign-in is written (a session renews it, or the
+//    user signs in again), and then not before its interval is up: the
+//    request that was refused counts as a request; an account that must sign
+//    in again (nothing sent) waits for that or the interval;
+//  - while a rate limit pauses the host a candidate reads from
+//    (usage-rate-limit.ts), nothing is sent to it; the next turn comes when
+//    the pause ends;
+//  - the candidates are the caller's: only idle accounts it may read (for
+//    Claude Code, those whose stored sign-in is still valid); an account a
+//    session uses is never among them, and the renderer has no way to start
+//    a check.
+//
+// Pure but for its dependencies, all injected, so the tests run it on fake
+// timers.
+
+/** The least time between the starts of two checks, whatever account they
+ *  are for: ten minutes. */
+export const CHECK_SPACING_MS = 10 * 60_000
+/** The least time between two checks of one account, and the least age of
+ *  its newest reading before it is checked: three hours. */
+export const IDLE_CHECK_INTERVAL_MS = 3 * 60 * 60_000
+/** The wait before the first turn after a start. */
+export const FIRST_CHECK_DELAY_MS = CHECK_SPACING_MS
+
+/** What one check came to:
+ *  - `ok`: a reading;
+ *  - `failed`: a read that went out and failed (a network error, a server
+ *    error), or a read the provider could not make;
+ *  - `rate-limited`: a read that went out and drew a rate limit (the host is
+ *    paused by it, every account with it);
+ *  - `refused`: a read the service refused for its sign-in (HTTP 401 or 403);
+ *  - `needs-login`: an account that must sign in again (nothing sent);
+ *  - `paused`: nothing sent, because a rate limit pause held (the host's, not
+ *    the account's: not counted as a check of it);
+ *  - `skipped`: nothing sent, because the account stopped being one to read
+ *    (a session opened on it, its sign-in lapsed, it was parked). */
+export type CheckOutcome = 'ok' | 'failed' | 'rate-limited' | 'refused' | 'needs-login' | 'paused' | 'skipped'
+
+export interface UsageCheckerDeps {
+  /** The accounts that may be checked now: idle (no session uses them), and
+   *  readable by the caller's rules. An account in use must never be listed. */
+  candidates(): string[]
+  /** When the account's newest reading is from (epoch ms), or null for none. */
+  lastReadingAt(id: string): number | null
+  /** Whether the account's sign-in was written since `at` (it clears a
+   *  refused read's wait, and an account that must sign in again). Absent:
+   *  never. */
+  signInChangedSince?(id: string, at: number): boolean
+  /** One check of one account. A throw is a failure. */
+  check(id: string): Promise<CheckOutcome>
+  /** When the pause on the host the account reads from ends (epoch ms), or
+   *  null when it is not paused. */
+  pausedUntil(id: string): number | null
+  now?(): number
+  setTimer?(fn: () => void, ms: number): unknown
+  clearTimer?(timer: unknown): void
+}
+
+interface Attempt {
+  at: number
+  /** When the account may be checked again; Infinity until its sign-in is
+   *  written (`untilSignIn`). */
+  retryAt: number
+  /** A sign-in written after `at` clears the wait. */
+  untilSignIn: boolean
+  /** When the account may be checked again once its sign-in is written: a
+   *  read that went out and was refused is still a request, so not before
+   *  its interval is up; one that sent nothing (it must sign in again) has no
+   *  floor. */
+  afterSignIn: number
+}
+
+/** Each account's place in the queue, for its card. */
+export interface CheckSchedule {
+  /** About when the account is next checked (epoch ms). */
+  nextCheckAt: number
+  /** Set while a rate limit pause holds a check the account is due for: when
+   *  the pause ends (epoch ms). */
+  rateLimitedUntil?: number
+}
+
+export class UsageChecker {
+  private readonly attempts = new Map<string, Attempt>()
+  private timer: unknown = null
+  private running = false
+  private started = false
+  private lastStartAt: number | null = null
+
+  constructor(private readonly deps: UsageCheckerDeps) {}
+
+  private now(): number { return this.deps.now ? this.deps.now() : Date.now() }
+
+  private pauseOf(id: string, now: number): number | null {
+    let u: number | null = null
+    try { u = this.deps.pausedUntil(id) } catch { u = null }
+    return typeof u === 'number' && u > now ? u : null
+  }
+
+  /** When the account is due for a check (epoch ms): -Infinity for one never
+   *  read and never tried; Infinity for one whose read was refused and whose
+   *  sign-in has not been written since. */
+  dueAt(id: string): number {
+    const reading = this.deps.lastReadingAt(id)
+    let due = reading === null ? -Infinity : reading + IDLE_CHECK_INTERVAL_MS
+    const a = this.attempts.get(id)
+    if (a) {
+      let cleared = false
+      if (a.untilSignIn) {
+        try { cleared = this.deps.signInChangedSince?.(id, a.at) === true } catch { cleared = false }
+      }
+      due = Math.max(due, cleared ? a.afterSignIn : a.retryAt)
+    }
+    return due
+  }
+
+  /** Start the turns (the first after FIRST_CHECK_DELAY_MS). Again is nothing. */
+  start(): void {
+    if (this.started) return
+    this.started = true
+    this.schedule(FIRST_CHECK_DELAY_MS)
+  }
+
+  /** Stop the turns and any timer (on quit). A check under way finishes, and
+   *  nothing follows it. */
+  stop(): void {
+    this.started = false
+    this.clear()
+  }
+
+  get isRunning(): boolean { return this.running }
+
+  private clear(): void {
+    if (this.timer !== null) {
+      try { (this.deps.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>)))(this.timer) } catch { /* gone */ }
+      this.timer = null
+    }
+  }
+
+  private schedule(ms: number): void {
+    if (!this.started) return
+    this.clear()
+    // A timer longer than setTimeout holds runs again at its limit.
+    const wait = Math.min(Math.max(1_000, Math.round(ms)), 2_000_000_000)
+    const set = this.deps.setTimer ?? ((fn: () => void, t: number) => {
+      const h = setTimeout(fn, t)
+      // A timer of the checker never keeps the app running.
+      try { (h as { unref?: () => void }).unref?.() } catch { /* not unref-able */ }
+      return h
+    })
+    this.timer = set(() => { this.timer = null; void this.turn() }, wait)
+  }
+
+  private candidates(): string[] {
+    try { return this.deps.candidates() } catch { return [] }
+  }
+
+  /**
+   * One turn: nothing while a check runs; else, once the spacing since the
+   * last start has passed, the longest overdue candidate whose host is not
+   * paused is checked, and the next turn comes CHECK_SPACING_MS after it
+   * finishes. With every due candidate held by a pause, the next turn comes
+   * when the first such pause ends.
+   */
+  async turn(): Promise<void> {
+    if (!this.started || this.running) return
+    const now = this.now()
+    if (this.lastStartAt !== null && now - this.lastStartAt < CHECK_SPACING_MS) {
+      this.schedule(this.lastStartAt + CHECK_SPACING_MS - now)
+      return
+    }
+    const due = this.candidates()
+      .map((id) => ({ id, due: this.dueAt(id) }))
+      .filter((d) => d.due <= now)
+      .sort((x, y) => x.due - y.due)
+    let id: string | undefined
+    let pauseEnds = Infinity
+    for (const d of due) {
+      const p = this.pauseOf(d.id, now)
+      if (p === null) { id = d.id; break }
+      pauseEnds = Math.min(pauseEnds, p)
+    }
+    if (id === undefined) {
+      this.schedule(Number.isFinite(pauseEnds) ? pauseEnds - now + 1_000 : CHECK_SPACING_MS)
+      return
+    }
+    this.running = true
+    this.lastStartAt = now
+    let outcome: CheckOutcome
+    try { outcome = await this.deps.check(id) } catch { outcome = 'failed' }
+    this.record(id, outcome, now)
+    this.running = false
+    this.schedule(CHECK_SPACING_MS)
+  }
+
+  private record(id: string, outcome: CheckOutcome, at: number): void {
+    // Nothing went out: the account was not checked.
+    if (outcome === 'paused' || outcome === 'skipped') return
+    // Refused for its sign-in: the same sign-in would be refused again, so
+    // nothing more is sent until it is written.
+    // That request went out, so the account is still not read again inside
+    // its interval once the sign-in is written.
+    if (outcome === 'refused') { this.attempts.set(id, { at, retryAt: Infinity, untilSignIn: true, afterSignIn: at + IDLE_CHECK_INTERVAL_MS }); return }
+    // Every other read that went out, whatever it came to, counts: the
+    // account is not read again inside the interval (a failure is never
+    // tried again sooner), and one that must sign in again waits for that or
+    // the interval.
+    this.attempts.set(id, { at, retryAt: at + IDLE_CHECK_INTERVAL_MS, untilSignIn: outcome === 'needs-login', afterSignIn: -Infinity })
+  }
+
+  /**
+   * Where each candidate stands in the queue now, for its card: about when it
+   * is next checked, and, while a pause holds a check it is due for, when the
+   * pause ends. The accounts due go one per CHECK_SPACING_MS, the longest
+   * overdue first, from the moment checks can start again. An account whose
+   * read was refused, waiting for its sign-in, has no place in it.
+   */
+  queueNow(now: number = this.now()): Map<string, CheckSchedule> {
+    const out = new Map<string, CheckSchedule>()
+    const rows = this.candidates()
+      .map((id) => ({ id, due: this.dueAt(id), pause: this.pauseOf(id, now) }))
+      .filter((r) => r.due !== Infinity)
+      .sort((x, y) => x.due - y.due)
+    let resume = Math.max(now, this.lastStartAt !== null ? this.lastStartAt + CHECK_SPACING_MS : now)
+    for (const { id, due, pause } of rows) {
+      const start = Math.max(due, resume, pause ?? -Infinity)
+      const row: CheckSchedule = { nextCheckAt: start }
+      if (pause !== null && due <= pause) row.rateLimitedUntil = pause
+      out.set(id, row)
+      // Each check takes its slot: the next starts a spacing after it.
+      resume = Math.max(resume, start + CHECK_SPACING_MS)
+    }
+    return out
+  }
+
+  /** Test seam: forget every attempt and the spacing. */
+  _reset(): void {
+    this.attempts.clear()
+    this.lastStartAt = null
+    this.running = false
+  }
+}

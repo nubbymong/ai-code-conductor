@@ -56,6 +56,137 @@ instance of it. You can run many sessions from the same config.
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
+- **Plain terminals on another machine.** With *Remote sessions through the
+  session helper* on (Windows, a preview, off by default), a **Terminal only**
+  SSH tab, and the **partner terminal** beside any SSH tab
+  (on the machine itself, also for a container config), to a Linux machine you
+  added and checked on the Machines page, run through the
+  session helper there: the machine's login shell, in your home folder (a
+  partner opens in the session's folder, or in your home folder when that
+  folder is not on the machine), with nothing typed into it, ended when you
+  close the tab. A Terminal only tab's *After connecting, run* command (a
+  `tmux attach`, for example) runs first in that login shell, and you are at
+  your shell when it ends or when you stop it with Ctrl-C. A machine whose
+  login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
+  yash) keeps the usual SSH path, which types the command at the first prompt.
+  A Terminal only config whose *Runtime* is a container enters that container
+  as a step after its command, through the helper too; when you leave the
+  container, a line says you are back on the machine, and you are at your
+  shell there. A Claude Code config in a container keeps the usual SSH path,
+  and a Codex config in a container does not start. A config whose container
+  name or folder the app does not accept keeps the usual SSH path, which
+  refuses it and says why.
+- **Sudo in a post-connect command on another machine.** With the same
+  preview on, a `sudo` in an *After connecting, run* command (and the
+  container engine's own sudo, *The container engine needs sudo* in Runtime)
+  is answered with the config's saved *Sudo password* through the session
+  helper, for a Terminal only, Claude Code or Codex tab, when the command
+  calls `sudo` by that name: the app gives it once each time the tab starts,
+  over the session's own connection, before the assistant starts, and never
+  types it into the terminal or shows it. With no saved sudo password, sudo
+  asks in the terminal as before. A config with a saved sudo password whose
+  command calls no `sudo` by that name (its sudo is inside a script, or
+  called as `/usr/bin/sudo`) keeps the usual SSH path, which types the
+  password at sudo's prompt; a Codex session, and an SSH Persistent session
+  the helper keeps, go through the helper all the same, and that sudo asks in
+  the terminal. A sudo that asks after the one answer (after a wrong saved
+  password, or a second sudo on a machine set to ask again for every sudo)
+  asks in the terminal, where you type the password; it is not shown. `su`,
+  `doas` and a sudo you type later ask in the terminal too. To fix a wrong
+  saved password, edit the config and Restart the tab.
+- **A post-connect command before Claude Code or Codex on another machine.**
+  With the same preview on, a Claude Code or Codex SSH tab whose config has an
+  *After connecting, run* command runs through the session helper too. The
+  command runs first, in the machine's login shell in your home folder, as the
+  usual path types it there. Claude Code or Codex then starts in the session's
+  folder with what the command exported (an activated environment, or a PATH
+  it set), with no *Run post-connect command?* or *launch anyway?* question.
+  The command is carried to the machine in a variable of the session, never on
+  a command line, and is not written to the app's logs. If the command fails,
+  or you stop it with Ctrl-C, the assistant is not started: the tab says why in
+  one line and leaves you at your shell on the machine; Restart tries again.
+  Restart runs the command again, so a command whose last step can fail for a
+  harmless reason (a file it reads only when there, `nvm use` with no
+  `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
+  assistant then starts all the same; the line in the tab says so too.
+  A login shell outside the sh family keeps the usual SSH path, as for a
+  Terminal only tab, and so does a config whose Runtime is a container (the
+  assistant would run inside it, where the helper is not), and a command that
+  opens a shell or a session of its own (`su`,
+  `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
+  `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
+  where the helper would start it only once that shell ends. A Codex session
+  in any of those cases starts nothing and says what to change. A command
+  that opens a shell in a way the app does not recognise (a script of your
+  own, say) holds the assistant back until you leave that shell, and it then
+  starts on the machine you connected to, as your own user. Make such a
+  command one that ends, give the config the machine and the user the
+  assistant should run as, or use a Terminal only tab for that command.
+- **Signing in to another machine through the session helper.** A config
+  that signs in with a key, or with the password saved in it, is taken. For a
+  saved password the app answers ssh's own password prompt for that machine,
+  once for each connection, and only on a host key this computer already
+  knows: open an SSH tab to the machine once with the setting off, to accept
+  its key before you add it. The password is never put on a command line, in
+  a variable or in a file. A password the machine refused is not sent again,
+  and nothing is asked for that machine, until you correct it in the config
+  or press Check. Such a config keeps the usual SSH path (a Codex config
+  starts nothing) when the app is installed in a folder whose name has a
+  letter outside plain ASCII and Windows keeps no plain short (8.3) name for
+  it, or when this computer's ssh is older than OpenSSH 8.4. In those two
+  cases nothing is asked, a key's passphrase included: use a key with no
+  passphrase, or one the ssh agent holds. Elsewhere, a key with a
+  passphrase, or a password for a machine none of whose configs keeps a saved
+  password the app can use, is asked for in a dialog when you press Add,
+  Check or Remove on the Machines page or open (or re-attach) a tab there.
+  Tick **Keep** to have the app hold it in memory for the rest of the run, so
+  a reconnect can use it; nothing is written to disk, and an answer the
+  machine refuses is dropped at once. Without Keep, one answer still serves
+  every step of what you started (an Add, a Check, or a tab's start, each a
+  connection of its own) for up to three minutes, so you are asked once. A
+  step the app takes by itself (a reconnect, a tab brought back at start-up)
+  never asks: without a kept answer it says sign-in is needed. A machine that
+  asks only for keyboard-interactive sign-in or a one-time code is not signed
+  in by the helper, and a machine your ssh configuration reaches through a
+  jump host signs in by key as before.
+- **SSH Persistent where logind ends your processes at logout.** With the
+  same preview on, an SSH Persistent tab goes through the session helper on a
+  checked machine. Where the machine's logind does not end your processes
+  when you log out, the helper keeps it until you end it. Where it does
+  (KillUserProcesses), the machine's card says SSH Persistent tabs are not
+  kept (no re-attach), as do the tab's SSH pill and its config's SSH
+  Persistent chip when you point at them: the tab's session ends when you
+  close it, quit the app or lose the connection, and its next start carries
+  on with the conversation it was on, by that conversation's own id, never
+  another tab's in the same folder; a tab with no message sent yet carries
+  on with the newest conversation in its folder. On such a machine every tab
+  through the helper lasts only as long as its connection, and a line in the
+  tab says so when it ends that way. Turning linger on does not change this. To have such
+  tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
+  its logind settings, or to add your user to `KillExcludeUsers`, then press
+  Check. Where the Check got no answer from logind (no loginctl there, or no
+  logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
+  them, and a Codex session, which has no usual SSH path, goes through the
+  helper not kept; the Check reads logind's own settings, so no setting of
+  the machine's ssh server changes that answer. A machine last checked by an
+  older version of the app, which did not read logind, keeps SSH Persistent
+  tabs on the usual SSH path until you press Check.
+- **Restart Claude Code (or Codex) on its machine.** A Claude Code or Codex
+  session through the session helper has a **Restart** menu at the right of
+  its status strip. **Restart** restarts the tab as before: an SSH Persistent
+  tab attaches to its session there again, as it runs. **Restart Claude Code
+  on** the machine (**Restart Codex** for a Codex session; the item names the
+  machine) ends that program on the machine and starts it again on the same
+  conversation (by its id, or the newest one in the folder when none was
+  named yet), with the tab's account, folder, model and partner terminal
+  kept, so an update it installed there applies. When Claude Code there shows
+  *Update installed* and *restart to apply*, the strip offers that in one
+  click. Codex says an update is available and asks for it to be installed
+  first, which a restart does not do: install it on the machine, then choose
+  **Restart Codex**. The machine's card on the Machines page names the
+  versions of Claude Code and of Codex its last Check found there (press
+  Check after an update to see the new one); it only shows them, and nothing
+  on the card installs or updates either.
 
 ### Naming the work in each window (rename)
 
@@ -133,12 +264,9 @@ uses, so treat it as shared across accounts. Isolation also stops at this
 machine: a usual SSH session uses the remote's own login, and a Claude Code tab
 through the session helper (preview) uses its account's own sign-in on that
 machine. CCC does not sign an account in for you: Claude Code signs in from the
-account's own stored login exactly as it does in a normal terminal. The one
-exception is renewal: for a Claude Code account that nothing on this computer is
-using, the Usage page renews a sign-in that is still valid, at the address
-Claude Code itself uses (PRIVACY.md lists it). So does a Claude Code tab through
-the session helper (preview) when it reads that account's limits for its status
-line, at most once a minute.
+account's own stored login exactly as it does in a normal terminal. The app
+never renews a sign-in itself either: Claude Code renews an account's sign-in
+when a session opens on it.
 
 ## Choosing your assistants (Claude Code and Codex)
 
@@ -562,8 +690,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   turns, and on a machine its status line stays empty and Restart may not carry
   on with its conversation (see the Feature Guide's known issues for what the
   hooks send and how to trust them later). Codex may also offer a newer model
-  in an account's first session: choose *Use existing model* to keep the model
-  the session was set up with.
+  in an account's first session: *Try new model* moves the session to it, and
+  *Use existing model* keeps the model the session was set up with.
 - **One tab at a time per Codex conversation.** *Restart and pick a
   conversation* marks a conversation another tab has open (*open in another
   tab*). With Codex 0.155.1, picking it shows Codex's own lock screen, which
@@ -639,18 +767,21 @@ not show it. The conversation itself stays in Claude Code's files.
 
 ### Codex usage
 
-The **Usage page** (the person icon on the left rail, once you have two or
-more accounts) shows every account at once, Codex beside Claude Code, as one
-grid of cards: sort by 5h left, Weekly left or Name, and with both assistants
-on, show one of them. Each Codex account shows its 5-hour and weekly allowance
-and its plan:
+The **Account usage page** (the person icon on the left rail, once you have two
+or more accounts) shows every account at once, Codex beside Claude Code, as one
+grid of cards grouped In use, Not in use and Not usable now: sort by Room,
+Weekly or Name, and with both assistants on, show one of them. Each bar fills
+as the allowance is used and says how much is used, as claude.ai does. Each
+Codex account shows its 5-hour and weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);
-- otherwise, for an account signed in with ChatGPT, from a short check CCC
-  asks Codex to run in that account's own folder when you open the page,
-  press **Refresh** or use the card's **Read usage again** (about a second, one account
-  at a time). It never runs for an API-key account, for *This computer's
-  Codex*, or for an account a session or review is using;
+- otherwise, for an account signed in with ChatGPT, from a short check
+  that CCC's slow background check of idle accounts asks Codex to run in
+  that account's own folder (about a second; one request at a time, at
+  least 10 minutes apart, each account at most once every 3 hours).
+  Opening the page asks for nothing. It never runs for an API-key account,
+  for *This computer's Codex*, or for an account a session or review is
+  using;
 - otherwise from the account's latest session, marked **As of** with its age.
 
 An account with no session yet says its allowance shows after the first one;
@@ -707,7 +838,10 @@ covered above.
 - **Use per-session accounts** rather than switching your global login, so
   parallel work doesn't contend on one token.
 - **Mind the context meter** in the sidebar row; start a fresh session when a
-  conversation gets long rather than fighting a bloated context.
+  conversation gets long rather than fighting a bloated context. The meter
+  comes only from the session's own status line, so a figure in the
+  conversation (a reply that says 100% used, say) cannot move it, and a new
+  session shows none until its status line first reports.
 - **Testing changes to CCC itself?** Run the dev build with `ccc` so it can't
   touch your real config/sessions — see the dev-alongside-prod guide.
 

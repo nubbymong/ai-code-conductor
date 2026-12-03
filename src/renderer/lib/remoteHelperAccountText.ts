@@ -26,7 +26,7 @@ export const REMOTE_USAGE_NOT_SHOWN_TEXT: Readonly<Record<RemoteUsageNotShown, {
   },
   'no-reading': {
     label: 'Model limits: not available',
-    title: 'Not available: this computer holds the account this tab runs as, and has no current usage reading for it.',
+    title: 'Not available: this computer holds the account this tab runs as, and has no usage reading of it yet. The tab shows its own 5-hour and weekly figures from its next status line update.',
   },
 }
 

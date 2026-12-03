@@ -84,7 +84,7 @@ const localTab = (extra: Record<string, unknown>) => {
 const draw = () => act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
 const pending = () => container.querySelectorAll('[data-testid="rate-limit-pending"]')
 const notReported = () => container.querySelector('[data-testid="rate-limit-not-reported"]') as HTMLElement | null
-const bar = (label: string) => container.querySelector(`[aria-label="${label} rate limit utilisation"]`) as HTMLElement | null
+const bar = (label: string) => container.querySelector(`[aria-label="${label} rate limit used"]`) as HTMLElement | null
 /** Every title on the strip: none may say a window is still on its way. */
 const titles = () => [...container.querySelectorAll('[title]')].map((e) => e.getAttribute('title') ?? '')
 

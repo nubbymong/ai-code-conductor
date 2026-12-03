@@ -142,8 +142,9 @@ export interface ElectronAPI {
     refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string }>
     /** Credential generation (stat stamp + signed-in), never token contents. */
     credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
-    /** Per-profile credential state: forced-login countdown + identity cross-check. */
-    authInfo: () => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
+    /** Per-profile credential state: forced-login countdown + identity cross-check.
+     *  `quiet`: the duplicate warning is not logged again (a re-read). */
+    authInfo: (opts?: { quiet?: boolean }) => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
     globalEmail: () => Promise<string | null>
     captureDetected: (sessionId: string, name?: string) => Promise<import('../shared/account-types').AccountProfile | null>
     onAccountNewDetected: (cb: (data: { sessionId: string; profileId: string; email: string }) => void) => () => void
@@ -155,7 +156,7 @@ export interface ElectronAPI {
   accountUsage: {
     fetchAll: () => Promise<import('../shared/usage-types').AccountUsage[]>
     fetchAllStream: (onResult: (usage: import('../shared/usage-types').AccountUsage) => void) => Promise<void>
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => Promise<import('../shared/usage-types').AccountUsage | null>
+    fetchOne: (id: string) => Promise<import('../shared/usage-types').AccountUsage | null>
     /** The bucket labels of the saved and live figures (Settings). Cached
      *  data only: no network, no credential read. */
     knownLabels: () => Promise<string[]>
@@ -317,9 +318,12 @@ export interface ElectronAPI {
     /** One-shot query of the current flow state, used to recover from
      * a missed initial push (renderer subscribes after main has already
      * emitted). */
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string } }>
-    /** Subscribe to flow-state changes for a session. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string } }) => void) => () => void
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }>
+    /** Subscribe to flow-state changes for a session. A tab through the
+     *  session helper (planning #489's review): `anchored`, its session is
+     *  held by a connection kept open for it and ends with it; `noReattach`,
+     *  an SSH Persistent tab its machine does not keep. */
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -768,10 +772,12 @@ export interface ElectronAPI {
     resolveConflict: (req: ResolveConflictRequest) => Promise<AccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
-     *  on a private per-call channel; nothing for a provider that is off. */
-    usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void, opts?: { read?: boolean }) => Promise<ProviderUsageStreamResult>
+     *  on a private per-call channel; nothing for a provider that is off.
+     *  The page never starts a read (aicc_planning#509): what it shows is what
+     *  main holds, and an idle account is read by main's background check. */
+    usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
-    usageOne: (accountId: string, opts?: { read?: boolean }) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
+    usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
   }
   github: GitHubBridge
   hooks: HooksBridge
@@ -905,6 +911,8 @@ export interface ElectronAPI {
       sessions: () => Promise<import('../shared/remote-machines').RemoteSessionsState>
       endSession: (did: string, sid: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       endTab: (sessionId: string, did?: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** planning #498: the tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
+      restartProgram: (sessionId: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.20 section 3 (Sign in on this machine): each machine's accounts as its last read found them (no exec). */
       accounts: () => Promise<import('../shared/host-accounts').HostAccountsState>
       /** Sign out of one account on one machine (Q5: the machine's own sign-in only with confirmMachineOwn). */
@@ -915,6 +923,10 @@ export interface ElectronAPI {
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest) => Promise<import('../shared/host-accounts').HostAdoptResult>
+      /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
+      onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
+      /** The user's answer to one question (null: Cancel); answered once. */
+      signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
     }
   }
   cli: {
@@ -1068,7 +1080,7 @@ const electronAPI: ElectronAPI = {
     delete: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_DELETE, { id }),
     refreshIdentity: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id }),
     credentialStamp: (id) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id }),
-    authInfo: () => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO),
+    authInfo: (opts?: { quiet?: boolean }) => (opts?.quiet === true ? ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO, { quiet: true }) : ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_AUTH_INFO)),
     globalEmail: () => ipcRenderer.invoke(IPC.ACCOUNT_GLOBAL_EMAIL_GET),
     captureDetected: (sessionId: string, name?: string) => ipcRenderer.invoke(IPC.ACCOUNT_PROFILES_CAPTURE_DETECTED, { sessionId, name }),
     onAccountNewDetected: (cb: (data: { sessionId: string; profileId: string; email: string }) => void) =>
@@ -1090,7 +1102,7 @@ const electronAPI: ElectronAPI = {
         (reply) => !!reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true,
       )
     },
-    fetchOne: (id: string, opts?: { noRefresh?: boolean }) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id, noRefresh: opts?.noRefresh }),
+    fetchOne: (id: string) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id }),
     knownLabels: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_KNOWN_LABELS),
     lastKnown: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_LAST_KNOWN),
   },
@@ -1164,7 +1176,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string } }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
@@ -1524,6 +1536,8 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_END_SESSION, did, sid),
       endTab: (sessionId: string, did?: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_END_TAB, sessionId, did),
+      restartProgram: (sessionId: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_RESTART_PROGRAM, sessionId),
       accounts: (): Promise<import('../shared/host-accounts').HostAccountsState> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ACCOUNTS),
       accountSignOut: (req: import('../shared/host-accounts').HostSignOutRequest): Promise<import('../shared/host-accounts').HostSignOutResult> =>
@@ -1532,6 +1546,9 @@ const electronAPI: ElectronAPI = {
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => onChannel(IPC.REMOTE_ACCOUNT_NOTICE, cb),
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest): Promise<import('../shared/host-accounts').HostAdoptResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT, req),
+      onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => onChannel(IPC.REMOTE_SIGN_IN_ASK, cb),
+      signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer): Promise<boolean> =>
+        ipcRenderer.invoke(IPC.REMOTE_SIGN_IN_ANSWER, a),
     },
   },
   cli: {
@@ -1617,18 +1634,18 @@ const electronAPI: ElectronAPI = {
     // PROVIDER_USAGE_RESULT_RE), subscribed before the invoke and removed when
     // the stream ends, so overlapping streams never cross.
     // MP8 round 2: every view main sent arrives before the stream is done
-    // (streamOnChannel). `read` only for the page's own asks (ADR-022 bound 7).
-    usageStream: (providerId, onResult, opts) => {
+    // (streamOnChannel). Nothing here asks main to read afresh (#509).
+    usageStream: (providerId, onResult) => {
       const channel = `providerAccounts:usageResult:${randomId()}`
       return streamOnChannel<ProviderAccountUsageView, ProviderUsageStreamResult>(
         channel,
-        () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId, channel, ...(opts?.read === true ? { read: true } : {}) }),
+        () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId, channel }),
         onResult,
         (reply) => !!reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true,
       )
     },
     usageStreamStop: (providerId) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM_STOP, { providerId }),
-    usageOne: (accountId, opts) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId, ...(opts?.read === true ? { read: true } : {}) }),
+    usageOne: (accountId) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId }),
   },
   github: {
     // Asked with `readState`, so the answer says whether the file read: the

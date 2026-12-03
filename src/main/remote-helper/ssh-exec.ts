@@ -21,6 +21,26 @@
  * (`AICC-HASH <nonce> ...`, `AICC-RESULT <nonce> ...`); what a host's rc files
  * print before them is discarded, up to 64 KiB, as section 6 says.
  *
+ * 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+ * password is reached with the app's askpass (./askpass.ts): the runner's
+ * `signIn` gives that ssh its askpass variables, and its argv asks for key
+ * and password sign-in only, one password prompt, and a host key already
+ * known (execArgv `password`). Where the saved password cannot be used now
+ * (signIn's `keyOnly`), that ssh signs in by key exactly as before, and a
+ * Permission denied says why (`signInNote`). An ssh whose askpass answers
+ * only what the user types (a key's passphrase, a password for a machine
+ * whose configs keep none the app can use) turns BatchMode off and asks one
+ * password prompt too, but keeps the user's own sign-in methods and turns off
+ * only keyboard-interactive (execArgv `userOnly`), keeping accept-new on a
+ * first connection (the lease's `acceptNew`); its exec and bridge timers wait
+ * while that askpass waits on the user (waitingTimer). Where no password
+ * answer can come to such an ssh (the user is not at that machine and none is
+ * held), it also turns password sign-in off (`noPassword`), so it never
+ * reaches a password prompt an unanswered askpass would leave to be sent
+ * empty as a failed try. A password question the user cancels (or lets time
+ * out) ends that ssh before its askpass answers (`setAbort`,
+ * `signInCancelled`), for the same reason.
+ *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
  */
@@ -29,6 +49,7 @@ import type { ChildProcess, SpawnOptions } from 'child_process'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
 import { scriptCommand, type ScriptName } from './scripts'
+import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -92,9 +113,45 @@ export interface ExecArgvOptions {
   version: [number, number] | null
   /** The machine's first connection (Add): a host key not known yet is
    *  accepted and kept, as a plain SSH tab does; every later exec takes only
-   *  the key known then. */
+   *  the key known then. Not with `password`. */
   firstConnection?: boolean
+  /** 2.1.3-beta.26 (planning #487): its config keeps a password, which the
+   *  app's askpass answers (./askpass.ts): BatchMode off (it would turn the
+   *  askpass off), one password prompt, key and password sign-in only (no
+   *  keyboard-interactive prompt, which the askpass would refuse and the
+   *  host count as a failed try), and only a host key already known, a
+   *  first connection's included, so a password is never sent to a key
+   *  seen for the first time. */
+  password?: boolean
+  /** With firstConnection and password: an askpass that gives no saved
+   *  password (a key's passphrase, a password the user types; askpass.ts):
+   *  accept-new is kept, as a key config's first connection has it. */
+  acceptNew?: boolean
+  /** With password: an askpass that gives no saved password, only what the
+   *  user types or holds (askpass.ts SignInLease.userOnly). Such an ssh runs
+   *  for every step while the user is at the machine, so it keeps the user's
+   *  own sign-in methods (GSSAPI, host-based, as their ssh configuration
+   *  says) and turns off only keyboard-interactive (USER_ONLY_OPTIONS),
+   *  where a saved password's ssh asks for key and password only (the
+   *  recheck of planning #487, F3). */
+  userOnly?: boolean
+  /** With password and userOnly: no password answer can come to that ssh (the
+   *  user is not at the machine and none is held; askpass.ts
+   *  SignInLease.noPassword), so it turns password sign-in off
+   *  (PasswordAuthentication=no) while BatchMode stays no, so a held
+   *  passphrase can still answer: it never reaches a password prompt (the
+   *  recheck of planning #487, F1). */
+  noPassword?: boolean
 }
+
+/** The options a password sign-in adds (ExecArgvOptions.password). */
+export const PASSWORD_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPasswordPrompts=1', 'PreferredAuthentications=publickey,password']
+/** The options an askpass that gives no saved password adds (ExecArgvOptions.userOnly). */
+export const USER_ONLY_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPasswordPrompts=1', 'KbdInteractiveAuthentication=no']
+/** What a userOnly ssh adds when no password answer can come (ExecArgvOptions.noPassword):
+ *  it never reaches a password prompt, where an unanswered askpass would still
+ *  end in a password try, sent empty (the recheck of planning #487, F1). */
+export const NO_PASSWORD_OPTION = 'PasswordAuthentication=no'
 
 /**
  * ssh's arguments for one exec of `command` on `target`. Throws when the
@@ -104,8 +161,13 @@ export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: stri
   const problem = targetProblem(target)
   if (problem) throw new Error(`The machine cannot be reached through the session helper: ${problem}.`)
   const args = ['-a', '-x', '-T', '-e', 'none']
-  for (const f of FIXED) if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
-  args.push('-o', `StrictHostKeyChecking=${opts.firstConnection ? 'accept-new' : 'yes'}`)
+  for (const f of FIXED) {
+    if (opts.password && f.opt === 'BatchMode=yes') continue
+    if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
+  }
+  if (opts.password) for (const o of opts.userOnly === true ? USER_ONLY_OPTIONS : PASSWORD_OPTIONS) args.push('-o', o)
+  if (opts.password && opts.userOnly === true && opts.noPassword === true) args.push('-o', NO_PASSWORD_OPTION)
+  args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && (!opts.password || opts.acceptNew === true) ? 'accept-new' : 'yes'}`)
   args.push('-p', String(target.port), '-l', target.user, '--', target.host, command)
   return args
 }
@@ -148,7 +210,39 @@ export interface ExecResult {
    *  before it had a process id. Set by the app alone, never read from
    *  anything ssh or the host printed. */
   notStarted?: true
+  /** 2.1.3-beta.26 (planning #487): why the sign-in failed, as the app's
+   *  askpass saw it (a password the machine refused, a prompt it did not
+   *  answer, a saved password that could not be used, so ssh signed in by
+   *  key); only on a Permission denied, or with signInCancelled. Set by the
+   *  app alone. */
+  signInNote?: string
+  /** The app ended ssh itself because the user cancelled (or let time out) a
+   *  password question, before ssh could send an empty password (askpass.ts
+   *  SignInLease.setAbort; the second recheck of planning #487, F3). It fails
+   *  as a refused sign-in does, with signInNote's words, and is final. Set by
+   *  the app alone. */
+  signInCancelled?: true
+  /** planning #489: runScript's `openWhen` read the exec's answer while it
+   *  runs on: it stays open (`code` is null until it ends, and `stdout` is
+   *  what it printed up to its answer). Set by the app alone. */
+  open?: OpenExec
 }
+
+/** planning #489: an exec that answered and stays open (the anchored hold,
+ *  scripts.ts `anchor`). */
+export interface OpenExec {
+  /** ssh's process id on this computer (the e2e job's). */
+  readonly pid: number | undefined
+  /** Settles once the exec has ended, with how it ended (`stdout` empty:
+   *  what it printed after its answer is not kept). */
+  readonly ended: Promise<ExecResult>
+  /** Ends it: its standard input ends, so the host's side ends; ssh is ended
+   *  on this computer when it has not exited OPEN_EXEC_CLOSE_MS later. */
+  close(): void
+}
+
+/** How long a closed open exec's ssh has to exit by itself before it is ended. */
+export const OPEN_EXEC_CLOSE_MS = 5_000
 
 /** sshFailure's words for an ssh that never started on this computer. A
  *  remote action never reads PATH again, so a change to it takes a restart. */
@@ -181,12 +275,16 @@ export interface SshRunner {
   version(): Promise<[number, number] | null>
   spawn: SpawnFn
   env(): Record<string, string>
+  /** 2.1.3-beta.26 (planning #487): password sign-in for a machine whose
+   *  saved config keeps a password (./askpass.ts). Absent: key sign-in only. */
+  signIn?: SshSignIn
 }
 
 /** The runner of the real ssh. */
-export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env): SshRunner {
+export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env, signIn?: SshSignIn): SshRunner {
   let version: Promise<[number, number] | null> | null = null
   return {
+    ...(signIn ? { signIn } : {}),
     sshPath,
     version: () => {
       if (version) return version
@@ -214,13 +312,14 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
 }
 
 /** Why an exec's ssh failed, in plain words; null when ssh itself did not fail. */
-export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted'>): string | null {
+export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>): string | null {
   if (r.notStarted) return SSH_NOT_STARTED
   if (r.timedOut) return 'the machine did not answer in time'
+  if (r.signInCancelled) return r.signInNote ?? KEY_SIGN_IN_REFUSED
   if (r.code !== 255) return null
   const t = r.stderr
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(t)) return 'its host key is not the one known for it (or not known yet): connect to it once with a plain SSH tab, then try again'
-  if (/Permission denied/i.test(t)) return 'it did not take a key sign-in (the session helper types no password or passphrase: a key with a passphrase works only through the ssh agent)'
+  if (/Permission denied/i.test(t)) return r.signInNote ?? KEY_SIGN_IN_REFUSED
   if (/Could not resolve|Name or service not known|No such host is known/i.test(t)) return 'its host name was not found'
   if (/Connection refused/i.test(t)) return 'it refused the connection'
   if (/timed out|No route to host|Network is unreachable/i.test(t)) return 'it did not answer'
@@ -248,32 +347,81 @@ export function exitText(r: Pick<ExecResult, 'code' | 'signal'>): string {
   return localSshEnd(r) ?? `exit ${r.code ?? 'unknown'}`
 }
 
-/** An authentication or host key failure: never tried again by itself (section 11). */
-export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
+/** sshFailure's words for a key sign-in the machine did not take. */
+export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (for a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, press Check on the Machines page: the app asks you for it there; a config that keeps a password signs in with it)'
+
+/** An authentication or host key failure (a password question the user
+ *  cancelled included): never tried again by itself (section 11). */
+export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signInCancelled'>): boolean {
+  if (r.signInCancelled === true) return true
   return r.code === 255 && /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr)
+}
+
+/** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
+ *  (key sign-in as before), with the words a Permission denied of that key
+ *  sign-in says when a saved password could not be used. */
+async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null, o: LeaseOptions): Promise<{ lease: SignInLease | null; keyNote: string | null }> {
+  if (!runner.signIn) return { lease: null, keyNote: null }
+  const a = await runner.signIn.lease(target, version, o)
+  if (a === null) return { lease: null, keyNote: null }
+  if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly }
+  return { lease: a, keyNote: null }
+}
+
+/** A timer for one ssh: when it runs out while that ssh's askpass waits on
+ *  the user (a dialog, askpass.ts), it starts again instead of firing, so
+ *  the user's typing is not cut off by the exec's own limit. */
+function waitingTimer(fire: () => void, ms: number, lease: SignInLease | null): { clear(): void } {
+  let t: ReturnType<typeof setTimeout>
+  const arm = () => {
+    t = setTimeout(() => { if (lease?.waiting?.() === true) arm(); else fire() }, ms)
+    t.unref?.()
+  }
+  arm()
+  return { clear: () => clearTimeout(t) }
+}
+
+/** The note an ssh's end carries: its lease's, or, for one that signed in by
+ *  key, the reason its saved password was not given, on a Permission denied only. */
+function endNote(lease: SignInLease | null, keyNote: string | null, code: number | null, stderr: string): string | null {
+  if (lease) return lease.end({ code, stderr })
+  return keyNote !== null && code === 255 && /Permission denied/i.test(stderr) ? keyNote : null
 }
 
 /**
  * Run one fixed script on `target` and collect what it prints. Never throws
  * for a failed ssh: the result says how it ended. `stdin`, when given, is
  * written whole and then closed; otherwise standard input closes at once.
+ *
+ * planning #489: with `openWhen` (and no `stdin`), standard input stays open,
+ * and once what the exec printed reads as its answer (`openWhen` is true of
+ * it), the result comes at once, with the exec still running (`open`): its
+ * time limit ends there, what it prints after is not kept, and its sign-in
+ * ends there too (it signed in: a saved password held for it is let go of
+ * and its askpass answers nothing more), not when the exec ends, which may
+ * be the tab's life later. An exec that ends first is answered as any other.
  */
 export async function runScript(
   runner: SshRunner,
   target: SshTarget,
   script: ScriptName,
   values: readonly string[],
-  opts: { firstConnection?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal } = {},
+  opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal; openWhen?: (stdout: string) => boolean } = {},
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
   const command = scriptCommand(script, values)
-  const args = execArgv(target, { version: await runner.version(), firstConnection: opts.firstConnection }, command)
+  const version = await runner.version()
+  // The target is checked (execArgv throws) before its saved password is read.
+  execArgv(target, { version }, command)
+  const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
+  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
-      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: runner.env() })
+      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
     } catch (err) {
+      lease?.end({ code: null, stderr: '' })
       resolve({ code: null, stdout: '', stderr: (err as Error).message.slice(0, STDERR_MAX), timedOut: false, notStarted: true })
       return
     }
@@ -282,32 +430,77 @@ export async function runScript(
     let err = ''
     let timedOut = false
     let settled = false
-    const timer = setTimeout(() => { timedOut = true; try { child.kill() } catch { /* gone */ } }, opts.timeoutMs ?? EXEC_TIMEOUT_MS)
-    timer.unref?.()
+    // A password question the user cancels ends this ssh before its askpass
+    // answers (askpass.ts SignInLease.setAbort): given no answer it would send
+    // an empty password, a failed try on the account.
+    let cancelled = false
+    lease?.setAbort?.(() => { cancelled = true; try { child.kill() } catch { /* gone */ } })
+    const timer = waitingTimer(() => { timedOut = true; try { child.kill() } catch { /* gone */ } }, opts.timeoutMs ?? EXEC_TIMEOUT_MS, lease)
     // 2.1.3-beta.21: a stop (a review's cancel) ends ssh, so the exec closes
     // on the host and what it started there is ended (the run mode, run.rs).
     const stop = () => { try { child.kill() } catch { /* gone */ } }
     if (opts.signal?.aborted) stop()
     else opts.signal?.addEventListener('abort', stop, { once: true })
+    // planning #489: an open exec's end, once it answered (openWhen).
+    let ended: ((r: ExecResult) => void) | undefined
+    let signedIn = false
+    const answerOpen = () => {
+      settled = true
+      timer.clear()
+      opts.signal?.removeEventListener('abort', stop)
+      // It answered, so it signed in: its sign-in ends now, and not again at its end.
+      signedIn = true
+      const note = lease ? lease.end({ code: 0, stderr: err }) : null
+      const endedP = new Promise<ExecResult>((r) => { ended = r })
+      let closing = false
+      const open: OpenExec = {
+        pid: child.pid,
+        ended: endedP,
+        close: () => {
+          if (closing) return
+          closing = true
+          try { child.stdin?.end() } catch { /* gone */ }
+          const running = () => child.exitCode === null && child.signalCode === null
+          if (!running()) return
+          const t = setTimeout(() => { try { if (running()) child.kill() } catch { /* gone */ } }, OPEN_EXEC_CLOSE_MS)
+          t.unref?.()
+          child.once('close', () => clearTimeout(t))
+        },
+      }
+      resolve({ code: null, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut: false, open, ...(note ? { signInNote: note } : {}) })
+    }
     child.stdout?.on('data', (c: Buffer) => {
+      // Read on after an open exec's answer, and not kept.
+      if (opts.openWhen && settled) return
       outBytes += c.length
       if (outBytes > stdoutMax) { try { child.kill() } catch { /* gone */ } return }
       out.push(c)
+      if (opts.openWhen && !settled && opts.openWhen(Buffer.concat(out).toString('utf8'))) answerOpen()
     })
     child.stderr?.on('data', (c: Buffer) => { if (err.length < STDERR_MAX) err += c.toString('utf8').slice(0, STDERR_MAX - err.length) })
     const done = (code: number | null, notStarted = false, signal?: string | null) => {
+      const end = (stdout: string): ExecResult => {
+        const note = signedIn ? null : endNote(lease, keyNote, code, err)
+        return { code, stdout, stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}) }
+      }
+      if (ended) {
+        const tell = ended
+        ended = undefined
+        tell(end(''))
+        return
+      }
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       opts.signal?.removeEventListener('abort', stop)
-      resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}) })
+      resolve(end(Buffer.concat(out).toString('utf8')))
     }
     // A spawn that failed (no process id) never started ssh.
     child.on('error', (e) => { err += e.message; done(null, child.pid === undefined) })
     child.on('close', (code, signal) => done(typeof code === 'number' ? code : null, false, signal))
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
     if (opts.stdin) child.stdin?.end(opts.stdin)
-    else child.stdin?.end()
+    else if (!opts.openWhen) child.stdin?.end()
   })
 }
 
@@ -497,20 +690,30 @@ export async function openScriptStream(
   timeoutMs: number,
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
   const command = scriptCommand(script, values)
-  const args = execArgv(target, { version: await runner.version() }, command)
+  const version = await runner.version()
+  execArgv(target, { version }, command)
+  const { lease, keyNote } = await signInFor(runner, target, version, {})
+  const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true }, command)
   let child: ChildProcess
   try {
-    child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: runner.env() })
+    child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
   } catch (e) {
+    lease?.end({ code: null, stderr: '' })
     // No ssh found, or none that could be spawned: nothing started.
     throw Object.assign(new Error(SSH_NOT_STARTED), { final: false, startError: e instanceof Error ? e.message : String(e) })
   }
   let err = ''
+  // As in runScript: a password question the user cancels ends this ssh first.
+  let cancelled = false
+  lease?.setAbort?.(() => { cancelled = true; try { child.kill() } catch { /* gone */ } })
   child.stderr?.on('data', (c: Buffer) => { if (err.length < STDERR_MAX) err += c.toString('utf8').slice(0, STDERR_MAX - err.length) })
   const result = new Promise<ExecResult>((resolve) => {
     let done = false
     const settle = (code: number | null, notStarted = false, signal?: string | null) => {
-      if (!done) { done = true; resolve({ code, stdout: '', stderr: err, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}) }) }
+      if (done) return
+      done = true
+      const note = endNote(lease, keyNote, code, err)
+      resolve({ code, stdout: '', stderr: err, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}) })
     }
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))
     // A spawn that failed (no process id) never started ssh.
@@ -521,7 +724,7 @@ export async function openScriptStream(
     const stream = new ExecStream(child, nonce, (state) => {
       if (settled || state !== 'ok') return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       resolve({ stream, pid: child.pid, result })
     })
     // `final`: no new try will mend it (a sign-in or host key failure, a hash
@@ -529,12 +732,11 @@ export async function openScriptStream(
     const fail = (why: string, final: boolean, startError?: string) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       stream.destroy()
       reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }) }))
     }
-    const timer = setTimeout(() => fail('the machine did not answer in time', false), timeoutMs)
-    timer.unref?.()
+    const timer = waitingTimer(() => fail('the machine did not answer in time', false), timeoutMs, lease)
     stream.on('error', (e) => {
       if (child.pid === undefined) fail(SSH_NOT_STARTED, false, e.message)
       else fail(e.message, /hash check/.test(e.message))

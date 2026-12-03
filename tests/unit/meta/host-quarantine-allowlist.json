@@ -2,10 +2,6 @@
   "$comment": "Exceptions for host-quarantine-headers.test.ts. hostSafe: suites the rules flag that are safe on the owner's machine by design. headerRequired: suites the rules cannot see that stay off the host anyway, most of them because they reach icacls, a real CLI or reg.exe through app code (each reason says what a run on the test VM recorded). Every entry needs a reason. A path may use * for part of one path segment, and must then match exactly one file.",
   "hostSafe": [
     {
-      "path": "tests/unit/account-usage-folder-verdict.test.ts",
-      "reason": "Names icacls only in its fake child_process, whose execFile and execFileSync answer the only program starts the code it drives makes (the account store's rights tool and the owner-only rule); the network is faked and the account folders are its own temp ones. No process starts, no ACL is changed and no link is made."
-    },
-    {
       "path": "tests/unit/cloud-agent-start-steps-wait.test.ts",
       "reason": "Names icacls only in its fake child_process, which answers or refuses every program start the code it drives makes (the agent's own start is a recorded fake); the owner-only rule is a test rule and the shared-folder links are stubbed. No process starts, no ACL is changed and no link is made."
     },

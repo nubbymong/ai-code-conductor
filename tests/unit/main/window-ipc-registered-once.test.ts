@@ -155,7 +155,13 @@ describe('index.ts wiring pinned by shape', () => {
   })
 
   it('the statusline usage sink feeds the open-account figure the usage page reuses (plan P2)', () => {
-    expect(src).toContain('setStatuslineUsageSink(recordLiveUsageForSession)')
+    // #509: with the email the status line reports, for an SSH tab's figure.
+    expect(src).toContain('setStatuslineUsageSink((sid, buckets, hasCredits, transcriptPath, accountEmail) => recordLiveUsageForSession(sid, buckets, hasCredits, transcriptPath, Date.now(), accountEmail))')
+  })
+
+  it('main starts the background usage checker, and stops it on quit (nubbymong/aicc_planning#509)', () => {
+    expect(src).toContain('startAccountUsageChecker()')
+    expect(src).toContain('try { stopAccountUsageChecker() } catch')
   })
 
   it('the logs-wipe registration keeps its slot right after registerResumeHandlers, ahead of initLogging (F2)', () => {

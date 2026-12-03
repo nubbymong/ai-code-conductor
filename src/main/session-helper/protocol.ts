@@ -327,14 +327,67 @@ export function chooseProto(app: readonly number[], helper: readonly number[]): 
  *  connection takes hook events, `mcp` when it carries tool streams,
  *  `screen` when it reads the screen and `title`, beside `screen` only, when
  *  its screen reads take the title, `status` when it takes the status line,
- *  `paste` when it sends the session's pictures (each only ever when the
- *  hello offered it). */
-export function helloAck(hooks = false, mcp = false, screen = false, title = false, status = false, paste = false): { t: 'hello.ack'; proto: number; caps: string[] } {
+ *  `paste` when it sends the session's pictures, `sudo` when it answers the
+ *  session's sudo asks (each only ever when the hello offered it). */
+export function helloAck(hooks = false, mcp = false, screen = false, title = false, status = false, paste = false, sudo = false): { t: 'hello.ack'; proto: number; caps: string[] } {
   return {
     t: 'hello.ack',
     proto: PROTO_VERSION,
-    caps: [...LOCAL_CAPS, ...(hooks ? [HOOKS_CAP] : []), ...(mcp ? [MCP_CAP] : []), ...(screen ? [SCREEN_CAP] : []), ...(screen && title ? [TITLE_CAP] : []), ...(status ? [STATUS_CAP] : []), ...(paste ? [PASTE_CAP] : [])],
+    caps: [...LOCAL_CAPS, ...(hooks ? [HOOKS_CAP] : []), ...(mcp ? [MCP_CAP] : []), ...(screen ? [SCREEN_CAP] : []), ...(screen && title ? [TITLE_CAP] : []), ...(status ? [STATUS_CAP] : []), ...(paste ? [PASTE_CAP] : []), ...(sudo ? [SUDO_CAP] : [])],
   }
+}
+
+// -- the session's sudo asks (section 15, capability `sudo`) ------------------
+
+/** The session's sudo asks through the holder (section 15, from
+ *  2.1.3-beta.26; planning #488, ADR-030 parity row Containers and sudo):
+ *  `sudo` in a tab's post-connect command runs the helper's asker mode as its
+ *  askpass (helper/src/sudo.rs), which sends `sudo.ask` to the holder; the
+ *  holder passes it to the connection attached to the terminal when that one
+ *  acked `sudo`, and that connection answers with `sudo.answer`. Acked only
+ *  by the connection of a helper tab on a remote machine whose launch carries
+ *  a sudo token (remote-helper/session.ts), and only when the holder offers it. */
+export const SUDO_CAP = 'sudo'
+/** The most a prompt the holder passes on may be, in bytes (helper/src/sudo.rs PROMPT_MAX). */
+export const SUDO_PROMPT_MAX = 256
+/** The most a password passed on may be, in bytes (helper/src/sudo.rs SECRET_MAX). */
+export const SUDO_SECRET_MAX = 1024
+/** A sudo token: 64 lower-case hex, made by the app for one launch. */
+export const SUDO_TOKEN_RE = /^[0-9a-f]{64}$/
+
+/** A `sudo.ask` the holder passed on, read strictly. */
+export interface SudoAskFrame {
+  /** The holder's number for it, which the answer names. */
+  ask: number
+  token: string
+  prompt: string
+}
+
+/** A control character: C0, DEL or C1. */
+function isControl(c: string): boolean {
+  const n = c.codePointAt(0) ?? 0
+  return n < 0x20 || (n >= 0x7f && n <= 0x9f)
+}
+
+/** Read a `sudo.ask` {t, ask, token, prompt}: exactly those fields, `ask` a
+ *  whole number from 1, a token of the app's shape, a prompt of at most
+ *  SUDO_PROMPT_MAX bytes with no control character. Null for anything else. */
+export function readSudoAskFrame(m: unknown): SudoAskFrame | null {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null
+  const o = m as Record<string, unknown>
+  const keys = Object.keys(o)
+  if (keys.length !== 4 || !['t', 'ask', 'token', 'prompt'].every((k) => keys.includes(k)) || o.t !== 'sudo.ask') return null
+  const { ask, token, prompt } = o
+  if (typeof ask !== 'number' || !Number.isSafeInteger(ask) || ask < 1) return null
+  if (typeof token !== 'string' || !SUDO_TOKEN_RE.test(token)) return null
+  if (typeof prompt !== 'string' || Buffer.byteLength(prompt, 'utf8') > SUDO_PROMPT_MAX || [...prompt].some(isControl)) return null
+  return { ask, token, prompt }
+}
+
+/** Whether a password may be passed on: 1 to SUDO_SECRET_MAX bytes, with no
+ *  zero byte and no line end (sudo would cut it at either). */
+export function sudoSecretFits(secret: string): boolean {
+  return secret.length > 0 && Buffer.byteLength(secret, 'utf8') <= SUDO_SECRET_MAX && ![...secret].some((c) => c === String.fromCharCode(0) || c === String.fromCharCode(13) || c === String.fromCharCode(10))
 }
 
 // ── the session's pictures (section 15, capability `paste`) ──────────────────

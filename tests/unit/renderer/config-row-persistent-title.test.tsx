@@ -35,6 +35,7 @@ const { persistentKeeperOf } = await import('../../../src/renderer/components/si
 
 const HELPER_TITLE = 'Persistent SSH session, kept by the session helper on its machine until you end it; a dropped connection or a quit reattaches'
 const TMUX_TITLE = 'Persistent SSH session — kept alive in tmux; a dropped connection reattaches'
+const NOT_KEPT_TITLE = 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a session ends when you close its tab or quit, and its next start carries on with its conversation'
 const DID = '0123456789abcdef0123456789abcdef'
 
 const config: any = {
@@ -114,7 +115,20 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     expect(title()).toBe(TMUX_TITLE)
   })
 
+  // planning #489's review (MINOR): an open tab of it that goes through the
+  // helper not kept (a machine whose logind ends your processes at logout).
+  it('a config with an open tab through the helper not kept: says not kept, never tmux; a kept one of it still names the helper', () => {
+    useSessionStore.setState({ sessions: [{ ...tab(), remoteNotKept: true }] })
+    expect(title()).toBe(NOT_KEPT_TITLE)
+    expect(title()).not.toContain('tmux')
+    useSessionStore.setState({ sessions: [{ ...tab(), remoteNotKept: true }, { ...tab('helper'), id: 'tab-kept' }] })
+    expect(title()).toBe(HELPER_TITLE)
+  })
+
   it('the rule itself: a helper mark wins; the switch off or a usual-path session is tmux; nothing decided is either', () => {
+    expect(persistentKeeperOf({ switchOn: true, openTabs: ['notKept'], leftRunning: [] })).toBe('notKept')
+    expect(persistentKeeperOf({ switchOn: false, openTabs: [undefined, 'notKept'], leftRunning: ['tmux'] })).toBe('notKept')
+    expect(persistentKeeperOf({ switchOn: true, openTabs: ['notKept'], leftRunning: ['helper'] })).toBe('helper')
     expect(persistentKeeperOf({ switchOn: false, openTabs: [], leftRunning: ['helper'] })).toBe('helper')
     expect(persistentKeeperOf({ switchOn: true, openTabs: [undefined, 'helper'], leftRunning: [] })).toBe('helper')
     expect(persistentKeeperOf({ switchOn: false, openTabs: [], leftRunning: [] })).toBe('tmux')

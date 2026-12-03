@@ -97,7 +97,8 @@ describe('session broadcast router: one listener per channel for all sessions', 
 
   it('a tick for one session reaches only that session', () => {
     act(() => { root.render(hosts(ids(25))) })
-    bridge.emit('statusline', { sessionId: 's7', contextUsedPercent: 33 })
+    // A status line's share rides with its window (planning #508).
+    bridge.emit('statusline', { sessionId: 's7', contextUsedPercent: 33, contextWindowSize: 200000 })
     bridge.emit('effort', { sessionId: 's3', effortLevel: 'high' })
     bridge.emit('watchdog', { sessionId: 's5', armed: true, status: 'monitoring', waitUntil: null, gaveUp: false, checks: { rateLimit: true, overload: true, safeguard: true } })
     bridge.emit('accountIdentity', { sessionId: 's9', email: 'a@x.com', colourKey: 'mauve' })
@@ -118,7 +119,7 @@ describe('session broadcast router: one listener per channel for all sessions', 
     expect(bridge.counts()).toEqual(none)
     act(() => { root.render(hosts(['s4'])) })
     expect(bridge.counts()).toEqual(one)
-    bridge.emit('statusline', { sessionId: 's4', contextUsedPercent: 12 })
+    bridge.emit('statusline', { sessionId: 's4', contextUsedPercent: 12, contextWindowSize: 200000 })
     expect(session('s4').contextPercent).toBe(12)
   })
 
@@ -129,7 +130,7 @@ describe('session broadcast router: one listener per channel for all sessions', 
     // The double mount really happened: bound, released, bound again.
     expect(bridge.added.statusline).toBe(2)
     expect(bridge.counts()).toEqual(one)
-    bridge.emit('statusline', { sessionId: 's2', contextUsedPercent: 70 })
+    bridge.emit('statusline', { sessionId: 's2', contextUsedPercent: 70, contextWindowSize: 200000 })
     expect(session('s2').contextPercent).toBe(70)
     act(() => { root.render(React.createElement(React.StrictMode, null, hosts(ids(5)))) })
     expect(bridge.counts()).toEqual(one)

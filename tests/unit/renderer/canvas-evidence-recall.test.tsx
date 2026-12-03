@@ -12,6 +12,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Annotation, CanvasVersion } from '../../../src/shared/canvas'
+import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -237,5 +238,52 @@ describe('the honest gaps', () => {
     await render([])
     expect(q('canvas-recall-empty')!.textContent).toContain('submitted with no notes')
     expect(q('canvas-recall-stepper')).toBeNull()
+  })
+})
+
+// aicc_planning#505: the arrow keys step the evidence only while its canvas is
+// on screen. A recall left open in a hidden session (its tab display:none, the
+// pane kept mounted) stepped on the arrows pressed in the session in front.
+describe('the recall in a hidden session (#505)', () => {
+  async function renderIn(shown: boolean, notes: Annotation[]): Promise<void> {
+    await act(async () => {
+      root.render(
+        <TabOnScreen shown={shown}>
+          <CanvasEvidenceRecall
+            sessionId={SID}
+            canvasId={CID}
+            version={version}
+            packName="Checkout flow"
+            verdict="FAILED"
+            notes={notes}
+            observations={false}
+            backLabel="Library"
+            onBack={() => {}}
+            onClose={() => {}}
+          />
+        </TabOnScreen>,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  }
+  const arrow = async (key: 'ArrowLeft' | 'ArrowRight'): Promise<void> => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+      await Promise.resolve()
+    })
+  }
+
+  it('an arrow pressed while its session is hidden steps nothing; shown again, the arrows step', async () => {
+    const notes = [evidenceNote('a1'), evidenceNote('a2')]
+    await renderIn(false, notes)
+    await arrow('ArrowRight')
+    expect(q('canvas-recall-stepper')!.textContent).toContain('note 1 of 2')
+    await renderIn(true, notes)
+    await arrow('ArrowRight')
+    expect(q('canvas-recall-stepper')!.textContent).toContain('note 2 of 2')
+    await renderIn(false, notes)
+    await arrow('ArrowLeft')
+    expect(q('canvas-recall-stepper')!.textContent).toContain('note 2 of 2')
   })
 })

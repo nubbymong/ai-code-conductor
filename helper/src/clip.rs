@@ -665,25 +665,14 @@ mod tests {
         assert_eq!(parse(&words).expect("taken").store, PathBuf::from(store));
     }
 
-    /// A folder of this test, `mode` set outright, never left to the umask.
-    ///
-    /// The lib tests share one process and its umask, and a socket bind
-    /// beside them sets it to 0177 around each bind (transport/unix.rs,
-    /// `bind_private`), and two binds that overlap can leave it there for the
-    /// rest of the run. A level `create_dir_all` made while it was 0177 was
-    /// 0600, with no search bit, so the next level could not be made inside it
-    /// ("Permission denied", seen on the macOS runner). So each missing level
-    /// is made on its own and set to 0700 before the next is made in it.
+    /// A folder of this test, each missing level made 0700 whatever the
+    /// umask (`test_folder`), then `mode` set on it outright.
     #[cfg(unix)]
     fn folder(at: &Path, mode: u32) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let missing: Vec<&Path> = at.ancestors().take_while(|p| matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)).collect();
-        for level in missing.iter().rev() {
-            std::fs::create_dir(level).expect("a folder");
-            std::fs::set_permissions(level, std::fs::Permissions::from_mode(0o700)).expect("its mode");
-        }
-        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("its mode");
-        at.to_path_buf()
+        let at = crate::test_folder::made(at);
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).expect("its mode");
+        at
     }
 
     #[cfg(unix)]

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e9ad218d125fc3f28b853628a79081699b5cc381538e4c3eacb306d675a1b03e",
-  "manifestHead": "5dffad4aaa77026e56185af72aad4880b6a1f909",
+  "manifestPathDigest": "d275e215d6acaae077b21d0ffeae196c4b5d7762e489d90537ae482a9134007a",
+  "manifestHead": "5e6714a53bb8451eb105a523e00688b36d46a5ac",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -306,6 +306,26 @@
       "path": "tests/unit/permission-responders.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.14 (aicc_planning#358, the code half: the dormant permission hold deleted) removed the responder registry (src/main/permission-responders.ts) that only this test and the hold used, and this test with it; the gateway answering every request at once is covered by tests/unit/hooks/hooks-gateway-wire.test.ts and tests/unit/hooks/hooks-gateway-codex.test.ts, and the names being gone by tests/unit/hooks/permission-hold-gone.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-retry.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.25 (nubbymong/aicc_planning#509) removed the page-driven retry of a usage read on a 429 (fetchWithRetry in src/main/usage/account-usage.ts), which only this test used: a 429 now pauses every background read and renewal to that host until its Retry-After or a back-off, and the background checker reads one idle account at a time; that is covered by tests/unit/main/usage-rate-limit.test.ts, tests/unit/main/usage-checker.test.ts and tests/unit/account-usage-rate-limit.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-refresh-inflight.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), which only this test drove (the renewal publishing its in-flight promise); the usage path renewing nothing is covered by tests/unit/account-usage-no-renewal.test.ts and tests/unit/main/usage-path-no-sign-in-write.test.ts, and a spawn waiting out a refresh in flight by tests/unit/main/pty-spawn-waits-for-refresh.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-norefresh.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), so its noRefresh option is gone with it and only this test used it; a lapsed token sending nothing is covered by tests/unit/account-usage-no-renewal.test.ts"
+    },
+    {
+      "path": "tests/unit/account-usage-consumer-guard.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), whose live-session guard only this test pinned; nothing is renewed for any account now, covered by tests/unit/account-usage-no-renewal.test.ts and tests/unit/main/usage-path-no-sign-in-write.test.ts"
     }
   ],
   "entries": [
@@ -3591,7 +3611,7 @@
       ],
       "category": "TELEMETRY",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) module in the Codex package (src/main/providers/codex/remote-status.ts), reached from its remote launch: the keep-lists of a Codex session on another machine (hook events: kind, conversation, turn, tool and call ids, each of its own shape; status: the numbers and labels the helper posts) and its status line mapped as telemetry.ts maps the local session file, with no cost, usage buckets or path; pure (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) module in the Codex package (src/main/providers/codex/remote-status.ts), reached from its remote launch: the keep-lists of a Codex session on another machine (hook events: kind, conversation, turn, tool and call ids, each of its own shape; status: the numbers and labels the helper posts) and its status line mapped as telemetry.ts maps the local session file, with no cost, usage buckets or path; pure (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts; planning #508: the status line's inputTokens is the tokens in the window the share is measured from, not the cumulative input, and none without a window (WP1.68); tests/unit/providers/codex/remote-signals.test.ts, tests/unit/renderer/context-meter-one-reading.test.tsx",
       "note": ""
     },
     {
@@ -3690,7 +3710,7 @@
       ],
       "category": "TELEMETRY",
       "disposition": "replace",
-      "evidence": "WP1.68 rollout telemetry ADAPTED: tests/unit/providers/codex/telemetry.test.ts keeps every parsing case and gains a realm-sessions-dir case; WP2 commit 6g: the sessions folder is required, with no fallback to the ambient home (getCodexHome deleted); without one nothing is watched (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP2: the allowance is read from every token_count, the pre-response one (info null) included, through normaliseCodexRateLimits; plan_type typed on the snapshot, not under primary; updates carry usageBuckets labelled from window_minutes, rateLimitsAt (the event time) and the legacy rateLimitCurrent/Weekly from the validated reading only; an out-of-range reset time no longer throws and drops the update; the 30 s give-up sends usageUnavailable no-reading once (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): watchAndClaimRollout hands the validated allowance to an optional recorder, whose throw never stops the watch (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track, MP1/MP2 review fixes: the token mapper no longer copies raw rate limits (the fields come only from the validated allowance), and an event at the edge of the Date range no longer stops the status line (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 PR 3 P3.5 (row 38, parity): the claim re-reads its day folders on every poll (today and yesterday, by UTC and by local date), finds a resumed conversation's rollout by its id anywhere in the realm (name and session_meta agree) or the one the resume picker opened once it grows, never claims a sibling's new rollout on a resume by id, reads only bounded first lines, reports the claimed conversation id, and a picker launch waits for the user (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts; WP2 PR 3 P3.5 fix round 1: the resume picker's every decision is what a picker launch claims (nothing before one), the pick is read only as a small regular file never through a link and dealt with once; a claimed rollout is read by size first and only what it gained, at a claim its head and tail; a conversation another session holds is not walked for again; the scan follows no link (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts, tests/unit/providers/codex/telemetry-bounded-reads.test.ts; WP2 PR 3 P3.10: the exact claim from the session's own hook (a rollout of its realm in real day folders whose name and session_meta agree) confirms or corrects an inferred claim and follows a conversation switched inside the TUI; another session's hook proves an inferred claim wrong; a conversation another tab holds is read beside it, one keeper counting the running time (WP1.68); tests/unit/providers/codex/telemetry-exact-claim.test.ts, tests/unit/providers/codex/telemetry-claim-anywhere.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): a hook's path with a stream name refused and a name keyed by the day folder's own spelling (A4); the no-claim deadline armed again after a refuted claim (Q4); tests/unit/providers/codex/telemetry-exact-claim.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the watcher reports the rollout it claimed to onRollout (path, realm, exact, shared) and null when it lets it go; tests/unit/providers/codex/telemetry-rollout-report.test.ts; WP2 PR 3 P3.16a main track (WP1.68): a Restart while a large rollout's count runs never shows less than the run before, and a tab beside it shows the same; tests/unit/providers/codex/telemetry-duration.test.ts; WP2 PR 3 fixer 9 A2 (row 36): a running time that cannot be kept is warned of once per run while keeping keeps failing, and again after a keep that works (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; 2.1.3-beta.19 fix round after the host line (item CODEX172): a resumed conversation's hook from Codex 0.172.0 names its rollout in Windows' verbatim form (std::fs::canonicalize, measured in Codex's own source), so exactRollout checks the path without that prefix (withoutVerbatimPrefix); the realm containment is unchanged (WP1.68); tests/unit/providers/codex/telemetry-verbatim-rollout.test.ts",
+      "evidence": "WP1.68 rollout telemetry ADAPTED: tests/unit/providers/codex/telemetry.test.ts keeps every parsing case and gains a realm-sessions-dir case; WP2 commit 6g: the sessions folder is required, with no fallback to the ambient home (getCodexHome deleted); without one nothing is watched (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP2: the allowance is read from every token_count, the pre-response one (info null) included, through normaliseCodexRateLimits; plan_type typed on the snapshot, not under primary; updates carry usageBuckets labelled from window_minutes, rateLimitsAt (the event time) and the legacy rateLimitCurrent/Weekly from the validated reading only; an out-of-range reset time no longer throws and drops the update; the 30 s give-up sends usageUnavailable no-reading once (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): watchAndClaimRollout hands the validated allowance to an optional recorder, whose throw never stops the watch (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track, MP1/MP2 review fixes: the token mapper no longer copies raw rate limits (the fields come only from the validated allowance), and an event at the edge of the Date range no longer stops the status line (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 PR 3 P3.5 (row 38, parity): the claim re-reads its day folders on every poll (today and yesterday, by UTC and by local date), finds a resumed conversation's rollout by its id anywhere in the realm (name and session_meta agree) or the one the resume picker opened once it grows, never claims a sibling's new rollout on a resume by id, reads only bounded first lines, reports the claimed conversation id, and a picker launch waits for the user (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts; WP2 PR 3 P3.5 fix round 1: the resume picker's every decision is what a picker launch claims (nothing before one), the pick is read only as a small regular file never through a link and dealt with once; a claimed rollout is read by size first and only what it gained, at a claim its head and tail; a conversation another session holds is not walked for again; the scan follows no link (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts, tests/unit/providers/codex/telemetry-bounded-reads.test.ts; WP2 PR 3 P3.10: the exact claim from the session's own hook (a rollout of its realm in real day folders whose name and session_meta agree) confirms or corrects an inferred claim and follows a conversation switched inside the TUI; another session's hook proves an inferred claim wrong; a conversation another tab holds is read beside it, one keeper counting the running time (WP1.68); tests/unit/providers/codex/telemetry-exact-claim.test.ts, tests/unit/providers/codex/telemetry-claim-anywhere.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): a hook's path with a stream name refused and a name keyed by the day folder's own spelling (A4); the no-claim deadline armed again after a refuted claim (Q4); tests/unit/providers/codex/telemetry-exact-claim.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the watcher reports the rollout it claimed to onRollout (path, realm, exact, shared) and null when it lets it go; tests/unit/providers/codex/telemetry-rollout-report.test.ts; WP2 PR 3 P3.16a main track (WP1.68): a Restart while a large rollout's count runs never shows less than the run before, and a tab beside it shows the same; tests/unit/providers/codex/telemetry-duration.test.ts; WP2 PR 3 fixer 9 A2 (row 36): a running time that cannot be kept is warned of once per run while keeping keeps failing, and again after a keep that works (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; 2.1.3-beta.19 fix round after the host line (item CODEX172): a resumed conversation's hook from Codex 0.172.0 names its rollout in Windows' verbatim form (std::fs::canonicalize, measured in Codex's own source), so exactRollout checks the path without that prefix (withoutVerbatimPrefix); the realm containment is unchanged (WP1.68); tests/unit/providers/codex/telemetry-verbatim-rollout.test.ts; planning #508: the status line's inputTokens is the tokens in the window the share is measured from (contextTokensInWindow), not the cumulative input, so the strip's N / window and the share are one reading (WP1.68); tests/unit/providers/codex/telemetry.test.ts, tests/unit/renderer/context-meter-one-reading.test.tsx",
       "note": "watchAndClaimRollout takes the sessions directory of the launch binding realm instead of getCodexHome(); MP2 rebuilt the rate-limit contract (replace); P3.5 rebuilt the claim (day folders on every poll, a resumed conversation by id or the picker's pick, the claimed id reported); token usage parsing and the realm rule unchanged",
       "adaptsTests": [
         "tests/unit/providers/codex/telemetry.test.ts"
@@ -3736,7 +3756,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "WP2 accounts service, created by WP2 (absent from the baseline); it names Codex only in comments: the unanswered answer that never counts as on, the yes recorded before a sign-in, the read-only check the Set up Codex page asks before it offers Use this sign-in (owner decision 2026-09-26, U2: reserve, ask the status, always drop, keep nothing), and the adoption marker that page reads (WP1.43); tests/wp1/account-lifecycle.test.ts; an unanswered provider never counts as the last one on (U3, WP1.5); tests/unit/main/codex-unanswered-service.test.ts; WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): readAccountUsage and streamAccountUsage, the plan section 3 matrix without the fresh read; nothing read for a provider that is off, not set up or unreadable, asked again before each account (WP1.60 enable/disable); tests/unit/main/provider-account-usage.test.ts; WP2 P3 usage track MP3 round-1 review fixes: the usage stream gives the event loop a turn before each account, and a realm the package refuses is an error with nothing read (WP1.60 enable/disable); tests/unit/main/provider-account-usage.test.ts; WP2 P3 usage track MP3 round-2 review fixes: each account of a usage stream is found again in the registry when its turn comes; archived or removed meanwhile is skipped, made inactive meanwhile reads nothing (WP1.60 enable/disable); tests/unit/main/provider-account-usage.test.ts; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the closed-account fresh read (eligibility, lease, last word before the spawn, pacing, reuse, single-flight, transient cutoff), launch, sign-in again, sign-out and lifecycle changes settle a read first (#49), the plan label recorded (WP1.41, WP1.60 enable/disable); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP7 round-1 review fixes (the scoped WP1.41 exception; ADR-022): one rule for what runs beside a read, the record asked again right before the spawn, and every read stopped at quit (WP1.41, WP1.60 enable/disable); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): sessionsRoots names each Codex realm folder's account and whether it is this computer's own home (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): reads start only on the page's own ask; a Retry reuses a reading under ten seconds old; a newer ask never joins a stopped read and a stopped read is no failure; the account and realm must be active at the spawn; a lifecycle change names a known account first (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution): accountIdForLegacy names the account a launch profile is linked to (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP8 round 3 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): a settle stops and waits for every read of the account whose chain has not ended, a stopped one still being killed included; a Retry under the floor after a failed read reads nothing new (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: sessionsRoots answers null while the registry has not been read, so no folders are named too early (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 P3 usage track MP10 round 1 (quality nits): accountIdForLegacy can compare the profile id without case, as the Windows composition asks; a reading clears an earlier failure (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP9 (394b09c7 code-quality review): once the registry load has run, sessionsRoots lists none for a registry missing or left unloaded, so the usage index is not held back for ever; before it has, it still waits (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 PR 3 P3.9 (rows 39, 42): readModelCatalogue runs a package's model list read behind the launch rule, before and after the wait for its CLI proof (WP1.60); tests/unit/providers/codex/model-catalogue.test.ts; WP2 PR 4 P4.4 (rows 55, 56): accountFolders, each live account's own folders with whose they are, null before the registry is read (WP1.2); tests/unit/main/account-folders-service.test.ts; WP2 PR 4 P4.5 (row 57): each launch kind named in its refusal, a remote background run refused (WP1.46); tests/unit/main/codex-background-launch.test.ts; WP2 PR 4 owner answers review fix pass (a831b860): the user's acknowledgement reaches the provider's sign-out for any account; a refusal for want of it records nothing; a legacy-linked Claude account is never checked or signed out by archive, re-activation or the old sign-in settle (WP1.2); tests/unit/providers/claude/claude-accounts-service.test.ts; WP2 PR 4 P4.6 second half (row 58; 59e44ec7): an archive runs the provider-neutral archive seam first and is refused when a hook fails (WP1.15, WP1.68); tests/unit/main/codex-web-archive.test.ts; WP2 PR 4 P4.7 fix pass 3 (2eb9f998): each provider's snapshot carries its in-use count, the count a switch-off is refused with (WP1.60); tests/unit/main/provider-in-use.test.ts; WP2 PR 4 P4.7 fix pass 4 (256bb133): after a refused switch-off a new snapshot is published each time that count moves, until nothing holds the provider (WP1.60); tests/unit/main/provider-in-use.test.ts; WP2 PR 4 P4.7 fix pass 6 (1d3d3a15): the in-use watch ends only once a snapshot carried 0; a snapshot that carries the provider above 0 follows its count again (WP1.60); tests/unit/main/provider-in-use.test.ts",
+      "evidence": "WP2 accounts service, created by WP2 (absent from the baseline); it names Codex only in comments: the unanswered answer that never counts as on, the yes recorded before a sign-in, the read-only check the Set up Codex page asks before it offers Use this sign-in (owner decision 2026-09-26, U2: reserve, ask the status, always drop, keep nothing), and the adoption marker that page reads (WP1.43); tests/wp1/account-lifecycle.test.ts; an unanswered provider never counts as the last one on (U3, WP1.5); tests/unit/main/codex-unanswered-service.test.ts; WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): readAccountUsage and streamAccountUsage, the plan section 3 matrix without the fresh read; nothing read for a provider that is off, not set up or unreadable, asked again before each account (WP1.60 enable/disable); tests/unit/main/provider-account-usage.test.ts; WP2 P3 usage track MP3 round-1 review fixes: the usage stream gives the event loop a turn before each account, and a realm the package refuses is an error with nothing read (WP1.60 enable/disable); tests/unit/main/provider-account-usage.test.ts; WP2 P3 usage track MP3 round-2 review fixes: each account of a usage stream is found again in the registry when its turn comes; archived or removed meanwhile is skipped, made inactive meanwhile reads nothing (WP1.60 enable/disable); tests/unit/main/provider-account-usage.test.ts; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the closed-account fresh read (eligibility, lease, last word before the spawn, pacing, reuse, single-flight, transient cutoff), launch, sign-in again, sign-out and lifecycle changes settle a read first (#49), the plan label recorded (WP1.41, WP1.60 enable/disable); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP7 round-1 review fixes (the scoped WP1.41 exception; ADR-022): one rule for what runs beside a read, the record asked again right before the spawn, and every read stopped at quit (WP1.41, WP1.60 enable/disable); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): sessionsRoots names each Codex realm folder's account and whether it is this computer's own home (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): reads start only on the page's own ask; a Retry reuses a reading under ten seconds old; a newer ask never joins a stopped read and a stopped read is no failure; the account and realm must be active at the spawn; a lifecycle change names a known account first (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution): accountIdForLegacy names the account a launch profile is linked to (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP8 round 3 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): a settle stops and waits for every read of the account whose chain has not ended, a stopped one still being killed included; a Retry under the floor after a failed read reads nothing new (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: sessionsRoots answers null while the registry has not been read, so no folders are named too early (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 P3 usage track MP10 round 1 (quality nits): accountIdForLegacy can compare the profile id without case, as the Windows composition asks; a reading clears an earlier failure (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP9 (394b09c7 code-quality review): once the registry load has run, sessionsRoots lists none for a registry missing or left unloaded, so the usage index is not held back for ever; before it has, it still waits (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 PR 3 P3.9 (rows 39, 42): readModelCatalogue runs a package's model list read behind the launch rule, before and after the wait for its CLI proof (WP1.60); tests/unit/providers/codex/model-catalogue.test.ts; WP2 PR 4 P4.4 (rows 55, 56): accountFolders, each live account's own folders with whose they are, null before the registry is read (WP1.2); tests/unit/main/account-folders-service.test.ts; WP2 PR 4 P4.5 (row 57): each launch kind named in its refusal, a remote background run refused (WP1.46); tests/unit/main/codex-background-launch.test.ts; WP2 PR 4 owner answers review fix pass (a831b860): the user's acknowledgement reaches the provider's sign-out for any account; a refusal for want of it records nothing; a legacy-linked Claude account is never checked or signed out by archive, re-activation or the old sign-in settle (WP1.2); tests/unit/providers/claude/claude-accounts-service.test.ts; WP2 PR 4 P4.6 second half (row 58; 59e44ec7): an archive runs the provider-neutral archive seam first and is refused when a hook fails (WP1.15, WP1.68); tests/unit/main/codex-web-archive.test.ts; WP2 PR 4 P4.7 fix pass 3 (2eb9f998): each provider's snapshot carries its in-use count, the count a switch-off is refused with (WP1.60); tests/unit/main/provider-in-use.test.ts; WP2 PR 4 P4.7 fix pass 4 (256bb133): after a refused switch-off a new snapshot is published each time that count moves, until nothing holds the provider (WP1.60); tests/unit/main/provider-in-use.test.ts; WP2 PR 4 P4.7 fix pass 6 (1d3d3a15): the in-use watch ends only once a snapshot carried 0; a snapshot that carries the provider above 0 follows its count again (WP1.60); tests/unit/main/provider-in-use.test.ts; 2.1.3-beta.26 (nubbymong/aicc_planning#509 follow-up): the page never starts a read any more; the slow background check of idle accounts asks the service for its idle readable accounts (backgroundUsageCandidates: provider on, signed in with its own sign-in, in a realm the app manages, nothing using the account), reads one through the same MP8 read (backgroundUsageRead: a usage read only, under the account's own lease, its helper's end waited for), and the page shows the kept reading whatever its age unless the session history holds a newer one (WP1.41, WP1.60 enable/disable); tests/unit/main/codex-usage-read.test.ts",
       "note": "provider-neutral code; the P14 hits are comments"
     },
     {
@@ -4241,6 +4261,16 @@
       "note": "walks the list of sessions directories it is handed; parsing unchanged"
     },
     {
+      "path": "src/main/usage/account-usage.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "replace",
+      "evidence": "2.1.3-beta.26 (nubbymong/aicc_planning#509 follow-up): the slow background usage check of idle accounts also reads another provider's idle accounts (Codex today) in the same queue, through ProviderUsageSource, which main wires to the accounts service; it compares no provider name (its queue entries carry a provider: prefix), and the Codex read stays the WP1.41 read in accounts-service.ts (a usage read only, under the account's own lease, its helper's end waited for); a failed Codex read pauses only its own pause key on the back-off ladder (WP1.41, WP1.60 enable/disable); tests/unit/account-usage-background-check.test.ts, tests/unit/main/codex-usage-read.test.ts",
+      "note": "matched since 2.1.3-beta.26 (nubbymong/aicc_planning#509 follow-up; was not matched); P14: the pause key 'Codex (chatgpt.com)' (a log label) and comments naming Codex as the provider read"
+    },
+    {
       "path": "src/main/watchdog/codex-patterns.ts",
       "predicates": [
         "P01",
@@ -4334,7 +4364,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); tests/unit/renderer/account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (nubbymong/aicc_planning#445, the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; tests/unit/renderer/account-usage-panel.test.tsx; tests/unit/renderer/account-usage-panel-streaming.test.tsx",
+      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); tests/unit/renderer/account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (nubbymong/aicc_planning#445, the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; tests/unit/renderer/account-usage-panel.test.tsx; tests/unit/renderer/account-usage-panel-streaming.test.tsx; 2.1.3-beta.25 (nubbymong/aicc_planning#507, #509, #510): the page has no Refresh and reads what main holds; a Codex card says what is used, keeps Read usage again in its menu, and an open session on it puts it In use (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel.test.tsx; tests/unit/renderer/account-usage-panel-streaming.test.tsx",
       "note": ""
     },
     {
@@ -4573,6 +4603,16 @@
       "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
+      "path": "src/renderer/components/RemoteRestartControl.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) component (src/renderer/components/RemoteRestartControl.tsx): the status strip's Restart menu for a tab through the session helper, with Restart Claude Code (or Codex) on its machine and Claude Code's one-click update offer; it names Codex only in comments, the CLI's name and the update rule coming from the provider's renderer descriptor. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
+      "note": "renderer presentation; no provider name compared"
+    },
+    {
       "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
       "predicates": [
         "P05",
@@ -4698,7 +4738,7 @@
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "WP2 commit 6c: a Codex launch runs on the session's saved Codex account or the Codex default, resolved by utils/launchAccount.ts and sent as providerAccountId, with this launch's acknowledgement where the account needs one (WP1.38, WP1.42, WP1.45); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 commit 6e: a transient install tab runs its command once; a Restart opens a plain shell (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session, and nothing is asked first while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): a one-shot line a Switch account left for the next start (utils/launchNote) is written dimmed as the start begins, control characters removed (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 1 (rows 61, 69): registers its live screen for the composer gate; a Plan mode Codex launch waits for the ready composer to type /plan, with a note if it never is (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 2 (row 69): the Plan mode note says Plan mode is not on and the session is read-only (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 3 (rows 36, 69): records the preset main says a Codex run launched with, and reads \"N% context left\" as the share left (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 4 (row 69): a launch that started nothing records no launched preset (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.13 round 1 (WP1.60): the tab reads pty:spawn's own refusal type, and an already-running refusal makes a toggle the screen shows on the saved one; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): the exit line names the code only when one is known (processExitLine), as a session under the bundled ConPTY can end before its code is known; tests/unit/renderer/terminalview-account-launch.test.tsx, tests/unit/renderer/spawn-exit-hold.test.ts, tests/unit/renderer/session-pty-exit-recorded.test.ts; WP2 PR 3 P3.16a main track round 1 (WP1.68): each mount sends its generation with the integrity report (N8); tests/unit/renderer/terminalview-integrity-generation.test.tsx; WP2 PR 4 P4.3 carrier (row 53, fc460f8f): the Ask prompt comment says a Codex Ask takes the question too (comment only) (WP1.68); tests/unit/main/codex-ask-carrier.test.ts",
+      "evidence": "WP2 commit 6c: a Codex launch runs on the session's saved Codex account or the Codex default, resolved by utils/launchAccount.ts and sent as providerAccountId, with this launch's acknowledgement where the account needs one (WP1.38, WP1.42, WP1.45); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 commit 6e: a transient install tab runs its command once; a Restart opens a plain shell (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session, and nothing is asked first while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): a one-shot line a Switch account left for the next start (utils/launchNote) is written dimmed as the start begins, control characters removed (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 1 (rows 61, 69): registers its live screen for the composer gate; a Plan mode Codex launch waits for the ready composer to type /plan, with a note if it never is (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 2 (row 69): the Plan mode note says Plan mode is not on and the session is read-only (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 3 (rows 36, 69): records the preset main says a Codex run launched with, and reads \"N% context left\" as the share left (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.8 round 4 (row 69): a launch that started nothing records no launched preset (WP1.68); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.13 round 1 (WP1.60): the tab reads pty:spawn's own refusal type, and an already-running refusal makes a toggle the screen shows on the saved one; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): the exit line names the code only when one is known (processExitLine), as a session under the bundled ConPTY can end before its code is known; tests/unit/renderer/terminalview-account-launch.test.tsx, tests/unit/renderer/spawn-exit-hold.test.ts, tests/unit/renderer/session-pty-exit-recorded.test.ts; WP2 PR 3 P3.16a main track round 1 (WP1.68): each mount sends its generation with the integrity report (N8); tests/unit/renderer/terminalview-integrity-generation.test.tsx; WP2 PR 4 P4.3 carrier (row 53, fc460f8f): the Ask prompt comment says a Codex Ask takes the question too (comment only) (WP1.68); tests/unit/main/codex-ask-carrier.test.ts; planning #508: the output parse no longer takes a context reading from a Claude Code or Codex session's terminal text, Codex's \"N% context left\" footer included; no session's text sets a context share (the status line is the only writer), and a context-shaped figure still triggers the cost and limit parse (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx, tests/unit/renderer/terminalview-account-launch.test.tsx",
       "note": "the Claude profile picker (shouldGateAccountChoice) stays Claude-only; a Codex launch resolves its own account through utils/launchAccount.ts"
     },
     {
@@ -5111,6 +5151,16 @@
       "note": "copy constant only"
     },
     {
+      "path": "src/renderer/components/terminal/contextPercent.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "planning #508: where the context meter takes its reading from. the status line is the only writer of a session's context reading, never its terminal text (a terminal-only session shows no context figure), and a status update sets the share, the tokens and the window as one (statusContextReading); its comments name Codex's footer and the share of 0 Codex sends on release (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx; tests/unit/renderer/context-meter-one-reading.test.tsx",
+      "note": "existing renderer module (WP2 PR 3 P3.8 round 3) that now names Codex in its comments; pure, no provider conditional"
+    },
+    {
       "path": "src/renderer/components/terminal/screenRegistry.ts",
       "predicates": [
         "P11"
@@ -5293,6 +5343,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 5 fix round 1 (nubbymong/aicc_planning#481): a helper tab's usage note in its provider's own words (remoteUsageNotShownText, by the tab's provider id as a key, never a name compared): a Codex session on a machine has no extra usage and its five-hour and weekly bars are Codex's own there, so its titles speak of the limits by model alone; Claude Code's are unchanged (WP1.68); tests/unit/renderer/session-status-strip-remote-usage.test.tsx",
       "note": "P11: the note's titles for a Codex session name Codex as the source of the bars beside it"
+    },
+    {
+      "path": "src/renderer/lib/remoteProgramRestart.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) module (src/renderer/lib/remoteProgramRestart.ts): Restart Claude Code (or Codex) on its machine, main first then the tab's Restart with its partner kept; the CLI's name is the descriptor's remoteSignInWords.cli and the update rule the descriptor's updateInstalledOnScreen (Codex gives none), so no provider name is compared. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
+      "note": "renderer presentation; pure but for the window door"
     },
     {
       "path": "src/renderer/lib/session-capabilities.ts",
@@ -5878,6 +5938,16 @@
       "disposition": "added",
       "evidence": "WP2 PR 3 P3.6 (rows 7 and 20; completion plan section 8): the account chips read the account's identity (a Claude chip by the one profile with its email, else the email override as before, design 19; a Codex session's chip by its registry account, else the provider default, the footer's label rule) (WP1.40, WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts",
       "note": "renderer presentation only; provider conditionals here are outside the WP1 core/shared AST rule scope"
+    },
+    {
+      "path": "src/renderer/utils/accountUsageGrid.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.20 (nubbymong/aicc_planning#445), first matched in 2.1.3-beta.25 (nubbymong/aicc_planning#510): the Account usage page groups its cards In use, Not in use and Not usable now; a registry account (Codex) is In use by its own signal, a live view from an open session (accountViewInUse), also when used up, and is never offered as the most room; its figures read as used (#507) and a window past its reset as 0% used (#509) (WP1.39); tests/unit/renderer/account-usage-grid.test.ts; tests/unit/renderer/account-usage-panel.test.tsx",
+      "note": ""
     },
     {
       "path": "src/renderer/utils/bootGates.ts",
@@ -7577,6 +7647,16 @@
       "note": "never part of the unit suite: the default vitest config takes no live file"
     },
     {
+      "path": "tests/live/remote-logind.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #489) live file (tests/live/remote-logind.live.ts): SSH Persistent through the session helper where logind ends a login's processes at its end (an exec kept open for each holder, SSH Persistent not kept), in the dispatch-only remote_helper_e2e job; it names Codex only in its header, among the shapes it cannot reach (a real Claude Code or Codex tab's next start carrying on its conversation). No legacy Codex surface (WP1.68); tests/live/remote-logind.live.ts",
+      "note": ""
+    },
+    {
       "path": "tests/live/remote-paste.live.ts",
       "predicates": [
         "P04",
@@ -7589,6 +7669,16 @@
       "note": ""
     },
     {
+      "path": "tests/live/remote-restart.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) live file (tests/live/remote-restart.live.ts): Restart Claude Code on its machine for a kept tab through the session helper (the session ended, the CLI launched again in a new holder on its conversation), in the dispatch-only remote_helper_e2e job; it names Codex for the version a Check reads and among the shapes it cannot reach (a Codex restart). No legacy Codex surface (WP1.68); tests/live/remote-restart.live.ts",
+      "note": ""
+    },
+    {
       "path": "tests/live/remote-review.live.ts",
       "predicates": [
         "P04",
@@ -7598,6 +7688,26 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 (nubbymong/aicc_planning#446) live file (tests/live/remote-review.live.ts): probes PV1 and PV2 through the app's own code against a Linux host (the run mode with no terminal, the review argv with the prompt on stdin and JSON events out, the host read byte for byte equal to review-diff.ts here), the gate they decide (the app build's REMOTE_REVIEW_PROVEN entry by architecture, which a host line's PASS prints), and one codex_review from a Claude Code tab through the relay, run on the machine; dispatch-only remote-helper-e2e job and host lines (WP1.38, WP1.68)",
       "note": "never part of the unit suite: the default vitest config takes no live file"
+    },
+    {
+      "path": "tests/live/remote-sudo.live.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #488) live file (tests/live/remote-sudo.live.ts): sudo in a post-connect command answered through the session helper with the config's saved sudo password, and a Terminal only tab's container entered through it, in the dispatch-only remote_helper_e2e job; it names Codex only in its header, among the shapes it cannot reach (a real Claude Code or Codex after the command: a stand-in CLI runs there). No legacy Codex surface (WP1.68); tests/live/remote-sudo.live.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/account-usage-background-check.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (nubbymong/aicc_planning#509 follow-up): new test of the slow background usage check: who is queued, its pace, the whole-queue 429 pause, a 401 or 403 held until a sign-in, the estimate card, the pause files, and idle Codex accounts read in the same queue through a fake ProviderUsageSource, a Codex failure pausing Codex reads alone (WP1.41, WP1.60 enable/disable); tests/unit/account-usage-background-check.test.ts",
+      "note": "P13: the Codex accounts in the same queue, through a fake source"
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",
@@ -9700,6 +9810,16 @@
       "note": "created by the 2.1.3-beta.14 section C9 fixer; electron and the accounts service are faked: no process, no folder, no network"
     },
     {
+      "path": "tests/unit/main/remote-kept-sessions-handlers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (planning #498): the handler test gains Restart Claude Code (or Codex) on its machine through the IPC door (bad ids and a stranger refused); it names Codex only in a comment. No legacy Codex surface (WP1.68); tests/unit/main/remote-kept-sessions-handlers.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/review-provider-off.test.ts",
       "predicates": [
         "P04",
@@ -10135,6 +10255,26 @@
       "disposition": "added",
       "evidence": "new 2.1.1-beta.2 test (tests/unit/main/usage-account-folders-complete.test.ts): the account folder list waits while an account's folder cannot be found yet and names every folder once found; the wait is bounded, after which the list goes without that folder and says so once, a later list neither waits for it nor says so again, and an account archived while the list waits is not waited for (WP1.33); tests/unit/main/usage-account-folders-complete.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/usage-checker.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (nubbymong/aicc_planning#509 follow-up): new test of the usage checker's pace and per-entry pause; one case names a second queue entry codex to show that a pause holds only its own entries (WP1.41); tests/unit/main/usage-checker.test.ts",
+      "note": "P13: the id codex of one queue entry"
+    },
+    {
+      "path": "tests/unit/main/usage-rate-limit.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (nubbymong/aicc_planning#509 follow-up): the back-off ladder's cases; one case pauses the Codex pause key after a failed read, with its own log lines (WP1.41); tests/unit/main/usage-rate-limit.test.ts",
+      "note": "P13: the Codex pause key of a failed read"
     },
     {
       "path": "tests/unit/main/watchdog/codex-remote-watchdog.test.ts",
@@ -10882,7 +11022,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex hook event from another machine keeps only its kind, conversation and turn, tool and call ids, each of its own shape (hostile fields dropped), the attention mark reads them, and a status becomes the tab's status line as the local tail shows one, a hostile one showing none of it (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 (nubbymong/aicc_planning#481) test: a Codex hook event from another machine keeps only its kind, conversation and turn, tool and call ids, each of its own shape (hostile fields dropped), the attention mark reads them, and a status becomes the tab's status line as the local tail shows one, a hostile one showing none of it (WP1.38, WP1.68); tests/unit/providers/codex/remote-signals.test.ts; planning #508: a status's token count is the tokens in the window the share is measured from, and none without a window (WP1.68); tests/unit/providers/codex/remote-signals.test.ts",
       "note": "P04: the sessions folder of a hook event's transcript path, which the test checks never reaches the app"
     },
     {
@@ -11106,7 +11246,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.5 fix round 1 (item B, thesis 4) test (tests/unit/providers/codex/telemetry-bounded-reads.test.ts): a claim reads a large rollout's head and tail only, a poll reads only what the rollout gained and nothing while it is quiet, a gain past one step is read from the start again within the bound, a conversation another session holds is not walked for every second, and no link or junction is followed to a new rollout (WP1.68); WP2 PR 3 P3.10: a conversation another watcher holds is read beside it (the second tab shows its figures) (WP1.68); tests/unit/providers/codex/telemetry-bounded-reads.test.ts",
+      "evidence": "new WP2 PR 3 P3.5 fix round 1 (item B, thesis 4) test (tests/unit/providers/codex/telemetry-bounded-reads.test.ts): a claim reads a large rollout's head and tail only, a poll reads only what the rollout gained and nothing while it is quiet, a gain past one step is read from the start again within the bound, a conversation another session holds is not walked for every second, and no link or junction is followed to a new rollout (WP1.68); WP2 PR 3 P3.10: a conversation another watcher holds is read beside it (the second tab shows its figures) (WP1.68); tests/unit/providers/codex/telemetry-bounded-reads.test.ts; planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-bounded-reads.test.ts",
       "note": "created by WP2 PR 3 P3.5 fix round 1"
     },
     {
@@ -11118,7 +11258,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.5 (row 38) test (tests/unit/providers/codex/telemetry-claim-anywhere.test.ts): the status line's claim finds a new rollout after midnight UTC and by the local date, a resumed conversation by its id wherever it is (never on its file name alone, never a sibling's new rollout), the conversation the resume picker opened once it grows, and a picker launch waits for the user (WP1.68); WP2 PR 3 P3.10: a pick or resume by id of a conversation another tab holds is read beside it and reported as shared; the holder letting go changes nothing (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts",
+      "evidence": "new WP2 PR 3 P3.5 (row 38) test (tests/unit/providers/codex/telemetry-claim-anywhere.test.ts): the status line's claim finds a new rollout after midnight UTC and by the local date, a resumed conversation by its id wherever it is (never on its file name alone, never a sibling's new rollout), the conversation the resume picker opened once it grows, and a picker launch waits for the user (WP1.68); WP2 PR 3 P3.10: a pick or resume by id of a conversation another tab holds is read beside it and reported as shared; the holder letting go changes nothing (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts; planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-claim-anywhere.test.ts",
       "note": "created by WP2 PR 3 P3.5"
     },
     {
@@ -11130,7 +11270,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.5 final round test (tests/unit/providers/codex/telemetry-claim-identity.test.ts): when the claimed rollout identity could not be recorded at the claim (its lstat failing, simulated), the first read records it, so the claim is kept and followed rather than let go and taken again on every read (WP1.68)",
+      "evidence": "new WP2 PR 3 P3.5 final round test (tests/unit/providers/codex/telemetry-claim-identity.test.ts): when the claimed rollout identity could not be recorded at the claim (its lstat failing, simulated), the first read records it, so the claim is kept and followed rather than let go and taken again on every read (WP1.68); planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-claim-identity.test.ts",
       "note": "created by WP2 PR 3 P3.5 final round; fs is mocked to fail one lstat of the rollout"
     },
     {
@@ -11142,7 +11282,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/providers/codex/telemetry-duration.test.ts): a Codex session's Duration is its conversation's running time (the app's launches of it, kept by main, from the launch or the picker's choice to the watch's end), plus the turns the rollout records as completed in the time main did not see (the recorded 0.155.1 rollout), each only for its part inside that time; a claim let go settles and clears it (WP1.68); WP2 PR 3 P3.10: two tabs on one conversation both show its Duration, the time they both ran it counted once, one keeper at a time (WP1.68); tests/unit/providers/codex/telemetry-duration.test.ts; WP2 PR 3 P3.16a main track (WP1.68): the Restart mid-count and the tab beside an incomplete count; tests/unit/providers/codex/telemetry-duration.test.ts",
+      "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/providers/codex/telemetry-duration.test.ts): a Codex session's Duration is its conversation's running time (the app's launches of it, kept by main, from the launch or the picker's choice to the watch's end), plus the turns the rollout records as completed in the time main did not see (the recorded 0.155.1 rollout), each only for its part inside that time; a claim let go settles and clears it (WP1.68); WP2 PR 3 P3.10: two tabs on one conversation both show its Duration, the time they both ran it counted once, one keeper at a time (WP1.68); tests/unit/providers/codex/telemetry-duration.test.ts; WP2 PR 3 P3.16a main track (WP1.68): the Restart mid-count and the tab beside an incomplete count; tests/unit/providers/codex/telemetry-duration.test.ts; planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-duration.test.ts",
       "note": "created by WP2 PR 3 P3.7; real files in a temp folder, no Codex process"
     },
     {
@@ -11154,7 +11294,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.10 test (tests/unit/providers/codex/telemetry-exact-claim.test.ts): the exact claim from a hook: confirms, corrects, follows a TUI switch, reads a held conversation beside its holder, refuses anything outside the realm's real day folders or whose name and session_meta disagree, and refutes other sessions' inferred claims (WP1.68); tests/unit/providers/codex/telemetry-exact-claim.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/providers/codex/telemetry-exact-claim.test.ts",
+      "evidence": "new WP2 PR 3 P3.10 test (tests/unit/providers/codex/telemetry-exact-claim.test.ts): the exact claim from a hook: confirms, corrects, follows a TUI switch, reads a held conversation beside its holder, refuses anything outside the realm's real day folders or whose name and session_meta disagree, and refutes other sessions' inferred claims (WP1.68); tests/unit/providers/codex/telemetry-exact-claim.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/providers/codex/telemetry-exact-claim.test.ts; planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-exact-claim.test.ts",
       "note": "created by WP2 PR 3 P3.10"
     },
     {
@@ -11167,7 +11307,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/providers/codex/telemetry-lines.test.ts): a Codex session's lines changed, counted from the completed FileChange edits its rollout records (P3.1 evidence answer 5; the recorded 0.153.4 and 0.155.1 edit fixtures), over the whole conversation, on every status line update and cleared when a claim is let go; the edits between a large rollout's head and tail counted in the background, bounded, identity-checked and dropped once stale (WP1.68)",
+      "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/providers/codex/telemetry-lines.test.ts): a Codex session's lines changed, counted from the completed FileChange edits its rollout records (P3.1 evidence answer 5; the recorded 0.153.4 and 0.155.1 edit fixtures), over the whole conversation, on every status line update and cleared when a claim is let go; the edits between a large rollout's head and tail counted in the background, bounded, identity-checked and dropped once stale (WP1.68); planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-lines.test.ts",
       "note": "created by WP2 PR 3 P3.7; real files in a temp folder, no Codex process; fs.promises.open is gated in one test"
     },
     {
@@ -11191,7 +11331,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.7 review follow-up test (tests/unit/providers/codex/telemetry-settle-reject.test.ts), reworked after CI at 427807fb: keeping a run's running time that throws is logged, the status line still updates, and neither the watch nor its end throws (WP1.68); WP2 PR 3 fixer 9 A2 (row 36): one warning for three failed keeps, and the once-per-run case (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; WP2 PR 3 fixer 10 (ADR-009 D4, row 36): a large rollout's run whose keep fails, works and fails again while its count runs is warned of twice, and one watch that lets its claim go and claims again warns again (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts",
+      "evidence": "new WP2 PR 3 P3.7 review follow-up test (tests/unit/providers/codex/telemetry-settle-reject.test.ts), reworked after CI at 427807fb: keeping a run's running time that throws is logged, the status line still updates, and neither the watch nor its end throws (WP1.68); WP2 PR 3 fixer 9 A2 (row 36): one warning for three failed keeps, and the once-per-run case (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; WP2 PR 3 fixer 10 (ADR-009 D4, row 36): a large rollout's run whose keep fails, works and fails again while its count runs is warned of twice, and one watch that lets its claim go and claims again warns again (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts",
       "note": "created by WP2 PR 3 P3.7; the running-time store is replaced by vi.mock to throw on demand; real files in a temp folder, no Codex process"
     },
     {
@@ -11203,7 +11343,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.5 test (tests/unit/providers/codex/telemetry-symlink-real.test.ts): a Codex session started in a real symlinked folder is claimed by its real path (WP1.68)",
+      "evidence": "new 2.1.3-beta.5 test (tests/unit/providers/codex/telemetry-symlink-real.test.ts): a Codex session started in a real symlinked folder is claimed by its real path (WP1.68); planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-symlink-real.test.ts",
       "note": "created by the 2.1.3-beta.5 accounts and sessions track; makes a real symlink in a temp folder, no Codex process"
     },
     {
@@ -11215,7 +11355,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.5 test (tests/unit/providers/codex/telemetry-symlinked-folder.test.ts): a rollout that records the real folder of a symlinked session folder is claimed, and a folder that cannot be resolved is not (WP1.68)",
+      "evidence": "new 2.1.3-beta.5 test (tests/unit/providers/codex/telemetry-symlinked-folder.test.ts): a rollout that records the real folder of a symlinked session folder is claimed, and a folder that cannot be resolved is not (WP1.68); planning #508: its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-symlinked-folder.test.ts",
       "note": "created by the 2.1.3-beta.5 accounts and sessions track; the real-path lookup is a stand-in, no link and no Codex process"
     },
     {
@@ -11241,7 +11381,7 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP1.58/WP1.68: every watch is handed its realm sessions folder (the auth-module mock is gone with the module, WP2 commit 6g); a watch with no folder reads nothing even with CODEX_HOME pointing at a matching transcript; parsing cases retained; adapted in place: tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP2: new cases for the allowance from the fixture and from an info-null-only rollout, the pre-response update, the allowance kept when the newest event has none, several limits, validated legacy fields, an out-of-range reset time, no usage fields without rate limits, and no-reading once at the 30 s give-up only (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): the session records its allowance by its sessions folder only, and a throwing recorder never stops the updates (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track, MP1/MP2 review fixes: the rate-limit field and NaN-guard cases now go through the allowance, plus the Date-edge case (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP3 round-1 review fixes: the live figure is forgotten when the session stops (WP1.68); tests/unit/providers/codex/telemetry.test.ts",
+      "evidence": "WP1.58/WP1.68: every watch is handed its realm sessions folder (the auth-module mock is gone with the module, WP2 commit 6g); a watch with no folder reads nothing even with CODEX_HOME pointing at a matching transcript; parsing cases retained; adapted in place: tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP2: new cases for the allowance from the fixture and from an info-null-only rollout, the pre-response update, the allowance kept when the newest event has none, several limits, validated legacy fields, an out-of-range reset time, no usage fields without rate limits, and no-reading once at the 30 s give-up only (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): the session records its allowance by its sessions folder only, and a throwing recorder never stops the updates (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track, MP1/MP2 review fixes: the rate-limit field and NaN-guard cases now go through the allowance, plus the Date-edge case (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP3 round-1 review fixes: the live figure is forgotten when the session stops (WP1.68); tests/unit/providers/codex/telemetry.test.ts; planning #508: the status line's token count is the tokens in the window the share is measured from, not the cumulative input (WP1.68); tests/unit/providers/codex/telemetry.test.ts",
       "note": ""
     },
     {
@@ -11332,6 +11472,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/claude-remote-resume.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #489 review) test: a Claude Code tab through the remote session helper resumes the conversation its hook events named, by its id, only in the folder it ran in, and a save writes it; Codex is named only as the provider that already resumes by id, nothing of Codex is started (WP1.38, WP1.68); tests/unit/remote-helper/claude-remote-resume.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
       "predicates": [
         "P13"
@@ -11376,6 +11526,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 1.2 test (aicc_planning#437, its second fix round): a real Node process stands in for ssh, closes its output, then exits 3; the bridge stream keeps that exit status, so a kept tab whose holder is gone says so at its first try; its child's HOME, USERPROFILE, APPDATA, LOCALAPPDATA, CLAUDE_CONFIG_DIR and CODEX_HOME all point at its own temp folder; no provider name compared (WP1.68); tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
       "note": "P04 and P13: the child's CODEX_HOME isolation only; nothing of Codex started; HOST QUARANTINE (CI and VM only)"
+    },
+    {
+      "path": "tests/unit/remote-helper/machines-logind.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.19 test, changed 2.1.3-beta.26 (planning #489 review): the card's note for SSH Persistent tabs on a machine whose logind gave the Check no answer names a Codex one there as not kept; nothing of Codex is started (WP1.68); tests/unit/remote-helper/machines-logind.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/remote-helper/machines.test.ts",
@@ -11509,6 +11669,18 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/restart-program.test.ts",
+      "predicates": [
+        "P07",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) test (tests/unit/remote-helper/restart-program.test.ts): a kept or clock tab's CLI restarted on its machine ends its session there and launches again on its conversation, never attaching to the kept holder; refusals for a plain terminal and a CLI not shown yet. Names Codex only in the action's words. No legacy Codex surface (WP1.68); tests/unit/remote-helper/restart-program.test.ts",
+      "note": "FakeSsh and FakeHolder: no process, no network"
+    },
+    {
       "path": "tests/unit/remote-helper/route-helper-only.test.ts",
       "predicates": [
         "P08",
@@ -11517,6 +11689,49 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.25 plan phase 2 (nubbymong/aicc_planning#481) test: the route for a helper-only (Codex) tab against every reason the helper cannot take it, never the usual path, each with its step (WP1.38, WP1.68); tests/unit/remote-helper/route-helper-only.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-password.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #487) test: the route of a Claude Code or Codex SSH tab whose config keeps a password, through the remote session helper with the app's askpass where its sign-in can run, and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) with the reason it cannot run; the Add list offers such a config by the same rule (WP1.38, WP1.68); tests/unit/remote-helper/route-password.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-persistent.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.19 test, changed 2.1.3-beta.26 (planning #489 review): the route of an SSH Persistent tab by its machine's logind read; the card's note names a Codex one as not kept where logind gave no answer; nothing of Codex is started (WP1.38, WP1.68); tests/unit/remote-helper/route-persistent.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-plain-terminal.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (nubbymong/aicc_planning#485) test: the route and launch of a plain terminal (a Terminal only tab or a partner terminal) through the remote session helper, including a helper-only (Codex) config's plain terminals, which go through the helper as any plain terminal does (WP1.38, WP1.68); tests/unit/remote-helper/route-plain-terminal.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-post-connect-cli.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (nubbymong/aicc_planning#486) test: the route and launch of a Claude Code or Codex SSH tab whose config has a post-connect command, run as a pre-launch step in its login shell through the remote session helper (ADR-030 D8), and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) (WP1.38, WP1.68); tests/unit/remote-helper/route-post-connect-cli.test.ts",
       "note": ""
     },
     {
@@ -11672,6 +11887,17 @@
       "note": "created by WP2 PR 3 P3.16b follow-up; the P05 hits are the settings fixture (codexEnabled)"
     },
     {
+      "path": "tests/unit/renderer/ai-usage-popover-terminal-only.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new planning #508 fix round test: the AI usage popover reads a session's 5h and 7d only from an agent session, so a terminal-only tab (no provider reads as Claude) is neither the Claude card's nor the Codex card's session, whether it is active, newest, or stored with provider codex; no provider name compared (WP1.68); tests/unit/renderer/ai-usage-popover-terminal-only.test.tsx",
+      "note": "P05 and P13: the settings fixture's codexEnabled and the codex provider value of the fixture sessions only"
+    },
+    {
       "path": "tests/unit/renderer/ai-usage-popover-weekly-only.test.tsx",
       "predicates": [
         "P05",
@@ -11761,6 +11987,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.25 plan phase 7 (the user-facing sweep, nubbymong/aicc_planning#481) test: the Settings help, app-knowledge, the tips library, the Feature Guide cards, README and the Hello Codex launch page say that a Codex config runs on a Linux machine through the session helper on an account signed in on that machine, and no longer say Restart on a helper tab starts a new conversation or list Codex sessions as not through the helper (WP1.68); tests/unit/renderer/beta25-release-copy.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/beta26-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 user-facing surface sweep (nubbymong/aicc_planning#507, #508, #509, #487, #498) test: the beta.26 changelog entry names the Account usage page as the app does and drops the superseded lapsed-account sentence, and the Feature Guide reference, the Machines tour step, the user guide and the README say where the context meter, cost and limit bars come from and what the remote session helper now carries, with a Codex session on a machine whose logind gave no answer going through the helper not kept (WP1.68); tests/unit/renderer/beta26-release-copy.test.ts",
+      "note": "created by the 2.1.3-beta.26 surface sweep"
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -12129,6 +12365,16 @@
       "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)"
     },
     {
+      "path": "tests/unit/renderer/commandbar-ssh-partner-connecting.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (nubbymong/aicc_planning#485) review fix round: the command bar partner test first names Codex, in a comment: a partner start through the helper that started nothing (a Codex config's partner on password sign-in, for example) is not counted as at its shell; comment-level mention only, no Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/conductor-mcp-canvas-card.test.tsx",
       "predicates": [
         "P13"
@@ -12168,6 +12414,17 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/context-meter-one-reading.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "planning #508: one status line update sets the context meter's share, tokens and window together; a window missing for one update keeps the last good reading; the share of 0 Codex sends on release needs no window; the strip and the sidebar card show the same figure, a real 100 against its window shows as full, a window of 0 is no window, and Codex's rollout and helper mappers send the tokens in the window beside the share (WP1.68); tests/unit/renderer/context-meter-one-reading.test.tsx",
       "note": ""
     },
     {
@@ -12361,6 +12618,16 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/kept-by-helper-wording.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.19 section 1.2 test, changed 2.1.3-beta.26 (planning #489 review): the header pill and the persistence chip of a tab through the helper that is held by a connection or not kept; a Codex one is named in a test name only, nothing of Codex is started (WP1.68); tests/unit/renderer/kept-by-helper-wording.test.tsx",
       "note": ""
     },
     {
@@ -12775,6 +13042,26 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/remote-machines-accounts.test.tsx",
       "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
+      "path": "tests/unit/renderer/remote-machines-section.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.26 (planning #498): the Machines card names the Claude Code and Codex versions its last Check found (shown only); the test gains that line, with Codex's version alone too. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-machines-section.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/remote-restart-control.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) test (tests/unit/renderer/remote-restart-control.test.tsx): the strip's Restart menu for a tab through the session helper, Restart Claude Code (or Codex) on its machine asking main first, and the one-click update offer for Claude Code only (none for a Codex tab, by the descriptor's rule). No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
@@ -13323,7 +13610,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "WP2 commit 6c launch path and restart menu (WP1.42); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session; no sign-in question, account picker or Connecting card while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): the Switch account note is said once, dimmed, without control characters (WP1.68); WP2 PR 3 P3.8 round 1 (rows 61, 69) added the Plan mode wait and screen registration cases (WP1.68); WP2 PR 3 P3.8 round 2: the Plan mode note case (WP1.68); WP2 PR 3 P3.8 round 3 added the launched-preset and context-left cases (WP1.68); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): an exit with no known code reads \"[Process exited]\"; tests/unit/renderer/terminalview-account-launch.test.tsx",
+      "evidence": "WP2 commit 6c launch path and restart menu (WP1.42); tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): a refused restore or Restart says why in the tab and keeps the session; no sign-in question, account picker or Connecting card while the provider is off; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.6 (row 22): the Switch account note is said once, dimmed, without control characters (WP1.68); WP2 PR 3 P3.8 round 1 (rows 61, 69) added the Plan mode wait and screen registration cases (WP1.68); WP2 PR 3 P3.8 round 2: the Plan mode note case (WP1.68); WP2 PR 3 P3.8 round 3 added the launched-preset and context-left cases (WP1.68); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): an exit with no known code reads \"[Process exited]\"; tests/unit/renderer/terminalview-account-launch.test.tsx; planning #508: the P3.8 round 3 footer test now expects no context reading from Codex's \"100% context left\" (a Codex session reads its status line alone) (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx",
       "note": "drives the real TerminalView launch path"
     },
     {
@@ -13335,6 +13622,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.15 section A1 test (aicc_planning#394) (tests/unit/renderer/terminalview-console-repaint.test.tsx): on Windows a plain terminal's output goes through the console repaint aligner and each size the view sends tells it first; a held terminal's replay at the holder's size is written as it came and the fit after it tells the aligner; a local Codex session (the console host the app ships) and macOS and Linux write straight into the terminal (WP1.68)",
       "note": "created by 2.1.3-beta.15 section A1; the real TerminalView with a stand-in aligner, nothing started"
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "planning #508: the real TerminalView takes no context reading from a Claude Code or Codex terminal's text (an agent's \"100% used\", Codex's \"N% context left\" footer); a terminal-only session's text sets no share either, and a context-shaped figure still triggers the cost parse (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",
@@ -13880,6 +14177,26 @@
       "resolvedEvidence": "WP1.58 landed in WP2 commit 6g: the fake no longer names Codex; tests/wp1/legacy-codex-retired.test.ts asserts it carries no codex block"
     },
     {
+      "path": "tests/unit/shared/app-knowledge-password-sign-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #487) test: the user-facing text for password sign-in through the remote session helper (the Settings switch text, How remote tabs work, the Machines section, the known issues with their workarounds, the tip, the user guide and the host sign-in notice) no longer lists it as not through the helper, and names each gap that ships (WP1.68); tests/unit/shared/app-knowledge-password-sign-in.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (nubbymong/aicc_planning#486) review fix round test: the user-facing text for a Claude Code or Codex session whose config has a post-connect command through the remote session helper gives the ; true workaround for a harmless failure (a known issue, the Machines section, the Settings switch text, the route line and the tip), and the route line says a Codex session starts nothing where such a command keeps the usual SSH path (WP1.68); tests/unit/shared/app-knowledge-post-connect-cli.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/shared/app-knowledge.test.ts",
       "predicates": [
         "P04",
@@ -13888,6 +14205,16 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "existing test retained; its cases are unchanged; WP2 PR 3 P3.10 round 1 (S2): two cases added, the Session Watchdog guide covers Codex sessions under the one switch and says what differs, and Codex's one-time hooks review is explained (what to choose, what declining costs, how to trust later) (WP1.33); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.33): cases added for the round's fixes; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.33): cases added for the round's fixes; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.35): the overload backoff wording; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.35): the Codex extra CLI arguments sentence; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.11 round 1 (the text) (WP1.35): the round-1 wording of the Codex extra CLI arguments sentence; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.35): the P3.12 sentences, and nothing still says Codex conversations are not indexed; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 (rows 70, 71) (WP1.35): the Alt+V tip and Feature Guide line, the Windows sandbox known issue and its tip; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.35): the scoped Alt+V, sandbox known-issue and tip texts, and the tip's platforms; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 2 (the round 1 spec, code-quality and ADR-009 pass 2 findings) (WP1.35): the command named, and that both supported CLIs list it in their slash popup; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 3 (the VM at 98455d52) (WP1.35): the known issue for a tab left open after Codex quits; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 4 (the rounds 2-3 reviews and the P3.16a ADR-009 lenses) (WP1.35): the sandbox command's scope and the stuck tab; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 5 (the round 4 reviews) (WP1.35): the unanswered prompt and the close-the-tab advice, and no claim about a No; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 9 (gate 3, spec item 3, F2, row 42): the Sentinel section says at most three analyses in all (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 11 (ADR-009 lens D round 2 finding 5, gate 3 F11, row 42): the Sentinel section and the What's New line on a downgrade are pinned (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 12 (gate 3 F14 and F15, row 42): the Sentinel section and the What's New line pinned as reworded (the newest one checked; Claude Code, with Codex working the same way) (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 13 (gate 3 F16, row 42): the Sentinel section and the What's New line pinned as reworded (once that analysis is done; Re-run again) (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 ADR-009 round 2 (29df3867): changed by the pass's fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 VM checkpoint fixes (5e5d0478), review fixes (3e9ae9d6): changed by those fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 review fixes (988e02a0, 1e06a073): changed by those fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 (4bf3d0ac, 103a5b7b): the P4.11 sweep's copy pins (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 review (2cf39a0b, 1948b98a): the P4.11 review pins: the filter sentence, the 2.1.1 lines, the README image, the privacy reads (naming .codex/config.toml) and the first-launch known issue (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 (c1c34f1f): changed by those commits (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.7 fix pass 2: the privacy policy's Run all paragraph pinned (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP1.33 mapping: WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: the release record is held to saying the README images are not yet recaptured and await the owner's approval; WP1.33 mapping: the 2.1.1-beta.2 surfaces (WP1.35): five cases added (the entry lists each guarantee in plain ASCII; the review line and the handler line claim no more than their own flags and channels; the Claude Code extra CLI arguments rule and how to give a folder or a value; a Claude session whose account is gone; each new known issue carries its workaround), and the PR 4 What's New pin names Haiku 5.5; tests/unit/shared/app-knowledge.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/claude-update-notice.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #498) test (tests/unit/shared/claude-update-notice.test.ts): Claude Code's Update installed notice read from the footer under the prompt box only; a Codex tab reads none, its descriptor giving no rule. No legacy Codex surface (WP1.68); tests/unit/shared/claude-update-notice.test.ts",
       "note": ""
     },
     {
@@ -13997,6 +14324,26 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/remote-logind-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #489) test, changed by its review: the user-facing text for SSH Persistent tabs on a machine whose logind ends your processes at logout (the Feature Guide, the switch text, the route points, the tip and the user guide), a Codex session named where it goes through the helper not kept, and no surface naming UsePAM (WP1.68); tests/unit/shared/remote-logind-surfaces.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/remote-sudo-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.26 (planning #488 review) test: the user-facing text for sudo and containers through the remote session helper (the Settings switch text, How remote tabs work, the Machines section, the known issue with its workaround, the tip and the user guide) says what the route does: a sudo called by name answered once, a sudo not called by name keeping the usual SSH path while a Codex session goes through the helper all the same, a Terminal only tab in a container going through, and only a Claude Code or Codex session in a container not through the helper yet (WP1.68); tests/unit/shared/remote-sudo-surfaces.test.ts",
       "note": ""
     },
     {

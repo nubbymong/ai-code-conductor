@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   removeWebSession: vi.fn(),
   readProfileCredentialStamp: vi.fn((_id: string) => ({ stamp: '1:2', signedIn: true })),
   claudeOn: vi.fn<() => boolean>(() => true),
-  readAllProfileAuthInfo: vi.fn(() => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
+  readAllProfileAuthInfo: vi.fn((_opts?: { quiet?: boolean }) => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
   /** Awaited by the scripted source before each account, per call (index). */
   holds: [] as (Promise<void> | undefined)[],
 }))
@@ -49,14 +49,20 @@ const fetchAllAccountsUsageStreaming = vi.fn(async (onResult: (u: AccountUsage) 
   }
 })
 const knownUsageLabels = vi.fn(() => ['5h', 'Weekly', 'Fable'])
+const heldAll = vi.fn(async (..._a: unknown[]) => [] as AccountUsage[])
+const heldOne = vi.fn(async (..._a: unknown[]) => null as AccountUsage | null)
+const backgroundCheck = vi.fn(async (..._a: unknown[]) => null)
 /** nubbymong/aicc_planning#445 (review F1): each profile's newest figure, stale. */
 const lastKnownUsage = vi.fn((): AccountUsage[] => [{ ...usage('p1'), stale: true, fetchedAt: 5 }])
 vi.mock('../../../src/main/usage/account-usage', () => ({
-  fetchAllAccountsUsage: vi.fn(), fetchAccountUsage: vi.fn(),
+  // nubbymong/aicc_planning#509: the page's channels read what main holds;
+  // the background check (fetchAccountUsage) must never be reached from them.
+  allAccountsUsageNow: (...a: unknown[]) => heldAll(...a), accountUsageNow: (...a: unknown[]) => heldOne(...a),
+  fetchAccountUsage: (...a: unknown[]) => backgroundCheck(...a),
   knownUsageLabels: () => knownUsageLabels(),
   lastKnownUsage: () => lastKnownUsage(),
   claudeAccountDataAllowed: () => h.claudeOn(),
-  fetchAllAccountsUsageStreaming: (cb: (u: AccountUsage) => void, opts?: { shouldContinue?: () => boolean }) => fetchAllAccountsUsageStreaming(cb, opts),
+  streamAccountsUsageNow: (cb: (u: AccountUsage) => void, opts?: { shouldContinue?: () => boolean }) => fetchAllAccountsUsageStreaming(cb, opts),
 }))
 vi.mock('../../../src/main/account-profiles', async () => {
   // The real error class and sentence, which the handlers compare against.
@@ -74,7 +80,7 @@ vi.mock('../../../src/main/claude-account-identity', () => ({
   getAccountIdentity: vi.fn(), getDefaultAccountEmail: vi.fn(),
   getWatchedProfileId: vi.fn(), isProfileInUseByLiveSession: (id: string) => h.inUse(id), sessionsOnProfile: () => [],
 }))
-vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: () => h.readAllProfileAuthInfo() }))
+vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: (opts?: { quiet?: boolean }) => h.readAllProfileAuthInfo(opts) }))
 vi.mock('../../../src/main/debug-logger', () => ({ logError: vi.fn(), logInfo: vi.fn() }))
 vi.mock('../../../src/main/account-web/sign-in', () => ({ clearWebSession: (id: string) => h.clearWebSession(id) }))
 vi.mock('../../../src/main/account-web/session-store', () => ({ removeWebSession: h.removeWebSession }))
@@ -116,6 +122,9 @@ beforeEach(() => {
   emit.length = 0
   produced.length = 0
   fetchAllAccountsUsageStreaming.mockClear()
+  heldAll.mockClear()
+  heldOne.mockClear()
+  backgroundCheck.mockClear()
   h.inUse.mockReset().mockImplementation(() => false)
   h.safeTeardownProfile.mockClear()
   h.clearWebSession.mockReset().mockImplementation(async () => {})
@@ -130,6 +139,21 @@ beforeEach(() => {
 
 // Look up per call: handlers are registered in beforeEach, after module load.
 const runStream = (ev: any, arg: any) => handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL_STREAM)!(fromApp(ev), arg)
+
+describe('the page never starts a background check (nubbymong/aicc_planning#509)', () => {
+  it('fetchAll, fetchOne (whatever it sends) and the stream read what main holds and never reach the check', async () => {
+    emit.push(usage('a'))
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL)!(fromApp({}))
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1' })
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1', noRefresh: false })
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1', noRefresh: 'junk' })
+    await runStream(fakeEvent(), { channel: CH })
+    expect(heldAll).toHaveBeenCalledTimes(1)
+    expect(heldOne.mock.calls).toEqual([['p1'], ['p1'], ['p1']])
+    expect(fetchAllAccountsUsageStreaming).toHaveBeenCalledTimes(1)
+    expect(backgroundCheck).not.toHaveBeenCalled()
+  })
+})
 
 describe('accountUsage:fetchAllStream handler', () => {
   it('sends each streamed account on the caller-named channel, in order, then the end marker last', async () => {
@@ -272,6 +296,20 @@ describe('accountProfiles:authInfo handler, Claude Code off (D5)', () => {
   it('reads the credential state while Claude Code is on', async () => {
     expect(await authInfo()).toEqual([{ profileId: 'p1', credentialsMissing: false }])
     expect(h.readAllProfileAuthInfo).toHaveBeenCalledTimes(1)
+  })
+
+  // nubbymong/aicc_planning#509 (review MINOR): the Account usage page's
+  // re-read while it is on screen asks quietly, so the duplicate warning its
+  // opening read logged is not logged again every 10 s. Only a real
+  // `{ quiet: true }` is quiet.
+  it('#509: { quiet: true } reads quietly; nothing, or anything else sent, reads as before', async () => {
+    const send = (arg?: unknown) => handlers.get(IPC.ACCOUNT_PROFILES_AUTH_INFO)!(fromApp(), arg)
+    await send({ quiet: true })
+    await send()
+    await send({ quiet: 'yes' })
+    await send('quiet')
+    await send(null)
+    expect(h.readAllProfileAuthInfo.mock.calls).toEqual([[{ quiet: true }], [{ quiet: false }], [{ quiet: false }], [{ quiet: false }], [{ quiet: false }]])
   })
 
   it('a rule that throws reads nothing (fail closed)', async () => {

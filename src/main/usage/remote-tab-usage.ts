@@ -9,17 +9,21 @@
  * tab's start read on the host, among those of the usage source the tab's
  * provider package hands (providers/types.ts RemoteAccountUsage). For Claude
  * Code, its figure is the Account usage page's (account-usage.ts
- * fetchAccountUsage: a running session's own status line figure when one
- * reports it, else its own read; a stale one is none), asked at most once
- * per REMOTE_TAB_USAGE_MAX_AGE_MS for each account, however many tabs and
- * status ticks ask, and never twice at once. For an account it does not
- * hold, nothing is read: the strip says "not available" with the reason.
+ * accountUsageNow, never a request since nubbymong/aicc_planning#509): the
+ * newest reading of an open session on the account (the tab itself is one:
+ * its own 5-hour and weekly windows, helperFrameBuckets), else the last
+ * reading main holds, each window past its reset read as 0% used. It is asked
+ * at most once per REMOTE_TAB_USAGE_MAX_AGE_MS for each account, and again
+ * when the tab reports new windows (markDue), however many tabs and status
+ * ticks ask, and never twice at once. For an account it does not hold,
+ * nothing is read: the strip says "not available" with the reason.
  *
  * Pure but for what its deps do: the caller (statusline-watcher.ts) hands the
  * usage read, from the usage source of the tab's provider package
  * (providers/types.ts RemoteAccountUsage; one reader per source).
  */
 import { canonicaliseEmail } from '../../shared/account-chip-color'
+import { bucketPastReset } from '../../shared/usage-labels'
 import type { RateLimitExtra, RemoteUsageNotShown } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 
@@ -49,19 +53,32 @@ function drawable(b: UsageBucket | null | undefined): b is UsageBucket {
   return !!b && typeof b.label === 'string' && b.label !== '' && typeof b.percent === 'number' && Number.isFinite(b.percent) && b.percent >= 0 && b.percent <= 100
 }
 
+/** A bucket as it stands at `now`: one whose reset time has passed reads 0%
+ *  used, with no reset time (the account has used none of its new window as
+ *  far as this computer knows, and when that one resets is not known yet),
+ *  as the Account usage page projects it (nubbymong/aicc_planning#509). */
+function projected(b: UsageBucket, now: number): UsageBucket {
+  return bucketPastReset(b, now) ? { ...b, percent: 0, resetsAt: '' } : b
+}
+
 /**
  * What the strip shows from one usage read of a held account: its buckets
  * (session, weekly and per-model weekly, as the Account usage page has them)
  * and its extra usage, as the usual SSH status line builds that block
  * (statusline-gather.ts applyUsage: used and the monthly limit, its share of
- * it); a read that is not `ok`, that the page marks `stale` (an idle
- * session's last tick, or the last fetch before a token lapsed), or that has
- * no bucket to draw, is `no-reading`: never an empty or zero bar, and the
- * host frame's own five-hour and weekly bars show beside the note.
+ * it). Each window past its reset reads 0% used, as the page shows it
+ * (nubbymong/aicc_planning#509). A reading marked `stale` is shown so only
+ * from a source whose stale reading is still the account's own
+ * (`staleShown`, RemoteAccountUsage.staleReadingShown: Claude Code's, the
+ * last one main holds of an idle account, or of one whose session has not
+ * reported yet); from any other it is `no-reading`. A read that is not `ok`,
+ * or that has no bucket to draw, is `no-reading` too: never an empty or zero
+ * bar for a missing reading, and the host frame's own five-hour and weekly
+ * bars show beside the note.
  */
-export function usageViewOf(u: AccountUsage | null | undefined): RemoteTabUsage {
-  if (!u || u.status !== 'ok' || u.stale === true) return { shown: false, why: 'no-reading' }
-  const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable)
+export function usageViewOf(u: AccountUsage | null | undefined, now: number = Date.now(), staleShown = false): RemoteTabUsage {
+  if (!u || u.status !== 'ok' || (u.stale === true && !staleShown)) return { shown: false, why: 'no-reading' }
+  const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable).map((b) => projected(b, now))
   if (buckets.length === 0) return { shown: false, why: 'no-reading' }
   // Credits of an earlier fetch (creditsFetchedAt set: a running session's
   // figure carries none) are not this reading's, so no extra usage block is
@@ -72,9 +89,46 @@ export function usageViewOf(u: AccountUsage | null | undefined): RemoteTabUsage 
   return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit } }
 }
 
+/** The status line fields a helper tab's frame carries for its account's
+ *  windows (providers/claude/remote-launch.ts claudeRemoteStatusLine). */
+export interface HelperFrameWindows {
+  rateLimitCurrent?: unknown
+  rateLimitCurrentResets?: unknown
+  rateLimitWeekly?: unknown
+  rateLimitWeeklyResets?: unknown
+}
+
+/** A share used from a frame: a finite number, clamped to 0-100, whole. */
+function frameShare(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(100, Math.max(0, v))) : null
+}
+
+/** A reset time from a frame: an ISO time as the shims write it, else none. */
+function frameReset(v: unknown): string {
+  return typeof v === 'string' && v.length <= 64 && Number.isFinite(Date.parse(v)) ? v : ''
+}
+
+/**
+ * The 5-hour and weekly windows a helper tab's frame reports, as the buckets
+ * the Account usage page reads (usage-buckets.ts parseUsage's keys and
+ * labels): the reading of the tab's session, the 5-hour first. A window the
+ * frame does not report is not drawn; a frame with neither gives none.
+ */
+export function helperFrameBuckets(frame: HelperFrameWindows | null | undefined): UsageBucket[] {
+  if (!frame || typeof frame !== 'object') return []
+  const out: UsageBucket[] = []
+  const five = frameShare(frame.rateLimitCurrent)
+  if (five !== null) out.push({ key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: frameReset(frame.rateLimitCurrentResets), severity: 'normal' })
+  const week = frameShare(frame.rateLimitWeekly)
+  if (week !== null) out.push({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: frameReset(frame.rateLimitWeeklyResets), severity: 'normal' })
+  return out
+}
+
 export interface RemoteTabUsageDeps {
-  /** One usage read of an account profile (account-usage.ts fetchAccountUsage). */
+  /** One usage read of an account profile (account-usage.ts accountUsageNow). */
   usage(profileId: string): Promise<AccountUsage>
+  /** The source's stale readings are shown (RemoteAccountUsage.staleReadingShown). */
+  staleShown?: boolean
   now?: () => number
   maxAgeMs?: number
 }
@@ -83,6 +137,9 @@ export interface RemoteTabUsageDeps {
 export class RemoteTabUsageReader {
   private readonly last = new Map<string, { view: RemoteTabUsage; at: number }>()
   private readonly flying = new Map<string, Promise<RemoteTabUsage>>()
+  /** Profiles marked due while a read of them was in flight: that read's
+   *  answer may predate the change, so the next ask reads again. */
+  private readonly dirty = new Set<string>()
   constructor(private readonly deps: RemoteTabUsageDeps) {}
 
   private now(): number { return this.deps.now?.() ?? Date.now() }
@@ -99,6 +156,15 @@ export class RemoteTabUsageReader {
     return !last || this.now() - last.at >= (this.deps.maxAgeMs ?? REMOTE_TAB_USAGE_MAX_AGE_MS)
   }
 
+  /** The reading of the profile changed (its tab reported new windows): the
+   *  next ask reads it again, whatever the max age; the newest view stays
+   *  shown until then. */
+  markDue(profileId: string): void {
+    if (this.flying.has(profileId)) { this.dirty.add(profileId); return }
+    const last = this.last.get(profileId)
+    if (last) last.at = -Infinity
+  }
+
   /** The profile's view: the newest when no read is due, the one in flight
    *  when one runs, else one new read. A read that throws is `no-reading`. */
   read(profileId: string): Promise<RemoteTabUsage> {
@@ -109,11 +175,12 @@ export class RemoteTabUsageReader {
     const p = (async (): Promise<RemoteTabUsage> => {
       let view: RemoteTabUsage
       try {
-        view = usageViewOf(await this.deps.usage(profileId))
+        view = usageViewOf(await this.deps.usage(profileId), this.now(), this.deps.staleShown === true)
       } catch {
         view = { shown: false, why: 'no-reading' }
       }
-      this.last.set(profileId, { view, at: this.now() })
+      // A change marked while this read ran: the next ask reads again.
+      this.last.set(profileId, { view, at: this.dirty.delete(profileId) ? -Infinity : this.now() })
       return view
     })()
     this.flying.set(profileId, p)

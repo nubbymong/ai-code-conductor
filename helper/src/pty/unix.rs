@@ -222,7 +222,15 @@ impl Pty {
         unsafe {
             libc::signal(libc::SIGCHLD, libc::SIG_DFL);
         }
-        let child = cmd.spawn()?;
+        // The child keeps the umask it starts with for its whole life, so it
+        // never starts while a socket's bind on another thread has the umask
+        // at 0177 (`umask.rs`): every folder it made would be 0600, with no
+        // search bit. The holder binds again on its clock's thread while a
+        // launch can start the child on a connection's (`serve.rs`).
+        let child = {
+            let _steady = crate::umask::steady();
+            cmd.spawn()?
+        };
         // `cmd` still holds the parent's copies of the slave; drop them so the
         // reader sees the end when the child is gone.
         drop(cmd);
@@ -573,5 +581,43 @@ mod tests {
             Ok(waited) => waited.expect("the wait of a child already reaped"),
             Err(_) => panic!("the wait of a child already reaped did not answer within 2 s"),
         }
+    }
+
+    /// A child keeps the umask it starts with for its whole life. A start
+    /// that comes while another thread has the umask changed (a socket's
+    /// bind, `umask.rs`) waits until it is put back, and the child has the
+    /// process's own umask. The change here, a mask other than the process's
+    /// in others' read bit alone, is held until the start says it is done or
+    /// for 500 ms: a start that waits never can say so inside it, so it is
+    /// held that long on every run, and no other test waits longer. A start
+    /// that did not wait would be done well inside it.
+    #[test]
+    fn a_start_while_the_umask_is_changed_waits_and_the_child_has_the_umask_found() {
+        use std::sync::mpsc;
+        let found = crate::umask::now();
+        let mask = found ^ 0o004;
+        let (inside_tx, inside) = mpsc::channel();
+        let (started_tx, started) = mpsc::channel();
+        let change = std::thread::spawn(move || {
+            crate::umask::with(mask, || {
+                inside_tx.send(()).expect("say the change is in force");
+                started.recv_timeout(Duration::from_millis(500)).is_ok()
+            })
+        });
+        inside.recv().expect("the change began");
+        let argv = vec!["/bin/sh".to_string(), "-c".to_string(), "printf 'umask:%s:end' \"$(umask)\"".to_string()];
+        let starter = std::thread::spawn(move || {
+            let h = crate::holder::Holder::start(&argv, PtySize::default(), 64 * 1024);
+            let _ = started_tx.send(());
+            h
+        });
+        let started_inside = change.join().expect("the change");
+        let h = starter.join().expect("the start").expect("a shell starts on a terminal");
+        assert!(!started_inside, "a child was started while another thread had the umask changed");
+        assert!(h.wait_for_text(":end", Duration::from_secs(15)), "the shell never said its umask: {:?}", String::from_utf8_lossy(&h.snapshot()));
+        let said = String::from_utf8_lossy(&h.snapshot()).into_owned();
+        let digits = said.split("umask:").nth(1).and_then(|t| t.split(":end").next()).unwrap_or("");
+        assert_eq!(libc::mode_t::from_str_radix(digits, 8).ok(), Some(found), "the child's umask, as it said it: {said:?}");
+        let _ = h.end();
     }
 }

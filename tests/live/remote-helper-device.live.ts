@@ -45,7 +45,26 @@
  * ssh killed at rest and the tab back on a new link; a shell session: a
  * resize read back by `stty`, then 20,000 lines printed while its bridge on
  * the host is stopped, its link's ssh killed, and the tab back with the
- * holder's replay, each line once; a tab in a project folder of a git
+ * holder's replay, each line once; (2.1.3-beta.26, planning #485) a
+ * Terminal only tab's launch: its login shell, interactive, in the home
+ * folder with the rc files read, no session folder written, ended by exit;
+ * a partner terminal's: its login shell in the session's folder with nothing
+ * typed; a partner whose folder is not there: launched again in the home
+ * folder, the tab told so; a Terminal only tab whose post-connect command attaches to a tmux
+ * session started elsewhere (D20): attached, typed into, detached back to an
+ * interactive shell with the command's variable gone, the command on no
+ * wrapper's command line, and the tmux session still running after the tab
+ * closed (needs tmux on the host; the CI job installs it); a Terminal only
+ * tab whose post-connect command (a single program, then a loop: the #485
+ * recheck) is stopped by Ctrl-C: an interactive shell in the home folder,
+ * the tab not ended; one whose command exits: the tab ends with its status;
+ * (planning #486, ADR-030 D8) a Claude Code tab whose config has a
+ * post-connect command: the command first, in the home folder, then the
+ * fake CLI in the session's folder with what the command exported, the
+ * command's variable gone and the command on no command line; one whose
+ * command fails, or is stopped by Ctrl-C in a loop: no CLI, one line saying
+ * why, and an interactive shell in its place;
+ * a tab in a project folder of a git
  * checkout (2.1.3-beta.18): the project's and the checkout root's hooks in its
  * settings before the app's, and a settings file that is a link not read;
  * project files that are open to others, over the bound or (where sudo runs
@@ -101,10 +120,10 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { HolderConnection } from '../../src/main/session-helper/connection'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
-import { remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
+import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
@@ -455,7 +474,7 @@ afterAll(() => {
     // after its undo: a folder still holding what it moved aside stays.
     sshRun(`sudo -n rm -f -- '${remoteFakeDir}/proj/other/.claude/settings.json' 2>/dev/null; rm -rf -- '${remoteFakeDir}/proj'`)
     sshRun(`rm -f -- '${remoteFakeDir}/home/hooks.json' '${remoteFakeDir}/home/local.json'; rmdir -- '${remoteFakeDir}/home/saved' '${remoteFakeDir}/home' 2>/dev/null; true`)
-    sshRun(`rm -f -- ${remoteFakeDir}/aicc-fake-cli ${remoteFakeDir}/ready ${remoteFakeDir}/go ${remoteFakeDir}/printed; rmdir -- ${remoteFakeDir}`)
+    sshRun(`rm -f -- ${remoteFakeDir}/aicc-fake-cli ${remoteFakeDir}/ready ${remoteFakeDir}/go ${remoteFakeDir}/printed ${remoteFakeDir}/d8-setup.sh; rmdir -- ${remoteFakeDir}`)
   }
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
@@ -682,6 +701,380 @@ describe('remote helper on a real Linux host', () => {
       await pty.ended
       inUse = 0
       if (OUT) fs.writeFileSync(path.join(OUT, 'session-2.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // 2.1.3-beta.26 (planning #485; ADR-030 D20, parity rows Plain terminal and
+  // Partner terminal): the launches the app gives a Terminal only tab, a
+  // partner terminal and a Terminal only tab whose post-connect command
+  // attaches to a tmux session started elsewhere (remotePlainLaunchSpec,
+  // plainTerminalOf), held by the real helper on the real host. What a shell
+  // line says of itself: interactive by $- (any sh-family shell); a login
+  // shell by bash's own option only, read where the login shell is bash (the
+  // CI runner's), and taken as given elsewhere.
+  const INTERACTIVE = '$(case $- in (*i*) echo i;; (*) echo n;; esac)'
+  const LOGIN = (): string => (/\/bash$/.test(machine.shell) ? '$(shopt -q login_shell && echo L || echo n)' : 'L')
+  it('a Terminal only tab: its login shell, interactive, in the home folder, the rc files read; no session folder written; exit ends it (planning #485)', async () => {
+    const id = 'e2e-plain-1'
+    const plain = plainTerminalOf(id, {})
+    expect(plain).toEqual({ partner: false })
+    const spec = remotePlainLaunchSpec(machine, plain, { COLORFGBG: '15;0' }, '~/not-used', 100, 30)
+    note('plain-1-argv', spec.argv)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((d) => { out += d })
+    pty.onExit((e) => { exited = e.exitCode })
+    try {
+      // Each marker reads only once the shell expanded it, never in the echo of the typed line.
+      pty.write(`echo "P1:$(pwd):${LOGIN()}:${INTERACTIVE}:\${COLORFGBG}"\r`)
+      await until('the shell\'s answer', () => out.includes(`P1:${machine.home}:L:i:15;0`))
+      if (expectRc) {
+        expect(out).toContain('rc file: hello from ~/.bashrc')
+        pty.write('echo "R1:${AICC_RC_MARK:-unset}"\r')
+        await until('the rc variable', () => out.includes('R1:from-rc'))
+      }
+      // No provider's launch: nothing written into a session folder there.
+      const folder = remoteHelperCommands(machine, pty.sid).folder
+      expect(sshRun(`test -e "${folder}" && echo there || echo gone`).out.trim()).toBe('gone')
+      // exit in the shell ends the terminal, as it ends the usual path's connection.
+      pty.write('exit\r')
+      await until('the terminal to end', () => exited !== undefined)
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'plain-1.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  it('a partner terminal: its login shell opens in the session\'s folder there, with nothing typed into it; closing it ends it (planning #485)', async () => {
+    const id = 'e2e-plain-2-partner'
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const plain = plainTerminalOf(id, {})
+    expect(plain).toEqual({ partner: true })
+    const spec = remotePlainLaunchSpec(machine, plain, {}, d, 100, 30)
+    expect(spec.cwd).toBe(d)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+    let out = ''
+    pty.onData((x) => { out += x })
+    try {
+      pty.write(`echo "P2:$(pwd):${LOGIN()}"\r`)
+      await until('the partner\'s folder', () => out.includes(`P2:${d}:L`))
+      // The app typed nothing: the only line the shell ran is the test's own.
+      expect(out).not.toMatch(/\bcd -- /)
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'plain-2.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // Review fix round (planning #485): the real holder answers a launch in a
+  // folder that is not there with `io` and takes a later launch, so a partner
+  // (index.ts gives it cwdFallback, its home folder there) opens at home, as
+  // the usual path's failed cd left it, and the tab is told in one line.
+  it('a partner whose folder is not on the machine: launched again in the home folder, and the tab says so in one line (planning #485)', async () => {
+    const id = 'e2e-plain-5-partner'
+    const gone = `${machine.home}/aicc-e2e-no-such-folder-${Date.now()}`
+    expect(sshRun(`test -e "${gone}" && echo there || echo gone`).out.trim()).toBe('gone')
+    const spec = remotePlainLaunchSpec(machine, plainTerminalOf(id, {}), {}, gone, 100, 30)
+    expect(spec.cwd).toBe(gone)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', cwdFallback: machine.home, log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((x) => { out += x })
+    pty.onExit((e) => { exited = e.exitCode })
+    try {
+      await until('the note', () => out.includes('so this terminal opened in your home folder there.]') || exited !== undefined)
+      expect(exited, out).toBeUndefined()
+      expect(out).toContain(`[${gone} could not be opened on ${machine.host} (`)
+      pty.write(`echo "P5:$(pwd):${LOGIN()}"\r`)
+      await until('the home folder', () => out.includes(`P5:${machine.home}:L`))
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'plain-5.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  it('a Terminal only tab whose post-connect command attaches to a tmux session started elsewhere (D20): attached, typed into, detached back to a shell with the command\'s variable gone; the command never on a command line; closing it leaves the tmux session running (planning #485)', async () => {
+    // The tmux session the app did not start, on a server of the test's own.
+    const tmux = sshRun('command -v tmux || echo none').out.trim().split('\n').pop()
+    if (!tmux || tmux === 'none') throw new Error('tmux is not on the host: the attach step (D20) needs it (the CI job installs it)')
+    const made = sshRun('tmux -L aicc-e2e-attach new-session -d -s e2e-attach -x 100 -y 30 \'echo "T3:in-$((1+1))-tmux"; exec sh\' && echo made')
+    // Review fix round: the test's tmux server goes in this outer finally, so
+    // an assertion that fails anywhere below never leaves it on the runner.
+    try {
+      expect(made.out.trim().split('\n').pop(), made.err).toBe('made')
+      const id = 'e2e-plain-3'
+      const command = 'tmux -L aicc-e2e-attach attach -t e2e-attach'
+      const plain = plainTerminalOf(id, { postCommand: command })
+      expect(plain).toEqual({ partner: false, postCommand: command })
+      const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 100, 30)
+      note('plain-3-argv', spec.argv)
+      expect(spec.argv.join(' ')).not.toContain('e2e-attach')
+      inUse = 1
+      const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+      let out = ''
+      pty.onData((x) => { out += x })
+      try {
+        // Attached: tmux draws the session's own screen in the tab.
+        await until('the tmux session\'s screen', () => out.includes('T3:in-2-tmux'))
+        // The command is in no process's command line on the host: the wrapper's
+        // shell names only its fixed text, and nothing else names the session's
+        // command line text (the tmux client's own arguments aside).
+        const wrappers = sshRun('for p in $(pgrep -f -- "aicc_post_connect=[$]AICC"); do tr "\\0" " " < /proc/$p/cmdline; echo; done').out.trim().split('\n').filter(Boolean)
+        note('plain-3-wrappers', wrappers)
+        expect(wrappers.length).toBeGreaterThan(0)
+        for (const w of wrappers) {
+          expect(w).toContain('exec "$0" -i')
+          expect(w).not.toContain('e2e-attach')
+        }
+        pty.write('echo "T3:$((40+2))"\r')
+        await until('input inside the tmux session', () => out.includes('T3:42'))
+        // Detached (tmux's prefix, then d): back to a shell of the user's, interactive, with the command's variable gone.
+        pty.write('\x02d')
+        await until('the detach', () => /\[detached/.test(out))
+        pty.write(`echo "T4:\${AICC_POST_CONNECT-unset}:${INTERACTIVE}:$(pwd)"\r`)
+        await until('the shell after the command', () => out.includes(`T4:unset:i:${machine.home}`))
+        expect(sshRun('tmux -L aicc-e2e-attach has-session -t e2e-attach && echo alive').out.trim()).toBe('alive')
+      } finally {
+        pty.kill()
+        await pty.ended
+        inUse = 0
+        if (OUT) fs.writeFileSync(path.join(OUT, 'plain-3.txt'), out)
+      }
+      await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+      // Closing the tab ended its terminal and left the tmux session it attached to running, as the usual path does.
+      expect(sshRun('tmux -L aicc-e2e-attach has-session -t e2e-attach && echo alive').out.trim()).toBe('alive')
+    } finally {
+      sshRun('tmux -L aicc-e2e-attach kill-server 2>/dev/null; true')
+    }
+  })
+
+  // Review fix round (planning #485), and its recheck C2 for a loop: Ctrl-C
+  // while a Terminal only tab's post-connect command runs (a tail -f, a
+  // watch, an inner ssh waiting on a password, a loop) leaves the tab at an
+  // interactive shell in the home folder, as the usual path's typed line
+  // leaves a prompt, not ended. The real host's terminal turns the Ctrl-C
+  // into SIGINT for the command's foreground job; the wrapper's stop guard
+  // (postConnectStopGuard: bash's EXIT trap, any other shell's INT trap)
+  // starts the interactive shell. A loop is the case a trap on INT alone did
+  // not cover on bash (the CI runner's login shell).
+  const stopped: Array<[string, string, string]> = [
+    ['e2e-plain-4', 'a single program', 'echo "T5:$((2+3))"; sleep 120'],
+    ['e2e-plain-4-loop', 'a loop', 'echo "T5:$((2+3))"; while :; do sleep 120; done'],
+  ]
+  for (const [id, shape, command] of stopped) it(`a Terminal only tab whose post-connect command (${shape}) is stopped by Ctrl-C: an interactive shell in the home folder, the command's variables gone, the tab not ended (planning #485)`, async () => {
+    const plain = plainTerminalOf(id, { postCommand: command })
+    const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 100, 30)
+    note(`${id}-argv`, spec.argv)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((x) => { out += x })
+    pty.onExit((e) => { exited = e.exitCode })
+    try {
+      // The command runs (its line was never typed, so the marker is its output).
+      await until('the post-connect command to run', () => out.includes('T5:5'))
+      pty.write('\x03')
+      // A line typed as the SIGINT lands may be flushed by the terminal: asked again each second until the shell answers.
+      const marker = `T6:unset:gone:i:${machine.home}`
+      const deadline = Date.now() + 30_000
+      while (!out.includes(marker)) {
+        if (exited !== undefined) throw new Error(`the tab ended after Ctrl-C (exit ${exited}), where the usual path leaves a prompt`)
+        if (Date.now() > deadline) throw new Error('no interactive shell answered after Ctrl-C')
+        pty.write(`echo "T6:\${AICC_POST_CONNECT-unset}:\${aicc_post_connect-gone}:${INTERACTIVE}:$(pwd)"\r`)
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      expect(exited).toBeUndefined()
+      // No sleep of the command is left running for the tab.
+      expect(sshRun('pgrep -u "$(id -u)" -f -- "^sleep 120$" | wc -l').out.trim()).toBe('0')
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // Recheck C2 (planning #485): `exit` in the post-connect command ends the
+  // tab with its status, as it ends the usual path's connection; the stop
+  // guard (bash's EXIT trap) does not turn it into a shell.
+  it('a Terminal only tab whose post-connect command exits: the tab ends with its status, no shell started after it (planning #485)', async () => {
+    const id = 'e2e-plain-6'
+    const spec = remotePlainLaunchSpec(machine, plainTerminalOf(id, { postCommand: 'echo "T7:$((3+4))"; exit 3' }), {}, '~', 100, 30)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((x) => { out += x })
+    pty.onExit((e) => { exited = e.exitCode })
+    try {
+      await until('the post-connect command to run', () => out.includes('T7:7'))
+      await until('the terminal to end', () => exited !== undefined)
+      expect(exited).toBe(3)
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'plain-6.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): a Claude Code tab whose
+  // config has a post-connect command, through the real helper on the real
+  // host: the command runs first in the login shell, in the home folder;
+  // then the CLI (the fake one) starts in the session's folder with what the
+  // command exported, the command's variable gone and the command on no
+  // process's command line. The launch is the app's own (remoteLaunchOf with
+  // the config's command).
+  it('a Claude Code tab whose config has a post-connect command (D8): the command first, in the home folder; the CLI after it in the session\'s folder, with what it exported (planning #486)', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const id = 'e2e-d8-1'
+    const command = 'echo "D8:$((4+4)):$(pwd)"; export AICC_E2E_D8=from-command; cd /'
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    inUse = 1
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { host: target.host, port: target.port, username: target.user, remotePath: d, postCommand: command } }, null, () => true, remoteSessionId(id), 100, 30)
+    note('d8-1-argv', plan.spec.argv)
+    expect(plan.spec.argv[3]).toBe(POST_CONNECT_CLI_WRAPPER)
+    expect(plan.spec.argv.join(' ')).not.toContain('AICC_E2E_D8')
+    const before = sessionLogs.length
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, log: sessionLog })
+    let out = ''
+    pty.onData((x) => { out += x })
+    try {
+      // The command ran first, in the home folder, where the usual path types it.
+      await until('the post-connect command', () => out.includes(`D8:8:${machine.home}`))
+      await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      expect(out.indexOf(`D8:8:${machine.home}`)).toBeLessThan(out.indexOf('FAKE-CLI READY'))
+      // In the session's folder, whatever folder the command moved to (the
+      // CLI reads its folder as the system has it, any link resolved).
+      const physical = sshRun(`cd -- "${d}" && pwd -P`).out.trim()
+      pty.write('pwd\r')
+      await until('its folder', () => out.includes(`cwd: ${physical}`))
+      pty.write('env AICC_E2E_D8\r')
+      await until('what the command exported', () => out.includes('env AICC_E2E_D8=from-command'))
+      pty.write('env AICC_POST_CONNECT\r')
+      await until('the command\'s variable gone', () => out.includes('env AICC_POST_CONNECT unset'))
+      pty.write('env COLORFGBG\r')
+      await until('the terminal\'s variable', () => out.includes('env COLORFGBG=15;0'))
+      if (expectRc) {
+        pty.write('env AICC_RC_MARK\r')
+        await until('the rc variable', () => out.includes('env AICC_RC_MARK=from-rc'))
+      }
+      // The command is on no process's command line there (the wrapper's shell is the CLI now), nor in a log line.
+      expect(sshRun('pgrep -u "$(id -u)" -f -- "AICC_E2E_[D]8" | wc -l').out.trim()).toBe('0')
+      expect(sessionLogs.slice(before).join('\n')).not.toContain('AICC_E2E_D8')
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, 'd8-1.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+    await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  // planning #486's review fix round (MAJOR): the post-connect command runs
+  // with none of the wrapper's positional parameters. A setup script it
+  // sources with no arguments of its own, one that reads `$1` as its folder
+  // (as Yocto's oe-init-build-env does) and then shifts its arguments away,
+  // sees `$#` as 0, and the CLI still starts with its program and arguments
+  // exactly as the launch gave them (before the fix it saw the wrapper's,
+  // and its shifting left the CLI unstarted, with no line).
+  it('a Claude Code tab whose post-connect command sources a setup script (D8): the script sees no arguments, and the CLI starts with its own whole (planning #486)', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const id = 'e2e-d8-4'
+    expect(sshRun(`printf '%s\\n' 'echo "D8A:$#:\${1-none}"' 'while [ $# -gt 0 ]; do shift; done' > "${d}/d8-setup.sh" && echo made`).out.trim()).toBe('made')
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    inUse = 1
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { host: target.host, port: target.port, username: target.user, remotePath: d, postCommand: `. "${d}/d8-setup.sh"` } }, null, () => true, remoteSessionId(id), 100, 30)
+    note('d8-4-argv', plan.spec.argv)
+    expect(plan.spec.argv[3]).toBe(POST_CONNECT_CLI_WRAPPER)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, log: sessionLog })
+    let out = ''
+    pty.onData((x) => { out += x })
+    try {
+      await until('the setup script', () => out.includes('D8A:'))
+      await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      expect(out).toContain('D8A:0:none')
+      // Its program and arguments, read from the fake CLI's own command line there (NUL between them).
+      const line = sshRun(`p=$(pgrep -n -u "$(id -u)" -f -- "^${d}/aicc-fake-cli( |$)") && base64 < /proc/$p/cmdline | tr -d '\\n'`).out.trim()
+      const argv = Buffer.from(line, 'base64').toString('utf8').split('\0').slice(0, -1)
+      note('d8-4-cli-argv', argv)
+      expect(argv).toEqual(plan.spec.argv.slice(8))
+      const physical = sshRun(`cd -- "${d}" && pwd -P`).out.trim()
+      pty.write('pwd\r')
+      await until('its folder', () => out.includes(`cwd: ${physical}`))
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      sshRun(`rm -f -- "${d}/d8-setup.sh"`)
+      if (OUT) fs.writeFileSync(path.join(OUT, 'd8-4.txt'), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // D8: on failure the tab shows the error and a plain shell (opened at
+  // once, not offered: the ADR's D8 note of 2026-12-02). A command that
+  // fails, or one stopped by Ctrl-C (a loop here, the case a trap on INT
+  // alone did not cover on bash), starts no CLI: the tab says why in one line
+  // and the user's shell, interactive, is in its place.
+  const notStarted: Array<[string, string, string, boolean]> = [
+    ['e2e-d8-2', 'fails', 'echo "D8F:$((1+1))"; false', false],
+    ['e2e-d8-3', 'is stopped by Ctrl-C', 'echo "D8F:$((1+1))"; while :; do sleep 120; done', true],
+  ]
+  for (const [id, what, command, ctrlC] of notStarted) it(`a Claude Code tab whose post-connect command ${what} (D8): no CLI; one line says why, and the user's shell is in its place, the tab not ended (planning #486)`, async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    inUse = 1
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { host: target.host, port: target.port, username: target.user, remotePath: d, postCommand: command } }, null, () => true, remoteSessionId(id), 100, 30)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((x) => { out += x })
+    pty.onExit((e) => { exited = e.exitCode })
+    try {
+      await until('the post-connect command', () => out.includes('D8F:2'))
+      if (ctrlC) pty.write('\x03')
+      const why = ctrlC ? 'The post-connect command was stopped' : 'The post-connect command failed (exit status 1)'
+      await until('the line that says why', () => out.includes(`[${why}, so ${plan.name ?? 'Claude Code'} was not started.`) || exited !== undefined)
+      expect(exited, out).toBeUndefined()
+      // A line typed as the shell starts may be lost: asked again each second until it answers.
+      const marker = `D8S:unset:i:${machine.home}`
+      const deadline = Date.now() + 30_000
+      while (!out.includes(marker)) {
+        if (exited !== undefined) throw new Error(`the tab ended (exit ${exited}), where a plain shell should be`)
+        if (Date.now() > deadline) throw new Error('no interactive shell answered')
+        pty.write(`echo "D8S:\${AICC_POST_CONNECT-unset}:${INTERACTIVE}:$(pwd)"\r`)
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      expect(out).not.toContain('FAKE-CLI READY')
+      expect(sshRun('pgrep -u "$(id -u)" -f -- "^sleep 120$" | wc -l').out.trim()).toBe('0')
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), out)
     }
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
@@ -1267,7 +1660,8 @@ describe('remote helper on a real Linux host', () => {
       await until('the status line from the session file', () => statusOf(id).length > statusBefore)
       const line = statusOf(id).at(-1)!
       note('codex-status', line)
-      expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 12000, outputTokens: 3000, contextWindowSize: 200000 })
+      // planning #508: "N / window" is the tokens in the window (last 9000 + 1000), the share's own count, not the cumulative 12000.
+      expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 10000, contextUsedPercent: 5, outputTokens: 3000, contextWindowSize: 200000 })
       for (const never of [d, home, 'never kept', 'secret', 'the answer', '.jsonl']) expect(JSON.stringify(line)).not.toContain(never)
       await until('the Stop event', () => eventsOf(id).some((e) => e.kind === 'Stop'))
       expect(eventsOf(id).find((e) => e.kind === 'Stop')!.payload).toEqual({ hook_event_name: 'Stop', session_id: conversation, turn_id: 'turn-1' })

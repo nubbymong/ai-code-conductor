@@ -601,7 +601,7 @@ export function analysisFailureMessage(
     // "claude auth login" would sign in the user's home folder instead).
     // Never a usage limit: waiting for a reset does not bring a login back.
     if (envErr.signIn) {
-      return `The Sentinel analysis account${who} is signed out, so the AI analysis could not run: ${envErr.reason}. Sign that account in again from its card on the Usage page, or pick a different account in Settings → Sentinel, then use Re-run. The deterministic checks still ran.`
+      return `The Sentinel analysis account${who} is signed out, so the AI analysis could not run: ${envErr.reason}. Sign that account in again from its card on the Account usage page, or pick a different account in Settings → Sentinel, then use Re-run. The deterministic checks still ran.`
     }
     if (envErr.rateLimited) {
       return `The Sentinel analysis account${who} has hit its usage limit — ${envErr.reason}. Pick a different account in Settings → Sentinel, or Re-run once it resets. The deterministic checks still ran.`

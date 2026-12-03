@@ -101,6 +101,11 @@ export const REMOTE_AWAY_SECS = 120
 export type HolderKind = 'away' | 'until-ended'
 export const HOLDER_KIND_RE = /^(away|until-ended)$/
 
+/** planning #489: the result line the `anchor` script prints once its hold
+ *  printed the holder's record (`AICC-RESULT <nonce> anchored yes`); its exec
+ *  stays open from then on. */
+export const ANCHOR_HELD = 'anchored yes'
+
 // ── the characters the scripts' patterns name ───────────────────────────────
 
 /** Digits and letters written out one by one, for the brackets of a shell
@@ -825,6 +830,30 @@ const SPECS = {
       ...LAUNCH,
       'if [ "$K" = until-ended ]; then exec "$P" hold --store "$A/store" --session "$X" --label "$L" --until-ended --detach; fi',
       `exec "$P" hold --store "$A/store" --session "$X" --label "$L" --away ${REMOTE_AWAY_SECS} --detach`,
+    ]),
+  },
+  /** planning #489 (ADR-030 probe P3 on a clean-up host): the `hold` above
+   *  with the away clock, in an exec that stays open. It prints the holder's
+   *  record, or exits with the hold's own status (3 when a holder for that
+   *  session runs already); once the record is out it prints ANCHOR_HELD and
+   *  waits on its standard input, which the app ends when the tab ends
+   *  (session.ts RemoteDriver). On a machine whose logind ends the user's
+   *  processes when the login that started them ends, the holder, which
+   *  stays in that login's scope, lives as long as this exec: P3 found every
+   *  holder of the one-shot hold gone 10 s after its exec ended. Never the
+   *  until-ended kind: a session kept until it is ended must outlive every
+   *  connection. Nothing here moves the holder out of the login (no
+   *  systemd-run, no linger: the Pi's note 3). */
+  anchor: {
+    values: [FOLDER, HASH, SESSION, { name: 'label', re: LABEL_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; F=$4; H=$5; X=$6; L=$7',
+      ...CHECKS,
+      ...LAUNCH,
+      `"$P" hold --store "$A/store" --session "$X" --label "$L" --away ${REMOTE_AWAY_SECS} --detach; c=$?`,
+      '[ $c = 0 ] || exit $c',
+      `r ${ANCHOR_HELD}`,
+      'while read -r x; do :; done',
     ]),
   },
   /** `aicc-helper bridge` for one session (A1's mode), through the launcher:

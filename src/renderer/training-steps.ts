@@ -121,14 +121,14 @@ export const trainingSteps: TrainingStep[] = [
       '**Per-session isolation** -- each session gets its own private home, so two sessions on different accounts never cross over',
       'Your **primary** account (the one captured on first run) is protected and can never be deleted',
       'Memory, settings, and history stay **shared** across all accounts',
-      'The **Usage page** (the person icon on the rail, once you have two or more accounts) shows every account at once as one grid of cards, each bar saying what is left; sort by 5h left, Weekly left or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
-      'A Claude account that is still signed in **renews itself**: its card says Refreshing meanwhile, and **Sign in again**, with the reason, only when you must',
+      'The **Account usage page** (the person icon on the rail, once you have two or more accounts) shows every account at once as one grid of cards grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
+      'The app never renews a sign-in itself: Claude Code **renews it when you open a session** on the account. An idle account whose sign-in has lapsed shows its last reading as an **estimate**, and its card says **Sign in again**, with the reason, only when you must',
     ],
     howToTrigger: [
       { label: 'Choose at launch', value: 'Start a session → account dialog' },
       { label: 'Add an account', value: 'run /login in a session, or Settings → Accounts → Add' },
       { label: 'Manage', value: 'Settings, Accounts (click an account\'s chip for its name, colour and group)' },
-      { label: 'Usage', value: 'Click the person icon on the left rail' },
+      { label: 'Account usage', value: 'Click the person icon on the left rail' },
     ],
     proTip:
       'Give each account a friendly name and a distinct colour: click its round chip in Settings, Accounts. The colour follows the account onto the session card, the statusline, and the launch picker so you always know which login a session is on.',
@@ -137,7 +137,7 @@ export const trainingSteps: TrainingStep[] = [
       'Add accounts by running **/login** in a session, or from Settings, Accounts',
       'Each session is **isolated** -- signing in to one never touches the others or your default',
       'Name and colour each account in **Settings, Accounts**; memory and history stay shared',
-      'Every account\'s limits on one **Usage page** grid, Claude Code and Codex side by side when both are on',
+      'Every account\'s limits on one **Account usage page** grid, Claude Code and Codex side by side when both are on',
     ],
     // No dedicated account-picker capture exists yet. (Future capture:
     // step-accounts.jpg / the launch-time account picker.)
@@ -263,14 +263,14 @@ export const trainingSteps: TrainingStep[] = [
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
       'Codex sessions run on this computer, and, as a preview in the app on Windows that is off by default, on a Linux machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
-      'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, choose **Use existing model**',
+      'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
       'The session header has a **Restart** menu: Restart carries on with the same conversation, or **Restart and pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
       'The model dropdown lists the models your installed Codex offers in its own picker, each with only the effort levels it runs; permission presets (Plan mode among them), model and reasoning effort are set on the Codex config',
       'With two or more Codex accounts, the **account pill** on a Codex session\'s status line, or **Switch Account** in its right-click menu, moves it to another account and keeps the conversation',
       'On a running session, **Compact** and the **model pill** type Codex\'s own /compact and /model, only while Codex waits at an empty prompt',
-      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Usage page**; the Logs page indexes Codex conversations as it does Claude\'s',
+      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Account usage page**; the Logs page indexes Codex conversations as it does Claude\'s',
       'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can to claude.ai: the sign-in window keeps it in that account\'s own browser storage, apart from every other account, and a Codex session\'s browser pane offers chatgpt.com on its start page, as the account the session runs under',
     ],
     howToTrigger: [
@@ -281,13 +281,13 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Introduction', value: 'Show the Codex introduction, on this card once you have said you use Codex and a Codex account you added is signed in' },
     ],
     proTip:
-      'Sign in once per Codex account in Settings, Accounts; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Usage page.',
+      'Sign in once per Codex account in Settings, Accounts; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Account usage page.',
     bullets: [
       '**Provider per config** -- Claude Code, Codex or Terminal only, with the Codex account it runs under',
       '**Several Codex accounts**, each with its own sign-in, a default and a reviewer',
       'Your installed Codex\'s own **model list** plus **permission presets**, Plan mode included, on the Codex config',
       '**Restart and pick a conversation** to resume a recent Codex conversation',
-      '**Tokenomics** shows Codex spend by account beside Claude, and the **Usage page** each account\'s allowance',
+      '**Tokenomics** shows Codex spend by account beside Claude, and the **Account usage page** each account\'s allowance',
     ],
     screenshotFilename: 'v2-shell-hero.jpg',
   },
@@ -686,7 +686,7 @@ export const trainingSteps: TrainingStep[] = [
       'A Claude Code or Codex session has **End** only. After a crash it is ended, reading **Being ended** until it is gone, and its tab resumes the conversation. On Windows, **Save sessions** at an update keeps it running: resume your sessions within five minutes of the new version opening and its tab shows the same session again',
       'With **Claude Code and Codex sessions through the session helper** on, an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only',
       'SSH tabs and their partner terminals, a terminal run as administrator, and the tabs the app opens for a sign-in or to install or update a program start as before',
-      'On Windows, the Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included) you added for remote sessions through the session helper (preview), with Add, Check and Remove, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End. Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**; with many machines, filter them by name, kind or status and sort them by last seen, name or kind',
+      'On Windows, the Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included) you added for remote sessions through the session helper (preview), with Add, Check and Remove, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End. Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**; with many machines, filter them by name, kind or status and sort them by last seen, name or kind. A card also shows the Claude Code and Codex versions its last Check found. A config that keeps a password signs in with it, and a key passphrase, or a password no config of the machine keeps, is asked for in a dialog when you press Add, Check or Remove. A Claude Code or Codex session on such a machine through the helper has a **Restart** menu in its status strip: **Restart Claude Code on** the machine (or **Restart Codex**) ends that program there and starts it again on the same conversation, so an update it installed applies',
       'On Windows, each Linux machine\'s card also lists your accounts under **Accounts**, folded to one line until you open it, and **How remote tabs work** beside the section\'s title says how they sign in (a preview, for Claude Code and Codex accounts): **Sign in** on an account\'s row runs that assistant\'s own sign-in there and the sign-in stays on that machine, **Sign out** ends it, **Check** reads who is signed in, and **Remove** signs the accounts out first. A Claude Code tab or Codex session through the helper starts on its config\'s account, a notice offers a way on when that account is not signed in there, and **Switch Account** works on the tab',
       'In a Claude Code tab through the helper on a Linux machine (a preview, from the Windows app), **Alt+V**, **Ctrl+V** with only a picture on the clipboard, and **Snap** send the picture to the machine and press Claude Code\'s own paste key there, so it shows as [Image #1]. A **Codex session** there takes pictures the same way: Codex reads the picture on the machine with its own paste, from a private socket the helper makes for that session alone. A **Codex review** asked for from a Claude Code tab runs on the machine, on its own Codex sign-in, and a **Claude review** asked for from a Codex session there runs on the machine too, on its own Claude Code sign-in (x86-64 so far). After an update, press **Check** once for each machine: it also removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed and how much space they took',
       'The page reads when you open it, when you come back to its tab and on **Refresh**',

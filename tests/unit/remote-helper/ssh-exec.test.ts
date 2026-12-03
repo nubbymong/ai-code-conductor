@@ -32,7 +32,7 @@ import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
   type SshRunner,
 } from '../../../src/main/remote-helper/ssh-exec'
-import { scriptCommand, scriptText, holderLabel, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { ANCHOR_HELD, REMOTE_AWAY_SECS, scriptCommand, scriptText, holderLabel, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh } from './fake-ssh'
 
 const T = { host: 'rocky.lan', port: 2222, user: 'dev' }
@@ -123,7 +123,7 @@ describe('ssh exec: values are checked before ssh starts', () => {
 })
 
 describe('the fixed scripts', () => {
-  const names: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'bridge']
+  const names: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge']
 
   it('hold no single quote, backslash or line end, and run as /bin/sh -c with values after them', () => {
     for (const n of names) {
@@ -156,6 +156,28 @@ describe('the fixed scripts', () => {
     expect(del).toBeGreaterThan(t.indexOf('mk || no not-this-install'))
     expect(del).toBeGreaterThan(t.indexOf('[ ${#D} -eq 32 ] || no bad-device-id'))
     expect(t.match(/rm -rf/g)).toHaveLength(1)
+  })
+
+  // planning #489 (ADR-030 P3 on a clean-up host): the anchored hold.
+  it('the anchored hold runs the helper only on its expected hash, holds with the away clock alone, says it holds only once the hold succeeded, then waits on its standard input', () => {
+    const t = scriptText('anchor')
+    const hold = t.indexOf(`"$P" hold --store "$A/store" --session "$X" --label "$L" --away ${REMOTE_AWAY_SECS} --detach; c=$?`)
+    expect(hold).toBeGreaterThan(t.indexOf('[ "$x" = "$H" ] || { echo "AICC-HASH $N mismatch $x"; exit 97; }'))
+    expect(hold).toBeGreaterThan(t.indexOf('echo "AICC-HASH $N ok $x"'))
+    expect(t).not.toContain('until-ended')
+    expect(t).not.toContain('exec "$P"')
+    const failed = t.indexOf('[ $c = 0 ] || exit $c')
+    const held = t.indexOf(`r ${ANCHOR_HELD}`)
+    const wait = t.indexOf('while read -r x; do :; done')
+    expect(failed).toBeGreaterThan(hold)
+    expect(held).toBeGreaterThan(failed)
+    expect(wait).toBeGreaterThan(held)
+    expect(t.endsWith('while read -r x; do :; done')).toBe(true)
+    // Its values: the hold's but its kind (never until-ended).
+    expect(scriptCommand('anchor', [N, D, I, FOLDER, SHA, SID, 'tab-1'])).toBe(`/bin/sh -c '${t}' aicc ${N} ${D} ${I} ${FOLDER} ${SHA} ${SID} tab-1`)
+    expect(() => scriptCommand('anchor', [N, D, I, FOLDER, SHA, SID, 'tab-1', 'until-ended'])).toThrow()
+    // Nothing moves the holder out of its login (the Pi's note 3), and nothing leaves it behind.
+    expect(t).not.toMatch(/systemd-run|systemctl|loginctl|linger|nohup|disown|setsid|crontab/)
   })
 
   // vm:A2 (WINDOWS_1 to Ubuntu): Add's self-test made /tmp/aicc-<uid>, the

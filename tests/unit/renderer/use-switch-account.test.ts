@@ -222,18 +222,17 @@ describe('useSwitchAccount', () => {
     expect(killSessionPtyMock).toHaveBeenCalledWith('sess-1', { restart: true })
   })
 
-  it('#447: refreshes the picked account’s usage snapshot on the switch, with noRefresh, BEFORE the respawn', () => {
+  // nubbymong/aicc_planning#509: the switch asks main for no usage. The
+  // respawned session reads the picked account live on its status line, and
+  // the usage channel only returns what main holds, so the read #447 made here
+  // was unused.
+  it('#509: the switch reads no usage for the picked account; the respawn still happens', () => {
     const session = makeSession({ profileId: 'profile-a', sessionType: 'local', shellOnly: false })
     useSessionStore.getState().addSession(session)
     renderHarness(session)
     act(() => { captured!('sess-1', 'profile-b') })
-    // noRefresh is load-bearing: it is what stops the fetch rotating the token
-    // the respawn is about to consume (adversarial review).
-    expect(fetchOneMock).toHaveBeenCalledWith('profile-b', { noRefresh: true })
-    // It fires before the respawn's PTY teardown — a minor "best shot at a live
-    // token before the session claims it" ordering, no longer a safety
-    // requirement now noRefresh never rotates. Pinned to hold current behaviour.
-    expect(fetchOneMock.mock.invocationCallOrder[0]).toBeLessThan(killSessionPtyMock.mock.invocationCallOrder[0])
+    expect(fetchOneMock).not.toHaveBeenCalled()
+    expect(killSessionPtyMock).toHaveBeenCalledWith('sess-1', { restart: true })
   })
 
   it('#447: does NOT fetch usage when switching to the default account (no profile row)', () => {

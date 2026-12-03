@@ -222,7 +222,17 @@ pub(crate) fn euid() -> u32 {
 /// and its mode is set to exactly 0700 whenever it is anything else (open to
 /// others, or missing a bit the user needs).
 pub fn prepare(store: &Path) -> io::Result<()> {
-    fs::create_dir_all(store)?;
+    {
+        // Made while no socket's bind has the umask at 0177 (`umask.rs`): a
+        // folder made then is 0600, with no search bit, and the next level
+        // could not be made inside it. A holder makes it on its one thread
+        // before its first bind, and `hold --detach` binds nothing, so in the
+        // helper nothing binds beside it; the lock keeps that so for any
+        // caller (the library's tests bind beside it).
+        #[cfg(unix)]
+        let _steady = crate::umask::steady();
+        fs::create_dir_all(store)?;
+    }
     let md = fs::metadata(store)?;
     if !md.is_dir() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", store.display())));
@@ -639,6 +649,33 @@ mod tests {
             assert_eq!(fs::metadata(&store).unwrap().mode() & 0o777, 0o700, "from {mode:o}");
         }
         fs::remove_dir_all(&store).unwrap();
+    }
+
+    /// A store whose folders are missing is made under the umask's lock
+    /// (`umask.rs`): while another thread holds it, as a bind does with the
+    /// umask at 0177, the make waits, so no level of it is made 0600 with no
+    /// search bit. The lock is held here for 300 ms, inside which a make that
+    /// did not wait would be done.
+    #[cfg(unix)]
+    #[test]
+    fn a_store_is_made_only_while_no_change_of_the_umask_is_in_force() {
+        use std::os::unix::fs::MetadataExt;
+        let root = scratch("umask");
+        let store = root.join("two").join("levels");
+        let (made_tx, made) = std::sync::mpsc::channel();
+        let held = crate::umask::steady();
+        let at = store.clone();
+        let maker = std::thread::spawn(move || {
+            let r = prepare(&at);
+            let _ = made_tx.send(());
+            r
+        });
+        let early = made.recv_timeout(Duration::from_millis(300)).is_ok();
+        drop(held);
+        maker.join().expect("the make").expect("the store");
+        assert!(!early, "the store was made while another thread held the umask's lock");
+        assert_eq!(fs::metadata(&store).unwrap().mode() & 0o777, 0o700);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

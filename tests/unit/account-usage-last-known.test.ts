@@ -32,6 +32,9 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   isProfileInUseByLiveSession: () => false,
   sessionsOnProfile: () => [],
   getClaudeProfileId: () => undefined,
+  // nubbymong/aicc_planning#509: no session on another machine here.
+  remoteSessionsOnProfile: () => [],
+  noteRemoteSessionProfile: () => {},
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({
   loadSnapshots: () => { h.loadSnapshots(); return new Map(Object.entries(h.snapshots)) },

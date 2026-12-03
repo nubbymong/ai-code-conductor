@@ -111,23 +111,24 @@
  *
  * This file imports nothing of Electron.
  */
-import { createHash } from 'crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { HOOK_KINDS_OFFERED_WITH, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type WaylandAnswer } from '../session-helper/protocol'
+import { HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
-import { holderLabel, type HolderKind } from './scripts'
+import { ANCHOR_HELD, holderLabel, type HolderKind } from './scripts'
 import { untilEnded } from './kept'
-import { afterHashLine, exitText, localSshEnd, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
  *  id, never one a local terminal or agent session gets (`rm` and 30 hex). */
@@ -264,25 +265,363 @@ export interface RemoteLaunchPlan {
  * the folder its first argument after the program), for a login shell of the
  * sh family; for one outside it, which runs no rc file here, in front of the
  * host account's PATH.
+ *
+ * 2.1.3-beta.26 (planning #486; ADR-030 D8): with its config's post-connect
+ * command (`preLaunch`), the launch is `<shell> -il -c
+ * POST_CONNECT_CLI_WRAPPER <shell> <folder> <stand-in folder or ''> <name>
+ * <program> <args>` in the home folder, the command in POST_CONNECT_ENV
+ * (never an argument). Throws for one on a login shell outside the sh family
+ * (the route keeps such a tab off the helper).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch): LaunchSpec {
   const bin = clipStandInFolder(m, cli, sessionFolder)
-  const argv = !m.shellIsSh
-    ? [cli.program, ...cli.args]
-    : bin
-      ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
-      : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command runs
+  // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
+  // only spaces. The route sends one only to a login shell of the sh family.
+  const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
+  if (command !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  const folder = remoteCwd(remotePath, m.home)
+  const argv = command !== undefined
+    ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', preLaunch?.name || 'the CLI', cli.program, ...cli.args]
+    : !m.shellIsSh
+      ? [cli.program, ...cli.args]
+      : bin
+        ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
+        : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
   const own: Record<string, string> = {
     ...hostAccountEnv(m),
     LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
   }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv)].map((k) => k.toUpperCase()))
+  // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
+  // post-connect command (the wrapper takes them; SUDO_STEP).
+  const sudoEnv = command !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv }
-  return { argv, cwd: remoteCwd(remotePath, m.home), env, cols, rows }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
+  // The login shell starts in the home folder, where the command runs; the
+  // wrapper goes to the session's folder after it.
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows }
+}
+
+/** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
+ *  tab's post-connect command to POST_CONNECT_WRAPPER: never an argument
+ *  (another user of the machine can read a process's arguments, not its
+ *  environment), and unset before the command runs. */
+export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
+
+/** 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo):
+ *  the variables that carry a launch's sudo answer to the post-connect
+ *  wrappers (SUDO_STEP), beside its post-connect command: the token the app
+ *  made for this launch, the session's store and id, and the helper's own
+ *  path, sudo's askpass (helper/src/sudo.rs TOKEN_ENV, STORE_ENV,
+ *  SESSION_ENV). Never the password: that goes over the holder's link only,
+ *  to one ask carrying the token (RemoteDriver.answerSudo). */
+export const SUDO_ENV = { token: 'AICC_SUDO_TOKEN', store: 'AICC_SUDO_STORE', session: 'AICC_SUDO_SESSION', askpass: 'AICC_SUDO_ASKPASS' } as const
+
+/** 2.1.3-beta.26 (planning #488): what a launch needs to answer sudo in its
+ *  post-connect command through the helper. */
+export interface SudoLaunch {
+  /** 64 lower-case hex, made for this launch (newSudoToken). */
+  readonly token: string
+  /** The helper's path on the machine (remoteHelperCommands): sudo's askpass. */
+  readonly helperPath: string
+  /** The session's store and id on the machine (remoteHelperCommands). */
+  readonly store: string
+  readonly sid: string
+}
+
+/** A sudo token: 32 random bytes as lower-case hex. */
+export const newSudoToken = (): string => randomBytes(32).toString('hex')
+
+/** The launch variables of `sudo` (SUDO_ENV). Throws for a token that is not
+ *  64 lower-case hex. */
+export function sudoLaunchEnv(sudo: SudoLaunch): Record<string, string> {
+  if (!SUDO_TOKEN_RE.test(sudo.token)) throw new Error('a sudo token is 64 lower-case hex characters')
+  return { [SUDO_ENV.token]: sudo.token, [SUDO_ENV.store]: sudo.store, [SUDO_ENV.session]: sudo.sid, [SUDO_ENV.askpass]: sudo.helperPath }
+}
+
+/** SUDO_STEP's own variables, unset on every way out. */
+const SUDO_VARIABLES = 'aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
+
+/** The `sudo` function SUDO_STEP made, forgotten (none was made with no token). */
+const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
+
+/** planning #488's live check: the `case` patterns (`${#}:${1-}`) of sudo's
+ *  forms that ask for no password and take no other option: `-k`, `-K`,
+ *  `-V` and `-h` alone, and their long names. sudo-rs (Ubuntu's sudo from
+ *  25.10, and the CI runner's from ubuntu-26.04) refuses each of them beside
+ *  `-A` ("--reset-timestamp cannot be used together with --askpass", exit 1),
+ *  where the original sudo takes it, so SUDO_STEP's function runs them as
+ *  typed. */
+const SUDO_ASKS_NOTHING = '1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help'
+
+/**
+ * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * post-connect wrappers' step before the command. It takes the launch's sudo
+ * variables (SUDO_ENV) into its own and unsets them, so neither the command's
+ * programs nor the CLI or shell after it are given them, with an rc file's
+ * `set -a` off while it does (it is put back after). With a token it makes,
+ * for the command alone, a `sudo` function that runs `sudo -A` in a subshell
+ * with the helper's asker mode as SUDO_ASKPASS and the token, store and
+ * session given to that sudo only (an alias named sudo is dropped first, as
+ * it would break the function's definition): sudo then asks the app for the
+ * password the tab's config saves through the holder (helper/src/sudo.rs),
+ * and the password is never typed into the terminal. That sudo is given no
+ * AICC_ASKPASS_TOKEN or AICC_ASKPASS_ENDPOINT (the lane merge's recheck, L1):
+ * an ssh config that sends AICC_* (SendEnv) to a machine that accepts them
+ * (AcceptEnv) would bring the app's own ssh askpass variables, and the
+ * helper picks its askpass mode before its sudo mode (helper/src/main.rs),
+ * so its ask would go to an askpass server that is not on the machine and
+ * the saved sudo password would never be given. The function is
+ * forgotten after the command (SUDO_FORGET). With no token nothing changes:
+ * sudo asks in the terminal, as before. A sudo the command does not call by
+ * that name (one in a script, or by its full path) asks in the terminal too.
+ * planning #488's live check: a form of sudo's that asks for nothing
+ * (SUDO_ASKS_NOTHING: `sudo -k` and the like, alone) runs as typed, with no
+ * `-A` and none of the variables, as sudo-rs refuses it beside `-A`.
+ */
+export const SUDO_STEP = [
+  'case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac',
+  `aicc_sudo=\${${SUDO_ENV.token}-}`,
+  `aicc_sudo_store=\${${SUDO_ENV.store}-}`,
+  `aicc_sudo_sid=\${${SUDO_ENV.session}-}`,
+  `aicc_sudo_pass=\${${SUDO_ENV.askpass}-}`,
+  `unset ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} ${SUDO_ENV.askpass}`,
+  `case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case \${#}:\${1-} in ${SUDO_ASKS_NOTHING}) command sudo "$@" ;; *) ${SUDO_ENV.token}=$aicc_sudo; ${SUDO_ENV.store}=$aicc_sudo_store; ${SUDO_ENV.session}=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} SUDO_ASKPASS; unset ${ASKPASS_TOKEN_ENV} ${ASKPASS_ENDPOINT_ENV}; command sudo -A "$@" ;; esac; )' ;; esac`,
+  'case $aicc_sudo_a in 1) set -a ;; esac',
+  'unset aicc_sudo_a',
+].join('; ')
+
+/** The `-c` test for a bash login shell outside its POSIX mode (bash run as
+ *  `sh` keeps the other shells' guard). Every sh-family shell parses it. */
+const BASH_NOT_POSIX = '[ -n "${BASH_VERSION-}" ] && ! shopt -oq posix'
+
+/** bash only: `exit` and `logout` while the post-connect command runs clear
+ *  the EXIT trap first, so the shell ends as the command asked (the status
+ *  it would have had kept). Defined through `eval` because dash refuses a
+ *  function named after a special builtin when it parses the line. */
+const EXIT_AS_ASKED = `eval 'exit() { set -- "\${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "\${1-$?}"; trap - EXIT; builtin logout "$1"; }'`
+
+/** bash only: the wrapper's own functions (`names`) forgotten before the
+ *  shell takes its place. bash is the one sh-family shell that exports a
+ *  function, under an rc file's `set -a`, so without this `exit` and
+ *  `logout` would reach the shell after the command and every bash started
+ *  from it, where an `exit` would pass by a script's EXIT trap. bash run as
+ *  `sh` too: it exports functions in its POSIX mode as well. */
+export function forgetOnBash(names: string): string {
+  return `if [ -n "\${BASH_VERSION-}" ]; then unset -f ${names}; fi`
+}
+
+/**
+ * 2.1.3-beta.26 (planning #485, its review fix round and recheck C2): the
+ * `-c` text that runs `onStop` (fixed text of the app's) when Ctrl-C stops
+ * the post-connect command, set before the command and cleared after it
+ * (`trap - INT EXIT HUP`). An interactive shell gives up the rest of a typed
+ * line when its foreground job dies of SIGINT (bash's jobs.c:
+ * `executing_list`), so with nothing set the `-c` shell would exit and the
+ * tab end, where the usual path's typed line leaves a prompt.
+ *
+ * - Any sh-family shell but bash: a trap on INT, which the shell runs (dash,
+ *   zsh, any SIGINT the shell takes itself), so a loop in the command ends
+ *   there too. The command's programs get SIGINT as usual (a trapped signal
+ *   is reset in a child).
+ * - bash: no trap on INT. With one, bash ends a loop in the command with no
+ *   trap run (jobs.c, with SIGINT trapped and `loop_level` above 0), and with
+ *   none it gives the whole `-c` line up (a DISCARD to the top level); either
+ *   way its `-c` path then reaches exit_shell, which runs the EXIT trap. So
+ *   the EXIT trap runs `onStop`, after Ctrl-C anywhere in the command (a
+ *   loop, a list, a single program), and the rest of the command is given
+ *   up, as at the usual path's prompt. Two other ends would reach it too,
+ *   and pass by it: `exit` or `logout` in the command (EXIT_AS_ASKED), and
+ *   the helper's hangup when the tab is closed (bash runs the EXIT trap on a
+ *   fatal signal: the HUP trap clears it, so the session ends at once rather
+ *   than starting a shell its end then has to kill).
+ */
+export function postConnectStopGuard(onStop: string): string {
+  return `if ${BASH_NOT_POSIX}; then trap '${onStop}' EXIT; trap 'trap - EXIT; exit 129' HUP; ${EXIT_AS_ASKED}; else trap '${onStop}' INT; fi`
+}
+
+/**
+ * 2.1.3-beta.26 (planning #485; ADR-030 D20, with D8's login shell and
+ * protocol change 10's fixed wrapper): the login shell's `-c` text for a
+ * Terminal only tab with a post-connect command. After the rc files it takes
+ * the command from POST_CONNECT_ENV, unsets that, runs the command (`eval`,
+ * as the usual path's typed line runs at the login shell's prompt), then
+ * starts the user's shell again (`$0`, the login shell's path) as an
+ * interactive shell in its place, so the folder and what the command exported
+ * carry over and the tab is a terminal after the command, as it is on the
+ * usual path (an attach that is detached from comes back to a shell). The
+ * command is the user's own saved text; this text is fixed.
+ *
+ * Ctrl-C while the command runs: postConnectStopGuard (the tab is left at an
+ * interactive shell, as the usual path's typed line leaves a prompt). The
+ * wrapper's own variable is unset on every way out (an rc file's `set -a`
+ * would export it into the shell after), and on bash its own functions are
+ * forgotten (forgetOnBash; planning #485, found with #486).
+ *
+ * 2.1.3-beta.26 (planning #488): SUDO_STEP before the command, so a saved
+ * sudo password answers its sudo through the helper; its function and
+ * variables go on every way out too.
+ */
+export const POST_CONNECT_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  SUDO_STEP,
+  postConnectStopGuard(`${SUDO_FORGET}; unset aicc_post_connect ${SUDO_VARIABLES}; ${forgetOnBash('exit logout')}; exec "$0" -i`),
+  'eval "$aicc_post_connect"',
+  'trap - INT EXIT HUP',
+  SUDO_FORGET,
+  `unset aicc_post_connect ${SUDO_VARIABLES}`,
+  forgetOnBash('exit logout'),
+  'exec "$0" -i',
+].join('; ')
+
+/**
+ * 2.1.3-beta.26 (planning #486, its review fix round): the `-c` text that
+ * keeps the CLI's program and arguments (the wrapper's `"$@"` once its own
+ * three are shifted off) in `aicc_exec`, each in single quotes with a `'`
+ * inside one written `'\''`, so `eval "set -- $aicc_exec"` gives each back
+ * whole (spaces, quotes, newlines and an empty one included) after the
+ * post-connect command has run with no positional parameters. Parameter
+ * expansion and builtins only, as every sh-family shell has them (no sed, and
+ * no command substitution, which drops a trailing newline); a `''` it writes
+ * is always an empty word, so zsh's RC_QUOTES reads it the same.
+ */
+const KEEP_CLI_ARGS = `aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\\'*) aicc_q=$aicc_q\${aicc_a%%\\'*}"'\\''"; aicc_a=\${aicc_a#*\\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q`
+
+/** POST_CONNECT_CLI_WRAPPER's own variables, unset on every way out (an rc
+ *  file's `set -a` would export them to the CLI or the shell after). */
+const WRAPPER_VARIABLES = `aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec ${SUDO_VARIABLES}`
+
+/** planning #486's review fix round: what a failed post-connect command's
+ *  line adds, since Restart runs the same command again (`$aicc_cli` is the
+ *  CLI's name). */
+const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway.'
+
+/**
+ * 2.1.3-beta.26 (planning #486; ADR-030 D8): the login shell's `-c` text for
+ * a CLI tab (Claude Code, Codex) whose config has a post-connect command,
+ * run as a step before the CLI starts. Its arguments: `$0` the login shell's
+ * path, `$1` the session's folder, `$2` the clipboard stand-in's folder or
+ * empty (CLIP_STAND_IN_WRAPPER's), `$3` the CLI's name for the tab, then the
+ * CLI's program and its arguments.
+ *
+ * It keeps those in variables of its own (the CLI's program and arguments in
+ * `aicc_exec`, KEEP_CLI_ARGS) and clears them (`set --`) before the command
+ * runs, so the command, and a script it sources with no arguments of its own
+ * (an environment's setup script that reads `$1` as its folder, or one that
+ * shifts its arguments away), sees no positional parameters, as at the usual
+ * path's prompt (planning #486's review fix round).
+ *
+ * After the rc files it takes the command from POST_CONNECT_ENV, unsets that
+ * and runs the command (`eval`) in the home folder, where the usual path
+ * types it at the login shell's first prompt. Then, when the command
+ * succeeded (status 0), it goes to the session's folder, as the usual path's
+ * setup line does after the command (`cd -- <remote folder>`), so the CLI,
+ * its settings and its conversation are the folder's whatever the command
+ * did; puts the stand-in first on PATH, after anything the command put
+ * there; and starts the CLI in its place (`exec`), with its program and
+ * arguments whole and the variables the command exported. Every variable of
+ * the wrapper's own is unset first, and on bash its functions are forgotten
+ * (forgetOnBash), on this way out and the other.
+ *
+ * Where the CLI cannot be started after it (the command failed, Ctrl-C
+ * stopped it, the folder could not be opened) the tab says why in one line
+ * and starts the user's shell, interactive, in its place, where the usual
+ * path leaves a prompt and asks before any launch. A failed command's line
+ * also says how to have the CLI start after a harmless failure (end the
+ * command with `; true`), since Restart runs the command again, where the
+ * usual path would ask whether to launch anyway. D8 has the tab show the
+ * error and offer "Open a plain shell"; the shell is opened at once instead,
+ * with no button to press, as the usual path's prompt is there at once (the
+ * ADR's D8 note of 2026-12-02). `exit` or `logout` in the command ends the
+ * tab, as it ends the usual path's connection.
+ *
+ * The command is the user's own saved text, never an argument; this text is
+ * fixed.
+ *
+ * 2.1.3-beta.26 (planning #488): SUDO_STEP before the command, so a saved
+ * sudo password answers its sudo through the helper; its function goes as
+ * soon as the command ends (SUDO_FORGET), before the CLI or a shell starts,
+ * and its variables with the wrapper's own.
+ */
+export const POST_CONNECT_CLI_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  SUDO_STEP,
+  // `$0` is a function's name inside one in zsh (FUNCTION_ARGZERO): read here.
+  'aicc_sh=$0',
+  'aicc_dir=$1',
+  'aicc_bin=$2',
+  'aicc_cli=$3',
+  'shift 3',
+  KEEP_CLI_ARGS,
+  // The command sees no positional parameters of the wrapper's.
+  'set --',
+  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
+  postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  SUDO_FORGET,
+  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
+  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
+  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  'eval "set -- $aicc_exec"',
+  `unset ${WRAPPER_VARIABLES}`,
+  forgetOnBash('exit logout aicc_plain'),
+  'exec "$@"',
+].join('; ')
+
+/** 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect
+ *  command, the step before its CLI (POST_CONNECT_CLI_WRAPPER), and the CLI's
+ *  name for the line the tab is shown when the CLI is not started. */
+export interface PreLaunch {
+  readonly command: string
+  readonly name: string
+}
+
+/** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
+export interface PlainTerminal {
+  /** A session's partner terminal (its PTY id ends in `-partner`): it opens in
+   *  the session's folder there, as the usual path's typed `cd` line takes it
+   *  there. Otherwise a Terminal only tab: it opens in the home folder, as the
+   *  usual path opens it. */
+  partner: boolean
+  /** A Terminal only tab's post-connect command (D20), run first; none when
+   *  it is only spaces. The route sends one only to a machine whose login
+   *  shell is of the sh family (route.ts postCommandShell). */
+  postCommand?: string
+}
+
+/**
+ * 2.1.3-beta.26 (planning #485; ADR-030 parity rows Plain terminal and
+ * Partner terminal, D20): a plain terminal's launch on machine `m`: the host
+ * user's login shell itself (`-il` for one of the sh family, `-l` for any
+ * other, as sshd starts it as a login shell on the usual path), with the host
+ * account's variables, LANG, TERM and the terminal's own (`terminalEnv`), as
+ * remoteLaunchSpec gives a CLI. With a post-connect command (a Terminal only
+ * tab's, D20): `<shell> -il -c POST_CONNECT_WRAPPER <shell>`, the command in
+ * POST_CONNECT_ENV. Nothing of any provider: no CLI, no session files, no
+ * status line, hooks or tools. Throws for a post-connect command on a login
+ * shell outside the sh family (the route keeps such a tab on the usual path).
+ */
+export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
+  const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
+  if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
+  const own: Record<string, string> = {
+    ...hostAccountEnv(m),
+    LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
+  }
+  // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
+  // post-connect command (the wrapper takes them; SUDO_STEP).
+  const sudoEnv = postCommand !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
+  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows }
 }
 
 class Emitter<T> {
@@ -418,6 +757,16 @@ export interface RemoteSessionOptions {
    *  read first, the session's files written before the launch and removed at
    *  its end, and the keep-lists. Absent: none of that, the spec alone. */
   plan?: RemoteLaunchPlan
+  /** 2.1.3-beta.26 (planning #485): what the program it launches is called in
+   *  its notes when it has no plan (a plain terminal's login shell). Absent:
+   *  its plan's name, else Claude Code. */
+  programName?: string
+  /** 2.1.3-beta.26 (planning #485, review fix round): the folder its launch
+   *  is made in once more when the holder could not start it in `spec.cwd`
+   *  (`io`; a later launch may try again): a partner terminal's home folder
+   *  there, as the usual path's `cd` line that failed left it at home. The
+   *  tab is told in one line. Absent: a launch that fails is the tab's end. */
+  cwdFallback?: string
   /** Where the tab's status line, hook events and tool streams go. Absent:
    *  its connections ask for none of them. */
   signals?: RemoteSignalDeps
@@ -427,9 +776,50 @@ export interface RemoteSessionOptions {
   /** The holder's kind (2.1.3-beta.19 section 1.2): `away` (a plain SSH
    *  tab's; the default) or `until-ended` (an SSH Persistent tab's). */
   kind?: HolderKind
+  /** planning #489 (route.ts Route.anchored): the holder starts from an exec
+   *  that stays open until the tab ends (scripts.ts `anchor`), on a machine
+   *  whose logind ends the user's processes when the login that started them
+   *  ends (a sign-in tab's too). That exec closes once the holder has
+   *  ended and its folder went; one that ends before then ends the tab's
+   *  session, saying so. The away kind only. */
+  anchored?: boolean
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
+  /** 2.1.3-beta.26 (planning #488): the sudo password the tab's config saves
+   *  for its post-connect command, and the token its launch carries
+   *  (SUDO_ENV.token): the tab's connections ack `sudo`, and one ask carrying
+   *  that token is answered with the password (RemoteDriver.answerSudo).
+   *  Absent: they ack no `sudo`. Never logged. */
+  sudo?: { readonly token: string; readonly secret: string }
+  /** planning #498 (Restart Claude Code, or Codex, on its machine): the start
+   *  after that Restart. Its earlier session there was ended by the Restart's
+   *  kill (RemoteHelperPty.endAtRestart); one still found kept for the tab
+   *  (that end not done yet) is ended first and never attached to, so the
+   *  CLI is launched again, never shown as it ran. Absent: a session kept
+   *  for the tab is attached to, as before. */
+  replaceKept?: boolean
+}
+
+/** 2.1.3-beta.26 (planning #488): how long after a tab's start its saved sudo
+ *  password may be given, at most; its CLI's first hook event or status line
+ *  ends that sooner. */
+export const SUDO_ANSWER_WINDOW_MS = 120_000
+
+/** The holder's own words when it could not start a launch's program
+ *  (helper/src/serve.rs: an `io` error, "could not start the program: ...";
+ *  a later launch may try again, protocol section 15). */
+export const HOLDER_LAUNCH_FAILED = 'could not start the program'
+
+/**
+ * 2.1.3-beta.26 (planning #485 recheck C1): whether a launch failed because
+ * the holder answered that it could not start the program, on a connection
+ * that is still open. Not a local `io` of this computer's (connection.ts: a
+ * connection that closed under the request, or a write that failed), which
+ * says nothing of the folder and would fail a second launch at once too.
+ */
+export function heldLaunchFailed(err: unknown, conn: Pick<HolderConnection, 'isClosed'>): err is HolderError {
+  return err instanceof HolderError && err.code === 'io' && !conn.isClosed && err.message.startsWith(HOLDER_LAUNCH_FAILED)
 }
 
 /** HelperPty's driver for a remote tab: every step is an exec over ssh. */
@@ -438,6 +828,13 @@ export class RemoteDriver implements HelperPtyDriver {
   closed = false
   /** The bridge exec's ssh process now (for the host line and the e2e job). */
   linkPid: number | undefined
+  /** planning #489: the anchored hold's exec, open from the hold until the
+   *  holder ended (RemoteSessionOptions.anchored). */
+  private anchor: OpenExec | undefined
+  /** planning #489: its ssh process now (the e2e job's). */
+  get anchorPid(): number | undefined { return this.anchor?.pid }
+  /** planning #489: that exec ended before the tab did, with why. */
+  onAnchorLost: ((why: string) => void) | undefined
   /** `direct` starts no program: it only says why (a NoticePty). */
   readonly startsNothing = true as const
   private why = ''
@@ -513,7 +910,13 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
+  /** 2.1.3-beta.26 (planning #488): the sudo answer still to give
+   *  (RemoteSessionOptions.sudo), until it is given, its CLI's first hook
+   *  event or status line comes, or SUDO_ANSWER_WINDOW_MS has passed. */
+  private sudoLeft: { token: Buffer; secret: string; until: number } | undefined
+
   constructor(private readonly o: RemoteSessionOptions) {
+    if (o.sudo) this.sudoLeft = { token: Buffer.from(o.sudo.token, 'utf8'), secret: o.sudo.secret, until: Date.now() + SUDO_ANSWER_WINDOW_MS }
     this.current = { plan: o.plan, spec: o.spec }
     this.target = { host: o.machine.host, port: o.machine.port, user: o.machine.user }
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
@@ -522,6 +925,51 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
+    // planning #489: a session kept until it is ended outlives every connection; an anchored one ends with its exec.
+    if (o.anchored && o.kind === 'until-ended') throw new Error('a holder kept until it is ended is never anchored')
+  }
+
+  /**
+   * 2.1.3-beta.26 (planning #488): a sudo ask the holder passed on, from the
+   * helper's asker mode that sudo in the post-connect command ran. Answered
+   * with the saved sudo password once: the first ask that carries this
+   * launch's token (compared in constant time), before its CLI's first hook
+   * event or status line and within SUDO_ANSWER_WINDOW_MS of the start.
+   * Every other ask is declined, and the asker then asks in the terminal
+   * (planning #488's review; helper/src/sudo.rs tty::ask), so a wrong saved
+   * password or a second sudo is typed in the tab, as on the usual SSH path.
+   * The password, the token and sudo's prompt are never logged.
+   */
+  answerSudo(conn: Pick<HolderConnection, 'answerSudo'>, a: SudoAskFrame): void {
+    const left = this.sudoLeft
+    const got = Buffer.from(a.token, 'utf8')
+    const ours = left !== undefined && got.length === left.token.length && timingSafeEqual(got, left.token)
+    const inTime = left !== undefined && Date.now() < left.until
+    const secret = left !== undefined && ours && inTime ? left.secret : null
+    if (secret !== null) this.sudoLeft = undefined
+    // A declined ask is asked in the terminal next (helper/src/sudo.rs
+    // tty::ask), and the log says so (the recheck at the lane merge, F9).
+    const declined = (reason: string): string => `declined: ${reason}; it is asked in the terminal`
+    const why = secret !== null ? 'the saved sudo password was given, once' : declined(left === undefined ? 'its one answer was given already, or its CLI has started' : !ours ? 'the ask did not carry this launch\'s token' : 'its time to answer is over')
+    this.o.log(`[remote-helper] ${this.o.appPtyId}: sudo in its post-connect command asked for a password on ${this.o.machine.host}; ${why}`)
+    void conn.answerSudo(a.ask, secret).catch((err: unknown) => {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: the sudo answer did not reach the holder (${err instanceof HolderError ? err.code : 'an error'})`)
+    })
+  }
+
+  /**
+   * 2.1.3-beta.26 (planning #488): a tab's connection that acked `sudo`
+   * passes its sudo asks to answerSudo, and its CLI's first hook event or
+   * status line closes the answer's window (no ask after it is the
+   * post-connect command's). A connection that did not ack `sudo` is left as
+   * it is.
+   */
+  watchSudo(conn: Pick<HolderConnection, 'sudo' | 'answerSudo' | 'on' | 'once'>): void {
+    if (!conn.sudo) return
+    conn.on('sudoAsk', (a) => this.answerSudo(conn, a))
+    const over = (): void => { this.sudoLeft = undefined }
+    conn.once('event', over)
+    conn.once('status', over)
   }
 
   /** A driver that only ends one kept session (End on the Machines card). */
@@ -545,7 +993,48 @@ export class RemoteDriver implements HelperPtyDriver {
   private failWith(why: string, ownSteps = false): never {
     this.why = why
     this.whySteps = ownSteps ? why : undefined
+    // planning #489: a start that fails lets go of its anchored hold's exec
+    // (every caller is a step of the start; a holder it made was ended first).
+    this.closeAnchor()
     throw new Error(why)
+  }
+
+  /**
+   * planning #489: the hold's exec. On an anchored tab (RemoteSessionOptions
+   * .anchored) the `anchor` script: the same hold with the away clock, in an
+   * exec that answers once the holder's record is out (ANCHOR_HELD) and stays
+   * open, kept at once (keepAnchor), so every failure from here closes it.
+   */
+  private async holdExec(nonce: string, sid: string, label: string): Promise<ExecResult> {
+    if (!this.o.anchored) return runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'))
+    const r = await runScript(this.o.runner, this.target, 'anchor', this.values(nonce, sid, holderLabel(label)), { openWhen: (out) => markedLines(out, 'AICC-RESULT', nonce).includes(ANCHOR_HELD) })
+    if (r.open) this.keepAnchor(r.open, sid)
+    return r
+  }
+
+  /** planning #489: the anchored hold's exec, kept until closeAnchor. One
+   *  that ends first (its ssh link lost, or ended on the machine) takes the
+   *  holder with it on a machine whose logind ends a login's processes: the
+   *  log says so, and onAnchorLost ends the tab's session. */
+  private keepAnchor(open: OpenExec, sid: string): void {
+    this.anchor = open
+    void open.ended.then((end) => {
+      if (this.anchor !== open) return
+      this.anchor = undefined
+      if (this.closed) return
+      const local = localSshEnd(end)
+      const why = sshFailure(end) ?? (local !== null ? `the ssh link on this computer ended: ${local}` : `it ended on the machine (exit ${end.code ?? 'unknown'})`)
+      this.o.log(`[remote-helper] ${sid}: the connection that holds its session on ${this.o.machine.host} ended (${why}); a session there lasts only as long as it, so the session is ended`)
+      try { this.onAnchorLost?.(why) } catch { /* the app's own */ }
+    })
+  }
+
+  /** planning #489: the anchored hold's exec is let go of, when there is one. */
+  private closeAnchor(): void {
+    const open = this.anchor
+    if (!open) return
+    this.anchor = undefined
+    open.close()
   }
 
   /**
@@ -566,7 +1055,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // kept for this tab runs on with the sign-in it started with, so its
         // account's read only names its state (the read went to the
         // renderer) and never stops the attach; a launch it does stop.
-        const kept = this.untilEnded && !abandoned() ? await this.keptFor(sid) : null
+        // planning #498: never the session a Restart of its CLI ended.
+        const kept = this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
         if (!kept) this.refuseForAccount(this.o.account, refused)
         this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
@@ -1016,7 +1506,7 @@ export class RemoteDriver implements HelperPtyDriver {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'))
+      const r = await this.holdExec(nonce, sid, label)
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       if (failed) this.failWith(`${host} could not be reached: ${failed}`)
@@ -1028,10 +1518,13 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.19: a holder that runs until it is ended keeps this tab's
         // session (a quit, an update, Leave running, a link that stayed down):
         // the tab attaches to it, and nothing is launched.
-        if (found && untilEnded(found) && found.child !== 'waiting') {
+        // planning #498: not after a Restart of its CLI (replaceKept): that
+        // session is the one the Restart ended, whose end is not done yet.
+        if (found && untilEnded(found) && found.child !== 'waiting' && this.o.replaceKept !== true) {
           this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${host}; attaching to it, nothing is launched`)
           return { record: found, attach: true }
         }
+        if (found && untilEnded(found) && this.o.replaceKept === true) this.o.log(`[remote-helper] ${sid}: the session its CLI's Restart ended still runs on ${host}; it is ended first, and the CLI launched again`)
         // A clock holder left for this tab's session (an app crash or update
         // within its away clock): ended first, so two CLIs never run on one
         // conversation. So is an until-ended one with nothing launched in it
@@ -1041,7 +1534,8 @@ export class RemoteDriver implements HelperPtyDriver {
         if (attempt === 0 && !abandoned()) { this.o.log(`[remote-helper] ${sid}: a holder runs for it, and list mode does not show it`); continue }
         this.failWith(`a session the app could not end still runs for this tab on ${host}`)
       }
-      if (r.code !== 0) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
+      // An anchored hold's exec that answered runs on (code null: planning #489).
+      if (r.code !== 0 && !r.open) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
       const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
       let held: HolderRecord | null = null
       try { held = line ? readRecord(JSON.parse(line), 'unix') : null } catch { held = null }
@@ -1159,7 +1653,28 @@ export class RemoteDriver implements HelperPtyDriver {
         return await request(msg, onReply)
       } catch (err) {
         if (msg.t === 'term.launch') {
-          this.why = `${this.current.plan?.name ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
+          // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
+          // folder to fall back on (a partner terminal's) is made once more
+          // there, as the usual path's failed cd left the partner at home.
+          // Only when the holder itself answered that it could not start the
+          // program (heldLaunchFailed; planning #485 recheck C1): a link that
+          // closed under the launch fails the same way at once, and its tab
+          // names the session's folder, not the home folder.
+          const home = this.o.cwdFallback
+          if (home !== undefined && heldLaunchFailed(err, conn) && msg.cwd !== home) {
+            const folder = typeof msg.cwd === 'string' ? msg.cwd : this.o.spec.cwd
+            const why = stripSpoofableText(err.message, 200)
+            this.o.log(`[remote-helper] ${record.session}: its folder there could not be opened; it is launched again in the home folder`)
+            try {
+              const launched = await request({ ...msg, cwd: home }, onReply)
+              try { this.onNote?.(`[${stripSpoofableText(folder, 300)} could not be opened on ${this.o.machine.host} (${why}), so this terminal opened in your home folder there.]\r\n`) } catch { /* the app's own */ }
+              return launched
+            } catch (again) {
+              this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${home} on ${this.o.machine.host}: ${stripSpoofableText((again as Error).message, 200)}`
+              throw again
+            }
+          }
+          this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
         }
         if (msg.t !== 'term.end' || !this.closed || !(err instanceof HolderError) || err.code !== 'io') throw err
         this.o.log(`[remote-helper] ${record.session}: the link dropped as the tab closed; its end goes once more on a new link`)
@@ -1210,8 +1725,12 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
         // screen types by reading it (RemoteLaunch.readsScreen).
         ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
+        // 2.1.3-beta.26 (planning #488): the tab's own connection answers the
+        // sudo asks of its post-connect command while its answer is still to give.
+        ...(tabs && this.sudoLeft ? { sudo: true } : {}),
       })
       if (endAgain) this.wrapRequests(conn, record)
+      if (tabs) this.watchSudo(conn)
       if (asks) this.signals?.connected(conn)
       return conn
     } catch (err) {
@@ -1270,9 +1789,13 @@ export class RemoteDriver implements HelperPtyDriver {
     // a new holder for the same id (a Restart, which reuses the tab's id)
     // waits for all of it.
     // A session kept until it is ended and only let go of keeps its folder.
+    // planning #489: an anchored hold's exec closes last, once the holder
+    // ended and its folder went (closed sooner, the machine's logind could
+    // end the holder before it dropped its record).
     const whole = done.catch(() => { /* ended either way */ })
       .then(() => { try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
+      .finally(() => this.closeAnchor())
     endings.set(sid, whole)
     void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
   }
@@ -1281,6 +1804,11 @@ export class RemoteDriver implements HelperPtyDriver {
    *  (launched by this start, or kept there and attached to). The Watchdog arms
    *  then (2.1.3-beta.19 fix round). */
   onFirstAttach: (() => void) | undefined
+
+  /** 2.1.3-beta.26 (planning #485, review fix round): a line of the app's own
+   *  for the tab, before its program's output (a launch made again in the
+   *  home folder, cwdFallback). */
+  onNote: ((text: string) => void) | undefined
 
   attachedChanged(_sid: string, attached: boolean): void {
     // The Machines page reads tabs and list mode, not attaches; a kept
@@ -1347,6 +1875,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.machineDid = o.machine.did
     this.driver = new RemoteDriver(o)
     this.driver.onFirstAttach = () => this.running.fire()
+    this.driver.onNote = (text) => this.data.fire(text)
+    this.driver.onAnchorLost = (why) => this.anchorLost(why)
     // Both launches a tab on an account may run are checked before anything starts.
     for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : [])]) {
       const problem = checkLaunch(spec, 'unix')
@@ -1416,6 +1946,19 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.resolveEnded()
   }
 
+  /** planning #489: the anchored hold's exec ended before the tab: on its
+   *  machine the holder ends with it (or the next login's end would end it),
+   *  so the session is ended now, and the tab says so, not a link that might
+   *  come back. Its Restart starts it again (a CLI tab's carries on its
+   *  conversation: index.ts). */
+  private anchorLost(why: string): void {
+    if (this.exited || this.driver.closed) return
+    this.data.fire(`\r\n[This tab's session on ${this.o.machine.host} has ended: the connection that held it there was lost (${why}), and on that machine a session lasts only as long as that connection. Restart starts it again.]\r\n`)
+    this.driver.closed = true
+    if (this.inner) this.inner.kill()
+    else this.early.killed = true
+  }
+
   get cols(): number { return this.inner?.cols ?? this.early.size?.cols ?? this.o.spec.cols }
   get rows(): number { return this.inner?.rows ?? this.early.size?.rows ?? this.o.spec.rows }
   get process(): string { return 'ssh' }
@@ -1429,6 +1972,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get onRunning(): IEvent<void> { return this.running.event }
   /** The bridge exec's ssh process now, when there is one. */
   get linkPid(): number | undefined { return this.driver.linkPid }
+  /** planning #489: the anchored hold's exec's ssh process, while it is open. */
+  get anchorPid(): number | undefined { return this.driver.anchorPid }
   /** Settles once the session is over, or let go of. */
   get ended(): Promise<void> { return this.endedP }
   get throughHelper(): boolean { return this.inner?.throughHelper ?? true }
@@ -1511,9 +2056,46 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   pause(): void { this.inner?.pause() }
   resume(): void { this.inner?.resume() }
 
+  /** planning #498: the CLI this tab runs on its machine, by its name, when
+   *  it runs one there (a launch of its provider's that is not a sign-in);
+   *  null for a plain terminal (a login shell) and a sign-in tab. */
+  get program(): string | null {
+    if (!this.o.plan || this.o.account?.signIn === true) return null
+    return this.o.plan.name ?? 'Claude Code'
+  }
+
+  /** planning #498: this start follows a Restart of the tab's CLI on its
+   *  machine (replaceKept): it never attaches to a session kept for the tab. */
+  get replacesKept(): boolean { return this.o.replaceKept === true }
+
+  /** planning #498: set by endAtRestart; the next kill ends the session. */
+  private endOnKill = false
+
+  /**
+   * planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+   * next kill (its Restart's) ends its session there, whatever its kind, as
+   * End does (term.end, then its folder), instead of letting go of one kept
+   * until it is ended, so the CLI that ran there is ended and the tab's next
+   * start launches it again (on its conversation: index.ts). Writes owed to
+   * the session (a canvas note's Enter) are not waited for: the session
+   * ends. Only for a tab that runs a CLI (`program`), whose terminal attached
+   * to it at least once, and that is not being ended or closed already
+   * (`closed`: End and every kill set it, so it covers End asked too);
+   * false otherwise, and nothing changes.
+   */
+  endAtRestart(): boolean {
+    if (this.program === null || !this.inner || !this.driver.wasAttached || this.exited || this.driver.closed) return false
+    this.endOnKill = true
+    return true
+  }
+
   /** A close, a Restart, a quit or an update. A holder that runs until it is
-   *  ended is let go of (no term.end); any other ends its session. */
+   *  ended is let go of (no term.end); any other ends its session. planning
+   *  #498: after endAtRestart, it is ended whatever its kind. */
   kill(signal?: string): void {
+    // planning #498: End asked, so nothing lets go of it and its end may go
+    // over the tab's own connection (RemoteDriver keepsRunning).
+    if (this.endOnKill) this.driver.endAsked = true
     this.driver.closed = true
     const inner = this.inner
     if (!inner) { this.early.killed = true; return }

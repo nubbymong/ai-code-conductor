@@ -190,6 +190,7 @@ use crate::request::{self, Allowed, Launch, Refusal, Request, MAX_MCP_TO_APP};
 use crate::ring::RingError;
 use crate::screen;
 use crate::store::{self, Lifetime, Record};
+use crate::sudo;
 use crate::transport::{self, Listener, Stream};
 use std::collections::VecDeque;
 use std::io::{self, Read};
@@ -232,6 +233,12 @@ pub const APP_CAP: &str = "app";
 /// and an ack of it changes nothing.
 #[cfg(target_os = "linux")]
 pub const WAYLAND_CAP: &str = crate::wayland::CAP;
+/// The capability that allows the session's sudo asks (from 2.1.3-beta.26,
+/// planning #488; `sudo.rs`): `sudo.ask` from a connection that acked it
+/// without `local` (the asker mode's), passed to the connection attached to
+/// the terminal when that one acked it beside `local` (the app's), and
+/// `sudo.answer` from that one back.
+pub const SUDO_CAP: &str = sudo::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -248,11 +255,12 @@ pub const WAYLAND_CAP: &str = crate::wayland::CAP;
 /// connection of a helper tab on a remote machine. From 2.1.3-beta.24 it
 /// offers `app` after it: it takes `appPid` in a launch and an attach
 /// (`APP_CAP`). From 2.1.3-beta.25, on Linux only, it offers `wayland` last:
-/// it takes `wayland` in a launch (`WAYLAND_CAP`).
+/// it takes `wayland` in a launch (`WAYLAND_CAP`). From 2.1.3-beta.26 it
+/// offers `sudo` last, on every system: the session's sudo asks (`SUDO_CAP`).
 #[cfg(target_os = "linux")]
-pub const HOLDER_CAPS: [&str; 11] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP];
+pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP];
 #[cfg(not(target_os = "linux"))]
-pub const HOLDER_CAPS: [&str; 10] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP];
+pub const HOLDER_CAPS: [&str; 11] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -427,6 +435,10 @@ struct Conn {
     /// Set once its `hello.ack` named `screen` and `title`: its `screen.rows`
     /// carry the screen's title.
     title: AtomicBool,
+    /// Set once its `hello.ack` named `sudo` beside `local` (2.1.3-beta.26,
+    /// planning #488): while it is attached to the terminal it is passed the
+    /// session's sudo asks, and it answers them.
+    sudo: AtomicBool,
 }
 
 impl Conn {
@@ -788,6 +800,27 @@ struct Serve {
     /// alone, never with another lock held.
     #[cfg(target_os = "linux")]
     wayland: Mutex<Option<Arc<crate::wayland::Endpoint>>>,
+    /// The sudo asks passed to the app and not answered yet (2.1.3-beta.26,
+    /// planning #488; `sudo.rs`). Taken alone, never with another lock held.
+    sudo_asks: Mutex<SudoAsks>,
+}
+
+/// The sudo asks the holder passed to the app (`sudo.rs`), each open until
+/// the app answers it, or its asker or the app's connection goes.
+struct SudoAsks {
+    /// The number of the last ask passed (the first is 1).
+    last: u64,
+    open: Vec<OpenAsk>,
+}
+
+struct OpenAsk {
+    /// The holder's number for it, which the app's answer names.
+    num: u64,
+    /// The asker's connection, and the id of its `sudo.ask`.
+    asker: Arc<Conn>,
+    re: u64,
+    /// The connection it was passed to: only that one answers it.
+    app: u64,
 }
 
 /// A forwarder is counted from the moment its attach is taken, under the
@@ -977,13 +1010,16 @@ fn say_ended(conn: &Conn, re: u64, code: Option<i32>) {
 /// What an ack asked for besides the types it allows: a stream the
 /// connection opens kept while the app is away (`away`, which counts only
 /// beside `mcp`), the title in its screen reads (`title`, which counts
-/// only beside `screen`), and the session's pictures (`paste`, from
-/// 2.1.3-beta.21: `file.put` and its bytes, read in `converse`).
+/// only beside `screen`), the session's pictures (`paste`, from
+/// 2.1.3-beta.21: `file.put` and its bytes, read in `converse`), and the
+/// session's sudo asks (`sudo`, from 2.1.3-beta.26: `sudo.ask` without
+/// `local`, `sudo.answer` beside it, read in `converse`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Asked {
     away: bool,
     title: bool,
     paste: bool,
+    sudo: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1019,7 +1055,7 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
         return bad(request::CODE_BAD_FIELD, "caps must hold core");
     }
     let allowed = Allowed { local: seen.contains(&"local"), hooks: seen.contains(&HOOKS_CAP), mcp: seen.contains(&MCP_CAP), screen: seen.contains(&SCREEN_CAP), status: seen.contains(&STATUS_CAP) };
-    Ok((allowed, Asked { away: allowed.mcp && seen.contains(&AWAY_CAP), title: allowed.screen && seen.contains(&TITLE_CAP), paste: seen.contains(&PASTE_CAP) }))
+    Ok((allowed, Asked { away: allowed.mcp && seen.contains(&AWAY_CAP), title: allowed.screen && seen.contains(&TITLE_CAP), paste: seen.contains(&PASTE_CAP), sudo: seen.contains(&SUDO_CAP) }))
 }
 
 impl Serve {
@@ -1875,6 +1911,7 @@ impl Serve {
             relay: AtomicBool::new(false),
             away: AtomicBool::new(false),
             title: AtomicBool::new(false),
+            sudo: AtomicBool::new(false),
         });
         let admitted = {
             let mut st = lock(&self.state);
@@ -2040,12 +2077,15 @@ impl Serve {
             Some(f) => f,
             None => return,
         };
-        let (allowed, pictures) = match &first.body {
+        let (allowed, pictures, asks_sudo) = match &first.body {
             Body::Json(v) if first.channel == 0 => match check_ack(v) {
                 Ok((allowed, asked)) => {
                     conn.away.store(asked.away, Ordering::SeqCst);
                     conn.title.store(asked.title, Ordering::SeqCst);
-                    (allowed, asked.paste)
+                    // `sudo` beside `local` (an app's) answers the session's
+                    // sudo asks; `sudo` alone (the asker mode's) asks.
+                    conn.sudo.store(asked.sudo && allowed.local, Ordering::SeqCst);
+                    (allowed, asked.paste, asked.sudo && !allowed.local)
                 }
                 Err(r) => {
                     let _ = conn.refuse(&r);
@@ -2144,6 +2184,22 @@ impl Serve {
                                 if counts_toward_budget(&r) && over_budget(&mut refusals) {
                                     return;
                                 }
+                            }
+                        }
+                        continue;
+                    }
+                    // The session's sudo asks (`sudo`, 2.1.3-beta.26): an
+                    // asker's `sudo.ask` and the app's `sudo.answer` are read
+                    // here, each only on a connection that acked `sudo` in
+                    // its own role. Otherwise each is a type the connection
+                    // does not allow, below.
+                    let t = v.get("t").and_then(Value::as_str);
+                    if (asks_sudo && t == Some("sudo.ask")) || (conn.sudo.load(Ordering::SeqCst) && t == Some("sudo.answer")) {
+                        let taken = if asks_sudo { sudo::parse_ask(&v).map(|ask| self.sudo_ask(conn, ask)) } else { sudo::parse_answer(&v).map(|answer| self.sudo_answer(conn, answer)) };
+                        if let Err(r) = taken {
+                            let _ = conn.refuse(&r);
+                            if over_budget(&mut refusals) {
+                                return;
                             }
                         }
                         continue;
@@ -2632,8 +2688,95 @@ impl Serve {
             self.stop_status(conn);
         }
         self.relay_ends(conn, None);
+        self.sudo_gone(conn);
         if was_attached {
             self.update_record(|_| {});
+        }
+    }
+
+    /// 2.1.3-beta.26 (planning #488): an asker's `sudo.ask`, passed to the
+    /// connection attached to the terminal when that one acked `sudo` (the
+    /// app's), under its gate as a hook event goes, as `sudo.ask` with the
+    /// holder's number for it. With no such connection the asker is answered
+    /// `not-connected` at once (it asks again: the app attaches after its
+    /// launch); with `sudo::OPEN_MAX` asks open, or one of its own, `busy`.
+    /// The holder reads neither the token nor the answer: the app decides.
+    fn sudo_ask(&self, asker: &Arc<Conn>, ask: sudo::Ask) {
+        let attached = lock(&self.state).attached.clone();
+        let app = match attached {
+            Some(a) if a.sudo.load(Ordering::SeqCst) => a,
+            _ => {
+                let _ = asker.send_error(Some(ask.id), request::CODE_NOT_CONNECTED, "no connection that answers sudo is attached to the terminal");
+                return;
+            }
+        };
+        let num = {
+            let mut asks = lock(&self.sudo_asks);
+            if asks.open.len() >= sudo::OPEN_MAX || asks.open.iter().any(|a| a.asker.id == asker.id) {
+                None
+            } else {
+                asks.last += 1;
+                let num = asks.last;
+                asks.open.push(OpenAsk { num, asker: Arc::clone(asker), re: ask.id, app: app.id });
+                Some(num)
+            }
+        };
+        let Some(num) = num else {
+            let _ = asker.send_error(Some(ask.id), request::CODE_BUSY, "too many sudo asks are open in this session");
+            return;
+        };
+        let sent = {
+            // Only once its attach's reply has gone: the attach sets the gate
+            // to its own number under it (a detach sets it to 0), so no ask
+            // comes before `term.attached` or after `term.detached`.
+            let gate = lock(&app.live);
+            *gate != 0 && self.is_current(&app, *gate) && app.send_json(sudo::ask_message(num, &ask.token, &ask.prompt)).is_ok()
+        };
+        if !sent {
+            if let Some(open) = self.take_sudo_ask(|a| a.num == num) {
+                let _ = open.asker.send_error(Some(open.re), request::CODE_NOT_CONNECTED, "the connection attached to the terminal went before the ask reached it");
+            }
+        }
+    }
+
+    /// 2.1.3-beta.26 (planning #488): the app's `sudo.answer`, for an ask
+    /// passed to this connection and still open: `sudo.passed` to the app,
+    /// then the password (`sudo.answered`) or `declined` to the asker. Any
+    /// other is answered `not-found`.
+    fn sudo_answer(&self, app: &Conn, answer: sudo::Answer) {
+        let Some(open) = self.take_sudo_ask(|a| a.num == answer.ask && a.app == app.id) else {
+            let _ = app.send_error(Some(answer.id), request::CODE_NOT_FOUND, "no open sudo ask passed to this connection has that number");
+            return;
+        };
+        let _ = app.send_json(sudo::passed_message(answer.id));
+        let _ = match &answer.secret {
+            Some(secret) => open.asker.send_json(sudo::answered_message(open.re, secret)),
+            None => open.asker.send_error(Some(open.re), sudo::CODE_DECLINED, "the app gave no password for this ask"),
+        };
+    }
+
+    /// The open sudo ask `which` names, taken out of the table.
+    fn take_sudo_ask(&self, which: impl Fn(&OpenAsk) -> bool) -> Option<OpenAsk> {
+        let mut asks = lock(&self.sudo_asks);
+        let at = asks.open.iter().position(|a| which(a))?;
+        Some(asks.open.remove(at))
+    }
+
+    /// A connection that went: its own sudo asks go with it, and each ask
+    /// passed to it is answered `not-connected`, so its asker asks again
+    /// (the next attach takes it).
+    fn sudo_gone(&self, conn: &Conn) {
+        let gone: Vec<OpenAsk> = {
+            let mut asks = lock(&self.sudo_asks);
+            let open = std::mem::take(&mut asks.open);
+            let (gone, kept): (Vec<OpenAsk>, Vec<OpenAsk>) = open.into_iter().partition(|a| a.asker.id == conn.id || a.app == conn.id);
+            asks.open = kept;
+            gone
+        };
+        for a in gone {
+            if a.asker.id != conn.id {
+                let _ = a.asker.send_error(Some(a.re), request::CODE_NOT_CONNECTED, "the connection attached to the terminal went before it answered");
+            }
         }
     }
 }
@@ -2721,6 +2864,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         store_path,
         #[cfg(target_os = "linux")]
         wayland: Mutex::new(None),
+        sudo_asks: Mutex::new(SudoAsks { last: 0, open: Vec::new() }),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -2767,11 +2911,12 @@ mod tests {
     #[test]
     fn hooks_is_offered_and_an_ack_of_it_allows_hook_events() {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
-        // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them.
+        // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
+        // and from 2.1.3-beta.26 one on every system `sudo` last.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo"]);
         #[cfg(not(target_os = "linux"))]
-        assert_eq!(HOLDER_CAPS.len(), 10);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -2832,7 +2977,7 @@ mod tests {
         // Everything a holder offered before the status line.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false }))
         );
         // Without `screen` the title is not asked for: no read can be made.
         assert_eq!(acked_title("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"title\"]}"), Ok((Allowed { local: true, hooks: false, mcp: false, screen: false, status: false }, false)));
@@ -2852,7 +2997,7 @@ mod tests {
         // Everything a holder offered before the session's pictures.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false }))
         );
         // Every ack from before it: no status.
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}").map(|a| a.status), Ok(false));
@@ -2874,7 +3019,7 @@ mod tests {
         // A helper tab on a remote machine: everything a holder offers.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\",\"paste\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false }))
         );
         assert_eq!(asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"paste\"]}"), Ok(true));
         // Every ack from before it, and a session on this computer's: none.
@@ -3174,11 +3319,11 @@ mod tests {
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
         #[cfg(not(target_os = "linux"))]
-        assert_eq!(HOLDER_CAPS.last(), Some(&APP_CAP));
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
         }
@@ -3194,10 +3339,10 @@ mod tests {
         #[cfg(target_os = "linux")]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS.last(), Some(&WAYLAND_CAP));
-            assert_eq!(HOLDER_CAPS.len(), 11);
+            assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
+            assert_eq!(HOLDER_CAPS.len(), 12);
             assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -3206,6 +3351,24 @@ mod tests {
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"wayland"));
+        }
+    }
+
+    /// `sudo` (2.1.3-beta.26, planning #488) is offered last, on every
+    /// system. An ack of it beside `local` is an app's, which answers the
+    /// session's sudo asks; one without `local` is the asker mode's, which
+    /// asks. It allows no other type, and no other helper mode acks it.
+    #[test]
+    fn sudo_is_offered_last_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&SUDO_CAP));
+        assert_eq!(SUDO_CAP, "sudo");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&SUDO_CAP));
         }
     }
 

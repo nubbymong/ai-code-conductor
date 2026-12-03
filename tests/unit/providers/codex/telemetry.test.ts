@@ -149,6 +149,32 @@ describe('codex rollout parsing', () => {
       const sl = mapTokenCountToStatusline(tc, meta, 'sid-ctx4')
       expect(sl.contextUsedPercent).toBeUndefined()
     })
+
+    // planning #508: the strip shows "inputTokens / window" beside the share,
+    // so the two are one reading only when inputTokens is the figure the share
+    // is measured from. The cumulative input_tokens passes the window after a
+    // few turns: "600k / 258k" beside 23%.
+    it('inputTokens is the tokens in the window the share is measured from, not the cumulative input', () => {
+      const tc: TokenCountEvent = {
+        total_token_usage: { input_tokens: 600_000, cached_input_tokens: 540_000, output_tokens: 30_000, reasoning_output_tokens: 0, total_tokens: 630_000 },
+        last_token_usage: { input_tokens: 58_000, cached_input_tokens: 50_000, output_tokens: 1_432 },
+      }
+      const sl = mapTokenCountToStatusline(tc, meta, 'sid-ctx5', 258_400)
+      expect(sl.inputTokens).toBe(59_432)
+      expect(sl.contextWindowSize).toBe(258_400)
+      expect((sl.inputTokens! / sl.contextWindowSize!) * 100).toBeCloseTo(sl.contextUsedPercent!, 8)
+      // The cost and the output count still come from the cumulative usage.
+      expect(sl.outputTokens).toBe(30_000)
+    })
+
+    it('inputTokens is the total on the first event, where the share is measured from the total', () => {
+      const tc: TokenCountEvent = {
+        total_token_usage: { input_tokens: 21_805, cached_input_tokens: 19_328, output_tokens: 30, reasoning_output_tokens: 0, total_tokens: 21_835 },
+      }
+      const sl = mapTokenCountToStatusline(tc, meta, 'sid-ctx6', 258_400)
+      expect(sl.inputTokens).toBe(21_835)
+      expect((sl.inputTokens! / 258_400) * 100).toBeCloseTo(sl.contextUsedPercent!, 8)
+    })
   })
 
   it('leaves reasoningEffort undefined when turn_context omits effort', () => {
@@ -392,7 +418,7 @@ describe('watchAndClaimRollout', () => {
     vi.useRealTimers()
 
     expect(updates.length).toBeGreaterThan(0)
-    expect(updates[updates.length - 1].inputTokens).toBe(50)
+    expect(updates[updates.length - 1].inputTokens).toBe(55)
   })
 
   it('gives up at 30s when no rollout ever appears', async () => {
@@ -507,7 +533,7 @@ describe('watchAndClaimRollout', () => {
 
     expect(updates.length).toBeGreaterThan(0)
     const latest = updates[updates.length - 1]
-    expect(latest.inputTokens).toBe(1500) // input_tokens alone — cached_input_tokens is a subset of it
+    expect(latest.inputTokens).toBe(2000) // the tokens in the window: with no last request yet, the total (1500 input + 200 output), not input_tokens alone
     expect(latest.outputTokens).toBe(200)
     expect(latest.contextWindowSize).toBe(200000)
     expect(latest.contextUsedPercent).toBeCloseTo((2000 / 200000) * 100, 4)
@@ -550,8 +576,8 @@ describe('watchAndClaimRollout in a realm (WP2 plan A13)', () => {
     src.stop()
 
     expect(updates.length).toBeGreaterThan(0)
-    expect(updates.map((u) => u.inputTokens)).not.toContain(9999)
-    expect(updates[updates.length - 1].inputTokens).toBe(1500)
+    expect(updates.map((u) => u.inputTokens)).not.toContain(10_000)
+    expect(updates[updates.length - 1].inputTokens).toBe(1501)
   })
 
   it('WP2 commit 6g: with no sessions folder nothing is watched; there is no fallback to the ambient home (CODEX_HOME)', async () => {
@@ -684,7 +710,7 @@ describe('parseAndEmit truncation guard', () => {
     expect(updates.length).toBeGreaterThan(countAfterFirst)
     // The latest update should reflect the new (smaller) token counts from the replacement file
     const latest = updates[updates.length - 1]
-    expect(latest.inputTokens).toBe(10)
+    expect(latest.inputTokens).toBe(12)
   })
 })
 
@@ -812,7 +838,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
       tokenCount(t2, usage(1500), null),
     ])
     const u = updates[updates.length - 1]
-    expect(u.inputTokens).toBe(1500)
+    expect(u.inputTokens).toBe(1501)
     expect(u.usageBuckets!.map((b) => [b.label, b.percent])).toEqual([['5h', 12]])
     expect(u.rateLimitsAt).toBe(Date.parse(t1))
   })
@@ -873,7 +899,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
     ])
     expect(updates.length).toBeGreaterThan(0)
     const u = updates[updates.length - 1]
-    expect(u.inputTokens).toBe(7)
+    expect(u.inputTokens).toBe(8)
     expect(u.rateLimitCurrent).toBe(9)
     expect(u.usageBuckets!.map((b) => [b.label, b.resetsAt])).toEqual([['5h', ''], ['codex_x 5h', '']])
   })
@@ -883,7 +909,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
     const ts = new Date(spawn + 100).toISOString()
     const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, usage(5), null)])
     const u = updates[updates.length - 1]
-    expect(u.inputTokens).toBe(5)
+    expect(u.inputTokens).toBe(6)
     expect(u.usageBuckets).toBeUndefined()
     expect(u.rateLimitsAt).toBeUndefined()
     expect(u.rateLimitCurrent).toBeUndefined()
@@ -1188,6 +1214,6 @@ describe('allowance from the rollout (usage track MP2)', () => {
       return got
     })()
     expect(updates.length).toBeGreaterThan(0)
-    expect(updates[updates.length - 1].inputTokens).toBe(9)
+    expect(updates[updates.length - 1].inputTokens).toBe(10)
   })
 })

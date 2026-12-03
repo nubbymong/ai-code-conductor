@@ -95,8 +95,10 @@ export function configIsPersistent(ssh?: SshBadgeInput): boolean {
 
 /** What keeps a persistent SSH session, for its chip's title: tmux (the usual
  *  path), the session helper on its machine, or, for a saved config whose path
- *  nothing has decided yet, either one. */
-export type PersistentKeeper = 'tmux' | 'helper' | 'either'
+ *  nothing has decided yet, either one. planning #489's review: 'notKept',
+ *  nothing: its sessions go through the helper on a machine that does not
+ *  keep them (no re-attach; the Machines page's card says why). */
+export type PersistentKeeper = 'tmux' | 'helper' | 'either' | 'notKept'
 
 /**
  * What keeps a SAVED config's persistent sessions (2.1.3-beta.19 section 1.2,
@@ -104,6 +106,9 @@ export type PersistentKeeper = 'tmux' | 'helper' | 'either'
  * header pill read for a live one (remoteVia 'helper'), lifted to the config:
  * - 'helper' when a session of it is kept by the session helper: an open tab
  *   marked so, or one left running there (a registry entry with mux 'helper');
+ * - 'notKept' (planning #489's review) when, with none kept, an open tab of
+ *   it goes through the helper not kept (its mark 'notKept': the session's
+ *   remoteNotKept), on a machine that does not keep it;
  * - 'tmux' when it is on the usual path: the remote sessions switch is off, or
  *   a session of it runs on that path (an open tab not marked, or a tmux
  *   entry), and main's route keeps every launch of such a config there;
@@ -112,12 +117,14 @@ export type PersistentKeeper = 'tmux' | 'helper' | 'either'
  */
 export function persistentKeeperOf(i: {
   switchOn: boolean
-  /** The marks (remoteVia) of this config's open SSH tabs, one per tab. */
+  /** The marks of this config's open SSH tabs, one per tab: remoteVia, else
+   *  'notKept' for one not kept (remoteNotKept). */
   openTabs: ReadonlyArray<string | undefined>
   /** The multiplexers (mux) of this config's left-running registry entries. */
   leftRunning: ReadonlyArray<string | undefined>
 }): PersistentKeeper {
   if (i.openTabs.includes('helper') || i.leftRunning.includes('helper')) return 'helper'
+  if (i.openTabs.includes('notKept')) return 'notKept'
   if (!i.switchOn || i.openTabs.length > 0 || i.leftRunning.length > 0) return 'tmux'
   return 'either'
 }

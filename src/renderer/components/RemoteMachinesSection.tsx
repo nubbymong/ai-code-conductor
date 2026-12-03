@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { DialogButton } from './ui/Dialog'
-import { REMOTE_ROUTE_POINTS, type RemoteActionResult, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, machineCliVersions, type RemoteActionResult, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useConfigStore } from '../stores/configStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -365,6 +365,8 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   if (notChecked) notes.push(`Not checked: ${m.lastCheck.detail ?? 'its last check failed'}`)
   if (m.inUse > 0) notes.push(m.inUse === 1 ? 'a tab runs through the helper here' : `${m.inUse} tabs run through the helper here`)
   const state = notes.join(' · ')
+  // planning #498: the CLIs' versions its last Check found there.
+  const clis = machineCliVersions(m)
   const pill = down
     ? <Pill tone="warn" testId="remote-machine-status" title={`It did not answer at ${when(m.lastCheck.at)}${m.lastCheck.detail ? `: ${m.lastCheck.detail}` : ''}`}>Not reachable</Pill>
     : (
@@ -403,6 +405,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
           </div>
         )}
       >
+        {clis && <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} title="As its last Check found them" data-testid="remote-machine-clis">{clis}</div>}
         {state && <div className="text-[11px] mt-1" style={{ color: notChecked ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="remote-machine-state" data-tone={notChecked ? 'warn' : 'none'}>{state.charAt(0).toUpperCase() + state.slice(1)}</div>}
         {switchOn && m.persistentNote && <div className="text-[11px] mt-1" style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</div>}
         {keptWhy && <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</div>}

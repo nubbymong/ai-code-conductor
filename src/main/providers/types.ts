@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
-import type { AccountUsage } from '../../shared/usage-types'
+import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { AccountLease } from './core'
 
@@ -306,6 +306,22 @@ export interface RemoteAccountUsage {
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string }>>
   /** One usage read of one of those profiles. */
   usage(profileId: string): Promise<AccountUsage>
+  /** nubbymong/aicc_planning#509: a reading this source marks `stale` is
+   *  still the account's own reading, account-wide, and the strip shows it
+   *  with each window past its reset at 0% used (Claude Code's: the last one
+   *  main holds of an idle account, from Anthropic's figure for the account
+   *  on every machine). Absent: a stale reading is no reading (Codex's: one
+   *  from this computer's own history never sees the machine's sessions). */
+  readonly staleReadingShown?: boolean
+  /** nubbymong/aicc_planning#509: the tab's session is open on `profileId`
+   *  here, or, with null, ended or moved to another account. A provider that
+   *  counts a session's account in use (Claude Code's Account usage page)
+   *  counts the tab's. Absent: the tab is not counted. */
+  tabSession?(tabId: string, profileId: string | null): void | Promise<void>
+  /** nubbymong/aicc_planning#509: the windows the tab's own status frame
+   *  reported for that account (usage/remote-tab-usage.ts
+   *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
+  tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
 }
 
 /** 2.1.3-beta.20 section 3: a sign-in's two files, the one that names its
@@ -497,8 +513,19 @@ export interface ProviderRemoteLaunch {
    *  own resume takes, or null. Untrusted input from the host: only an id of
    *  the provider's own shape. Core keeps the newest for the tab and hands it
    *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
-   *  kept session gone on the host. Absent: none is kept. */
+   *  kept session gone on the host. Absent: none is kept. planning #489's
+   *  recheck (F4): null for an event that does not show the conversation can
+   *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
+   *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** planning #489's review (MINOR): the provider's resume by id finds a
+   *  conversation only from the folder it ran in (Claude Code keeps its
+   *  conversations by project folder), so core hands its next launch the
+   *  kept id only when the launch starts in the folder that conversation ran
+   *  in; otherwise none, and a reconnect carries on with the newest one in
+   *  the launch's folder. Absent or false: the id goes whatever the folder
+   *  (Codex finds a conversation by its id alone). */
+  resumesInItsFolder?: boolean
   /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one hook event's
    *  payload, already cut to the launch's `hookKeep`, as the provider keeps
    *  it: each field only in its own shape, a field too long, of another type

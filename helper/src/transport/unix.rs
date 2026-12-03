@@ -448,15 +448,12 @@ fn endpoint_dir(path: &Path) -> io::Result<&Path> {
     Ok(dir)
 }
 
-/// Bind a socket at `path` that is 0600 from the moment it exists. The umask
-/// is the process's, so it is put back at once.
+/// Bind a socket at `path` that is 0600 from the moment it exists: the umask
+/// is 0177 for the bind alone, under the umask's lock (`umask.rs`). The umask
+/// is the process's, so a bind on another thread at the same moment waits
+/// for this one, and each puts back the process's own umask.
 fn bind_private(path: &Path) -> io::Result<UnixListener> {
-    let old = unsafe { libc::umask(0o177) };
-    let bound = UnixListener::bind(path);
-    unsafe {
-        libc::umask(old);
-    }
-    bound
+    crate::umask::with(0o177, || UnixListener::bind(path))
 }
 
 impl Listener {
@@ -842,13 +839,7 @@ mod tests {
 
     #[test]
     fn a_link_or_a_file_in_place_of_the_run_folder_is_refused() {
-        let target = scratch("target");
-        fs::create_dir(&target).unwrap();
-        // Its mode set outright: the lib tests share one umask, which a bind
-        // beside this test sets to 0177 around each bind (`bind_private`),
-        // and two binds that overlap can leave it there for the rest of the
-        // run.
-        fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).unwrap();
+        let target = crate::test_folder::made(&scratch("target"));
         let link = scratch("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(prepare_run_dir(&link).is_err(), "a link to a folder");
@@ -1046,6 +1037,36 @@ mod tests {
         drop(raw);
         assert!(Listener::bind_at(&path.to_string_lossy()).is_err(), "a bind over a socket file that was there");
         assert!(path.exists(), "the bind removed a file that was there");
+        fs::remove_file(&path).unwrap();
+    }
+
+    /// A bind takes the umask's lock (`umask.rs`): while another thread
+    /// holds it, the bind waits, so two binds never change the umask at once
+    /// and each puts back the umask it found. The lock is held here for 300
+    /// ms, inside which a bind that did not wait would be done.
+    #[test]
+    fn a_bind_waits_for_the_umasks_lock_and_leaves_the_umask_found() {
+        let dir = run_dir();
+        prepare_run_dir(&dir).unwrap();
+        let path = dir.join(format!("umask-lock-{}.sock", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let found = crate::umask::now();
+        let (bound_tx, bound) = std::sync::mpsc::channel();
+        let held = crate::umask::steady();
+        let at = path.clone();
+        let binder = std::thread::spawn(move || {
+            let l = bind_private(&at);
+            let _ = bound_tx.send(());
+            l
+        });
+        let early = bound.recv_timeout(Duration::from_millis(300)).is_ok();
+        drop(held);
+        let raw = binder.join().expect("the bind").expect("a socket");
+        assert!(!early, "a bind ran while another thread held the umask's lock");
+        assert_eq!(fs::symlink_metadata(&path).unwrap().mode() & 0o777, 0o600);
+        let after = crate::umask::now();
+        assert_eq!(after, found, "a bind left the umask at {after:o}, not the {found:o} found");
+        drop(raw);
         fs::remove_file(&path).unwrap();
     }
 

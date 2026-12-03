@@ -175,3 +175,26 @@ describe('load / save', () => {
     expect(saveSnapshots(new Map([['p1', { buckets: [], fetchedAt: 1 }]]))).toBe(false)
   })
 })
+
+// nubbymong/aicc_planning#509: every reading the app sees is kept, so a
+// snapshot may hold a window kept from an older reading (its own time,
+// `readingAt`) and credits read before the figure (`creditsFetchedAt`).
+describe('parseSnapshots -- the times a kept reading carries (#509)', () => {
+  const PAST = Date.now() - 3_600_000
+  const FUTURE = Date.now() + 3_600_000
+
+  it('keeps a window\'s own past time, and drops one in the future or not a number from the window, never the window', () => {
+    const m = parseSnapshots({ p1: good({ buckets: [bucket({ key: 'a', readingAt: PAST }), bucket({ key: 'b', readingAt: FUTURE }), bucket({ key: 'c', readingAt: 'x' })] }) })
+    const bs = m.get('p1')!.buckets
+    expect(bs.map((b) => b.key)).toEqual(['a', 'b', 'c'])
+    expect(bs[0].readingAt).toBe(PAST)
+    expect('readingAt' in bs[1]).toBe(false)
+    expect('readingAt' in bs[2]).toBe(false)
+  })
+
+  it('keeps the credits\' own past time only with credits beside it', () => {
+    expect(parseSnapshots({ p1: good({ credits: { currency: 'GBP' }, creditsFetchedAt: PAST }) }).get('p1')!.creditsFetchedAt).toBe(PAST)
+    expect(parseSnapshots({ p1: good({ credits: { currency: 'GBP' }, creditsFetchedAt: FUTURE }) }).get('p1')!.creditsFetchedAt).toBeUndefined()
+    expect(parseSnapshots({ p1: good({ creditsFetchedAt: PAST }) }).get('p1')!.creditsFetchedAt).toBeUndefined()
+  })
+})

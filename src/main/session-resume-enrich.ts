@@ -64,6 +64,15 @@ export interface ResumeEnrichDeps {
    */
   getProviderResumeTarget?: (sessionId: string) => { uuid: string; cwd: string } | null | undefined
   /**
+   * planning #489's review (MINOR): a Claude tab on another machine through
+   * the session helper: the conversation its hook events there named this
+   * run, with its folder there (remote-helper remoteTabResumeTarget), or
+   * null. No transcript of this computer binds such a tab, so it is saved
+   * from this, and the next run's restore resumes it by id there. Absent:
+   * such tabs are read as every other Claude tab is.
+   */
+  getRemoteResumeTarget?: (sessionId: string) => { uuid: string; cwd: string } | null | undefined
+  /**
    * P3.6: the conversations whose claim was not certain (pty-manager), saved
    * with the state so a relaunch that resumes one keeps it from being carried
    * by a Switch account. Only those a saved session is on are written.
@@ -274,6 +283,20 @@ export function enrichSessionStateWithResumeTargets(
           s.resumeCwd = kept.cwd
         }
         continue
+      }
+      // planning #489's review (MINOR): a Claude tab through the session
+      // helper on another machine is on the conversation its hook events
+      // there named, which no transcript of this computer binds; it is its
+      // live run's, as a bind is.
+      if (s.sessionType === 'ssh') {
+        const remote = deps.getRemoteResumeTarget?.(s.id)
+        if (remote && typeof remote.uuid === 'string' && CONVERSATION_ID_RE.test(remote.uuid) && typeof remote.cwd === 'string' && remote.cwd) {
+          s.resumeUuid = remote.uuid
+          s.resumeCwd = remote.cwd
+          delete s.pendingResumeUuid
+          held.set(s, LIVE_BIND)
+          continue
+        }
       }
       // aicc_planning#104: what this session carries if no lookup gives it a target.
       const ownTarget = !!s.resumeUuid || !!s.resumeCwd

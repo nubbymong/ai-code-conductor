@@ -144,7 +144,7 @@ describe('a login that has expired is a sign-in problem, never a usage limit', (
     expect(msg).not.toContain('setup-token')
     expect(msg).not.toContain('(cut short)')
     // This app's remedy, whole, and the message ends on a whole sentence.
-    expect(msg).toContain('Sign that account in again from its card on the Usage page, or pick a different account in Settings → Sentinel, then use Re-run.')
+    expect(msg).toContain('Sign that account in again from its card on the Account usage page, or pick a different account in Settings → Sentinel, then use Re-run.')
     expect(msg.endsWith('The deterministic checks still ran.')).toBe(true)
   })
 
@@ -240,7 +240,7 @@ describe('a long reason is never left half a sentence', () => {
     expect(e.signIn).toBe(true)
     expect(e.reason).toBe('Failed to authenticate (cut short)')
     const msg = analysisFailureMessage('', e, 'ACCOUNT, the primary account')
-    expect(msg).toContain('could not run: Failed to authenticate (cut short). Sign that account in again from its card on the Usage page')
+    expect(msg).toContain('could not run: Failed to authenticate (cut short). Sign that account in again from its card on the Account usage page')
     expect(open(msg)).toBe(0)
   })
 })

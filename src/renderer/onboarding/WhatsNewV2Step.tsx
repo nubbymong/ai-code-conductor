@@ -194,7 +194,7 @@ const SECTIONS_211: WhatsNewSection[] = [
   {
     heading: 'Accounts & usage',
     items: [
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Usage for Codex.', desc: 'The Usage page and the usage strip cover Codex accounts, each shown on its own, never merged.', seeIt: 'usageBoth' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Usage for Codex.', desc: 'The Account usage page and the usage strip cover Codex accounts, each shown on its own, never merged.', seeIt: 'usageBoth' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Tokenomics by account.', desc: 'Filter spend by provider and by account.' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'chatgpt.com in the app.', desc: 'Each Codex account can sign in to chatgpt.com, kept apart from every other account.' },
     ],

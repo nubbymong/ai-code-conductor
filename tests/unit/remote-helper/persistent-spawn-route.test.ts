@@ -137,15 +137,25 @@ describe('switch on: an SSH Persistent tab', () => {
     forgetRemoteHelperTab('psr-new')
   })
 
+  // planning #489: its reason says the app cannot tell (a tab through the
+  // helper not kept leaves no mark either), never that it runs under tmux.
   it('a restored one with no mark takes the usual path (every tab saved before beta.19 reads as tmux)', () => {
     forgetRemoteHelperTab('psr-restored')
     const before = usualOf('psr-restored', PERSISTENT, { configId: 'cfg-ubuntu' })
     plugIn(true)
     noteRestoredRemoteTabs([{ id: 'psr-restored' }])
-    expect(spawnSsh('psr-restored', PERSISTENT, { configId: 'cfg-ubuntu' })).toEqual(before)
-    expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain(`[remote-helper] psr-restored: the usual SSH path, because ${ROUTE_WHY.sessionUnderTmux}`)
-    forgetRemoteHelperTab('psr-restored')
+    try {
+      expect(spawnSsh('psr-restored', PERSISTENT, { configId: 'cfg-ubuntu' })).toEqual(before)
+      expect(ssh.calls).toHaveLength(0)
+      expect(logs).toContain(`[remote-helper] psr-restored: the usual SSH path, because ${ROUTE_WHY.restoredUnmarked}`)
+      // A Restart of it: started on the usual path this run, so under tmux now.
+      forgetRemoteHelperTab('psr-restored', true)
+      logs = []
+      expect(spawnSsh('psr-restored', PERSISTENT, { configId: 'cfg-ubuntu' })).toEqual(before)
+      expect(logs).toContain(`[remote-helper] psr-restored: the usual SSH path, because ${ROUTE_WHY.sessionUnderTmux}`)
+    } finally {
+      forgetRemoteHelperTab('psr-restored')
+    }
   })
 
   it('a Restart of a tab on the usual path stays on the usual path, also once its config has nothing else under tmux', () => {

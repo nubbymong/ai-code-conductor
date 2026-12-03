@@ -45,14 +45,16 @@ import { join } from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, remoteHelperFlowState, remoteHelperPty, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
-import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result } from './fake-ssh'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { HOOK_MODE_ENV } from '../../../src/main/session-helper/protocol'
@@ -139,9 +141,14 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, 'container'],
-    ['a post-connect command', { ...SSH_TAB, postCommand: 'cd /srv' }, true, MACHINE, 'postCommand'],
+    // 2.1.3-beta.26 (planning #488): Runtime settings the app does not compose.
+    ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, 'containerUnread'],
+    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
+    // through (and from planning #488 with a sudo password saved for it too).
+    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
     ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, 'windowsHost'],
-    ['SSH Persistent on a machine whose logind ends your processes at logout', { ...SSH_TAB, detachable: true }, true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, 'cleanUpOn'],
+    // planning #489: SSH Persistent on a machine whose logind ends your processes
+    // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
   for (const [name, tab, switchOn, machine, reason] of cases) {
     it(`${name}: node-pty is never reached, no ssh starts, and the note names the reason and the step`, async () => {
@@ -150,7 +157,8 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
       const { shown, reachedNodePty } = await startCodex('cx-route', tab)
       expect(reachedNodePty).toBe(false)
       expect(ssh.calls).toHaveLength(0)
-      const why = HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]
+      // 2.1.3-beta.26 (planning #487): a password's reason names why its sign-in cannot run (here: none plugged in).
+      const why = `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''}`
       expect(shown).toContain(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${HELPER_ONLY_STEP[reason]}.`)
       expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
       expect(logs).toContain(`[remote-helper] cx-route: nothing started, because its provider (Codex) runs on other machines through the session helper only and ${why}`)
@@ -188,6 +196,52 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     plugIn(false)
     const { shown } = await startCodex('cx-marked', { ...SSH_TAB, detachable: true }, { remoteVia: 'helper' })
     expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.off}. Next: ${MARKED_STEP.switchOff}.`)
+  })
+
+  // 2.1.3-beta.26 (planning #485, review fix round): a start that starts
+  // nothing tells the renderer so (`nothing`), pushed and caught up, so the
+  // command bar never counts such a partner terminal as at its shell and types
+  // into its note; a start through the helper that starts its terminal does not.
+  it('a start that starts nothing says so in its flow state (`nothing`), pushed and caught up: a Codex config\'s partner on password sign-in, the helper not plugged in, a sign-in tab that cannot start', async () => {
+    const flowsOf = (id: string) => {
+      const flows: unknown[] = []
+      const shown: string[] = []
+      const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `ssh:flowState:${id}`) flows.push(d); if (ch === `pty:data:${id}`) shown.push(String(d)) } }, isDestroyed: () => false } as never
+      return { flows, shown, tabWin }
+    }
+    const NOTHING = { state: SSH_THROUGH_HELPER, nothing: true }
+    // The route's own (startsNothing).
+    const partner = flowsOf('cx-nothing-s1-partner')
+    forgetRemoteHelperTab('cx-nothing-s1-partner')
+    plugIn(true)
+    captured = null
+    spawnPty(partner.tabWin, 'cx-nothing-s1-partner', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30, ...CODEX, shellOnly: true })
+    await until(() => partner.shown.length > 0)
+    expect(captured).toBeNull()
+    expect(partner.shown.join('')).toContain(`cannot start now: ${ROUTE_WHY.password}`)
+    expect(partner.flows).toEqual([NOTHING])
+    expect(remoteHelperFlowState('cx-nothing-s1-partner')).toEqual(NOTHING)
+    // The helper not plugged in (helperOnlyNotStarted), and a sign-in tab (signInNotStarted).
+    setRemoteHelperDeps(null)
+    const nodeps = flowsOf('cx-nothing-nodeps')
+    forgetRemoteHelperTab('cx-nothing-nodeps')
+    expect(remoteHelperPty(nodeps.tabWin, 'cx-nothing-nodeps', { ssh: SSH_TAB, ...CODEX }, 80, 24)).not.toBeNull()
+    expect(nodeps.flows).toEqual([NOTHING])
+    expect(remoteHelperFlowState('cx-nothing-nodeps')).toEqual(NOTHING)
+    const signIn = flowsOf('cx-nothing-signin')
+    forgetRemoteHelperTab('cx-nothing-signin')
+    expect(remoteHelperPty(signIn.tabWin, 'cx-nothing-signin', { ssh: SSH_TAB, profileId: 'profile-x', remoteAccountSignIn: true }, 80, 24)).not.toBeNull()
+    expect(signIn.flows).toEqual([NOTHING])
+    expect(remoteHelperFlowState('cx-nothing-signin')).toEqual(NOTHING)
+    // A Codex config's partner the helper takes: through the helper, with no `nothing`.
+    const through = flowsOf('cx-through-s1-partner')
+    forgetRemoteHelperTab('cx-through-s1-partner')
+    plugIn(true)
+    spawnPty(through.tabWin, 'cx-through-s1-partner', { ssh: SSH_TAB, cols: 100, rows: 30, ...CODEX, shellOnly: true })
+    expect(through.flows).toEqual([{ state: SSH_THROUGH_HELPER }])
+    expect(remoteHelperFlowState('cx-through-s1-partner')).toEqual({ state: SSH_THROUGH_HELPER })
+    killPty('cx-through-s1-partner')
+    for (const id of ['cx-nothing-s1-partner', 'cx-nothing-nodeps', 'cx-nothing-signin', 'cx-through-s1-partner']) forgetRemoteHelperTab(id)
   })
 
   it('a Claude Code tab in the same case still takes the usual path (its route is unchanged)', () => {
@@ -278,6 +332,29 @@ describe('a Codex SSH tab through the session helper', () => {
   }
   const tabWin = { webContents: { send() {} }, isDestroyed: () => false } as never
 
+  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its config's post-connect
+  // command runs first, in its login shell, where it started nothing before.
+  it('a Codex tab whose config has a post-connect command: through the helper, the CLI wrapper first, the command in a variable only, then Codex as without it', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-d8-'))
+    const id = 'cx-d8'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true)
+    hostFor(holder, false)
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, postCommand: 'export CX_D8_MARK=1' }, cols: 100, rows: 30, ...CODEX })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const launch = holder.launch as { argv: string[]; cwd: string; env: Record<string, string> }
+    expect(launch.argv.slice(0, 5)).toEqual([MACHINE.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, MACHINE.shell])
+    expect(launch.argv.slice(7, 13)).toEqual(['Codex', MACHINE.codex!.path, '-m', 'gpt-5.5', '--sandbox', 'workspace-write'])
+    expect(launch.env[POST_CONNECT_ENV]).toBe('export CX_D8_MARK=1')
+    expect(launch.cwd).toBe(MACHINE.home)
+    expect(launch.argv.join(' ')).not.toContain('CX_D8_MARK')
+    expect(logs.join('\n')).not.toContain('CX_D8_MARK')
+    killPty(id)
+    forgetRemoteHelperTab(id)
+    await until(() => holder.ended)
+  })
+
   // Fix round 1 (finding 3): Codex's events are named by its own six kinds,
   // PermissionRequest among them, which the nine Claude Code kinds a holder
   // takes by default do not hold: without them an approval never reached the app.
@@ -339,6 +416,90 @@ describe('a Codex SSH tab through the session helper', () => {
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
     expect(remoteTabResumeTarget(id)).toBeUndefined()
+  })
+
+  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): where logind
+  // ends your processes at logout, an SSH Persistent Codex tab goes through
+  // the helper not kept, its holder from the anchored hold, and a restored one
+  // (no mark) carries on with the conversation it was saved on, by its id.
+  it('SSH Persistent on a machine whose logind ends your processes at logout: through the helper, not kept, anchored; restored, it launches `codex resume <id>`', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-anchored-'))
+    const id = 'cx-anchored'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true, { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } })
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'anchor') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        return { code: 1 }
+      },
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-codex' }])
+    captured = null
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex', resume: { uuid: ID, cwd: '/home/ops' } })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.scripts()).toContain('anchor')
+    expect(ssh.scripts()).not.toContain('hold')
+    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes('not kept (no re-attach'))).toBe(true)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+    // One restored with no conversation saved carries on with the newest there, as a kept one's does.
+    const id2 = 'cx-anchored-2'
+    const second = new FakeHolder(remoteSessionId(id2), id2, store)
+    forgetRemoteHelperTab(id2)
+    const answer = ssh.host.answer
+    ssh.host = {
+      answer: (c) => (c.script === 'anchor' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...second.record(), endpoint: `/tmp/aicc-1000/${second.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${c.values[0]} ${ANCHOR_HELD}\n` } : answer(c)),
+      bridge: () => (second.ended ? null : second.connect()),
+    }
+    noteRestoredRemoteTabs([{ id: id2, tmuxConfigId: 'cfg-codex' }])
+    spawnPty(tabWin, id2, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex' })
+    await until(() => second.attached !== null && second.launch !== null)
+    expect((second.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])
+    await endRemoteTab(id2)
+    forgetRemoteHelperTab(id2)
+  })
+
+  // planning #489's review (MAJOR): where logind gave the Check no answer, a
+  // Claude Code SSH Persistent tab keeps the usual path, as before; a Codex
+  // one has none (it used to start nothing there), so it goes through the
+  // helper not kept, on the one-shot hold (no anchor: nothing measured that
+  // a holder there ends with its exec), and the log says why it is not kept.
+  it('SSH Persistent on a machine whose logind gave the Check no answer: through the helper, not kept, on the one-shot hold; restored, it launches `codex resume <id>`', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-unread-'))
+    const id = 'cx-unread'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true, { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } })
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        return { code: 1 }
+      },
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+    noteRestoredRemoteTabs([{ id }])
+    captured = null
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex', resume: { uuid: ID, cwd: '/home/ops' } })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.scripts()).toContain('hold')
+    expect(ssh.scripts()).not.toContain('anchor')
+    // The away kind (the hold's last value), never until-ended.
+    expect(ssh.calls.find((c) => c.script === 'hold')!.values.at(-1)).toBe('away')
+    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes(', not kept (no re-attach: its machine\'s last check got no answer from logind)'))).toBe(true)
+    // planning #489's review (MINOR): not kept, and not held by a connection kept open for it.
+    expect(remoteHelperFlowState(id)).toEqual({ state: SSH_THROUGH_HELPER, noReattach: true })
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
   })
 
   it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, or --last for a kept one', async () => {

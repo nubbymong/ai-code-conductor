@@ -118,9 +118,7 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   const effort = label(payload.effort, EFFORT_RE)
   if (effort) s.reasoningEffort = effort
   const tokens = objectAt(payload.tokens)
-  const input = count(tokens.input)
   const output = count(tokens.output)
-  if (input !== undefined) s.inputTokens = input
   if (output !== undefined) s.outputTokens = output
   const window = count(payload.window)
   if (window !== undefined && window > 0) {
@@ -128,7 +126,13 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
     const last = objectAt(payload.last)
     const lastTokens = (count(last.input) ?? 0) + (count(last.output) ?? 0)
     const inWindow = lastTokens > 0 ? lastTokens : count(tokens.total)
-    if (inWindow !== undefined) s.contextUsedPercent = Math.min(100, (inWindow / window) * 100)
+    // The strip's "N / window" is the tokens occupying the window, the figure
+    // the share is measured from (planning #508), not the conversation's
+    // cumulative input, which passes the window after a few turns.
+    if (inWindow !== undefined) {
+      s.inputTokens = inWindow
+      s.contextUsedPercent = Math.min(100, (inWindow / window) * 100)
+    }
   }
   const limits = objectAt(payload.limits)
   const primary = windowOf(limits.primary)

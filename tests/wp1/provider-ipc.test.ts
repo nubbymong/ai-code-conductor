@@ -226,8 +226,13 @@ describe('the Accounts IPC boundary (WP1.42)', () => {
       [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH + ':x' }],
       [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: 42 }],
       [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, accountId: ACC }],
-      // MP8 round 2: `read` is a boolean, nothing else.
+      // #509: the page never reads, so there is no `read` key at all: not true,
+      // not false, not anything. Nothing in a renderer starts a fresh read.
+      [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: true }],
+      [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: false }],
       [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: 'yes' }],
+      [IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true }],
+      [IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: false }],
       [IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: 1 }],
       // MP8: a stop names a known provider and nothing else.
       [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM_STOP, { providerId: 'gemini' }],
@@ -619,8 +624,12 @@ describe('the usage stream over IPC (usage track MP3)', () => {
     expect(produced).toEqual([])
   })
 
-  // Usage track MP8: a stream may read a closed account afresh, so what
-  // stops it must reach the read under way, not only the next account.
+  // Usage track MP8: what stops a stream or a card's read (the page closing, a
+  // newer stream, the renderer going away) must reach the read under way, not
+  // only the next account. Since #509 no request carries a read intent (the
+  // service's own fresh reads are in-process: codex-usage-read.test.ts drives
+  // their stop cases through the service); the abort still reaches whatever
+  // the service has under way for the caller.
   function signalService() {
     const signals: Array<{ providerId: string; signal: AbortSignal | undefined; read?: boolean }> = []
     const ones: Array<{ accountId: string; signal: AbortSignal | undefined; read?: boolean }> = []
@@ -666,19 +675,29 @@ describe('the usage stream over IPC (usage track MP3)', () => {
     expect(mine.map(([, v]) => isIpcStreamEnd(v))).toEqual([false, false, true])
   })
 
-  // MP8 round 2 (S1): only the page's own asks read afresh.
-  it('hands the service the read intent: only when asked, and never by default', async () => {
+  // #509 (the page never reads): the service is handed no read intent, ever.
+  // A request that asks for one is refused before it reaches the service, so a
+  // renderer cannot start a fresh read that bypasses the background check's
+  // spacing and pause.
+  it('hands the service no read intent: a request asking for one is refused, one without it reaches the service with none', async () => {
     const s = signalService()
     const w = wire(s.svc)
-    const a = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: true })
+    const refused = {
+      stream: await w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: true }),
+      one: await w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true }),
+    }
+    const invalid = { ok: false, code: 'invalid-request', message: 'That request was not valid.' }
+    expect(refused).toEqual({ stream: invalid, one: invalid })
+    expect(s.signals).toEqual([])
+    expect(s.ones).toEqual([])
+    const a = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH })
     const b = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'claude', channel: 'providerAccounts:usageResult:' + 'c'.repeat(24) })
-    const c = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true })
     const d = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC })
     await new Promise((r) => setTimeout(r, 0))
-    expect(s.signals.map((x) => x.read)).toEqual([true, false])
-    expect(s.ones.map((x) => x.read)).toEqual([true, false])
+    expect(s.signals.map((x) => x.read)).toEqual([undefined, undefined])
+    expect(s.ones.map((x) => x.read)).toEqual([undefined])
     s.releaseAll()
-    await Promise.all([a, b, c, d])
+    await Promise.all([a, b, d])
   })
 
   // MP8 round 2 (S2, Q2): a card's Retry read stops with the page, and every
@@ -688,13 +707,13 @@ describe('the usage stream over IPC (usage track MP3)', () => {
     const s = signalService()
     const w = wire(s.svc)
     // Whatever else watches the renderer, counted first.
-    const warm = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true })
+    const warm = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC })
     await new Promise((r) => setTimeout(r, 0))
     s.releaseAll()
     await warm
     const base = { gone: w.wc.count('render-process-gone'), nav: w.wc.count('did-start-navigation'), destroyed: w.wc.count('destroyed') }
-    const calls = [w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: true })]
-    for (let i = 0; i < 30; i++) calls.push(w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true }))
+    const calls = [w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH })]
+    for (let i = 0; i < 30; i++) calls.push(w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC }))
     await new Promise((r) => setTimeout(r, 0))
     expect(w.wc.count('render-process-gone') - base.gone).toBe(1)
     expect(w.wc.count('did-start-navigation') - base.nav).toBe(1)
@@ -713,7 +732,7 @@ describe('the usage stream over IPC (usage track MP3)', () => {
   it('the page closing stops its cards\' Retry reads too', async () => {
     const s = signalService()
     const w = wire(s.svc)
-    const one = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true })
+    const one = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC })
     await new Promise((r) => setTimeout(r, 0))
     expect(s.ones[0].signal?.aborted).toBe(false)
     await w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM_STOP, { providerId: 'codex' })
@@ -729,8 +748,8 @@ describe('the usage stream over IPC (usage track MP3)', () => {
     ]) {
       const s = signalService()
       const w = wire(s.svc)
-      const st = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: true })
-      const one = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC, read: true })
+      const st = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH })
+      const one = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC })
       await new Promise((r) => setTimeout(r, 0))
       leave(w)
       expect(s.signals[0].signal?.aborted).toBe(true)
@@ -745,7 +764,7 @@ describe('the usage stream over IPC (usage track MP3)', () => {
     ]) {
       const s = signalService()
       const w = wire(s.svc)
-      const st = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH, read: true })
+      const st = w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH })
       await new Promise((r) => setTimeout(r, 0))
       stay(w)
       expect(s.signals[0].signal?.aborted).toBe(false)
@@ -805,7 +824,7 @@ describe('the usage stream over IPC (usage track MP3)', () => {
     await w.call(IPC.PROVIDER_ACCOUNTS_COMPLETE_SETUP, { accountId: begun.accountId, identity: { mode: 'new', colourKey: 'pink' } })
     w.wc.sent.length = 0
     expect(await w.call(IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH })).toEqual({ ok: true, provider: 'on', accounts: 1 })
-    expect(await w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: begun.accountId, read: true })).toMatchObject({ ok: true, usage: { accountId: begun.accountId, status: 'no-session-yet' } })
+    expect(await w.call(IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: begun.accountId })).toMatchObject({ ok: true, usage: { accountId: begun.accountId, status: 'no-session-yet' } })
     const text = JSON.stringify(w.wc.sent)
     for (const needle of [RES, EXE, EXT_HOME, 'codex-realms', 'sessions', 'rollout-']) {
       expect(text.includes(needle.replace(/\\/g, '\\\\')) || text.includes(needle), needle).toBe(false)

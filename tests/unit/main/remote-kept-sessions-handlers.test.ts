@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   saved: null as unknown,
   listed: [] as Array<readonly string[] | undefined>,
   ended: [] as unknown[][],
+  restarts: [] as string[],
 }))
 
 vi.mock('../../../src/main/config-manager', () => ({
@@ -35,6 +36,7 @@ vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
   listRemoteSessions: async (dids?: readonly string[]) => { h.listed.push(dids); return (dids ?? ['f'.repeat(32)]).map((did) => ({ did, ok: true, sessions: [] })) },
   endRemoteSession: async (...a: unknown[]) => { h.ended.push(['session', ...a]); return { ok: true, message: 'Ended.' } },
   endRemoteTab: async (...a: unknown[]) => { h.ended.push(['tab', ...a]); return { ok: true, message: 'Ended.' } },
+  restartRemoteProgram: (id: string) => { h.restarts.push(id); return { ok: true, message: 'Restarting Claude Code on its machine.' } },
 }))
 vi.mock('../../../src/main/remote-helper/machines', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper/machines')>()),
@@ -70,6 +72,7 @@ beforeEach(() => {
   h.saved = null
   h.listed = []
   h.ended = []
+  h.restarts = []
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -149,5 +152,25 @@ describe('End', () => {
     expect(await handlers.get(IPC.MACHINES_REMOTE_END_SESSION)!(stranger, DID_A, SID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
     expect(await handlers.get(IPC.MACHINES_REMOTE_END_TAB)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP })
     expect(h.ended).toEqual([])
+  })
+})
+
+// planning #498: Restart Claude Code (or Codex) on its machine, by the tab's app session id.
+describe("a restart of a tab's CLI on its machine", () => {
+  it("is its own channel, answers what main answers for a tab's app session id, and passes on nothing else", async () => {
+    expect(IPC.MACHINES_REMOTE_RESTART_PROGRAM).toBe('machines:remote:restartProgram')
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')).toEqual({ ok: true, message: 'Restarting Claude Code on its machine.' })
+    expect(h.restarts).toEqual(['kept-1'])
+    for (const bad of ['bad id!', '', 'x'.repeat(129), 7, null, undefined, { id: 'kept-1' }]) {
+      expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, bad)).toEqual({ ok: false, message: 'That is not a tab of this app.' })
+    }
+    expect(h.restarts).toEqual(['kept-1'])
+  })
+
+  it('a stranger restarts nothing', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    expect(await handlers.get(IPC.MACHINES_REMOTE_RESTART_PROGRAM)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(h.restarts).toEqual([])
   })
 })

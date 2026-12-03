@@ -41,7 +41,7 @@ mod on_unix {
     use std::fs;
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::{Path, PathBuf};
-    use std::sync::mpsc;
+    use std::sync::{mpsc, RwLock};
     use std::time::Duration;
 
     /// Another session on the same device.
@@ -71,8 +71,22 @@ mod on_unix {
         p.to_path_buf()
     }
 
+    /// Writing a script and starting a program take turns. The tests run on
+    /// threads of one process, and a child started while another thread has
+    /// a script open for writing gets a copy of that open file, kept until
+    /// the child's own exec. While any copy is open, Linux refuses to run
+    /// the script: execve fails with ETXTBSY, "Text file busy" (CI's Helper
+    /// job at 2.1.3-beta.26 hit it once, starting one of a session's `bin/`
+    /// scripts). So `script` holds the write half from the file's
+    /// create to its mode, and every start the read half until `spawn`
+    /// returns, when the child has run its exec: no child is ever started
+    /// with a script open for writing. Never held across a wait. A test that
+    /// panicked holding it leaves it poisoned; the others go on.
+    static STARTS: RwLock<()> = RwLock::new(());
+
     /// A script only its owner may run, as the files script writes them.
     fn script(p: &Path, text: &str) {
+        let _writing = STARTS.write().unwrap_or_else(|e| e.into_inner());
         fs::write(p, text).expect("write a script");
         fs::set_permissions(p, fs::Permissions::from_mode(0o700)).expect("its mode");
     }
@@ -137,17 +151,21 @@ mod on_unix {
         /// test's own set, from the test's folder, given up after 20 s:
         /// its exit code, standard output and standard error.
         fn exec(&self, program: &Path, path: &str, args: &[&str]) -> Ran {
-            let child = Command::new(program)
-                .args(args)
-                .env_clear()
-                .env("PATH", path)
-                .env("AICC_CLIP_TEST", "kept")
-                .current_dir(&self.root)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("start it");
+            let child = {
+                // Only while it starts: see STARTS.
+                let _starting = STARTS.read().unwrap_or_else(|e| e.into_inner());
+                Command::new(program)
+                    .args(args)
+                    .env_clear()
+                    .env("PATH", path)
+                    .env("AICC_CLIP_TEST", "kept")
+                    .current_dir(&self.root)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+            }
+            .expect("start it");
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
                 let _ = tx.send(child.wait_with_output());

@@ -136,8 +136,12 @@ describe('a Claude Code tab through the helper registers its folder there at its
     expect(logs.some((l) => l.includes('rr-tab-home: a review on its machine is NOT registered'))).toBe(true)
   })
 
-  it('a shell-only tab (the usual path) is not registered', () => {
-    expect(start('rr-tab-shell', 'proj', { shellOnly: true })).toEqual({ through: false, target: null })
+  // 2.1.3-beta.26 (planning #485): a plain terminal goes through the helper
+  // too, as its machine's login shell, and is still never registered for a
+  // review (it has no provider's launch).
+  it('a plain terminal (through the helper, planning #485) is not registered', () => {
+    expect(start('rr-tab-shell', 'proj', { shellOnly: true })).toEqual({ through: true, target: null })
+    expect(start('rr-tab-shell-partner', 'proj', { shellOnly: true })).toEqual({ through: true, target: null })
   })
 })
 
@@ -356,6 +360,27 @@ describe('a Check reads the version of Claude Code there', () => {
     expect(t.indexOf(exec)).toBeGreaterThan(t.indexOf('W=; command -v timeout'))
     expect(t.indexOf(exec)).toBeLessThan(branch)
     expect(t.slice(branch)).toContain('il-claude-version ${v}(command -v claude >/dev/null 2>&1 && $W claude --version </dev/null 2>/dev/null | head -n 1)')
+  })
+})
+
+// planning #498: the Machines card shows the versions of Claude Code and of
+// Codex the last Check found there (shown only: no install or update).
+describe('the Machines card names the CLIs\' versions the last Check found', () => {
+  it('both, from the record, through the records file', async () => {
+    const store = memoryStore()
+    const m = await added(new FakeSsh(host({}, { ...CODEX_PROBE, 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': '2.1.332 (Claude Code)' })), store)
+    expect(m.views(() => SHA)[0]).toMatchObject({ claudeVersion: '2.1.332', codexVersion: '0.157.1' })
+    const again = machinesOn(new FakeSsh(host()), { read: store.read, write: () => {} })
+    expect(again.views(() => SHA)[0]).toMatchObject({ claudeVersion: '2.1.332', codexVersion: '0.157.1' })
+  })
+
+  it('one the Check did not find, or whose version did not read, is not named', async () => {
+    const claudeOnly = (await added(new FakeSsh(host({}, { 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': '2.1.332 (Claude Code)' })))).views(() => SHA)[0]
+    expect(claudeOnly.claudeVersion).toBe('2.1.332')
+    expect('codexVersion' in claudeOnly).toBe(false)
+    const garbled = (await added(new FakeSsh(host({}, { ...CODEX_PROBE, 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': 'command not found' })))).views(() => SHA)[0]
+    expect('claudeVersion' in garbled).toBe(false)
+    expect(garbled.codexVersion).toBe('0.157.1')
   })
 })
 
