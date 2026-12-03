@@ -221,9 +221,9 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
         { lead: 'Instructions.', rest: 'Codex reads `AGENTS.md`; Claude reads `CLAUDE.md`.' },
         { lead: 'Permissions.', rest: "Codex has its own approval and sandbox modes. Choose a preset in the session dialog; Claude's permission settings do not apply to it." },
         { lead: 'Conductor tools.', rest: 'Codex sessions get the Conductor tools too: the Agent Canvas, Vision and the push to your in-app browser.' },
-        // O3 C6: since 2.1.1 the Usage page shows each Codex account's
+        // O3 C6: since 2.1.1 the Account usage page shows each Codex account's
         // allowance; an API-key account has none (billed per token).
-        { lead: 'Usage.', rest: "A Codex account signed in with ChatGPT shows its 5-hour and weekly allowance, or its credits, on the Usage page; an API-key account is billed per token. Tokens and cost per account are in Tokenomics, apart from Claude's." },
+        { lead: 'Usage.', rest: "A Codex account signed in with ChatGPT shows its 5-hour and weekly allowance, or its credits, on the Account usage page; an API-key account is billed per token. Tokens and cost per account are in Tokenomics, apart from Claude's." },
       ],
       where: 'Feature Guide, Integrations',
     },
@@ -244,6 +244,6 @@ export function helloCodexComparison(opts: HelloCodexCopyInputs): Array<[string,
     ['Runs over SSH', 'Yes', 'Through the session helper (Windows preview)'],
     ['Vision, browser, canvas', 'Yes', 'Yes'],
     ['Code review', 'Asks Codex', codexReviewCell(opts)],
-    ['Usage page', '5-hour and weekly limits', '5-hour and weekly allowance, or credits; per token for an API key'],
+    ['Account usage page', '5-hour and weekly limits', '5-hour and weekly allowance, or credits; per token for an API key'],
   ]
 }

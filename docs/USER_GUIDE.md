@@ -767,8 +767,8 @@ not show it. The conversation itself stays in Claude Code's files.
 
 ### Codex usage
 
-The **Usage page** (the person icon on the left rail, once you have two or
-more accounts) shows every account at once, Codex beside Claude Code, as one
+The **Account usage page** (the person icon on the left rail, once you have two
+or more accounts) shows every account at once, Codex beside Claude Code, as one
 grid of cards grouped In use, Not in use and Not usable now: sort by Room,
 Weekly or Name, and with both assistants on, show one of them. Each bar fills
 as the allowance is used and says how much is used, as claude.ai does. Each

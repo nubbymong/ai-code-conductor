@@ -121,14 +121,14 @@ export const trainingSteps: TrainingStep[] = [
       '**Per-session isolation** -- each session gets its own private home, so two sessions on different accounts never cross over',
       'Your **primary** account (the one captured on first run) is protected and can never be deleted',
       'Memory, settings, and history stay **shared** across all accounts',
-      'The **Usage page** (the person icon on the rail, once you have two or more accounts) shows every account at once as one grid of cards grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
+      'The **Account usage page** (the person icon on the rail, once you have two or more accounts) shows every account at once as one grid of cards grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
       'The app never renews a sign-in itself: Claude Code **renews it when you open a session** on the account. An idle account whose sign-in has lapsed shows its last reading as an **estimate**, and its card says **Sign in again**, with the reason, only when you must',
     ],
     howToTrigger: [
       { label: 'Choose at launch', value: 'Start a session → account dialog' },
       { label: 'Add an account', value: 'run /login in a session, or Settings → Accounts → Add' },
       { label: 'Manage', value: 'Settings, Accounts (click an account\'s chip for its name, colour and group)' },
-      { label: 'Usage', value: 'Click the person icon on the left rail' },
+      { label: 'Account usage', value: 'Click the person icon on the left rail' },
     ],
     proTip:
       'Give each account a friendly name and a distinct colour: click its round chip in Settings, Accounts. The colour follows the account onto the session card, the statusline, and the launch picker so you always know which login a session is on.',
@@ -137,7 +137,7 @@ export const trainingSteps: TrainingStep[] = [
       'Add accounts by running **/login** in a session, or from Settings, Accounts',
       'Each session is **isolated** -- signing in to one never touches the others or your default',
       'Name and colour each account in **Settings, Accounts**; memory and history stay shared',
-      'Every account\'s limits on one **Usage page** grid, Claude Code and Codex side by side when both are on',
+      'Every account\'s limits on one **Account usage page** grid, Claude Code and Codex side by side when both are on',
     ],
     // No dedicated account-picker capture exists yet. (Future capture:
     // step-accounts.jpg / the launch-time account picker.)
@@ -270,7 +270,7 @@ export const trainingSteps: TrainingStep[] = [
       'The model dropdown lists the models your installed Codex offers in its own picker, each with only the effort levels it runs; permission presets (Plan mode among them), model and reasoning effort are set on the Codex config',
       'With two or more Codex accounts, the **account pill** on a Codex session\'s status line, or **Switch Account** in its right-click menu, moves it to another account and keeps the conversation',
       'On a running session, **Compact** and the **model pill** type Codex\'s own /compact and /model, only while Codex waits at an empty prompt',
-      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Usage page**; the Logs page indexes Codex conversations as it does Claude\'s',
+      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Account usage page**; the Logs page indexes Codex conversations as it does Claude\'s',
       'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can to claude.ai: the sign-in window keeps it in that account\'s own browser storage, apart from every other account, and a Codex session\'s browser pane offers chatgpt.com on its start page, as the account the session runs under',
     ],
     howToTrigger: [
@@ -281,13 +281,13 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Introduction', value: 'Show the Codex introduction, on this card once you have said you use Codex and a Codex account you added is signed in' },
     ],
     proTip:
-      'Sign in once per Codex account in Settings, Accounts; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Usage page.',
+      'Sign in once per Codex account in Settings, Accounts; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Account usage page.',
     bullets: [
       '**Provider per config** -- Claude Code, Codex or Terminal only, with the Codex account it runs under',
       '**Several Codex accounts**, each with its own sign-in, a default and a reviewer',
       'Your installed Codex\'s own **model list** plus **permission presets**, Plan mode included, on the Codex config',
       '**Restart and pick a conversation** to resume a recent Codex conversation',
-      '**Tokenomics** shows Codex spend by account beside Claude, and the **Usage page** each account\'s allowance',
+      '**Tokenomics** shows Codex spend by account beside Claude, and the **Account usage page** each account\'s allowance',
     ],
     screenshotFilename: 'v2-shell-hero.jpg',
   },

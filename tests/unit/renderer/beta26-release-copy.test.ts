@@ -195,3 +195,30 @@ describe('the Machines tour step, the user guide and the README', () => {
     expect(readme).not.toMatch(/over SSH with a key \(/)
   })
 })
+
+describe('the surfaces beside the entry name the page and the sign-in as the app does', () => {
+  // The rail button and the page title read Account usage (SidebarNav.tsx, AccountUsagePanel.tsx).
+  it('calls the page the Account usage page in the Feature Guide, the tips, the tour, the README, PRIVACY.md and the user guide', () => {
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Usage page')
+    for (const file of ['src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+      expect(read(file), file).not.toContain('Usage page')
+    }
+    const accounts = trainingSteps.find((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))!
+    expect(accounts.howToTrigger!.find((t) => t.value === 'Click the person icon on the left rail')!.label).toBe('Account usage')
+  })
+
+  it('makes no claim that the app never writes a Claude Code sign-in: it keeps the primary account in step with Claude Code\'s own', () => {
+    expect(section('accounts')).toContain('The app never renews a Claude Code sign-in itself, and reading usage never changes the file that holds it:')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('never writes one')
+  })
+
+  it('the Machines reference says a helper tab carries on with its own conversation by id, as the fix line does', () => {
+    expect(section('machines')).toContain('Restart of a Claude Code tab through the helper, and its restore when the app starts again, carry on with that tab\'s own conversation, by its id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder there.')
+  })
+
+  it('PRIVACY.md no longer says a closed page avoids the Codex usage check: the background check runs either way', () => {
+    const privacy = read('PRIVACY.md')
+    expect(privacy).not.toMatch(/leave the (Account usage|Usage) page closed/)
+    expect(privacy).toContain('The Codex usage check runs only as part of the app\'s background check of idle accounts, whether or not the Account usage page is open')
+  })
+})

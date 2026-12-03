@@ -215,7 +215,7 @@ describe('app knowledge after P3.14', () => {
     // Claude's own credits-row known issue is a different thing and stays.
     expect(body('known-issues')).toMatch(/The credits row can be missing for an account on extra usage while one of its sessions is open/)
   })
-  it('says the Usage page shows a Codex balance in Codex credits, under the bars, from the newest main report that states them', () => {
+  it('says the Account usage page shows a Codex balance in Codex credits, under the bars, from the newest main report that states them', () => {
     expect(body('accounts')).toMatch(/A Codex account on paid credits shows its balance under its bars, in Codex credits \(a count, not money\)/)
     expect(body('accounts')).toMatch(/taken from the newest main report that states them, so a newer report that says the account has no credits takes the row away and one that says nothing about credits leaves the older figure/)
     expect(body('accounts')).not.toMatch(/taken from the same report as its main bars/)
@@ -1978,7 +1978,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(row).toContain('; in PowerShell on Windows, npm.cmd install -g @openai/codex@')
     const entry = paraStarting('This release is tested with Codex up to version')
     expect(entry).toContain('the Providers card in Settings, Accounts says it is newer than the versions this app was tested with and will still be used')
-    expect(entry).toContain("A closed Codex account's card on the Usage page then shows its last reading (see the entry below on a closed account's allowance).")
+    expect(entry).toContain("A closed Codex account's card on the Account usage page then shows its last reading (see the entry below on a closed account's allowance).")
     const k = knownIssues()
     expect(k.indexOf("If Codex cannot check a closed account's allowance")).toBeGreaterThan(k.indexOf('This release is tested with Codex up to version'))
     expect(row).toContain('such as GPT-6.1-Sol, and Sentinel then says it is not in the model picker: choose Default: follows Codex in the config')
@@ -3325,7 +3325,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   const tip = (id: string) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body
   const EM_DASH = String.fromCharCode(0x2014)
 
-  it('the Usage page section gives the pace, the back-off and who is read', () => {
+  it('the Account usage page section gives the pace, the back-off and who is read', () => {
     const a = body('accounts')
     expect(a).toContain('A slow background check reads idle accounts to catch use made elsewhere, and reads their usage only: one request at a time, at least 10 minutes apart, and each account at most once every 3 hours, never while its last reading is newer than that.')
     expect(a).toContain('It reads a Claude Code account only while the sign-in stored for it is still valid.')
@@ -3339,7 +3339,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
 
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
     const a = body('accounts')
-    expect(a).toContain('The app never renews a Claude Code sign-in itself and never writes one: Claude Code renews a sign-in that is still valid when you next open a session on the account')
+    expect(a).toContain('The app never renews a Claude Code sign-in itself, and reading usage never changes the file that holds it: Claude Code renews a sign-in that is still valid when you next open a session on the account')
     expect(a).toContain('its card says Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
     expect(a).not.toContain('claude auth status')
     expect(a).not.toContain('renews it with no window')
@@ -3366,7 +3366,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(lapsed!).toContain('marked Last reading, how long ago, and estimate')
     expect(lapsed!).toContain('Workaround: open a session on the account, or choose Sign in again now from its card')
     expect(body('known-issues')).not.toContain('The primary account may keep its last reading until a session runs on it.')
-    const helper = issue('Usage page and the session helper (preview):')
+    const helper = issue('Account usage page and the session helper (preview):')
     expect(helper).toBeDefined()
     expect(helper!).toContain('the figures the tab reports carry no email')
     expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s card until the tab starts again.')
