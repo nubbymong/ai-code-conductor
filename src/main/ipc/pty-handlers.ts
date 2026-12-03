@@ -748,26 +748,31 @@ function codexAccountOwnership(service: AccountsService, accountId: string): 'co
 
 /** aicc_planning#513: a hold on the way to a spawn that takes this long or
  *  longer is said in one line, so a slow first tab can be read from the
- *  app's log; a start whose holds answer at once writes none. */
-export const SPAWN_HOLD_LOG_MS = 250
+ *  app's log. Longer than a warm start's usual holds (the scripts folders'
+ *  check takes 1.0 to 1.6 s from its start, and a tab restored at start asks
+ *  part way into it), so a usual start writes none. */
+export const SPAWN_HOLD_LOG_MS = 1000
 
 /** One hold on the way to a spawn (pty:spawn), timed. Once `wait` has
- *  settled, when it took SPAWN_HOLD_LOG_MS or longer, one line says the hold's
- *  name, how long it took, and whether what it waited for had come by then
- *  (`stillWaiting()` true: the wait ended at its bound, or with no answer).
- *  The line carries the session id and the hold's name, nothing else.
- *  Rejects only when `wait` does (no hold here does). */
+ *  settled, one line says the hold's name, how long it took, and whether
+ *  what it waited for was still pending then (`stillWaiting()`: the wait ran
+ *  out its bound, or ended with no answer kept): only when it was, or when
+ *  the hold took SPAWN_HOLD_LOG_MS or longer. The words say no more than
+ *  that: a hold no longer pending may have answered, failed, or passed a
+ *  deadline of its own. The line carries the session id and the hold's
+ *  name, nothing else. Rejects only when `wait` does (no hold here does). */
 async function heldFor(sessionId: string, hold: string, wait: Promise<unknown>, stillWaiting: () => boolean): Promise<void> {
   const began = performance.now()
   try {
     await wait
   } finally {
     const ms = Math.round(performance.now() - began)
-    if (ms >= SPAWN_HOLD_LOG_MS) {
-      try {
-        logInfo(`[spawn] Session ${sessionId}: held ${ms} ms for ${hold} (${stillWaiting() ? 'not done: it ran out its bound' : 'done'})`)
-      } catch { /* the launch goes on all the same */ }
-    }
+    try {
+      const pending = stillWaiting()
+      if (pending || ms >= SPAWN_HOLD_LOG_MS) {
+        logInfo(`[spawn] Session ${sessionId}: held ${ms} ms for ${hold} (${pending ? 'still pending when the wait ended' : 'no longer pending'})`)
+      }
+    } catch { /* the launch goes on all the same */ }
   }
 }
 

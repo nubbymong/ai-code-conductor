@@ -267,22 +267,39 @@ describe('a fresh local Claude session that does not ask for the resume list', (
   })
 })
 
-// aicc_planning#513: the moment the launch line goes into the shell is said,
-// so a slow first tab's log splits main's part (the holds, the spawn) from
-// the shell's own start. It names the session and whether the resume list's
-// script was ready, never a path. Mutation to prove this can fail: drop the
-// line.
-describe('the launch line written into the shell', () => {
-  const said = (): string[] => h.infos.filter((m) => m.startsWith('[pty] Launch line written'))
-  it('is said once it is written, with the resume list\'s script ready', async () => {
+// aicc_planning#513: a launch that asked for the resume list says, in the
+// one line every local Claude Code launch already writes, whether the list's
+// script was ready: a first tab started before the start's scripts folders'
+// check and deploys ended takes the direct line, and only this says why. A
+// launch that did not ask for the list says nothing of its script, and no
+// launch writes a line of its own for this. Never the script's path.
+// Mutations to prove this can fail: drop the script's state from the line;
+// say it whatever the launch asked for; write it in a line of its own.
+describe('the launch\'s line says whether the resume list\'s script was ready', () => {
+  const launching = (): string[] => h.infos.filter((m) => m.startsWith('[pty-manager] Launching Claude via shell'))
+  const saysScript = (): string[] => h.infos.filter((m) => /pickerScript|resume list's script/.test(m))
+
+  it('ready, for a launch that asked for the list', async () => {
     fs.writeFileSync(picker(), '// picker\n', { mode: 0o600 })
     await launch()
-    expect(said()).toEqual([`[pty] Launch line written into the shell for ${SID} (the resume list's script ready)`])
+    expect(launching()).toHaveLength(1)
+    expect(launching()[0]).toMatch(/ \(resumePicker=true, pickerScript=ready, resume=none\)$/)
+    expect(saysScript(), 'in that line only').toEqual(launching())
   })
 
-  it('and with it not ready (not deployed yet, as for a first tab started before the scripts folders\' check ended)', async () => {
+  it('not ready (not deployed yet, as for a first tab started before the scripts folders\' check ended), never its path', async () => {
     await launch()
-    expect(said()).toEqual([`[pty] Launch line written into the shell for ${SID} (the resume list's script not ready)`])
-    expect(said().join('')).not.toContain(tmp)
+    expect(launching()).toHaveLength(1)
+    expect(launching()[0]).toMatch(/ \(resumePicker=true, pickerScript=not ready, resume=none\)$/)
+    expect(saysScript(), 'in that line only').toEqual(launching())
+    expect(launching()[0]).not.toContain('resume-picker.js')
+  })
+
+  it('nothing of the script for a launch that did not ask for the list', async () => {
+    fs.writeFileSync(picker(), '// picker\n', { mode: 0o600 })
+    await launch(false)
+    expect(launching()).toHaveLength(1)
+    expect(launching()[0]).toMatch(/ \(resumePicker=false, resume=none\)$/)
+    expect(saysScript()).toEqual([])
   })
 })

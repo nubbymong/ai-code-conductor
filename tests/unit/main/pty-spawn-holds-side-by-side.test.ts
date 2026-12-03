@@ -16,7 +16,8 @@
  *   of them, not their sum;
  * - a sign-in tab is not held for the scripts folders, whose scripts it never
  *   runs;
- * - each hold that took SPAWN_HOLD_LOG_MS or longer says so in one line.
+ * - a hold that took SPAWN_HOLD_LOG_MS or longer, or whose wait ended with
+ *   what it waited for still pending, says so in one line.
  *
  * Driven through the REAL pty:spawn handler on a fake ipcMain, with the REAL
  * scripts-folders module (its check over a stand-in rule that never answers,
@@ -206,7 +207,7 @@ describe('the scripts folders\' check, when it does not come in its usual time (
     expect(await asItStands(started), 'started at the run\'s deadline, 5 s after the check began').toBe('started')
     expect(spawned).toEqual([{ sid: S, at: asked + 2000 }])
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
-      `[spawn] Session ${S}: held 2000 ms for the scripts folders' check (not done: it ran out its bound)`,
+      `[spawn] Session ${S}: held 2000 ms for the scripts folders' check (still pending when the wait ended)`,
     ])
   })
 
@@ -240,7 +241,7 @@ describe('the scripts folders\' check, when it does not come in its usual time (
     expect(await asItStands(started)).toBe('started')
     expect(spawned, 'started as the deploys ended, 1.5 s after the check began').toEqual([{ sid: S, at: began + 1500 }])
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
-      `[spawn] Session ${S}: held 1000 ms for the scripts folders' check (done)`,
+      `[spawn] Session ${S}: held 1000 ms for the scripts folders' check (no longer pending)`,
     ])
   })
 
@@ -296,18 +297,33 @@ describe('the holds a first tab is held for run side by side: it waits for the l
 })
 
 describe('what is said of the holds', () => {
-  // Mutation to prove this can fail: say every hold, whatever it took (the
-  // usual start would then write a line per launch).
-  it('a hold that took less than SPAWN_HOLD_LOG_MS says nothing; one that took that long or longer says its name, its time and whether it ran out', async () => {
+  // A warm start's holds (the scripts folders' check takes 1.0 to 1.6 s from
+  // its start) write nothing. Mutation to prove this can fail: say every
+  // hold, whatever it took (the usual start would then write a line per
+  // launch); or bring SPAWN_HOLD_LOG_MS back to 250 ms.
+  it('a hold that took less than SPAWN_HOLD_LOG_MS and is no longer pending says nothing; one that took that long or longer says its name, its time and that it is no longer pending', async () => {
     const { SPAWN_HOLD_LOG_MS } = await import('../../../src/main/ipc/pty-handlers')
+    expect(SPAWN_HOLD_LOG_MS).toBe(1000)
     HOLDS["the start's profile steps"](SPAWN_HOLD_LOG_MS - 1)
     HOLDS["the session folders' owner-only step"](SPAWN_HOLD_LOG_MS)
     const started = outcome(spawn({}, S, CLAUDE_TAB))
     await after(SPAWN_HOLD_LOG_MS)
     expect(await asItStands(started)).toBe('started')
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
-      `[spawn] Session ${S}: held ${SPAWN_HOLD_LOG_MS} ms for the session folders' owner-only step (done)`,
+      `[spawn] Session ${S}: held ${SPAWN_HOLD_LOG_MS} ms for the session folders' owner-only step (no longer pending)`,
     ])
-    expect(SPAWN_HOLD_LOG_MS).toBe(250)
+  })
+
+  // Mutation to prove this can fail: say a hold only when it took
+  // SPAWN_HOLD_LOG_MS or longer (drop `pending ||`).
+  it('a hold whose wait ended with what it waited for still pending is said however short it was', async () => {
+    aCheckThatNeverAnswers()
+    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS - 500)
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(500)
+    expect(await asItStands(started)).toBe('started')
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held 500 ms for the scripts folders' check (still pending when the wait ended)`,
+    ])
   })
 })

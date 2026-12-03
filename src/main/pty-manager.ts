@@ -6427,11 +6427,11 @@ function spawnPtyResolved(
 
       // The directory the CLI will actually run in, after the resume decision.
       assertGatedDirectory(options, claudeCwd, 'resume directory', recordUnverifiedDirectory)
-      logInfo(`[pty-manager] Launching Claude via shell in PTY: ${spawnCmd} -> ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}, resume=${resumeUuid ?? 'none'})`)
-
       // Asked once: the launch line below starts the picker exactly when this
       // spawn's agent templates were written for it.
       const pickerScript = getResumePickerPath(!!options?.useResumePicker)
+      // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
+      logInfo(`[pty-manager] Launching Claude via shell in PTY: ${spawnCmd} -> ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
       // This session's agent templates, as the one object keyed by name that
       // Claude Code's --agents takes; a set it would not take is refused here,
       // before anything starts (claudeAgentsObject). Windows: they ride the
@@ -6674,7 +6674,6 @@ function spawnPtyResolved(
         if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
         try {
           ptyProcess.write(escapedCmd + '\r')
-          logInfo(`[pty] Launch line written into the shell for ${sessionId} (the resume list's script ${pickerScript ? 'ready' : 'not ready'})`)
           releaseLaunchHold()
         } catch { abandonLaunchHold() /* session died mid-launch */ }
       }, 300)
