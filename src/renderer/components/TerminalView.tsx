@@ -45,7 +45,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, answerHeldCopy, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -609,6 +609,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
     let handlePaste: ((e: ClipboardEvent) => void) | null = null
+    let handleCopy: ((e: ClipboardEvent) => void) | null = null
     let disposed = false
     // WP2 commit 6: which pty:exit events this view may act on while it is
     // starting the session's PTY (the Restart race: an exit of the run it
@@ -2195,6 +2196,22 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         sanitizePasteIntoTerminal(e, term)
       }
       container.addEventListener('paste', handlePaste, true)
+
+      // planning #512: EVERY NATIVE COPY ROUTE reads the drag-select's text too.
+      // The copy chord, right-click and the menu's Copy go through
+      // selectionText() above; a native 'copy' event does not: macOS Cmd+C is not
+      // the copy chord (isCopyChord rejects the meta key) and reaches the Edit
+      // menu's {role:'copy'}, Edit > Copy does the same on every platform, and
+      // Ctrl+Insert (or Ctrl+C past a modal) is Chromium's own copy. Each fires
+      // a DOM 'copy' event that xterm's listener on term.element answers from
+      // ITS selection: the highlighted rows on screen only, plus any row redrawn
+      // since the last look. Claimed in the CAPTURE phase on the container, an
+      // ancestor of that element, so xterm's listener never runs while CCC holds
+      // a stitched selection; with nothing held the event is xterm's, as before.
+      handleCopy = (e: ClipboardEvent) => {
+        answerHeldCopy(e, dragSelectRef.current)
+      }
+      container.addEventListener('copy', handleCopy, true)
     }
 
     // #313: build the terminal only once its font has loaded (capped, never
@@ -2236,6 +2253,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       linkHoverRef.current = null
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
+      if (handleCopy) container.removeEventListener('copy', handleCopy, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
       // planning #512: its listeners and any drag still out go with the terminal.
       dragSelectRef.current?.dispose()

@@ -41,9 +41,9 @@ What changed (renderer only; nothing in src/main, ssh-tmux.ts or tmux-wheel.ts):
   line that is on the screen against its row at the record's view (a line scrolled off cannot be
   read again and stays as checked); row 0 while tmux is in copy-mode only left of its `[n/m]`
   marker, and a row 0 with no marker to be found is not taken; a screen of another size, or a copy
-  none of whose lines is on the screen, is empty. While a step tmux is still drawing is out, the
-  screen has moved past the record and a copy is empty or short until the step is accepted (at most
-  1.5 s at the top or bottom of the history).
+  none of whose lines is on the screen, is empty. While a step is out (tmux still drawing its
+  redraw), the screen has moved past the record, and a copy is empty or short until the step is
+  accepted (at most 1.5 s at the top or bottom of the history).
 - **The highlight is the copy, once the look has run.** When the drag ends (the button let go with
   every line checked, or a check failed) the screen is read again: a row that no longer shows its
   recorded text leaves the copy, and the highlight is drawn again over exactly what a copy takes.
@@ -72,11 +72,36 @@ What changed (renderer only; nothing in src/main, ssh-tmux.ts or tmux-wheel.ts):
   change before the button is up, so a look that ran meanwhile would have drawn CCC's selection
   over the user's own drag and cut it off. Shown on xterm in jsdom (a write and the quiet after such a
   press change no selection); a right press leaves the selection alone, so right-click still copies it.
-- **TerminalView**: every copy (the copy chord, right-click copy, the menu's Copy) and every
-  "is anything selected" reads one `selectionText()`; a wheel notch mid-drag is consumed; the drag
-  goes with the terminal. A selection change CCC did not make (a click, typing) drops the
+- **TerminalView**: every copy route reads one `selectionText()` while CCC holds a stitched
+  selection, and so does every "is anything selected"; a wheel notch mid-drag is consumed; the
+  drag goes with the terminal. A selection change CCC did not make (a click, typing) drops the
   stitched selection. A right-click on the input area when a copy's read let a held selection go
   opens the menu instead of pasting the clipboard blind into claude's input.
+- **Every route a copy can leave the terminal by** (Windows, macOS, Linux), each with a test:
+  the copy chord (Ctrl+Shift+C; `isCopyChord`), right-click copy, the right-click menu's Copy and
+  its "has a selection" read all go through `selectionText()`. The native `copy` event does not
+  come from those: macOS Cmd+C is not the copy chord (`isCopyChord` rejects the meta key, and
+  xterm's Keyboard.ts passes it on, handling only Cmd+A), so it reaches the Edit menu's
+  `{ role: 'copy' }` (`src/main/app-menu.ts`), which fires a DOM `copy` event; Edit > Copy does the
+  same on every platform; Ctrl+Insert (Windows, Linux) and Ctrl+C where CCC does not claim it (a
+  modal is open) are Chromium's own copy. xterm answers that event from ITS selection
+  (CoreBrowserTerminal's `copy` listener on `term.element`, then `copyHandler`), and while CCC
+  holds a stitched selection that is only the highlighted rows on screen, plus any row redrawn
+  since the last look: the pre-#512 copy, on a route the invariant above did not cover. Shown on
+  real xterm in jsdom (the suite's control asserts xterm alone answers with the visible rows,
+  and with a row redrawn before the look, with the new text). Now a capture-phase `copy` listener
+  on the terminal's container (`answerHeldCopy`, `utils/terminalInput.ts`) claims the event
+  before xterm's listener while the drag-select holds a selection, and writes `selectionText()`
+  (empty when its read lets the selection go: a short copy, never an unchecked one). With nothing
+  held the event is xterm's, as before. Not a route, shown by test: xterm's own right-click
+  handler (it puts its selection in the helper textarea and selects it, ready for a native Copy
+  or Cut) never runs, because CCC's `contextmenu` handler claims the event first, so Cut has
+  nothing of the terminal's to take. Searched in `src` and absent: copy on select, OSC 52
+  clipboard writes (no handler, no ClipboardAddon), and any IPC, preload or Conductor tool that
+  reads the terminal's selection (only TerminalView, the copy keybinding and the drag-select
+  read it). Not run on a Mac: the chain from Cmd+C through the Edit menu to the `copy` event is
+  read from Electron's menu role, xterm's Keyboard.ts and CoreBrowserTerminal.ts, and the
+  `copy` event itself is shown only as a dispatched event in jsdom.
 
 Review rounds (same day): a failed check had left a highlight wider than the copy, a multi-key
 step took its first key's shift as the whole step, the anchor did not follow output, row 0 was
@@ -86,7 +111,10 @@ that ended on the live screen read once, on release, and never again; the second
 fault class in the phases before the end (the button still held on the live screen, a release
 before the last lines had their second look). The last round stopped fixing it window by window:
 a copy reads the screen in every phase, and one table test runs every phase against every kind of
-redraw (a row redrawn in place, a line feed, a full repaint, a redraw in pieces).
+redraw (a row redrawn in place, a line feed, a full repaint, a redraw in pieces). The recheck after
+it found a copy route of a different kind that never called `selectionText()`: the native `copy`
+event (macOS Cmd+C, Edit > Copy), which xterm answered from its own selection. Every route is now
+listed above, each with a test.
 
 Not shown and not claimable until a live host shows it (the test VM was off; no ssh was run):
 tmux's real copy-mode redraw shape; how far apart the redraws of the 2 or 3 keys of one step

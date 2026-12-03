@@ -23,6 +23,7 @@ import {
   type TmuxWheelScroll,
 } from '../../../src/renderer/components/terminal/tmuxWheelScroll'
 import { installTerminalKeybindings } from '../../../src/renderer/components/terminal/terminalKeybindings'
+import { answerHeldCopy } from '../../../src/renderer/utils/terminalInput'
 import { keepLineSelection } from '../../../src/renderer/components/terminal/lineSelectionKeep'
 import { TMUX_WHEEL_UP_KEY, TMUX_WHEEL_DOWN_KEY, TMUX_WHEEL_EXIT_KEY } from '../../../src/shared/tmux-wheel'
 
@@ -524,6 +525,96 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       screenEl().dispatchEvent(new MouseEvent('mousedown', at(20, 3 * CELL_H + 8, { button: 2, detail: 1 })))
       expect(handle.owned()).toBe(true)
       expect(await copy()).toBe(span(43, 59))
+    })
+  })
+
+  // A native 'copy' event is the route of macOS Cmd+C (not CCC's copy chord: the
+  // Edit menu's role 'copy' fires it), Edit > Copy and Ctrl+Insert. xterm's own
+  // listener on term.element answers it from xterm's selection; TerminalView
+  // claims it first, in the capture phase on the container, with answerHeldCopy.
+  describe('a native copy event, on xterm itself (planning #512)', () => {
+    /** One native copy at the helper textarea, as the focused terminal gets it. */
+    function nativeCopy(): { set: Array<[string, string]>; defaultPrevented: boolean } {
+      const set: Array<[string, string]> = []
+      const ev = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
+        clipboardData: { setData: (type: string, data: string) => { set.push([type, data]) } },
+      })
+      term.textarea!.dispatchEvent(ev)
+      return { set, defaultPrevented: ev.defaultPrevented }
+    }
+    /** TerminalView's wiring: a capture-phase listener on the terminal's container. */
+    function claimOnTheContainer(): void {
+      term.element!.parentElement!.addEventListener('copy', (e) => { answerHeldCopy(e as ClipboardEvent, handle) }, true)
+    }
+    /** Selected past the top, back on screen, let go and settled: the copy is longer than the screen. */
+    function heldPastTheTop(): void {
+      open(lines(60))
+      press(...rowEnd(5))
+      moveTo(100, -40)
+      vi.advanceTimersByTime(1200)
+      moveTo(0, CELL_H + 8)
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+      letGo(0, CELL_H + 8)
+      vi.advanceTimersByTime(500)
+      expect(handle.owned()).toBe(true)
+    }
+
+    it('xterm alone answers it with the highlighted rows on screen: the copy the ticket fixes', () => {
+      heldPastTheTop()
+      const shown = term.getSelection()
+      expect(shown.split('\n').length).toBeLessThan(handle.selectionText().split('\n').length)
+      expect(nativeCopy().set).toEqual([['text/plain', shown]])
+    })
+
+    it('claimed on the container, it takes the whole stitched selection, and xterm\'s listener never answers', () => {
+      heldPastTheTop()
+      const stitched = handle.selectionText()
+      const shown = term.getSelection()
+      expect(stitched).toBe(span(tmux.hist - tmux.oy + 1, live(5)))
+      expect(stitched).not.toBe(shown)
+      claimOnTheContainer()
+      const got = nativeCopy()
+      // One setData, and it is the stitched text: xterm's setData would be a second.
+      expect(got.set).toEqual([['text/plain', stitched]])
+      expect(got.defaultPrevented).toBe(true)
+    })
+
+    it('in the window before the look, a row redrawn since is not copied: cut at the screen, as the copy chord is', async () => {
+      // A selection settled on the live screen after a down-drag, as above.
+      open(lines(60))
+      wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      keys = []
+      press(1, 2 * CELL_H + 8)
+      moveTo(100, ROWS * CELL_H + 40)
+      vi.advanceTimersByTime(4000)
+      letGo()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(handle.owned()).toBe(true)
+      // claude draws the last row again: written and parsed, but no look yet.
+      term.write(`\x1b[${ROWS};1Hspinner\x1b[K`)
+      flush()
+      // xterm keeps its highlight on the same cells: it would copy the new text.
+      expect(nativeCopy().set[0][1]).toContain('spinner')
+      claimOnTheContainer()
+      const got = nativeCopy()
+      expect(got.set).toEqual([['text/plain', span(43, 58)]])
+      expect(got.set[0][1]).not.toContain('spinner')
+      // The copy chord takes the same text.
+      expect(await copy()).toBe(span(43, 58))
+    })
+
+    it('with nothing held, claimed on the container, xterm still answers with its own selection', () => {
+      open(lines(60))
+      claimOnTheContainer()
+      press(1, 2 * CELL_H + 8)
+      moveTo(40, 4 * CELL_H + 8)
+      letGo(40, 4 * CELL_H + 8)
+      flush()
+      expect(handle.owned()).toBe(false)
+      const own = term.getSelection()
+      expect(own).not.toBe('')
+      expect(nativeCopy().set).toEqual([['text/plain', own]])
     })
   })
 

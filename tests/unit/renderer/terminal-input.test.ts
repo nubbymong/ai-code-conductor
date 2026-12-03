@@ -12,6 +12,7 @@ import {
   blindPasteNeedsMenu,
   sanitizeClipboardForPaste,
   sanitizePasteIntoTerminal,
+  answerHeldCopy,
   isPasteChord,
   isCopyChord,
   shouldHandleTerminalPaste,
@@ -478,6 +479,64 @@ describe('sanitizePasteIntoTerminal (the single native-paste sink)', () => {
   })
 })
 
+describe('answerHeldCopy (the single native-copy answer while the drag-select holds a selection, planning #512)', () => {
+  // A fake ClipboardEvent capturing what reaches the clipboard, and a fake
+  // drag-select whose text stands for the stitched selection.
+  const fake = (withData = true) => {
+    const calls = { prevented: 0, stopped: 0, set: [] as Array<[string, string]> }
+    const e = {
+      preventDefault: () => { calls.prevented++ },
+      stopPropagation: () => { calls.stopped++ },
+      clipboardData: withData ? { setData: (t: string, d: string) => { calls.set.push([t, d]) } } : null,
+    }
+    return { e, calls }
+  }
+  const held = (text: string, owned = true) => ({
+    owned: () => owned,
+    selectionText: () => text,
+  })
+
+  it('claims the event and writes the drag-select\'s text, so xterm\'s own listener never answers with the rows on screen', () => {
+    const { e, calls } = fake()
+    expect(answerHeldCopy(e, held('a history line\nthe anchor'))).toBe(true)
+    // preventDefault: the browser copies nothing of its own; stopPropagation:
+    // xterm's listener on a descendant never runs.
+    expect(calls.prevented).toBe(1)
+    expect(calls.stopped).toBe(1)
+    expect(calls.set).toEqual([['text/plain', 'a history line\nthe anchor']])
+  })
+
+  it('claims the event and writes an empty copy when the read let the selection go: never xterm\'s rows', () => {
+    // owned() is read BEFORE the text: the read can drop a selection whose row
+    // no longer shows its checked text, and the event would then have gone to
+    // xterm, which holds the visible rows.
+    let owned = true
+    const { e, calls } = fake()
+    const drag = { owned: () => owned, selectionText: () => { owned = false; return '' } }
+    expect(answerHeldCopy(e, drag)).toBe(true)
+    expect(calls.prevented).toBe(1)
+    expect(calls.stopped).toBe(1)
+    expect(calls.set).toEqual([['text/plain', '']])
+  })
+
+  it('leaves the event alone when nothing is held, so xterm answers it as before', () => {
+    const { e, calls } = fake()
+    expect(answerHeldCopy(e, held('stale', false))).toBe(false)
+    expect(calls).toEqual({ prevented: 0, stopped: 0, set: [] })
+    const none = fake()
+    expect(answerHeldCopy(none.e, null)).toBe(false)
+    expect(answerHeldCopy(none.e, undefined)).toBe(false)
+    expect(none.calls).toEqual({ prevented: 0, stopped: 0, set: [] })
+  })
+
+  it('claims the event even where it carries no clipboard data object', () => {
+    const { e, calls } = fake(false)
+    expect(answerHeldCopy(e, held('x'))).toBe(true)
+    expect(calls.prevented).toBe(1)
+    expect(calls.stopped).toBe(1)
+  })
+})
+
 describe('blindPasteNeedsMenu', () => {
   it('routes multi-line clipboard through the menu when bracketed paste is off', () => {
     // term.paste() converts \n to \r: at a raw prompt each line SUBMITS. One
@@ -556,6 +615,10 @@ describe('isCopyChord', () => {
 
   it('does NOT match plain Ctrl+C — that is SIGINT and belongs to the shell', () => {
     expect(isCopyChord(chord({ key: 'c', ctrlKey: true }))).toBe(false)
+  })
+
+  it('does NOT match macOS Cmd+C: that key takes the native copy route (answerHeldCopy), never CCC\'s chord', () => {
+    expect(isCopyChord(chord({ key: 'c', metaKey: true }))).toBe(false)
   })
 
   it('ignores alt and meta variants', () => {

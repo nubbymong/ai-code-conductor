@@ -31,6 +31,10 @@ const H = vi.hoisted(() => {
     // What xterm itself holds: the visible rows only.
     ownSelection = ''
     pasted: string[] = []
+    textarea: HTMLTextAreaElement | null = null
+    // How often xterm's own listeners ran (a native copy, a right-click).
+    ownCopyRuns = 0
+    ownContextMenuRuns = 0
     buffer = {
       active: {
         type: 'alternate',
@@ -55,9 +59,29 @@ const H = vi.hoisted(() => {
       screen.className = 'xterm-screen'
       screen.getBoundingClientRect = () => ({ ...SCREEN, right: SCREEN.left + SCREEN.width, bottom: SCREEN.top + SCREEN.height, x: SCREEN.left, y: SCREEN.top, toJSON() { return {} } }) as DOMRect
       xterm.appendChild(screen)
+      const textarea = el.ownerDocument.createElement('textarea')
+      textarea.className = 'xterm-helper-textarea'
+      xterm.appendChild(textarea)
       el.appendChild(xterm)
       this.element = xterm
       this.screen = screen
+      this.textarea = textarea
+      // xterm's own listeners on term.element, as @xterm/xterm 6.0.0 registers
+      // them. A copy (CoreBrowserTerminal._initGlobal, Clipboard.copyHandler)
+      // answers from xterm's selection, the visible rows; a right-click
+      // (Clipboard.rightClickHandler) puts that selection in the helper
+      // textarea and selects it, ready for a native Copy or Cut.
+      xterm.addEventListener('copy', (ev) => {
+        if (!this.ownSelection) return
+        this.ownCopyRuns++
+        ;(ev as ClipboardEvent).clipboardData?.setData('text/plain', this.ownSelection)
+        ev.preventDefault()
+      })
+      xterm.addEventListener('contextmenu', () => {
+        this.ownContextMenuRuns++
+        textarea.value = this.ownSelection
+        textarea.select()
+      })
     }
     loadAddon() {}
     onData() { return { dispose() {} } }
@@ -380,6 +404,95 @@ describe('TerminalView: every copy reads the tmux drag-select\'s text (planning 
     await rightClick(term.screen, 200, rowY(23))
     expect(copied).toEqual([STITCHED])
     expect(term.pasted).toEqual([])
+  })
+
+  // The routes below reach the terminal as a DOM 'copy' event, not through
+  // selectionText(): macOS Cmd+C (isCopyChord rejects the meta key, xterm passes
+  // the key on, and the Edit menu's role 'copy' fires the event), Edit > Copy on
+  // every platform, Ctrl+Insert on Windows and Linux, and Ctrl+C where CCC does
+  // not claim it (a modal is open). xterm answers the event from ITS selection.
+  describe('a native copy event (planning #512)', () => {
+    /** What a native copy puts on the clipboard: every setData, and whether the event was claimed. */
+    const nativeCopy = (target: Element) => {
+      const set: Array<[string, string]> = []
+      const ev = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
+        clipboardData: { setData: (type: string, data: string) => { set.push([type, data]) } },
+      })
+      target.dispatchEvent(ev)
+      return { set, defaultPrevented: ev.defaultPrevented }
+    }
+
+    it('takes the drag-select\'s text, and xterm\'s own listener, which holds only the visible rows, never answers', async () => {
+      const term = await mount()
+      term.ownSelection = 'the anchor line'
+      H.drag.held = true
+      H.drag.text = STITCHED
+      const got = nativeCopy(term.textarea)
+      expect(got.set).toEqual([['text/plain', STITCHED]])
+      expect(got.defaultPrevented).toBe(true)
+      expect(term.ownCopyRuns).toBe(0)
+    })
+
+    it('with the selection the read let go (a row no longer shows its checked text) is an empty copy, never xterm\'s rows', async () => {
+      const term = await mount()
+      term.ownSelection = 'the anchor line'
+      H.drag.held = true
+      H.drag.letGoOnRead = true
+      H.drag.text = ''
+      const got = nativeCopy(term.textarea)
+      expect(got.set).toEqual([['text/plain', '']])
+      expect(got.defaultPrevented).toBe(true)
+      expect(term.ownCopyRuns).toBe(0)
+    })
+
+    it('with nothing held is xterm\'s own, as before, even while the drag-select still has a text', async () => {
+      const term = await mount()
+      term.ownSelection = 'a selection of xterm\'s own'
+      H.drag.held = false
+      H.drag.text = STITCHED
+      const got = nativeCopy(term.textarea)
+      expect(got.set).toEqual([['text/plain', 'a selection of xterm\'s own']])
+      expect(got.defaultPrevented).toBe(true)
+      expect(term.ownCopyRuns).toBe(1)
+    })
+
+    it('a right-click reaches CCC\'s handler only: xterm\'s own right-click handler, which would put its visible rows in the helper textarea for a native Copy or Cut, never runs', async () => {
+      const term = await mount()
+      term.ownSelection = 'the anchor line'
+      H.drag.held = true
+      H.drag.text = STITCHED
+      await rightClick(term.screen, 200, rowY(0))
+      expect(copied).toEqual([STITCHED])
+      expect(term.ownContextMenuRuns).toBe(0)
+      expect(term.textarea.value).toBe('')
+    })
+
+    it('is claimed in the capture phase on the terminal\'s container, and released in the same phase', async () => {
+      const add = EventTarget.prototype.addEventListener
+      const remove = EventTarget.prototype.removeEventListener
+      const added: Array<{ on: unknown; fn: unknown; capture: unknown }> = []
+      const removed: Array<{ on: unknown; fn: unknown; capture: unknown }> = []
+      const addSpy = vi.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(function (this: EventTarget, type: string, fn: any, opts?: any) {
+        if (type === 'copy') added.push({ on: this, fn, capture: opts })
+        return add.call(this, type, fn, opts)
+      } as typeof add)
+      const removeSpy = vi.spyOn(EventTarget.prototype, 'removeEventListener').mockImplementation(function (this: EventTarget, type: string, fn: any, opts?: any) {
+        if (type === 'copy') removed.push({ on: this, fn, capture: opts })
+        return remove.call(this, type, fn, opts)
+      } as typeof remove)
+      try {
+        const term = await mount()
+        const mine = added.filter((a) => a.on === term.host)
+        expect(mine).toHaveLength(1)
+        expect(mine[0].capture).toBe(true)
+        act(() => { root.unmount() })
+        root = createRoot(container)
+        expect(removed.filter((r) => r.on === term.host)).toEqual([{ on: term.host, fn: mine[0].fn, capture: true }])
+      } finally {
+        addSpy.mockRestore()
+        removeSpy.mockRestore()
+      }
+    })
   })
 
   it('a wheel notch while the drag is stepping tmux is consumed; otherwise the wheel is handled as before', async () => {

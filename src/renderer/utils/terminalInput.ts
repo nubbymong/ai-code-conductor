@@ -101,6 +101,36 @@ export function sanitizePasteIntoTerminal(
   return clean
 }
 
+// planning #512: the SINGLE answer to a native 'copy' event while CCC holds a
+// stitched drag-select selection (terminal/tmuxDragSelect.ts). A capture-phase
+// 'copy' listener on the terminal container funnels every native copy route
+// here: macOS Cmd+C (not CCC's copy chord, isCopyChord rejects the meta key, and
+// xterm passes it through to the Edit menu's {role:'copy'} -> webContents.copy()),
+// Edit > Copy on every platform, Ctrl+Insert on Windows and Linux, and Ctrl+C
+// where CCC does not claim it (a modal is open). xterm answers a 'copy' event
+// from its OWN selection, and while CCC holds a stitched one that is only the
+// highlighted rows on screen: the pre-#512 copy, plus a row redrawn since the
+// last look, whose new text was never checked. So the event is claimed before
+// xterm's listener can see it, and the text is the one selectionText() every
+// other copy route reads (it reads the screen itself, and can only be shorter
+// than what was checked, or empty).
+//
+// Claimed whenever the drag-select holds a selection, BEFORE the read: reading
+// can let the selection go, and the event would then have fallen to xterm's own
+// answer, the visible rows. An empty answer is written as empty (a short copy,
+// never an unchecked one). Where nothing is held the event is left alone, and
+// xterm answers it as before. Returns whether it claimed the event.
+export function answerHeldCopy(
+  e: { preventDefault: () => void; stopPropagation: () => void; clipboardData?: { setData: (type: string, data: string) => void } | null },
+  held: { owned: () => boolean; selectionText: () => string } | null | undefined,
+): boolean {
+  if (!held?.owned()) return false
+  e.preventDefault()
+  e.stopPropagation()
+  e.clipboardData?.setData('text/plain', held.selectionText())
+  return true
+}
+
 // Should a BLIND paste (classic right-click with nothing selected — the only
 // paste the user did not explicitly pick from a menu) be routed through the
 // context menu for confirmation instead?
