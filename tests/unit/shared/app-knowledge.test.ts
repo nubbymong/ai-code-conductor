@@ -3405,20 +3405,25 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     }
   })
 
-  it('the beta.26 release note says the three things', () => {
+  it('the beta.26 release note names the Account usage page as the app does and says what changed', () => {
     const e = changelog.find((x) => x.version === '2.1.3-beta.26')!
     const all = e.changes.map((c) => c.description).join(' ')
-    expect(all).toContain('the app no longer renews an account\'s sign-in itself: Claude Code renews it, when you next open a session on that account.')
-    expect(all).toContain('idle accounts show their last reading and reset to 0% at their reset times.')
-    expect(all).toContain('A slow background check reads usage only, for idle accounts still signed in: one request at a time, at least 10 minutes apart, and each account at most every 3 hours.')
-    expect(all).toContain('for the time it names or for a wait that grows from 15 minutes to 4 hours, and the cards say Rate limited with the time to the next check.')
-    // The page is the Usage page (its rail label and title read Account usage); the Accounts
-    // name belongs to Settings, Accounts. The Codex line says no "either": CHANGELOG.md and the
-    // release notes group it under Changed, ahead of the Anthropic line under Fixed.
-    expect(all).toContain('Opening the Usage page no longer asks Codex for a reading.')
+    expect(all).toContain('the app no longer renews a Claude Code sign-in itself: Claude Code renews it when you next open a session on the account')
+    expect(all).toContain('a limit past its reset reads 0% used')
+    expect(all).toContain('one request at a time, at least 10 minutes apart, and each account at most every 3 hours')
+    expect(all).toContain('for the time it names or for a wait that grows from 15 minutes to 4 hours')
+    expect(all).toContain('say Rate limited, with a countdown to the next check')
+    // The page is named as the app names it: its rail label and title read Account usage. The
+    // Accounts name belongs to Settings, Accounts. The Codex line says no "either".
+    expect(all).toContain('Opening the Account usage page now asks Anthropic and Codex for nothing')
+    expect(all).not.toContain('Usage page')
     expect(all).not.toContain('asks Codex for a reading either')
     expect(all).not.toContain('Accounts page')
     expect(all).not.toContain('renews a lapsed sign-in')
     expect(all).not.toContain('about 2 minutes to 30')
+    // A lapsed account is not checked: the old line that said it was checked again every few
+    // minutes is gone.
+    expect(all).not.toContain('checked again every few minutes')
+    expect(all).toContain('is not checked: its card says Last reading, how long ago, and estimate')
   })
 })
