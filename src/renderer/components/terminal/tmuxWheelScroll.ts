@@ -116,16 +116,18 @@ export interface TmuxWheelScroll {
   /** Keys still queued or the pacer still running: the next key would wait. */
   busy(): boolean
   /**
-   * planning #512: told when the copy-mode belief is dropped from outside a
-   * drag -- 'input' (the leave key went out in front of typing), 'reset', or
-   * 'disarm' (setEnabled(false)). The drag-select stops stepping on any of
-   * them. One listener; null removes it.
+   * planning #512: told when tmux's view moves, or the copy-mode belief is
+   * dropped, from outside a drag -- 'input' (the leave key went out in front
+   * of typing), 'reset', 'disarm' (setEnabled(false)), or 'wheel' (a notch
+   * sent tmux a scroll). Each one moves tmux's view under the rows a
+   * drag-select highlighted, so the drag-select lets go of what it holds. One
+   * listener; null removes it.
    */
   setDragListener(listener: ((why: TmuxDragStopReason) => void) | null): void
 }
 
-/** Why the copy-mode belief was dropped under a drag-select (planning #512). */
-export type TmuxDragStopReason = 'input' | 'reset' | 'disarm'
+/** Why tmux's view moved, or the copy-mode belief went, under a drag-select (planning #512). */
+export type TmuxDragStopReason = 'input' | 'reset' | 'disarm' | 'wheel'
 
 /**
  * Live controllers by session id, so code that types into a session WITHOUT
@@ -294,6 +296,10 @@ export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelS
       else if (inCopyMode) down(notches)
       // Scrolling down while NOT in copy-mode is already at the live bottom:
       // nothing to send, and nothing for xterm to do either.
+      else return true
+      // planning #512: tmux's view is about to move under whatever a
+      // drag-select holds there.
+      dragListener?.('wheel')
       return true
     },
     exitPrefixForInput(): string {

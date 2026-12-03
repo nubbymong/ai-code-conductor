@@ -1,8 +1,9 @@
 /**
  * tmuxDragSelect.ts -- planning #512: a drag-select that goes past the top or
  * bottom edge of an SSH session wrapped in tmux scrolls tmux's history, and the
- * copy takes every line the drag covered. Only lines that were checked are
- * ever copied.
+ * copy takes the lines the drag scrolled over, not only the rows on screen.
+ * Only lines that were checked are ever copied, and the highlight shows
+ * exactly what a copy takes.
  *
  * THE GAP. CCC keeps `mouse off` on its own tmux session (#546), so xterm.js
  * does the selecting. A tmux client draws in the outer terminal's ALTERNATE
@@ -13,7 +14,8 @@
  * reachable only through copy-mode, which nothing brought on screen, so a copy
  * held the visible rows only. A local session, a bare SSH session and a helper
  * tab write into xterm's normal buffer, with scrollback, and were never
- * affected: this is armed only where the #85 wheel is.
+ * affected: this is armed only where the #85 wheel is, and only while xterm is
+ * on its alternate screen.
  *
  * HOW. When the pointer first goes past an edge, CCC drives tmux copy-mode with
  * the #85 wheel keys, through the wheel's own controller (tmuxWheelScroll.ts,
@@ -24,15 +26,24 @@
  * `select`, and a copy returns the text from its own record of the lines.
  *
  * WHAT IS CHECKED. Nothing is taken on trust from a single look at the screen:
- *  - A step asks tmux to move N lines. Its redraw is accepted only when the new
- *    screen equals the old one moved by exactly one distance from 1 to N on
- *    every row already recorded (tmux stops short at the top of its history,
- *    so less than N is a real answer). Only 0 fitting: the top or the bottom
- *    is reached. No distance, or more than one, that fits: stepping stops.
- *    Rows that are all blank are no evidence.
+ *  - The anchor is the line pressed, followed through any output that scrolled
+ *    it before the pointer reached the edge (an xterm marker); if it has left
+ *    the screen, the drag stays xterm's.
+ *  - The screen is read for the entry only once nothing has been written for
+ *    SETTLE_MS, so the look it starts from is one a second look would match.
+ *  - A step asks tmux to move N lines, and its keys redraw one at a time. A
+ *    redraw is accepted at once only when the new screen equals the old one
+ *    moved by exactly N on every row already recorded. A shorter distance is
+ *    accepted only once the step's wait has run out with it the only fit (tmux
+ *    stops short at the top or bottom of its history), never while a later
+ *    key's redraw may still be on its way. Only 0 fitting: the top or the
+ *    bottom is reached. No distance, or more than one, that fits: the drag
+ *    stops. Rows that are all blank are no evidence.
  *  - Row 0 is never compared or recorded while tmux is in copy-mode: tmux draws
  *    its `[n/m]` position marker over its right end. A line is recorded from a
- *    look below row 0.
+ *    look below row 0. The one exception is row 0 at the entry, taken from the
+ *    look before the entry only when the part the marker leaves uncovered still
+ *    shows the same.
  *  - A line is copied only once it has been seen the same in two looks at least
  *    SETTLE_MS apart (where it was, or moved by a checked step), so a redraw
  *    read half-drawn is never what a copy takes. Lines not yet seen twice are
@@ -41,26 +52,37 @@
  *    and after the entry. If they do not (output moved them), tmux is sent the
  *    leave key and the drag stays xterm's, as before #512 (tmux's marker is
  *    not left on row 0 for xterm's own selection to take).
- * A check that fails stops the drag where it is, and the lines whose only
- * evidence was two looks in place (not yet seen moved by a checked step) are
- * dropped too, since the redraw that failed may have been drawing them. The
- * copy keeps the rest. A short copy, never a wrong one. Stopped from outside
- * (typing, a reset) is not a failed check: the checked lines are kept.
+ *  - A check that fails stops the drag where it is, and the lines whose only
+ *    evidence was two looks in place (not yet seen moved by a checked step) are
+ *    dropped, since the redraw that failed may have been drawing them.
+ *
+ * THE HIGHLIGHT IS THE COPY. When the drag ends (let go and every line on
+ * screen checked, or a check failed) the highlight is drawn again over exactly
+ * the lines a copy takes. A line on screen that no longer shows its recorded
+ * text is not taken. If no part of what is left can be shown on screen, the
+ * selection goes: nothing highlighted, nothing copied. After that, anything
+ * that moves tmux's view under the highlight (a wheel notch, typing or a
+ * command leaving copy-mode, a reset, a resize, a disarm) lets the selection
+ * go the same way. A short copy, or none, never a wrong one. Before the drag
+ * has ended (the button still held, or the last lines still waiting for their
+ * second look), a copy may be shorter than the highlight; it is never
+ * different text.
  *
  * THE WATCHDOG. Keys go out only while the button is held past an edge, one
  * step at a time: a step waits for its redraw (or STEP_TIMEOUT_MS) before the
- * next. Letting go, the window losing focus or going hidden, typing, a reset or
- * a disarm ends the stepping. After that the one key that can still go out is
+ * next. Letting go, the window losing focus or going hidden, typing, a reset, a
+ * disarm or a resize ends the stepping. After that the one key that can still go out is
  * the leave key for an entry that was already out and fails its check (at
  * most STEP_TIMEOUT_MS later, once); nothing is ever sent on a repeating timer.
  *
  * WHAT ONLY A LIVE HOST CAN SHOW. tmux's copy-mode redraw shape (that a
- * scroll-up redraws as the screen moved down with the marker on row 0), that
- * the view holds still while claude writes during a drag, that a redraw does
- * not reach xterm with a gap longer than SETTLE_MS in the middle of it, and
- * that the step pacing works at the default `escape-time` of 500. The checks
- * above are built so that a redraw of any other shape stops the drag instead
- * of being copied.
+ * scroll-up redraws as the screen moved down with the marker on row 0), how
+ * far apart the redraws of one step's keys arrive, that the view holds still
+ * while claude writes during a drag, that a redraw does not reach xterm with
+ * a gap longer than SETTLE_MS in the middle of it, that output scrolls the
+ * pane in a way an xterm marker follows, and that the step pacing works at the
+ * default `escape-time` of 500. The checks above are built so that a redraw
+ * of any other shape stops the drag instead of being copied.
  *
  * Free of xterm imports, like tmuxWheelScroll: the state machine takes an
  * injected host, and the installer takes the terminal structurally.
@@ -118,6 +140,10 @@ export interface DragSelectHost {
   leave(): void
   /** Highlight `length` cells from (col, row) on screen; 0 clears the highlight. */
   highlight(col: number, row: number, length: number): void
+  /** Rows the pressed line has moved on screen since the press (output scrolled
+   *  it; up is negative), or null when it has left the screen. Absent: a press
+   *  never moves. */
+  anchorMoved?(): number | null
   /** The line break a copy joins lines with (xterm's: CRLF on Windows). */
   newline: string
 }
@@ -133,8 +159,6 @@ export interface TmuxDragSelect {
   release(): void
   /** xterm parsed a write. */
   written(): void
-  /** No more keys and no more tracking; the checked selection is kept. */
-  stop(): void
   /** Forget everything. Leaves xterm's highlight to the caller. */
   clear(): void
   /** CCC holds the selection: a copy must take `text()`. */
@@ -176,6 +200,25 @@ export function keysForDrag(amount: number, rows: number): number {
 /** Part of a row as xterm copies it: cells `from` up to `to`, trimmed at its end. */
 export function sliceRow(row: DragRow, from: number, to?: number): string {
   return row.cells.slice(from, Math.min(to ?? row.cells.length, row.end)).join('')
+}
+
+/** The column tmux's `[n/m]` position marker starts at, drawn over the right
+ *  end of a row, or -1 when the row does not end with one. */
+export function markerStart(row: DragRow): number {
+  const c = row.cells
+  let i = c.length - 1
+  const digits = (): boolean => {
+    const from = i
+    while (i >= 0 && /^[0-9]$/.test(c[i])) i--
+    return i < from
+  }
+  // A `]` in the last cell: the row is drawn to its very end.
+  if (c[i] !== ']') return -1
+  i--
+  if (!digits() || c[i] !== '/') return -1
+  i--
+  if (!digits() || c[i] !== '[') return -1
+  return i
 }
 
 interface CellData {
@@ -224,25 +267,34 @@ interface Entry {
    *  piece of its redraw may be what failed, so it is no longer sure. */
   fresh: boolean
 }
+type Range = { start: ScreenCell; end: ScreenCell }
 
 const cmp = (a: Point, b: Point): number => a.line - b.line || a.col - b.col
 const minP = (a: Point, b: Point): Point => (cmp(a, b) <= 0 ? a : b)
 const maxP = (a: Point, b: Point): Point => (cmp(a, b) >= 0 ? a : b)
+const moveRange = (r: Range, rows: number): Range => ({
+  start: { row: r.start.row + rows, col: r.start.col },
+  end: { row: r.end.row + rows, col: r.end.col },
+})
 
 export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
   /** none: no press. pressed: xterm's drag. entering: the entry key is out,
    *  xterm still drags. owned: the selection is CCC's. */
   let phase: 'none' | 'pressed' | 'entering' | 'owned' = 'none'
   let held = false
-  /** A check failed or stop() ran: no more keys, no more tracking. */
+  /** A check failed: no more keys, no more tracking. */
   let frozen = false
   /** Let go and every line on screen checked: the selection is final, and
    *  nothing is read or sent for it again. */
   let settled = false
-  /** This press stays xterm's (the screen moved under the entry). */
+  /** This press stays xterm's (the screen moved under the entry, or the
+   *  pressed line left the screen). */
   let given = false
   let mode: DragMode = 'char'
-  let pressed: { start: ScreenCell; end: ScreenCell } | null = null
+  /** The cells pressed, on the screen as it was at the press. */
+  let pressedAt: Range | null = null
+  /** The same cells on the screen as it was when the drag reached the edge. */
+  let pressed: Range | null = null
   let pointer: { at: ScreenCell; amount: number } | null = null
   let rows = 0
   let cols = 0
@@ -258,6 +310,7 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
   let pending: { dir: Dir; lines: number; at: number; row0: string } | null = null
   let reached = { up: false, down: false }
   let lastStepAt = -Infinity
+  /** When xterm last parsed a write: a fact about the terminal, kept across presses. */
   let lastWriteAt = -Infinity
   let lastLookAt = -Infinity
   /** xterm parsed a write since the screen was last read. */
@@ -324,13 +377,45 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     return wide(f)
   }
 
-  /** Highlight the part of the selection on screen. */
+  /** The part of a span of lines on screen, or null when none of it is. */
+  const onScreen = (s: Point, e: Point): { a: Point; b: Point } | null => {
+    const a = maxP(s, { line: -up, col: 0 })
+    const b = minP(e, { line: rows - 1 - up, col: cols })
+    return cmp(a, b) < 0 ? { a, b } : null
+  }
+
+  const light = (v: { a: Point; b: Point } | null): void => {
+    if (!v) host.highlight(0, 0, 0)
+    else host.highlight(v.a.col, v.a.line + up, (v.b.line - v.a.line) * cols + v.b.col - v.a.col)
+  }
+
+  /** While the button is held: highlight the part of the drag on screen. */
   const paint = (): void => {
     if (!focus) return
-    const a = maxP(minP(focus, anchorStart), { line: -up, col: 0 })
-    const b = minP(maxP(focus, anchorEnd), { line: rows - 1 - up, col: cols })
-    if (cmp(a, b) >= 0) host.highlight(0, 0, 0)
-    else host.highlight(a.col, a.line + up, (b.line - a.line) * cols + b.col - a.col)
+    light(onScreen(minP(focus, anchorStart), maxP(focus, anchorEnd)))
+  }
+
+  /** What a copy takes: from the anchor outward to the first line that is
+   *  not checked. null when the anchor itself is not, or nothing is left. */
+  const checkedSpan = (): { s: Point; e: Point } | null => {
+    if (!focus) return null
+    const sure = (l: number): boolean => ledger.get(l)?.sure === true
+    for (let l = anchorStart.line; l <= anchorEnd.line; l++) if (!sure(l)) return null
+    let s = minP(focus, anchorStart)
+    let e = maxP(focus, anchorEnd)
+    for (let l = anchorStart.line - 1; l >= s.line; l--) {
+      if (!sure(l)) {
+        s = { line: l + 1, col: 0 }
+        break
+      }
+    }
+    for (let l = anchorEnd.line + 1; l <= e.line; l++) {
+      if (!sure(l)) {
+        e = { line: l - 1, col: cols }
+        break
+      }
+    }
+    return cmp(s, e) < 0 ? { s, e } : null
   }
 
   /** Does the screen equal the record with row r showing line r - u, on at
@@ -355,19 +440,41 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     return true
   }
 
-  /** No more keys, no more looks; the record stays as checked. */
-  const halt = (): void => {
+  /** Nothing highlighted and nothing held. */
+  const drop = (): void => {
+    host.highlight(0, 0, 0)
+    clear()
+  }
+
+  /** The drag is over: the highlight is drawn again over exactly what a copy
+   *  takes. A line on screen that no longer shows its recorded text is not
+   *  taken; if no part of what is left can be shown, the selection goes. */
+  const finish = (): void => {
+    const snap = host.screen()
+    if (snap.length !== rows || (snap[0]?.cells.length ?? 0) !== cols) {
+      drop()
+      return
+    }
+    for (let r = firstRow(); r < rows; r++) {
+      const e = ledger.get(r - up)
+      if (e && e.row.text !== snap[r].text) e.sure = false
+    }
+    const span = checkedSpan()
+    const shown = span ? onScreen(span.s, span.e) : null
+    if (!shown) drop()
+    else light(shown)
+  }
+
+  /** A check failed: no more keys, no more looks; the lines whose only
+   *  evidence was a look in place go, since the redraw that failed may have
+   *  been drawing them. */
+  const fail = (): void => {
     frozen = true
     pending = null
     entry = null
     sleep()
-  }
-
-  /** A check failed: halt, and drop the lines whose only evidence was a look
-   *  in place, since the redraw that failed may have been drawing them. */
-  const fail = (): void => {
-    halt()
     for (const e of ledger.values()) if (e.fresh) e.sure = false
+    finish()
   }
 
   /** This press stays xterm's, and tmux goes back to where it was. */
@@ -379,15 +486,18 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     host.leave()
   }
 
-  const takeOver = (snap: DragRow[], pre: DragRow[] | null, marked: boolean): void => {
+  const takeOver = (snap: DragRow[], pre: DragRow[] | null, marker: number): void => {
     entry = null
     ledger = new Map()
     lo = 0
     hi = -1
     up = 0
-    // Row 0 as it was before tmux drew its position marker over it: the rows
-    // under it were checked unmoved across the entry.
-    if (pre && marked) put(0, pre[0], true, false)
+    // Row 0 as it was before tmux drew its position marker over it, only when
+    // the part the marker leaves uncovered still shows it: a second look at
+    // that part, and the rows under it checked unmoved across the entry.
+    if (pre && marker > 0 && pre[0].cells.slice(0, marker).join('') === snap[0].cells.slice(0, marker).join('')) {
+      put(0, pre[0], true, false)
+    }
     for (let r = 1; r < rows; r++) {
       // The same before and after the entry: two looks either side of it.
       const same = !!pre && pre[r].text === snap[r].text
@@ -403,26 +513,42 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
 
   /** The first time a held drag goes past an edge. */
   const begin = (): void => {
-    if (given || !pressed || !pointer || pointer.amount === 0) return
+    if (given || !pressedAt || !pointer || pointer.amount === 0) return
     // At the live bottom there is nothing below: xterm's drag, as before.
     if (pointer.amount > 0 && !host.inCopyMode()) return
     if (host.busy()) {
       wake(PACE_MS)
       return
     }
+    // The look the drag starts from must be one a second look would match:
+    // nothing written for SETTLE_MS, so a redraw is not read half-drawn.
+    const t = Date.now()
+    if (t - lastWriteAt < SETTLE_MS) {
+      wake(lastWriteAt + SETTLE_MS - t)
+      return
+    }
     const snap = host.screen()
     if (snap.length < 2 || !(snap[0].cells.length > 0)) return
+    // Output may have scrolled the pressed line since the press: the anchor
+    // goes with it. Gone from the screen: the drag stays xterm's.
+    const moved = host.anchorMoved ? host.anchorMoved() : 0
+    const at = moved === null ? null : moveRange(pressedAt, moved)
+    if (!at || at.start.row < 0 || at.end.row > snap.length - 1) {
+      given = true
+      return
+    }
+    pressed = at
     rows = snap.length
     cols = snap[0].cells.length
     if (host.inCopyMode()) {
-      takeOver(snap, null, false)
-      lastLookAt = Date.now()
+      takeOver(snap, null, -1)
+      lastLookAt = t
       wake(SETTLE_MS)
       return
     }
     if (host.step('up', 1) !== 0) return
-    entry = { pre: snap, at: Date.now() }
-    lastLookAt = entry.at
+    entry = { pre: snap, at: t }
+    lastLookAt = t
     phase = 'entering'
     wake(SETTLE_MS)
   }
@@ -438,9 +564,10 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
         break
       }
     }
+    // tmux's position marker drawn over the right end of row 0.
     const marked = snap[0].text !== pre[0].text
     const timedOut = t - entry!.at >= STEP_TIMEOUT_MS
-    if (same && (marked || timedOut)) takeOver(snap, pre, marked)
+    if (same && (marked || timedOut)) takeOver(snap, pre, marked ? markerStart(snap[0]) : -1)
     // The marker drawn over rows that moved: output got in first.
     else if (marked || timedOut) give()
   }
@@ -478,15 +605,19 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     const sign = p.dir === 'up' ? 1 : -1
     const found: number[] = []
     for (let s = 0; s <= p.lines; s++) if (fits(snap, up + sign * s)) found.push(s)
-    if (found.length === 1 && found[0] > 0) {
-      accept(snap, up + sign * found[0], p.dir)
+    const only = found.length === 1 ? found[0] : -1
+    // The whole distance asked for, and nothing else fits: accepted at once.
+    if (only === p.lines) {
+      accept(snap, up + sign * only, p.dir)
       return
     }
-    // More of the redraw may be on its way.
+    // A shorter one may be a key whose redraw is still on its way.
     if (!timedOut) return
     pending = null
-    // Nothing moved: the top or the bottom of tmux's history.
-    if (found.length === 1) reached[p.dir] = true
+    // tmux stopped short: the top or the bottom of its history.
+    if (only > 0) accept(snap, up + sign * only, p.dir)
+    // Nothing moved: the top or the bottom reached.
+    else if (only === 0) reached[p.dir] = true
     else fail()
   }
 
@@ -548,9 +679,10 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     }
     if (!held) {
       settled = true
+      finish()
       return
     }
-    if (held && pointer && pointer.amount !== 0 && !reached[pointer.amount < 0 ? 'up' : 'down']) {
+    if (pointer && pointer.amount !== 0 && !reached[pointer.amount < 0 ? 'up' : 'down']) {
       wake(lastStepAt + STEP_GAP_MS - t)
     }
   }
@@ -601,13 +733,14 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     plan(t)
   }
 
-  const clear = (): void => {
+  function clear(): void {
     sleep()
     phase = 'none'
     held = false
     frozen = false
     settled = false
     given = false
+    pressedAt = null
     pressed = null
     pointer = null
     focus = null
@@ -619,7 +752,6 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     up = 0
     reached = { up: false, down: false }
     lastStepAt = -Infinity
-    lastWriteAt = -Infinity
     lastLookAt = -Infinity
     dirty = false
     changingLooks = 0
@@ -631,7 +763,8 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
       phase = 'pressed'
       held = true
       mode = m
-      pressed = range ?? { start: at, end: at }
+      pressedAt = range ?? { start: at, end: at }
+      pressed = pressedAt
     },
     move(at, amount) {
       if (!held) return
@@ -656,46 +789,18 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
       if (phase === 'owned' && !frozen && !settled) plan(Date.now())
     },
     written() {
-      if (frozen || settled || (phase !== 'entering' && phase !== 'owned')) return
       lastWriteAt = Date.now()
+      if (frozen || settled || (phase !== 'entering' && phase !== 'owned')) return
       dirty = true
       wake(SETTLE_MS)
-    },
-    stop() {
-      held = false
-      if (phase === 'pressed') {
-        clear()
-        return
-      }
-      if (phase === 'entering') {
-        give()
-        return
-      }
-      // Stopped from outside (typing, a reset), not by a failed check.
-      if (phase === 'owned') halt()
     },
     clear,
     owned: () => phase === 'owned',
     dragging: () => held && (phase === 'entering' || phase === 'owned'),
     text() {
-      if (phase !== 'owned' || !focus) return ''
-      const sure = (l: number): boolean => ledger.get(l)?.sure === true
-      for (let l = anchorStart.line; l <= anchorEnd.line; l++) if (!sure(l)) return ''
-      let s = minP(focus, anchorStart)
-      let e = maxP(focus, anchorEnd)
-      for (let l = anchorStart.line - 1; l >= s.line; l--) {
-        if (!sure(l)) {
-          s = { line: l + 1, col: 0 }
-          break
-        }
-      }
-      for (let l = anchorEnd.line + 1; l <= e.line; l++) {
-        if (!sure(l)) {
-          e = { line: l - 1, col: cols }
-          break
-        }
-      }
-      if (cmp(s, e) >= 0) return ''
+      const span = phase === 'owned' ? checkedSpan() : null
+      if (!span) return ''
+      const { s, e } = span
       const row = (l: number): DragRow => ledger.get(l)!.row
       // xterm's selectionText: the first row from the start column, a wrapped
       // row joined to the one above it, the last row up to the end column.
@@ -712,19 +817,35 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
   }
 }
 
+/** The slice of xterm's IMarker the installer uses. */
+export interface DragMarker {
+  readonly line: number
+  readonly isDisposed: boolean
+  dispose(): void
+}
+
+/** The slice of xterm's active IBuffer the installer reads. */
+export interface DragSelectBuffer extends DragScreenBuffer {
+  readonly type: string
+  readonly baseY: number
+  readonly cursorY: number
+}
+
 /** The slice of xterm's Terminal the installer uses. */
 export interface DragSelectTerminal {
   readonly element: HTMLElement | undefined
   readonly rows: number
   readonly cols: number
-  readonly buffer: { readonly active: DragScreenBuffer }
+  readonly buffer: { readonly active: DragSelectBuffer }
   readonly modes?: { readonly mouseTrackingMode?: string }
   getSelection(): string
   clearSelection(): void
   select?(column: number, row: number, length: number): void
   getSelectionPosition?(): { start: { x: number; y: number }; end: { x: number; y: number } } | undefined
+  registerMarker?(cursorYOffset?: number): DragMarker | undefined
   onWriteParsed?(listener: () => void): { dispose(): void }
   onSelectionChange?(listener: () => void): { dispose(): void }
+  onResize?(listener: () => void): { dispose(): void }
 }
 
 /** The slice of the wheel controller (tmuxWheelScroll.ts) the drag drives. */
@@ -749,8 +870,8 @@ export interface TmuxDragSelectHandle {
 
 /**
  * Wire the drag-select to a terminal and its wheel controller. A terminal
- * without the xterm events it needs gets a handle that is xterm's selection
- * and nothing else.
+ * without the xterm calls and events it needs gets a handle that is xterm's
+ * selection and nothing else.
  */
 export function installTmuxDragSelect(
   term: DragSelectTerminal,
@@ -760,7 +881,16 @@ export function installTmuxDragSelect(
   const el = term.element
   const select = term.select?.bind(term)
   const position = term.getSelectionPosition?.bind(term)
-  if (!el || !select || !position || typeof term.onWriteParsed !== 'function' || typeof term.onSelectionChange !== 'function') {
+  const mark = term.registerMarker?.bind(term)
+  if (
+    !el ||
+    !select ||
+    !position ||
+    !mark ||
+    typeof term.onWriteParsed !== 'function' ||
+    typeof term.onSelectionChange !== 'function' ||
+    typeof term.onResize !== 'function'
+  ) {
     return {
       selectionText: () => term.getSelection(),
       clear: () => term.clearSelection(),
@@ -781,6 +911,17 @@ export function installTmuxDragSelect(
       ours = false
     }
   }
+  // The pressed line, followed by an xterm marker through any output that
+  // scrolls it (a line feed at the bottom, lines inserted or deleted above it)
+  // until the drag reaches an edge. xterm's own selection anchor cannot be
+  // read there: it follows line feeds only, and before xterm has seen a move
+  // past the press it reports no selection at all.
+  let marker: DragMarker | null = null
+  let pressLine = 0
+  const forget = (): void => {
+    marker?.dispose()
+    marker = null
+  }
   const core = createTmuxDragSelect({
     screen: () => readScreen(term.buffer.active, term.rows, term.cols),
     inCopyMode: () => scroller.inCopyMode(),
@@ -794,8 +935,15 @@ export function installTmuxDragSelect(
         if (length > 0) select(col, term.buffer.active.viewportY + row, length)
         else term.clearSelection()
       }),
+    anchorMoved: () => (marker && !marker.isDisposed && marker.line >= 0 ? marker.line - pressLine : null),
     newline: opts.newline ?? '\n',
   })
+  /** What CCC holds goes, and its highlight with it. */
+  const drop = (): void => {
+    const had = core.owned()
+    core.clear()
+    if (had) asOurs(() => term.clearSelection())
+  }
 
   const screenBox = (): { left: number; top: number; width: number; height: number } | null => {
     const box = el.querySelector('.xterm-screen')?.getBoundingClientRect()
@@ -812,6 +960,7 @@ export function installTmuxDragSelect(
   const unlisten = (): void => {
     win.removeEventListener('mousemove', onMove, true)
     win.removeEventListener('mouseup', onUp, true)
+    forget()
   }
   function onUp(): void {
     unlisten()
@@ -824,6 +973,11 @@ export function installTmuxDragSelect(
     // Armed only where the #85 wheel is, and never while the remote app takes
     // the mouse (xterm does not select then).
     if (!scroller.isEnabled() || (term.modes?.mouseTrackingMode ?? 'none') !== 'none') return
+    // Only on tmux's alternate screen. In the normal buffer (the shell before
+    // tmux attaches, a tmux told not to use the alternate screen) xterm has
+    // scrollback and its own drag past an edge already works.
+    const buf = term.buffer.active
+    if (buf.type !== 'alternate') return
     const box = screenBox()
     if (!box) return
     const x = e.clientX - box.left
@@ -834,11 +988,14 @@ export function installTmuxDragSelect(
     if (mode !== 'char') {
       const p = position()
       if (!p) return
-      const top = term.buffer.active.viewportY
+      const top = buf.viewportY
       range = { start: { row: p.start.y - top, col: p.start.x }, end: { row: p.end.y - top, col: p.end.x } }
     }
-    core.press(pointerCell(x, y, box.width, box.height, term.cols, term.rows), mode, range)
+    const cell = pointerCell(x, y, box.width, box.height, term.cols, term.rows)
     unlisten()
+    pressLine = buf.viewportY + cell.row
+    marker = mark(pressLine - (buf.baseY + buf.cursorY)) ?? null
+    core.press(cell, mode, range)
     win.addEventListener('mousemove', onMove, true)
     win.addEventListener('mouseup', onUp, true)
   }
@@ -857,18 +1014,16 @@ export function installTmuxDragSelect(
     term.onSelectionChange(() => {
       if (!ours && core.owned()) core.clear()
     }),
+    // tmux redraws the whole pane at a new size: what is highlighted no longer
+    // shows what CCC holds.
+    term.onResize(() => {
+      if (core.owned()) drop()
+    }),
   ]
-  scroller.setDragListener((why) => {
-    if (why !== 'disarm') {
-      core.stop()
-      return
-    }
-    // Disarmed (the PTY gone, persistence off): the checked record no longer
-    // has a tmux behind it.
-    const had = core.owned()
-    core.clear()
-    if (had) asOurs(() => term.clearSelection())
-  })
+  // Typing or a command leaving copy-mode, a reset, a wheel notch, the PTY
+  // gone: tmux's view moves under the highlight (or has no tmux behind it), so
+  // what CCC holds can no longer be shown where it is.
+  scroller.setDragListener(() => drop())
 
   return {
     selectionText: () => (core.owned() ? core.text() : term.getSelection()),

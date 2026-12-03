@@ -9,7 +9,8 @@
 // redraws the screen the way the diagnosis expects (the view moved by the lines
 // asked for, the [n/m] position marker over the right end of row 0). That shape
 // is what only a live host can confirm; the point here is that a redraw of ANY
-// other shape stops the drag instead of being copied.
+// other shape stops the drag instead of being copied, and that what is
+// highlighted when the drag ends is exactly what a copy takes.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   createTmuxDragSelect,
@@ -17,9 +18,11 @@ import {
   pointerCell,
   keysForDrag,
   sliceRow,
+  markerStart,
   readScreen,
   SETTLE_MS,
   STEP_TIMEOUT_MS,
+  STEP_GAP_MS,
   type DragRow,
   type TmuxDragSelect,
 } from '../../../src/renderer/components/terminal/tmuxDragSelect'
@@ -52,15 +55,15 @@ class FakeTmux {
   shown: DragRow[]
   /** Set by a test to answer the next key with something else. */
   override: ((key: string) => DragRow[] | null) | null = null
-  constructor(public lines: string[]) {
+  constructor(public lines: string[], public rows = ROWS) {
     this.shown = this.render()
   }
   get hist(): number {
-    return this.lines.length - ROWS
+    return this.lines.length - this.rows
   }
   render(): DragRow[] {
     const out: DragRow[] = []
-    for (let r = 0; r < ROWS; r++) {
+    for (let r = 0; r < this.rows; r++) {
       let text = this.lines[this.hist - this.oy + r] ?? ''
       if (this.inCopy && r === 0) {
         const m = `[${this.oy}/${this.hist}]`
@@ -96,20 +99,43 @@ let tmux: FakeTmux
 let wheel: TmuxWheelScroll
 let drag: TmuxDragSelect
 let keys: string[]
+/** When each key in `keys` went out (fake time). */
+let sentAt: number[]
 let lit: Array<[number, number, number]>
+/** Milliseconds from a key to its redraw reaching xterm, by its index in `keys`. */
+let delayFor: (i: number, key: string) => number
+/** What the terminal says about the pressed line: rows it moved, or null when gone. */
+let anchorMoved: () => number | null
 
 const lines = (n: number): string[] => Array.from({ length: n }, (_, i) => `line ${i}`)
 
-function setup(content: string[]): void {
-  tmux = new FakeTmux(content)
+/** The screen two columns narrower from now on; no line's text is cut by it
+ *  (only tmux's marker on row 0, drawn over the right end). */
+function narrowTmux(): void {
+  const narrow = (shown: DragRow[]): DragRow[] =>
+    shown.map((r) => {
+      const cells = r.cells.slice(0, COLS - 2)
+      const end = Math.min(r.end, COLS - 2)
+      return { cells, end, wrapped: r.wrapped, text: cells.slice(0, end).join('') }
+    })
+  const render = tmux.render.bind(tmux)
+  tmux.render = () => narrow(render())
+  tmux.shown = narrow(tmux.shown)
+}
+
+function setup(content: string[], rows = ROWS): void {
+  tmux = new FakeTmux(content, rows)
   keys = []
+  sentAt = []
   lit = []
   wheel = createTmuxWheelScroll((k) => {
+    const i = keys.length
     keys.push(k)
+    sentAt.push(Date.now())
     setTimeout(() => {
       tmux.key(k)
       drag.written()
-    }, RTT)
+    }, delayFor(i, k))
   })
   wheel.setEnabled(true)
   drag = createTmuxDragSelect({
@@ -121,6 +147,7 @@ function setup(content: string[]): void {
       wheel.leaveFromDrag()
     },
     highlight: (c, r, l) => lit.push([c, r, l]),
+    anchorMoved: () => anchorMoved(),
     newline: '\n',
   })
 }
@@ -131,8 +158,34 @@ const live = (row: number): number => tmux.hist + row
 /** Lines a..b of the content, joined as a copy joins them. */
 const span = (a: number, b: number): string => tmux.lines.slice(a, b + 1).join('\n')
 
+/** The last highlight drawn, as xterm's select would take it: `length` cells
+ *  from (col, row), running on across rows. */
+const lastLit = (): [number, number, number] => lit[lit.length - 1]
+
+/** The text the last highlight covers on the screen tmux shows now, row by
+ *  row (no row in these tests wraps). '' when it covers nothing. */
+function litText(): string {
+  const h = lit[lit.length - 1]
+  if (!h || h[2] === 0) return ''
+  const cols = tmux.shown[0].cells.length
+  const [col, row, length] = h
+  const end = row * cols + col + length
+  const out: string[] = []
+  for (let r = row; r * cols < end; r++) out.push(sliceRow(tmux.shown[r], r === row ? col : 0, Math.min(cols, end - r * cols)))
+  return out.join('\n')
+}
+
+/** Nothing held: no highlight, nothing for a copy to take. */
+function expectLetGo(): void {
+  expect(drag.owned()).toBe(false)
+  expect(drag.text()).toBe('')
+  expect(lastLit()).toEqual([0, 0, 0])
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
+  delayFor = () => RTT
+  anchorMoved = () => 0
 })
 
 afterEach(() => {
@@ -173,6 +226,17 @@ describe('the pieces that mirror xterm', () => {
     expect(sliceRow(r, 1, 3)).toBe('中')
     expect(sliceRow(r, 3)).toBe('b')
     expect(sliceRow(r, 5)).toBe('')
+  })
+
+  it('markerStart finds tmux\'s [n/m] position marker only where tmux draws it: right-aligned at the end of the row', () => {
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 7) + '[12/340]'.slice(0, 7)))).toBe(-1) // cut short: no closing ]
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 6) + '[3/40]'))).toBe(COLS - 6)
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 5) + '[3/4]'))).toBe(COLS - 5)
+    expect(markerStart(rowOf('[3/40] line 3'))).toBe(-1) // not at the end of the row
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 5) + '[/40]'))).toBe(-1) // no digits before the /
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 5) + '[3/x]'))).toBe(-1)
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 4) + '[3/]'))).toBe(-1) // no digits after the /
+    expect(markerStart(rowOf('line 3'.padEnd(COLS - 5) + '3/40]'))).toBe(-1) // no opening [
   })
 
   it('readScreen reads a buffer as xterm holds it: never-written cells as spaces, a wide character\'s right half as nothing', () => {
@@ -222,6 +286,9 @@ describe('createTmuxDragSelect (planning #512)', () => {
     // which has gone off the bottom of the screen, every line, in order.
     expect(tmux.oy).toBeGreaterThan(6)
     expect(text).toBe(span(tmux.hist - tmux.oy + 1, live(5)))
+    // What is highlighted is the part of the copy on screen: rows 1 to the end.
+    expect(lastLit()).toEqual([0, 1, (ROWS - 1) * COLS])
+    expect(litText()).toBe(text.split('\n').slice(0, ROWS - 1).join('\n'))
   })
 
   it('the selection is what it was when the button went up: a step still out moves the view, not the selection', () => {
@@ -262,17 +329,6 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expect(keys.length).toBe(sent)
   })
 
-  it('stop() (typing, a reset) is not a failed check: lines checked in place stay in the copy', () => {
-    setup(lines(ROWS + 3))
-    drag.press({ row: 5, col: COLS })
-    drag.move({ row: 0, col: 0 }, -3)
-    vi.advanceTimersByTime(10_000)
-    expect(tmux.oy).toBe(3)
-    // Lines 1 and 2 came in with the last step and were checked in place only.
-    drag.stop()
-    expect(drag.text()).toBe(span(1, live(5)))
-  })
-
   it('a session with no history at all: the drag takes row 0 as it was before tmux drew its marker over it', () => {
     setup(lines(ROWS))
     drag.press({ row: 5, col: COLS })
@@ -283,7 +339,7 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expect(drag.text()).toBe(span(0, 5))
   })
 
-  it('a redraw that does not fit (a full repaint of other text) stops the drag: no more keys, and the copy keeps the checked lines only', () => {
+  it('a redraw that does not fit (a full repaint of other text) stops the drag, and as the screen no longer shows the checked lines the selection goes: nothing highlighted, nothing copied', () => {
     setup(lines(60))
     drag.press({ row: 5, col: COLS })
     drag.move({ row: 0, col: 0 }, -3)
@@ -296,15 +352,32 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expect(sent).toBe(3)
     vi.advanceTimersByTime(10_000)
     expect(keys.length).toBe(sent)
+    // A highlight left on 'other' while a copy took the checked lines would be
+    // a copy that differs from what it shows.
+    expectLetGo()
     drag.release()
-    // Checked: the live screen from row 1, and row 0 as it was before the
-    // entry. The two lines the first scroll brought in were never seen moved by
-    // a later step, and the check that failed was that step's: left out too.
-    expect(drag.text()).toBe(span(live(0), live(5)))
-    expect(drag.text()).not.toContain('other')
+    expectLetGo()
   })
 
-  it('a redraw moved by MORE than was asked fits nothing and stops the drag', () => {
+  it('the same going down: wheel up, drag past the bottom, and the first step\'s redraw does not fit: nothing highlighted, nothing copied', () => {
+    setup(lines(40))
+    wheel.handleWheel({ deltaY: -200, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(500)
+    expect(tmux.oy).toBe(6)
+    keys = []
+    drag.press({ row: 3, col: 2 })
+    tmux.override = (k) => (k === TMUX_WHEEL_DOWN_KEY ? Array.from({ length: ROWS }, (_, r) => rowOf(`other ${r}`)) : null)
+    drag.move({ row: ROWS - 1, col: COLS }, 3)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 1000)
+    expect(keys).toEqual([TMUX_WHEEL_DOWN_KEY])
+    expectLetGo()
+    drag.release()
+    vi.advanceTimersByTime(10_000)
+    expect(keys).toHaveLength(1)
+    expectLetGo()
+  })
+
+  it('a redraw moved by MORE than was asked fits nothing and stops the drag; the screen shows other lines, so nothing is held', () => {
     setup(lines(60))
     drag.press({ row: 5, col: COLS })
     drag.move({ row: 0, col: 0 }, -3)
@@ -318,8 +391,7 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expect(keys.length).toBe(2)
     vi.advanceTimersByTime(10_000)
     expect(keys.length).toBe(2)
-    // Nothing above the live screen was checked.
-    expect(drag.text()).toBe(span(live(0), live(5)))
+    expectLetGo()
   })
 
   it('rows that are all blank are no evidence: a step that brings only blank rows is not taken, and the drag stops', () => {
@@ -332,9 +404,227 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expect(keys).toEqual([TMUX_WHEEL_UP_KEY, TMUX_WHEEL_UP_KEY])
     vi.advanceTimersByTime(10_000)
     expect(keys).toHaveLength(2)
-    // The live screen down to the anchor, and nothing guessed above it.
+    // The anchor has gone from the screen tmux shows: nothing guessed, nothing held.
     drag.release()
-    expect(drag.text()).toBe(span(live(0), live(5)))
+    expectLetGo()
+  })
+
+  it('a redraw two distances fit is not guessed: the drag stops, the lines seen only in place go, and the highlight shows exactly what is copied', () => {
+    // Lines 3..13 repeat every 3 (x, y, z); 14..16 differ. The first scroll
+    // fits only a move of 3; after the second, the screen fits both 0 and 3.
+    const content = Array.from({ length: 17 }, (_, i) => (i <= 13 ? ['x', 'y', 'z'][i % 3] : `line ${i}`))
+    setup(content)
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS * 3)
+    // The entry, the first scroll, the second: no third.
+    expect(keys).toEqual([TMUX_WHEEL_UP_KEY, TMUX_WHEEL_UP_KEY, TMUX_WHEEL_UP_KEY])
+    vi.advanceTimersByTime(10_000)
+    expect(keys).toHaveLength(3)
+    // Lines 7 and 8 came in with the first scroll and were seen only in place:
+    // left out. From line 9 (row 0 when the drag began) to the anchor.
+    expect(drag.owned()).toBe(true)
+    expect(drag.text()).toBe(content.slice(9, 15).join('\n'))
+    // The part of it on screen (lines 9..13, on rows 3..7), and only that.
+    expect(lastLit()).toEqual([0, 3, 5 * COLS])
+    expect(litText()).toBe(content.slice(9, 14).join('\n'))
+  })
+
+  it('a view that moves on its own after a step was checked fails the next look, and the moved rows are never copied', () => {
+    setup(lines(60))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(600)
+    // Back inside the screen, still held: no more steps, every line checked.
+    drag.move({ row: 3, col: 0 }, 0)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    const sent = keys.length
+    expect(drag.text()).not.toBe('')
+    // tmux's view moves 3 lines with no key asking for it.
+    tmux.oy += 3
+    tmux.shown = tmux.render()
+    drag.written()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(keys.length).toBe(sent)
+    expectLetGo()
+  })
+
+  it('a write that lands just before the button goes up is read before the selection is final: rows that no longer show what was checked are not held', () => {
+    setup(lines(60))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(600)
+    drag.move({ row: 3, col: 0 }, 0)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(drag.text()).not.toBe('')
+    // The view moves 3 lines, and the button goes up before the drag has
+    // looked at the screen again.
+    tmux.oy += 3
+    tmux.shown = tmux.render()
+    drag.written()
+    drag.release()
+    expectLetGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expectLetGo()
+  })
+
+  it('a screen that changes size mid-drag stops the drag and lets the selection go (tmux redraws the whole pane)', () => {
+    setup(lines(60))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(400)
+    expect(keys.length).toBeGreaterThan(1)
+    narrowTmux()
+    drag.written()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS * 2)
+    const sent = keys.length
+    vi.advanceTimersByTime(10_000)
+    expect(keys.length).toBe(sent)
+    expectLetGo()
+  })
+
+  it('a screen that changes size with nothing in flight, every row still showing its line, lets the selection go too: the record is laid out for the old width', () => {
+    setup(lines(60))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(400)
+    drag.move({ row: 3, col: 0 }, 0)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(drag.text()).not.toBe('')
+    const sent = keys.length
+    narrowTmux()
+    drag.written()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(keys.length).toBe(sent)
+    expectLetGo()
+  })
+
+  it('a copy taken before the anchor line has had its second look is empty, never the line read once', () => {
+    setup(lines(40))
+    wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(500)
+    const anchor = tmux.lines[tmux.hist - tmux.oy + 5]
+    drag.press({ row: 5, col: COLS })
+    // Already in copy-mode: the drag is taken over at once, on one look.
+    drag.move({ row: 0, col: 0 }, -3)
+    expect(drag.owned()).toBe(true)
+    expect(drag.text()).toBe('')
+    vi.advanceTimersByTime(SETTLE_MS)
+    expect(drag.text().split('\n')).toContain(anchor)
+  })
+
+  it('steps start at least STEP_GAP_MS apart, even when a step brings back only lines already checked', () => {
+    setup(lines(60))
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(2000)
+    const ups = keys.length
+    expect(ups).toBeGreaterThan(4)
+    // Past the bottom: each step down brings back lines already checked, so
+    // nothing but the gap holds the next step back.
+    drag.move({ row: ROWS - 1, col: COLS }, 3)
+    vi.advanceTimersByTime(1000)
+    const downs = sentAt.slice(ups)
+    expect(keys.slice(ups).every((k) => k === TMUX_WHEEL_DOWN_KEY)).toBe(true)
+    expect(downs.length).toBeGreaterThan(2)
+    for (let i = 1; i < downs.length; i++) expect(downs[i] - downs[i - 1]).toBeGreaterThanOrEqual(STEP_GAP_MS)
+  })
+
+  it('a step of several keys waits for its last key\'s redraw: redraws that lag 100 ms neither stop the drag short nor change what is copied', () => {
+    // 16 rows: far past the edge a step is 3 keys, and every key after a
+    // step's first is redrawn 100 ms late.
+    delayFor = (i) => (i >= 1 && (i - 1) % 3 !== 0 ? RTT + 100 : RTT)
+    setup(lines(120), 16)
+    drag.press({ row: 12, col: COLS })
+    drag.move({ row: 0, col: 0 }, -14)
+    vi.advanceTimersByTime(30_000)
+    expect(tmux.oy).toBe(tmux.hist)
+    drag.release()
+    vi.advanceTimersByTime(500)
+    // Every line from line 1 (line 0 sits under the marker at the very top) to the anchor.
+    expect(drag.text()).toBe(span(1, live(12)))
+  })
+
+  it('a step\'s first key alone on screen is not taken for the whole step: a second key redrawn 50 ms late and a third 100 ms late still reach the top', () => {
+    // The first key's shift sits on screen alone while the drag looks again;
+    // taking it as the whole step leaves the later keys' shifts to land with
+    // no step out, which reads as the view moving on its own.
+    delayFor = (i) => (i < 1 ? RTT : RTT + [0, 50, 100][(i - 1) % 3])
+    setup(lines(120), 16)
+    drag.press({ row: 12, col: COLS })
+    drag.move({ row: 0, col: 0 }, -14)
+    vi.advanceTimersByTime(30_000)
+    expect(tmux.oy).toBe(tmux.hist)
+    drag.release()
+    vi.advanceTimersByTime(500)
+    expect(drag.text()).toBe(span(1, live(12)))
+  })
+
+  it('row 0 is taken from before the entry only when the part the marker leaves uncovered still shows it', () => {
+    setup(lines(ROWS)) // no history: the drag can only enter copy-mode
+    tmux.override = (k) => {
+      if (k !== TMUX_WHEEL_UP_KEY || tmux.inCopy) return null
+      // Row 0 is redrawn in place as the entry lands; the rows under it hold still.
+      tmux.lines[0] = 'LINE 0'
+      tmux.inCopy = true
+      return tmux.render()
+    }
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS * 2)
+    drag.release()
+    vi.advanceTimersByTime(500)
+    expect(drag.owned()).toBe(true)
+    // Neither the old row 0 nor the new one: each was seen once.
+    expect(drag.text()).toBe(span(1, 5))
+  })
+
+  it('the look the drag starts from waits for the screen to go quiet: a row 0 read mid-redraw is never what a copy takes', () => {
+    const full = 'abcdefghijklmnopqrstuvwx' // the whole row: the marker will cover its right end
+    setup([full, ...lines(ROWS).slice(1)])
+    // Row 0 is still being drawn as the pointer reaches the edge; its right
+    // end, under where the marker goes, lands 10 ms later.
+    const done = tmux.shown
+    tmux.shown = [rowOf(full.slice(0, 20)), ...done.slice(1)]
+    drag.written()
+    drag.press({ row: 5, col: COLS })
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(10)
+    tmux.shown = done
+    drag.written()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS * 2)
+    drag.release()
+    vi.advanceTimersByTime(500)
+    expect(drag.text()).toBe(span(0, 5))
+  })
+
+  it('output that scrolled the pressed line before the pointer reached the edge moves the anchor with it', () => {
+    setup(lines(40))
+    drag.press({ row: 5, col: COLS })
+    const pressedLine = tmux.lines[live(5)]
+    // Two lines of output scroll the screen up two rows before the edge is reached.
+    tmux.lines.push('out a', 'out b')
+    tmux.shown = tmux.render()
+    drag.written()
+    anchorMoved = () => -2
+    vi.advanceTimersByTime(SETTLE_MS)
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(1000)
+    drag.move({ row: 1, col: 0 }, 0)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    drag.release()
+    vi.advanceTimersByTime(500)
+    expect(drag.text()).toBe(span(tmux.hist - tmux.oy + 1, tmux.lines.indexOf(pressedLine)))
+  })
+
+  it('a pressed line that output scrolled off the screen leaves the drag to xterm: nothing sent, nothing taken over', () => {
+    setup(lines(40))
+    drag.press({ row: 1, col: COLS })
+    anchorMoved = () => null
+    drag.move({ row: 0, col: 0 }, -3)
+    vi.advanceTimersByTime(5000)
+    expect(keys).toEqual([])
+    expect(drag.owned()).toBe(false)
   })
 
   it('leaves the drag to xterm when the screen moved under the entry (output scrolled it): no takeover, tmux sent back, no more keys', () => {
@@ -419,7 +709,7 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expect(got.every((l) => /^line \d+$/.test(l))).toBe(true)
   })
 
-  it('a piece of a redraw that lands only after its rows were checked in place fails the next step, and those rows leave the copy', () => {
+  it('a piece of a redraw that lands only after its rows were checked in place fails the next step, and nothing it touched is copied', () => {
     setup(lines(40))
     drag.press({ row: 5, col: COLS })
     drag.move({ row: 0, col: 0 }, -3)
@@ -440,9 +730,10 @@ describe('createTmuxDragSelect (planning #512)', () => {
     vi.advanceTimersByTime(10_000)
     expect(ups).toBe(4) // stopped at the third scroll
     drag.release()
-    // Only what moved under a checked step, or was on screen before the entry:
-    // the blank rows, and the row that came in beside them, are not copied.
-    expect(drag.text()).toBe(span(live(0) - 2, live(5)))
+    // The screen now shows the rows as they really were, where the record had
+    // them blank: not one row on screen shows what was checked, and the
+    // anchor is off the bottom. Nothing highlighted, nothing copied.
+    expectLetGo()
   })
 
   it('after a drag up, a drag back past the bottom steps down again and the copy runs from the anchor to the new bottom', () => {
@@ -505,15 +796,7 @@ describe('createTmuxDragSelect (planning #512)', () => {
       startDrag()
       quietAfter(() => drag.release())
     })
-    it('after stop() (typing, a reset: the controller told it), which keeps the checked selection', () => {
-      startDrag()
-      quietAfter(() => drag.stop())
-      // No check failed: what was checked is still the copy, anchor included.
-      expect(drag.owned()).toBe(true)
-      expect(drag.text()).toContain(`line ${live(0) - 1}`)
-      expect(drag.text()).toContain(`line ${live(5)}`)
-    })
-    it('after clear() (disarmed, the PTY gone)', () => {
+    it('after clear() (typing, a reset, a wheel notch, a disarm: the installer lets go)', () => {
       startDrag()
       quietAfter(() => drag.clear())
     })

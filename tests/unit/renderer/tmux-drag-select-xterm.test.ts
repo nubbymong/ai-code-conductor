@@ -15,8 +15,13 @@
 // copy longer than the screen, fails on the old code.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { Terminal } from '@xterm/xterm'
-import { installTmuxDragSelect, STEP_TIMEOUT_MS, type TmuxDragSelectHandle } from '../../../src/renderer/components/terminal/tmuxDragSelect'
-import { createTmuxWheelScroll, type TmuxWheelScroll } from '../../../src/renderer/components/terminal/tmuxWheelScroll'
+import { installTmuxDragSelect, SETTLE_MS, STEP_TIMEOUT_MS, type TmuxDragSelectHandle } from '../../../src/renderer/components/terminal/tmuxDragSelect'
+import {
+  createTmuxWheelScroll,
+  registerTmuxWheelScroll,
+  dropTmuxCopyModeBelief,
+  type TmuxWheelScroll,
+} from '../../../src/renderer/components/terminal/tmuxWheelScroll'
 import { installTerminalKeybindings } from '../../../src/renderer/components/terminal/terminalKeybindings'
 import { keepLineSelection } from '../../../src/renderer/components/terminal/lineSelectionKeep'
 import { TMUX_WHEEL_UP_KEY, TMUX_WHEEL_DOWN_KEY, TMUX_WHEEL_EXIT_KEY } from '../../../src/shared/tmux-wheel'
@@ -116,17 +121,26 @@ let keys: string[]
 let copied: string[]
 let unbind: () => void
 let unkeep: { dispose(): void } | null = null
+/** Every marker registered on the terminal (the #422 keeper's too, when it is installed). */
+let marks: Array<{ readonly isDisposed: boolean }> = []
 
 /** Let xterm parse what was written (its write buffer runs on timers). */
 const flush = (): void => {
   vi.advanceTimersByTime(5)
 }
 
-function open(content: string[], { alternate = true, armed = true } = {}): void {
+function open(content: string[], { alternate = true, armed = true, keep = true } = {}): void {
   const host = document.createElement('div')
   document.body.appendChild(host)
   term = new Terminal({ cols: COLS, rows: ROWS, scrollback: 200 })
   term.open(host)
+  marks = []
+  const register = term.registerMarker.bind(term)
+  term.registerMarker = ((offset?: number) => {
+    const m = register(offset)
+    marks.push(m)
+    return m
+  }) as typeof term.registerMarker
   const screen = term.element!.querySelector('.xterm-screen') as HTMLElement
   screen.getBoundingClientRect = () =>
     ({ left: 0, top: 0, width: COLS * CELL_W, height: ROWS * CELL_H, right: COLS * CELL_W, bottom: ROWS * CELL_H, x: 0, y: 0, toJSON() { return {} } }) as DOMRect
@@ -139,7 +153,7 @@ function open(content: string[], { alternate = true, armed = true } = {}): void 
   })
   wheel.setEnabled(armed)
   // As TerminalView wires them: the #422 line keeper first, then the drag.
-  unkeep = keepLineSelection(term)
+  unkeep = keep ? keepLineSelection(term) : null
   handle = installTmuxDragSelect(term, wheel, { newline: '\n' })
   // TerminalView's wiring of the copy chord (getSelection / clearSelection).
   unbind = installTerminalKeybindings({
@@ -155,6 +169,9 @@ function open(content: string[], { alternate = true, armed = true } = {}): void 
   })
   term.write(alternate ? '\x1b[?1049h' + tmux.full() : content.join('\r\n'))
   flush()
+  // A quiet screen before the user acts: the drag starts only from a look a
+  // second look would match.
+  vi.advanceTimersByTime(SETTLE_MS)
 }
 
 const screenEl = (): HTMLElement => term.element!.querySelector('.xterm-screen') as HTMLElement
@@ -219,8 +236,11 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
     letGo(0, CELL_H + 8)
     vi.advanceTimersByTime(500)
     expect(tmux.oy).toBeGreaterThan(ROWS)
+    // What xterm highlights is the part of the copy on screen: rows 1 to the end.
+    const shown = term.getSelection()
     const text = await copy()
     expect(text).toBe(span(tmux.hist - tmux.oy + 1, live(5)))
+    expect(shown).toBe(text!.split('\n').slice(0, ROWS - 1).join('\n'))
     expect(text).not.toMatch(/\[\d+\/\d+\]/)
     // What xterm itself holds is the screen only: the anchor has gone off its
     // bottom, which is exactly the copy the bug gave.
@@ -362,6 +382,32 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
     letGo()
   })
 
+  it('a session that is not armed sends nothing on an alternate screen either (a full-screen app in a plain tab)', async () => {
+    open(lines(60), { armed: false })
+    expect(term.buffer.active.type).toBe('alternate')
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(3000)
+    expect(keys).toEqual([])
+    letGo()
+    // xterm's own selection, as before.
+    const shown = term.getSelection()
+    expect(shown).not.toBe('')
+    expect(await copy()).toBe(shown)
+  })
+
+  it('a selection change CCC did not make (select all) lets the stitched selection go: a copy takes xterm\'s own', () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(800)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(handle.selectionText().split('\n').length).toBeGreaterThan(ROWS)
+    term.selectAll()
+    expect(handle.selectionText()).toBe(term.getSelection())
+  })
+
   it('while the remote app tracks the mouse, the drag is not taken over and nothing is sent', () => {
     open(lines(60))
     term.write('\x1b[?1000h')
@@ -408,6 +454,162 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
     term.input('x', true)
     expect(sent).toEqual([TMUX_WHEEL_EXIT_KEY, 'x'])
     expect(await copy()).toBeUndefined()
+  })
+
+  it('a tmux session drawing in xterm\'s normal buffer (scrollback there) is left to xterm\'s own drag-scroll: nothing sent', () => {
+    open(lines(60), { alternate: false })
+    expect(term.buffer.active.type).toBe('normal')
+    const before = term.buffer.active.viewportY
+    expect(before).toBeGreaterThan(0)
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(300)
+    expect(keys).toEqual([])
+    expect(term.buffer.active.viewportY).toBeLessThan(before)
+    letGo()
+  })
+
+  it('output that scrolls the screen between the press and the edge moves the anchor with the pressed line', async () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    const pressedLine = tmux.lines[live(5)]
+    // Two lines of output reach the bottom row, which scrolls the screen up two.
+    tmux.lines.push('out a', 'out b')
+    term.write(`\x1b[${ROWS};1H\r\nout a\r\nout b`)
+    flush()
+    moveTo(100, -40)
+    vi.advanceTimersByTime(1200)
+    moveTo(0, CELL_H + 8)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    letGo(0, CELL_H + 8)
+    vi.advanceTimersByTime(500)
+    expect(tmux.oy).toBeGreaterThan(0)
+    // Down to the line pressed, wherever the output moved it: not the line
+    // that scrolled into its row.
+    expect(await copy()).toBe(span(tmux.hist - tmux.oy + 1, tmux.lines.indexOf(pressedLine)))
+  })
+
+  it('the marker that follows the pressed line lives only as long as the press', () => {
+    // Without the #422 line keeper, so every marker here is the drag-select's.
+    open(lines(60), { keep: false })
+    press(...rowEnd(5))
+    expect(marks).toHaveLength(1)
+    expect(marks[0].isDisposed).toBe(false)
+    moveTo(100, -40)
+    vi.advanceTimersByTime(400)
+    letGo()
+    expect(marks[0].isDisposed).toBe(true)
+    // A press the window loses, and a press the next one replaces.
+    press(...rowEnd(5))
+    window.dispatchEvent(new Event('blur'))
+    expect(marks[1].isDisposed).toBe(true)
+    press(...rowEnd(5))
+    press(...rowEnd(6))
+    expect(marks[2].isDisposed).toBe(true)
+    expect(marks[3].isDisposed).toBe(false)
+    letGo()
+    expect(marks.every((m) => m.isDisposed)).toBe(true)
+  })
+
+  it('typing while the button is held past the edge stops the stepping at once and lets the selection go', async () => {
+    open(lines(400))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(600)
+    expect(keys.length).toBeGreaterThan(1)
+    // TerminalView's onData: the leave key in front of the keystroke.
+    expect(wheel.exitPrefixForInput()).toBe(TMUX_WHEEL_EXIT_KEY)
+    const sent = keys.length
+    vi.advanceTimersByTime(10_000)
+    expect(keys.length).toBe(sent)
+    expect(term.hasSelection()).toBe(false)
+    letGo()
+    expect(await copy()).toBeUndefined()
+  })
+
+  it('a command button while the button is held past the edge (main leaves copy-mode itself) stops the stepping and lets the selection go', async () => {
+    open(lines(400))
+    const unregister = registerTmuxWheelScroll('s-512', wheel)
+    try {
+      press(...rowEnd(5))
+      moveTo(100, -40)
+      vi.advanceTimersByTime(600)
+      expect(keys.length).toBeGreaterThan(1)
+      dropTmuxCopyModeBelief('s-512')
+      const sent = keys.length
+      vi.advanceTimersByTime(10_000)
+      expect(keys.length).toBe(sent)
+      expect(term.hasSelection()).toBe(false)
+      letGo()
+      expect(await copy()).toBeUndefined()
+    } finally {
+      unregister()
+    }
+  })
+
+  it('a wheel notch after the drag moves tmux\'s view under the highlight: the selection goes, and the wheel still scrolls', async () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(800)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(term.hasSelection()).toBe(true)
+    const before = keys.length
+    const oy = tmux.oy
+    wheel.handleWheel({ deltaY: 100, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(500)
+    expect(keys.length).toBeGreaterThan(before)
+    expect(tmux.oy).toBeLessThan(oy)
+    expect(term.hasSelection()).toBe(false)
+    expect(await copy()).toBeUndefined()
+  })
+
+  it('a resize mid-drag stops the stepping and lets the selection go', async () => {
+    open(lines(400))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(600)
+    expect(keys.length).toBeGreaterThan(1)
+    term.resize(COLS, ROWS + 2)
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS) // a step already out may still land
+    const sent = keys.length
+    vi.advanceTimersByTime(10_000)
+    expect(keys.length).toBe(sent)
+    letGo()
+    expect(await copy()).toBeUndefined()
+  })
+
+  it('a change of the columns alone after the drag (tmux redraws the pane) lets the selection go', async () => {
+    // Without the #422 line keeper, whose own re-select would let it go
+    // first: the drag-select's resize guard alone.
+    open(lines(60), { keep: false })
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(800)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    expect(term.hasSelection()).toBe(true)
+    term.resize(COLS - 4, ROWS)
+    flush()
+    expect(term.hasSelection()).toBe(false)
+    expect(await copy()).toBeUndefined()
+  })
+
+  it('wired as TerminalView wires it, a change of the columns alone leaves at most xterm\'s own selection, and a copy takes exactly what it shows', async () => {
+    open(lines(60))
+    press(...rowEnd(5))
+    moveTo(100, -40)
+    vi.advanceTimersByTime(800)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+    const stitched = handle.selectionText()
+    expect(stitched.split('\n').length).toBeGreaterThan(ROWS)
+    term.resize(COLS - 4, ROWS)
+    flush()
+    const shown = term.getSelection()
+    expect(handle.selectionText()).toBe(shown)
+    expect(await copy()).toBe(shown === '' ? undefined : shown)
   })
 
   describe('the watchdog: no key goes out on a timer once the drag has ended', () => {

@@ -356,6 +356,29 @@ describe('stepFromDrag: the drag-select steps through the wheel controller (plan
     expect(heard).toEqual(['input', 'reset', 'disarm'])
   })
 
+  it('tells the drag listener when a wheel notch sends tmux a scroll, and only then', () => {
+    const heard: string[] = []
+    wheel.setDragListener((why) => heard.push(why))
+    // Down at the live bottom, a quarter notch, a pinch: nothing sent, no word.
+    wheel.handleWheel(ev(WHEEL_NOTCH_PX))
+    wheel.handleWheel(ev(-WHEEL_NOTCH_PX / 4))
+    wheel.handleWheel(ev(-WHEEL_NOTCH_PX, { ctrlKey: true }))
+    drain()
+    expect(written).toEqual([])
+    expect(heard).toEqual([])
+    // The quarter notch is banked: three more quarters make a notch up.
+    wheel.handleWheel(ev((-WHEEL_NOTCH_PX * 3) / 4))
+    expect(heard).toEqual(['wheel'])
+    // Down, now in copy-mode.
+    wheel.handleWheel(ev(WHEEL_NOTCH_PX))
+    expect(heard).toEqual(['wheel', 'wheel'])
+    drain()
+    expect(written.length).toBeGreaterThan(0)
+    // The remote app takes the mouse: xterm forwards the wheel; tmux is not moved.
+    wheel.handleWheel(ev(-WHEEL_NOTCH_PX), true)
+    expect(heard).toEqual(['wheel', 'wheel'])
+  })
+
   it('leaveFromDrag sends the leave key once in copy-mode, paced after the key before it, and tells no listener', () => {
     const heard: string[] = []
     wheel.setDragListener((why) => heard.push(why))
