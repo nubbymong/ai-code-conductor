@@ -383,7 +383,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/moves there only once the new sign-in is verified/)
     // The kept old sign-in shows after a move that worked, and the account can
     // still be used; only one signed in a different way is held back.
-    expect(c).toMatch(/Once the account has moved, its row reads Needs attention: the old sign-in is kept/)
+    expect(c).toMatch(/Once the account has moved, its line reads Needs attention: the old sign-in is kept/)
     expect(c).toMatch(/can still be picked for sessions/)
     expect(c).toMatch(/one signed in a different way than before cannot be picked until you confirm it/)
     expect(c).toMatch(/An inactive account, or one signed in a different way than before, is greyed/)
@@ -1660,7 +1660,7 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     const root = path.resolve(__dirname, '..', '..', '..')
     const guide = fs.readFileSync(path.join(root, 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     expect(guide).toContain("Set it with **Make reviewer** in the account's menu, for a Codex or a Claude account.")
-    expect(guide).toContain("so *This computer's Codex* (the row kept for a 2.1.1-beta.2 **Use this sign-in**) never does.")
+    expect(guide).toContain("so *This computer's Codex* (the account kept for a 2.1.1-beta.2 **Use this sign-in**) never does.")
     expect(guide).not.toMatch(/on a Claude account's row/)
     expect(guide).not.toMatch(/this computer's own Codex sign-in never does/)
   })
@@ -3378,12 +3378,12 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const lapsed = issue('An idle Claude Code account whose sign-in has lapsed is not read in the background')
     expect(lapsed).toBeDefined()
     expect(lapsed!).toContain('marked Last reading, how long ago, and estimate')
-    expect(lapsed!).toContain('Workaround: open a session on the account, or choose Sign in again now from its card')
+    expect(lapsed!).toContain("Workaround: open a session on the account, or choose Sign in again now in its line's menu")
     expect(body('known-issues')).not.toContain('The primary account may keep its last reading until a session runs on it.')
     const helper = issue('Accounts page and the session helper (preview):')
     expect(helper).toBeDefined()
     expect(helper!).toContain('the figures the tab reports carry no email')
-    expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s card until the tab starts again.')
+    expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s line until the tab starts again.')
     expect(helper!).toContain('Workaround: change a tab\'s account with Switch Account rather than /login, or Restart the tab after a /login')
     for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
   })
@@ -3482,6 +3482,43 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       'Settings, Accounts says plainly when a session was refused',
       'add a Codex account in Settings, Accounts',
     ]) expect(all, gone).not.toContain(gone)
+  })
+
+  // Round 2, F2: the page has lines and menus, not cards. A sentence that sends
+  // the reader to "its card" or "its row" for an account sends them nowhere.
+  it('no sentence sends the reader to an account card, or an account row, that the page does not have', () => {
+    const root = path.resolve(__dirname, '..', '..', '..')
+    const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
+    const tipBody = TIPS_LIBRARY.find((t) => t.id === 'tip.account-usage-reuse')!.variants.primary.body
+    const guide = flat('docs', 'USER_GUIDE.md')
+    const readme = flat('README.md')
+    for (const gone of ['from its card', "first account's card", 'the card shows the last reading', 'its card shows its last reading', 'its row reads', 'Check sign-in on its row', 'shows the answer on the row', 'The row then reads']) {
+      expect(all, gone).not.toContain(gone)
+      expect(tipBody, gone).not.toContain(gone)
+      expect(guide, gone).not.toContain(gone)
+    }
+    for (const gone of ['A card says', 'otherwise the card shows']) expect(tipBody, gone).not.toContain(gone)
+    expect(all).toContain('its line on the Accounts page shows its last reading, marked Last reading')
+    expect(all).toContain("choose Sign in again now in its line's menu;")
+    expect(all).toContain("showing on the first account's line until the tab starts again")
+    expect(all).toContain("its line shows the last reading from that account's latest session")
+    expect(all).toContain('so its line reads Confirm each launch and Cannot run reviews')
+    expect(all).toContain('then Check sign-in on its open line.')
+    expect(all).toContain('its line reads Needs attention')
+    expect(all).toContain('shows the answer on the line.')
+    expect(all).toContain('The line then reads Needs attention: signed in a different way than before')
+    expect(tipBody).toContain('otherwise its line shows the last reading from its latest session')
+    expect(tipBody).toContain('A line says **Sign in again**')
+    expect(guide).toContain("your Codex accounts are on the **Accounts** page, and *Test connection* is now **Check sign-in**, on the Codex row of each account's open line.")
+    expect(guide).toContain('a Codex account you added with **Add account** on the Accounts page.')
+    expect(guide).toContain('the account kept for a 2.1.1-beta.2 **Use this sign-in**')
+    expect(guide).toContain('its line reads **Confirm each launch**')
+    expect(guide).toContain('**Check sign-in** on its open line.')
+    expect(guide).toContain('shows the answer on the line (for example')
+    expect(guide).toContain('its line reads *Needs attention')
+    expect(guide).not.toContain('a Codex account you added in Settings, Accounts')
+    expect(readme).toContain("The old Settings Codex tab's switch is now on the Providers card in **Settings → Accounts**, and its accounts are on the **Accounts** page.")
+    expect(readme).not.toContain('The old Settings Codex tab is now part of **Settings → Accounts**.')
   })
 
   it("the chatgpt.com row signs out, and says who it is signed in as (F19, F1)", () => {

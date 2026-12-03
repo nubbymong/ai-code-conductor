@@ -308,9 +308,9 @@ account in CCC. **No** turns Codex off; you can set it
 up later in Settings → Accounts. With Claude Code off, **No** cannot be chosen,
 because one assistant always stays on. Your Claude Code setting is not
 changed. The old Settings Codex tab is gone: its switch and install commands
-are on this Providers card, your Codex accounts are in the Codex section below
-it, and *Test connection* is now **Check sign-in** in each account's menu. The
-ChatGPT plan label is no longer shown.
+are on this Providers card, your Codex accounts are on the **Accounts** page,
+and *Test connection* is now **Check sign-in**, on the Codex row of each
+account's open line. The ChatGPT plan label is no longer shown.
 
 Codex runs on this computer, or, with the remote sessions preview turned on
 (Windows only, off by default: Settings, General), on a Linux machine you
@@ -425,12 +425,12 @@ Claude and Codex.
   choose **Launch**, then use **Switch account** on the running session,
   which carries the conversation over. Do that before archiving the
   sign-in.
-- Because CCC did not create it, the row reads **Confirm each launch** and
+- Because CCC did not create it, its line reads **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
   the tick in the session dialog or just before the session starts. A code
   review, which nobody is there to confirm, never runs on it.
 - CCC never signs in to it. If it is signed out, run `codex login` in a
-  terminal, then **Check sign-in** on its row. **Sign in again** is not
+  terminal, then **Check sign-in** on its open line. **Sign in again** is not
   offered on it.
 - Signing out of it or archiving it asks first: signing out also signs Codex out
   for everything else on this computer that uses it, while archiving only
@@ -481,7 +481,7 @@ signed in a different way than before cannot be picked until you confirm it
 ### Sign-in recovery
 
 - **Check sign-in** asks Codex right now whether the account is signed in, and
-  shows the answer on the row (for example *Checked just now: signed in.*).
+  shows the answer on the line (for example *Checked just now: signed in.*).
 - **Sign in again** first asks which account you are signing in to: *The same
   account as before*, or *A different account (add it as a new account)*.
   Nothing is chosen for you, and no sign-in starts until you pick one. The same
@@ -494,7 +494,7 @@ signed in a different way than before cannot be picked until you confirm it
     conversations carried over (*Carrying your earlier conversations over...*;
     with a long history this can take a few minutes). A sign-in that fails or
     is cancelled leaves the account with the sign-in it had. Once the account
-    has moved, its row reads *Needs attention: the old sign-in is kept*: the
+    has moved, its line reads *Needs attention: the old sign-in is kept*: the
     account works on its new sign-in and can still be picked for sessions, and
     the old one stays until CCC can remove it without signing out the new one;
     archiving the account removes it.
@@ -638,7 +638,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Reviews run on the reviewing provider's **reviewer** account, or on its
   **default** account when no reviewer is set. Set it with **Make reviewer**
   in the account's menu, for a Codex or a Claude account. A sign-in you
-  confirm at each launch cannot review, so *This computer's Codex* (the row
+  confirm at each launch cannot review, so *This computer's Codex* (the account
   kept for a 2.1.1-beta.2 **Use this sign-in**) never does. On macOS, Claude
   reviews use your normal Claude sign-in.
 - Each direction has its own switch in **Settings → General → Built-in Tools →
@@ -721,8 +721,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   folders it marked as its own, removes them when you turn Codex or the built-in
   tools off, and never touches a skill of your own with the same name, or a
   link of yours at that name: the session then uses yours, and the canvas page
-  names it. Rename yours, or run the session on a Codex account you added in
-  Settings, Accounts. A Codex skills folder that is itself a link is never
+  names it. Rename yours, or run the session on a Codex account you added with
+  **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
   copies stay if you uninstall CCC: turn Codex or the built-in tools off
   first, or delete the three folders afterwards.
