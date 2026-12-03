@@ -129,10 +129,25 @@ describe('SUDO_STEP: the wrappers\' step before the command', () => {
       'aicc_sudo_sid=${AICC_SUDO_SESSION-}',
       'aicc_sudo_pass=${AICC_SUDO_ASKPASS-}',
       'unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS',
-      'case $aicc_sudo in \'\') ;; *) unalias sudo 2>/dev/null; eval \'sudo() ( AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; command sudo -A "$@"; )\' ;; esac',
+      'case $aicc_sudo in \'\') ;; *) unalias sudo 2>/dev/null; eval \'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; command sudo -A "$@" ;; esac; )\' ;; esac',
       'case $aicc_sudo_a in 1) set -a ;; esac',
       'unset aicc_sudo_a',
     ].join('; '))
+  })
+
+  // planning #488's live check (CI dispatch at 540a87d45, a runner on
+  // ubuntu-26.04, whose sudo is sudo-rs): `sudo -k` in the command, made
+  // `sudo -A -k` by the function, was refused ("--reset-timestamp cannot be
+  // used together with --askpass") and the command failed. Each form of
+  // sudo's that asks for nothing, alone, runs as typed: no `-A`, none of the
+  // variables. The real shells run it in post-connect-sh.test.ts (CI).
+  it('a form of sudo\'s that asks for nothing (-k, -K, -V, -h alone, and their long names) is run with no -A and none of the variables', () => {
+    const fn = /eval 'sudo\(\) \( (.*); \)' ;; esac/.exec(SUDO_STEP)?.[1] ?? ''
+    const plain = /^case \$\{#\}:\$\{1-\} in ([^)]*)\) command sudo "\$@" ;; \*\) (.*) ;; esac$/.exec(fn)
+    expect(plain, fn).not.toBeNull()
+    expect(plain?.[1].split('|').sort()).toEqual(['1:--help', '1:--remove-timestamp', '1:--reset-timestamp', '1:--version', '1:-K', '1:-V', '1:-h', '1:-k'])
+    expect(plain?.[2]).toMatch(/; command sudo -A "\$@"$/)
+    expect(plain?.[2]).toContain('export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS')
   })
 })
 
