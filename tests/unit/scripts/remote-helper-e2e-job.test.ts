@@ -405,6 +405,58 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
   })
 
+  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): a machine
+  // whose logind ends a login's processes at its end, after the sudo check
+  // and its verdict, before the upload.
+  it('then runs the logind check: KillUserProcesses=yes read back from logind, linger off, a third sshd whose logins are logind sessions, its own live file, retries off, its own report that must show a pass', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const prov = step('Provision a logind that ends a login\'s processes at its end')
+    const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
+    expect(prov.if).toBe('${{ !cancelled() }}')
+    expect(lines[0]).toBe('set -euo pipefail')
+    // logind: the drop-in, re-read, and read back from logind itself, or the step fails.
+    expect(lines).toContain(`printf '[Login]\\nKillUserProcesses=yes\\n' | sudo tee /etc/systemd/logind.conf.d/zz-aicc-logind-e2e.conf >/dev/null`)
+    expect(lines).toContain('sudo systemctl kill -s HUP systemd-logind')
+    expect(lines).toContain('[ "$(kup)" = \'b true\' ] || { echo "::error::logind did not take KillUserProcesses=yes"; exit 1; }')
+    expect(lines).toContain('sudo loginctl disable-linger "$(whoami)"')
+    // The sshd: its own port, key sign-in only, and UsePAM yes (the other two keep it off).
+    expect(lines).toContain('Port 2224')
+    expect(lines).toContain('UsePAM yes')
+    expect(lines).toContain('PasswordAuthentication no')
+    expect(lines).toContain('KbdInteractiveAuthentication no')
+    expect(String(step('Provision an ephemeral key-auth sshd').run)).toContain('UsePAM no')
+    expect(String(step('Provision a password sshd beside it').run)).toContain('UsePAM no')
+    // A login there is a logind session in a scope of its own, or the step fails.
+    expect(lines.some((l) => l.startsWith('case "$cg" in */session-*.scope) ;; *)') && l.includes('exit 1'))).toBe(true)
+    const run = step('Run the logind check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-logind.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-logind.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_LOGIND_PORT).toBe('2224')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_LOGIND_PORT'])
+    const check = step('Fail the logind check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-logind.json')
+    expect(at('Provision a logind that ends')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
+    expect(at('Run the logind check on the machine')).toBeGreaterThan(at('Provision a logind that ends'))
+    expect(at('Fail the logind check when no test ran')).toBeGreaterThan(at('Run the logind check on the machine'))
+    expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the logind check when no test ran'))
+    const live = read('tests/live/remote-logind.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_LOGIND_PORT']) expect(live).toContain(v)
+    // The app's own Terminal only tab and the route's own decision, never a copy of them; the one-shot hold as the app's own script.
+    expect(live).toContain('plainTerminalLaunchOf(id, ')
+    expect(live).toContain('routeSshTab({ platform: \'win32\'')
+    expect(live).toContain('runScript(runner, target, \'hold\', ')
+    expect(live).toContain('checkTarget(target.host, ')
+  })
+
   it('fails the job when no test ran or one did not pass, even after a red check step', () => {
     const check = step('Fail a run in which no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')

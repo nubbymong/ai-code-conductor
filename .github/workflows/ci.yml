@@ -1906,7 +1906,11 @@ jobs:
   # installs it) and named to the check by path, never put on the login PATH
   # (the review check's stand-in Codex stays there): its launch asks for the
   # session's data-control socket, Codex reads the picture through it, and
-  # the turn on /v1/responses carries the picture by its decoded RGBA.
+  # the turn on /v1/responses carries the picture by its decoded RGBA. From
+  # planning #489 (ADR-030 P3 on a clean-up host) it last runs
+  # tests/live/remote-logind.live.ts against a third sshd whose logins are
+  # logind sessions, on a logind that ends a login's processes at its end
+  # (its step's comment says what it cannot reach).
   #
   # It runs ONLY on a dispatch that names it (`remote_helper_e2e`), never on a
   # pull request or a push. It is section evidence, like a test-machine line:
@@ -2311,6 +2315,84 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-sudo.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its
+      # decided fallback): a machine whose logind ends a login's processes
+      # when that login ends. logind gets a drop-in with KillUserProcesses=yes
+      # (re-read on a HUP, restarted only if the HUP was not read, and read
+      # back from logind itself), the account's linger is turned off, and a
+      # third sshd on 127.0.0.1:2224 runs with UsePAM yes, so each login
+      # there is a logind session in a scope of its own (checked here); the
+      # other two keep UsePAM no, where no login is a logind session, and
+      # every check before this one has run by then. Its host key is read
+      # here (ssh-keyscan). The check shows P3 again (a holder the one-shot
+      # hold starts there is gone once its exec ended), then a Terminal only
+      # tab whose holder the anchor holds: alive 15 s and more later, gone
+      # with the anchor's ssh once the tab is closed, and its session ended,
+      # saying why, when the anchor's ssh is ended on this computer. What it
+      # cannot reach: a machine whose logind gave the Check no answer (the
+      # runner has loginctl and logind; that route is unit tested), a real
+      # Claude Code or Codex tab's next start carrying on its conversation
+      # there (--continue, codex resume <id>; unit tested), the app's restore
+      # of such a tab after a quit (the renderer's; unit tested), a link that
+      # drops on the network with no end on either computer, and a macOS or
+      # Windows machine (no logind).
+      - name: Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/sshd-logind"; mkdir -p "$D"
+          kup() { busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses; }
+          sudo mkdir -p /etc/systemd/logind.conf.d
+          printf '[Login]\nKillUserProcesses=yes\n' | sudo tee /etc/systemd/logind.conf.d/zz-aicc-logind-e2e.conf >/dev/null
+          sudo systemctl kill -s HUP systemd-logind
+          for i in $(seq 1 20); do [ "$(kup)" = 'b true' ] && break; sleep 0.5; done
+          if [ "$(kup)" != 'b true' ]; then sudo systemctl restart systemd-logind; sleep 3; fi
+          [ "$(kup)" = 'b true' ] || { echo "::error::logind did not take KillUserProcesses=yes"; exit 1; }
+          sudo loginctl disable-linger "$(whoami)"
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          cat > "$D/sshd_config" <<EOF
+          Port 2224
+          ListenAddress 127.0.0.1
+          HostKey $D/hostkey
+          PidFile $D/sshd.pid
+          AuthorizedKeysFile $HOME/.ssh/authorized_keys
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+          AllowTcpForwarding no
+          UsePAM yes
+          StrictModes no
+          LogLevel VERBOSE
+          EOF
+          sudo "$(command -v sshd)" -t -f "$D/sshd_config"
+          sudo "$(command -v sshd)" -f "$D/sshd_config" -E "$D/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2224 && break; sleep 0.5; done
+          nc -z 127.0.0.1 2224 || { echo "the logind sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
+          ssh-keyscan -p 2224 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          grep -q '^\[127\.0\.0\.1\]:2224 ' ~/.ssh/known_hosts || { echo "::error::the logind sshd's host key was not read"; exit 1; }
+          cg=$(ssh -o BatchMode=yes -p 2224 "$(whoami)@127.0.0.1" 'cat /proc/self/cgroup' | tail -n 1)
+          echo "a login's cgroup there: $cg"
+          case "$cg" in */session-*.scope) ;; *) echo "::error::a login on the logind sshd is not a logind session"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1;; esac
+
+      - name: Run the logind check on the machine (planning #489)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_LOGIND_PORT: '2224'
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-logind.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-logind.json"
+
+      - name: Fail the logind check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-logind.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
       - name: Upload the two programs, the manifest and the readings

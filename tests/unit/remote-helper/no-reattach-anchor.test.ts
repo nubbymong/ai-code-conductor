@@ -31,7 +31,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS } from '../../../src/main/remote-helper/scripts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -117,15 +117,17 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   }
 }
 
+/** The app's own start of a helper tab, as the session it makes (index.ts remoteHelperPty). */
+const rhPty = (...a: Parameters<typeof remoteHelperPty>): RemoteHelperPty | null => remoteHelperPty(...a) as RemoteHelperPty | null
 const argv = (h: FakeHolder): string[] => (h.launch as { argv: string[] }).argv
 const anchorChild = (): FakeChild => ssh.children[ssh.calls.findIndex((c) => c.script === 'anchor')]
 const open = (c: FakeChild): boolean => c.exitCode === null && c.signalCode === null
 
 /** Starts tab `id` against a new holder and waits for its launch and attach. */
-async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>>; shown: () => string }> {
+async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; shown: () => string }> {
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   host(holder)
-  const pty = remoteHelperPty(win, id, { ssh: s, configId: 'cfg-rocky', ...extra }, 100, 30)
+  const pty = rhPty(win, id, { ssh: s, configId: 'cfg-rocky', ...extra }, 100, 30)
   expect(pty, 'the tab goes through the helper').not.toBeNull()
   let out = ''
   pty!.onData((d) => { out += d })
@@ -251,10 +253,10 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     forgetRemoteHelperTab('nr-fresh')
     // A tab of the config started on the usual path this run (the switch off then).
     switchOn = false
-    expect(remoteHelperPty(win, 'nr-usual', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    expect(rhPty(win, 'nr-usual', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
     switchOn = true
     logs = []
-    expect(remoteHelperPty(win, 'nr-after', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    expect(rhPty(win, 'nr-after', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
     expect(logs).toContain(`[remote-helper] nr-after: the usual SSH path, because ${ROUTE_WHY.configUnderTmux}`)
     for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
   })
@@ -267,7 +269,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     tab.pty.kill()
     forgetRemoteHelperTab('nr-unread')
     noteRestoredRemoteTabs([{ id: 'nr-unread-restored' }])
-    expect(remoteHelperPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
+    expect(rhPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
     expect(logs).toContain(`[remote-helper] nr-unread-restored: the usual SSH path, because ${ROUTE_WHY.restoredUnmarked}`)
     forgetRemoteHelperTab('nr-unread-restored')
   })
@@ -286,7 +288,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
   it('a Terminal only tab: anchored', async () => {
     const holder = new FakeHolder(remoteSessionId('nr-shell'), 'nr-shell', store)
     host(holder)
-    const pty = remoteHelperPty(win, 'nr-shell', { ssh: PERSISTENT, shellOnly: true }, 100, 30)!
+    const pty = rhPty(win, 'nr-shell', { ssh: PERSISTENT, shellOnly: true }, 100, 30)!
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(ssh.scripts()).toContain('anchor')
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-shell: a Terminal only tab through the session helper') && l.endsWith(', held by a connection kept open for it'))).toBe(true)
@@ -300,7 +302,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     host(holder)
     const base = ssh.host.answer
     ssh.host = { ...ssh.host, answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${recordLine(holder, { away: null, lifetime: 'until-ended' })}\n` } : base(c)) }
-    const pty = remoteHelperPty(win, 'nr-off', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)!
+    const pty = rhPty(win, 'nr-off', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)!
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(ssh.scripts()).toContain('hold')
     expect(ssh.scripts()).not.toContain('anchor')
@@ -312,7 +314,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
   it('a hold the anchor could not make: the start fails saying why, and no anchor is left open', async () => {
     const holder = new FakeHolder(remoteSessionId('nr-fail'), 'nr-fail', store)
     host(holder, (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 1, stderr: 'no room' }))
-    const pty = remoteHelperPty(win, 'nr-fail', { ssh: PLAIN }, 100, 30)!
+    const pty = rhPty(win, 'nr-fail', { ssh: PLAIN }, 100, 30)!
     let out = ''
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
@@ -345,7 +347,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
       },
       bridge: () => (old.ended ? fresh.connect() : old.connect()),
     }
-    const pty = remoteHelperPty(win, id, { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)!
+    const pty = rhPty(win, id, { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)!
     await until('the new launch', () => fresh.launch !== null && fresh.attached !== null)
     expect(old.endsAsked).toBe(1)
     expect(logs).toContain(`[remote-helper] ${remoteSessionId(id)}: a holder an earlier run left for this tab is ended first`)
@@ -362,7 +364,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
   it('a hold whose record does not read: the start fails saying so, and its anchor is closed', async () => {
     const holder = new FakeHolder(remoteSessionId('nr-unread-record'), 'nr-unread-record', store)
     host(holder, (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\nnot a record\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }))
-    const pty = remoteHelperPty(win, 'nr-unread-record', { ssh: PLAIN }, 100, 30)!
+    const pty = rhPty(win, 'nr-unread-record', { ssh: PLAIN }, 100, 30)!
     let out = ''
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
@@ -376,7 +378,7 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
   it('a holder of another kind than asked: ended, then its anchor closed, and nothing is launched', async () => {
     const holder = new FakeHolder(remoteSessionId('nr-kind'), 'nr-kind', store)
     host(holder, (n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder, { away: null, lifetime: 'until-ended' })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }))
-    const pty = remoteHelperPty(win, 'nr-kind', { ssh: PLAIN }, 100, 30)!
+    const pty = rhPty(win, 'nr-kind', { ssh: PLAIN }, 100, 30)!
     let out = ''
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
