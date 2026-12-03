@@ -2180,8 +2180,10 @@ jobs:
       # change would leave this machine's SSH Persistent tabs not kept), also
       # when that check was red. What it cannot reach: Claude Code's own
       # "Update installed" notice (auto-update is off and nothing is
-      # installed; the screen rule is unit tested), a Codex tab's restart
-      # there and the renderer's menu and one-click offer (unit tested), and
+      # installed; the screen rule is unit tested, claude-update-notice.test.ts),
+      # a Codex tab's restart there (unit tested by the "Restart Codex on its
+      # machine" case of restart-program.test.ts), the renderer's menu and
+      # one-click offer (unit tested, remote-restart-control.test.tsx), and
       # a macOS or Windows machine.
       - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
         if: ${{ !cancelled() }}

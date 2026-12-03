@@ -49,3 +49,27 @@ What changed (helper path only; the usual SSH path and a local Restart are untou
 ADR-009 paths touched (adversarial pass deferred to pre-stable, planning #320): ipc-channels,
 preload, remote-machines-handlers, remote-helper/index.ts and session.ts (ending remote sessions).
 No credential, password or argv construction changed. pty-manager.ts unchanged. No Rust change.
+
+Review round 1 (all findings fixed, NIT included; tests red under their mutants):
+
+- The Codex case is now unit tested: restart-program.test.ts "Restart Codex on its machine" (a
+  Codex tab on a machine with Codex only: "Restarting Codex on its machine.", the session ended
+  with no let-go, the next launch `resume <id>` for the conversation its hook events named,
+  never attached to the kept session). The live test header and the job's comment in ci.yml
+  name it. Mutants: Restart Codex refused (`program` null for Codex), Codex naming no
+  conversation, and the door not marking the restart: each red.
+- Two guards had no test, now covered: a sign-in tab has no `program` (refused at the door), and
+  a Restart's start whose account this computer stopped starts nothing and never attaches to the
+  session its end left running (prepare's account-refused branch honours `replaceKept`; a plain
+  Restart still attaches there). `endAtRestart` is refused for a tab already closing (its kill
+  waiting for a write owed to its session). The `driver.endAsked` term in that refusal was dead
+  (End and every kill set `closed` with it), so it is gone, and `closed` carries the test.
+- The status strip's test mock for the terminal's screen is keyed by the tab's id, so a control
+  that read another terminal's screen (a partner's) now fails it. The one non-ASCII character
+  the first commit added to shared/claude-screen.ts (a doc comment) is spelled in ASCII again.
+
+OPEN for the owner at the lane aggregate: ADR-030's row "Restarting the CLI on its machine to
+apply its update" records that this ends the session and starts a new holder under the same
+session id, not a relaunch inside the same holder as the ticket words it (and the tab's view is
+mounted again, as a local Restart does). The result asked for is met; the literal "same holder,
+no reconnect" is not. It needs the owner's acknowledgement.

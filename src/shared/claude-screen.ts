@@ -229,11 +229,11 @@ const UPDATE_INSTALLED_RE = /\bupdate installed\b[^a-z0-9]{1,8}restart to apply\
 /**
  * planning #498: whether Claude Code's screen shows that it installed an
  * update of itself that applies once it is started again (the owner's
- * screen: "Update installed · /restart to apply"). Read only in its footer:
- * the rows under the prompt box drawn two columns in, as one text, so a
- * notice wrapped onto two rows still reads, and the same words in the
- * conversation above the prompt (a message that quotes them) never do. False
- * where no prompt box is drawn (a question or a picker is up).
+ * screen: "Update installed (a middle dot) /restart to apply"). Read only
+ * in its footer: the rows under the prompt box drawn two columns in, as one
+ * text, so a notice wrapped onto two rows still reads, and the same words in
+ * the conversation above the prompt (a message that quotes them) never do.
+ * False where no prompt box is drawn (a question or a picker is up).
  */
 export function claudeUpdateInstalled(lines: readonly ScreenRow[] | null | undefined): boolean {
   if (!lines || lines.length === 0) return false

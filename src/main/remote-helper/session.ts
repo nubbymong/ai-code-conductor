@@ -2079,11 +2079,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    * start launches it again (on its conversation: index.ts). Writes owed to
    * the session (a canvas note's Enter) are not waited for: the session
    * ends. Only for a tab that runs a CLI (`program`), whose terminal attached
-   * to it at least once, and that is not being ended or closed already;
+   * to it at least once, and that is not being ended or closed already
+   * (`closed`: End and every kill set it, so it covers End asked too);
    * false otherwise, and nothing changes.
    */
   endAtRestart(): boolean {
-    if (this.program === null || !this.inner || !this.driver.wasAttached || this.exited || this.driver.closed || this.driver.endAsked) return false
+    if (this.program === null || !this.inner || !this.driver.wasAttached || this.exited || this.driver.closed) return false
     this.endOnKill = true
     return true
   }

@@ -33,7 +33,8 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
 }))
 let screen: Array<{ text: string; typed: string }> | null = null
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
-  readSessionScreen: () => screen,
+  // Keyed by the tab's id: the control reads its own terminal's screen, never another's (a partner terminal's).
+  readSessionScreen: (id: string) => (id === 'rs1' ? screen : null),
 }))
 
 const { RemoteRestartControl } = await import('../../../src/renderer/components/RemoteRestartControl')

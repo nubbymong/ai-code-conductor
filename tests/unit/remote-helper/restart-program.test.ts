@@ -18,25 +18,39 @@
  * - a start after it that still finds the ended session running (its end not
  *   done yet) ends it first and launches, never attaching (replaceKept);
  * - it is refused, with why, and nothing changes, for a tab not open through
- *   the helper, a plain terminal, and one whose CLI has not shown yet.
+ *   the helper, a plain terminal, a sign-in tab (an account's sign-in on its
+ *   machine runs a CLI there, but is no session to restart), one whose CLI
+ *   has not shown yet, and one that is ending or closing (End asked; or a
+ *   kill still waiting for a write owed to its session: endAtRestart);
+ * - a Codex tab takes it the same way: "Restarting Codex on its machine.",
+ *   its Restart ends the session (no let-go), and its next launch resumes
+ *   the conversation its hook events named (`resume <id>`), never attached;
+ * - a start that is a Restart's of a tab on an account the machine refuses
+ *   (prepare's account-refused branch) starts nothing and never attaches
+ *   to the session kept for the tab (replaceKept).
  *
  * Mutants this must catch: a kill that ignores endAtRestart (the session is
  * let go of and the Restart attaches to it); a start that ignores
  * replaceKept (it attaches to the still-running session); a start that does
  * not take the mark (no replaceKept); a mark never taken (the next plain
  * Restart ends the session too); a door that does not refuse a plain
- * terminal or a tab whose CLI has not shown.
+ * terminal or a tab whose CLI has not shown; a door that answers a Codex
+ * tab with nothing, or one that gives a sign-in tab a program; an
+ * endAtRestart taken by a tab already closing; a refused account that
+ * attaches to the kept session after a Restart.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import type { SessionProvider } from '../../../src/main/providers/types'
+import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import { endRemoteTab, forgetRemoteHelperTab, remoteHelperPty, restartRemoteProgram, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
-import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type RemoteTabAccount } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import type { HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import type { HelperToolLink } from '../../../src/main/session-helper/manager'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -52,6 +66,9 @@ const MACHINE: RemoteMachineRecord = {
   path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
+/** The same machine with a Codex on it (and no Claude Code): where a Codex tab runs. */
+const CODEX_MACHINE: RemoteMachineRecord = { ...MACHINE, claudePath: null, codex: { path: '/home/dev/.local/bin/codex', version: '0.157.1' } }
+const CODEX_TAB = { provider: 'codex' as const, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' as const } }
 /** A config that never chose a Connection: SSH Persistent. */
 const PERSISTENT: SSHOptions = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' }
 /** A config whose Connection is SSH: its holder has the away clock. */
@@ -64,6 +81,9 @@ const provider = {
   detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: claudeRemoteLaunch,
 } as unknown as SessionProvider
+
+/** Codex's remote launch under its own id and name (the tab's "Codex"). */
+const codexProvider = { ...provider, id: 'codex', displayName: 'Codex', remoteLaunch: codexRemoteLaunch } as unknown as SessionProvider
 
 let store = ''
 let logs: string[] = []
@@ -83,12 +103,12 @@ function signals(): RemoteSignalDeps & { events: string[] } {
   }
 }
 
-function plugIn(deps: RemoteSignalDeps): void {
+function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({ remoteSessionsThroughHelper: true }),
-    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -134,7 +154,7 @@ function host(id: string, untilEnded: boolean): { holders: FakeHolder[]; current
         const sessions = current().launch && !current().ended ? [linuxRecord(current(), untilEnded)] : []
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
       }
-      if (c.script === 'files' || c.script === 'unsession' || c.script === 'standin') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'unsession' || c.script === 'standin' || c.script === 'account') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (current().ended ? null : current().connect()),
@@ -163,6 +183,7 @@ beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-restart-program-'))
   logs = []
   registerProvider(provider)
+  registerProvider(codexProvider)
 })
 afterEach(() => {
   setRemoteHelperDeps(null)
@@ -295,6 +316,106 @@ describe('Restart Claude Code on its machine (planning #498)', () => {
     plain.kill()
     forgetRemoteHelperTab(plainId)
   })
+
+  it('is refused for a sign-in tab (an account\'s sign-in on its machine runs a CLI there, but is not a session to restart), and nothing changes', async () => {
+    // A provider whose accounts list this account, as the app's Claude Code package does.
+    const via: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async (): Promise<HostProfile[]> => [{ id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' }] }
+    registerProvider({ ...provider, remoteLaunch: { ...claudeRemoteLaunch, accounts: () => via } } as unknown as SessionProvider)
+    const id = 'restart-signin'
+    forgetRemoteHelperTab(id)
+    plugIn(signals())
+    const h = host(id, false)
+    const tab = remoteHelperPty(win, id, { ssh: SSH_TAB, profileId: 'profile-personal', remoteAccountSignIn: true }, 100, 30)!
+    await until('the sign-in attached', () => h.current().launch !== null && h.current().attached !== null)
+    expect(argv(h.current())).toContain('login')
+    expect(restartRemoteProgram(id)).toEqual({ ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' })
+    // Nothing was asked of the tab: its kill is a plain one's, and no restart mark is left for its next start.
+    expect(logs.some((l) => l.includes('is restarted on its machine at the user\'s ask'))).toBe(false)
+    tab.kill()
+    await until('its holder ended', () => h.current().ended)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('is refused once the tab is ending or closing: End asked is refused at the door, and a kill that still waits for a write owed to its session (not exited yet) is refused by the tab itself, ending nothing', async () => {
+    const id = 'restart-closing'
+    forgetRemoteHelperTab(id)
+    plugIn(signals())
+    const h = host(id, true)
+    const tab = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)! as RemoteHelperPty
+    await until('attached', () => h.current().launch !== null && h.current().attached !== null)
+    const old = h.current()
+    // A canvas note's Enter is owed to the session, and the tab's own kill (the class's: the app's wrapper
+    // also takes the tab out of its open tabs, which the door then refuses first) waits to let go.
+    let settle!: () => void
+    const owed = tab.owedWrite('\r', new Promise<void>((r) => { settle = r }), () => true)
+    RemoteHelperPty.prototype.kill.call(tab)
+    expect(tab.lettingGo).toBe(true)
+    expect(tab.endAtRestart()).toBe(false)
+    settle()
+    expect(await owed).toBe(true)
+    // Nothing was marked: the close let go of the session as it would have, and ended nothing.
+    await until('let go', () => old.attached === null)
+    await new Promise((res) => setTimeout(res, 30))
+    expect(old.ended).toBe(false)
+    expect(old.endsAsked).toBe(0)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+
+    // End asked, not answered yet: the tab's door refuses whichever way it reads the tab.
+    const again = 'restart-ending'
+    forgetRemoteHelperTab(again)
+    const e = host(again, true)
+    remoteHelperPty(win, again, { ssh: PERSISTENT }, 100, 30)
+    await until('attached', () => e.current().launch !== null && e.current().attached !== null)
+    const ending = endRemoteTab(again)
+    expect(restartRemoteProgram(again).ok).toBe(false)
+    expect((await ending).ok).toBe(true)
+    expect(e.current().ended).toBe(true)
+    expect(logs.some((l) => l.includes('is restarted on its machine at the user\'s ask'))).toBe(false)
+    forgetRemoteHelperTab(again)
+  })
+})
+
+describe('Restart Codex on its machine (planning #498)', () => {
+  it('an SSH Persistent Codex tab: "Restarting Codex on its machine.", its Restart ends the session there (term.end, no let-go) and launches Codex again on its conversation (resume <id>), never attaching to it', async () => {
+    const id = 'restart-codex'
+    forgetRemoteHelperTab(id)
+    const s = signals()
+    plugIn(s, CODEX_MACHINE)
+    const h = host(id, true)
+    const first = remoteHelperPty(win, id, { ssh: PERSISTENT, ...CODEX_TAB }, 100, 30)!
+    await until('attached', () => h.current().launch !== null && h.current().attached !== null)
+    const old = h.current()
+    // The first launch: a new conversation, nothing resumed.
+    expect(argv(old)).not.toContain('resume')
+    // A turn names the conversation (Codex's hook event).
+    old.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: CONVERSATION })
+    await until('the hook event', () => s.events.length === 1)
+
+    expect(restartRemoteProgram(id)).toEqual({ ok: true, message: 'Restarting Codex on its machine.' })
+    // The action alone ends nothing.
+    await new Promise((res) => setTimeout(res, 30))
+    expect(old.endsAsked).toBe(0)
+    expect(old.attached).not.toBeNull()
+
+    restart(id, first)
+    await until('the session ended there', () => old.ended)
+    expect(old.endsAsked).toBe(1)
+    expect(asked(old)).not.toContain('term.detach')
+    expect(logs.some((l) => l.includes('let go of; its session runs on until it is ended'))).toBe(false)
+
+    const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', ...CODEX_TAB }, 100, 30)! as RemoteHelperPty
+    await until('the new launch', () => h.holders.length === 2 && h.current().launch !== null && h.current().attached !== null)
+    const now = h.current()
+    expect(now).not.toBe(old)
+    expect(second.attachedToKept).toBe(false)
+    const args = argv(now)
+    expect(args[args.indexOf('resume') + 1]).toBe(CONVERSATION)
+    expect(args).not.toContain('--last')
+    expect(logs.some((l) => l.includes(`${id}: through the session helper`) && l.includes('its CLI launched again after its Restart on the machine'))).toBe(true)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
 })
 
 describe('a start after the action that finds the ended session still running (replaceKept)', () => {
@@ -321,9 +442,15 @@ describe('a start after the action that finds the ended session still running (r
     return { old: holder, next: () => next }
   }
 
-  function tab(id: string, replaceKept: boolean): RemoteHelperPty {
+  function tab(id: string, replaceKept: boolean, account?: RemoteTabAccount): RemoteHelperPty {
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', ...(replaceKept ? { replaceKept: true } : {}), log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
+    return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', ...(replaceKept ? { replaceKept: true } : {}), ...(account ? { account } : {}), log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
+  }
+
+  /** The tab's account, which this computer stopped: its start is refused before the machine is read. */
+  function stoppedAccount(): RemoteTabAccount {
+    const via: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async (): Promise<HostProfile[]> => [{ id: 'profile-stopped', accountEmail: 'stopped@example.com', name: 'Stopped', stopped: true }] }
+    return { profileId: 'profile-stopped', via, signIn: false }
   }
 
   it('it is ended first, and the CLI is launched in a new holder, never attached to', async () => {
@@ -337,6 +464,34 @@ describe('a start after the action that finds the ended session still running (r
     expect(pty.attachedToKept).toBe(false)
     expect(logs).toContain(`[remote-helper] ${remoteSessionId(id)}: the session its CLI's Restart ended still runs on pi.lan; it is ended first, and the CLI launched again`)
     pty.kill()
+  })
+
+  it('a refused account (this computer stopped it) after the Restart: nothing starts, and it never attaches to the session its end left running', async () => {
+    const id = 'replace-refused'
+    const { old, next } = running(id)
+    const pty = tab(id, true, stoppedAccount())
+    const shown: string[] = []
+    pty.onData((d) => shown.push(d))
+    await until('the refusal', () => logs.some((l) => l.includes('nothing started, because its account needs attention on this computer')))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(old.attaches).toBe(0)
+    expect(old.attached).toBeNull()
+    expect(next()).toBeNull()
+    expect(logs.some((l) => l.includes('attaching to it, nothing is launched'))).toBe(false)
+    expect(shown.join('')).toContain('needs attention on this computer')
+    pty.kill()
+  })
+
+  it('the same refusal on a plain Restart (no replaceKept) attaches to the session kept for the tab, as before', async () => {
+    const id = 'replace-refused-plain'
+    const { old, next } = running(id)
+    const pty = tab(id, false, stoppedAccount())
+    await until('attached', () => old.attached !== null)
+    expect(pty.attachedToKept).toBe(true)
+    expect(logs.some((l) => l.includes('attaching to it, nothing is launched (its account needs attention on this computer)'))).toBe(true)
+    expect(next()).toBeNull()
+    pty.kill()
+    await until('let go', () => old.attached === null)
   })
 
   it('without it (a plain Restart), the same start attaches to the running session and launches nothing', async () => {

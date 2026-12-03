@@ -45,9 +45,10 @@
  * What it cannot reach (each named in the job's comment): Claude Code's own
  * "Update installed" notice (auto-update is off here, and nothing is
  * installed; the screen rule is unit tested, claude-update-notice.test.ts),
- * a Codex tab's restart there (the same door and kill; unit tested,
- * restart-program.test.ts), the renderer's menu and one-click offer (unit
- * tested, remote-restart-control.test.tsx), a machine whose logind ends a
+ * a Codex tab's restart there (the same door and kill; unit tested by the
+ * "Restart Codex on its machine" case of restart-program.test.ts), the
+ * renderer's menu and one-click offer (unit tested,
+ * remote-restart-control.test.tsx), a machine whose logind ends a
  * login's processes (its tabs are not kept, and their Restart already
  * launched the CLI again: the logind check), and a macOS or Windows machine.
  */
