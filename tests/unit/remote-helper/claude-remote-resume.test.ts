@@ -18,9 +18,19 @@
  * - a tab that takes the usual SSH path keeps none (no hook event of the
  *   helper's names what it is on there).
  *
+ * planning #489's recheck (F4): an id is kept only from an event that shows
+ * its transcript is on the host: an event of a turn, or a SessionStart that
+ * resumed one. Claude Code's SessionStart at its start and after a /clear
+ * names a conversation with no transcript yet, and `--resume <id>` for it
+ * makes the CLI exit, Restart after Restart. So a tab nothing was typed in
+ * restarts with `--continue` and is saved with none, and a /clear keeps the
+ * earlier id until the first message names the new one.
+ *
  * Mutants this must catch: conversationOf not given to Claude Code; the id
  * not checked for its shape; --continue whatever the id; the folder check
- * dropped; the usual path keeping a saved id; the save not reading it.
+ * dropped; the usual path keeping a saved id; the save not reading it; an id
+ * kept from any event (a start's or a /clear's SessionStart, a
+ * Notification); a resumed SessionStart's id not kept.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -57,15 +67,31 @@ const provider = {
 } as unknown as SessionProvider
 
 describe('Claude Code\'s conversation, as its hook events name it', () => {
+  const turn = (session_id: unknown) => ({ hook_event_name: 'UserPromptSubmit', session_id })
   it('a UUID session_id is its conversation; anything else is none', () => {
-    expect(claudeRemoteConversation({ session_id: ONE })).toBe(ONE)
-    expect(claudeRemoteConversation({ session_id: ONE.toUpperCase() })).toBe(ONE.toUpperCase())
+    expect(claudeRemoteConversation(turn(ONE))).toBe(ONE)
+    expect(claudeRemoteConversation(turn(ONE.toUpperCase()))).toBe(ONE.toUpperCase())
     for (const odd of [undefined, null, 42, '', '--continue', `${ONE} --dangerously-skip-permissions`, `${ONE}\n`, ONE.slice(1), 'abc']) {
-      expect(claudeRemoteConversation({ session_id: odd })).toBeNull()
+      expect(claudeRemoteConversation(turn(odd))).toBeNull()
     }
     expect(claudeRemoteConversation({})).toBeNull()
-    // It reads the field the launch's keep-list keeps.
-    expect(CLAUDE_HOOK_KEEP).toContain('session_id')
+    // It reads the fields the launch's keep-list keeps.
+    for (const k of ['session_id', 'hook_event_name', 'source']) expect(CLAUDE_HOOK_KEEP).toContain(k)
+  })
+
+  // planning #489's recheck (F4): only an event that shows its transcript is there.
+  it('an event of a turn names it; a SessionStart only when it resumed one; any other event, or none named, names none', () => {
+    for (const kind of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure']) {
+      expect(claudeRemoteConversation({ hook_event_name: kind, session_id: ONE }), kind).toBe(ONE)
+    }
+    expect(claudeRemoteConversation({ hook_event_name: 'SessionStart', session_id: ONE, source: 'resume' })).toBe(ONE)
+    for (const source of ['startup', 'clear', 'compact', undefined, 'Resume']) {
+      expect(claudeRemoteConversation({ hook_event_name: 'SessionStart', session_id: ONE, source }), String(source)).toBeNull()
+    }
+    for (const kind of ['Notification', 'SessionEnd', 'PreCompact', undefined, 42, 'userpromptsubmit']) {
+      expect(claudeRemoteConversation({ hook_event_name: kind, session_id: ONE, source: 'resume' }), String(kind)).toBeNull()
+    }
+    expect(claudeRemoteConversation({ session_id: ONE })).toBeNull()
   })
 
   it('the package resumes by it, in the folder it ran in', () => {
@@ -104,7 +130,9 @@ let ssh: FakeSsh
 let switchOn = true
 const logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
-const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }
+/** Each hook event the tab's signals passed on, by kind: core has read it for the conversation by then. */
+const seen: string[] = []
+const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, event: (_id, e) => { seen.push(e.kind) }, serve: () => false, ended: () => {} }
 
 function plugIn(): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -178,6 +206,7 @@ beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-claude-resume-'))
   switchOn = true
   logs.length = 0
+  seen.length = 0
   registerProvider(provider)
   plugIn()
 })
@@ -192,19 +221,52 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     forgetRemoteHelperTab(id)
     const first = await started(id)
     expect(resumeOf(argv(first.holder))).toEqual([])
-    first.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ONE })
+    first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
     await until('its conversation', () => remoteTabConversation(id) === ONE)
     expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     const second = await restarted(id, first)
     expect(resumeOf(argv(second.holder))).toEqual(['--resume', ONE])
     expect(argv(second.holder)).not.toContain('--continue')
-    // A /clear there: its next hook event names the new one, which the next Restart takes.
+    // planning #489's recheck (F4): a /clear there names the new one before
+    // any transcript of it, so the tab keeps ONE, and a Restart then resumes ONE.
     second.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: TWO, source: 'clear' })
+    await until('the /clear\'s SessionStart read', () => seen.filter((k) => k === 'SessionStart').length === 1)
+    expect(remoteTabConversation(id)).toBe(ONE)
+    const third = await restarted(id, second)
+    expect(resumeOf(argv(third.holder))).toEqual(['--resume', ONE])
+    // Resumed there, a /clear again, and its first message: that names the new one, which the next Restart takes.
+    third.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ONE, source: 'resume' })
+    third.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: TWO, source: 'clear' })
+    third.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: TWO })
     await until('its new conversation', () => remoteTabConversation(id) === TWO)
+    const fourth = await restarted(id, third)
+    expect(resumeOf(argv(fourth.holder))).toEqual(['--resume', TWO])
+    await closed(id, fourth)
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+  })
+
+  // planning #489's recheck (F4): a tab nothing was typed in. Its
+  // SessionStart names a conversation with no transcript yet, which
+  // `--resume <id>` would not find: its Restart carries on with --continue,
+  // as before, and a save writes none.
+  it('a tab whose only hook event is its start\'s SessionStart keeps none: its Restart carries on with --continue', async () => {
+    const id = 'cl-resume-untyped'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    first.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ONE, source: 'startup' })
+    first.holder.hookEvent('Notification', { hook_event_name: 'Notification', session_id: ONE, notification_type: 'idle_prompt' })
+    await until('both events read', () => seen.length === 2)
+    expect(remoteTabConversation(id)).toBeUndefined()
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+    const second = await restarted(id, first)
+    expect(resumeOf(argv(second.holder))).toEqual(['--continue'])
+    expect(argv(second.holder)).not.toContain(ONE)
+    // A later prompt's event names it, and the next Restart resumes it by id.
+    second.holder.hookEvent('Stop', { hook_event_name: 'Stop', session_id: TWO })
+    await until('a turn\'s event to name it', () => remoteTabConversation(id) === TWO)
     const third = await restarted(id, second)
     expect(resumeOf(argv(third.holder))).toEqual(['--resume', TWO])
     await closed(id, third)
-    expect(remoteTabResumeTarget(id)).toBeUndefined()
   })
 
   it('a hook event naming no id of Claude Code\'s shape keeps none: its Restart carries on with --continue', async () => {
@@ -225,7 +287,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     const id = 'cl-resume-moved'
     forgetRemoteHelperTab(id)
     const first = await started(id)
-    first.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ONE })
+    first.holder.hookEvent('PostToolUse', { hook_event_name: 'PostToolUse', session_id: ONE })
     await until('its conversation', () => remoteTabConversation(id) === ONE)
     const second = await restarted(id, first, { ...SSH_TAB, remotePath: '~/other' })
     expect(resumeOf(argv(second.holder))).toEqual(['--continue'])
@@ -238,7 +300,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     const id = 'cl-resume-pick'
     forgetRemoteHelperTab(id)
     const first = await started(id)
-    first.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ONE })
+    first.holder.hookEvent('Stop', { hook_event_name: 'Stop', session_id: ONE })
     await until('its conversation', () => remoteTabConversation(id) === ONE)
     const picked = await restarted(id, first, SSH_TAB, { useResumePicker: true })
     expect(resumeOf(argv(picked.holder))).toEqual(['--resume'])

@@ -83,12 +83,30 @@ export const REMOTE_MCP_FILE = 'mcp.json'
  *  transcript file names it and `--resume` takes it. */
 export const CLAUDE_CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
+/** planning #489's recheck (F4): the hook events of a turn, by which a
+ *  conversation's transcript is on the host: a prompt sent, a tool, a
+ *  subagent, the turn's end. */
+const CLAUDE_TURN_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure'])
+
 /** planning #489's review (MINOR): the conversation one hook event of the
  *  tab names (`session_id`, which CLAUDE_HOOK_KEEP keeps), or null.
- *  Untrusted input from the host: only an id of Claude Code's own shape. */
+ *  Untrusted input from the host: only an id of Claude Code's own shape.
+ *  planning #489's recheck (F4): only from an event that shows its
+ *  transcript is there. Claude Code names a new conversation at its
+ *  SessionStart (at its start, and after a /clear) before it writes any
+ *  transcript, which it does at the conversation's first message
+ *  (session-resume-enrich.ts), and `--resume <id>` for one with none finds
+ *  no conversation, so the CLI exits, Restart after Restart. So the id comes
+ *  from an event of a turn (CLAUDE_TURN_EVENTS), or from a SessionStart that
+ *  resumed one (`source` resume: `--resume` keeps the conversation's own id,
+ *  and resumes only one whose transcript is there); a /clear keeps the
+ *  earlier id until the first message names the new one. */
 export function claudeRemoteConversation(payload: Readonly<Record<string, unknown>>): string | null {
   const id = payload.session_id
-  return typeof id === 'string' && CLAUDE_CONVERSATION_ID_RE.test(id) ? id : null
+  if (typeof id !== 'string' || !CLAUDE_CONVERSATION_ID_RE.test(id)) return null
+  const kind = payload.hook_event_name
+  if (kind === 'SessionStart') return payload.source === 'resume' ? id : null
+  return typeof kind === 'string' && CLAUDE_TURN_EVENTS.has(kind) ? id : null
 }
 
 /** Where a launch starts in the conversation (planning #489's review,

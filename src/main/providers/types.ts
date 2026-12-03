@@ -497,7 +497,10 @@ export interface ProviderRemoteLaunch {
    *  own resume takes, or null. Untrusted input from the host: only an id of
    *  the provider's own shape. Core keeps the newest for the tab and hands it
    *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
-   *  kept session gone on the host. Absent: none is kept. */
+   *  kept session gone on the host. Absent: none is kept. planning #489's
+   *  recheck (F4): null for an event that does not show the conversation can
+   *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
+   *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
   /** planning #489's review (MINOR): the provider's resume by id finds a
    *  conversation only from the folder it ran in (Claude Code keeps its
