@@ -37,8 +37,9 @@ What changed (with the switch on; the old path is untouched and still taken with
   ssh killed ending the tab with its line). Not run yet: it runs at the next dispatch.
 
 Not reached by the live check (named in ci.yml): a machine whose logind gave no answer, a real
-Claude Code or Codex tab's next start carrying on, the app's restore of such a tab, a link that
-drops on the network with neither end ended, and macOS or Windows machines.
+Codex tab's next start carrying on (a real Claude Code tab's was added by the review round), the
+app's restore of such a tab, a link that drops on the network with neither end ended, and macOS
+or Windows machines.
 
 Corrected by the review round (2026-12-03-b26-remote-logind-review.md): the build said here that the CI job's other sshds (2222,
 2223, UsePAM no) read `unread`, and the card and the known issue named "ssh logins that are not
