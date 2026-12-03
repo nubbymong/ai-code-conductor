@@ -79,11 +79,30 @@ function folderPattern(dir: string): RegExp {
 }
 
 /** A user's folder on Windows (C:\Users\<name>, a doubled backslash or a
- *  slash too) and on macOS or Linux (/Users/<name>, /home/<name>). A Windows
+ *  slash too) and on macOS or Linux (/Users/<name>, /home/<name>), each also as
+ *  a URL spells it (the separators %5C and %2F, the colon %3A). A Windows
  *  name may hold spaces (C:\Users\Jane Doe\x): the words after the first are
  *  part of it when a separator follows them, else the name is its first word. */
-const WINDOWS_USER_FOLDER = /([A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+))((?:[^\\/\s"'<>|:*?;,)\]]+ )*[^\\/\s"'<>|:*?;,)\]]+(?=[\\/])|[^\\/\s"'<>|:*?;,)\]]+)/gi
-const POSIX_USER_FOLDER = /(^|[\s"'=(:;,[/])(\/(?:Users|home)\/)([^/\s"'<>|:;,)\]]+)/g
+const WINDOWS_USER_FOLDER = /([A-Za-z](?::|%3A)(?:\\+|\/+|%5C|%2F)Users(?:\\+|\/+|%5C|%2F))((?:[^\\/\s"'<>|:*?;,)\]]+ )*[^\\/\s"'<>|:*?;,)\]]+(?=[\\/])|[^\\/\s"'<>|:*?;,)\]]+)/gi
+const POSIX_USER_FOLDER = /(^|[\s"'=(:;,[/])((?:\/|%2[Ff])(?:Users|home)(?:\/|%2[Ff]))([^/\s"'<>|:;,)\]]+)/g
+
+/** The words that make a key's name a credential's. */
+const KEY_WORDS = 'token|secret|passw(?:or)?d|passphrase|pwd|bearer|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|session[_-]?key'
+/** The start of the few English words that end in `key`: a name that ends
+ *  with one of them (monkey, turkey) is a word, not a key. Any other name that
+ *  ends in key counts (sshkey, licenseKey), as the safer way round. */
+const KEY_NOT_WORDS = 'mon|don|tur|hoc|joc|whis|lac|hic|mic'
+/** A key's name where it says what it is: a credential word anywhere in it, or
+ *  a bare auth or key, alone or as the last part of a name (x-auth, ssh_key),
+ *  or auth, or key but for KEY_NOT_WORDS, at the end of any name with no
+ *  separator before it (oauth, sshkey); never inside a word (author,
+ *  keyboard). Tried only where a key can begin (KEY_START), so a long run is
+ *  not tried at every character. */
+const KEY_NAME = `(?:[A-Za-z0-9_.-]*(?:${KEY_WORDS})[A-Za-z0-9_.-]*|(?:[A-Za-z0-9_.-]*[_.-])?key|[A-Za-z0-9_.-]*(?:auth|(?<!${KEY_NOT_WORDS})key))`
+/** What follows a key's name: the key's own closing quote (escaped or not),
+ *  then `:` or `=`. */
+const KEY_SEP = String.raw`[\\"']*\s*[:=]\s*`
+const KEY_START = String.raw`(?<![A-Za-z0-9_.-])`
 
 /** Token-shaped values and what stands in their place, in order. */
 const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -94,12 +113,16 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // A bearer credential anywhere.
   [/\b(bearer)(\s+|[\\"']*\s*[:=]\s*[\\"']*)(?!\[redacted\])[^\s\\"',;}\]]+/gi, '$1$2[redacted]'],
   // key=value, key: value, "key":"value", where the key says what it is
-  // (tried only where a key can begin, so a long run is not tried at every
-  // character). A bare auth or key counts too, alone or as the last part of a
-  // key (x-auth, ssh_key), never inside a word (author, keyboard, monkey).
-  [/(?<![A-Za-z0-9_.-])((?:[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|bearer|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|session[_-]?key)[A-Za-z0-9_.-]*|(?:[A-Za-z0-9_.-]*[_.-])?(?:auth|key))[\\"']*\s*[:=]\s*)([\\"']*)(?!\[redacted\])[^\s\\"'&,;}\]]+/gi, '$1$2[redacted]'],
+  // (KEY_NAME). A value in quotes goes to its closing quote, spaces and all:
+  // "password": "correct horse battery staple".
+  [new RegExp(String.raw`${KEY_START}(${KEY_NAME}${KEY_SEP}\\*)(["'])(?!\[redacted\])((?:(?!\2)[^\\\r\n])+)`, 'gi'), '$1$2[redacted]'],
+  // A cookie header or field holds several pairs, so its value goes to the end
+  // of the line or to a quote: Cookie: session=c1; other=c2.
+  [new RegExp(String.raw`${KEY_START}([A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*${KEY_SEP})(?![\\"'\s])(?!\[redacted\])[^\\"'\r\n]+`, 'gi'), '$1[redacted]'],
+  // Any other value, to the next space or delimiter.
+  [new RegExp(String.raw`${KEY_START}(${KEY_NAME}${KEY_SEP})([\\"']*)(?!\[redacted\])[^\s\\"'&,;}\]]+`, 'gi'), '$1$2[redacted]'],
   // --token value, --api-key value.
-  [/(?<![A-Za-z0-9-])(--?[A-Za-z0-9-]*(?:token|secret|password|bearer|api-?key)[A-Za-z0-9-]*)(\s+)(?![-[])[^\s"']+/gi, '$1$2[redacted]'],
+  [/(?<![A-Za-z0-9-])(--?[A-Za-z0-9-]*(?:token|secret|password|passphrase|bearer|api-?key)[A-Za-z0-9-]*)(\s+)(?![-[])[^\s"']+/gi, '$1$2[redacted]'],
   // Credentials known by their shape.
   [/\bsk-[A-Za-z0-9_-]{16,}/g, '[redacted]'],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, '[redacted]'],
@@ -131,12 +154,14 @@ export const EVIDENCE_LINE_MAX = 2000
 export const SCRUB_INPUT_MAX = 4 * EVIDENCE_LINE_MAX
 
 /** What a value's characters can be for the shape rules below (base64, base64
- *  url, hex, a JWT's dots, a key's dashes). */
-const TOKEN_CHAR = /[A-Za-z0-9+/_=.~-]/
+ *  url, hex, a JWT's dots, a key's dashes), and what an e-mail address is made
+ *  of: its local part's characters (RFC 5322's, bar the quote) and the @. */
+const TOKEN_CHAR = /[A-Za-z0-9+/_=.~@!#$%&*?^`{|}-]/
 
 /** `s` without its last run of token characters: a value the cut fell in the
  *  middle of leaves a piece too short for any shape rule, so none of it is
- *  kept. */
+ *  kept. An e-mail address cut in the middle leaves no domain for its own
+ *  rule to take, so its local part (the name) goes the same way. */
 function withoutTrailingToken(s: string): string {
   let end = s.length
   while (end > 0 && TOKEN_CHAR.test(s[end - 1])) end--
@@ -158,7 +183,9 @@ export function scrubEvidence(text: string, scrub: EvidenceScrub): string {
     .sort((a, b) => b.dir.length - a.dir.length)
   for (const { label, dir } of folders) out = out.replace(folderPattern(dir), label)
   out = out.replace(WINDOWS_USER_FOLDER, '$1<user>').replace(POSIX_USER_FOLDER, '$1$2<user>')
-  if (scrub.user && scrub.user.length >= 3) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(scrub.user)}(?![A-Za-z0-9])`, 'gi'), '<user>')
+  // Whole word only, but a name that follows a separator a URL spells
+  // (C:%5CUsers%5Crunneradmin, %2Fhome%2Frunneradmin) is a whole word too.
+  if (scrub.user && scrub.user.length >= 3) out = out.replace(new RegExp(`(?<=^|[^A-Za-z0-9]|%5C|%2F)${escapeRegExp(scrub.user)}(?![A-Za-z0-9])`, 'gi'), '<user>')
   for (const [re, to] of SECRET_RULES) out = out.replace(re, to)
   if (out.length > EVIDENCE_LINE_MAX) return `${out.slice(0, EVIDENCE_LINE_MAX)}...[cut]`
   return inputCut ? `${out}...[cut]` : out

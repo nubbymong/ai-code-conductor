@@ -232,6 +232,25 @@ describe('the scrub on its own', () => {
       }
     })
 
+    it('keeps no part of an e-mail address the cut falls in, the name before the @ included', () => {
+      const address = 'jane.doe@example.com'
+      for (const into of [3, 8, 9, 12, 16, 20]) {
+        // 88-character values (two of `planted`) one space apart, so that the
+        // address begins at SCRUB_INPUT_MAX - into and the redacted line stays
+        // well under EVIDENCE_LINE_MAX: the output cut alone could not hide it.
+        const first = SCRUB_INPUT_MAX - into
+        const n = Math.floor((first - 6) / 89)
+        const pad = first - 6 - 89 * n
+        const values = Array.from({ length: n }, (_, k) => `${planted(2 * k)}${planted(2 * k + 1)}`)
+        const line = `[pty]${' '.repeat(1 + pad)}${values.join(' ')} ${address} and then some more words`
+        expect(line.indexOf(address), 'the address is where the test says').toBe(first)
+        const out = scrubEvidence(line, SCRUB)
+        expect(out.length - '...[cut]'.length, `${into}: the redacted line is shorter than what is kept`).toBeLessThan(EVIDENCE_LINE_MAX)
+        expect(out.endsWith('...[cut]'), `${into}: says it cut`).toBe(true)
+        expect(out, `${into}: ...${out.slice(-40)}`).not.toMatch(/jane|doe|example|@/i)
+      }
+    })
+
     it('a line that is one long run keeps none of it, and says it cut', () => {
       expect(scrubEvidence(`[pty] ${'Ab'.repeat(20_000)}`, SCRUB)).toBe('[pty] ...[cut]')
     })
@@ -248,6 +267,42 @@ describe('the scrub on its own', () => {
       .toBe('[spawn] auth=[redacted] key: "[redacted]" x-auth=[redacted] ssh_key=[redacted] {"key":"[redacted]"}')
     const words = '[spawn] author=jane keyboard=us monkey=banana keys=3'
     expect(scrubEvidence(words, SCRUB)).toBe(words)
+  })
+
+  it('a value in quotes is taken to its closing quote, spaces and all, whatever the quote and the escaping', () => {
+    expect(scrubEvidence('[spawn] {"password": "correct horse battery staple"} and password=\'two words\' next', SCRUB))
+      .toBe('[spawn] {"password": "[redacted]"} and password=\'[redacted]\' next')
+    expect(scrubEvidence('[spawn] {\\"passwd\\": \\"correct horse battery staple\\"} tail', SCRUB))
+      .toBe('[spawn] {\\"passwd\\": \\"[redacted]\\"} tail')
+    // An apostrophe inside a double-quoted value does not end it; an empty value takes nothing after it.
+    expect(scrubEvidence('[spawn] secret: "it\'s a long phrase" then', SCRUB)).toBe('[spawn] secret: "[redacted]" then')
+    expect(scrubEvidence('[spawn] token="" next words', SCRUB)).toBe('[spawn] token="" next words')
+  })
+
+  it('a cookie is taken whole, every pair of it, to the end of the line or its quote', () => {
+    expect(scrubEvidence('[spawn] Cookie: session=c1; other=c2secretvalue', SCRUB)).toBe('[spawn] Cookie: [redacted]')
+    expect(scrubEvidence('[spawn] Set-Cookie: sid=abc123; Path=/; HttpOnly', SCRUB)).toBe('[spawn] Set-Cookie: [redacted]')
+    expect(scrubEvidence('[spawn] {"cookie":"session=c1; other=c2secretvalue","x":1}', SCRUB)).toBe('[spawn] {"cookie":"[redacted]","x":1}')
+  })
+
+  it('a passphrase is scrubbed as a password is, as a key and as a flag', () => {
+    expect(scrubEvidence('[start] passphrase=hunter2 {"ssh_passphrase":"two words"} --passphrase hunter3', SCRUB))
+      .toBe('[start] passphrase=[redacted] {"ssh_passphrase":"[redacted]"} --passphrase [redacted]')
+  })
+
+  it('auth or key at the end of a name, with no separator before it, is a key; the English words that end in key, and words that only hold one, are not', () => {
+    expect(scrubEvidence('[spawn] oauth=abc sshkey=def licenseKey: "lk 1" passkey=h basicauth: z', SCRUB))
+      .toBe('[spawn] oauth=[redacted] sshkey=[redacted] licenseKey: "[redacted]" passkey=[redacted] basicauth: [redacted]')
+    const words = '[spawn] monkey=banana turkey=1 Hockey=2 donkey=3 jockey=4 whiskey=5 lackey=6 author=jane keyboard=us'
+    expect(scrubEvidence(words, SCRUB)).toBe(words)
+  })
+
+  it('a user folder and the account name are taken as a URL spells them (%5C, %2F, %3A) too', () => {
+    expect(scrubEvidence('[path] C:%5CUsers%5Crunneradmin%5CAppData and C%3A%5CUsers%5Cjane.doe%5Cx and %2Fhome%2Fjane%2Fx and %2FUsers%2Fmary%2Fy', SCRUB))
+      .toBe('[path] C:%5CUsers%5C<user> and C%3A%5CUsers%5C<user> and %2Fhome%2F<user> and %2FUsers%2F<user>')
+    // The account name where no Users folder names it, and only as a whole word.
+    expect(scrubEvidence('[path] D:%5Cprofiles%5Crunneradmin and %2Fsrv%2FRunnerAdmin%2Fx and xrunneradmin and x5Crunneradmin', SCRUB))
+      .toBe('[path] D:%5Cprofiles%5C<user> and %2Fsrv%2F<user>%2Fx and xrunneradmin and x5Crunneradmin')
   })
 
   it('an e-mail address is scrubbed, a scoped package\'s path is not', () => {
@@ -269,6 +324,10 @@ describe('the scrub on its own', () => {
     const out = scrubEvidence(`[pty] ${'x'.repeat(1_500)}token=${'y'.repeat(6_000)}`, SCRUB)
     scrubEvidence(`[pty] ${'token'.repeat(4_000)}`, SCRUB)
     scrubEvidence(`[pty] ${'Ab'.repeat(20_000)}`, SCRUB)
+    // The quoted-value, cookie and key-name rules too.
+    scrubEvidence(`[pty] ${'token="'.repeat(1_300)} ${'password: "a '.repeat(600)} ${'cookie: a=b; '.repeat(600)}`, SCRUB)
+    scrubEvidence(`[pty] ${'sshkey'.repeat(1_300)} ${'oauth'.repeat(1_600)} ${'passphrase'.repeat(800)}`, SCRUB)
+    scrubEvidence(`[pty] ${'C%3A%5CUsers%5C'.repeat(500)} ${'%5Crunneradmin '.repeat(500)}`, SCRUB)
     expect(performance.now() - started).toBeLessThan(2_000)
     expect(out).not.toContain('yyyy')
   })
