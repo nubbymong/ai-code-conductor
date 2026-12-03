@@ -8,10 +8,12 @@
  * beta.18's away clock. A marked tab never takes the usual path: where the
  * helper cannot take it, nothing starts and the tab says the step.
  *
- * planning #489: where logind ends the user's processes at logout, or gave
- * the Check no answer, an SSH Persistent tab goes through the helper all the
- * same, not kept (the away clock, `noReattach`), and every tab's holder there
- * starts from an exec kept open for it (`anchored`).
+ * planning #489: where logind ends the user's processes at logout, an SSH
+ * Persistent tab goes through the helper all the same, not kept (the away
+ * clock, `noReattach`), and every tab's holder there starts from an exec kept
+ * open for it (`anchored`). Its review (MAJOR): where logind gave the Check
+ * no answer, every tab keeps what it had before: an SSH Persistent tab the
+ * usual path (`cleanUpUnread`), any other the one-shot hold.
  */
 import { describe, it, expect } from 'vitest'
 import { MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
@@ -84,8 +86,12 @@ describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P
     expect(route({ machine: { ...ON, logind: { kill: 'yes', exclude: 'root', linger: 'yes' } } })).toMatchObject({ via: 'helper', kind: 'away', anchored: true, noReattach: true })
   })
 
-  it('logind gave the Check no answer (unread): the same', () => {
-    expect(route({ machine: UNREAD })).toEqual({ via: 'helper', machine: UNREAD, kind: 'away', anchored: true, noReattach: true })
+  // planning #489's review (MAJOR): nothing measured a holder there, and
+  // processes outlive a logout where there is no logind: as before.
+  it('logind gave the Check no answer (unread): the usual path, saying why, as before planning #489', () => {
+    expect(route({ machine: UNREAD })).toEqual({ via: 'today', why: ROUTE_WHY.cleanUpUnread })
+    expect(route({ ssh: { ...PERSISTENT, detachable: true }, machine: UNREAD })).toEqual({ via: 'today', why: ROUTE_WHY.cleanUpUnread })
+    expect(ROUTE_WHY.cleanUpUnread).toBe("its machine's last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path")
   })
 
   it('a config that chose SSH Persistent explicitly goes the same way', () => {
@@ -97,9 +103,9 @@ describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P
     expect(route({ machine: { ...ON, logind: { kill: 'yes', exclude: 'root dev', linger: 'no' } } })).toEqual({ via: 'helper', machine: { ...ON, logind: { kill: 'yes', exclude: 'root dev', linger: 'no' } }, kind: 'until-ended' })
   })
 
-  it('a plain SSH tab there keeps its away clock, anchored', () => {
+  it('a plain SSH tab there keeps its away clock, anchored where logind reads on, on the one-shot hold where it gave no answer', () => {
     expect(route({ ssh: PLAIN, machine: ON })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true })
-    expect(route({ ssh: PLAIN, machine: UNREAD })).toEqual({ via: 'helper', machine: UNREAD, kind: 'away', anchored: true })
+    expect(route({ ssh: PLAIN, machine: UNREAD })).toEqual({ via: 'helper', machine: UNREAD, kind: 'away' })
     // A record no Check of this build wrote: as before (a Check reads logind).
     expect(route({ ssh: PLAIN, machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'helper', machine: { ...MACHINE, logind: undefined }, kind: 'away' })
   })
@@ -118,8 +124,8 @@ describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P
     expect(route({ machine: ON, standing: MARKED })).toEqual({ via: 'helper', machine: ON, kind: 'until-ended' })
   })
 
-  it('no logind reason is left that keeps it on the usual path but the record no Check of this build wrote', () => {
-    expect(Object.keys(ROUTE_WHY).filter((k) => k.startsWith('cleanUp'))).toEqual(['cleanUpUnknown'])
+  it('the logind reasons that keep it on the usual path: a record no Check of this build wrote, and a Check logind gave no answer', () => {
+    expect(Object.keys(ROUTE_WHY).filter((k) => k.startsWith('cleanUp'))).toEqual(['cleanUpUnknown', 'cleanUpUnread'])
   })
 })
 
@@ -198,10 +204,14 @@ describe('logind as the last Check read it', () => {
     expect(persistentNote({ user: 'dev', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes, Linger no).')
     expect(persistentNote({ user: 'dev', logind: undefined })).toBe('SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.')
   })
-  it('a Check that read nothing from logind is never told to press Check again', () => {
+  // planning #489's review (MAJOR): such a machine keeps SSH Persistent tabs
+  // on the usual path again (a Codex one, with none, is not kept), and the
+  // Check reads the logind manager's settings, not the ssh login's session,
+  // so an sshd's UsePAM is no cause of a check with no answer.
+  it('a Check that read nothing from logind is never told to press Check again, and names no ssh login setting as the cause', () => {
     const note = persistentNote({ user: 'dev', logind: { kill: '', exclude: '', linger: '' } })
-    expect(note).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its last check got no answer from logind (no loginctl there, no logind, or its ssh logins are not logind sessions).')
+    expect(note).toBe('SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).')
     expect(note).not.toContain('Press Check')
-    expect(note).not.toContain('usual SSH path')
+    expect(note).not.toMatch(/UsePAM|logind session/)
   })
 })

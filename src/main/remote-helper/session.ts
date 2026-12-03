@@ -767,7 +767,7 @@ export interface RemoteSessionOptions {
   /** planning #489 (route.ts Route.anchored): the holder starts from an exec
    *  that stays open until the tab ends (scripts.ts `anchor`), on a machine
    *  whose logind ends the user's processes when the login that started them
-   *  ends, or did not answer the Check. That exec closes once the holder has
+   *  ends (a sign-in tab's too). That exec closes once the holder has
    *  ended and its folder went; one that ends before then ends the tab's
    *  session, saying so. The away kind only. */
   anchored?: boolean

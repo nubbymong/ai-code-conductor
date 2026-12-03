@@ -179,14 +179,21 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  is yes and the user is not in KillExcludeUsers; `off` when it is no, or the
  *  user is excluded; `unknown` on a record no Check of this build wrote (no
  *  logind field: a Check mends it); `unread` when this build's Check read
- *  nothing (no loginctl there, no logind, or an ssh login that is no logind
- *  session, as from an sshd set to UsePAM no). Only `off`
- *  lets an SSH Persistent tab's session outlive its connection there
- *  (route.ts); from planning #489 such a tab goes through the helper not
- *  kept on an `on` or `unread` machine, and every tab's holder there starts
- *  from an exec kept open for it. The user's Linger is read and shown, and
- *  decides nothing: a holder runs in the login's own scope, which
- *  KillUserProcesses ends whatever Linger says. */
+ *  nothing (no loginctl there, or no logind). Only `off` lets an SSH
+ *  Persistent tab's session outlive its connection there (route.ts); from
+ *  planning #489 such a tab goes through the helper not kept on an `on`
+ *  machine, and every tab's holder there starts from an exec kept open for
+ *  it. An `unread` machine keeps what it had before (planning #489's
+ *  review): the one-shot hold, and the usual path for an SSH Persistent tab
+ *  (a Codex one goes through the helper not kept). The Check reads the
+ *  logind manager's own settings (scripts.ts LOGIND_READS), not the ssh
+ *  login's session, so how the machine's sshd makes logins (its UsePAM)
+ *  changes nothing here: a login that is no logind session, on a machine
+ *  whose logind reads `on`, still reads `on`, and its anchored holder, which
+ *  then sits in no session scope, outlives its exec, which does no harm.
+ *  The user's Linger is read and shown, and decides nothing: a holder runs
+ *  in the login's own scope, which KillUserProcesses ends whatever Linger
+ *  says. */
 export type LogoutCleanUp = 'on' | 'off' | 'unknown' | 'unread'
 export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): LogoutCleanUp {
   const l = m.logind
@@ -197,16 +204,18 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): 
 }
 
 /** The card's line for a machine where SSH Persistent tabs are not kept
- *  until ended (logind), or undefined where they are. From planning #489 an
- *  `on` or `unread` machine takes them through the helper not kept ("no
- *  re-attach"); only an `unknown` one keeps them on the usual path. */
+ *  until ended by the helper (logind), or undefined where they are. From
+ *  planning #489 an `on` machine takes them through the helper not kept ("no
+ *  re-attach"); an `unread` one keeps them on the usual path, as before
+ *  (planning #489's review), but for a Codex tab, which has none and goes
+ *  through the helper not kept; an `unknown` one keeps them on the usual
+ *  path until a Check. */
 export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): string | undefined {
   const c = logoutCleanUp(m)
   if (c === 'off') return undefined
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
-  const notKept = 'SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation.'
-  if (c === 'on') return `${notKept} Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
-  if (c === 'unread') return `${notKept} Its last check got no answer from logind (no loginctl there, no logind, or its ssh logins are not logind sessions).`
+  if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
+  if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).'
   return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
 }
 

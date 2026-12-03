@@ -76,7 +76,8 @@ describe('the record keeps what it read', () => {
   it('nothing read (no loginctl): kept as not read, and the card says logind gave no answer, with no Check asked for', async () => {
     const { m, record } = await added({ 'logind-kill': '', 'logind-exclude': '', linger: '' })
     expect(record.logind).toEqual({ kill: '', exclude: '', linger: '' })
-    expect(m.views(() => SHA)[0].persistentNote).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its last check got no answer from logind (no loginctl there, no logind, or its ssh logins are not logind sessions).')
+    // planning #489's review (MAJOR): such a machine keeps SSH Persistent on the usual path, as before.
+    expect(m.views(() => SHA)[0].persistentNote).toBe('SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).')
   })
 
   it('a value that is not one logind gives is kept as not read', async () => {

@@ -465,6 +465,43 @@ describe('a Codex SSH tab through the session helper', () => {
     forgetRemoteHelperTab(id2)
   })
 
+  // planning #489's review (MAJOR): where logind gave the Check no answer, a
+  // Claude Code SSH Persistent tab keeps the usual path, as before; a Codex
+  // one has none (it used to start nothing there), so it goes through the
+  // helper not kept, on the one-shot hold (no anchor: nothing measured that
+  // a holder there ends with its exec), and the log says why it is not kept.
+  it('SSH Persistent on a machine whose logind gave the Check no answer: through the helper, not kept, on the one-shot hold; restored, it launches `codex resume <id>`', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-unread-'))
+    const id = 'cx-unread'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    forgetRemoteHelperTab(id)
+    plugIn(true, { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } })
+    ssh.host = {
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        return { code: 1 }
+      },
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+    noteRestoredRemoteTabs([{ id }])
+    captured = null
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex', resume: { uuid: ID, cwd: '/home/ops' } })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.scripts()).toContain('hold')
+    expect(ssh.scripts()).not.toContain('anchor')
+    // The away kind (the hold's last value), never until-ended.
+    expect(ssh.calls.find((c) => c.script === 'hold')!.values.at(-1)).toBe('away')
+    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes(', not kept (no re-attach: its machine\'s last check got no answer from logind)'))).toBe(true)
+    expect(remoteHelperFlowState(id)).toMatchObject({ state: SSH_THROUGH_HELPER })
+    expect(remoteHelperFlowState(id)).not.toHaveProperty('kept')
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
   it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, or --last for a kept one', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-restored-bad-'))
     const id = 'cx-restored-bad'

@@ -236,8 +236,8 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const asked: string[] = []
     const both = (arch: string) => { asked.push(arch); return bundledFor([X64, ARM])(arch) }
     const [rec] = m.list()
-    // Its fake host's Check read nothing from logind (unread): its holder starts anchored (planning #489).
-    expect(route(rec, both)).toEqual({ via: 'helper', machine: rec, kind: 'away', anchored: true })
+    // Its fake host's Check read nothing from logind (unread): the one-shot hold, as before planning #489 (its review, MAJOR).
+    expect(route(rec, both)).toEqual({ via: 'helper', machine: rec, kind: 'away' })
     expect(asked).toEqual(['aarch64'])
     expect(m.views(both)[0]).toMatchObject({ checked: true })
     // The same machine holding the x86-64 file's hash (as a wrong install would).

@@ -54,11 +54,12 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ standing: { ...NEW, sessionUnderTmux: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, restoredUnmarked: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, configUnderTmux: true } })).toEqual(AWAY)
-    // planning #489: where logind ends a login's processes, or gave no
-    // answer, its holder starts from an exec kept open for the tab.
+    // planning #489: where logind ends a login's processes, its holder
+    // starts from an exec kept open for the tab; where it gave no answer,
+    // the one-shot hold, as before (its review, MAJOR).
     expect(shellTab({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, anchored: true })
     expect(shellTab({ machine: { ...MACHINE, logind: undefined } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: undefined } })
-    expect(shellTab({ machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } }, anchored: true })
+    expect(shellTab({ machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })
     // Never `noReattach`: it is never kept anywhere.
     expect(shellTab({ ssh: { ...PERSISTENT, detachable: true }, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).not.toHaveProperty('noReattach')
   })

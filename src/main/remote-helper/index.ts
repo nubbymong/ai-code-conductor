@@ -722,8 +722,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
   // 2.1.3-beta.26 (planning #486): whether its post-connect command runs first; never the command.
   const preStep = options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
-  // planning #489: what holds it on a machine whose logind ends a login's processes (or was not read).
-  const held = route.noReattach ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)' : anchored ? ', held by a connection kept open for it' : ''
+  // planning #489: what holds it on a machine whose logind ends a login's
+  // processes; review (MAJOR): a helper-only tab on one whose logind gave
+  // the Check no answer is not kept either, on the one-shot hold.
+  const held = route.noReattach
+    ? anchored
+      ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
+      : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
+    : anchored ? ', held by a connection kept open for it' : ''
   d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
@@ -885,7 +891,7 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     const spec = launch.spec
     // A partner whose folder there cannot be opened opens in the home folder,
     // as the usual path's failed cd line left it (review fix round).
-    // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes (or was not read).
+    // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
     pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)

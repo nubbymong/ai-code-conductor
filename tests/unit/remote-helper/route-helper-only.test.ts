@@ -85,12 +85,26 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   // planning #489 (P3 on a clean-up host, its fallback): a Codex SSH
   // Persistent tab there goes through the helper as a Claude Code one does,
   // not kept, where it used to start nothing.
-  it('SSH Persistent on a machine whose logind ends your processes at logout, or gave no answer: through the helper, not kept, anchored, as a Claude Code tab', () => {
-    for (const logind of [{ kill: 'yes', exclude: 'root', linger: 'no' }, { kill: '', exclude: '', linger: '' }]) {
-      const machine = { ...MACHINE, logind }
-      expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual({ via: 'helper', machine, kind: 'away', anchored: true, noReattach: true })
-      expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual(claudeTab({ ssh: PERSISTENT, standing: NEW, machine }))
-    }
+  it('SSH Persistent on a machine whose logind ends your processes at logout: through the helper, not kept, anchored, as a Claude Code tab', () => {
+    const machine = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+    expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual({ via: 'helper', machine, kind: 'away', anchored: true, noReattach: true })
+    expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual(claudeTab({ ssh: PERSISTENT, standing: NEW, machine }))
+  })
+
+  // planning #489's review (MAJOR): where logind gave the Check no answer, a
+  // Claude Code SSH Persistent tab keeps the usual path, as before; a Codex
+  // one, which has none and used to start nothing, goes through the helper
+  // not kept, on the one-shot hold (no anchor: nothing measured one there).
+  it('SSH Persistent on a machine whose logind gave the Check no answer: through the helper, not kept, on the one-shot hold, where a Claude Code tab keeps the usual path', () => {
+    const machine = { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } }
+    expect(codexTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual({ via: 'helper', machine, kind: 'away', noReattach: true })
+    expect(claudeTab({ ssh: PERSISTENT, standing: NEW, machine })).toEqual({ via: 'today', why: ROUTE_WHY.cleanUpUnread })
+    // A restored one with no mark too: its own session never ran under tmux.
+    expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true }, machine })).toEqual({ via: 'helper', machine, kind: 'away', noReattach: true })
+    // A plain SSH Codex tab there: the one-shot hold, as before.
+    expect(codexTab({ machine })).toEqual({ via: 'helper', machine, kind: 'away' })
+    // The words it would be given read for it all the same (never given).
+    expect(HELPER_ONLY_WHY.cleanUpUnread).not.toMatch(/usual SSH path|Claude Code/)
   })
 
   it('kept by the helper (marked): the marked tab\'s step, never the usual path, in words that fit it', () => {

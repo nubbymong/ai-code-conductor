@@ -1,8 +1,9 @@
 /**
  * planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its decided
  * fallback): a machine whose logind ends the user's processes when the login
- * that started them ends (KillUserProcesses yes), or whose logind gave the
- * Check no answer.
+ * that started them ends (KillUserProcesses yes). Its review (MAJOR): a
+ * machine whose logind gave the Check no answer is not one, and keeps what it
+ * had before (the one-shot hold; SSH Persistent on the usual path).
  *
  * P3 found every holder the one-shot `hold` started there gone 10 s after
  * that exec ended, so no tab of any kind could start through the helper on
@@ -21,7 +22,8 @@
  * the anchor closed before the holder ended or its folder went, or never; a
  * lost anchor left unnoticed; an SSH Persistent tab there kept, or on the
  * usual path; its next start with no --continue; a restored tab there held
- * to tmux.
+ * to tmux; an anchor, or an SSH Persistent tab through the helper, on a
+ * machine whose logind gave no answer.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -261,12 +263,14 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
   })
 
-  it('on a machine whose logind gave the Check no answer: the same, but a restored tab with no mark is held to tmux, saying the app cannot tell', async () => {
+  // planning #489's review (MAJOR): no loginctl there, or no logind, where
+  // processes outlive a logout and nothing measured a holder: as before
+  // planning #489, the usual path, where tmux keeps it.
+  it('on a machine whose logind gave the Check no answer: the usual path, as before, saying why; a restored tab with no mark too', () => {
     machine = UNREAD
-    const tab = await started('nr-unread')
-    expect(ssh.scripts()).toContain('anchor')
-    expect(flows.get('nr-unread')).toEqual([{ state: 'through-helper' }])
-    tab.pty.kill()
+    expect(rhPty(win, 'nr-unread', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] nr-unread: the usual SSH path, because ${ROUTE_WHY.cleanUpUnread}`)
     forgetRemoteHelperTab('nr-unread')
     noteRestoredRemoteTabs([{ id: 'nr-unread-restored' }])
     expect(rhPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
@@ -294,6 +298,29 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-shell: a Terminal only tab through the session helper') && l.endsWith(', held by a connection kept open for it'))).toBe(true)
     pty.kill()
     forgetRemoteHelperTab('nr-shell')
+  })
+
+  // planning #489's review (MAJOR): a dropped connection there comes back
+  // within two minutes, as before; an anchored one would end the tab.
+  it('on a machine whose logind gave the Check no answer: a plain SSH tab and a Terminal only tab take the one-shot hold, as before', async () => {
+    machine = UNREAD
+    const tab = await started('nr-unread-plain', PLAIN)
+    expect(ssh.scripts()).toContain('hold')
+    expect(ssh.scripts()).not.toContain('anchor')
+    expect(tab.pty.anchorPid).toBeUndefined()
+    expect(logs.some((l) => l.startsWith('[remote-helper] nr-unread-plain: through the session helper') && !l.includes('held by a connection') && !l.includes('not kept'))).toBe(true)
+    tab.pty.kill()
+    forgetRemoteHelperTab('nr-unread-plain')
+    const holder = new FakeHolder(remoteSessionId('nr-unread-shell'), 'nr-unread-shell', store)
+    host(holder)
+    const calls = ssh.calls.length
+    const pty = rhPty(win, 'nr-unread-shell', { ssh: PERSISTENT, shellOnly: true }, 100, 30)!
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(ssh.calls.slice(calls).map((c) => c.script)).toContain('hold')
+    expect(ssh.calls.slice(calls).map((c) => c.script)).not.toContain('anchor')
+    expect(logs.some((l) => l.startsWith('[remote-helper] nr-unread-shell: a Terminal only tab through the session helper') && !l.includes('held by a connection'))).toBe(true)
+    pty.kill()
+    forgetRemoteHelperTab('nr-unread-shell')
   })
 
   it('on a machine whose logind does not end processes at logout: the one-shot hold, as before, and SSH Persistent kept until it is ended', async () => {
