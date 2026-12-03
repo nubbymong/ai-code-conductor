@@ -129,7 +129,7 @@ describe('SUDO_STEP: the wrappers\' step before the command', () => {
       'aicc_sudo_sid=${AICC_SUDO_SESSION-}',
       'aicc_sudo_pass=${AICC_SUDO_ASKPASS-}',
       'unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS',
-      'case $aicc_sudo in \'\') ;; *) unalias sudo 2>/dev/null; eval \'sudo() ( AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@"; )\' ;; esac',
+      'case $aicc_sudo in \'\') ;; *) unalias sudo 2>/dev/null; eval \'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )\' ;; esac',
       'case $aicc_sudo_a in 1) set -a ;; esac',
       'unset aicc_sudo_a',
     ].join('; '))
@@ -149,6 +149,21 @@ describe('SUDO_STEP: the wrappers\' step before the command', () => {
     expect(fn.indexOf('export AICC_SUDO_TOKEN')).toBeLessThan(unset)
     expect(unset).toBeLessThan(fn.indexOf('command sudo -A'))
   })
+
+  // planning #488's live check (CI dispatch at 540a87d45, a runner on
+  // ubuntu-26.04, whose sudo is sudo-rs): `sudo -k` in the command, made
+  // `sudo -A -k` by the function, was refused ("--reset-timestamp cannot be
+  // used together with --askpass") and the command failed. Each form of
+  // sudo's that asks for nothing, alone, runs as typed: no `-A`, none of the
+  // variables. The real shells run it in post-connect-sh.test.ts (CI).
+  it('a form of sudo\'s that asks for nothing (-k, -K, -V, -h alone, and their long names) is run with no -A and none of the variables', () => {
+    const fn = /eval 'sudo\(\) \( (.*); \)' ;; esac/.exec(SUDO_STEP)?.[1] ?? ''
+    const plain = /^case \$\{#\}:\$\{1-\} in ([^)]*)\) command sudo "\$@" ;; \*\) (.*) ;; esac$/.exec(fn)
+    expect(plain, fn).not.toBeNull()
+    expect(plain?.[1].split('|').sort()).toEqual(['1:--help', '1:--remove-timestamp', '1:--reset-timestamp', '1:--version', '1:-K', '1:-V', '1:-h', '1:-k'])
+    expect(plain?.[2]).toMatch(/; command sudo -A "\$@"$/)
+    expect(plain?.[2]).toContain('export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS')
+  })
 })
 
 /** A connection's stand-in: its events, and each answer it was asked to send. */
@@ -161,6 +176,9 @@ class Conn extends EventEmitter {
     if (this.fail) throw this.fail
   }
 }
+/** The stand-in as watchSudo takes it: it has every member watchSudo reads,
+ *  but its `on` returns the stand-in, not a HolderConnection. */
+const asConn = (c: Conn) => c as unknown as Parameters<RemoteDriver['watchSudo']>[0]
 
 function driver(sudo?: { token: string; secret: string }) {
   const logs: string[] = []
@@ -178,7 +196,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
   it('the first ask carrying its token: the password, once; the next is declined', async () => {
     const { d, logs } = driver({ token: TOKEN, secret: SECRET })
     const c = new Conn()
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     c.emit('sudoAsk', ask(1))
     c.emit('sudoAsk', ask(2))
     await flush()
@@ -192,7 +210,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
   it('an ask with another token, or none of the right length, is declined, and the one after it with the token is still answered', async () => {
     const { d, logs } = driver({ token: TOKEN, secret: SECRET })
     const c = new Conn()
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     c.emit('sudoAsk', ask(1, 'e'.repeat(64)))
     c.emit('sudoAsk', ask(2, TOKEN.slice(2)))
     c.emit('sudoAsk', ask(3))
@@ -205,7 +223,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
   it('its CLI\'s first hook event ends the window', async () => {
     const { d } = driver({ token: TOKEN, secret: SECRET })
     const c = new Conn()
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     c.emit('event', { seq: 1, kind: 'SessionStart', payload: {} })
     c.emit('sudoAsk', ask(1))
     await flush()
@@ -215,7 +233,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
   it('and so does its first status line', async () => {
     const { d } = driver({ token: TOKEN, secret: SECRET })
     const c = new Conn()
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     c.emit('status', { seq: 1, payload: {} })
     c.emit('sudoAsk', ask(1))
     await flush()
@@ -227,7 +245,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
     vi.setSystemTime(1_000_000)
     const { d, logs } = driver({ token: TOKEN, secret: SECRET })
     const c = new Conn()
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     expect(SUDO_ANSWER_WINDOW_MS).toBe(120_000)
     vi.setSystemTime(1_000_000 + SUDO_ANSWER_WINDOW_MS)
     c.emit('sudoAsk', ask(1))
@@ -241,13 +259,13 @@ describe('the driver answers its launch\'s sudo ask once', () => {
   it('a driver with no sudo answer declines every ask; a connection that did not ack sudo is not watched', async () => {
     const { d } = driver()
     const c = new Conn()
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     c.emit('sudoAsk', ask(1))
     await flush()
     expect(c.answers).toEqual([[1, null]])
     const e = driver({ token: TOKEN, secret: SECRET })
     const off = new Conn(false)
-    e.d.watchSudo(off)
+    e.d.watchSudo(asConn(off))
     expect(off.listenerCount('sudoAsk')).toBe(0)
     expect(off.listenerCount('event')).toBe(0)
   })
@@ -256,7 +274,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
     const { d, logs } = driver({ token: TOKEN, secret: SECRET })
     const c = new Conn()
     c.fail = new HolderError('not-found', `no such ask ${SECRET}`)
-    d.watchSudo(c)
+    d.watchSudo(asConn(c))
     c.emit('sudoAsk', ask(1))
     await flush()
     await flush()

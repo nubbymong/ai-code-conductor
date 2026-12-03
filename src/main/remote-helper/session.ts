@@ -349,6 +349,15 @@ const SUDO_VARIABLES = 'aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
 /** The `sudo` function SUDO_STEP made, forgotten (none was made with no token). */
 const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
 
+/** planning #488's live check: the `case` patterns (`${#}:${1-}`) of sudo's
+ *  forms that ask for no password and take no other option: `-k`, `-K`,
+ *  `-V` and `-h` alone, and their long names. sudo-rs (Ubuntu's sudo from
+ *  25.10, and the CI runner's from ubuntu-26.04) refuses each of them beside
+ *  `-A` ("--reset-timestamp cannot be used together with --askpass", exit 1),
+ *  where the original sudo takes it, so SUDO_STEP's function runs them as
+ *  typed. */
+const SUDO_ASKS_NOTHING = '1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help'
+
 /**
  * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
  * post-connect wrappers' step before the command. It takes the launch's sudo
@@ -370,6 +379,9 @@ const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
  * forgotten after the command (SUDO_FORGET). With no token nothing changes:
  * sudo asks in the terminal, as before. A sudo the command does not call by
  * that name (one in a script, or by its full path) asks in the terminal too.
+ * planning #488's live check: a form of sudo's that asks for nothing
+ * (SUDO_ASKS_NOTHING: `sudo -k` and the like, alone) runs as typed, with no
+ * `-A` and none of the variables, as sudo-rs refuses it beside `-A`.
  */
 export const SUDO_STEP = [
   'case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac',
@@ -378,7 +390,7 @@ export const SUDO_STEP = [
   `aicc_sudo_sid=\${${SUDO_ENV.session}-}`,
   `aicc_sudo_pass=\${${SUDO_ENV.askpass}-}`,
   `unset ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} ${SUDO_ENV.askpass}`,
-  `case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( ${SUDO_ENV.token}=$aicc_sudo; ${SUDO_ENV.store}=$aicc_sudo_store; ${SUDO_ENV.session}=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} SUDO_ASKPASS; unset ${ASKPASS_TOKEN_ENV} ${ASKPASS_ENDPOINT_ENV}; command sudo -A "$@"; )' ;; esac`,
+  `case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case \${#}:\${1-} in ${SUDO_ASKS_NOTHING}) command sudo "$@" ;; *) ${SUDO_ENV.token}=$aicc_sudo; ${SUDO_ENV.store}=$aicc_sudo_store; ${SUDO_ENV.session}=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export ${SUDO_ENV.token} ${SUDO_ENV.store} ${SUDO_ENV.session} SUDO_ASKPASS; unset ${ASKPASS_TOKEN_ENV} ${ASKPASS_ENDPOINT_ENV}; command sudo -A "$@" ;; esac; )' ;; esac`,
   'case $aicc_sudo_a in 1) set -a ;; esac',
   'unset aicc_sudo_a',
 ].join('; ')

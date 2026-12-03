@@ -248,6 +248,16 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.code).toBe(6)
       })
 
+      // planning #488's live check: sudo-rs refuses `-A` beside a form that
+      // asks for nothing ("--reset-timestamp cannot be used together with
+      // --askpass"), so each such form, alone, runs as typed.
+      it('Terminal only: a form of sudo\'s that asks for nothing, alone, runs with no -A and none of the variables; with a command after it, as any other', () => {
+        const forms = ['-k', '-K', '-V', '-h', '--reset-timestamp', '--remove-timestamp', '--version', '--help']
+        const r = run(sh, POST_CONNECT_WRAPPER, [], `${forms.map((f) => `sudo ${f}`).join('; ')}; sudo -k x; exit 0`, '', { PATH: `${fake}:/usr/bin:/bin`, ...SUDO_VARS })
+        expect(r.out, r.err).toBe(`${forms.map((f) => `SUDO:${f}:unset:unset:unset:unset\n`).join('')}SUDO:-A -k x:${TOKEN}:/s:sid:/h/aicc-helper\n`)
+        expect(r.code).toBe(0)
+      })
+
       it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` none of sudo\'s variables or its function reaches the CLI, or the shell after the command (planning #488)', () => {
         const rc = path.join(home, 'rc-set-a-sudo')
         fs.writeFileSync(rc, 'set -a\n')

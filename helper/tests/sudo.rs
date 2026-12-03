@@ -286,7 +286,7 @@ fn an_ask_before_the_app_attaches_is_asked_again_and_answered_once() {
 }
 
 /// With no terminal to ask in (none, or not in its foreground: `asker`), a
-/// declined ask prints nothing and exits 1, and sudo counts a failed try.
+/// declined ask prints nothing and exits 1, so sudo is given no password.
 #[test]
 fn a_declined_ask_with_no_terminal_to_ask_in_prints_nothing_and_exits_1() {
     let _one = one_at_a_time();
