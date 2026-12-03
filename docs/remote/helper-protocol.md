@@ -353,7 +353,14 @@ a side connection (ADR-030 protocol change 16).
 From 2.1.3-beta.19 `hold` takes the holder kind K (`away` | `until-ended`):
 `away` runs `--away 120`, `until-ended` runs `--until-ended`. The app reads the
 record `hold` prints with `readRecord` and uses it only when its kind is the one
-asked for. `list` (section 1.2): through the launcher, list mode's one line
+asked for. From 2.1.3-beta.26 (planning #489) `anchor` (the same values, no kind)
+runs that `hold` with `--away 120`, not by `exec`: when it exits with a status
+other than 0 the script exits with it (3: a holder for that session runs
+already), and once the record is out it prints `AICC-RESULT <nonce> anchored
+yes` and reads its standard input to its end, which the app keeps open for the
+tab's life (a section 5 host that cleans up at logout). A refusal of the folder
+checks or the launcher prints its `end refused` line and exits 0 with no
+`anchored` line; the app reads that as the hold refused. `list` (section 1.2): through the launcher, list mode's one line
 printed as it is, and nothing else; the list Remove and a tab's start take,
 and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
@@ -519,10 +526,17 @@ exact version is matched, and nothing of it is written or read on the host.
   starts the CLI, records the CLI's pid and start time in the spec, and
   installs its filter before it reads any socket (threat model 3.10).
   Outliving logout: probe P3 held for 60 s on a Linux host that does not clean up at
-  logout (ADR-030); **pending probe P3** for a host that does and for ADR-029's other P3
-  host roles (macOS, a container host). Rocky Linux 10 (2026-11-23): P3 held for
+  logout (ADR-030); **pending probe P3** for a container host (ADR-029's other P3
+  host role). Rocky Linux 10 (2026-11-23): P3 held for
   60 s in 3 of 3 runs of each form, on a second host that does not clean up at logout
-  (KillUserProcesses no, Linger yes).
+  (KillUserProcesses no, Linger yes). macOS (2026-12-01): P3 held. On a host that does
+  clean up (2026-12-01, KillUserProcesses yes, linger off): P3 FAILED, every holder gone
+  10 s after the exec that started it ended. From 2.1.3-beta.26 (planning #489) the app
+  starts each holder on such a host, and on one whose logind gave the Check no answer,
+  with the `anchor` script (section 4), so the holder lives as long as that exec: the
+  app keeps the exec's standard input open for the tab's life and ends it only once the
+  holder ended and the session's folder went. Such a host keeps no session past its
+  connection (no until-ended holder there; ADR-030 D13).
 - Only the holder outlives a connection; `mcp` lives as long as the CLI, the
   rest for one call. The holder exits when the session ends, a non-detachable
   terminal closes, or a detached session reaches its maximum lifetime.
