@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   removed: [] as string[],
   /** Every path a server was asked to listen on, in order. */
   listened: [] as string[],
+  /** Every server the broker made, in order: whether it listens, and whether it was closed. */
+  servers: [] as Array<{ up: boolean; closed: boolean }>,
   /** How many of the next listens fail, and of the next chmods. */
   failListens: 0,
   failChmods: 0,
@@ -63,18 +65,28 @@ vi.mock('net', async (importOriginal) => {
   const { EventEmitter } = await import('events')
   /** A server that takes a socket's path as macOS does: past its limit, EINVAL. A Windows pipe is taken as it is. */
   class FakeServer extends EventEmitter {
+    up = false
+    closed = false
+    constructor() {
+      super()
+      h.servers.push(this)
+    }
     listen(endpoint: string, ready: () => void): this {
       h.listened.push(endpoint)
       const refused = h.failListens > 0 || (!endpoint.startsWith('\\\\.\\pipe\\') && Buffer.byteLength(endpoint, 'utf8') > h.MAC_SOCKET_MAX)
       if (h.failListens > 0) h.failListens--
       setImmediate(() => {
         if (refused) this.emit('error', Object.assign(new Error(`listen EINVAL: invalid argument ${endpoint}`), { code: 'EINVAL' }))
-        else ready()
+        else {
+          this.up = true
+          ready()
+        }
       })
       return this
     }
     unref(): this { return this }
     close(done?: () => void): this {
+      this.closed = true
       setImmediate(() => done?.())
       return this
     }
@@ -95,6 +107,7 @@ afterEach(async () => {
   h.modes.clear()
   h.removed.length = 0
   h.listened.length = 0
+  h.servers.length = 0
   h.failListens = 0
   h.failChmods = 0
 })
@@ -113,10 +126,14 @@ function broker(over: Partial<AskpassDeps>): AskpassBroker {
   return b
 }
 
-async function leaseOf(b: AskpassBroker): Promise<SignInLease> {
-  const l = await b.lease(T, [9, 5])
+/** What a lease answered, as a lease (the test fails with the answer when it was none). */
+function asLease(l: Awaited<ReturnType<AskpassBroker['lease']>>): SignInLease {
   if (l === null || 'keyOnly' in l) throw new Error(`no lease: ${JSON.stringify(l)}`)
   return l
+}
+
+async function leaseOf(b: AskpassBroker): Promise<SignInLease> {
+  return asLease(await b.lease(T, [9, 5]))
 }
 
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
@@ -200,5 +217,68 @@ describe('the askpass server\'s socket off Windows: a path the askpass and the s
     expect(/p\.file_name\(\)[^\n]*&& endpoint\.len\(\) < (\d+)/.exec(rs)?.[1]).toBe(String(ASKPASS_SOCKET_MAX + 1))
     expect(rs).toContain('pub const SOCKET_NAME: &str = "askpass.sock";')
     expect(ASKPASS_SOCKET_MAX).toBeLessThanOrEqual(h.MAC_SOCKET_MAX)
+  })
+})
+
+/**
+ * close() while a listen is still starting (the independent recheck of planning
+ * #487, F1). The app never closes its broker, so this is the tests' and any later
+ * caller's: close() finds no server to close, forgets and removes the folder on
+ * record, and the listen that was under way then ends on its own, after it.
+ */
+describe('close() while the server is still starting: an older listen never undoes a newer lease\'s', () => {
+  const dir1 = folder('/tmp', 0)
+  const dir2 = folder('/tmp', 1)
+  const closedNote = ASKPASS_TEXT.notSent(ASKPASS_TEXT.noEndpoint('the askpass server was closed while it started'))
+
+  it('an older listen that fails after close() does not take the newer lease\'s folder off the record or forget its server: the folder goes at close, one server serves later leases', async () => {
+    const b = broker({ tmpdir: () => MAC_TMP })
+    h.failListens = 1
+    // The first lease's listen is under way: its folder is made and its server asked to listen.
+    const first = b.lease(T, [9, 5])
+    expect(h.made).toEqual([dir1])
+    await b.close()
+    expect(h.removed).toEqual([dir1])
+    // A second lease starts its own listen and folder before the first ends.
+    const second = b.lease(T, [9, 5])
+    expect(h.made).toEqual([dir1, dir2])
+    // The first fails now: its lease is told so, and the newer folder is left alone.
+    expect(await first).toEqual({ keyOnly: ASKPASS_TEXT.notSent(ASKPASS_TEXT.noEndpoint(`listen EINVAL: invalid argument ${socket(dir1)}`)) })
+    expect(h.removed).not.toContain(dir2)
+    expect(asLease(await second).env[ASKPASS_ENDPOINT_ENV]).toBe(socket(dir2))
+    // A third lease is given the second's server: the first's failure did not forget it.
+    expect((await leaseOf(b)).env[ASKPASS_ENDPOINT_ENV]).toBe(socket(dir2))
+    expect(h.made).toEqual([dir1, dir2])
+    expect(h.servers.map((s) => s.up)).toEqual([false, true])
+    // Still on the record, so close removes it and closes the one server kept.
+    await b.close()
+    expect(h.removed.filter((d) => d === dir2)).toEqual([dir2])
+    expect(h.servers.map((s) => s.closed)).toEqual([false, true])
+    // And it is forgotten then: a second close removes nothing again.
+    await b.close()
+    expect(h.removed.filter((d) => d === dir2)).toEqual([dir2])
+  })
+
+  it.each(['darwin', 'win32'] as const)('%s: a listen that completes after close() is closed with its own folder, not kept; its lease gets no endpoint, and a later lease\'s server is the one kept', async (platform) => {
+    const win = platform === 'win32'
+    const b = broker({ platform, tmpdir: () => MAC_TMP, ...(win ? { program: () => 'C:\\Program Files\\AI Code Conductor\\resources\\helper\\aicc-helper.exe' } : {}) })
+    // The first lease's listen is under way when close() runs.
+    const waiting = b.lease(T, [9, 5])
+    expect(h.listened).toHaveLength(1)
+    await b.close()
+    const later = b.lease(T, [9, 5])
+    expect(h.listened).toHaveLength(2)
+    // The first listen is up now, after close(): it is closed there (nothing else has), and its lease has no endpoint.
+    expect(await waiting).toEqual({ keyOnly: closedNote })
+    expect(h.servers).toHaveLength(2)
+    expect(h.servers[0]).toMatchObject({ up: true, closed: true })
+    // Its folder (off Windows) was removed by close() and is removed with it again; none on Windows.
+    expect(h.removed).toEqual(win ? [] : [dir1, dir1])
+    const l = asLease(await later)
+    expect(l.env[ASKPASS_ENDPOINT_ENV]).toBe(win ? h.listened[1] : socket(dir2))
+    expect(h.servers[1]).toMatchObject({ up: true, closed: false })
+    await b.close()
+    expect(h.servers.map((s) => s.closed)).toEqual([true, true])
+    expect(h.removed).toEqual(win ? [] : [dir1, dir1, dir2])
   })
 })

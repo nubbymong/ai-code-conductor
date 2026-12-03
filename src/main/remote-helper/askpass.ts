@@ -363,6 +363,9 @@ export class AskpassBroker implements SshSignIn {
   private server: net.Server | null = null
   private listening: Promise<string> | null = null
   private dir: string | null = null
+  /** How many times close() has run: a listen started before one that
+   *  completes after it was not given to anyone to keep (listen). */
+  private generation = 0
   private readonly leases = new Map<string, Lease>()
   /** The machines that refused a released password, by target, with each password's fingerprint. */
   private readonly failed = new Map<string, Set<string>>()
@@ -605,6 +608,7 @@ export class AskpassBroker implements SshSignIn {
     const s = this.server
     this.server = null
     this.listening = null
+    this.generation++
     for (const l of this.leases.values()) { l.ended = true; l.password = '' }
     this.leases.clear()
     this.held.clear()
@@ -613,7 +617,9 @@ export class AskpassBroker implements SshSignIn {
     if (this.dir) this.removeDir(this.dir)
   }
 
-  /** Remove the server's private folder (off Windows), and forget it. */
+  /** Remove a private folder of the server (off Windows), and forget it if it
+   *  is the one on record: a folder that is not (an older listen's, removed
+   *  after close() while a newer lease made its own) leaves the record alone. */
   private removeDir(dir: string): void {
     try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* gone */ }
     if (this.dir === dir) this.dir = null
@@ -622,15 +628,19 @@ export class AskpassBroker implements SshSignIn {
   /** This run's server: started at the first lease, kept for the run. */
   private endpoint(): Promise<string> {
     if (!this.listening) {
-      this.listening = this.listen().catch((err: Error) => {
-        this.listening = null
+      const started: Promise<string> = this.listen().catch((err: Error) => {
+        // Only its own record: a listen that failed after close() ran, with a
+        // newer lease's listen under way, must not forget that one.
+        if (this.listening === started) this.listening = null
         throw err
       })
+      this.listening = started
     }
     return this.listening
   }
 
   private listen(): Promise<string> {
+    const generation = this.generation
     let endpoint: string
     let dir: string | null = null
     if (this.d.platform === 'win32') {
@@ -654,6 +664,16 @@ export class AskpassBroker implements SshSignIn {
         server.on('error', (err: Error) => this.d.log(`[remote-helper] the askpass server: ${err.message}`))
         // It never keeps the app running.
         server.unref()
+        if (generation !== this.generation) {
+          // close() ran while it was starting, and found no server to close:
+          // this one is not kept (it would be overwritten by the next lease's
+          // and never closed), and goes with its folder. The lease that waited
+          // on it gets no endpoint, not one to a server that is gone.
+          server.close()
+          if (dir !== null) this.removeDir(dir)
+          reject(new Error('the askpass server was closed while it started'))
+          return
+        }
         this.server = server
         resolve(endpoint)
       })
