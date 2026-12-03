@@ -195,6 +195,22 @@ describe('the gates the library depends on', () => {
     expect(bad).toEqual([])
   })
 
+  // aicc_planning#499, round 3 (F2): the Accounts page took the
+  // account actions out of Settings, Accounts. A tip whose focus hint names the
+  // page must also open it: its button read Open Settings and landed on a page
+  // where those accounts and actions no longer are.
+  it('a tip that points at the Accounts page opens the Accounts page, not Settings', () => {
+    const pointed = TIPS_LIBRARY.filter((t) => t.variants.primary.focusHint?.startsWith('The Accounts page'))
+    // The scan must not pass by finding nothing: these four name the page.
+    for (const id of ['tip.codex-accounts-reviewer', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in', 'tip.account-identity-editor']) {
+      expect(pointed.map((t) => t.id), id).toContain(id)
+    }
+    for (const t of pointed) {
+      expect(t.variants.primary.actionTarget, t.id).toBe('accounts')
+      expect(t.variants.primary.actionLabel, t.id).toBe('Open the Accounts page')
+    }
+  })
+
   it('no two tips share an id', () => {
     const ids = TIPS_LIBRARY.map((t) => t.id)
     expect(ids.length).toBe(new Set(ids).size)

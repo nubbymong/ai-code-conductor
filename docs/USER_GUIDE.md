@@ -383,13 +383,13 @@ Claude and Codex.
 - Each account has a line on the **Accounts** page. Its menu (the three dots)
   has **Make default** (new Codex sessions use it unless a config picks
   another account), **Make reviewer** (code reviews use it; with none set,
-  reviews use the default), **Sign out** and **Archive**. Open the line for
-  **Sign in again** (not on *This computer's Codex*, the account kept for a
-  2.1.1-beta.2 **Use this sign-in**; see below), **Check sign-in**, and
-  **Make inactive** or **Make active**. Inactive and archived accounts are not
-  offered at launch. Archived accounts are listed in Settings → Accounts under
-  **Archived**, each with **Restore**, except *This computer's Codex* (see
-  below).
+  reviews use the default), **Sign out** and, once the account is inactive,
+  **Archive**. Open the line for **Sign in again** (not on *This computer's
+  Codex*, the account kept for a 2.1.1-beta.2 **Use this sign-in**; see
+  below), **Check sign-in**, and **Make inactive** or **Make active**.
+  Inactive and archived accounts are not offered at launch. Archived accounts
+  are listed in Settings → Accounts under **Archived**, each with **Restore**,
+  except *This computer's Codex* (see below).
 - A setup you started and did not finish is listed in Settings → Accounts
   under *Unfinished setups*, with **Resume** and **Discard**.
 
@@ -404,17 +404,18 @@ Claude and Codex.
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
   account stays as *This computer's Codex*, with the folder it checked, such
   as *(~/.codex)*, and keeps working as described below. Its line says it is
-  being retired. To move off it: choose **Add Codex account**, choose **Make
-  default** (and **Make reviewer**) on the new account, move each open
-  session on it with **Switch account** (the conversation comes along),
-  change the account in each saved config that names it (or pick the new
-  account in the confirmation when that config next starts), then choose **Make
-  inactive** and **Archive** on *This computer's Codex*. Archiving it is
-  final: it has no **Restore**, since CCC no longer uses that sign-in.
+  being retired. To move off it: choose **Add account** on the Accounts page,
+  choose **Make default** (and **Make reviewer**) on the new account, move
+  each open session on it with **Switch account** (the conversation comes
+  along), change the account in each saved config that names it (or pick the
+  new account in the confirmation when that config next starts), then choose
+  **Make inactive** and **Archive** on *This computer's Codex*. Archiving it
+  is final: it has no **Restore**, since CCC no longer uses that sign-in.
   Archiving only forgets it in CCC: `~/.codex` stays signed in for the Codex
-  CLI. Its menu lists **Make inactive** and **Archive** first; **Sign Codex
-  out on this computer...**, at the end, signs the Codex CLI out everywhere
-  on this computer, so do not choose it to move off the sign-in.
+  CLI. **Make inactive** is on its open line, and its menu then lists
+  **Archive** first; **Sign Codex out on this computer...**, at the end, signs
+  the Codex CLI out everywhere on this computer, so do not choose it to move
+  off the sign-in.
 - At a start after updating to 2.1.1-beta.3, CCC shows one page, once:
   *Replace this sign-in with a Codex account*, with **Add a Codex account**
   and **Not now**. It signs nothing out. When a session or saved config on

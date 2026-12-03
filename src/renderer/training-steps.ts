@@ -170,7 +170,7 @@ export const trainingSteps: TrainingStep[] = [
       'A provider that is off starts nowhere: its configs say why, and a tab restored for it reads **Not started** until you turn it back on and Restart the tab',
       'Claude Code or Codex missing, or Codex too old? Its row lists the install or update commands, the publisher\'s own installer first, each with **Run it for me** and **Copy**',
       '**Add account**, then **Codex account**, on the Accounts page: sign in with ChatGPT or an API key, then give it a name, or say it is the same person as an account you already have',
-      'A Codex account\'s line, once open, has **Sign in again** and **Check sign-in** on its Codex row and **Make active** or **Make inactive** on its Status row; its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and **Archive**. Archived accounts wait under **Archived** in Settings, Accounts, each with **Restore**',
+      'A Codex account\'s line, once open, has **Sign in again** and **Check sign-in** on its Codex row and **Make active** or **Make inactive** on its Status row; its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and, once the account is inactive, **Archive**. Archived accounts wait under **Archived** in Settings, Accounts, each with **Restore**',
       'A line reading **Needs attention: signed in a different way than before** has a new kind of sign-in (say, an API key where it had a ChatGPT sign-in); **This is still my account**, on its open line, checks it again and confirms it',
     ],
     howToTrigger: [
@@ -184,7 +184,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Providers card** -- Claude Code and Codex on or off, installed or not, and which version',
       'Your **Claude accounts** and **Codex accounts** on one page',
       'A provider that is off **starts nowhere**, and says why',
-      '**Add Codex account** with ChatGPT or an API key',
+      '**Add account** for Codex, with ChatGPT or an API key',
     ],
     // No capture of Settings, Accounts or the Accounts page exists yet, and
     // step-security.jpg shows the retired Settings rail, so the neutral shell

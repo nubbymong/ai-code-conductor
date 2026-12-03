@@ -1072,7 +1072,7 @@ function UsageBucketToggles(): React.ReactElement | null {
   if (labels.length === 0) {
     return (
       <div className="settings-card px-4 py-3 text-[11px] text-[var(--text-muted)]">
-        Per-limit toggles appear here once your usage limits load (start a session or open the account usage view once).
+        Per-limit toggles appear here once your usage limits load (start a session once).
       </div>
     )
   }

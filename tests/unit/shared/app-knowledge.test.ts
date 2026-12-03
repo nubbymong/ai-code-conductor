@@ -378,7 +378,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(a).not.toMatch(/your account of the other assistant/)
     expect(a).toMatch(/names each of them with Go to/)
     const c = body('codex')
-    expect(c).toMatch(/listed under Archived, each with Restore/)
+    expect(c).toMatch(/listed in Settings, Accounts under Archived, each with Restore/)
     expect(c).toMatch(/still signed in signs in again inside a new folder/)
     expect(c).toMatch(/moves there only once the new sign-in is verified/)
     // The kept old sign-in shows after a move that worked, and the account can
@@ -2544,7 +2544,7 @@ describe('the 2.1.3-beta.11 sweep', () => {
 
   it('the Codex section and the tip say Sign in again asks which account, with nothing chosen, in the dialog\'s own words (aicc_planning#289)', () => {
     const c = body('codex')
-    expect(c).toContain("Sign in again in a Codex account's menu first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
+    expect(c).toContain("Sign in again, on the Codex row of a Codex account's open line, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!
     expect(t.variants.primary.body).toContain('**Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account.')
@@ -3535,7 +3535,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     const providers = stepText('provider-accounts')
     expect(providers).toContain("Open an account's line on the **Accounts** page and choose **Edit**")
     expect(providers).not.toMatch(/round \*\*chip\*\*|Each Codex account has a menu|A row reading/)
-    expect(providers).toContain('its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and **Archive**')
+    expect(providers).toContain('its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and, once the account is inactive, **Archive**')
     const page = stepText('accounts')
     expect(page).toContain('**person icon** on the left rail')
     expect(page).toContain('Three groups: **In use**')
@@ -3546,5 +3546,71 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     // Its place in the Feature tour: after the Providers and Accounts card.
     const ids = trainingSteps.map((s) => s.id)
     expect(ids.indexOf('accounts')).toBe(ids.indexOf('provider-accounts') + 1)
+  })
+
+  // Round 3, F1: a Codex line's menu holds Make default, Make reviewer, Sign out
+  // of Codex and Archive (only once the account is inactive); Sign in again,
+  // Check sign-in and Make active or inactive are on the open line
+  // (LedgerRow.tsx, SignInLayers.tsx). The Accounts page's button is Add account.
+  it('no sentence puts an action in a Codex account\'s menu that its open line holds (round 3, F1)', () => {
+    const root = path.resolve(__dirname, '..', '..', '..')
+    const guide = fs.readFileSync(path.join(root, 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    const bullets = trainingSteps.find((s) => s.id === 'provider-accounts')!.bullets
+    for (const gone of ['The menu on each account row', "Sign in again in a Codex account's menu", 'Its menu lists Make inactive', 'listed under Archived']) {
+      expect(all, gone).not.toContain(gone)
+    }
+    for (const gone of ['Its menu lists **Make inactive**', 'choose **Add Codex account**']) expect(guide, gone).not.toContain(gone)
+    expect(bullets.join('\n')).not.toContain('**Add Codex account**')
+    expect(all).toContain("The menu on each account's line on the Accounts page sets them (Make default, Make reviewer) and also has Sign out, and Archive once the account is inactive; open the line for Sign in again, Check sign-in, and Make inactive or Make active.")
+    expect(all).toContain('Archived accounts are listed in Settings, Accounts under Archived, each with Restore.')
+    expect(all).toContain('and it is listed in Settings, Accounts under Archived with no Restore.')
+    expect(all).toContain("Sign in again, on the Codex row of a Codex account's open line, first asks which account you are signing in to:")
+    expect(all).toContain('Make inactive is on its open line, and its menu then lists Archive first; Sign Codex out on this computer...,')
+    expect(guide).toContain('**Make inactive** is on its open line, and its menu then lists **Archive** first;')
+    expect(guide).toContain('choose **Add account** on the Accounts page, choose **Make default**')
+    expect(bullets).toContain('**Add account** for Codex, with ChatGPT or an API key')
+  })
+
+  // Round 3, F3: the chatgpt.com record-file known issue called the account's
+  // place a row. On the page each account is a line.
+  it("the chatgpt.com record-file known issue says the account's line, not its row (round 3, F3)", () => {
+    expect(all).toContain("each Codex account's line on the Accounts page then reads as not signed in to chatgpt.com.")
+    expect(all).not.toContain("each Codex account's row then reads")
+    expect(all).toContain("is left as it is: the account's line on the Accounts page, the session's menu and the browser pane say so,")
+    expect(all).not.toContain("is left as it is: the row, the session's menu")
+  })
+
+  // Round 3, F4: one complete sweep of the surfaces the branch touches for the
+  // old page name, card, row and menu wording.
+  it('no surface keeps a menu that lists what it does not hold, or the retired Account usage page (round 3, F4)', () => {
+    const root = path.resolve(__dirname, '..', '..', '..')
+    const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
+    const guide = flat('docs', 'USER_GUIDE.md')
+    const readme = flat('README.md')
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!.variants.primary.body
+    const highlights = trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights.join('\n')
+    // Archive is in a Codex line's menu only once the account is inactive (canOfferArchive).
+    expect(all).toContain('Make default, Make reviewer, Sign out and, once the account is inactive, Archive for a Codex account.')
+    expect(all).not.toContain('Make default, Make reviewer, Sign out and Archive for a Codex account.')
+    expect(guide).toContain('**Sign out** and, once the account is inactive, **Archive**. Open the line for **Sign in again**')
+    expect(guide).not.toContain('**Sign out** and **Archive**. Open the line for')
+    expect(readme).toContain('Remove, or Archive once the account is inactive.')
+    expect(readme).not.toContain('Remove or Archive.')
+    expect(highlights).toContain('**Sign out** and, once the account is inactive, **Archive**')
+    expect(highlights).not.toContain('**Sign out** and **Archive**')
+    expect(tip).toContain('**Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out** and, once it is inactive, **Archive** on a Codex account.')
+    expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
+    // The Accounts page names no machine: a machine's sign-in is on the Machines page.
+    expect(REMOTE_SWITCH_TEXT).not.toContain('Account usage')
+    expect(REMOTE_SWITCH_TEXT).not.toContain("account's card")
+    expect(REMOTE_SWITCH_TEXT).toContain("sign it in on that machine from the machine's card on the Machines page. Switch Account")
+    // Settings, General: the per-limit toggles' hint named a view that is gone.
+    const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
+    expect(settings).not.toContain('open the account usage view')
+    expect(settings).toContain('once your usage limits load (start a session once).')
+    // The Hello Codex showcase's drawing of the page carries the page's own button.
+    const art = flat('src', 'renderer', 'onboarding', 'codex-art.tsx')
+    expect(art).not.toContain('Add Codex account')
+    expect(art).toContain('>Add account</span>')
   })
 })
