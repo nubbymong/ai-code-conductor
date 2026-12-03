@@ -76,8 +76,8 @@ mod on_unix {
     /// a script open for writing gets a copy of that open file, kept until
     /// the child's own exec. While any copy is open, Linux refuses to run
     /// the script: execve fails with ETXTBSY, "Text file busy" (CI's Helper
-    /// job at 2.1.3-beta.26 hit it once, starting a session's `xclip` script
-    /// just written). So `script` holds the write half from the file's
+    /// job at 2.1.3-beta.26 hit it once, starting one of a session's `bin/`
+    /// scripts). So `script` holds the write half from the file's
     /// create to its mode, and every start the read half until `spawn`
     /// returns, when the child has run its exec: no child is ever started
     /// with a script open for writing. Never held across a wait. A test that
