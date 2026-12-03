@@ -234,7 +234,11 @@ Rows are numbered so that "does not own" can name the owner.
   folder went), and an SSH Persistent tab there is not kept: its session ends
   with the tab, a quit or a lost connection, and its next start carries on
   its conversation by id (claude --resume <id> in the folder it ran in, or
-  codex resume <id>; planning #489's review). A machine whose
+  codex resume <id>; planning #489's review). Claude Code's id is kept only
+  once its transcript is there: from a turn's hook event, or a start that
+  resumed it; the SessionStart of a new start or a /clear names one with no
+  transcript yet, so a tab nothing was typed in carries on with --continue
+  (the recheck, F4). A machine whose
   logind gave the Check no answer (no loginctl there, or no logind) keeps
   what it had before (planning #489's review): the one-shot hold, and the
   usual SSH path for an SSH Persistent tab; a Codex tab there, which has no
