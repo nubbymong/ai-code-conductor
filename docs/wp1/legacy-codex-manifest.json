@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T17:27:10.917Z",
-  "head": "9ad825c74143f2a7e30a01b56f56d958079a18ea",
-  "tree": "7681b7abc4db2d80ff97b99bbc5464bd7c7ff0a9",
+  "generatedAt": "2026-12-03T18:04:36.669Z",
+  "head": "b8371f846b48e37e55a3a88dd30e46f315623398",
+  "tree": "987d599b5eb405e4f5b49bc758264ce10dfab602",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 210
+      "lineCount": 209
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3809,7 +3809,7 @@
         "P01",
         "P11"
       ],
-      "lineCount": 21
+      "lineCount": 20
     },
     {
       "path": "src/renderer/onboarding/codex-reconfirm-gate.ts",
@@ -10064,7 +10064,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 607,
+      "lineCount": 625,
       "truncated": true
     },
     {
