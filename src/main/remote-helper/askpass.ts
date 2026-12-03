@@ -128,6 +128,24 @@ export const ASKPASS_PASSWORD_MAX = 1024
 /** How long after the user pressed Add, Check or Remove, or opened a tab, an
  *  ssh to that machine may ask them for a passphrase or a password. */
 export const ASKING_WINDOW_MS = 3 * 60_000
+/** The longest path the askpass server's socket may have off Windows, in
+ *  bytes of UTF-8. The askpass takes only an endpoint shorter than 100 bytes
+ *  (helper/src/askpass.rs valid_endpoint), which is inside a Unix socket's
+ *  own limit too: its path and a NUL must fit sun_path, 104 bytes on macOS
+ *  and 108 on Linux. Past that a server cannot listen (PR #770's macOS CI:
+ *  listen EINVAL on a 108-byte path); from 100 bytes up to it, it listens but
+ *  the askpass refuses the endpoint and answers nothing. */
+export const ASKPASS_SOCKET_MAX = 99
+/** The askpass server's socket off Windows, in its private folder (askpass.rs SOCKET_NAME). */
+const SOCKET_NAME = 'askpass.sock'
+/** That folder's name, before the six characters of plain ASCII mkdtemp adds. */
+const SOCKET_DIR_PREFIX = 'aicc-askpass-'
+/** Where that folder is made when the temporary folder would give its socket a
+ *  longer path than ASKPASS_SOCKET_MAX (macOS's is a long /var/folders/...
+ *  path, and TMPDIR may name any folder), or is not a full path: short on
+ *  macOS and Linux (its socket's path is 37 bytes), and sticky there, so no
+ *  other user can move or remove a folder made in it. */
+const SHORT_TMPDIR = '/tmp'
 /** The longest line the server reads: the askpass's request is far shorter. */
 const LINE_MAX = 8 * 1024
 /** A connection that sends no full line in this time is closed. */
@@ -233,6 +251,9 @@ export interface AskpassDeps {
   /** Each ssh's end, for the tests and the log: whether its password was released and refused. */
   observe?: (e: { target: SshTarget; released: boolean; refusedPrompts: number; failed: boolean }) => void
   exists?: (file: string) => boolean
+  /** The folder the server's private folder is made in off Windows
+   *  (os.tmpdir()); /tmp instead where its socket's path would be too long
+   *  or is not a full path (ASKPASS_SOCKET_MAX). */
   tmpdir?: () => string
   now?: () => number
   /** How long a connection has to send its line (tests). */
@@ -302,6 +323,8 @@ export function permissionDeniedMethods(stderr: string): string[] {
 /** A key for a target, as the configs and the machines name one. */
 const targetKey = (t: SshTarget): string => `${t.user}@${t.host}:${t.port}`
 const plainAscii = (s: string): boolean => /^[\x20-\x7e]+$/.test(s)
+/** Why a lease, or a listen, that a close() ended is given no endpoint. */
+const CLOSED_WHILE_STARTING = 'the askpass server was closed while it started'
 const okLine = (answer: string): string => `ok ${Buffer.from(answer, 'utf8').toString('hex')}\n`
 
 interface Lease {
@@ -342,6 +365,10 @@ export class AskpassBroker implements SshSignIn {
   private server: net.Server | null = null
   private listening: Promise<string> | null = null
   private dir: string | null = null
+  /** How many times close() has run. What began before one is not kept or
+   *  handed out by what finishes after it: a listen's server (listen), a
+   *  lease (lease), a dialog's answer to keep (askUser). */
+  private generation = 0
   private readonly leases = new Map<string, Lease>()
   /** The machines that refused a released password, by target, with each password's fingerprint. */
   private readonly failed = new Map<string, Set<string>>()
@@ -446,6 +473,10 @@ export class AskpassBroker implements SshSignIn {
   }
 
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
+    // close() may run at any await below (the lookup, the jump check, the
+    // server): a lease that began before one is not handed out after it, and
+    // starts no server of its own then (the second recheck of planning #487).
+    const generation = this.generation
     if (version) this.version = version
     if (this.shortLookup) await this.shortLookup
     const key = targetKey(target)
@@ -503,12 +534,19 @@ export class AskpassBroker implements SshSignIn {
       try { jump = await this.d.jump(target) } catch { jump = null }
       if (jump !== false) return { keyOnly: jump === true ? ASKPASS_TEXT.viaJump : ASKPASS_TEXT.configUnread }
     }
+    // No endpoint to give: the note a Permission denied shows, with why.
+    const noEndpoint = (why: string): SignInAnswer => keyOnly(keyNote ?? ('password' in saved ? ASKPASS_TEXT.noEndpoint(why) : null))
+    if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
     let endpoint: string
     try {
       endpoint = await this.endpoint()
     } catch (err) {
-      return keyOnly(keyNote ?? ('password' in saved ? ASKPASS_TEXT.noEndpoint((err as Error).message) : null))
+      return noEndpoint((err as Error).message)
     }
+    // close() ran after the server was up and before this resumed: it closed
+    // that server, removed its folder and blanked the leases it knew, which
+    // this one was not among.
+    if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
     const program = this.askpassProgram(this.d.program() as string) as string
     const token = randomBytes(32).toString('hex')
     // No saved password to give, and no password answer can come (the user is
@@ -582,51 +620,102 @@ export class AskpassBroker implements SshSignIn {
 
   async close(): Promise<void> {
     const s = this.server
+    // The folder of that server, read now: a lease that starts while it closes
+    // makes a folder of its own, and that one is not this close()'s to remove.
+    const dir = this.dir
     this.server = null
     this.listening = null
+    this.generation++
     for (const l of this.leases.values()) { l.ended = true; l.password = '' }
     this.leases.clear()
     this.held.clear()
     for (const k of [...this.forAction.keys()]) this.forget(k)
     if (s) await new Promise<void>((resolve) => s.close(() => resolve()))
-    if (this.dir) { try { fs.rmSync(this.dir, { recursive: true, force: true }) } catch { /* gone */ } this.dir = null }
+    if (dir) this.removeDir(dir)
+  }
+
+  /** Remove a private folder of the server (off Windows), and forget it if it
+   *  is the one on record: a folder that is not (an older listen's, removed
+   *  after close() while a newer lease made its own) leaves the record alone. */
+  private removeDir(dir: string): void {
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* gone */ }
+    if (this.dir === dir) this.dir = null
   }
 
   /** This run's server: started at the first lease, kept for the run. */
   private endpoint(): Promise<string> {
     if (!this.listening) {
-      this.listening = this.listen().catch((err: Error) => {
-        this.listening = null
+      const started: Promise<string> = this.listen().catch((err: Error) => {
+        // Only its own record: a listen that failed after close() ran, with a
+        // newer lease's listen under way, must not forget that one.
+        if (this.listening === started) this.listening = null
         throw err
       })
+      this.listening = started
     }
     return this.listening
   }
 
   private listen(): Promise<string> {
+    const generation = this.generation
     let endpoint: string
+    let dir: string | null = null
     if (this.d.platform === 'win32') {
       endpoint = `\\\\.\\pipe\\aicc-askpass-${randomBytes(16).toString('hex')}`
     } else {
-      // A private folder of its own (mkdtemp makes it 0700), which the askpass checks.
-      const dir = fs.mkdtempSync(path.join((this.d.tmpdir ?? os.tmpdir)(), 'aicc-askpass-'))
-      fs.chmodSync(dir, 0o700)
+      dir = this.socketDir()
       this.dir = dir
-      endpoint = path.join(dir, 'askpass.sock')
+      endpoint = path.posix.join(dir, SOCKET_NAME)
     }
     return new Promise<string>((resolve, reject) => {
       const server = net.createServer((sock) => this.serve(sock))
-      const failed = (err: Error) => reject(err)
+      const failed = (err: Error) => {
+        // A folder made for a server that never listened goes now; the next
+        // lease makes its own (one kept here would never be removed).
+        if (dir !== null) this.removeDir(dir)
+        reject(err)
+      }
       server.once('error', failed)
       server.listen(endpoint, () => {
         server.removeListener('error', failed)
         server.on('error', (err: Error) => this.d.log(`[remote-helper] the askpass server: ${err.message}`))
         // It never keeps the app running.
         server.unref()
+        if (generation !== this.generation) {
+          // close() ran while it was starting, and found no server to close:
+          // this one is not kept (it would be overwritten by the next lease's
+          // and never closed), and goes with its folder. The lease that waited
+          // on it gets no endpoint, not one to a server that is gone.
+          server.close()
+          if (dir !== null) this.removeDir(dir)
+          reject(new Error(CLOSED_WHILE_STARTING))
+          return
+        }
         this.server = server
         resolve(endpoint)
       })
     })
+  }
+
+  /** The server's private folder off Windows, made now, which the askpass
+   *  checks (helper transport check_dir: a real folder of this user's that no
+   *  one else may open): mkdtemp makes it 0700, and that is set again here.
+   *  It is made in the temporary folder when its socket's path there is at
+   *  most ASKPASS_SOCKET_MAX bytes of UTF-8 and a full path, else in /tmp.
+   *  Its paths are POSIX paths (path.posix), as on every system this branch
+   *  is for, whatever system runs it (a test). */
+  private socketDir(): string {
+    const tmp = (this.d.tmpdir ?? os.tmpdir)()
+    // mkdtemp adds six characters of plain ASCII: the path as it will be, measured before anything is made.
+    const fits = path.posix.isAbsolute(tmp) && Buffer.byteLength(path.posix.join(tmp, `${SOCKET_DIR_PREFIX}XXXXXX`, SOCKET_NAME), 'utf8') <= ASKPASS_SOCKET_MAX
+    const dir = fs.mkdtempSync(path.posix.join(fits ? tmp : SHORT_TMPDIR, SOCKET_DIR_PREFIX))
+    try {
+      fs.chmodSync(dir, 0o700)
+    } catch (err) {
+      try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* gone */ }
+      throw err
+    }
+    return dir
   }
 
   /** One askpass connection: one line in, one line out, then closed. */
@@ -726,13 +815,16 @@ export class AskpassBroker implements SshSignIn {
     let p = this.pending.get(heldKey)
     if (!p) {
       const ask = this.d.ask as NonNullable<AskpassDeps['ask']>
+      // An answer to a dialog that was open when close() ran is not kept for
+      // the run: close() cleared what was kept, and is not undone by it.
+      const generation = this.generation
       const asked = new Promise<string | null>((resolve) => {
         const t = setTimeout(() => resolve(null), REMOTE_SIGN_IN_WAIT_MS + 5_000)
         t.unref?.()
         Promise.resolve().then(() => ask(q)).then((r) => {
           clearTimeout(t)
           if (!r || signInAnswerProblem(r.answer) !== null) { resolve(null); return }
-          if (r.keep) this.held.set(heldKey, r.answer)
+          if (r.keep && generation === this.generation) this.held.set(heldKey, r.answer)
           resolve(r.answer)
         }, () => { clearTimeout(t); resolve(null) })
       })

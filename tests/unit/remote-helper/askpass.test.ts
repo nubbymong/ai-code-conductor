@@ -19,7 +19,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
+  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -249,6 +249,38 @@ describe('the askpass server: what it releases', () => {
     expect(fs.statSync(dir).mode & 0o077).toBe(0)
     await b.close()
     expect(fs.existsSync(dir)).toBe(false)
+  })
+
+  it('off Windows, a temporary folder too long for a socket\'s path (PR #770\'s macOS CI): its folder is made in /tmp instead, 0700, and the askpass reaches it there', async () => {
+    if (process.platform === 'win32') return
+    // A real folder whose socket would be past every system's limit (sun_path is 108 bytes at most).
+    const long = fs.mkdtempSync(path.join(os.tmpdir(), `aicc-long-${'x'.repeat(100)}-`))
+    try {
+      const { b } = broker({ tmpdir: () => long })
+      const l = await leaseOf(b)
+      const endpoint = l.env[ASKPASS_ENDPOINT_ENV]
+      expect(Buffer.byteLength(endpoint, 'utf8')).toBeLessThanOrEqual(ASKPASS_SOCKET_MAX)
+      const dir = path.dirname(endpoint)
+      expect(path.dirname(dir)).toBe('/tmp')
+      expect(path.basename(dir)).toMatch(/^aicc-askpass-/)
+      expect(fs.lstatSync(dir).isDirectory()).toBe(true)
+      expect(fs.statSync(dir).mode & 0o777).toBe(0o700)
+      const reply = await new Promise<string>((resolve, reject) => {
+        const s = net.connect(endpoint)
+        let got = ''
+        s.on('data', (c) => { got += c.toString('latin1') })
+        s.on('end', () => resolve(got))
+        s.on('error', reject)
+        s.write(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${hex(PROMPT)}\n`)
+      })
+      expect(reply).toBe(released(SECRET))
+      // Nothing was made in the long folder.
+      expect(fs.readdirSync(long)).toEqual([])
+      await b.close()
+      expect(fs.existsSync(dir)).toBe(false)
+    } finally {
+      fs.rmSync(long, { recursive: true, force: true })
+    }
   })
 })
 

@@ -243,7 +243,9 @@ first argument that is none of its commands), and the server is the app's
 `src/main/remote-helper/askpass.ts`. `AICC_ASKPASS_ENDPOINT` names the endpoint:
 `\\.\pipe\aicc-askpass-<32 hex>` on Windows (Node's pipe, its default security; the
 token is the gate), `askpass.sock` in a 0700 folder of the user's on Linux (the CI
-check; the program checks the folder and the peer's uid). One line each way:
+check; the program checks the folder and the peer's uid, and takes only a full path
+shorter than 100 bytes, so the folder is made in the temporary folder where the
+socket's path there fits, else in `/tmp`). One line each way:
 `AICC-ASKPASS 1 <64 hex token> <prompt as hex>`, then `ok <answer as hex>` or `no`.
 Released: a config's saved password, once per ssh, at `<user>@<host>'s password: `
 for the target's user and its host (or `ssh -G`'s hostname or hostkeyalias), on a host
