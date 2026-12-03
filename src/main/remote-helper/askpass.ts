@@ -323,6 +323,8 @@ export function permissionDeniedMethods(stderr: string): string[] {
 /** A key for a target, as the configs and the machines name one. */
 const targetKey = (t: SshTarget): string => `${t.user}@${t.host}:${t.port}`
 const plainAscii = (s: string): boolean => /^[\x20-\x7e]+$/.test(s)
+/** Why a lease, or a listen, that a close() ended is given no endpoint. */
+const CLOSED_WHILE_STARTING = 'the askpass server was closed while it started'
 const okLine = (answer: string): string => `ok ${Buffer.from(answer, 'utf8').toString('hex')}\n`
 
 interface Lease {
@@ -363,8 +365,9 @@ export class AskpassBroker implements SshSignIn {
   private server: net.Server | null = null
   private listening: Promise<string> | null = null
   private dir: string | null = null
-  /** How many times close() has run: a listen started before one that
-   *  completes after it was not given to anyone to keep (listen). */
+  /** How many times close() has run. What began before one is not kept or
+   *  handed out by what finishes after it: a listen's server (listen), a
+   *  lease (lease), a dialog's answer to keep (askUser). */
   private generation = 0
   private readonly leases = new Map<string, Lease>()
   /** The machines that refused a released password, by target, with each password's fingerprint. */
@@ -470,6 +473,10 @@ export class AskpassBroker implements SshSignIn {
   }
 
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
+    // close() may run at any await below (the lookup, the jump check, the
+    // server): a lease that began before one is not handed out after it, and
+    // starts no server of its own then (the second recheck of planning #487).
+    const generation = this.generation
     if (version) this.version = version
     if (this.shortLookup) await this.shortLookup
     const key = targetKey(target)
@@ -527,12 +534,19 @@ export class AskpassBroker implements SshSignIn {
       try { jump = await this.d.jump(target) } catch { jump = null }
       if (jump !== false) return { keyOnly: jump === true ? ASKPASS_TEXT.viaJump : ASKPASS_TEXT.configUnread }
     }
+    // No endpoint to give: the note a Permission denied shows, with why.
+    const noEndpoint = (why: string): SignInAnswer => keyOnly(keyNote ?? ('password' in saved ? ASKPASS_TEXT.noEndpoint(why) : null))
+    if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
     let endpoint: string
     try {
       endpoint = await this.endpoint()
     } catch (err) {
-      return keyOnly(keyNote ?? ('password' in saved ? ASKPASS_TEXT.noEndpoint((err as Error).message) : null))
+      return noEndpoint((err as Error).message)
     }
+    // close() ran after the server was up and before this resumed: it closed
+    // that server, removed its folder and blanked the leases it knew, which
+    // this one was not among.
+    if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
     const program = this.askpassProgram(this.d.program() as string) as string
     const token = randomBytes(32).toString('hex')
     // No saved password to give, and no password answer can come (the user is
@@ -606,6 +620,9 @@ export class AskpassBroker implements SshSignIn {
 
   async close(): Promise<void> {
     const s = this.server
+    // The folder of that server, read now: a lease that starts while it closes
+    // makes a folder of its own, and that one is not this close()'s to remove.
+    const dir = this.dir
     this.server = null
     this.listening = null
     this.generation++
@@ -614,7 +631,7 @@ export class AskpassBroker implements SshSignIn {
     this.held.clear()
     for (const k of [...this.forAction.keys()]) this.forget(k)
     if (s) await new Promise<void>((resolve) => s.close(() => resolve()))
-    if (this.dir) this.removeDir(this.dir)
+    if (dir) this.removeDir(dir)
   }
 
   /** Remove a private folder of the server (off Windows), and forget it if it
@@ -671,7 +688,7 @@ export class AskpassBroker implements SshSignIn {
           // on it gets no endpoint, not one to a server that is gone.
           server.close()
           if (dir !== null) this.removeDir(dir)
-          reject(new Error('the askpass server was closed while it started'))
+          reject(new Error(CLOSED_WHILE_STARTING))
           return
         }
         this.server = server
@@ -798,13 +815,16 @@ export class AskpassBroker implements SshSignIn {
     let p = this.pending.get(heldKey)
     if (!p) {
       const ask = this.d.ask as NonNullable<AskpassDeps['ask']>
+      // An answer to a dialog that was open when close() ran is not kept for
+      // the run: close() cleared what was kept, and is not undone by it.
+      const generation = this.generation
       const asked = new Promise<string | null>((resolve) => {
         const t = setTimeout(() => resolve(null), REMOTE_SIGN_IN_WAIT_MS + 5_000)
         t.unref?.()
         Promise.resolve().then(() => ask(q)).then((r) => {
           clearTimeout(t)
           if (!r || signInAnswerProblem(r.answer) !== null) { resolve(null); return }
-          if (r.keep) this.held.set(heldKey, r.answer)
+          if (r.keep && generation === this.generation) this.held.set(heldKey, r.answer)
           resolve(r.answer)
         }, () => { clearTimeout(t); resolve(null) })
       })

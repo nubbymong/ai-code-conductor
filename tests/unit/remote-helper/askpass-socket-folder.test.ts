@@ -18,7 +18,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import * as path from 'path'
-import { ASKPASS_ENDPOINT_ENV, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, AskpassBroker, type AskpassDeps, type SignInLease } from '../../../src/main/remote-helper/askpass'
+import { ASKPASS_ENDPOINT_ENV, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type AskpassDeps, type SignInLease } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 
 const h = vi.hoisted(() => ({
@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   failChmods: 0,
   /** macOS's limit on a socket's path: sun_path holds 103 bytes and a NUL. */
   MAC_SOCKET_MAX: 103,
+  /** Called once a listen is up, just before the broker is told so (a test's own step in that gap). */
+  onReady: null as null | (() => void),
 }))
 
 vi.mock('fs', async (importOriginal) => {
@@ -79,6 +81,7 @@ vi.mock('net', async (importOriginal) => {
         if (refused) this.emit('error', Object.assign(new Error(`listen EINVAL: invalid argument ${endpoint}`), { code: 'EINVAL' }))
         else {
           this.up = true
+          h.onReady?.()
           ready()
         }
       })
@@ -110,6 +113,7 @@ afterEach(async () => {
   h.servers.length = 0
   h.failListens = 0
   h.failChmods = 0
+  h.onReady = null
 })
 
 /** A broker on macOS for a config that keeps a saved password, so a lease needs only the server. */
@@ -140,6 +144,10 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
 /** The folder mkdtemp makes n-th (from 0) in `base`, and the socket in a folder. */
 const folder = (base: string, n: number) => path.posix.join(base, `aicc-askpass-Q${String(n).padStart(5, '0')}`)
 const socket = (dir: string) => path.posix.join(dir, 'askpass.sock')
+/** The folders the first two listens make off Windows, and the note a lease gets when the broker was closed under it. */
+const dir1 = folder('/tmp', 0)
+const dir2 = folder('/tmp', 1)
+const closedNote = ASKPASS_TEXT.notSent(ASKPASS_TEXT.noEndpoint('the askpass server was closed while it started'))
 
 describe('the askpass server\'s socket off Windows: a path the askpass and the system both take', () => {
   it('a temporary folder as long as macOS CI\'s: the folder is made in /tmp, 0700, its socket listens there at a path the askpass takes, and the folder goes at close', async () => {
@@ -227,10 +235,6 @@ describe('the askpass server\'s socket off Windows: a path the askpass and the s
  * record, and the listen that was under way then ends on its own, after it.
  */
 describe('close() while the server is still starting: an older listen never undoes a newer lease\'s', () => {
-  const dir1 = folder('/tmp', 0)
-  const dir2 = folder('/tmp', 1)
-  const closedNote = ASKPASS_TEXT.notSent(ASKPASS_TEXT.noEndpoint('the askpass server was closed while it started'))
-
   it('an older listen that fails after close() does not take the newer lease\'s folder off the record or forget its server: the folder goes at close, one server serves later leases', async () => {
     const b = broker({ tmpdir: () => MAC_TMP })
     h.failListens = 1
@@ -280,5 +284,105 @@ describe('close() while the server is still starting: an older listen never undo
     await b.close()
     expect(h.servers.map((s) => s.closed)).toEqual([true, true])
     expect(h.removed).toEqual(win ? [] : [dir1, dir1, dir2])
+  })
+})
+
+/**
+ * close() while a lease is under way (the second independent recheck of planning
+ * #487, F1 and F2, and the walk of every await in lease(), endpoint(), listen()
+ * and close() after it). A lease that began before a close() is never handed out
+ * after it, and no folder or server is left that the close() did not take: the
+ * app never closes its broker, so these too are the tests' and any later caller's.
+ */
+describe('close() while a lease is under way: nothing it makes or hands out outlives it', () => {
+  /** The leases a broker holds, as the length of each one's password. */
+  const heldPasswords = (b: AskpassBroker): number[] =>
+    [...(b as unknown as { leases: Map<string, { password: string }> }).leases.values()].map((l) => l.password.length)
+  /** What a broker holds for the run, by the question each answer is for (never the answers). */
+  const heldAnswers = (b: AskpassBroker): string[] => [...(b as unknown as { held: Map<string, string> }).held.keys()]
+
+  it('a lease that starts while close() waits for the old server keeps its own folder: the old folder is removed, the new one stays and is removed once at the next close', async () => {
+    const b = broker({ tmpdir: () => MAC_TMP })
+    expect(asLease(await b.lease(T, [9, 5])).env[ASKPASS_ENDPOINT_ENV]).toBe(socket(dir1))
+    const closing = b.close()
+    const later = b.lease(T, [9, 5])
+    // Both settle before anything is asserted, so a failure leaves nothing running into the next test.
+    const [, answer] = await Promise.all([closing, later])
+    // close() removed the folder of the server it closed, not the newer lease's.
+    expect(h.removed).toEqual([dir1])
+    expect(asLease(answer).env[ASKPASS_ENDPOINT_ENV]).toBe(socket(dir2))
+    expect(h.servers.map((s) => [s.up, s.closed])).toEqual([[true, true], [true, false]])
+    // The newer folder is still on the record: the next close removes it, and then it is forgotten.
+    await b.close()
+    expect(h.removed).toEqual([dir1, dir2])
+    expect(h.servers.map((s) => s.closed)).toEqual([true, true])
+    await b.close()
+    expect(h.removed).toEqual([dir1, dir2])
+  })
+
+  it.each(['darwin', 'win32'] as const)('%s: close() runs after the listen is up and before the lease resumes: the lease gets no endpoint and none is kept, with no password in it', async (platform) => {
+    const win = platform === 'win32'
+    const b = broker({ platform, tmpdir: () => MAC_TMP, ...(win ? { program: () => 'C:\\Program Files\\AI Code Conductor\\resources\\helper\\aicc-helper.exe' } : {}) })
+    // The step in that gap: a close() queued as the listen ends, ahead of the lease's own resuming.
+    let closing: Promise<void> = Promise.resolve()
+    h.onReady = () => {
+      h.onReady = null
+      queueMicrotask(() => { closing = b.close() })
+    }
+    const answer = await b.lease(T, [9, 5])
+    await closing
+    expect(answer).toEqual({ keyOnly: closedNote })
+    // close() did its work on that server, and the lease kept nothing after it.
+    expect(h.servers).toHaveLength(1)
+    expect(h.servers[0]).toMatchObject({ up: true, closed: true })
+    expect(h.removed).toEqual(win ? [] : [dir1])
+    expect(heldPasswords(b)).toEqual([])
+  })
+
+  it('a lease that waits for its ssh configuration (a jump host check) when close() runs starts no server and makes no folder', async () => {
+    let answer: (jump: boolean) => void = () => {}
+    const b = broker({ tmpdir: () => MAC_TMP, jump: () => new Promise<boolean>((resolve) => { answer = resolve }) })
+    const waiting = b.lease(T, [9, 5])
+    await b.close()
+    answer(false)
+    expect(await waiting).toEqual({ keyOnly: closedNote })
+    // Nothing was started for the lease that close() had ended, so nothing is left for a later close().
+    expect(h.made).toEqual([])
+    expect(h.listened).toEqual([])
+    expect(h.servers).toEqual([])
+    expect(heldPasswords(b)).toEqual([])
+  })
+
+  it('a lease that waits for the askpass program\'s short name when close() runs starts no server and makes no folder', async () => {
+    const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+    const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
+    let found: (s: string) => void = () => {}
+    const b = broker({ tmpdir: () => MAC_TMP, program: () => LONG, shortPath: () => new Promise<string>((resolve) => { found = resolve }) })
+    // The lookup the start-up began; the lease waits for it.
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    const waiting = b.lease(T, [9, 5])
+    await b.close()
+    found(SHORT)
+    expect(await waiting).toEqual({ keyOnly: closedNote })
+    expect(h.made).toEqual([])
+    expect(h.listened).toEqual([])
+    expect(h.servers).toEqual([])
+    expect(heldPasswords(b)).toEqual([])
+  })
+
+  it('an answer the user types after close() is not kept for the run, though they ticked Keep: the dialog was open when close() cleared what was kept', async () => {
+    let typed: (r: { answer: string; keep: boolean }) => void = () => {}
+    const b = broker({ password: () => ({ none: true }), ask: () => new Promise((resolve) => { typed = resolve }) })
+    // The user is at that machine (its asking window), so ssh's password prompt opens a dialog.
+    b.asking(T)
+    const l = asLease(await b.lease(T, [9, 5]))
+    const prompt = Buffer.from(`${T.user}@${T.host}'s password: `, 'utf8').toString('hex')
+    const reply = b.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${prompt}`)
+    await new Promise((resolve) => setImmediate(resolve))
+    // close() runs while the dialog is open; they answer it after, with Keep ticked.
+    await b.close()
+    typed({ answer: 'typed after close', keep: true })
+    expect(await reply).toBe('no\n')
+    expect(heldAnswers(b)).toEqual([])
   })
 })
