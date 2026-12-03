@@ -98,16 +98,35 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
 /** The longest a kept line may be: one runaway line cannot fill the artifact. */
 export const EVIDENCE_LINE_MAX = 2000
 /** How much of a line is scrubbed at most (the rules' cost grows with a
- *  line's length): four times what is kept, so a value cut here is far past
- *  the part kept. */
-const SCRUB_INPUT_MAX = 4 * EVIDENCE_LINE_MAX
+ *  line's length): four times what is kept. That is no guarantee that a value
+ *  cut here is past the part kept: each credential becomes '[redacted]', so a
+ *  line this long can end up far shorter than EVIDENCE_LINE_MAX, its tail
+ *  kept. So the cut is made safe on its own (see scrubEvidence), and marked. */
+export const SCRUB_INPUT_MAX = 4 * EVIDENCE_LINE_MAX
+
+/** What a value's characters can be for the shape rules below (base64, base64
+ *  url, hex, a JWT's dots, a key's dashes). */
+const TOKEN_CHAR = /[A-Za-z0-9+/_=.~-]/
+
+/** `s` without its last run of token characters: a value the cut fell in the
+ *  middle of leaves a piece too short for any shape rule, so none of it is
+ *  kept. */
+function withoutTrailingToken(s: string): string {
+  let end = s.length
+  while (end > 0 && TOKEN_CHAR.test(s[end - 1])) end--
+  return s.slice(0, end)
+}
 
 /** `text` with every folder, user and token-shaped value of `scrub` put in
  *  its place, cut to EVIDENCE_LINE_MAX after. Folders first (the longest
  *  first, so the data dir wins over the temp folder it is in), then any user
- *  folder and the account name, then the credentials. */
+ *  folder and the account name, then the credentials. A line longer than
+ *  SCRUB_INPUT_MAX is cut there before any of that, its last run of token
+ *  characters dropped; and whichever cut was made (that one, or the one at
+ *  EVIDENCE_LINE_MAX), the line ends with '...[cut]'. */
 export function scrubEvidence(text: string, scrub: EvidenceScrub): string {
-  let out = text.slice(0, SCRUB_INPUT_MAX)
+  const inputCut = text.length > SCRUB_INPUT_MAX
+  let out = inputCut ? withoutTrailingToken(text.slice(0, SCRUB_INPUT_MAX)) : text
   const folders = scrub.folders
     .filter((f): f is { label: string; dir: string } => typeof f.dir === 'string' && f.dir.split(/[\\/]+/).filter(Boolean).length >= 2)
     .sort((a, b) => b.dir.length - a.dir.length)
@@ -115,7 +134,8 @@ export function scrubEvidence(text: string, scrub: EvidenceScrub): string {
   out = out.replace(WINDOWS_USER_FOLDER, '$1<user>').replace(POSIX_USER_FOLDER, '$1$2<user>')
   if (scrub.user && scrub.user.length >= 3) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(scrub.user)}(?![A-Za-z0-9])`, 'gi'), '<user>')
   for (const [re, to] of SECRET_RULES) out = out.replace(re, to)
-  return out.length > EVIDENCE_LINE_MAX ? `${out.slice(0, EVIDENCE_LINE_MAX)}...[cut]` : out
+  if (out.length > EVIDENCE_LINE_MAX) return `${out.slice(0, EVIDENCE_LINE_MAX)}...[cut]`
+  return inputCut ? `${out}...[cut]` : out
 }
 
 /** Main's console lines on the launch path, each with the time the test saw

@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
 import {
   LAUNCH_PATH_PREFIXES, isLaunchPathMessage, appLogRecord, scrubEvidence, launchPathMainLines, launchPathAppLog,
-  EVIDENCE_LINE_MAX, type EvidenceScrub,
+  EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, type EvidenceScrub,
 } from '../e2e/helpers/launch-evidence'
 
 const DATA = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\ccc-e2e-AbC123'
@@ -177,6 +177,53 @@ describe('the scrub on its own', () => {
     expect(out.length).toBeLessThanOrEqual(EVIDENCE_LINE_MAX + 10)
     expect(out.endsWith('...[cut]')).toBe(true)
     expect(out).not.toContain(MCP_CREDENTIAL)
+  })
+
+  describe('a line longer than the scrub reads', () => {
+    /** An unlabelled base64 value of 44 characters (33 bytes), the same every run. */
+    const planted = (n: number): string => Buffer.concat([
+      crypto.createHash('sha256').update(`planted-a-${n}`).digest(),
+      crypto.createHash('sha256').update(`planted-b-${n}`).digest(),
+    ]).subarray(0, 33).toString('base64')
+
+    /** `[pty]` and values one space apart, laid so that the cut at SCRUB_INPUT_MAX
+     *  falls `into` characters inside one of them. */
+    function lineCutInside(into: number): { line: string; values: string[] } {
+      const first = SCRUB_INPUT_MAX - into
+      const pad = (first - 6) % 45
+      const at = (first - 6 - pad) / 45
+      const values = Array.from({ length: at + 20 }, (_, n) => planted(n))
+      const line = `[pty]${' '.repeat(1 + pad)}${values.join(' ')}`
+      expect(line.slice(first, first + 44), 'the planted value is where the test says').toBe(values[at])
+      expect(line.length).toBeGreaterThan(SCRUB_INPUT_MAX)
+      return { line, values }
+    }
+
+    it('keeps no piece of the value the cut falls in, whatever is left of the line, and says it cut', () => {
+      for (const into of [1, 9, 17, 24, 31]) {
+        const { line, values } = lineCutInside(into)
+        // Each value is what the shape rule takes: a capital and a small letter in it.
+        expect(values.every((v) => /[A-Z]/.test(v) && /[a-z]/.test(v)), 'every planted value has both cases').toBe(true)
+        const out = scrubEvidence(line, SCRUB)
+        // The redactions are shorter than the keys: what is scrubbed ends well under
+        // EVIDENCE_LINE_MAX, so the output cut alone could never have hidden the tail.
+        expect(out.length - '...[cut]'.length, `${into}: the redacted line is shorter than what is kept`).toBeLessThan(EVIDENCE_LINE_MAX)
+        expect(out.endsWith(' ...[cut]'), `${into}: ends with the cut mark, after the last whole redaction: ...${out.slice(-40)}`).toBe(true)
+        const survivors: string[] = []
+        for (const v of values) for (let k = 0; k + 8 <= v.length; k++) if (out.includes(v.slice(k, k + 8))) survivors.push(`${into}: ${v.slice(k, k + 8)}`)
+        expect(survivors).toEqual([])
+      }
+    })
+
+    it('a line that is one long run keeps none of it, and says it cut', () => {
+      expect(scrubEvidence(`[pty] ${'Ab'.repeat(20_000)}`, SCRUB)).toBe('[pty] ...[cut]')
+    })
+
+    it('a line the scrub reads whole, and that stays short, is not marked', () => {
+      const line = `[pty] ${planted(1)} and some words`
+      expect(line.length).toBeLessThan(SCRUB_INPUT_MAX)
+      expect(scrubEvidence(line, SCRUB)).toBe('[pty] [redacted] and some words')
+    })
   })
 
   it('a long run of letters, with a key word in it or many, is scrubbed in bounded time', () => {
