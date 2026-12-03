@@ -130,6 +130,27 @@
  * `escape-time` of 500. The checks above are built so that a redraw
  * of any other shape stops the drag instead of being copied.
  *
+ * XTERM'S HELPER TEXTAREA IS NEVER TOUCHED: no write, no emptying, no focus, no
+ * select. It is the IME's input. xterm (CompositionHelper) sends the PTY what
+ * the textarea holds past its length at compositionstart when the composition
+ * ends, and a key the IME passes through (keydown 229) as the change it made to
+ * the value, so text a page script puts there while a composition is open is
+ * sent as typed input (shown in jsdom with the IME modelled by its DOM events: a
+ * write of the selection mid-composition sent the selected lines to the PTY).
+ * On Linux the same textarea is where xterm puts its OWN mouse selection when
+ * its drag moves the selection's end, then focuses and selects it
+ * (CoreBrowserTerminal, onLinuxMouseSelection): that is how a middle click gets
+ * the primary selection. The takeover ends xterm's drag, so on Linux the
+ * textarea keeps what xterm's drag last selected before the takeover, as xterm
+ * read it from its buffer then: rows that were on screen, never a line the
+ * drag scrolled in and never CCC's stitched text. Usually those are rows next
+ * to the anchor that the copy holds too (a short copy); it can still hold a
+ * row a later look cut from the copy, and after a drag reversed past the
+ * anchor it holds rows on the anchor's other side that the copy does not. NOT
+ * run: a real IME (the suites send its DOM events), and anything on Linux
+ * (that Chromium makes xterm's programmatic select() the primary selection,
+ * and so what a middle click pastes, is xterm's design, not shown here).
+ *
  * Free of xterm imports, like tmuxWheelScroll: the state machine takes an
  * injected host, and the installer takes the terminal structurally.
  */
@@ -190,13 +211,6 @@ export interface DragSelectHost {
    *  it; up is negative), or null when it has left the screen. Absent: a press
    *  never moves. */
   anchorMoved?(): number | null
-  /** CCC holds the selection and what a copy takes is now `text` ('' when none
-   *  of it is checked): when the takeover starts (always ''), and each time a
-   *  look has drawn the highlight again over exactly what a copy takes. For
-   *  the Linux primary selection (see `installTmuxDragSelect`). */
-  taken?(text: string): void
-  /** CCC let go of the selection it held (nothing is highlighted or copied). */
-  released?(): void
   /** The line break a copy joins lines with (xterm's: CRLF on Windows). */
   newline: string
 }
@@ -523,21 +537,6 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     clear()
   }
 
-  /** xterm's selectionText over a span of recorded lines: the first row from
-   *  the start column, a wrapped row joined to the one above it, the last row
-   *  up to the end column, a no-break space as a plain one. */
-  const spanText = (s: Point, e: Point): string => {
-    const row = (l: number): DragRow => ledger.get(l)!.row
-    const out = [sliceRow(row(s.line), s.col, s.line === e.line ? e.col : undefined)]
-    for (let l = s.line + 1; l <= e.line; l++) {
-      const r = row(l)
-      const part = sliceRow(r, 0, l === e.line ? e.col : undefined)
-      if (r.wrapped) out[out.length - 1] += part
-      else out.push(part)
-    }
-    return out.map((x) => x.replace(/\u00a0/g, ' ')).join(host.newline)
-  }
-
   /** The drag is over: the highlight is drawn again over exactly what a copy
    *  takes. A line on screen that no longer shows its recorded text is not
    *  taken; if no part of what is left can be shown, the selection goes. */
@@ -555,13 +554,8 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     }
     const span = checkedSpan()
     const shown = span ? onScreen(span.s, span.e) : null
-    if (!span || !shown) drop()
-    else {
-      light(shown)
-      // The record was just updated from this very screen, so the text of the
-      // span is what a copy takes right now (text() reads the same screen).
-      host.taken?.(spanText(span.s, span.e))
-    }
+    if (!shown) drop()
+    else light(shown)
   }
 
   /** What a copy may take right now, whatever the phase and whether or not a
@@ -618,10 +612,6 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     anchorStart = wide({ line: p.start.row, col: p.start.col })
     anchorEnd = wide({ line: p.end.row, col: p.end.col })
     phase = 'owned'
-    // Whatever xterm's own drag had put where the OS reads the selection (the
-    // Linux primary selection) was the rows as they stood before the entry:
-    // none of it is what a copy takes from here on.
-    host.taken?.('')
     focus = focusFor(pointer ?? { at: p.end, amount: 0 })
     paint()
   }
@@ -855,7 +845,6 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
   }
 
   function clear(): void {
-    const hadSelection = phase === 'owned'
     sleep()
     phase = 'none'
     held = false
@@ -877,7 +866,6 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     lastLookAt = -Infinity
     dirty = false
     changingLooks = 0
-    if (hadSelection) host.released?.()
   }
 
   return {
@@ -933,7 +921,19 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
       // line whose row shows other text, written or not yet looked at.
       const span = phase === 'owned' ? takeable() : null
       if (!span) return ''
-      return spanText(span.s, span.e)
+      const { s, e } = span
+      const row = (l: number): DragRow => ledger.get(l)!.row
+      // xterm's selectionText: the first row from the start column, a wrapped
+      // row joined to the one above it, the last row up to the end column.
+      const out = [sliceRow(row(s.line), s.col, s.line === e.line ? e.col : undefined)]
+      for (let l = s.line + 1; l <= e.line; l++) {
+        const r = row(l)
+        const part = sliceRow(r, 0, l === e.line ? e.col : undefined)
+        if (r.wrapped) out[out.length - 1] += part
+        else out.push(part)
+      }
+      // xterm's copy turns a no-break space into a plain one.
+      return out.map((x) => x.replace(/\u00a0/g, ' ')).join(host.newline)
     },
   }
 }
@@ -952,15 +952,14 @@ export interface DragSelectBuffer extends DragScreenBuffer {
   readonly cursorY: number
 }
 
-/** The slice of xterm's Terminal the installer uses. */
+/** The slice of xterm's Terminal the installer uses. Not its helper textarea: see
+ *  XTERM'S HELPER TEXTAREA IS NEVER TOUCHED at the top of this file. */
 export interface DragSelectTerminal {
   readonly element: HTMLElement | undefined
   readonly rows: number
   readonly cols: number
   readonly buffer: { readonly active: DragSelectBuffer }
   readonly modes?: { readonly mouseTrackingMode?: string }
-  /** xterm's helper textarea, where it puts its mouse selection on Linux. */
-  readonly textarea?: HTMLTextAreaElement
   getSelection(): string
   clearSelection(): void
   select?(column: number, row: number, length: number): void
@@ -999,14 +998,11 @@ export interface TmuxDragSelectHandle {
  * Wire the drag-select to a terminal and its wheel controller. A terminal
  * without the xterm calls and events it needs gets a handle that is xterm's
  * selection and nothing else.
- *
- * `linuxPrimary`: the app runs on Linux, where a middle click pastes the
- * primary selection (see below). Off, the helper textarea is never touched.
  */
 export function installTmuxDragSelect(
   term: DragSelectTerminal,
   scroller: DragSelectScroller,
-  opts: { newline?: string; linuxPrimary?: boolean } = {},
+  opts: { newline?: string } = {},
 ): TmuxDragSelectHandle {
   const el = term.element
   const select = term.select?.bind(term)
@@ -1053,44 +1049,6 @@ export function installTmuxDragSelect(
     marker?.dispose()
     marker = null
   }
-  // The Linux primary selection (what a middle click pastes). On Linux xterm
-  // copies its OWN mouse selection into its helper textarea on every move of
-  // its drag, then focuses and selects that textarea "to register it as a
-  // selection on the OS" (CoreBrowserTerminal, onLinuxMouseSelection). Once
-  // CCC takes the drag over, term.select() ends xterm's drag and xterm writes
-  // nothing there again: the textarea would keep the rows from before the entry
-  // (shown by a scratch probe: xterm 6 in jsdom with a Linux navigator.platform),
-  // and a middle click would paste them, lines that need not be in the
-  // selection at all. So CCC does what xterm would: the text a copy takes goes
-  // in the textarea when a look has drawn the highlight again, and what CCC put
-  // there goes when its selection does. Never the unchecked rows, only the
-  // checked ones, or nothing. NOT run on Linux: that the OS reads a
-  // programmatic select() of this textarea into the primary selection is
-  // xterm's own design, and an empty textarea may leave the OS selection as it
-  // was.
-  const linux = opts.linuxPrimary === true
-  /** The text CCC last put in the textarea, or null when it holds none of CCC's. */
-  let primary: string | null = null
-  const toPrimary = (text: string): void => {
-    const ta = term.textarea
-    if (!linux || !ta) return
-    primary = text
-    if (ta.value !== text) ta.value = text
-    if (text === '') return
-    // xterm focuses the textarea because the pointer is in the terminal. A look
-    // can run later, with the focus somewhere else (the command bar, a dialog):
-    // the text is brought up to date there and the focus is not taken.
-    const active = doc.activeElement
-    if (active && active !== doc.body && active !== doc.documentElement && !el.contains(active)) return
-    if (active !== ta) ta.focus({ preventScroll: true })
-    if (ta.selectionStart !== 0 || ta.selectionEnd !== text.length) ta.select()
-  }
-  /** Only what CCC put there goes: a selection xterm made since owns its own text. */
-  const fromPrimary = (): void => {
-    const ta = term.textarea
-    if (linux && ta && primary !== null && ta.value === primary) ta.value = ''
-    primary = null
-  }
   const core = createTmuxDragSelect({
     screen: () => readScreen(term.buffer.active, term.rows, term.cols),
     inCopyMode: () => scroller.inCopyMode(),
@@ -1105,8 +1063,6 @@ export function installTmuxDragSelect(
         else term.clearSelection()
       }),
     anchorMoved: () => (marker && !marker.isDisposed && marker.line >= 0 ? marker.line - pressLine : null),
-    taken: toPrimary,
-    released: fromPrimary,
     newline: opts.newline ?? '\n',
   })
   /** What CCC holds goes, and its highlight with it. */

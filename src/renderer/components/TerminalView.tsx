@@ -908,12 +908,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       keepLineSelection(term)
       // planning #512: inert unless the #85 wheel is armed (an SSH session in
       // tmux) and the remote app is not taking the mouse. Joins lines with
-      // xterm's own line break (CRLF on Windows, as xterm's copy does). On
-      // Linux it also keeps the primary selection (a middle click) on the text a
-      // copy takes: xterm writes it there itself only until the drag is taken over.
+      // xterm's own line break (CRLF on Windows, as xterm's copy does). It never
+      // touches xterm's helper textarea (the IME's input, and on Linux the
+      // primary selection): see tmuxDragSelect.ts.
       dragSelectRef.current = installTmuxDragSelect(term, tmuxWheelRef.current, {
         newline: window.electronPlatform === 'win32' ? '\r\n' : '\n',
-        linuxPrimary: window.electronPlatform === 'linux',
       })
 
       // Load WebGL renderer (Codex recommendation #2). This swaps

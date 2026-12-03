@@ -104,7 +104,7 @@ const H = vi.hoisted(() => {
     // no longer shows its checked text does.
     held: false,
     letGoOnRead: false,
-    installed: [] as Array<{ term: unknown; scroller: unknown; opts: { newline: string; linuxPrimary?: boolean } }>,
+    installed: [] as Array<{ term: unknown; scroller: unknown; opts: { newline: string } }>,
     handle: {
       selectionText: () => {
         if (drag.letGoOnRead) drag.held = false
@@ -158,7 +158,7 @@ vi.mock('../../../src/renderer/components/terminal/terminalKeybindings', () => (
   },
 }))
 vi.mock('../../../src/renderer/components/terminal/tmuxDragSelect', () => ({
-  installTmuxDragSelect: (term: unknown, scroller: unknown, opts: { newline: string; linuxPrimary?: boolean }) => {
+  installTmuxDragSelect: (term: unknown, scroller: unknown, opts: { newline: string }) => {
     H.drag.installed.push({ term, scroller, opts })
     return H.drag.handle
   },
@@ -334,17 +334,6 @@ describe('TerminalView: every copy reads the tmux drag-select\'s text (planning 
     // The #85 controller, the one the wheel steps through.
     expect(typeof (H.drag.installed[0].scroller as any).stepFromDrag).toBe('function')
     expect(H.drag.installed[0].opts.newline).toBe('\n')
-  })
-
-  it.each([
-    ['no platform at all', undefined, false],
-    ['win32', 'win32', false],
-    ['darwin', 'darwin', false],
-    ['linux', 'linux', true],
-  ] as const)('keeps the primary selection (a middle click) on the drag-select\'s text on Linux only: %s', async (_name, platform, expected) => {
-    if (platform) (window as any).electronPlatform = platform
-    await mount()
-    expect(H.drag.installed[0].opts.linuxPrimary).toBe(expected)
   })
 
   it('joins lines with CRLF on Windows, as xterm\'s own copy does there', async () => {
