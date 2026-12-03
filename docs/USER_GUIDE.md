@@ -354,24 +354,25 @@ Claude and Codex.
 - An account 2.1.1-beta.2 registered for the Codex sign-in already on this
   computer always keeps an identity of its own, because CCC cannot tell whose
   it is.
-- To change an identity later, click the round chip at the left of any account
-  row in Settings, Accounts, Claude or Codex. Its editor holds the **Name**,
+- To change an identity later, open the account's line on the **Accounts** page
+  (Accounts on the left rail), Claude or Codex, and choose **Edit** beside its
+  name. Its editor holds the **Name**,
   the **Colour** and the **Group**, and **Link another account** ties the
   account to another of your accounts, Claude or Codex (**Unlink** undoes
   it). The name, colour and group show on every linked account, and the
   colour on the account's chips everywhere. (This computer's own sign-in has
   no name field and cannot be linked.)
-- A row with sessions running on it says how many (*2 running*). When an
-  account cannot be made inactive, archived or removed because sessions use
-  it, the row names each one with **Go to**.
+- An account's line says how many tabs run on it (*2 running*). When an
+  account cannot be made inactive, archived or removed because tabs use it,
+  its line opens and names each one with **Go to**.
 - If an account's name or colour is changed both in CCC and in Claude's own
-  account list, Settings → Accounts shows both and lets you pick one (**Keep
-  this app's** or **Use Claude Code's**).
+  account list, its line on the Accounts page shows both and lets you pick one
+  (**Keep this app's** or **Use Claude Code's**).
 
 ### Managed Codex accounts and this computer's own sign-in
 
-**Managed accounts** are the ones you add with **Add Codex account** (in the
-Codex section of Settings → Accounts, or on the Set up Codex page):
+**Managed accounts** are the ones you add with **Add account** on the
+**Accounts** page (or **Add Codex account** on the Set up Codex page):
 
 - CCC creates a sign-in folder for each one inside its resources folder
   (`codex-realms/`), and Codex signs in there, so sessions never mix
@@ -379,24 +380,25 @@ Codex section of Settings → Accounts, or on the Set up Codex page):
   Codex whether the account is signed in.
 - Sign in with ChatGPT (opens your browser) or with an API key. The key goes
   to Codex, and CCC never stores it. Then name the account.
-- The menu on each account row has **Make default** (new Codex sessions use it
-  unless a config picks another account), **Make reviewer** (code reviews use
-  it; with none set, reviews use the default), **Sign in again** (not on
-  *This computer's Codex*, the row kept for a 2.1.1-beta.2 **Use this
-  sign-in**; see below), **Check
-  sign-in**, **Sign out**, **Make inactive** or **Make active**, and
-  **Archive**. Inactive and archived accounts are not offered at launch.
-  Archived accounts are listed under **Archived**, each with **Restore**,
-  except *This computer's Codex* (see below).
-- A setup you started and did not finish is listed under *Unfinished setups*,
-  with **Resume** and **Discard**.
+- Each account has a line on the **Accounts** page. Its menu (the three dots)
+  has **Make default** (new Codex sessions use it unless a config picks
+  another account), **Make reviewer** (code reviews use it; with none set,
+  reviews use the default), **Sign out** and **Archive**. Open the line for
+  **Sign in again** (not on *This computer's Codex*, the account kept for a
+  2.1.1-beta.2 **Use this sign-in**; see below), **Check sign-in**, and
+  **Make inactive** or **Make active**. Inactive and archived accounts are not
+  offered at launch. Archived accounts are listed in Settings → Accounts under
+  **Archived**, each with **Restore**, except *This computer's Codex* (see
+  below).
+- A setup you started and did not finish is listed in Settings → Accounts
+  under *Unfinished setups*, with **Resume** and **Discard**.
 
 **This computer's own sign-in** is the one the Codex CLI uses outside CCC:
 `~/.codex`, or the folder `CODEX_HOME` pointed at when CCC started.
 
 - CCC does not use it for sign-in. Since 2.1.1-beta.3 a Codex account is
   always one you add in CCC, as a Claude account is: the Set up Codex page
-  and Settings, Accounts offer only **Add Codex account**. (CCC does read the
+  and the Accounts page offer only adding a Codex account. (CCC does read the
   conversation files Codex writes there for Tokenomics; see
   [PRIVACY.md](../PRIVACY.md).)
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
@@ -517,8 +519,9 @@ signed in a different way than before cannot be picked until you confirm it
 A Codex account can also be signed in to chatgpt.com inside the app, as a
 Claude account can be to claude.ai:
 
-- **Sign in to chatgpt.com**, in the account's menu in Settings, Accounts or
-  in a Codex session's right-click menu, opens a sign-in window. It keeps the
+- **Sign in**, on the chatgpt.com row of the account's open line on the
+  Accounts page, or **Sign in to chatgpt.com** in a Codex session's
+  right-click menu, opens a sign-in window. It keeps the
   sign-in in that account's own browser storage in the app, apart from every
   other account, and nothing is copied from your own browser. The window
   closes by itself once the sign-in and your email are confirmed, and the row
@@ -663,8 +666,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   Use this sign-in in 2.1.1-beta.2).** If you chose **Use this sign-in** in
   2.1.1-beta.2, that sign-in
   is confirmed at each launch, so it never reviews, and Claude sessions are not
-  offered Codex review. Add a Codex account in Settings → Accounts, and choose
-  **Make reviewer** on it if `~/.codex` is still your default; Claude sessions
+  offered Codex review. Add a Codex account on the Accounts page, and choose
+  **Make reviewer** in its menu if `~/.codex` is still your default; Claude sessions
   started after that are offered Codex review.
 - **An `OPENAI_API_KEY` in your environment is not used by Codex sessions.**
   CCC leaves API keys in its environment out of every Codex session, so a
@@ -767,9 +770,9 @@ not show it. The conversation itself stays in Claude Code's files.
 
 ### Codex usage
 
-The **Account usage page** (the person icon on the left rail, once you have two
-or more accounts) shows every account at once, Codex beside Claude Code, as one
-grid of cards grouped In use, Not in use and Not usable now: sort by Room,
+The **Accounts** page (Accounts on the left rail) shows every account at once,
+Codex beside Claude Code, one line each, grouped In use, Not in use and Not
+usable now: sort by Room,
 Weekly or Name, and with both assistants on, show one of them. Each bar fills
 as the allowance is used and says how much is used, as claude.ai does. Each
 Codex account shows its 5-hour and weekly allowance and its plan:
