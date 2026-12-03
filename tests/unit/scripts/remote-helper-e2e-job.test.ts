@@ -286,6 +286,41 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain("codex = need('REMOTE_PASTE_CODEX')")
   })
 
+  // planning #498: Restart Claude Code on its machine, keeping the
+  // conversation, with the real Claude Code the job installed, after the
+  // paste check and its verdict, before the logind check changes logind.
+  it('then runs the restart check: the real Claude Code the job installed, its own live file, retries off, its own report that must show a pass, before the logind check', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const run = step('Run the restart check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-restart.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_RESTART_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_RESTART_CLAUDE'])
+    const check = step('Fail the restart check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-restart.json')
+    expect(at('Run the restart check on the machine')).toBeGreaterThan(at('Fail the paste check when no test ran'))
+    expect(at('Fail the restart check when no test ran')).toBeGreaterThan(at('Run the restart check on the machine'))
+    expect(at('Provision a logind that ends')).toBeGreaterThan(at('Fail the restart check when no test ran'))
+    const live = read('tests/live/remote-restart.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_RESTART_CLAUDE']) expect(live).toContain(v)
+    // The app's own launch, kind, restart and replace; the route's own decision; the never-hosts check.
+    expect(live).toContain('remoteLaunchOf(claudeRemoteLaunch, m, ')
+    expect(live).toContain("kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {})")
+    expect(live).toContain('expect(old.endAtRestart()).toBe(true)')
+    expect(live).toContain(".toEqual(['--resume', conversation])")
+    expect(live).toContain('routeSshTab({ platform: \'win32\'')
+    expect(live).toContain('checkTarget(target.host, ')
+  })
+
   // 2.1.3-beta.26 (planning #487): password sign-in through the session
   // helper, against a second sshd that takes a password and no key, after
   // the paste check and its verdict, before the upload.
@@ -485,7 +520,8 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
   })
 
   it('has a job timeout, which no step raises', () => {
-    expect(job['timeout-minutes']).toBe(30)
+    // planning #498: 40 (was 30), for the restart check's real Claude Code starts.
+    expect(job['timeout-minutes']).toBe(40)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
