@@ -527,22 +527,18 @@ mod tests {
         assert_eq!(status_for_event(&payload, env_of(&[("HOME", "/home/dev"), (STATUS_FROM_ENV, "claude")])), None);
     }
 
-    /// A folder of this test, 0700 whatever the umask.
+    /// A new, empty folder of this test, 0700 whatever the umask
+    /// (`test_folder`).
     #[cfg(unix)]
     fn folder(name: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let p = std::env::temp_dir().join(format!("aicc-codex-status-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).expect("a folder");
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).expect("its mode");
-        p
+        crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-codex-status-{name}-{}", std::process::id())))
     }
 
-    /// The session file of `home`, its day folder made.
+    /// The session file of `home`, its day folder made, each level 0700
+    /// whatever the umask (`test_folder`).
     #[cfg(unix)]
     fn file_in(home: &Path) -> PathBuf {
-        let day = home.join("sessions/2026/12/02");
-        std::fs::create_dir_all(&day).expect("the day folder");
+        let day = crate::test_folder::made(&home.join("sessions/2026/12/02"));
         day.join(format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl"))
     }
 
@@ -625,8 +621,7 @@ mod tests {
         let shared = user.join(SHARED_SESSIONS);
         let file = file_in(&user.join(".codex"));
         std::fs::write(&file, rollout()).expect("write");
-        let account = user.join(".aicc/accounts/acct-0123456789abcdef");
-        std::fs::create_dir_all(&account).expect("the account's folder");
+        let account = crate::test_folder::made(&user.join(".aicc/accounts/acct-0123456789abcdef"));
         // The account script's link: `ln -s "$HOME/.codex/sessions" "$Q/sessions"`.
         let link = account.join("sessions");
         symlink(&shared, &link).expect("the account's sessions link");

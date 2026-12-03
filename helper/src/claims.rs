@@ -219,9 +219,11 @@ mod tests {
         for off in ["tokens.id_token", "tokens.access_token", "tokens.refresh_token", "tokens.account_id", "OPENAI_API_KEY", "last_refresh"] {
             assert!(!key_allowed(off), "{off}");
         }
-        let dir = std::env::temp_dir().join(format!("aicc-claims-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a folder");
+        // 0700 whatever the umask (`test_folder`). One made while a bind
+        // beside this test has the umask at 0177 is 0600, and the write below
+        // fails in it (CI's Helper job at 2.1.3-beta.26 failed there with
+        // "Permission denied").
+        let dir = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-claims-{}", std::process::id())));
         let file = dir.join("auth.json");
         let id = token(r#"{"email":"a@b.c","exp":1767225600,"https://api.openai.com/auth":{"chatgpt_plan_type":"pro"}}"#);
         std::fs::write(&file, auth(&id).to_json()).expect("the file");

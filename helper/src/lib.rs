@@ -39,6 +39,8 @@ pub mod start;
 pub mod status;
 pub mod store;
 pub mod sudo;
+#[cfg(test)]
+mod test_folder;
 pub mod transport;
 #[cfg(unix)]
 mod umask;

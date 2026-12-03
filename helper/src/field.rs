@@ -432,16 +432,11 @@ mod tests {
         assert_eq!(object_of(&json::parse(br#"{"k":"a\"b"}"#).expect("JSON"), &["k"]).to_json(), r#"{"k":"a\"b"}"#);
     }
 
-    /// A folder of this test, its mode set outright: the lib tests share
-    /// one process and its umask.
+    /// A new, empty folder of this test, 0700 whatever the umask
+    /// (`test_folder`).
     #[cfg(unix)]
     fn folder(name: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let p = std::env::temp_dir().join(format!("aicc-field-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).expect("a folder");
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).expect("its mode");
-        p
+        crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-field-{name}-{}", std::process::id())))
     }
 
     #[cfg(unix)]
@@ -459,7 +454,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn only_a_regular_file_of_the_users_own_of_at_most_5_mib_is_read() {
-        use std::os::unix::fs::{symlink, PermissionsExt};
+        use std::os::unix::fs::symlink;
         use std::time::{Duration, Instant};
         let dir = folder("read");
         let me = crate::store::euid();
@@ -472,9 +467,7 @@ mod tests {
         symlink(&file, &link).expect("a link");
         assert_eq!(read_field(&link, key, me), Some("a@b.c".to_string()), "a link was not followed");
         assert_eq!(read_field(&link, key, me.wrapping_add(1)), None, "a link to another user's file was read");
-        let sub = dir.join("sub");
-        std::fs::create_dir(&sub).expect("a folder");
-        std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o700)).expect("its mode");
+        let sub = crate::test_folder::made(&dir.join("sub"));
         assert_eq!(read_field(&sub, key, me), None, "a folder");
         let fifo = dir.join("fifo");
         mkfifo(&fifo);

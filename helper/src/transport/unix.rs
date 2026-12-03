@@ -839,13 +839,7 @@ mod tests {
 
     #[test]
     fn a_link_or_a_file_in_place_of_the_run_folder_is_refused() {
-        let target = scratch("target");
-        fs::create_dir(&target).unwrap();
-        // Its mode set outright: the lib tests share one umask, which a bind
-        // beside this test sets to 0177 around each bind (`bind_private`),
-        // and two binds that overlap can leave it there for the rest of the
-        // run.
-        fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).unwrap();
+        let target = crate::test_folder::made(&scratch("target"));
         let link = scratch("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(prepare_run_dir(&link).is_err(), "a link to a folder");
