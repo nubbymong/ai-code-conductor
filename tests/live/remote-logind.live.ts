@@ -19,6 +19,8 @@
  * What it takes, from the environment:
  *   REMOTE_HELPER_HOSTS     the job's hosts file ({ "host": "127.0.0.1", "user": ... })
  *   REMOTE_LOGIND_PORT      the logind sshd's port
+ *   REMOTE_LOGIND_CLAUDE    the absolute path of the real Claude Code 2.1.332 the
+ *                           job installed (planning #489's review)
  *   REMOTE_HELPER_BIN       the static Linux helper, which Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
@@ -32,17 +34,27 @@
  * tab held by the anchor: its session outlives that by 15 s and more, and
  * once the tab is closed its holder and the anchor's ssh are gone; the
  * anchor's ssh ended on this computer while the tab runs: the tab ends,
- * saying why, and logind ends its holder; Remove.
+ * saying why, and logind ends its holder; (planning #489's review) a real
+ * Claude Code 2.1.332 tab held by the anchor, as the app launches an SSH
+ * Persistent one there (remoteLaunchOf, the away clock, anchored), on a
+ * config folder of the run's own pointed at probe P11's model stand-in on
+ * this computer's loopback: its prompt still reads 15 s after its start, a
+ * turn there reaches the model, and its hook events name its conversation
+ * (the package's conversationOf); then its next start, launched as a
+ * reconnect is (resumes, with that id: --resume <id>), whose first turn
+ * reaches the model carrying the earlier one; Remove.
  *
  * What it cannot reach (each named in the job's comment): a machine whose
  * logind gave the Check no answer (the runner has loginctl and logind; that
- * route is unit tested, route-persistent.test.ts), a real Claude Code or
- * Codex tab's next start carrying on its conversation (--continue, codex
- * resume <id>: unit tested, no-reattach-anchor.test.ts and
- * pty-manager-route-codex.test.ts), the app's restore of such a tab after a
- * quit (the renderer's; unit tested), a link that drops on the network with
- * no end on either computer (its end here is ssh's own, on this computer),
- * and a macOS or Windows machine (no logind).
+ * route is unit tested, route-persistent.test.ts), a real Codex tab's next
+ * start carrying on its conversation there (codex resume <id>: unit tested,
+ * pty-manager-route-codex.test.ts), a sign-in tab there (Claude Code's own
+ * sign-in needs a real account; that it is anchored is unit tested,
+ * host-accounts-launch.test.ts, and an anchored holder's life is what the
+ * tabs here show), the app's restore of such a tab after a quit (the
+ * renderer's; unit tested), a link that drops on the network with no end on
+ * either computer (its end here is ssh's own, on this computer), and a
+ * macOS or Windows machine (no logind).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -50,8 +62,11 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { RemoteMachines, logoutCleanUp, persistentNote, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { afterHashLine, execArgv, newNonce, nodeSshRunner, readHashLine, runScript, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
+import { createRequire } from 'module'
 import { RemoteHelperPty, remoteSessionId } from '../../src/main/remote-helper/session'
-import { plainTerminalLaunchOf } from '../../src/main/remote-helper'
+import { plainTerminalLaunchOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
+import { claudeRemoteConversation, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { readClaudeScreen } from '../../src/shared/claude-screen'
 import { routeSshTab } from '../../src/main/remote-helper/route'
 import { holderLabel } from '../../src/main/remote-helper/scripts'
 import { readListing, readRecord, type HolderRecord } from '../../src/main/session-helper/protocol'
@@ -67,6 +82,25 @@ const need = (name: string): string => {
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
 const note = (k: string, v: unknown) => { readings[k] = v }
+
+// planning #489's review: the real Claude Code tab and the model stand-in it is pointed at.
+const req = createRequire(__filename)
+interface StandInEvent { ev: string; t?: number; path?: string; kind?: string; run?: string | null }
+const { createModelStandIn } = req('../../helper/probes/p11-model-stand-in.cjs') as { createModelStandIn: (o: { onEvent: (e: StandInEvent) => void }) => { listen(): Promise<number>; close(): Promise<void> } }
+/** The Claude Code this check runs, and the made-up key its config approves (no secret: the stand-in takes any). */
+const CLAUDE_VERSION = '2.1.332'
+const FAKE_KEY = 'sk-ant-e2e-fake-key-not-real-0000000000'
+/** The env file the job's rc step reads in an interactive login shell (the paste check's, gone by now). */
+const ENV_FILE = '.aicc-e2e-paste-env'
+/** The run's own folder on the machine, as its shape must read before anything is removed there. */
+const HOST_DIR_RE = /^\/[A-Za-z0-9._/-]+\/aicc-logind\.[A-Za-z0-9]+$/
+const events: StandInEvent[] = []
+let standIn: { listen(): Promise<number>; close(): Promise<void> } | undefined
+let claude = ''
+let hostDir = ''
+/** The conversation the Claude Code tab's hook events named (the package's conversationOf). */
+let conversation: string | null = null
+const claudeTabs: RemoteHelperPty[] = []
 
 let target: SshTarget
 let helper: BundledLinuxHelper
@@ -153,6 +187,58 @@ async function holderOf(sid: string): Promise<HolderRecord> {
   return found!
 }
 
+const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** A file of the run's own written on the machine, private to the account. */
+function put(file: string, text: string): void {
+  const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; umask 077; cat > ${quoted(file)} && echo PUT-OK`), { input: Buffer.from(text), env: sshEnv(process.env), timeout: 60_000 })
+  if (!String(r.stdout ?? '').includes('PUT-OK')) throw new Error(`${file} was not written on the machine`)
+}
+
+/** The Claude Code tab's signals: only its hook events are read, for the conversation they name. */
+const claudeSignals: RemoteSignalDeps = {
+  toolsServed: () => false,
+  status: () => {},
+  event: (_id, e) => { const id = claudeRemoteConversation(e.payload); if (id) conversation = id },
+  serve: () => false,
+  ended: () => {},
+}
+
+/** A Claude Code tab on the machine, launched as the app launches an SSH
+ *  Persistent one there (remoteLaunchOf: its config folder, the project
+ *  folder, `resumes` and the conversation as a reconnect hands them), held
+ *  by the anchor with the away clock, as the route says for this machine. */
+function claudeTab(id: string, resumes: boolean, conv?: string) {
+  const m: RemoteMachineRecord = { ...machine, claudePath: claude, check: { ...machine.check, at: Date.now(), ok: true } }
+  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: `${hostDir}/project` } }, null, () => true, remoteSessionId(id), 120, 40, false, resumes, { configDir: `${hostDir}/config`, ...(conv ? { conversation: conv } : {}) })
+  const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'away', anchored: true, signals: claudeSignals, log })
+  claudeTabs.push(pty)
+  shown[id] = ''
+  pty.onData((x) => { shown[id] += x })
+  return { pty, plan }
+}
+
+/** The tab's holder screen, as Claude Code's screen reads it ('ready': its prompt waits). */
+async function claudeScreen(pty: RemoteHelperPty): Promise<string> {
+  const read = pty.screenRead
+  if (!read) return 'no-screen'
+  try { return readClaudeScreen((await read()).lines).screen } catch { return 'no-screen' }
+}
+
+/** The holder's screen as text, for a reading. */
+async function screenText(pty: RemoteHelperPty): Promise<string> {
+  try { return (await pty.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` }
+}
+
+/** Types a prompt as a user does (the text, then Enter a little later) and waits for the turn it starts. */
+async function turn(pty: RemoteHelperPty, text: string, run: string, what: string): Promise<void> {
+  const from = events.length
+  pty.write(text)
+  await sleep(700)
+  pty.write('\r')
+  await until(what, () => events.slice(from).some((e) => e.ev === 'request' && e.path === '/v1/messages' && e.kind === 'turn' && e.run === run), 120_000, 250)
+}
+
 beforeAll(async () => {
   const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; never?: unknown }
   target = { host: String(hosts.host), port: Number(need('REMOTE_LOGIND_PORT')), user: String(hosts.user) }
@@ -165,9 +251,42 @@ beforeAll(async () => {
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)
   machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log })
-})
+  // planning #489's review: the real Claude Code, its model stand-in, and a
+  // config folder of the run's own on the machine (onboarding done, the
+  // made-up key approved, the project trusted, the stand-in named), as the
+  // paste check seeds its own.
+  claude = need('REMOTE_LOGIND_CLAUDE')
+  if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_LOGIND_CLAUDE is the absolute path of Claude Code on the machine')
+  standIn = createModelStandIn({ onEvent: (e) => { events.push(e) } })
+  const port = await standIn.listen()
+  const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-logind.XXXXXXXX") && mkdir "$d/config" "$d/project" && cd "$d/project" && echo "$d $(pwd -P)"')
+  const [dir, real] = up.out.trim().split('\n').pop()?.split(' ') ?? []
+  if (!HOST_DIR_RE.test(dir ?? '')) throw new Error(`the run's folder was not made on the machine (exit ${up.code})`)
+  hostDir = dir
+  const project = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] }
+  put(`${hostDir}/config/.claude.json`, `${JSON.stringify({
+    hasCompletedOnboarding: true, lastOnboardingVersion: CLAUDE_VERSION, theme: 'dark', numStartups: 1, autoUpdates: false,
+    hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [FAKE_KEY.slice(-20)], rejected: [] },
+    projects: { [`${hostDir}/project`]: project, [real ?? `${hostDir}/project`]: project },
+  }, null, 2)}\n`)
+  const env = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: FAKE_KEY, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+  put(`${hostDir}/config/settings.json`, `${JSON.stringify({ env }, null, 2)}\n`)
+  const home = sshRun('printf %s "$HOME"').out.trim()
+  if (!path.posix.isAbsolute(home)) throw new Error('the machine\'s home folder did not read')
+  put(`${home}/${ENV_FILE}`, `${Object.entries(env).map(([k, v]) => `export ${k}=${quoted(v)}`).join('\n')}\n`)
+  const version = sshRun(`${quoted(claude)} --version`)
+  note('claude-version', version.out.trim())
+  if (!version.out.includes(CLAUDE_VERSION)) throw new Error(`REMOTE_LOGIND_CLAUDE is not Claude Code ${CLAUDE_VERSION}: ${version.out}`)
+}, 180_000)
 
-afterAll(() => {
+afterAll(async () => {
+  for (const pty of claudeTabs) {
+    try { pty.kill(); await Promise.race([pty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
+  }
+  if (target && HOST_DIR_RE.test(hostDir)) sshRun(`rm -rf -- ${quoted(hostDir)}`)
+  if (target) sshRun(`rm -f -- "$HOME/${ENV_FILE}"`)
+  await standIn?.close()
+  note('model-requests', events.filter((e) => e.ev === 'request').map(({ t, path: p, kind, run }) => ({ t, path: p, kind, run })))
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
     fs.writeFileSync(path.join(OUT, 'logind-readings.json'), JSON.stringify({ readings, logs, shown }, null, 2))
@@ -278,6 +397,68 @@ describe('a machine whose logind ends a login\'s processes at its end (planning 
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${sid}: the connection that holds its session on ${target.host} ended (`))).toBe(true)
     await until('logind to end the holder once its login ended', () => !holderRuns(holder!.pid, sid), 30_000, 1000)
   })
+
+  // planning #489's review (MINOR): a real Claude Code tab there, held by
+  // the anchor as an SSH Persistent tab there is (not kept), lives past P3's
+  // ten seconds, and its next start carries on its conversation by its id.
+  it('a Claude Code tab held by the anchor: its prompt still reads 15 s after its start, a turn reaches the model, and its hook events name its conversation', async () => {
+    const id = 'e2e-logind-claude'
+    const sid = remoteSessionId(id)
+    inUse = 1
+    const { pty } = claudeTab(id, false)
+    let anchor: number | undefined
+    let holder: HolderRecord | undefined
+    try {
+      try {
+        await until('Claude Code\'s prompt on the holder\'s screen', async () => (await claudeScreen(pty)) === 'ready', 120_000, 500)
+      } catch (err) {
+        note('claude-start-screen', await screenText(pty))
+        throw err
+      }
+      anchor = pty.anchorPid
+      expect(anchor, 'the anchor\'s ssh').toBeGreaterThan(0)
+      holder = await holderOf(sid)
+      await sleep(15_000)
+      expect(holderRuns(holder.pid, sid)).toBe(true)
+      expect(runsHere(anchor!)).toBe(true)
+      note('claude-after-15s', await screenText(pty))
+      expect(await claudeScreen(pty)).toBe('ready')
+      await turn(pty, 'p11 probe logind-first-1', 'logind-first-1', 'the turn to reach the model')
+      await until('a hook event to name its conversation', () => conversation !== null, 60_000, 250)
+      note('claude-conversation', conversation)
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+    }
+    await until('the anchor\'s ssh to end once the tab closed', () => !runsHere(anchor!), 30_000, 200)
+    expect(holderRuns(holder!.pid, sid)).toBe(false)
+  }, 300_000)
+
+  it('its next start carries on that conversation by its id (--resume), and its first turn reaches the model carrying the earlier one', async () => {
+    expect(conversation, 'the first tab\'s conversation').toMatch(/^[0-9a-f-]{36}$/i)
+    const id = 'e2e-logind-claude'
+    inUse = 1
+    const { pty, plan } = claudeTab(id, true, conversation!)
+    const argv = plan.spec.argv
+    note('claude-resume-argv-tail', argv.slice(argv.indexOf('--resume')))
+    expect(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2)).toEqual(['--resume', conversation])
+    expect(argv).not.toContain('--continue')
+    try {
+      try {
+        await until('Claude Code\'s prompt on the holder\'s screen', async () => (await claudeScreen(pty)) === 'ready', 120_000, 500)
+      } catch (err) {
+        note('claude-resume-screen', await screenText(pty))
+        throw err
+      }
+      // No run named in this prompt: a turn whose run is the first one's carries the earlier turn.
+      await turn(pty, 'go on', 'logind-first-1', 'the first turn of the next start to carry the earlier one')
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+    }
+  }, 300_000)
 
   it('Remove takes it away', async () => {
     const r = await machines.remove(machine.did)

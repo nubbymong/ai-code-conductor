@@ -2330,14 +2330,20 @@ jobs:
       # hold starts there is gone once its exec ended), then a Terminal only
       # tab whose holder the anchor holds: alive 15 s and more later, gone
       # with the anchor's ssh once the tab is closed, and its session ended,
-      # saying why, when the anchor's ssh is ended on this computer. What it
-      # cannot reach: a machine whose logind gave the Check no answer (the
-      # runner has loginctl and logind; that route is unit tested), a real
-      # Claude Code or Codex tab's next start carrying on its conversation
-      # there (--continue, codex resume <id>; unit tested), the app's restore
-      # of such a tab after a quit (the renderer's; unit tested), a link that
-      # drops on the network with no end on either computer, and a macOS or
-      # Windows machine (no logind).
+      # saying why, when the anchor's ssh is ended on this computer. Then
+      # (planning #489's review) a real Claude Code tab there, the one
+      # installed above, held by the anchor as an SSH Persistent tab there
+      # is: its prompt still reads 15 s after its start and a turn reaches
+      # probe P11's model stand-in; its next start resumes the conversation
+      # its hook events named, by id, and its first turn carries the earlier
+      # one. What it cannot reach: a machine whose logind gave the Check no
+      # answer (the runner has loginctl and logind; that route is unit
+      # tested), a real Codex tab's next start carrying on its conversation
+      # there (codex resume <id>; unit tested), a sign-in tab there (it needs
+      # a real account; that it is anchored is unit tested), the app's
+      # restore of such a tab after a quit (the renderer's; unit tested), a
+      # link that drops on the network with no end on either computer, and
+      # a macOS or Windows machine (no logind).
       - name: Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)
         if: ${{ !cancelled() }}
         shell: bash
@@ -2385,6 +2391,7 @@ jobs:
           REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_LOGIND_PORT: '2224'
+          REMOTE_LOGIND_CLAUDE: ${{ steps.claudebin.outputs.bin }}
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-logind.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-logind.json"
 

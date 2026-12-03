@@ -439,7 +439,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.env?.REMOTE_LOGIND_PORT).toBe('2224')
     expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
-    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_LOGIND_PORT'])
+    // planning #489's review: the real Claude Code the job installed, for the Claude Code tab there.
+    expect(run.env?.REMOTE_LOGIND_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_LOGIND_CLAUDE', 'REMOTE_LOGIND_PORT'])
     const check = step('Fail the logind check when no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
     expect(check.if).toBe('${{ !cancelled() }}')
@@ -449,7 +451,12 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Fail the logind check when no test ran')).toBeGreaterThan(at('Run the logind check on the machine'))
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the logind check when no test ran'))
     const live = read('tests/live/remote-logind.live.ts')
-    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_LOGIND_PORT']) expect(live).toContain(v)
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_LOGIND_PORT', 'REMOTE_LOGIND_CLAUDE']) expect(live).toContain(v)
+    // planning #489's review: the Claude Code tab by the app's own launch, held by the anchor, its next start by the conversation's id.
+    expect(live).toContain('remoteLaunchOf(claudeRemoteLaunch, m, ')
+    expect(live).toContain('kind: \'away\', anchored: true, signals: claudeSignals')
+    expect(live).toContain('claudeRemoteConversation(e.payload)')
+    expect(live).toContain('.toEqual([\'--resume\', conversation])')
     // The app's own Terminal only tab and the route's own decision, never a copy of them; the one-shot hold as the app's own script.
     expect(live).toContain('plainTerminalLaunchOf(id, ')
     expect(live).toContain('routeSshTab({ platform: \'win32\'')
