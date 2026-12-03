@@ -468,6 +468,214 @@ describe('createTmuxDragSelect (planning #512)', () => {
     expectLetGo()
   })
 
+  describe('a selection that has ended is still looked at (it can end on the live screen, where claude redraws rows in place)', () => {
+    /** Wheel up 6 lines, press row 3 (history line 29), drag past the bottom
+     *  until tmux is back on the live screen: lines 32..39 are on screen and
+     *  the anchor has gone off its top. Button still held past the bottom. */
+    function dragDownToLiveScreen(): void {
+      setup(lines(40))
+      wheel.handleWheel({ deltaY: -200, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      expect(tmux.oy).toBe(6)
+      keys = []
+      drag.press({ row: 3, col: 0 })
+      drag.move({ row: ROWS - 1, col: COLS }, 3)
+      vi.advanceTimersByTime(5000)
+      expect(tmux.oy).toBe(0)
+      expect(tmux.inCopy).toBe(false)
+      expect(wheel.inCopyMode()).toBe(false)
+    }
+    /** Claude redraws screen row `row` of the live screen in place: no key, no scroll. */
+    function redraw(row: number, text: string): void {
+      tmux.lines[tmux.hist + row] = text
+      tmux.shown = tmux.render()
+      drag.written()
+    }
+    /** The highlight is the copy: the copy ends with exactly the rows the
+     *  highlight covers. The highlight is read before a copy is asked for, so
+     *  it is what the look alone drew. */
+    function expectCopyIsHighlight(): void {
+      expect(drag.owned()).toBe(true)
+      const highlighted = litText()
+      expect(highlighted).not.toBe('')
+      expect(drag.text().endsWith(highlighted)).toBe(true)
+    }
+
+    it('claude redrawing a highlighted row in place after the button went up takes that row out of the highlight and the copy', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(drag.owned()).toBe(true)
+      expect(drag.text()).toBe(span(29, 39))
+      expect(litText()).toBe(span(32, 39))
+      redraw(ROWS - 1, 'spinner 2')
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      // The highlight first: only the look can have redrawn it.
+      expect(litText()).toBe(span(32, 38))
+      expectCopyIsHighlight()
+      expect(drag.text()).toBe(span(29, 38))
+      // The row it was redrawn from is nowhere; neither is the text it was redrawn to.
+      expect(drag.text()).not.toContain('line 39')
+      expect(drag.text()).not.toContain('spinner')
+    })
+
+    it('a row in the middle that is redrawn cuts the selection there, from the anchor outward', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      redraw(4, 'a reply drawn again')
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      // Lines 29..35 are still what was checked; line 36 (row 4) is not.
+      expect(litText()).toBe(span(32, 35))
+      expect(drag.text()).toBe(span(29, 35))
+    })
+
+    it('output that scrolls the live screen after the drag ended leaves no row showing what was checked: the selection goes', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(drag.text()).toBe(span(29, 39))
+      // A line feed at the bottom: every row moves up one.
+      tmux.lines.push('new output')
+      tmux.shown = tmux.render()
+      drag.written()
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expectLetGo()
+    })
+
+    it('the same when a failed check ended the drag while the button was still held on the live screen', () => {
+      setup(lines(40))
+      // Copy-mode 9 lines up; press row 5 (history line 28) and drag past the
+      // bottom, three lines a step, back to the live screen. The anchor was
+      // seen moved by the first step, the last step's lines only in place.
+      wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      expect(tmux.oy).toBe(9)
+      drag.press({ row: 5, col: 0 })
+      drag.move({ row: ROWS - 1, col: COLS }, 3)
+      vi.advanceTimersByTime(5000)
+      expect(tmux.oy).toBe(0)
+      expect(wheel.inCopyMode()).toBe(false)
+      expect(drag.text()).toBe(span(28, 39))
+      // A row redrawn under a checked line fails the check: the drag stops,
+      // and the lines the last step brought in (rows 5 to 7) go with the row.
+      redraw(ROWS - 1, 'spinner 2')
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(litText()).toBe(span(32, 36))
+      expect(drag.text()).toBe(span(28, 36))
+      // The button goes up. A later redraw of another row is looked at all the same.
+      drag.release()
+      redraw(3, 'spinner 3')
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(litText()).toBe(span(32, 34))
+      expectCopyIsHighlight()
+      expect(drag.text()).toBe(span(28, 34))
+      // Looking again at a screen that now holds still does not take the row back:
+      // a drag that a check ended only ever loses rows (nothing is tracked any more).
+      for (let i = 0; i < 4; i++) {
+        drag.written()
+        vi.advanceTimersByTime(SETTLE_MS * 4)
+      }
+      expect(litText()).toBe(span(32, 34))
+      expect(drag.text()).toBe(span(28, 34))
+    })
+
+    it('a copy taken the moment after a redraw, before the look is due, never takes the row it redrew', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      redraw(ROWS - 1, 'spinner 2')
+      // No time has passed: the look after a quiet screen is not due yet.
+      expect(drag.text()).toBe(span(29, 38))
+      expect(litText()).toBe(span(32, 38))
+    })
+
+    it('a view that holds still (copy-mode) is left whole by writes that change none of its rows', () => {
+      setup(lines(40))
+      drag.press({ row: 5, col: COLS })
+      drag.move({ row: 0, col: 0 }, -3)
+      vi.advanceTimersByTime(10_000)
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(tmux.inCopy).toBe(true)
+      const text = drag.text()
+      const shown = lastLit()
+      expect(text).toBe(span(1, live(5)))
+      // tmux redraws something else (its status line): every row is as it was.
+      drag.written()
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(drag.owned()).toBe(true)
+      expect(drag.text()).toBe(text)
+      expect(lastLit()).toEqual(shown)
+      // On screen: lines 1..7 (the view is at the top of the history; the anchor is off its bottom).
+      expect(litText()).toBe(span(1, ROWS - 1))
+      // A copy that finds nothing written since the look reads nothing and draws nothing.
+      const drawn = lit.length
+      expect(drag.text()).toBe(text)
+      expect(drag.text()).toBe(text)
+      expect(lit.length).toBe(drawn)
+    })
+
+    it('a row that was redrawn does not come back when its text does: the record only ever shrinks', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      const original = tmux.lines[tmux.hist + ROWS - 1]
+      redraw(ROWS - 1, 'spinner 2')
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(litText()).toBe(span(32, 38))
+      redraw(ROWS - 1, original)
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(litText()).toBe(span(32, 38))
+      expect(drag.text()).toBe(span(29, 38))
+    })
+
+    it('the look sends no key and leaves no timer behind', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      const sent = keys.length
+      redraw(ROWS - 1, 'spinner 2')
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(litText()).toBe(span(32, 38))
+      expect(drag.text()).toBe(span(29, 38))
+      expect(vi.getTimerCount()).toBe(0)
+      vi.advanceTimersByTime(60_000)
+      expect(keys.length).toBe(sent)
+    })
+
+    it('a redraw in pieces is read once it has gone quiet: a row erased and written again as it was stays in the selection', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      const last = ROWS - 1
+      const original = tmux.lines[tmux.hist + last]
+      // Erased, half written 50 ms later, whole 50 ms after that: no pause of SETTLE_MS between pieces.
+      redraw(last, '')
+      vi.advanceTimersByTime(50)
+      redraw(last, original.slice(0, 3))
+      vi.advanceTimersByTime(50)
+      redraw(last, original)
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      expect(litText()).toBe(span(32, 39))
+      expect(drag.text()).toBe(span(29, 39))
+    })
+
+    it('under steady output the screen is still looked at, at least every MAX_WAIT_MS', () => {
+      dragDownToLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      // The last row redrawn every 20 ms, never quiet for SETTLE_MS.
+      for (let i = 0; i < 40; i++) {
+        redraw(ROWS - 1, `spinner ${i}`)
+        vi.advanceTimersByTime(20)
+      }
+      // 800 ms of steady output: far past MAX_WAIT_MS, so the row has been looked at and dropped.
+      expect(litText()).toBe(span(32, 38))
+      expect(drag.text()).toBe(span(29, 38))
+    })
+  })
+
   it('a screen that changes size mid-drag stops the drag and lets the selection go (tmux redraws the whole pane)', () => {
     setup(lines(60))
     drag.press({ row: 5, col: COLS })

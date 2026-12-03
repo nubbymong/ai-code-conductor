@@ -68,20 +68,39 @@
  * second look), a copy may be shorter than the highlight; it is never
  * different text.
  *
+ * AFTER THE DRAG HAS ENDED the screen is still looked at. A selection that ends
+ * on the live screen (a drag down past the bottom, where tmux leaves
+ * copy-mode) sits under rows the remote app redraws in place (a spinner, a
+ * timer, a reply drawn again) and xterm keeps its highlight on the same cells
+ * without a word; a copy that kept the text it had checked would then take
+ * rows the screen no longer shows. So each write wakes one look, once the
+ * screen has been quiet for SETTLE_MS (at the latest MAX_WAIT_MS after the first
+ * unread write), and a copy reads the screen first when a write has landed
+ * since. The look is the same one that ended the drag (`finish`): it reads, it
+ * sends no key, it runs on no repeating timer, and a row that no longer shows
+ * its recorded text leaves both the highlight and the copy for good (it never
+ * comes back if the text returns). A line feed that scrolls the screen moves
+ * every row under the record and reads the same way: the selection goes. Where
+ * the view holds still (copy-mode: expected, and listed below as something
+ * only a live host can show) the look changes nothing.
+ *
  * THE WATCHDOG. Keys go out only while the button is held past an edge, one
  * step at a time: a step waits for its redraw (or STEP_TIMEOUT_MS) before the
  * next. Letting go, the window losing focus or going hidden, typing, a reset, a
  * disarm or a resize ends the stepping. After that the one key that can still go out is
  * the leave key for an entry that was already out and fails its check (at
  * most STEP_TIMEOUT_MS later, once); nothing is ever sent on a repeating timer.
+ * The look after the drag has ended sends no key at all.
  *
  * WHAT ONLY A LIVE HOST CAN SHOW. tmux's copy-mode redraw shape (that a
  * scroll-up redraws as the screen moved down with the marker on row 0), how
  * far apart the redraws of one step's keys arrive, that the view holds still
  * while claude writes during a drag, that a redraw does not reach xterm with
  * a gap longer than SETTLE_MS in the middle of it, that output scrolls the
- * pane in a way an xterm marker follows, and that the step pacing works at the
- * default `escape-time` of 500. The checks above are built so that a redraw
+ * pane in a way an xterm marker follows, that claude redrawing the live screen
+ * after a down-drag has settled leaves the highlight and the copy as the look
+ * after it expects, and that the step pacing works at the default
+ * `escape-time` of 500. The checks above are built so that a redraw
  * of any other shape stops the drag instead of being copied.
  *
  * Free of xterm imports, like tmuxWheelScroll: the state machine takes an
@@ -284,8 +303,9 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
   let held = false
   /** A check failed: no more keys, no more tracking. */
   let frozen = false
-  /** Let go and every line on screen checked: the selection is final, and
-   *  nothing is read or sent for it again. */
+  /** Let go and every line on screen checked: the selection is final, no key
+   *  is sent for it again, and the screen is only looked at when it is written
+   *  to (see `ended`). */
   let settled = false
   /** This press stays xterm's (the screen moved under the entry, or the
    *  pressed line left the screen). */
@@ -440,6 +460,10 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     return true
   }
 
+  /** The drag is over (a check failed, or it was let go with every line
+   *  checked) and the selection is held: it is only looked at again. */
+  const ended = (): boolean => frozen || settled
+
   /** Nothing highlighted and nothing held. */
   const drop = (): void => {
     host.highlight(0, 0, 0)
@@ -451,6 +475,8 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
    *  taken; if no part of what is left can be shown, the selection goes. */
   const finish = (): void => {
     const snap = host.screen()
+    // Read now: whatever was written before this is in `snap`.
+    dirty = false
     if (snap.length !== rows || (snap[0]?.cells.length ?? 0) !== cols) {
       drop()
       return
@@ -465,9 +491,9 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     else light(shown)
   }
 
-  /** A check failed: no more keys, no more looks; the lines whose only
-   *  evidence was a look in place go, since the redraw that failed may have
-   *  been drawing them. */
+  /** A check failed: no more keys, no more tracking (what is left is looked at
+   *  again like any ended selection); the lines whose only evidence was a look
+   *  in place go, since the redraw that failed may have been drawing them. */
   const fail = (): void => {
     frozen = true
     pending = null
@@ -692,11 +718,17 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
       if (held) begin()
       return
     }
-    if (frozen || settled || (phase !== 'entering' && phase !== 'owned')) return
+    if (phase !== 'entering' && phase !== 'owned') return
     const t = Date.now()
     // A redraw in progress: wait for it to go quiet, but not forever.
     if (t - lastWriteAt < SETTLE_MS && t - lastLookAt < MAX_WAIT_MS) {
       wake(Math.min(lastWriteAt + SETTLE_MS, lastLookAt + MAX_WAIT_MS) - t)
+      return
+    }
+    if (ended()) {
+      // Only a look: the rows that no longer show their record leave the
+      // selection. No key, and nothing left to wake it until the next write.
+      if (dirty) finish()
       return
     }
     const waiting = pending ?? entry
@@ -790,7 +822,10 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     },
     written() {
       lastWriteAt = Date.now()
-      if (frozen || settled || (phase !== 'entering' && phase !== 'owned')) return
+      if (phase !== 'entering' && phase !== 'owned') return
+      // An ended selection is looked at again after a quiet screen, and at the
+      // latest MAX_WAIT_MS after the first write it has not looked at yet.
+      if (ended() && !dirty) lastLookAt = lastWriteAt
       dirty = true
       wake(SETTLE_MS)
     },
@@ -798,6 +833,9 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     owned: () => phase === 'owned',
     dragging: () => held && (phase === 'entering' || phase === 'owned'),
     text() {
+      // A write since the last look may have redrawn a row under an ended
+      // selection: read the screen before a copy takes anything.
+      if (phase === 'owned' && ended() && dirty) finish()
       const span = phase === 'owned' ? checkedSpan() : null
       if (!span) return ''
       const { s, e } = span

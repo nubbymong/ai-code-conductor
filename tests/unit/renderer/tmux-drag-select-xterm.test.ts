@@ -328,6 +328,53 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
     expect(await copy()).toBe(span(tmux.hist - 9 + 2, live(ROWS - 1)))
   })
 
+  it('claude redrawing the live screen after a down-drag has settled: the row it redrew leaves the highlight and the copy together', async () => {
+    open(lines(60))
+    wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(500)
+    expect(tmux.oy).toBe(9)
+    keys = []
+    press(1, 2 * CELL_H + 8)
+    moveTo(100, ROWS * CELL_H + 40)
+    vi.advanceTimersByTime(4000)
+    expect(tmux.oy).toBe(0)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+    // Settled on the live screen: lines 50..59 on screen, the anchor (line 43) off its top.
+    expect(term.getSelection()).toBe(span(50, 59))
+    // Claude draws the last row again in place: no key, no scroll, and xterm
+    // keeps its highlight on the same cells without a selection change.
+    tmux.lines[tmux.lines.length - 1] = 'spinner 2'
+    term.write(`\x1b[${ROWS};1Hspinner 2\x1b[K`)
+    flush()
+    vi.advanceTimersByTime(SETTLE_MS * 4)
+    expect(term.getSelection()).toBe(span(50, 58))
+    const text = await copy()
+    expect(text).toBe(span(43, 58))
+    expect(text).not.toContain('spinner')
+  })
+
+  it('output that scrolls the live screen after a down-drag has settled leaves nothing highlighted and nothing to copy', async () => {
+    open(lines(60))
+    wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+    vi.advanceTimersByTime(500)
+    keys = []
+    press(1, 2 * CELL_H + 8)
+    moveTo(100, ROWS * CELL_H + 40)
+    vi.advanceTimersByTime(4000)
+    letGo()
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+    expect(term.getSelection()).toBe(span(50, 59))
+    // A line feed at the bottom of the live screen: every row moves up one.
+    tmux.lines.push('new output')
+    term.write(`\x1b[${ROWS};1H\r\nnew output`)
+    flush()
+    vi.advanceTimersByTime(SETTLE_MS * 4)
+    expect(term.getSelection()).toBe('')
+    expect(await copy()).toBeUndefined()
+    expect(handle.selectionText()).toBe('')
+  })
+
   it('a step still out when the button goes up moves the view, not the selection, and the selection stays', async () => {
     open(lines(60))
     press(...rowEnd(5))
