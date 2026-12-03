@@ -133,14 +133,19 @@ What changed (renderer only; nothing in src/main, ssh-tmux.ts or tmux-wheel.ts):
     its selected range and the focus stay as xterm's drag left them, and nothing writes, focuses
     or selects it. The watch on the textarea is installed BEFORE the press the drag accepts, so
     a touch at the press is in the log too (it was installed after the press before, and a
-    mutant that emptied the textarea at the press survived). It counts a touch only when a
-    `src/renderer` frame is on the stack, because xterm itself focuses the textarea on a press
-    (shown by the stack: xterm's own mousedown listener, no CCC frame), and so a focus CCC makes
-    through xterm's own `focus()` still counts. A composition opened after the takeover and
-    ended after the look that ends the drag sends the PTY only the composed character; a key
-    the IME passes through after the drag has ended reaches the PTY as itself. Each is red under a mutant that writes, empties,
-    focuses or selects the textarea: at the press the drag accepts (also through xterm's own
-    `focus()`), while the button is held, or on letting go.
+    mutant that emptied the textarea at the press survived). The log has NO filter on who made
+    a touch, and the test asserts the exact list: xterm's own focus on the press, then the
+    focus, value and select of the stand-in for xterm's Linux write, and nothing after. An
+    earlier version kept only touches with a `src/renderer` frame on the stack; it was blind to
+    a touch scheduled from a timer (no CCC frame is on the stack when it runs), and it went
+    blind altogether if the runner named its frames differently, with all tests still green.
+    If xterm ever stops focusing the textarea on a press, the exact list fails visibly, which
+    is the safe direction. A composition opened after the takeover and ended after the look
+    that ends the drag sends the PTY only the composed character; a key the IME passes
+    through after the drag has ended reaches the PTY as itself. Each is red under a mutant
+    that writes, empties, focuses or selects the textarea: at the press the drag accepts (also
+    through xterm's own `focus()`), while the button is held, on letting go, or from a timer
+    scheduled on letting go.
     NOT run, and not claimed: a real IME (only its DOM events, in jsdom); anything on Linux,
     including that Chromium makes xterm's programmatic `select()` the primary selection (xterm's
     design and comment). Left as xterm's own (upstream, not the drag-select's): while xterm's own

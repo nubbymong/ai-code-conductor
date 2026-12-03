@@ -649,19 +649,13 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       const ta = term.textarea!
       return { value: ta.value, start: ta.selectionStart, end: ta.selectionEnd, focused: document.activeElement === ta }
     }
-    /** True when the code running now was called from CCC's renderer source (a frame under
-     *  src/renderer on the stack), directly or through xterm's own API (term.focus()).
-     *  xterm's own handlers, the test and jsdom have no such frame: xterm itself focuses
-     *  the textarea on a press, and xtermWritesPrimary() stands in for its Linux write. */
-    const calledFromCcc = (): boolean => {
-      const limit = Error.stackTraceLimit
-      Error.stackTraceLimit = 80
-      const stack = new Error().stack ?? ''
-      Error.stackTraceLimit = limit
-      return /[\\/]src[\\/]renderer[\\/]/.test(stack)
-    }
-    /** Every write, focus or selection CCC makes on the textarea from now on. Installed
-     *  before the press, so a touch at the press the drag accepts is in the log too. */
+    /** Every write, focus or selection on the textarea from now on, whoever makes it, with
+     *  no filter: a filter on who called (a stack check) was blind to a touch scheduled
+     *  from a timer, and to a change in how the runner names its frames. Installed before
+     *  the press, so a touch at the press the drag accepts is in the log too. The log holds
+     *  xterm's own touches as well (it focuses the textarea on a press, and
+     *  xtermWritesPrimary() stands in for its Linux write), so the test asserts the exact
+     *  list. */
     function watchTextarea(): string[] {
       const ta = term.textarea!
       const log: string[] = []
@@ -674,7 +668,7 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
             return d.get!.call(this)
           },
           set(v: unknown) {
-            if (calledFromCcc()) log.push(`${key}=${String(v)}`)
+            log.push(`${key}=${String(v)}`)
             d.set!.call(this, v)
           },
         })
@@ -682,7 +676,7 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       for (const key of ['focus', 'blur', 'select', 'setSelectionRange', 'setRangeText'] as const) {
         const fn = ta[key] as (...a: unknown[]) => unknown
         ;(ta as unknown as Record<string, unknown>)[key] = (...a: unknown[]) => {
-          if (calledFromCcc()) log.push(key)
+          log.push(key)
           return fn.apply(ta, a)
         }
       }
@@ -732,8 +726,10 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       const before = textarea()
       const rows = span(live(2), live(5))
       expect(before).toEqual({ value: rows, start: 0, end: rows.length, focused: true })
-      // The press the drag accepts and the first move are CCC's own: they touched nothing.
-      expect(touched).toEqual([])
+      // xterm's own touches so far (its focus on the press, then its stand-in Linux write):
+      // the press the drag accepts and the first move add nothing to them.
+      const xtermOwn = ['focus', `value=${rows}`, 'focus', 'select']
+      expect(touched).toEqual(xtermOwn)
       moveTo(100, -40)
       vi.advanceTimersByTime(1200)
       expect(handle.owned()).toBe(true)
@@ -754,7 +750,7 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
       handle.clear()
       expect(handle.owned()).toBe(false)
       expect(textarea()).toEqual(before)
-      expect(touched).toEqual([])
+      expect(touched).toEqual(xtermOwn)
     })
 
     it('a composition opened after the takeover and ended after the look that ends the drag sends the PTY only what was composed', () => {
