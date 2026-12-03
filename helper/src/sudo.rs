@@ -257,8 +257,8 @@ fn print_for_sudo(mut secret: Vec<u8>) -> ExitCode {
 
 /// planning #488's review: the app gave no password, so the asker asks in
 /// the terminal, as an ordinary askpass on a terminal does (`tty::ask`); with
-/// none to ask in, it exits 1 with nothing printed, and sudo counts a failed
-/// try.
+/// none to ask in, it exits 1 with nothing printed, so sudo is given no
+/// password (the original sudo then stops asking).
 fn from_the_terminal(prompt: &str) -> ExitCode {
     match ask_the_terminal(prompt) {
         Some(line) => print_for_sudo(line),
