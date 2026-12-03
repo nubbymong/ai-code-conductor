@@ -40,6 +40,8 @@ pub mod status;
 pub mod store;
 pub mod sudo;
 pub mod transport;
+#[cfg(unix)]
+mod umask;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(windows)]
