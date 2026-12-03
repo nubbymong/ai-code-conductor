@@ -40,3 +40,17 @@ Escape through the page's own guard, the quiet Sign in again waiting for another
 machines keeping "sign-in" whole, and a Codex line never handed the profile rename). 25 mutants, all
 red, every file restored byte-identical. Four older pins that held the old wording moved with the
 words.
+
+Third review (head 9dee5273d): the sentences that still put a Codex line's actions in its menu (a
+Codex line's menu holds Make default, Make reviewer, Sign out of Codex and, once the account is
+inactive, Archive; Sign in again, Check sign-in and Make active or inactive are on the open line),
+the Add account button's name, the three Codex tips whose button opened Settings instead of the
+Accounts page, and one sweep of every surface the branch touches. The sweep also found the remote
+sessions note in Settings still sending the reader to an account's card on the retired Account usage
+page (a machine's sign-in is on the Machines page), the usage-limit hint naming that page's view,
+and the Hello Codex drawing's old button label. Two tests the page had left red, which the earlier
+rounds' affected-test sets never ran, are fixed: settings-footer-bars (the Settings Add account
+button is gone; the refusal sentence is now held by the page's own test) and training-steps (the
+Accounts card is the 26th and a 2.1.3 card). Mutants: 27, all red, every file restored
+byte-identical. The beta.26 changelog entry, PRIVACY.md and the Account usage training label stay
+as they are until the beta.27 cut.
