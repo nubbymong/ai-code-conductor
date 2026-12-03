@@ -347,11 +347,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
   useEffect(() => {
     if (!ssh) return
-    return window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
-      // planning #489's review: how the session helper holds the session its
-      // start started (any other flow state, the usual path's, says neither).
+    // planning #489's review: how the session helper holds the session its
+    // start started (any other flow state, the usual path's, says neither).
+    const noteHold = (msg: { state: string; nothing?: true; anchored?: true; noReattach?: true }) => {
       const through = msg.state === SSH_THROUGH_HELPER && msg.nothing !== true
       noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true } : {})
+    }
+    let pushed = false
+    let cancelled = false
+    const off = window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
+      pushed = true
+      noteHold(msg)
       // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.
       if (msg.kept) { markKeptByHelper(sessionId, msg.kept.did); return }
       if (msg.state !== 'claude-running') return
@@ -369,6 +375,19 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         try { terminalRef.current?.focus() } catch { /* ignore */ }
       })
     })
+    // planning #489's recheck (F5): main's catch-up answer carries the hold
+    // too (remoteHelperFlowState), for a view that missed its start's push (a
+    // renderer reload); a push that lands first wins, as in the overlay.
+    const bridge = window.electronAPI.ssh
+    if (typeof bridge.getState === 'function') {
+      bridge.getState(sessionId)
+        .then((cur) => { if (!cancelled && !pushed && cur?.state) noteHold(cur) })
+        .catch(() => { /* not known: its next push says it */ })
+    }
+    return () => {
+      cancelled = true
+      off()
+    }
   }, [sessionId, ssh, updateSession])
 
   // Restore terminal focus when the WINDOW regains focus (#145).

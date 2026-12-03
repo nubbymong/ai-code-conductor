@@ -10,6 +10,10 @@
  *  - a marked SSH session's spawn carries remoteVia 'helper', so main never
  *    starts it on the usual SSH path (tmux would start a second CLI beside the
  *    one its holder keeps); an unmarked one's, and a local one's, carry none.
+ *  - planning #489's recheck (F5): main's catch-up answer (ssh.getState)
+ *    gives how the helper holds the session to a view that missed its
+ *    start's push (a renderer reload); a push that lands first wins, and a
+ *    view gone by the answer takes nothing.
  *
  * Each case is red with its TerminalView line taken out.
  */
@@ -155,6 +159,10 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise
 /** The flow-state callback the view listening now gave main. */
 let flowState: ((msg: { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) | null = null
 let fireExit: ((code: number) => void) | null = null
+type FlowMsg = { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }
+/** planning #489's recheck (F5): main's answer to the catch-up ask (ssh.getState),
+ *  given at once unless the test holds the answers back (held). */
+const catchUp = { answer: { state: 'connecting' } as FlowMsg, hold: false, held: [] as Array<(v: FlowMsg) => void> }
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
 ;(globalThis as any).window.electronAPI = {
@@ -169,6 +177,7 @@ let sendData: ((data: string) => void) | null = null
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: {
+    getState: vi.fn((_id: string) => (catchUp.hold ? new Promise<FlowMsg>((resolve) => { catchUp.held.push(resolve) }) : Promise.resolve(catchUp.answer))),
     onSessionInfo: vi.fn(() => () => {}),
     onFlowState: vi.fn((_id: string, cb: (msg: { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => { flowState = cb; return () => { if (flowState === cb) flowState = null } }),
   },
@@ -227,6 +236,9 @@ beforeEach(() => {
   spawn.mockClear()
   settles.length = 0
   flowState = null
+  catchUp.answer = { state: 'connecting' }
+  catchUp.hold = false
+  catchUp.held.length = 0
   H.updates.length = 0
   H.spawned.clear()
   H.tokens.clear()
@@ -298,6 +310,40 @@ describe('the mark of a tab the session helper keeps, between main and the rende
     await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, anchored: true }) })
     expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteAnchored: true, remoteNotKept: undefined } })
     expect(saved.count).toBe(0)
+  })
+
+  // planning #489's recheck (F5): a view that missed its start's push (a
+  // renderer reload) takes the hold from main's catch-up answer.
+  it('main\'s catch-up answer gives the hold to a view that missed the push: held by a connection, not kept', async () => {
+    catchUp.answer = { state: SSH_THROUGH_HELPER, anchored: true, noReattach: true }
+    mount(sshSession(), true)
+    await settle()
+    expect(H.updates).toContainEqual({ id: 's-1', patch: { remoteAnchored: true, remoteNotKept: true } })
+    expect(saved.count).toBe(0)
+  })
+
+  it('a push that lands before the catch-up answer wins; a view gone by the answer takes nothing', async () => {
+    catchUp.hold = true
+    mount(sshSession(), true)
+    await settle()
+    expect(catchUp.held.length).toBeGreaterThan(0)
+    await act(async () => { flowState!({ state: SSH_THROUGH_HELPER, anchored: true }) })
+    expect(H.updates).toEqual([{ id: 's-1', patch: { remoteAnchored: true, remoteNotKept: undefined } }])
+    H.updates.length = 0
+    // An answer from before the push, which would say it is not kept as well.
+    await act(async () => { for (const r of catchUp.held.splice(0)) r({ state: SSH_THROUGH_HELPER, anchored: true, noReattach: true }) })
+    await settle()
+    expect(H.updates).toEqual([])
+    // Another view, gone before main answers.
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    mount(sshSession(), true)
+    await settle()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await act(async () => { for (const r of catchUp.held.splice(0)) r({ state: SSH_THROUGH_HELPER, anchored: true, noReattach: true }) })
+    await settle()
+    expect(H.updates).toEqual([])
   })
 
   it('a flow-state push with no kept machine marks nothing', async () => {
