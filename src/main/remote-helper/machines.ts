@@ -179,7 +179,8 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  is yes and the user is not in KillExcludeUsers; `off` when it is no, or the
  *  user is excluded; `unknown` on a record no Check of this build wrote (no
  *  logind field: a Check mends it); `unread` when this build's Check read
- *  nothing (no loginctl there, or no logind: no Check changes it). Only `off`
+ *  nothing (no loginctl there, no logind, or an ssh login that is no logind
+ *  session, as from an sshd set to UsePAM no). Only `off`
  *  lets an SSH Persistent tab's session outlive its connection there
  *  (route.ts); from planning #489 such a tab goes through the helper not
  *  kept on an `on` or `unread` machine, and every tab's holder there starts
@@ -205,7 +206,7 @@ export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user'>):
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
   const notKept = 'SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation.'
   if (c === 'on') return `${notKept} Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
-  if (c === 'unread') return `${notKept} Its last check got no answer from logind (no loginctl there, or no logind).`
+  if (c === 'unread') return `${notKept} Its last check got no answer from logind (no loginctl there, no logind, or its ssh logins are not logind sessions).`
   return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
 }
 

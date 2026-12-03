@@ -200,7 +200,7 @@ describe('logind as the last Check read it', () => {
   })
   it('a Check that read nothing from logind is never told to press Check again', () => {
     const note = persistentNote({ user: 'dev', logind: { kill: '', exclude: '', linger: '' } })
-    expect(note).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its last check got no answer from logind (no loginctl there, or no logind).')
+    expect(note).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its last check got no answer from logind (no loginctl there, no logind, or its ssh logins are not logind sessions).')
     expect(note).not.toContain('Press Check')
     expect(note).not.toContain('usual SSH path')
   })
