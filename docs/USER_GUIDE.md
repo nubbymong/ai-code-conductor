@@ -171,6 +171,22 @@ instance of it. You can run many sessions from the same config.
   the machine's ssh server changes that answer. A machine last checked by an
   older version of the app, which did not read logind, keeps SSH Persistent
   tabs on the usual SSH path until you press Check.
+- **Restart Claude Code (or Codex) on its machine.** A Claude Code or Codex
+  session through the session helper has a **Restart** menu at the right of
+  its status strip. **Restart** restarts the tab as before: an SSH Persistent
+  tab attaches to its session there again, as it runs. **Restart Claude Code
+  on** the machine (**Restart Codex** for a Codex session; the item names the
+  machine) ends that program on the machine and starts it again on the same
+  conversation (by its id, or the newest one in the folder when none was
+  named yet), with the tab's account, folder, model and partner terminal
+  kept, so an update it installed there applies. When Claude Code there shows
+  *Update installed* and *restart to apply*, the strip offers that in one
+  click. Codex says an update is available and asks for it to be installed
+  first, which a restart does not do: install it on the machine, then choose
+  **Restart Codex**. The machine's card on the Machines page names the
+  versions of Claude Code and of Codex its last Check found there (press
+  Check after an update to see the new one); it only shows them, and nothing
+  on the card installs or updates either.
 
 ### Naming the work in each window (rename)
 

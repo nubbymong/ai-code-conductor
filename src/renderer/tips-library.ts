@@ -1743,6 +1743,23 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // planning #498: Restart Claude Code (or Codex) on its machine, from a tab through the helper.
+    id: 'tip.restart-on-machine',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 23,
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Apply a CLI update on another machine',
+        title: 'Restart the CLI on Its Machine',
+        body: 'A Claude Code or Codex session that runs on a Linux machine through the session helper (a preview, off by default) has a **Restart** menu in its status strip. **Restart** restarts the tab as before: an SSH Persistent tab attaches to its session there again, as it runs. **Restart Claude Code on** the machine (or **Restart Codex**) ends that program on the machine and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept, so an update it installed there applies.\n\nWhen Claude Code there shows **Update installed** and restart to apply, the strip offers it in one click. The machine\'s card on the **Machines** page names the versions its last Check found.',
+        focusHint: 'A tab through the session helper -- the Restart menu at the right of its status strip',
+      },
+    },
+  },
+
+  {
     id: 'tip.remote-account-sign-in',
     category: 'advanced',
     complexity: 'intermediate',
