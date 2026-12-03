@@ -363,6 +363,27 @@ describe('a Check reads the version of Claude Code there', () => {
   })
 })
 
+// planning #498: the Machines card shows the versions of Claude Code and of
+// Codex the last Check found there (shown only: no install or update).
+describe('the Machines card names the CLIs\' versions the last Check found', () => {
+  it('both, from the record, through the records file', async () => {
+    const store = memoryStore()
+    const m = await added(new FakeSsh(host({}, { ...CODEX_PROBE, 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': '2.1.332 (Claude Code)' })), store)
+    expect(m.views(() => SHA)[0]).toMatchObject({ claudeVersion: '2.1.332', codexVersion: '0.157.1' })
+    const again = machinesOn(new FakeSsh(host()), { read: store.read, write: () => {} })
+    expect(again.views(() => SHA)[0]).toMatchObject({ claudeVersion: '2.1.332', codexVersion: '0.157.1' })
+  })
+
+  it('one the Check did not find, or whose version did not read, is not named', async () => {
+    const claudeOnly = (await added(new FakeSsh(host({}, { 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': '2.1.332 (Claude Code)' })))).views(() => SHA)[0]
+    expect(claudeOnly.claudeVersion).toBe('2.1.332')
+    expect('codexVersion' in claudeOnly).toBe(false)
+    const garbled = (await added(new FakeSsh(host({}, { ...CODEX_PROBE, 'il-claude': '/home/dev/.local/bin/claude', 'il-claude-version': 'command not found' })))).views(() => SHA)[0]
+    expect('claudeVersion' in garbled).toBe(false)
+    expect(garbled.codexVersion).toBe('0.157.1')
+  })
+})
+
 describe('the review\'s three scripts are fixed scripts like every other (protocol sections 4 and 13)', () => {
   const names = ['run', 'reviewread', 'cliread'] as const
   it('hold no single quote, backslash or line end; check the device id, the home folder and the owner marker first', () => {

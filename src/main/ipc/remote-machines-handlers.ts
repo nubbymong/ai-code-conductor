@@ -22,7 +22,7 @@ import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, setHelperAccount } from '../statusline-watcher'
-import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, type RemoteSignalDeps } from '../remote-helper'
+import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
@@ -378,6 +378,16 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse('That is not a tab of this app.')
     if (did !== undefined && (typeof did !== 'string' || !REMOTE_DID_RE.test(did))) return refuse(NOT_LISTED)
     return answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteTab(sessionId, did as string | undefined), () => refuse(MACHINES_NO_ANSWER))
+  })
+
+  // planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+  // next Restart ends its CLI there and launches it again on its conversation.
+  // Nothing is ended here; the renderer's Restart follows an ok.
+  ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {
+    if (!trusted(event)) { logWarn('[machines] remote restart refused: not the app window'); return refuse(MACHINES_NOT_APP) }
+    if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
+    if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse('That is not a tab of this app.')
+    return restartRemoteProgram(sessionId)
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_REMOVE, async (event, did: unknown, opts: unknown): Promise<RemoteActionResult> => {

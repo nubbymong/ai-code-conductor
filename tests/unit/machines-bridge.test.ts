@@ -79,7 +79,8 @@ describe('Machines preload bridge', () => {
     // 2.1.3-beta.20 section 3: the machines' accounts (asked), a sign-out, and two pushes: a machine's
     // accounts after each read, and a helper tab's account notice.
     // 2.1.3-beta.26 (planning #487): the sign-in dialog's question (a push) and its answer.
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'prepare', 'remove', 'sessions', 'signInAnswer', 'state'])
+    // planning #498: a restart of a tab's CLI on its machine (asked).
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'prepare', 'remove', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
   })
 
   it('2.1.3-beta.26 (planning #487): the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {
@@ -133,5 +134,11 @@ describe('Machines preload bridge', () => {
     expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_END_SESSION, 'd'.repeat(32), 'rm' + 'c'.repeat(30))
     await api.machines.remote.endTab('kept-1', 'd'.repeat(32))
     expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_END_TAB, 'kept-1', 'd'.repeat(32))
+  })
+
+  it('planning #498: a restart of a CLI on its machine goes to its own channel, with the tab id alone', async () => {
+    el.ipcRenderer.invoke.mockResolvedValue({ ok: true, message: 'Restarting Claude Code on its machine.' })
+    expect(await api.machines.remote.restartProgram('kept-1')).toEqual({ ok: true, message: 'Restarting Claude Code on its machine.' })
+    expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')
   })
 })

@@ -285,6 +285,38 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   conversations.delete(sessionId)
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
+  programRestarts.delete(sessionId)
+}
+
+/** planning #498: the tabs whose next start follows a Restart of their CLI
+ *  on its machine (restartRemoteProgram), by app session id, until that
+ *  start (or the tab's close). */
+const programRestarts = new Set<string>()
+
+/**
+ * planning #498 (Restart Claude Code, or Codex, on its machine; ADR-030):
+ * the tab's CLI on its machine is ended and started again, so an update
+ * installed there since it started is applied, and the tab carries on its
+ * conversation. The renderer asks this, then restarts the tab as a Restart
+ * does (its kill, then its start): that kill ends the session there
+ * whatever its kind (RemoteHelperPty.endAtRestart; an SSH Persistent tab's
+ * Restart otherwise attaches to it again), and that start launches the CLI
+ * again on the conversation the tab is on (`--resume <id>`, else
+ * `--continue`, as a reconnect does: the tab showed its session, so its next
+ * start resumes), with the tab's account, folder and options, never
+ * attaching to the session that ran (replaceKept). Refused, with why, for a
+ * tab not open through the helper now, a plain terminal or a sign-in tab,
+ * and one whose CLI has not shown yet. Nothing is ended here.
+ */
+export function restartRemoteProgram(sessionId: string): RemoteActionResult {
+  const open = openTabs.get(sessionId)
+  if (!open) return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+  const name = open.program
+  if (name === null) return { ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' }
+  if (!open.endAtRestart()) return { ok: false, message: `${name} has not started on its machine in this tab yet, or the tab is closing. Use Restart.` }
+  programRestarts.add(sessionId)
+  deps?.log(`[remote-helper] ${sessionId}: ${name} is restarted on its machine at the user's ask (its session there is ended, and it is launched again on its conversation)`)
+  return { ok: true, message: `Restarting ${name} on its machine.` }
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
@@ -553,6 +585,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // Each start asks the route again; what it keeps from the last one is the
   // tab's path (lastPath) and its mark, so a tab stays on the path it started on.
   startedThroughHelper.delete(sessionId)
+  // planning #498: this start follows a Restart of the tab's CLI on its machine (taken once, whatever it starts).
+  const replacing = programRestarts.delete(sessionId)
   const d = deps
   const ssh = options.ssh
   // 2.1.3-beta.20 section 3.1.4: a sign-in tab never takes the usual path.
@@ -746,6 +780,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
+      // planning #498: never attached to the session its CLI's Restart ended.
+      ...(replacing ? { replaceKept: true } : {}),
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
@@ -769,7 +805,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
       : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
     : anchored ? ', held by a connection kept open for it' : ''
-  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}`)
+  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}${pty.replacesKept ? ', its CLI launched again after its Restart on the machine' : ''}`)
   // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
   // there, in its folder there; never for the

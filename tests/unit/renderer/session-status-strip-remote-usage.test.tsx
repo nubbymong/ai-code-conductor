@@ -425,3 +425,25 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
     expect(tail.classList.contains('empty:hidden')).toBe(true)
   })
 })
+
+/**
+ * planning #498: a tab that runs Claude Code on another machine through the
+ * session helper has a Restart menu, with Restart Claude Code on its machine
+ * (components/RemoteRestartControl.tsx, tested there); any other tab keeps
+ * its one Restart button.
+ */
+describe('the Restart of a tab on another machine (planning #498)', () => {
+  it('a helper tab: the Restart menu in place of the Restart button', () => {
+    helperTab({ remoteVia: 'helper' })
+    draw()
+    expect(container.querySelector('[data-testid="remote-restart"]')).not.toBeNull()
+    expect(container.querySelector('button[title="Restart session"]')).toBeNull()
+  })
+
+  it('a tab not through the helper (a usual SSH tab, a local tab): the Restart button as before', () => {
+    helperTab()
+    draw()
+    expect(container.querySelector('[data-testid="remote-restart"]')).toBeNull()
+    expect(container.querySelector('button[title="Restart session"]')).not.toBeNull()
+  })
+})

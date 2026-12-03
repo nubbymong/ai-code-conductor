@@ -864,6 +864,8 @@ export interface ElectronAPI {
       sessions: () => Promise<import('../../shared/remote-machines').RemoteSessionsState>
       endSession: (did: string, sid: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       endTab: (sessionId: string, did?: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
+      /** planning #498: the tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
+      restartProgram: (sessionId: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.20 section 3 (Sign in on this machine): each machine's accounts as its last read found them (no exec). */
       accounts: () => Promise<import('../../shared/host-accounts').HostAccountsState>
       /** Sign out of one account on one machine (Q5: the machine's own sign-in only with confirmMachineOwn). */

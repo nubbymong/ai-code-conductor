@@ -92,6 +92,12 @@ export interface RemoteMachineView {
   /** When it was last checked (ms since the epoch), and what that said. */
   lastCheck: { at: number; ok: boolean; detail?: string }
   helperVersion: string
+  /** planning #498: the version of Claude Code, and of Codex, its last Check
+   *  found there (the CLI a tab there runs); absent where that Check found
+   *  none or did not read its version. Shown on the card, so which version
+   *  is on that machine is answered without opening a shell there. */
+  claudeVersion?: string
+  codexVersion?: string
   /** How many open tabs go through the helper there now. */
   inUse: number
   /** Why SSH Persistent tabs are not kept there (2.1.3-beta.19 section 1.2;
@@ -101,6 +107,14 @@ export interface RemoteMachineView {
    *  last check did not read logind); absent where they are kept until
    *  ended. */
   persistentNote?: string
+}
+
+/** planning #498: a machine card's line of the CLIs' versions its last Check
+ *  found there ("Claude Code 2.1.332 " + middle dot + " Codex 0.157.1"), or ''
+ *  when it found neither. */
+export function machineCliVersions(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string {
+  const named = [m.claudeVersion ? `Claude Code ${m.claudeVersion}` : '', m.codexVersion ? `Codex ${m.codexVersion}` : '']
+  return named.filter((s) => s !== '').join(` ${String.fromCharCode(0xb7)} `)
 }
 
 /** One session the session helper keeps on a machine, as list mode reads it

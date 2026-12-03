@@ -792,6 +792,13 @@ export interface RemoteSessionOptions {
    *  that token is answered with the password (RemoteDriver.answerSudo).
    *  Absent: they ack no `sudo`. Never logged. */
   sudo?: { readonly token: string; readonly secret: string }
+  /** planning #498 (Restart Claude Code, or Codex, on its machine): the start
+   *  after that Restart. Its earlier session there was ended by the Restart's
+   *  kill (RemoteHelperPty.endAtRestart); one still found kept for the tab
+   *  (that end not done yet) is ended first and never attached to, so the
+   *  CLI is launched again, never shown as it ran. Absent: a session kept
+   *  for the tab is attached to, as before. */
+  replaceKept?: boolean
 }
 
 /** 2.1.3-beta.26 (planning #488): how long after a tab's start its saved sudo
@@ -1048,7 +1055,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // kept for this tab runs on with the sign-in it started with, so its
         // account's read only names its state (the read went to the
         // renderer) and never stops the attach; a launch it does stop.
-        const kept = this.untilEnded && !abandoned() ? await this.keptFor(sid) : null
+        // planning #498: never the session a Restart of its CLI ended.
+        const kept = this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
         if (!kept) this.refuseForAccount(this.o.account, refused)
         this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
@@ -1510,10 +1518,13 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.19: a holder that runs until it is ended keeps this tab's
         // session (a quit, an update, Leave running, a link that stayed down):
         // the tab attaches to it, and nothing is launched.
-        if (found && untilEnded(found) && found.child !== 'waiting') {
+        // planning #498: not after a Restart of its CLI (replaceKept): that
+        // session is the one the Restart ended, whose end is not done yet.
+        if (found && untilEnded(found) && found.child !== 'waiting' && this.o.replaceKept !== true) {
           this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${host}; attaching to it, nothing is launched`)
           return { record: found, attach: true }
         }
+        if (found && untilEnded(found) && this.o.replaceKept === true) this.o.log(`[remote-helper] ${sid}: the session its CLI's Restart ended still runs on ${host}; it is ended first, and the CLI launched again`)
         // A clock holder left for this tab's session (an app crash or update
         // within its away clock): ended first, so two CLIs never run on one
         // conversation. So is an until-ended one with nothing launched in it
@@ -2045,9 +2056,45 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   pause(): void { this.inner?.pause() }
   resume(): void { this.inner?.resume() }
 
+  /** planning #498: the CLI this tab runs on its machine, by its name, when
+   *  it runs one there (a launch of its provider's that is not a sign-in);
+   *  null for a plain terminal (a login shell) and a sign-in tab. */
+  get program(): string | null {
+    if (!this.o.plan || this.o.account?.signIn === true) return null
+    return this.o.plan.name ?? 'Claude Code'
+  }
+
+  /** planning #498: this start follows a Restart of the tab's CLI on its
+   *  machine (replaceKept): it never attaches to a session kept for the tab. */
+  get replacesKept(): boolean { return this.o.replaceKept === true }
+
+  /** planning #498: set by endAtRestart; the next kill ends the session. */
+  private endOnKill = false
+
+  /**
+   * planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+   * next kill (its Restart's) ends its session there, whatever its kind, as
+   * End does (term.end, then its folder), instead of letting go of one kept
+   * until it is ended, so the CLI that ran there is ended and the tab's next
+   * start launches it again (on its conversation: index.ts). Writes owed to
+   * the session (a canvas note's Enter) are not waited for: the session
+   * ends. Only for a tab that runs a CLI (`program`), whose terminal attached
+   * to it at least once, and that is not being ended or closed already;
+   * false otherwise, and nothing changes.
+   */
+  endAtRestart(): boolean {
+    if (this.program === null || !this.inner || !this.driver.wasAttached || this.exited || this.driver.closed || this.driver.endAsked) return false
+    this.endOnKill = true
+    return true
+  }
+
   /** A close, a Restart, a quit or an update. A holder that runs until it is
-   *  ended is let go of (no term.end); any other ends its session. */
+   *  ended is let go of (no term.end); any other ends its session. planning
+   *  #498: after endAtRestart, it is ended whatever its kind. */
   kill(signal?: string): void {
+    // planning #498: End asked, so nothing lets go of it and its end may go
+    // over the tab's own connection (RemoteDriver keepsRunning).
+    if (this.endOnKill) this.driver.endAsked = true
     this.driver.closed = true
     const inner = this.inner
     if (!inner) { this.early.killed = true; return }

@@ -221,6 +221,28 @@ describe('Other machines on the Machines page', () => {
     expect(container.querySelector('[data-testid="remote-machine-status"]')?.textContent).toBe('Not reachable')
   })
 
+  // planning #498: the versions of Claude Code and of Codex its last Check
+  // found there, shown only (no install or update button).
+  it('a card names the CLIs\' versions its last Check found, and offers nothing to install or update them', async () => {
+    const base = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'linux' as const, os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0 }
+    install(state({ machines: [{ ...base, claudeVersion: '2.1.332', codexVersion: '0.157.1' }] }))
+    await mount()
+    const line = container.querySelector('[data-testid="remote-machine-clis"]') as HTMLElement
+    expect(line.textContent).toBe(`Claude Code 2.1.332 ${String.fromCharCode(0xb7)} Codex 0.157.1`)
+    expect(line.title).toBe('As its last Check found them')
+    expect([...container.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((t) => /install|update/i.test(t))).toEqual([])
+    act(() => root.unmount())
+    container.remove()
+    install(state({ machines: [{ ...base, codexVersion: '0.157.1' }] }))
+    await mount()
+    expect(container.querySelector('[data-testid="remote-machine-clis"]')?.textContent).toBe('Codex 0.157.1')
+    act(() => root.unmount())
+    container.remove()
+    install(state({ machines: [base] }))
+    await mount()
+    expect(container.querySelector('[data-testid="remote-machine-clis"]')).toBeNull()
+  })
+
   // 2.1.3-beta.23 (aicc_planning#464): which tabs go through the helper, and
   // how accounts sign in, are said once, behind How remote tabs work beside
   // the section's title, closed until asked, whether the switch is on or off.

@@ -270,6 +270,8 @@ export const IPC = {
   MACHINES_REMOTE_SESSIONS: 'machines:remote:sessions',      // -> RemoteSessionsState
   MACHINES_REMOTE_END_SESSION: 'machines:remote:endSession', // (did: string, sid: string) -> RemoteActionResult
   MACHINES_REMOTE_END_TAB: 'machines:remote:endTab',         // (sessionId: string, did?: string) -> RemoteActionResult
+  // planning #498: a tab's next Restart ends its CLI on its machine and launches it again on its conversation.
+  MACHINES_REMOTE_RESTART_PROGRAM: 'machines:remote:restartProgram', // (sessionId: string) -> RemoteActionResult
   // 2.1.3-beta.20 section 3 (Sign in on this machine; shapes in shared/host-accounts.ts): each machine's
   // accounts as its last read found them (no exec), a sign-out on a machine, and two pushes: a machine's
   // accounts after each read, and a helper tab's account notice (it started nothing; a sign-in tab ended).

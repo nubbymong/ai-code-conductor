@@ -675,6 +675,9 @@ export class RemoteMachines {
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck,
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
+        // planning #498: the CLIs' versions its last Check found there.
+        ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
+        ...(m.codex?.version ? { codexVersion: m.codex.version } : {}),
         kind: machineKind(m.os, m.release), os: systemName(m.os, m.release), arch: archName(m.arch),
         ...(board ? { board } : {}),
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
