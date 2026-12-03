@@ -46,7 +46,7 @@ import TrainingWalkthrough from './components/TrainingWalkthrough'
 import SessionDialog from './components/SessionDialog'
 import GuidedTour from './components/GuidedTour'
 import FeatureGuidePage from './components/FeatureGuidePage'
-import AccountUsagePanel from './components/AccountUsagePanel'
+import { AccountsRoute } from './components/accounts/AccountsRoute'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -263,9 +263,9 @@ export default function App() {
     return () => window.removeEventListener('app:openSettings', onOpenSettings)
   }, [])
 
-  // Settings → Accounts "Internal browser pane" sign-in (#439): bring the
+  // The Accounts page's "In-app browser pane" sign-in (#439): bring the
   // sessions view forward and open the target session's pane on its account
-  // surface. The dispatcher (AccountWebSession) has already validated that the
+  // surface. The dispatcher (the page's web sign-in) has already validated that the
   // session exists and belongs to this flow; a stale id is simply a no-op.
   useEffect(() => {
     const onOpenAccountPane = (e: Event) => {
@@ -279,6 +279,15 @@ export default function App() {
     }
     window.addEventListener('app:openAccountPane', onOpenAccountPane)
     return () => window.removeEventListener('app:openAccountPane', onOpenAccountPane)
+  }, [])
+
+  // app:openAccounts (nubbymong/aicc_planning#499): a link that means an
+  // account (sign it in again, add or remove one) opens the Accounts page,
+  // as a page tab like the rail's button.
+  useEffect(() => {
+    const onOpenAccounts = () => setView('accounts')
+    window.addEventListener('app:openAccounts', onOpenAccounts)
+    return () => window.removeEventListener('app:openAccounts', onOpenAccounts)
   }, [])
 
   // Settings, Accounts "Go to <session>" (P3.2, design 5.3): a refused
@@ -1018,7 +1027,7 @@ export default function App() {
       onOpenSessionLogs={(sessionId) => { setPendingLogsSessionId(sessionId); setView('logs') }}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
     />
-    if (v === 'account-usage') return <AccountUsagePanel onClose={() => setView('sessions')} onReauthNavigate={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} />
+    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} />
     if (v === 'help') return <FeatureGuidePage onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
     return null
   }
@@ -1566,7 +1575,7 @@ export default function App() {
             host opens the one-time takeover on the first accounts snapshot
             that makes it due, once the boot gates are through and no dialog
             is open; it renders on its own turn (bootGate 'helloCodex'). A
-            replay from the Feature Guide or Settings, Accounts shows here
+            replay from the Feature Guide or the Accounts page shows here
             too, and writes the seen stamp only if the page was still due.
             Rendered BEFORE the close dialogs below, at z-50; they are on the
             top layer (WINDOW_CLOSE_Z), so they paint above it. */}
@@ -1614,7 +1623,7 @@ export default function App() {
         <div className="contents" inert={appCovered} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowAccountUsage={() => setView('account-usage')} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
               {/* One tab strip for the whole main window: session tabs + any open
                   page tabs (Tokenomics, Logs, Feature Guide, …). Always visible so

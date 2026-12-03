@@ -1,0 +1,505 @@
+// @vitest-environment jsdom
+//
+// Every lane 1.1 action of the Accounts page (nubbymong/aicc_planning#499)
+// reaches the bridge or store the Account usage page and the Settings,
+// Accounts rows called before, with the same words on a refusal. Nothing the
+// user could do before is lost: each old ability's home on the line is here.
+//  - a profile (the app's own account profiles): accountProfiles.setActive,
+//    rename, delete; the colour override in settings; accountWeb.setAuthMethod,
+//    signIn (or the in-app pane), signOut, openArtifacts; useAddAccount and
+//    useReauthAccount for Add account and Sign in again;
+//  - a registry account: providerAccounts setLifecycle, setDefault,
+//    setReviewerDefault, refreshStatus (Check sign-in), logout; the codexWeb
+//    store's signIn and signOut; Add account and Sign in again as dialogs.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import type { AccountsPageActions, AccountKey } from '../../../src/renderer/components/accounts/model'
+import type { AccountsPageSource } from '../../../src/renderer/components/accounts/useAccountsPageData'
+import type { AccountView } from '../../../src/shared/providers'
+import { ownerSeed, pid, rid, registryKey, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const { addProfile, reauth } = vi.hoisted(() => ({ addProfile: vi.fn(async () => {}), reauth: vi.fn() }))
+vi.mock('../../../src/renderer/hooks/useAddAccount', () => ({ useAddAccount: () => addProfile }))
+vi.mock('../../../src/renderer/hooks/useReauthAccount', () => ({ useReauthAccount: () => reauth }))
+
+const api = {
+  accountProfiles: {
+    setActive: vi.fn(async (_id: string, _active: boolean): Promise<unknown> => ({ ok: true })),
+    rename: vi.fn(async (_id: string, _name: string): Promise<unknown> => ({ ok: true })),
+    delete: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+    list: vi.fn(async () => []),
+  },
+  accountWeb: {
+    setAuthMethod: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    signIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: { phase: 'done' } })),
+    signOut: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+    openArtifacts: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+    setAuthBrowser: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    status: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, detectedBrowsers: ['edge', 'chrome', 'firefox'] })),
+    cancel: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+  },
+  providerAccounts: {
+    setLifecycle: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    setDefault: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+    setReviewerDefault: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    refreshStatus: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: 'signed-in' })),
+    logout: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true, state: 'signed-out' })),
+    reconcileSignIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: 'signed-in' })),
+    resolveConflict: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+  },
+  codexWeb: {
+    signIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: { phase: 'done' } })),
+    signOut: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+    status: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, web: { accountId: _id, status: 'none' } })),
+    cancel: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
+  },
+  config: { save: vi.fn(async () => true) },
+}
+Object.defineProperty(window, 'electronAPI', { writable: true, configurable: true, value: api })
+
+const { useAccountsPageActions } = await import('../../../src/renderer/components/accounts/useAccountsPageActions')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { AccountsPage } = await import('../../../src/renderer/components/accounts/AccountsPage')
+
+const seed = ownerSeed()
+const { initialOpen: _o, reloadProfiles: _r, ...data } = seed
+const profile = (slug: string): AccountKey => ({ providerId: PROFILES, id: pid(slug), source: 'profile' })
+const registry = (n: number): AccountKey => ({ providerId: REGISTRY, id: rid(n), source: 'registry' })
+
+let container: HTMLDivElement
+let root: Root
+let got: { actions: AccountsPageActions; dialog: unknown; closeDialog: (which?: never) => void; openDialog: (d: never) => void } | null = null
+const source: AccountsPageSource = { data, refreshProfile: vi.fn(async () => {}), refreshWeb: vi.fn(async () => {}), reload: vi.fn(), trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
+const nav = { toSessions: vi.fn(), toTokenomics: vi.fn() }
+function Probe() {
+  const r = useAccountsPageActions(source, nav)
+  got = { actions: r.actions, dialog: r.dialog, closeDialog: r.closeDialog as never, openDialog: r.openDialog as never }
+  return null
+}
+
+beforeEach(async () => {
+  for (const group of Object.values(api)) for (const f of Object.values(group)) (f as ReturnType<typeof vi.fn>).mockClear()
+  addProfile.mockClear(); reauth.mockClear(); nav.toSessions.mockClear(); nav.toTokenomics.mockClear()
+  ;(source.refreshProfile as ReturnType<typeof vi.fn>).mockClear(); (source.refreshWeb as ReturnType<typeof vi.fn>).mockClear(); (source.reload as ReturnType<typeof vi.fn>).mockClear(); (source.trackWebSignIn as ReturnType<typeof vi.fn>).mockClear(); (source.clearWebSignIn as ReturnType<typeof vi.fn>).mockClear()
+  useProviderAccountsStore.setState({ snapshot: seed.accounts, loaded: true })
+  useAccountProfilesStore.setState({ hydrate: vi.fn(async () => {}) } as never)
+  useSessionStore.setState({ sessions: [{ id: 's-1', label: 'landing-page' }] as never })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => { root.render(<Probe />) })
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+  useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+})
+const A = () => got!.actions
+
+describe('a profile\'s actions', () => {
+  it('Make inactive and Make active: accountProfiles.setActive, then the list again', async () => {
+    expect(await A().setActive(profile('res3arch'), false)).toEqual({ ok: true })
+    expect(api.accountProfiles.setActive).toHaveBeenCalledWith(pid('res3arch'), false)
+    expect(useAccountProfilesStore.getState().hydrate).toHaveBeenCalled()
+    expect(source.reload).toHaveBeenCalled()
+  })
+
+  it('a refusal for the tabs holding it names them, in main\'s words', async () => {
+    api.accountProfiles.setActive.mockResolvedValueOnce({ ok: false, code: 'in-use', error: 'It is in use.', sessions: ['s-1'] })
+    expect(await A().setActive(profile('stud10'), false)).toEqual({ ok: false, message: 'It is in use.', sessions: [{ id: 's-1', title: 'landing-page' }] })
+    api.accountProfiles.setActive.mockResolvedValueOnce({ ok: false, error: 'Locked.' })
+    expect(await A().setActive(profile('stud10'), false)).toEqual({ ok: false, message: 'Locked.' })
+  })
+
+  it('Remove: accountProfiles.delete; refused while in use, naming the tabs', async () => {
+    expect(await A().remove(profile('res3arch'))).toEqual({ ok: true })
+    expect(api.accountProfiles.delete).toHaveBeenCalledWith(pid('res3arch'))
+    api.accountProfiles.delete.mockResolvedValueOnce({ ok: false, code: 'in-use', error: 'In use.', sessions: ['s-1'] })
+    expect(await A().remove(profile('stud10'))).toEqual({ ok: false, message: 'In use.', sessions: [{ id: 's-1', title: 'landing-page' }] })
+  })
+
+  it('the name: accountProfiles.rename, main\'s reason back on a refusal; the colour: the settings override by email', async () => {
+    expect(await A().rename(profile('res3arch'), 'Lab two')).toBeNull()
+    expect(api.accountProfiles.rename).toHaveBeenCalledWith(pid('res3arch'), 'Lab two')
+    api.accountProfiles.rename.mockResolvedValueOnce({ ok: false, error: 'That name is taken.' })
+    expect(await A().rename(profile('res3arch'), 'Work')).toBe('That name is taken.')
+    // One with no reason says it did not work (AccountsPanel's editor did).
+    api.accountProfiles.rename.mockResolvedValueOnce({ ok: false })
+    expect(await A().rename(profile('res3arch'), 'Work')).toBe('That did not work.')
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
+    expect(await A().recolour(profile('res3arch'), 'rose')).toBeNull()
+    expect(update).toHaveBeenCalledWith({ accountColourOverrides: { 'r***@example.org': 'rose' } })
+  })
+
+  it('Sign in again: a sign-in tab for that account (with its problem), its figure again when it lands, then the sessions', async () => {
+    const problem = { kind: 'wrong-account' as const, signedInAs: 'x', labelledAs: 'y' }
+    A().signInAgain(profile('stud10'), problem)
+    expect(reauth).toHaveBeenCalledWith({ id: pid('stud10'), name: 'Studio' }, expect.any(Function), problem)
+    ;(reauth.mock.calls[0][1] as () => void)()
+    expect(source.refreshProfile).toHaveBeenCalledWith(pid('stud10'))
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    A().signInAgain(profile('w0rk'))
+    expect(reauth).toHaveBeenLastCalledWith({ id: pid('w0rk'), name: 'Work' }, expect.any(Function))
+  })
+
+  it('Add account: a new profile and its sign-in tab, then the sessions; a refusal says why and stays', async () => {
+    A().addAccount(PROFILES)
+    await act(async () => { await Promise.resolve() })
+    expect(addProfile).toHaveBeenCalledTimes(1)
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    addProfile.mockRejectedValueOnce(new Error('no shell'))
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    A().addAccount(PROFILES)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(alert.mock.calls[0][0]).toMatch(/^The account was not added\. /)
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    // Main rejects with one sentence while the accounts list (profiles.json)
+    // cannot be read; as the bridge hands a rejected call to the window, the
+    // page shows that sentence alone and stays where it is (the Settings
+    // button's own test said the same before the page took the button over).
+    const SENTENCE = 'The accounts list (profiles.json) could not be read, so nothing was changed.'
+    addProfile.mockRejectedValueOnce(new Error(`Error invoking remote method 'accountProfiles:create': Error: ${SENTENCE}`))
+    A().addAccount(PROFILES)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(alert).toHaveBeenLastCalledWith(`The account was not added. ${SENTENCE}`)
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    alert.mockRestore()
+  })
+
+  it('the sign-in flow: accountWeb.setAuthMethod, then the line reads it again', async () => {
+    expect(await A().setAuthMethod(pid('l4b'), 'console')).toEqual({ ok: true })
+    expect(api.accountWeb.setAuthMethod).toHaveBeenCalledWith({ profileId: pid('l4b'), method: 'console' })
+    expect(source.refreshWeb).toHaveBeenCalledWith(profile('l4b'))
+    api.accountWeb.setAuthMethod.mockResolvedValueOnce({ ok: false, error: 'Not saved.' })
+    expect(await A().setAuthMethod(pid('l4b'), 'sso')).toEqual({ ok: false, message: 'Not saved.' })
+  })
+
+  it('claude.ai: Sign in in the sign-in window, Sign out, Open my artifacts; each reads the session again', async () => {
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true })
+    expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
+    expect(source.refreshWeb).toHaveBeenCalledWith(profile('res3arch'))
+    api.accountWeb.signIn.mockResolvedValueOnce({ ok: true, state: { phase: 'failed', error: 'Closed.' } })
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: false, message: 'Closed.' })
+    expect(await A().webSignOut(profile('w0rk'))).toEqual({ ok: true })
+    expect(api.accountWeb.signOut).toHaveBeenCalledWith(pid('w0rk'))
+    expect(await A().openArtifacts(profile('w0rk'))).toEqual({ ok: true })
+    expect(api.accountWeb.openArtifacts).toHaveBeenCalledWith(pid('w0rk'))
+  })
+
+  it('claude.ai in the in-app pane, when Settings chose it and a session can host it; else the window, saying so', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'pane' }, isLoaded: true })
+    useSessionStore.setState({ sessions: [{ id: 's-9', title: 'api', sessionType: 'local', provider: 'claude' }] as never, activeSessionId: 's-9' } as never)
+    const opened: unknown[] = []
+    const on = (e: Event) => opened.push((e as CustomEvent).detail)
+    window.addEventListener('app:openAccountPane', on)
+    const r = await A().webSignIn(profile('res3arch'))
+    window.removeEventListener('app:openAccountPane', on)
+    expect(opened).toEqual([{ sessionId: 's-9', profileId: pid('res3arch') }])
+    expect(api.accountWeb.signIn).not.toHaveBeenCalled()
+    expect(r).toEqual({ ok: true, note: 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.' })
+    useSessionStore.setState({ sessions: [] } as never)
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+    expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
+  })
+
+  it('the pane: the active Claude session hosts it, SSH included (a local webview); a shell-only session never does (moved from Settings)', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'pane' }, isLoaded: true })
+    const opened: unknown[] = []
+    const on = (e: Event) => opened.push((e as CustomEvent).detail)
+    window.addEventListener('app:openAccountPane', on)
+    try {
+      useSessionStore.setState({ sessions: [{ id: 's-one', sessionType: 'local', provider: 'claude' }, { id: 's-two', sessionType: 'local', provider: 'claude' }] as never, activeSessionId: 's-two' } as never)
+      await A().webSignIn(profile('res3arch'))
+      useSessionStore.setState({ sessions: [{ id: 's-ssh', sessionType: 'ssh', provider: 'claude' }, { id: 's-shell', sessionType: 'local', shellOnly: true }] as never, activeSessionId: 's-ssh' } as never)
+      await A().webSignIn(profile('res3arch'))
+      expect(opened).toEqual([{ sessionId: 's-two', profileId: pid('res3arch') }, { sessionId: 's-ssh', profileId: pid('res3arch') }])
+      expect(api.accountWeb.signIn).not.toHaveBeenCalled()
+      useSessionStore.setState({ sessions: [{ id: 's-shell', sessionType: 'local', shellOnly: true }] as never, activeSessionId: 's-shell' } as never)
+      expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+      expect(opened).toHaveLength(2)
+      expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
+    } finally {
+      window.removeEventListener('app:openAccountPane', on)
+    }
+  })
+
+  it('Make reviewer on a profile: the registry\'s reviewer default for its mirror account', async () => {
+    expect(await A().makeReviewer(profile('res3arch'))).toEqual({ ok: true })
+    const mirror = seed.accounts!.accounts.find((a) => a.legacyId === pid('res3arch'))!
+    expect(api.providerAccounts.setReviewerDefault).toHaveBeenCalledWith({ providerId: PROFILES, accountId: mirror.id })
+  })
+})
+
+describe('a registry account\'s actions', () => {
+  it('Make inactive, Make active and Archive: setLifecycle; Archive reads its web session again', async () => {
+    await A().setActive(registry(1), false)
+    expect(api.providerAccounts.setLifecycle).toHaveBeenCalledWith({ accountId: rid(1), lifecycle: 'inactive' })
+    await A().setActive(registry(1), true)
+    expect(api.providerAccounts.setLifecycle).toHaveBeenLastCalledWith({ accountId: rid(1), lifecycle: 'active' })
+    await A().remove(registry(1))
+    expect(api.providerAccounts.setLifecycle).toHaveBeenLastCalledWith({ accountId: rid(1), lifecycle: 'archived' })
+    expect(source.refreshWeb).toHaveBeenCalledWith(registry(1))
+  })
+
+  it('a lifecycle change refused for the tabs on it names them', async () => {
+    api.providerAccounts.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', sessions: ['s-1'] })
+    const r = await A().setActive(registry(1), false)
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.sessions).toEqual([{ id: 's-1', title: 'landing-page' }])
+  })
+
+  it('Make default, Make reviewer, Check sign-in (its answer as a quiet note) and Sign out', async () => {
+    await A().makeDefault(registry(1))
+    expect(api.providerAccounts.setDefault).toHaveBeenCalledWith(rid(1))
+    await A().makeReviewer(registry(1))
+    expect(api.providerAccounts.setReviewerDefault).toHaveBeenCalledWith({ providerId: REGISTRY, accountId: rid(1) })
+    const checked = await A().checkSignIn(registry(1))
+    expect(api.providerAccounts.refreshStatus).toHaveBeenCalledWith(rid(1))
+    expect(checked.ok && checked.note).toBeTruthy()
+    await A().signOut(registry(1))
+    expect(api.providerAccounts.logout).toHaveBeenCalledWith({ accountId: rid(1) })
+  })
+
+  it('chatgpt.com: the codexWeb store\'s sign-in and sign-out; an error is said with the site\'s name', async () => {
+    expect(await A().webSignIn(registry(1))).toEqual({ ok: true })
+    expect(api.codexWeb.signIn).toHaveBeenCalledWith(rid(1))
+    api.codexWeb.signOut.mockResolvedValueOnce({ ok: false, error: 'Busy.' })
+    expect(await A().webSignOut(registry(1))).toEqual({ ok: false, message: 'chatgpt.com: Busy.' })
+  })
+
+  it('Add account and Sign in again open the registry\'s own dialogs', async () => {
+    await act(async () => { A().addAccount(REGISTRY) })
+    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
+    await act(async () => { A().signInAgain(registry(1)) })
+    expect(got!.dialog).toEqual({ kind: 'sign-in-again', accountId: rid(1) })
+    expect(reauth).not.toHaveBeenCalled()
+  })
+})
+
+describe('lane 1.2: what the Settings rows did, bound for the line', () => {
+  it('claude.ai: the line follows the sign-in while it runs, and stops following it however it ends', async () => {
+    const track = source.trackWebSignIn as ReturnType<typeof vi.fn>
+    const clear = source.clearWebSignIn as ReturnType<typeof vi.fn>
+    await A().webSignIn(profile('res3arch'))
+    expect(track.mock.calls).toEqual([[pid('res3arch')]])
+    expect(clear.mock.calls).toEqual([[pid('res3arch')]])
+    track.mockClear(); clear.mockClear()
+    api.accountWeb.signIn.mockRejectedValueOnce(new Error('gone'))
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: false, message: 'That did not work; try again.' })
+    expect(track.mock.calls).toEqual([[pid('res3arch')]])
+    expect(clear.mock.calls).toEqual([[pid('res3arch')]])
+  })
+
+  // F7: main runs one claude.ai sign-in at a time. A second one, refused
+  // while the first runs, ends by clearing its own following only.
+  it("claude.ai: a second sign-in ending stops following itself, never the first one's", async () => {
+    const clear = source.clearWebSignIn as ReturnType<typeof vi.fn>
+    let finish: (v: unknown) => void = () => {}
+    api.accountWeb.signIn.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    const first = A().webSignIn(profile('res3arch'))
+    api.accountWeb.signIn.mockResolvedValueOnce({ ok: true, state: { phase: 'failed', error: 'Another sign-in is in progress.' } })
+    expect(await A().webSignIn(profile('stud10'))).toEqual({ ok: false, message: 'Another sign-in is in progress.' })
+    expect(clear.mock.calls).toEqual([[pid('stud10')]])
+    finish({ ok: true, state: { phase: 'done' } })
+    expect(await first).toEqual({ ok: true })
+    expect(clear.mock.calls).toEqual([[pid('stud10')], [pid('res3arch')]])
+  })
+
+  it("claude.ai: main's notice for the run is said on the line", async () => {
+    api.accountWeb.signIn.mockResolvedValueOnce({ ok: true, state: { phase: 'done', notice: 'Opened in the sign-in window.' } })
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in the sign-in window.' })
+  })
+
+  it("an account's own pane choice from before #439 is honoured while Settings has none", async () => {
+    const mine: AccountsPageSource = { ...source, data: { ...data, profiles: { ...data.profiles, webSignInMode: { [pid('res3arch')]: 'internal-pane' } } } }
+    let local: AccountsPageActions | null = null
+    function Mine() { local = useAccountsPageActions(mine, nav).actions; return null }
+    await act(async () => { root.render(<Mine />) })
+    useSessionStore.setState({ sessions: [] } as never)
+    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+    // Settings' own choice, once made, wins.
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'window' }, isLoaded: true })
+    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true })
+  })
+
+  it('Cancel: claude.ai through accountWeb, chatgpt.com through its store, each for that account', async () => {
+    A().webCancel(profile('w0rk'))
+    A().webCancel(registry(1))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(api.accountWeb.cancel).toHaveBeenCalledWith(pid('w0rk'))
+    expect(api.codexWeb.cancel).toHaveBeenCalledWith(rid(1))
+  })
+
+  it('the SSO browser: accountWeb.setAuthBrowser, then the line reads it again; detected browsers are the two it knows', async () => {
+    expect(await A().setAuthBrowser(pid('w0rk'), 'chrome')).toEqual({ ok: true })
+    expect(api.accountWeb.setAuthBrowser).toHaveBeenCalledWith({ profileId: pid('w0rk'), browser: 'chrome' })
+    expect(source.refreshWeb).toHaveBeenCalledWith(profile('w0rk'))
+    expect(await A().detectBrowsers(pid('w0rk'))).toEqual(['edge', 'chrome'])
+    api.accountWeb.status.mockRejectedValueOnce(new Error('x'))
+    expect(await A().detectBrowsers(pid('w0rk'))).toEqual([])
+  })
+
+  it('This is still my account: providerAccounts.reconcileSignIn', async () => {
+    expect(await A().reconcileSignIn(registry(1))).toEqual({ ok: true })
+    expect(api.providerAccounts.reconcileSignIn).toHaveBeenCalledWith(rid(1))
+  })
+
+  it("Sign out and Archive send this computer's acknowledgement only when the line asked for it", async () => {
+    await A().signOut(registry(1))
+    expect(api.providerAccounts.logout).toHaveBeenLastCalledWith({ accountId: rid(1) })
+    await A().signOut(registry(1), true)
+    expect(api.providerAccounts.logout).toHaveBeenLastCalledWith({ accountId: rid(1), acknowledgeExternal: true })
+    await A().remove(registry(1), true)
+    expect(api.providerAccounts.setLifecycle).toHaveBeenLastCalledWith({ accountId: rid(1), lifecycle: 'archived', acknowledgeExternal: true })
+  })
+
+  it("a Remove refused after its claude.ai sign-in was cleared keeps main's words beside the tabs", async () => {
+    api.accountProfiles.delete.mockResolvedValueOnce({ ok: false, code: 'in-use-cleared', error: 'Its claude.ai sign-in was cleared.', sessions: ['s-1'], unnamed: 1 })
+    expect(await A().remove(profile('stud10'))).toEqual({ ok: false, message: 'Its claude.ai sign-in was cleared.', sessions: [{ id: 's-1', title: 'landing-page' }], more: 1, messageToo: true })
+  })
+
+  it('a name or colour changed in two places: providerAccounts.resolveConflict with the side kept', async () => {
+    const c = { identityId: 'ident-1', field: 'friendlyName' as const, providerId: PROFILES, legacyId: pid('w0rk'), registryValue: 'Work', legacyValue: 'Day job', detectedAt: 1 }
+    expect(await A().resolveConflict(c, 'legacy')).toEqual({ ok: true })
+    expect(api.providerAccounts.resolveConflict).toHaveBeenCalledWith({ identityId: 'ident-1', field: 'friendlyName', providerId: PROFILES, legacyId: pid('w0rk'), keep: 'legacy' })
+  })
+
+  it('Sign in again handing over to Add account: its own close never closes Add account (P3.3, as Settings kept them apart)', async () => {
+    await act(async () => { A().signInAgain(registry(1)) })
+    const again = got!.dialog
+    const add = { kind: 'add', providerId: REGISTRY, resume: { accountId: 'acct-sep' } }
+    await act(async () => { got!.openDialog(add as never) })
+    await act(async () => { got!.closeDialog(again as never) })
+    expect(got!.dialog).toEqual(add)
+    await act(async () => { got!.closeDialog(add as never) })
+    expect(got!.dialog).toBeNull()
+    await act(async () => { A().addAccount(REGISTRY) })
+    await act(async () => { got!.closeDialog() })
+    expect(got!.dialog).toBeNull()
+  })
+
+  it(`"and N more" is main's unnamed count: a session and its own review add nothing; sign-ins add theirs (moved from Settings)`, async () => {
+    api.providerAccounts.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 2, sessions: ['s-1'] })
+    const two = await A().remove(registry(1))
+    expect(two.ok === false && two.sessions).toEqual([{ id: 's-1', title: 'landing-page' }])
+    expect(two.ok === false && two.more).toBeUndefined()
+    api.providerAccounts.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 4, sessions: ['s-1'], unnamed: 2 })
+    const four = await A().remove(registry(1))
+    expect(four.ok === false && four.more).toBe(2)
+  })
+
+  it(`with none of the holding tabs open here, the count in main's words and no Go to (moved from Settings)`, async () => {
+    api.providerAccounts.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'consumers', message: 'x', consumers: 2, sessions: ['s-elsewhere'] })
+    const r = await A().remove(registry(1))
+    expect(r).toEqual({ ok: false, message: 'This account is in use (2).' })
+  })
+
+  it("a Codex account's CLI Sign out never clears its chatgpt.com sign-in; an archive, refused or not, reads that sign-in afresh (moved from Settings)", async () => {
+    await A().signOut(registry(1))
+    expect(api.providerAccounts.logout).toHaveBeenCalled()
+    expect(api.codexWeb.signOut).not.toHaveBeenCalled()
+    api.providerAccounts.setLifecycle.mockResolvedValueOnce({ ok: false, code: 'lifecycle', message: 'refused' })
+    await A().remove(registry(1))
+    expect(source.refreshWeb).toHaveBeenCalledWith(registry(1))
+  })
+
+  it('Go to: the app-wide Go to event for that tab', () => {
+    const went: unknown[] = []
+    const on = (e: Event) => went.push((e as CustomEvent).detail)
+    window.addEventListener('app:goToSession', on)
+    A().goToSession('s-1')
+    window.removeEventListener('app:goToSession', on)
+    expect(went).toEqual([{ sessionId: 's-1', partner: false }])
+  })
+})
+
+describe('the page\'s own links', () => {
+  it('Tokenomics, and Settings, Accounts for what it still manages', () => {
+    A().openTokenomics()
+    expect(nav.toTokenomics).toHaveBeenCalledTimes(1)
+    const opened: unknown[] = []
+    const on = (e: Event) => opened.push((e as CustomEvent).detail)
+    window.addEventListener('app:openSettings', on)
+    A().openAccountsSettings()
+    window.removeEventListener('app:openSettings', on)
+    expect(opened).toEqual([{ tab: 'accounts' }])
+  })
+
+  it('the sort and the provider filter are saved settings', () => {
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
+    A().setSort('weekly')
+    A().setProvider(REGISTRY as never)
+    expect(update).toHaveBeenCalledWith({ accountUsageSort: 'weekly' })
+    expect(update).toHaveBeenCalledWith({ accountUsageProvider: REGISTRY })
+  })
+
+  it('a throw anywhere is a quiet refusal, never an unhandled rejection', async () => {
+    api.providerAccounts.setDefault.mockRejectedValueOnce(new Error('x'))
+    expect(await A().makeDefault(registry(1))).toEqual({ ok: false, message: 'That did not work; try again.' })
+    api.accountWeb.openArtifacts.mockRejectedValueOnce(new Error('x'))
+    expect(await A().openArtifacts(profile('w0rk'))).toEqual({ ok: false, message: 'That did not work; try again.' })
+  })
+})
+
+// F8: Make default, where the registry makes an account the default: active,
+// not blocked, not already the default (the Settings row's rule).
+describe("a registry account's Make default", () => {
+  async function menuOf(over: Partial<AccountView>): Promise<string[]> {
+    const accounts = seed.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, isProviderDefault: false, ...over } : a))
+    await act(async () => { root.render(<AccountsPage data={{ ...data, accounts: { ...seed.accounts!, accounts } }} actions={A()} />) })
+    const row = [...container.querySelectorAll<HTMLElement>('[data-testid="accounts-row"]')].find((r) => r.dataset.accountKey === registryKey(1))!
+    await act(async () => { row.querySelector<HTMLElement>('[data-testid="accounts-menu"]')!.click() })
+    return [...document.body.querySelectorAll<HTMLElement>('[data-testid^="accounts-menu-"]')].map((e) => e.dataset.testid!.slice('accounts-menu-'.length))
+  }
+
+  it('is offered on an active account that is not blocked and not the default', async () => {
+    expect(await menuOf({})).toContain('make-default')
+  })
+
+  it('is not offered on an inactive account', async () => {
+    const keys = await menuOf({ lifecycle: 'inactive' })
+    expect(keys).toContain('archive')
+    expect(keys).not.toContain('make-default')
+  })
+
+  it('is not offered on a blocked account', async () => {
+    const keys = await menuOf({ operationalState: 'blocked' })
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys).not.toContain('make-default')
+  })
+})
+
+// F11: the page's actions are one object for its life; each reads the
+// newest source and navigation it was handed.
+describe("the page's actions", () => {
+  it('stay one object across renders, and read the newest source and navigation', async () => {
+    const seen: AccountsPageActions[] = []
+    function Twice({ s, n }: { s: AccountsPageSource; n: typeof nav }) {
+      seen.push(useAccountsPageActions(s, n).actions)
+      return null
+    }
+    const first = { ...source, trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
+    const nav1 = { toSessions: vi.fn(), toTokenomics: vi.fn() }
+    await act(async () => { root.render(<Twice s={first} n={nav1} />) })
+    const second = { ...source, trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
+    const nav2 = { toSessions: vi.fn(), toTokenomics: vi.fn() }
+    await act(async () => { root.render(<Twice s={second} n={nav2} />) })
+    expect(seen.length).toBeGreaterThanOrEqual(2)
+    expect(seen[seen.length - 1]).toBe(seen[0])
+    seen[0].openTokenomics()
+    expect(nav2.toTokenomics).toHaveBeenCalledTimes(1)
+    expect(nav1.toTokenomics).not.toHaveBeenCalled()
+    await seen[0].webSignIn(profile('res3arch'))
+    expect(second.trackWebSignIn).toHaveBeenCalledWith(pid('res3arch'))
+    expect(second.clearWebSignIn).toHaveBeenCalledWith(pid('res3arch'))
+    expect(first.trackWebSignIn).not.toHaveBeenCalled()
+  })
+})

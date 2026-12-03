@@ -64,6 +64,15 @@ export const CLI_AUTH_METHOD_LABELS: Record<CliAuthMethod, string> = {
   console: 'Anthropic Console (API billing)',
 }
 
+/** The same choices as an account's line on the Accounts page names them
+ *  (nubbymong/aicc_planning#499): short enough for one line. The picker's
+ *  options keep the full labels above. */
+export const CLI_AUTH_METHOD_SHORT_LABELS: Record<CliAuthMethod, string> = {
+  claudeai: 'Claude subscription',
+  sso: 'Single sign-on (SSO)',
+  console: 'Anthropic Console',
+}
+
 /** True when the value is one of the CLI's actual choices. */
 export function isCliAuthMethod(v: unknown): v is CliAuthMethod {
   return typeof v === 'string' && (CLI_AUTH_METHODS as readonly string[]).includes(v)
@@ -140,7 +149,7 @@ export const DEFAULT_WEB_SIGN_IN_MODE: WebSignInMode = 'auto'
 /** Human labels for the picker. */
 export const WEB_SIGN_IN_MODE_LABELS: Record<WebSignInMode, string> = {
   auto: 'Sign-in window (default)',
-  'internal-pane': 'Internal browser pane',
+  'internal-pane': 'In-app browser pane',
 }
 
 /** True when the value is a known sign-in mode. */

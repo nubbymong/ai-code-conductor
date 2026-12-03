@@ -2620,7 +2620,7 @@ export class AccountsService {
     const why = what === 'restore' ? ', so this account cannot be restored'
       : what === 'sign-in-again' ? ', so it is not signed in again here'
         : ''
-    return failure('unsupported', `This app no longer uses the ${name} sign-in already on this computer${why}. Add a ${name} account in Settings, Accounts instead.`)
+    return failure('unsupported', `This app no longer uses the ${name} sign-in already on this computer${why}. Add a ${name} account on the Accounts page instead.`)
   }
 
   /** Whether the provider's own default home is signed in, asked without

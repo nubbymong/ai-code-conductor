@@ -31,7 +31,7 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: { fromWebContents: () => null },
 }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn() }))
 vi.mock('../../src/main/data-paths', () => ({ getDataDirectory: () => 'C:/fake/data' }))
 vi.mock('../../src/main/account-web/sign-in', () => ({
   cancelSignIn: vi.fn(), clearWebSession: vi.fn(), getSignInState: vi.fn(), runSignIn: vi.fn(), discardSignInRun: vi.fn(),
@@ -50,6 +50,7 @@ vi.mock('../../src/main/account-web/claude-cli-auth', () => ({
 vi.mock('../../src/main/account-web/session-store', () => ({
   getAuthBrowser: vi.fn(() => 'chrome'),
   getAuthMethod: vi.fn(() => 'claudeai'),
+  getWebSignInMode: vi.fn(() => 'internal-pane'),
   removeWebSession: vi.fn(),
   saveWebSession: vi.fn(() => true),
   setAuthBrowser: vi.fn(),
@@ -91,6 +92,38 @@ describe('accountWeb:webStatus', () => {
     // Not merely "fast" — it must not start the subprocess, or every context
     // menu would still pay for one even once the answer was already back.
     expect(cliProbeCalls).toBe(0)
+  })
+
+  // nubbymong/aicc_planning#499: the Accounts page names an account's saved
+  // sign-in flow and SSO browser on its line from this reply, so the reply
+  // carries both; they are reads of the same local JSON, never the CLI.
+  it('carries the saved sign-in flow and SSO browser, still without the CLI probe', async () => {
+    const res = (await handlers[IPC.ACCOUNT_WEB_WEB_STATUS](APP_EVENT, PROFILE)) as { ok: boolean; authMethod?: string; authBrowser?: string }
+    expect(res).toMatchObject({ ok: true, authMethod: 'claudeai', authBrowser: 'chrome' })
+    const store = await import('../../src/main/account-web/session-store')
+    expect(store.getAuthMethod).toHaveBeenCalledWith(PROFILE)
+    expect(store.getAuthBrowser).toHaveBeenCalledWith(PROFILE)
+    expect(cliProbeCalls).toBe(0)
+  })
+
+  // Lane 1.2: an account's own pane choice from before #439, so the line
+  // honours it as its Settings row did while the setting for every account
+  // is unset. Also a read of the same local JSON.
+  it("carries the account's own pane choice, still without the CLI probe", async () => {
+    const res = (await handlers[IPC.ACCOUNT_WEB_WEB_STATUS](APP_EVENT, PROFILE)) as { ok: boolean; webSignInMode?: string }
+    expect(res).toMatchObject({ ok: true, webSignInMode: 'internal-pane' })
+    const store = await import('../../src/main/account-web/session-store')
+    expect(store.getWebSignInMode).toHaveBeenCalledWith(PROFILE)
+    expect(cliProbeCalls).toBe(0)
+  })
+
+  it('answers nothing, settings included, to a sender that is not the app window', async () => {
+    const res = (await handlers[IPC.ACCOUNT_WEB_WEB_STATUS]({ sender: { id: 99 }, senderFrame: {} }, PROFILE)) as Record<string, unknown>
+    expect(res.ok).toBe(false)
+    expect(res).not.toHaveProperty('authMethod')
+    expect(res).not.toHaveProperty('authBrowser')
+    expect(res).not.toHaveProperty('webSignInMode')
+    expect(res).not.toHaveProperty('web')
   })
 
   it('still validates the profile id at the boundary', async () => {

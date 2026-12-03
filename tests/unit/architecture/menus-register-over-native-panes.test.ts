@@ -661,7 +661,7 @@ describe('Escape: a dialog in a hidden tab hears nothing, unless its own surface
     for (const k of [
       'src/renderer/components/memory/MemoryReadingDrawer.tsx#MemoryReadingDrawer',
       'src/renderer/components/WindowPickerModal.tsx#WindowPickerModal',
-      'src/renderer/components/settings/accounts/ManagedAccountsSection.tsx#ExternalAckDialog',
+      'src/renderer/components/accounts/ExternalAckDialog.tsx#ExternalAckDialog',
       'src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx#AddProviderAccountDialog',
       'src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx#SignInAgainDialog',
       'src/renderer/components/settings/accounts/accounts-ui.tsx#AccountsModal',

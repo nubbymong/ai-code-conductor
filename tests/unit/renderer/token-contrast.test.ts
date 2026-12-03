@@ -966,7 +966,6 @@ describe('contrast: the page header breadcrumb, the selected Settings tab and sm
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components', rel), 'utf8')
   const PAGE_FRAME = read('PageFrame.tsx')
   const SETTINGS = read('SettingsPage.tsx')
-  const ACCOUNTS = read('AccountsPanel.tsx')
   // P3.2: the name and colour fields moved from the Claude row into the
   // identity editor every account row's chip opens.
   const EDITOR = read('settings/accounts/IdentityEditor.tsx')
@@ -1077,12 +1076,15 @@ describe('contrast: the page header breadcrumb, the selected Settings tab and sm
     expect(end).toBeGreaterThan(start)
     const sources: [string, string][] = [
       ['SettingsPage.tsx', SETTINGS.slice(0, start) + SETTINGS.slice(end)],
-      ['AccountsPanel.tsx', ACCOUNTS],
-      // The row every account uses, and the identity editor its chip opens (P3.2).
-      ['settings/accounts/AccountRow.tsx', read('settings/accounts/AccountRow.tsx')],
+      // Lane 1.2 of nubbymong/aicc_planning#499: what Settings, Accounts
+      // keeps, and the identity editor an account's line opens.
+      ['settings/accounts/AccountsSurface.tsx', read('settings/accounts/AccountsSurface.tsx')],
+      ['settings/accounts/ManagedAccountsSection.tsx', read('settings/accounts/ManagedAccountsSection.tsx')],
       ['settings/accounts/IdentityEditor.tsx', EDITOR],
-      // Drawn inside each Claude account row of the Accounts panel.
-      ['settings/AccountWebSession.tsx', read('settings/AccountWebSession.tsx')],
+      // What the Settings rows drew, now on an account's line.
+      ['accounts/SignInLayers.tsx', read('accounts/SignInLayers.tsx')],
+      ['accounts/ConflictBanner.tsx', read('accounts/ConflictBanner.tsx')],
+      ['accounts/ExternalAckDialog.tsx', read('accounts/ExternalAckDialog.tsx')],
       ['settings/AccountIsolationNotice.tsx', read('settings/AccountIsolationNotice.tsx')],
       ['PageFrame.tsx', PAGE_FRAME],
     ]

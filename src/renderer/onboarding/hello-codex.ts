@@ -161,8 +161,8 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
     review.push(
       { lead: 'A separate reviewer, not another session.', rest: 'Each review starts its own one-off reviewer: read-only, in this project, and nothing is saved as a conversation. It never uses one of your open sessions, and it cannot ask for a review of its own.' },
       opts.claudeReview
-        ? { lead: 'You stay in control.', rest: 'Each direction has its own switch in Settings, General, Built-in Tools, and the reviewer accounts are set in Settings, Accounts.' }
-        : { lead: 'You stay in control.', rest: 'Codex review has its own switch in Settings, General, Built-in Tools, and the Codex reviewer account is set in Settings, Accounts.' },
+        ? { lead: 'You stay in control.', rest: 'Each direction has its own switch in Settings, General, Built-in Tools, and the reviewer accounts are chosen on the Accounts page.' }
+        : { lead: 'You stay in control.', rest: 'Codex review has its own switch in Settings, General, Built-in Tools, and the Codex reviewer account is chosen on the Accounts page.' },
     )
   }
   return [
@@ -191,7 +191,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
         { lead: 'A default, and a reviewer default.', rest: 'New sessions use the default account. Code reviews use the reviewer default, or the default if none is set.' },
         { lead: 'Sign-in methods.', rest: 'Sign in with ChatGPT or an API key. The key goes to Codex, and this app never stores it.' },
       ],
-      where: 'Settings, Accounts',
+      where: 'Accounts, on the left rail',
     },
     {
       id: 'launch',
@@ -211,7 +211,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
       heading: 'Code review',
       tagline: 'Ask the other provider for a second opinion.',
       points: review,
-      where: opts.claudeOn ? 'any session; Settings, General, Built-in Tools; Settings, Accounts' : 'Settings, Accounts',
+      where: opts.claudeOn ? 'any session; Settings, General, Built-in Tools; the Accounts page' : 'Settings, Accounts',
     },
     {
       id: 'differences',
@@ -221,9 +221,10 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
         { lead: 'Instructions.', rest: 'Codex reads `AGENTS.md`; Claude reads `CLAUDE.md`.' },
         { lead: 'Permissions.', rest: "Codex has its own approval and sandbox modes. Choose a preset in the session dialog; Claude's permission settings do not apply to it." },
         { lead: 'Conductor tools.', rest: 'Codex sessions get the Conductor tools too: the Agent Canvas, Vision and the push to your in-app browser.' },
-        // O3 C6: since 2.1.1 the Account usage page shows each Codex account's
-        // allowance; an API-key account has none (billed per token).
-        { lead: 'Usage.', rest: "A Codex account signed in with ChatGPT shows its 5-hour and weekly allowance, or its credits, on the Account usage page; an API-key account is billed per token. Tokens and cost per account are in Tokenomics, apart from Claude's." },
+        // O3 C6: since 2.1.1 the account page shows each Codex account's
+        // allowance (the Accounts page since #499); an API-key account has
+        // none (billed per token).
+        { lead: 'Usage.', rest: "A Codex account signed in with ChatGPT shows its 5-hour and weekly allowance, or its credits, on the Accounts page; an API-key account is billed per token. Tokens and cost per account are in Tokenomics, apart from Claude's." },
       ],
       where: 'Feature Guide, Integrations',
     },
@@ -244,6 +245,6 @@ export function helloCodexComparison(opts: HelloCodexCopyInputs): Array<[string,
     ['Runs over SSH', 'Yes', 'Through the session helper (Windows preview)'],
     ['Vision, browser, canvas', 'Yes', 'Yes'],
     ['Code review', 'Asks Codex', codexReviewCell(opts)],
-    ['Account usage page', '5-hour and weekly limits', '5-hour and weekly allowance, or credits; per token for an API key'],
+    ['Accounts page', '5-hour and weekly limits', '5-hour and weekly allowance, or credits; per token for an API key'],
   ]
 }

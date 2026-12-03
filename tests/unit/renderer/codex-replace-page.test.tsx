@@ -140,7 +140,7 @@ describe('the page', () => {
     expect(q('codex-replace-line-2')!.textContent).toBe('Then, when a session that used it starts, its confirmation lets you start it on the new account instead. A saved config that used this sign-in moves to it too.')
     expect(q('codex-replace-line-3')!.textContent).toBe("A restored tab's conversation does not move that way. To keep it, choose Launch in that confirmation, then use Switch account on the running session, which carries the conversation over.")
     expect(q('codex-replace-line-4')).toBeNull()
-    expect(q('codex-replace-note')!.textContent).toBe('Nothing is signed out here: the Codex CLI keeps its own sign-in. Its row in Settings, Accounts says how to retire it.')
+    expect(q('codex-replace-note')!.textContent).toBe('Nothing is signed out here: the Codex CLI keeps its own sign-in. Its line on the Accounts page says how to retire it.')
     expect(q('codex-replace-add')!.textContent).toBe('Add a Codex account')
     expect(q('codex-replace-not-now')!.textContent).toBe('Not now')
     // A folder main did not name is not guessed.
@@ -159,7 +159,7 @@ describe('the page', () => {
     expect(q('codex-replace-line-0')!.textContent).toBe('In 2.1.1-beta.2 you chose to use the Codex sign-in already on this computer (~/.codex). This app no longer uses that sign-in: Codex accounts are always added in the app now, each with its own sign-in.')
     expect(q('codex-replace-line-1')!.textContent).toBe('It is inactive, so nothing starts on it. Add a Codex account to use Codex in this app.')
     expect(q('codex-replace-line-2')).toBeNull()
-    expect(q('codex-replace-note')!.textContent).toBe('Nothing is signed out here: the Codex CLI keeps its own sign-in. Its row in Settings, Accounts says how to retire it.')
+    expect(q('codex-replace-note')!.textContent).toBe('Nothing is signed out here: the Codex CLI keeps its own sign-in. Its line on the Accounts page says how to retire it.')
     const text = q('codex-replace')!.textContent!
     for (const promise of ['must be confirmed', 'confirmation', 'moves to it']) expect(text, promise).not.toContain(promise)
     const all = [codexReplaceCopy('~/.codex', { inactive: true }).heading, ...codexReplaceCopy('~/.codex', { inactive: true }).lines, codexReplaceCopy('~/.codex', { inactive: true }).note].join(' ')

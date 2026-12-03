@@ -49,7 +49,7 @@ export function CodexAccountsArt() {
         <ProviderMark providerId="codex" size={16} />
         <b>Codex accounts</b>
         <span className="hc-spacer" />
-        <span className="hc-mini-btn">Add Codex account</span>
+        <span className="hc-mini-btn">Add account</span>
       </div>
       <div className="hc-row">
         <span className="hc-avatar">W</span>

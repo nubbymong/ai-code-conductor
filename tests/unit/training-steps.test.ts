@@ -25,8 +25,9 @@ describe('training-steps', () => {
       // Accounts page, and code review in both directions (21 -> 23). Cloud
       // Agents, without a card since the Agent Hub's left, got one of its own
       // (the owner's 2026-10-04 answer; 23 -> 24). The Machines page
-      // (2.1.3-beta.6) got a card of its own (24 -> 25).
-      expect(trainingSteps).toHaveLength(25)
+      // (2.1.3-beta.6) got a card of its own (24 -> 25), and so did the
+      // Accounts page (2.1.3-beta.27, aicc_planning#499; 25 -> 26).
+      expect(trainingSteps).toHaveLength(26)
     })
 
     it('every step has required fields', () => {
@@ -105,7 +106,7 @@ describe('training-steps', () => {
       expect(step.screenshotFilename).toMatch(/\.jpg$/)
     })
 
-    it('is surfaced to beta users who already ran the 2.1 tour, with only the other 2.1.1 cards and the 2.1.3 Machines card', () => {
+    it('is surfaced to beta users who already ran the 2.1 tour, with only the other 2.1.1 cards and the 2.1.3 Accounts and Machines cards', () => {
       // The whole point of the entry. A user who finished the 2.1 tour holds
       // lastTrainingVersion '2.1.0'; getNewSteps keeps sinceVersion > that, so
       // the card has to sit ABOVE 2.1.0 or getNewSteps('2.1.0') leaves it out and
@@ -113,10 +114,10 @@ describe('training-steps', () => {
       // Equally only the 2.1.1 cards may be re-surfaced -- the new surfaces'
       // cards are a proportionate interruption, replaying the 2.1 set is not.
       // Cloud Agents joined them (the owner's 2026-10-04 answer). The 2.1.3
-      // Machines card joins them too: it is newer than 2.1.0, and nothing opens
+      // Accounts and Machines cards join them too: they are newer than 2.1.0, and nothing opens
       // the tour by itself after an update (see the comment on the Providers and
       // Accounts card), so a pin above 2.1.1 interrupts no one.
-      expect(getNewSteps('2.1.0').map((s) => s.id)).toEqual(['provider-accounts', 'ask-conductor', 'code-review', 'cloud-agents', 'machines'])
+      expect(getNewSteps('2.1.0').map((s) => s.id)).toEqual(['provider-accounts', 'accounts', 'ask-conductor', 'code-review', 'cloud-agents', 'machines'])
       // Users arriving from 2.0.x get it as part of the normal backlog.
       expect(getNewSteps('2.0.0').map((s) => s.id)).toContain('ask-conductor')
     })
@@ -175,8 +176,8 @@ describe('training-steps', () => {
   // 2.1.1 cards.
   describe('the tour version compare reads a prerelease as its release', () => {
     it('a stamp of 2.1.1-beta.2 has seen the 2.1.1 cards; a 2.1.0 one has not', () => {
-      // Only the cards pinned above 2.1.1 remain (the 2.1.3 Machines card).
-      expect(getNewSteps('2.1.1-beta.2').map((s) => s.id)).toEqual(['machines'])
+      // Only the cards pinned above 2.1.1 remain (the 2.1.3 Accounts and Machines cards).
+      expect(getNewSteps('2.1.1-beta.2').map((s) => s.id)).toEqual(['accounts', 'machines'])
       expect(getNewSteps('2.1.0').map((s) => s.sinceVersion)).toContain('2.1.1')
       expect(getNewSteps('2.1.0-rc.10').map((s) => s.sinceVersion)).toContain('2.1.1')
     })

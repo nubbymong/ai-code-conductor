@@ -847,7 +847,7 @@ describe('the sign-in already on this computer, retired (O5)', () => {
     const w = wire(h.service)
     const doc = JSON.stringify(h.doc())
     const cliRuns = h.runs.length
-    const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account in Settings, Accounts instead.'
+    const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account on the Accounts page instead.'
     for (const c of [IPC.PROVIDER_ACCOUNTS_ADOPT_EXTERNAL, IPC.PROVIDER_ACCOUNTS_PROBE_EXTERNAL]) {
       expect(await w.call(c, { providerId: 'codex' }), c).toEqual({ ok: false, code: 'unsupported', message: RETIRED })
     }

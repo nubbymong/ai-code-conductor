@@ -121,23 +121,23 @@ export const trainingSteps: TrainingStep[] = [
       '**Per-session isolation** -- each session gets its own private home, so two sessions on different accounts never cross over',
       'Your **primary** account (the one captured on first run) is protected and can never be deleted',
       'Memory, settings, and history stay **shared** across all accounts',
-      'The **Account usage page** (the person icon on the rail, once you have two or more accounts) shows every account at once as one grid of cards grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
-      'The app never renews a sign-in itself: Claude Code **renews it when you open a session** on the account. An idle account whose sign-in has lapsed shows its last reading as an **estimate**, and its card says **Sign in again**, with the reason, only when you must',
+      'The **Accounts** page (Accounts on the rail) shows every account at once, one line each, grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
+      'The app never renews a sign-in itself: Claude Code **renews it when you open a session** on the account. An idle account whose sign-in has lapsed shows its last reading as an **estimate**, and its line says **Sign in again**, with the reason, only when you must',
     ],
     howToTrigger: [
       { label: 'Choose at launch', value: 'Start a session → account dialog' },
-      { label: 'Add an account', value: 'run /login in a session, or Settings → Accounts → Add' },
-      { label: 'Manage', value: 'Settings, Accounts (click an account\'s chip for its name, colour and group)' },
-      { label: 'Account usage', value: 'Click the person icon on the left rail' },
+      { label: 'Add an account', value: 'run /login in a session, or Add account on the Accounts page' },
+      { label: 'Manage', value: 'The Accounts page (open an account\'s line, then Edit for its name, colour and group)' },
+      { label: 'Accounts', value: 'Click the person icon on the left rail' },
     ],
     proTip:
-      'Give each account a friendly name and a distinct colour: click its round chip in Settings, Accounts. The colour follows the account onto the session card, the statusline, and the launch picker so you always know which login a session is on.',
+      'Give each account a friendly name and a distinct colour: open its line on the Accounts page and choose Edit. The colour follows the account onto the session card, the statusline, and the launch picker so you always know which login a session is on.',
     bullets: [
       'Run **multiple Claude accounts**; pick which one a session uses when it launches',
-      'Add accounts by running **/login** in a session, or from Settings, Accounts',
+      'Add accounts by running **/login** in a session, or with Add account on the Accounts page',
       'Each session is **isolated** -- signing in to one never touches the others or your default',
-      'Name and colour each account in **Settings, Accounts**; memory and history stay shared',
-      'Every account\'s limits on one **Account usage page** grid, Claude Code and Codex side by side when both are on',
+      'Name and colour each account on the **Accounts** page; memory and history stay shared',
+      'Every account\'s limits on the **Accounts** page, one line each, Claude Code and Codex side by side when both are on',
     ],
     // No dedicated account-picker capture exists yet. (Future capture:
     // step-accounts.jpg / the launch-time account picker.)
@@ -163,19 +163,19 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '2.1.1',
     section: 'getting-started',
     summary:
-      'One place for both assistants. Settings, Accounts starts with a Providers card: turn Claude Code and Codex on or off, and see whether each is installed and which version. Below it are your Claude accounts, then your Codex accounts, each Codex account with its own sign-in. An assistant that is off keeps its accounts listed, with a line saying to turn it on to manage them.',
+      'One place for both assistants. Settings, Accounts starts with a Providers card: turn Claude Code and Codex on or off, and see whether each is installed and which version. Your accounts themselves, Claude Code and Codex, each Codex account with its own sign-in, are on the Accounts page; an assistant that is off shows one line there saying so.',
     highlights: [
       'Turn **Claude Code** or **Codex** on or off; at least one stays on, and a provider cannot be turned off while anything of it is running',
-      'Click an account\'s round **chip** to edit its name, colour and group, or to link it to another of your accounts, Claude or Codex; a row says how many sessions run on it',
+      'Open an account\'s line on the **Accounts** page and choose **Edit** to change its name, colour and group, or to link it to another of your accounts, Claude or Codex; a line in **In use** says how many tabs run on it',
       'A provider that is off starts nowhere: its configs say why, and a tab restored for it reads **Not started** until you turn it back on and Restart the tab',
       'Claude Code or Codex missing, or Codex too old? Its row lists the install or update commands, the publisher\'s own installer first, each with **Run it for me** and **Copy**',
-      '**Add Codex account**: sign in with ChatGPT or an API key, then give it a name, or say it is the same person as an account you already have',
-      'Each Codex account has a menu: **Make default**, **Make reviewer**, **Sign in again** (signed in or not), **Check sign-in**, **Sign out**, **Make inactive**, **Archive**; archived accounts wait under **Archived**, each with **Restore**',
-      'A row reading **Needs attention: signed in a different way than before** has a new kind of sign-in (say, an API key where it had a ChatGPT sign-in); **This is still my account** checks it again and confirms it',
+      '**Add account**, then **Codex account**, on the Accounts page: sign in with ChatGPT or an API key, then give it a name, or say it is the same person as an account you already have',
+      'A Codex account\'s line, once open, has **Sign in again** and **Check sign-in** on its Codex row and **Make active** or **Make inactive** on its Status row; its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and, once the account is inactive, **Archive**. Archived accounts wait under **Archived** in Settings, Accounts, each with **Restore**',
+      'A line reading **Needs attention: signed in a different way than before** has a new kind of sign-in (say, an API key where it had a ChatGPT sign-in); **This is still my account**, on its open line, checks it again and confirms it',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Settings -> Accounts' },
-      { label: 'Add a Codex account', value: 'Settings, Accounts -> Add Codex account' },
+      { label: 'Providers', value: 'Settings -> Accounts (the Providers card)' },
+      { label: 'Add a Codex account', value: 'The Accounts page -> Add account -> Codex account' },
       { label: 'First run', value: 'A fresh install asks: Which assistants will you use?' },
     ],
     proTip:
@@ -184,11 +184,46 @@ export const trainingSteps: TrainingStep[] = [
       '**Providers card** -- Claude Code and Codex on or off, installed or not, and which version',
       'Your **Claude accounts** and **Codex accounts** on one page',
       'A provider that is off **starts nowhere**, and says why',
-      '**Add Codex account** with ChatGPT or an API key',
+      '**Add account** for Codex, with ChatGPT or an API key',
     ],
-    // No capture of the Accounts page exists yet, and step-security.jpg shows
-    // the retired Settings rail, so the neutral shell shot stands in. (Future
-    // capture: step-provider-accounts.jpg / Settings, Accounts.)
+    // No capture of Settings, Accounts or the Accounts page exists yet, and
+    // step-security.jpg shows the retired Settings rail, so the neutral shell
+    // shot stands in. (Future capture: step-provider-accounts.jpg.)
+    screenshotFilename: 'v2-shell-hero.jpg',
+  },
+  {
+    // nubbymong/aicc_planning#499 (2.1.3-beta.27): the Accounts page, one line
+    // per account. Pinned at 2.1.3 for the reason the Machines card gives:
+    // nothing opens the tour by itself after an update, so the pin only sets
+    // the guide's "since 2.1" chip. Every line that names Claude names Codex
+    // too, so the card reads as written with Codex alone.
+    id: 'accounts',
+    title: 'Accounts',
+    sinceVersion: '2.1.3',
+    section: 'getting-started',
+    summary:
+      'Every Claude Code and Codex account on one page, one line each, with its 5-hour and weekly limits and its sign-ins. Open it from the **person icon** on the left rail.',
+    highlights: [
+      'Three groups: **In use** (a session is open on the account now), **Not in use** (free to start on, most room first) and **Not usable now** (out of a limit until a time, to sign in again, or inactive)',
+      'The **Most room now** line above the groups names the free account with the most room',
+      'Click a line to **open** it, for its sign-ins: how Claude Code or Codex signs in, with **Sign in again** or **Check sign-in**, and its claude.ai or chatgpt.com sign-in, who it is signed in as and since when, with **Sign in** and **Sign out**',
+      'An open line also holds its name and colour (**Edit**), its status (**Make active** or **Make inactive**) and the tabs running on it; its menu (the three dots) holds the rest',
+      '**Add account**, in the page\'s header, adds a Claude Code or Codex account',
+    ],
+    howToTrigger: [
+      { label: 'Open', value: 'Left rail -> the person icon' },
+      { label: 'Sign-ins', value: 'Click an account\'s line' },
+      { label: 'Add an account', value: 'Add account, in the page\'s header' },
+    ],
+    proTip:
+      'Escape closes the open line, and one line is open at a time, so the page stays one line per account while you work down it.',
+    bullets: [
+      'Every **Claude Code and Codex** account, one line each',
+      '**In use**, **Not in use** and **Not usable now**',
+      'Open a line for its **sign-ins**; **Add account** in the header',
+    ],
+    // No capture of the Accounts page exists yet, so the neutral shell shot
+    // stands in. (Future capture: step-accounts-page.jpg.)
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -270,24 +305,24 @@ export const trainingSteps: TrainingStep[] = [
       'The model dropdown lists the models your installed Codex offers in its own picker, each with only the effort levels it runs; permission presets (Plan mode among them), model and reasoning effort are set on the Codex config',
       'With two or more Codex accounts, the **account pill** on a Codex session\'s status line, or **Switch Account** in its right-click menu, moves it to another account and keeps the conversation',
       'On a running session, **Compact** and the **model pill** type Codex\'s own /compact and /model, only while Codex waits at an empty prompt',
-      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Account usage page**; the Logs page indexes Codex conversations as it does Claude\'s',
+      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Accounts** page; the Logs page indexes Codex conversations as it does Claude\'s',
       'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can to claude.ai: the sign-in window keeps it in that account\'s own browser storage, apart from every other account, and a Codex session\'s browser pane offers chatgpt.com on its start page, as the account the session runs under',
     ],
     howToTrigger: [
       { label: 'Spawn', value: '+ New -> Config -> provider card -> Codex -> account' },
-      { label: 'Auth', value: 'Settings, Accounts: add a Codex account' },
-      { label: 'Reviewer', value: 'Settings, Accounts: account menu -> Make reviewer' },
-      { label: 'chatgpt.com', value: 'Settings, Accounts: account menu -> Sign in to chatgpt.com (or a Codex session\'s right-click menu)' },
+      { label: 'Auth', value: 'The Accounts page: Add account' },
+      { label: 'Reviewer', value: 'The Accounts page: an account\'s menu -> Make reviewer' },
+      { label: 'chatgpt.com', value: 'The Accounts page: open the account\'s line -> chatgpt.com, Sign in (or a Codex session\'s right-click menu)' },
       { label: 'Introduction', value: 'Show the Codex introduction, on this card once you have said you use Codex and a Codex account you added is signed in' },
     ],
     proTip:
-      'Sign in once per Codex account in Settings, Accounts; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Account usage page.',
+      'Sign in once per Codex account on the Accounts page; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Accounts page.',
     bullets: [
       '**Provider per config** -- Claude Code, Codex or Terminal only, with the Codex account it runs under',
       '**Several Codex accounts**, each with its own sign-in, a default and a reviewer',
       'Your installed Codex\'s own **model list** plus **permission presets**, Plan mode included, on the Codex config',
       '**Restart and pick a conversation** to resume a recent Codex conversation',
-      '**Tokenomics** shows Codex spend by account beside Claude, and the **Account usage page** each account\'s allowance',
+      '**Tokenomics** shows Codex spend by account beside Claude, and the **Accounts** page each account\'s allowance',
     ],
     screenshotFilename: 'v2-shell-hero.jpg',
   },
@@ -307,7 +342,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**',
       'The session that asks can choose the **model** and the **effort** from what that reviewer offers, and a choice it does not offer is refused with the list. Every review ends with a line naming the model and effort it ran on, and where each came from',
-      'Reviews use the **reviewer default**, or the default account when none is set -- choose it with **Make reviewer** in Settings, Accounts',
+      'Reviews use the **reviewer default**, or the default account when none is set -- choose it with **Make reviewer** in the account\'s menu on the Accounts page',
       'Each direction has **its own switch** in Settings, General, Built-in Tools, naming the account reviews will use and, when a review cannot run, why',
       'Codex reviews run on a Codex account added in this app; a sign-in that must be confirmed at each launch cannot review',
       'Offered only while a review could run, and skipped when the working directory is missing or is your home folder',
@@ -317,7 +352,7 @@ export const trainingSteps: TrainingStep[] = [
     howToTrigger: [
       { label: 'Ask', value: 'In a session: "get a Codex review" or "get a Claude review"' },
       { label: 'Switches', value: 'Settings, General -> Built-in Tools -> Code review' },
-      { label: 'Reviewer', value: 'Settings, Accounts -> Make reviewer' },
+      { label: 'Reviewer', value: 'The Accounts page -> an account\'s menu -> Make reviewer' },
     ],
     proTip:
       'Changes to the switches or to the reviewer account apply to sessions started after them, so restart a session to pick them up.',
@@ -678,7 +713,7 @@ export const trainingSteps: TrainingStep[] = [
       'The helper reads **Off**, **Not installed**, **Starting**, **Ready** or **Failed**, and a failure comes with its reason',
       'Its version and its last **self-test**, with the time it ran; **Run self-test** runs it again',
       'The card leads with the mark of this computer\'s system and names it with its version and architecture, for example Windows 11 and x86-64 (a Mac shows a plain laptop outline and the word macOS)',
-      'The same card lists your Claude Code accounts (Codex accounts are not listed there), each **Signed in**, **Not signed in** or **Inactive**; **Manage** opens Settings, Accounts',
+      'The same card lists your Claude Code accounts (Codex accounts are not listed there), each **Signed in**, **Not signed in** or **Inactive**; **Manage** opens the Accounts page',
       'Each held terminal on one line: its name, whether it is a Terminal, a Partner terminal, or a Claude Code or Codex session, when it started, and **Attached** or **Detached** (waiting for the app); point at those words for more',
       '**Re-attach** connects a detached terminal again, and opens a Terminal only tab for one no tab shows; **End** stops one after you confirm',
       'After a crash on Windows, open the app within two minutes and resume your sessions: each held terminal shows again in its tab, with what it printed meanwhile, up to the last 2 MiB. Quitting normally ends them. If the app only freezes for a while, what the helper holds keeps running, a Claude Code or Codex session included, and each tab shows it again once the app answers; a terminal or session that a version before 2.1.3-beta.24 started is not kept this way',

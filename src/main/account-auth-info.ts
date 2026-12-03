@@ -33,6 +33,17 @@ function positiveNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
+/** The longest organisation name the accounts view takes. */
+export const ORGANIZATION_NAME_MAX = 120
+
+/** An organisation name as Claude Code records it, or undefined when it is
+ *  not a string, is empty once trimmed, or is longer than the cap. */
+export function organizationNameOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const name = value.trim()
+  return name.length > 0 && name.length <= ORGANIZATION_NAME_MAX ? name : undefined
+}
+
 /** Read one profile's credential state. Never throws. */
 export function readProfileAuthInfo(profileId: string, accountEmail?: string): ProfileAuthInfo {
   const home = getProfileConfigDir(profileId)
@@ -45,6 +56,12 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
   // organization.plan_display_name). Display text only; its shape is checked
   // where it is shown (shared/account-plan.ts).
   const planDisplayName: string | undefined = typeof account?.planDisplayName === 'string' && account.planDisplayName.length <= 64 ? account.planDisplayName : undefined
+  // The organisation Claude Code records beside them (oauthAccount
+  // .organizationName): display text only, under the same shape rule, a
+  // string, trimmed, at most ORGANIZATION_NAME_MAX characters; anything else
+  // is left out (nubbymong/aicc_planning#499: the account's line names it, as
+  // its Settings row did from a CLI status run).
+  const organizationName = organizationNameOf(account?.organizationName)
 
   if (!creds) {
     return { profileId, accountEmail, oauthEmail, credentialsMissing: true }
@@ -69,6 +86,7 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
     // longer the plan pill's text (nubbymong/aicc_planning#511).
     ...(typeof creds.rateLimitTier === 'string' ? { rateLimitTier: creds.rateLimitTier } : {}),
     ...(planDisplayName !== undefined ? { planDisplayName } : {}),
+    ...(organizationName !== undefined ? { organizationName } : {}),
     credentialsUpdatedAt
   }
 }

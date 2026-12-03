@@ -29,7 +29,7 @@ const configSaveMock = vi.fn<[string, unknown], Promise<unknown>>().mockResolved
 }
 
 // ---------------------------------------------------------------------------
-// renderComponent helper (same pattern as accounts-panel.test.tsx)
+// renderComponent helper (the pattern the renderer tests use)
 function renderComponent(ui: React.ReactElement): { container: HTMLElement; unmount: () => void } {
   const container = document.createElement('div')
   document.body.appendChild(container)

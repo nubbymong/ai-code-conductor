@@ -617,7 +617,7 @@ describe('a Claude review launch: round-1 regressions (WP2 5b)', () => {
 // the app. Only 2.1.1-beta.2 offered "Use this sign-in", and the account it
 // registered keeps working as it did: confirmed at each launch.
 describe('the sign-in already on this computer is retired (O5)', () => {
-  const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account in Settings, Accounts instead.'
+  const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account on the Accounts page instead.'
 
   it('a new adoption, or the check before one, is refused before anything is reserved, written or run; adding a Codex account still works', async () => {
     const h = await harness({ retiredAdoption: true })
@@ -679,7 +679,7 @@ describe('the sign-in already on this computer is retired (O5)', () => {
     const cliRuns = h.runs.length
     expect(await h.service.setLifecycle({ accountId: ext.accountId, lifecycle: 'inactive' })).toEqual({
       ok: false, code: 'unsupported',
-      message: 'This app no longer uses the Codex sign-in already on this computer, so this account cannot be restored. Add a Codex account in Settings, Accounts instead.',
+      message: 'This app no longer uses the Codex sign-in already on this computer, so this account cannot be restored. Add a Codex account on the Accounts page instead.',
     })
     expect(JSON.stringify(h.doc())).toBe(doc)
     expect(h.runs.length).toBe(cliRuns)

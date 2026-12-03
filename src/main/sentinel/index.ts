@@ -430,7 +430,7 @@ let sentinelLaunchSeq = 0
  *  acknowledgement-required). Names the real Settings labels: the Sentinel
  *  section's Analysis account (General tab), and Add Codex account in
  *  Settings, Accounts. */
-export const CODEX_ANALYSIS_NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Analysis account in Settings, General, Sentinel, or add a Codex account in Settings, Accounts with Add Codex account, then choose it as the Analysis account."
+export const CODEX_ANALYSIS_NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Analysis account in Settings, General, Sentinel, or add a Codex account on the Accounts page with Add account, then choose it as the Analysis account."
 
 /** The folder a Codex analysis runs in: made fresh for the run, with this
  *  prefix, in Sentinel's own runs folder, and removed after it. */

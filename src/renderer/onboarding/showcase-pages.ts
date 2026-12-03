@@ -187,7 +187,7 @@ export const SHOWCASES_21: ShowcasePage[] = [
     points: [
       { lead: 'Switch mid-session.', rest: 'The session restarts under the new account and resumes the same conversation.' },
       { lead: 'Usage at a glance.', rest: "The footer meters each account's window while you work." },
-      { lead: 'Named and coloured.', rest: 'Give each account a name and a colour in Settings, Accounts; its sessions show them on the status strip and in the sidebar.' },
+      { lead: 'Named and coloured.', rest: 'Give each account a name and a colour on the Accounts page; its sessions show them on the status strip and in the sidebar.' },
       { lead: 'Insights across accounts.', rest: 'With two or more signed in, reports read them all at once.' },
     ],
     where: { pre: 'Where: the ', em: 'account pill', post: ' at the left of the session strip switches it; add a second account and the footer meters each one.' },
@@ -256,10 +256,10 @@ export const SHOWCASES_211: ShowcasePage[] = [
     points: [
       { lead: 'ChatGPT or an API key.', rest: 'Sign in either way; a key goes to Codex, and this app never stores it.' },
       { lead: 'A default and a reviewer.', rest: 'New sessions use the default; reviews use the reviewer, or the default when none is set.' },
-      { lead: 'Named and linked.', rest: "Click an account's round chip to name it, colour it, or link it to another of your accounts." },
-      { lead: 'chatgpt.com in the app.', rest: 'Each Codex account can sign in to chatgpt.com from its menu, in its own browser storage.' },
+      { lead: 'Named and linked.', rest: "Open an account's line and choose Edit beside its name to name it, colour it, or link it to another of your accounts." },
+      { lead: 'chatgpt.com in the app.', rest: 'Each Codex account can sign in to chatgpt.com from its line, in its own browser storage.' },
     ],
-    where: { pre: 'Where: ', em: 'Settings, Accounts', post: ', then Add Codex account.' },
+    where: { pre: 'Where: ', em: 'Accounts', post: ' on the left rail, then Add account.' },
     art: 'codexAccounts',
   },
   {
@@ -305,12 +305,12 @@ export const SHOWCASES_211: ShowcasePage[] = [
     heading: 'Usage and spend for Codex',
     tagline: 'Every Codex account gets its own usage and spend, kept apart from every other account and never merged.',
     points: [
-      { lead: 'The Account usage page.', rest: 'Every account on one page; with Claude Code also on, a filter shows one assistant at a time. A Codex account signed in with ChatGPT shows its 5-hour and weekly allowance, or its credits; an API-key account is billed per token.' },
+      { lead: 'The Accounts page.', rest: 'Every account on one page; with Claude Code also on, a filter shows one assistant at a time. A Codex account signed in with ChatGPT shows its 5-hour and weekly allowance, or its credits; an API-key account is billed per token.' },
       { lead: 'The usage strip.', rest: 'One pill per person at the foot of the window, grouped by provider.' },
       { lead: 'Tokenomics by account.', rest: 'Provider and Account filters, with each figure split by assistant.' },
       { lead: 'Insights for Codex.', rest: 'Pick a Codex account in the Insights account picker and run its report.' },
     ],
-    where: { pre: 'Where: ', em: 'Account usage', post: ' on the left rail (with two or more accounts), and Tokenomics.' },
+    where: { pre: 'Where: ', em: 'Accounts', post: ' on the left rail, and Tokenomics.' },
     art: 'usage',
   },
 ]

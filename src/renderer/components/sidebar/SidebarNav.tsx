@@ -2,10 +2,6 @@ import React from 'react'
 import { ViewType } from '../../types/views'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTokenomicsStore } from '../../stores/tokenomicsStore'
-import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
-import { useProviderAccountsStore, selectProviderAccounts } from '../../stores/providerAccountsStore'
-import { useClaudeOff } from '../../lib/claudeOff'
-import { usesCodex } from '../../onboarding/provider-choice'
 
 interface SidebarNavProps {
   currentView: ViewType
@@ -21,9 +17,6 @@ interface SidebarNavProps {
   serverRunning?: boolean
   tokenomicsIndexComplete?: boolean
   collapsed?: boolean
-  /** Opens the all-accounts usage overview. Button shown only with 2+ accounts
-   *  across the providers that are on (D4). */
-  onShowAccountUsage?: () => void
 }
 
 const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
@@ -63,6 +56,18 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
         <rect x="2" y="3" width="20" height="14" rx="2" />
         <line x1="8" y1="21" x2="16" y2="21" />
         <line x1="12" y1="17" x2="12" y2="21" />
+      </svg>
+    )
+  },
+  {
+    // nubbymong/aicc_planning#499: the Accounts page, always on the rail
+    // (one account, macOS and all), after Machines.
+    view: 'accounts',
+    label: 'Accounts',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="8" r="3.25" />
+        <path d="M5.5 19.5c0-3.4 3-5.5 6.5-5.5s6.5 2.1 6.5 5.5" />
       </svg>
     )
   },
@@ -115,11 +120,11 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
 ]
 
 // The pages in the rail's first group; every other nav item sits after the divider.
-const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenomics', 'machines']
+const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenomics', 'machines', 'accounts']
 
 // The expanded rail's geometry. Its buttons are flex-1 with min-w-0: they share the row and
-// shrink with it. Without min-w-0 each is at least its 20px icon wide: with the Account button
-// showing, the ten buttons, their ten gap-0.5 gaps and the divider need about 221px of the
+// shrink with it. Without min-w-0 each is at least its 20px icon wide: with the Accounts button
+// (always shown since #499), the ten buttons, their ten gap-0.5 gaps and the divider need about 221px of the
 // W - 17 the row has (the border and the padding come off), so without min-w-0 the row would
 // spill past the sidebar edge below about 238px. (At the old gap-1 they needed 241px against
 // the 239px a 256px sidebar leaves, so it spilled at the default width too.) The icon shrinks
@@ -290,47 +295,8 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   )
 }
 
-export default function SidebarNav({ currentView, onViewChange, insightsStatus, insightsMessage, cloudAgentRunning, visionRunning, serverRunning, tokenomicsIndexComplete, collapsed, onShowAccountUsage }: SidebarNavProps) {
+export default function SidebarNav({ currentView, onViewChange, insightsStatus, insightsMessage, cloudAgentRunning, visionRunning, serverRunning, tokenomicsIndexComplete, collapsed }: SidebarNavProps) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
-  // Account-usage button lives here in the nav rail (alongside Insights etc.),
-  // shown only with 2+ accounts (never single-account or macOS). D4 (usage
-  // track MP4): the accounts of the providers that are on, together: Claude
-  // Code's profiles while it is on, plus the listed (non-archived) Codex
-  // accounts once Codex is answered on. One of each is two.
-  const claudeOff = useClaudeOff()
-  const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  const claudeAccounts = useAccountProfilesStore((s) => s.profiles.length)
-  const codexAccounts = useProviderAccountsStore((s) => selectProviderAccounts(s.snapshot, 'codex').length)
-  const hasMultipleAccounts = (claudeOff ? 0 : claudeAccounts) + (codexOn ? codexAccounts : 0) >= 2
-
-  // Active when its view is showing, so the rail highlights it like any nav item.
-  const accountUsageActive = currentView === 'account-usage'
-  const accountUsageButton = onShowAccountUsage && hasMultipleAccounts ? (
-    <button
-      onClick={onShowAccountUsage}
-      aria-label="Account usage"
-      className={`group ${collapsed ? 'w-10 h-10' : RAIL_BUTTON_EXPANDED} flex items-center justify-center rounded-lg transition-colors focus-ring relative ${
-        accountUsageActive ? 'bg-surface0 rail-active' : 'text-overlay0 hover:text-text hover:bg-surface0/50'
-      }`}
-      style={accountUsageActive ? { color: 'var(--accent)' } : undefined}
-    >
-      <span className={RAIL_ICON_FIT}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="8" r="3.25" />
-          <path d="M5.5 19.5c0-3.4 3-5.5 6.5-5.5s6.5 2.1 6.5 5.5" />
-        </svg>
-      </span>
-      <span
-        className={`pointer-events-none absolute z-40 px-2 py-0.5 text-[11px] rounded bg-surface1 text-text border border-surface2 shadow-md whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-100 ${
-          collapsed ? 'left-full ml-2 top-1/2 -translate-y-1/2' : 'top-full mt-1 right-0'
-        }`}
-        aria-hidden="true"
-      >
-        Account usage
-      </span>
-    </button>
-  ) : null
-
   const helpActive = currentView === 'help'
   const helpButton = (
     <button
@@ -388,7 +354,6 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
             visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
             isCollapsed loggingEnabled={loggingEnabled} />
         ))}
-        {accountUsageButton}
         {helpButton}
       </div>
     )
@@ -403,7 +368,6 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
       {primary.map((item) => renderItem(item, 'start'))}
       <span className="w-px self-stretch my-1 bg-surface1 shrink-0" aria-hidden />
       {system.map((item) => renderItem(item, 'end'))}
-      {accountUsageButton}
       {helpButton}
     </div>
   )

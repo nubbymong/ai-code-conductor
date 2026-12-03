@@ -69,7 +69,7 @@ export function localSignInProvider(options: LocalSignInSpawnFields | null | und
  *  run on this computer's own Claude sign-in, and a /login in it would
  *  replace that sign-in. A sign-in tab that names an account not set up here
  *  says SIGN_IN_REMOVED_ACCOUNT_REFUSAL instead. */
-export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again in Settings, Accounts.'
+export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again on the Accounts page.'
 
 /** What a sign-in tab says when the account it names is not set up here (its
  *  folder is gone, as when the account was removed while the tab was open and
@@ -77,7 +77,7 @@ export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude accoun
  *  started. A Claude tab is told to choose another account
  *  (pty-manager REMOVED_ACCOUNT_REFUSAL); a sign-in tab cannot be, since it was
  *  opened to sign one account in, so it says how to get that account back. */
-export const SIGN_IN_REMOVED_ACCOUNT_REFUSAL = 'This sign-in tab\'s Claude account is no longer set up here, so Claude Code was not started. Add the account again in Settings, Accounts.'
+export const SIGN_IN_REMOVED_ACCOUNT_REFUSAL = 'This sign-in tab\'s Claude account is no longer set up here, so Claude Code was not started. Add the account again on the Accounts page.'
 
 /**
  * Why a sign-in tab starts nothing when pty-manager's account checks find
@@ -123,7 +123,7 @@ export function signInTabAccountRefusal(sessionId: string, wantProfileId: string
 export function signInTabInactiveRefusal(profileId: string, list?: () => AccountProfile[]): string | null {
   const w = inactiveAccountWords(profileId, list)
   if (w === null) return null
-  return `${w.opening} is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on ${w.name} in Settings, Accounts, then sign it in again.`
+  return `${w.opening} is inactive, so this sign-in tab did not start Claude Code. Make the account active first: use Make active on ${w.name} on the Accounts page, then sign it in again.`
 }
 
 /**

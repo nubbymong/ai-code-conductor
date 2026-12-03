@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
@@ -248,15 +248,15 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
   })
 })
 
-// nubbymong/aicc_planning#445 (review F2): the same dispatch runs the Account
-// usage page's layout spec against the built app, after the Snap check and
+// nubbymong/aicc_planning#445 (review F2), #499: the same dispatch runs the
+// Accounts page's layout spec against the built app, after the Snap check and
 // whatever it answered, with retries off, and fails on a retried or flaky test
 // as the Snap check does; its report goes into the folder that is uploaded.
-describe('ci.yml: the Snap e2e dispatch also runs the Account usage layout spec', () => {
-  const LAYOUT_SPEC = 'tests/e2e/account-usage-grid.spec.ts'
+describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec', () => {
+  const LAYOUT_SPEC = 'tests/e2e/accounts-page.spec.ts'
 
   it('runs that one spec with retries off and one worker, after the app is built, whatever the Snap check answered', () => {
-    const run = step('Run the Account usage layout check')
+    const run = step('Run the Accounts page layout check')
     const cmd = String(run.run).trim()
     expect(cmd.startsWith(`npx playwright test ${LAYOUT_SPEC} `), cmd).toBe(true)
     expect(cmd.split(/\s+/)).toContain('--retries=0')
@@ -265,13 +265,15 @@ describe('ci.yml: the Snap e2e dispatch also runs the Account usage layout spec'
     expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.if).toBe('${{ !cancelled() }}')
-    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf('Run the Account usage layout check'))
-    expect(names().indexOf('Run the Snap end-to-end check')).toBeLessThan(names().indexOf('Run the Account usage layout check'))
-    expect(read(LAYOUT_SPEC)).toContain('ACCOUNT_USAGE_GRID_CLASS')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf('Run the Accounts page layout check'))
+    expect(names().indexOf('Run the Snap end-to-end check')).toBeLessThan(names().indexOf('Run the Accounts page layout check'))
+    // It measures the page against the layout constants the page draws with.
+    expect(read(LAYOUT_SPEC)).toContain("from '../../src/renderer/components/accounts/layout'")
+    expect(existsSync(resolve(ROOT, 'tests/e2e/account-usage-grid.spec.ts'))).toBe(false)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
-    const run = step('Run the Account usage layout check')
+    const run = step('Run the Accounts page layout check')
     const check = step('Fail a layout run Playwright retried or reported flaky')
     expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
     expect(check.if).toBe('${{ !cancelled() }}')

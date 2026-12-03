@@ -1442,7 +1442,7 @@ describe('signing in again while signed in, through the service (WP1.52)', () =>
 // provider's logout in that home first, for every app using it, and could
 // leave it signed out when the login then did not start (#196 point 3).
 describe('this computer\'s own sign-in is never signed in again (O5, #196)', () => {
-  const RETIRED_AGAIN = 'This app no longer uses the Codex sign-in already on this computer, so it is not signed in again here. Add a Codex account in Settings, Accounts instead.'
+  const RETIRED_AGAIN = 'This app no longer uses the Codex sign-in already on this computer, so it is not signed in again here. Add a Codex account on the Accounts page instead.'
 
   it('is refused first, with or without the acknowledgement, and nothing runs: no check, no sign-out, no login', async () => {
     const h = await harness()

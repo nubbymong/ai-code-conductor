@@ -41,15 +41,17 @@ function railOrder(collapsed: boolean): string[] {
 }
 
 describe('Machines in the nav rail', () => {
-  it('sits in the first group, right after Tokenomics and before the divider', () => {
+  // nubbymong/aicc_planning#499: Accounts follows Machines, the two separate
+  // pages side by side, before the divider.
+  it('sits in the first group, right after Tokenomics, with Accounts after it and before the divider', () => {
     const order = railOrder(false)
-    expect(order.slice(0, 5)).toEqual(['nav-cloud-agents', 'nav-insights', 'nav-tokenomics', 'nav-machines', 'divider'])
+    expect(order.slice(0, 6)).toEqual(['nav-cloud-agents', 'nav-insights', 'nav-tokenomics', 'nav-machines', 'nav-accounts', 'divider'])
     expect(order.indexOf('nav-machines')).toBeLessThan(order.indexOf('nav-vision'))
   })
 
   it('sits in the same place when the rail is collapsed', () => {
     const order = railOrder(true)
-    expect(order.slice(0, 5)).toEqual(['nav-cloud-agents', 'nav-insights', 'nav-tokenomics', 'nav-machines', 'divider'])
+    expect(order.slice(0, 6)).toEqual(['nav-cloud-agents', 'nav-insights', 'nav-tokenomics', 'nav-machines', 'nav-accounts', 'divider'])
   })
 
   it('is named Machines, and opens the machines view when pressed', () => {
@@ -94,11 +96,11 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
 
   it('every expanded rail button, the Account and Feature Guide ones included, may shrink with the row', () => {
     useAccountProfilesStore.setState({ profiles: [profile('one'), profile('two')] as any })
-    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {}, onShowAccountUsage: () => {} } as any)))
+    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {} } as any)))
     const buttons = railButtons()
-    // Four first-group pages, four more, the Account button and the Feature Guide: ten.
+    // Five first-group pages (Accounts among them, #499), four more and the Feature Guide: ten.
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Conductor MCP', 'Memory', 'Logs', 'Settings', 'Account usage', 'Feature Guide',
+      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Conductor MCP', 'Memory', 'Logs', 'Settings', 'Feature Guide',
     ])
     for (const b of buttons) {
       expect(b.className, b.getAttribute('aria-label') ?? '').toMatch(/(^|\s)flex-1(\s|$)/)
@@ -116,7 +118,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
 
   it('every expanded button holds its icon in a wrapper that may shrink, and the svg scales down square inside it', () => {
     useAccountProfilesStore.setState({ profiles: [profile('one'), profile('two')] as any })
-    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {}, onShowAccountUsage: () => {} } as any)))
+    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {} } as any)))
     const buttons = railButtons()
     expect(buttons.length).toBe(10)
     for (const b of buttons) {
@@ -141,7 +143,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
 
   it('the expanded row uses a 2px gap, and at the default UI scale (16px root font) every width the sidebar allows leaves each icon as wide as its pill and at least 16px; at 1.3 the 200px minimum gives about 15px', async () => {
     useAccountProfilesStore.setState({ profiles: [profile('one'), profile('two')] as any })
-    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {}, onShowAccountUsage: () => {} } as any)))
+    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {} } as any)))
     const rail = container.querySelector('[data-tour="nav-rail"]')!
     expect(tokens(rail)).toContain('gap-0.5')
     expect(tokens(rail)).not.toContain('gap-1')
@@ -197,7 +199,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
 
   it('the collapsed rail keeps its fixed square buttons', () => {
     useAccountProfilesStore.setState({ profiles: [profile('one'), profile('two')] as any })
-    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {}, onShowAccountUsage: () => {}, collapsed: true } as any)))
+    act(() => root.render(React.createElement(SidebarNav, { ...props, onViewChange: () => {}, collapsed: true } as any)))
     const buttons = railButtons()
     expect(buttons.length).toBe(10)
     for (const b of buttons) expect(b.className).toContain('w-10 h-10')
@@ -259,7 +261,7 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('The page has a card for This computer, led by the mark of its system (on a Mac, a plain laptop outline beside the name macOS), with the system\'s name and version (Windows 11, for example) and its architecture (x86-64 or arm64).')
     // The owner's decision (30 Nov 2026): no surface promises Apple's logo.
     expect(body).not.toMatch(/apple/i)
-    expect(body).toContain('Manage opens Settings, Accounts. The card beside it, Held terminals, lists the terminals the helper holds:')
+    expect(body).toContain('Manage opens the Accounts page. The card beside it, Held terminals, lists the terminals the helper holds:')
     expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')
     expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
     expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')

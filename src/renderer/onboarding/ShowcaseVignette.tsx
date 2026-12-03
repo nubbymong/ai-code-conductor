@@ -241,8 +241,8 @@ function AskConductorVignette() {
   )
 }
 
-/** The usage page as one list of accounts (2.1.3-beta.20: one grid with a
- *  provider filter, not a section per assistant), each account apart. With
+/** The Accounts page as one list of accounts (2.1.3-beta.20: one list
+ *  with a provider filter, not a section per assistant), each account apart. With
  *  Claude Code off (P3.4) it draws the Codex accounts alone: nothing about
  *  Claude Code shows to a Codex-only user. */
 function UsageVignette({ claudeOn }: { claudeOn: boolean }) {
@@ -250,7 +250,7 @@ function UsageVignette({ claudeOn }: { claudeOn: boolean }) {
     <div className="sv-mini" aria-hidden data-ux-id="showcase-art-usage">
       <div className="sv-tb"><span className="sv-tl" /><span className="sv-tl" /><span className="sv-tl" /></div>
       <div className="sv-panel-body">
-        <div className="sv-pn-h sv-pn-neutral">Account usage</div>
+        <div className="sv-pn-h sv-pn-neutral">Accounts</div>
         {claudeOn && (
           <div className="sv-acct"><span className="sv-acct-dot" style={{ background: 'var(--ob)' }} />Claude Code work<span className="sv-meter"><i style={{ width: '62%' }} /></span>62%</div>
         )}

@@ -25,7 +25,7 @@ import { readAllProfileAuthInfo, readProfileAuthInfo, signInProblemOf, readClaud
 
 function seed(
   id: string,
-  opts: { oauthEmail?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: number; noCreds?: boolean; rateLimitTier?: unknown; planDisplayName?: unknown } = {}
+  opts: { oauthEmail?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: number; noCreds?: boolean; rateLimitTier?: unknown; planDisplayName?: unknown; organizationName?: unknown } = {}
 ): void {
   const home = join(h.root, id)
   mkdirSync(join(home, '.claude'), { recursive: true })
@@ -44,10 +44,11 @@ function seed(
       })
     )
   }
-  if (opts.oauthEmail !== undefined || opts.planDisplayName !== undefined) {
+  if (opts.oauthEmail !== undefined || opts.planDisplayName !== undefined || opts.organizationName !== undefined) {
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: {
       ...(opts.oauthEmail !== undefined ? { emailAddress: opts.oauthEmail } : {}),
       ...(opts.planDisplayName !== undefined ? { planDisplayName: opts.planDisplayName } : {}),
+      ...(opts.organizationName !== undefined ? { organizationName: opts.organizationName } : {}),
     } }))
   }
 }
@@ -95,6 +96,26 @@ describe('readProfileAuthInfo', () => {
     expect(readProfileAuthInfo('p3').planDisplayName).toBeUndefined()
     seed('p4', { oauthEmail: 'd@example.com', rateLimitTier: 'default_claude_max_20x' })
     expect(readProfileAuthInfo('p4').planDisplayName).toBeUndefined() // a tier code is not a plan name
+  })
+
+  // nubbymong/aicc_planning#499 (F5, F15): the organisation Claude Code
+  // records beside the email, for the account's open line; display text under
+  // the plan name's shape rule: a string, trimmed, at most 120 characters.
+  it('reads the organisation the account belongs to, and only a string of at most 120 characters', () => {
+    seed('p1', { oauthEmail: 'a@example.com', organizationName: '  Northwind Research  ' })
+    expect(readProfileAuthInfo('p1').organizationName).toBe('Northwind Research')
+    seed('p2', { oauthEmail: 'b@example.com', organizationName: 42 })
+    expect(readProfileAuthInfo('p2').organizationName).toBeUndefined()
+    seed('p3', { oauthEmail: 'c@example.com', organizationName: { name: 'Northwind' } })
+    expect(readProfileAuthInfo('p3').organizationName).toBeUndefined()
+    seed('p4', { oauthEmail: 'd@example.com', organizationName: 'x'.repeat(121) })
+    expect(readProfileAuthInfo('p4').organizationName).toBeUndefined()
+    seed('p5', { oauthEmail: 'e@example.com', organizationName: 'y'.repeat(120) })
+    expect(readProfileAuthInfo('p5').organizationName).toBe('y'.repeat(120))
+    seed('p6', { oauthEmail: 'f@example.com', organizationName: '   ' })
+    expect(readProfileAuthInfo('p6').organizationName).toBeUndefined()
+    seed('p7', { oauthEmail: 'g@example.com' })
+    expect(readProfileAuthInfo('p7').organizationName).toBeUndefined()
   })
 
   it('flags missing credentials instead of throwing', () => {

@@ -35,9 +35,10 @@ export interface CodexAccountFieldProps {
 interface Props {
   value: CodexOptions
   onChange: (next: CodexOptions) => void
-  /** Settings, Accounts: where Codex is turned on, installed or checked
-   *  again (the Providers card), and its accounts added and looked after. */
-  onOpenAccounts: () => void
+  /** 'settings': Settings, Accounts, where Codex is turned on, installed or
+   *  checked again (the Providers card). 'page': the Accounts page, where its
+   *  accounts are added and looked after. */
+  onOpenAccounts: (where: 'page' | 'settings') => void
   account?: CodexAccountFieldProps
   /** "Codex 0.150.2 is too old for this app..." when discovery says so. */
   tooOld?: string | null
@@ -96,7 +97,7 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
   /** A notice as one sentence whose own words are the link, so "Open
    *  Accounts" never reads twice. */
   const notice = (n: AccountNotice) => (
-    <>{n.lead}{' '}<button type="button" onClick={onOpenAccounts} className="underline">{n.link}</button>{n.tail}</>
+    <>{n.lead}{' '}<button type="button" onClick={() => onOpenAccounts(n.settings ? 'settings' : 'page')} className="underline">{n.link}</button>{n.tail}</>
   )
 
   return (
@@ -104,7 +105,7 @@ export function CodexFormFields({ value, onChange, onOpenAccounts, account, tooO
       {cliMissing && !tooOld && !onMachine && (
         <div className="rounded-[9px] border p-3 text-xs leading-snug" style={warnBox} data-testid="codex-cli-missing">
           {cliMissing}.{' '}
-          <button type="button" onClick={onOpenAccounts} className="underline" data-testid="codex-cli-missing-open-accounts">
+          <button type="button" onClick={() => onOpenAccounts('settings')} className="underline" data-testid="codex-cli-missing-open-accounts">
             Open Settings, Accounts
           </button>
           {' '}to install it or check again.

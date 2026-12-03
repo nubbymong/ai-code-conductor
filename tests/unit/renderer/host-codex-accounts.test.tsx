@@ -11,7 +11,8 @@
 //   never offered while a tab on that account runs there;
 // - Switch Account on a Codex tab through the helper switches its
 //   providerAccountId, or opens the notice for an account not signed in there;
-// - a Codex account's card on the Account usage page shows its On machines lines.
+// (A Codex account's sign-in on each machine is the Machines page's since
+// nubbymong/aicc_planning#499: the Accounts page has no per-machine lines.)
 //
 // PURE: the real components over fake stores and window.electronAPI, no IPC.
 import React from 'react'
@@ -26,7 +27,6 @@ import type { AccountsSnapshot } from '../../../src/shared/providers/accounts-vi
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { default: RemoteMachinesSection } = await import('../../../src/renderer/components/RemoteMachinesSection')
-const { CodexAccountCard } = await import('../../../src/renderer/components/AccountUsagePanel')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -35,7 +35,7 @@ const { hostAccountsOf, resetHostAccountsStore, useHostAccountsStore } = await i
 const { hostSignInWords, registryHostAccounts, registryHostProviders, remoteSpawnAccount, sessionHostAccountId, signsInByRegistry } = await import('../../../src/renderer/utils/hostProviderAccounts')
 const { openHostSignInTab } = await import('../../../src/renderer/utils/hostSignIn')
 const { switchHelperTabAccount } = await import('../../../src/renderer/utils/helperSwitch')
-const { DEFAULT_HOST_SIGN_IN_WORDS, cardMachineLine } = await import('../../../src/renderer/utils/hostAccounts')
+const { DEFAULT_HOST_SIGN_IN_WORDS } = await import('../../../src/renderer/utils/hostAccounts')
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
 const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 
@@ -235,30 +235,6 @@ describe('Switch Account on a Codex tab through the helper', () => {
   })
 })
 
-describe('a Codex account\'s card on the Account usage page', () => {
-  it('shows its On machines lines, with Sign in on a machine it is not signed in on', async () => {
-    const onSignIn = vi.fn()
-    const account = SNAPSHOT.accounts[1]
-    await mount(
-      <CodexAccountCard
-        account={account}
-        name="Spare"
-        method="ChatGPT sign-in"
-        colour={null}
-        now={Date.now()}
-        onSignInAgain={() => {}}
-        machines={{ lines: [{ machine: { did: DID, name: ROCKY.name, target: ROCKY.target, label: 'Rocky' }, line: cardMachineLine(CODEX_READ.accounts[1], 'Rocky') }], onSignIn }}
-      />,
-    )
-    const lines = container.querySelector('[data-testid="account-usage-machines"]')
-    expect(lines?.textContent).toContain('On machines')
-    const rocky = [...container.querySelectorAll('[data-testid="account-usage-machine"]')].find((r) => (r as HTMLElement).dataset.machine === 'Rocky') as HTMLElement
-    expect(rocky.textContent).toContain('Not signed in')
-    await act(async () => { (rocky.querySelector('[data-testid="account-usage-machine-signin"]') as HTMLButtonElement).click() })
-    expect(onSignIn).toHaveBeenCalledWith(expect.objectContaining({ did: DID }))
-  })
-})
-
 describe('the Switch Account list of a Codex tab through the helper', () => {
   it('marks each Codex account with its sign-in on that machine, leaves out the own sign-in of this computer, and asks nothing of a launch here', () => {
     const items = switchAccountItems({ provider: 'codex', providerAccountId: WORK }, { profiles: [], aliases: undefined, snapshot: SNAPSHOT } as never, { machineName: 'Rocky', accounts: CODEX_READ })
@@ -292,21 +268,6 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     const signIn = row('Spare')?.querySelector('[data-testid="remote-account-signin"]') as HTMLButtonElement
     expect(signIn.title).toBe(CODEX_SIGN_IN_TITLE)
     expect(signIn.title).not.toMatch(/Claude/)
-  })
-
-  it('a Codex card\'s On machines line: Sign in names Codex\'s device sign-in', async () => {
-    await mount(
-      <CodexAccountCard
-        account={SNAPSHOT.accounts[1]}
-        name="Spare"
-        method="ChatGPT sign-in"
-        colour={null}
-        now={Date.now()}
-        onSignInAgain={() => {}}
-        machines={{ lines: [{ machine: { did: DID, name: ROCKY.name, target: ROCKY.target, label: 'Rocky' }, line: cardMachineLine(CODEX_READ.accounts[1], 'Rocky') }], onSignIn: vi.fn(), words: hostSignInWords('codex') }}
-      />,
-    )
-    expect((container.querySelector('[data-testid="account-usage-machine-signin"]') as HTMLButtonElement).title).toBe(CODEX_SIGN_IN_TITLE)
   })
 
   it('the not-signed-in notice of a Codex session: Codex\'s device sign-in and its code, no Remote Control', async () => {

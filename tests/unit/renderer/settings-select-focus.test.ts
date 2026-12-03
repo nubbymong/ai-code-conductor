@@ -10,12 +10,19 @@ import path from 'node:path'
 
 const SRC = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
 
+/** A className as written: a string, or a file constant (className={X}
+ *  with const X = '...' in the same file). */
+function classOf(body: string, src: string): string {
+  const lit = body.match(/className="([^"]*)"/)?.[1]
+  if (lit !== undefined) return lit
+  const name = body.match(/className=\{([A-Z_][A-Z0-9_]*)\}/)?.[1]
+  if (!name) return ''
+  return src.match(new RegExp(`const ${name} = '([^']*)'`))?.[1] ?? ''
+}
+
 /** The className of every <select> element in the file. */
 function selectClassNames(src: string): string[] {
-  return src.split('<select').slice(1).map((chunk) => {
-    const body = chunk.slice(0, chunk.indexOf('</select>'))
-    return body.match(/className="([^"]*)"/)?.[1] ?? ''
-  })
+  return src.split('<select').slice(1).map((chunk) => classOf(chunk.slice(0, chunk.indexOf('</select>')), src))
 }
 
 describe('Settings selects: a clearly visible keyboard focus', () => {
@@ -68,15 +75,22 @@ describe('Settings, Accounts fields: a clearly visible keyboard focus (WP2 final
   // (sign-in flow, where claude.ai sign-in and artifacts open, the sign-in
   // browser) switched their outline off and showed only a faint border tint.
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components', rel), 'utf8')
-  // P3.2: the rename field moved into the identity editor.
-  const FILES = ['AccountsPanel.tsx', 'settings/AccountWebSession.tsx', 'settings/accounts/IdentityEditor.tsx']
+  // P3.2: the rename field moved into the identity editor. Lane 1.2 of
+  // nubbymong/aicc_planning#499: where claude.ai sign-in and artifacts open
+  // stay in Settings, Accounts (AccountsSurface); an account's sign-in flow
+  // and browser are on its line on the Accounts page (SignInLayers).
+  const FILES = ['settings/accounts/AccountsSurface.tsx', 'accounts/SignInLayers.tsx', 'settings/accounts/IdentityEditor.tsx']
 
   it('no field switches its outline off, and every tinted field draws the strong focus ring', () => {
     const classes = FILES.flatMap((f) => [...fieldClassNames(read(f)), ...selectClassNames(read(f))].map((c) => [f, c] as const))
     const tinted = classes.filter(([, c]) => c.includes('focus:border-blue/50'))
     // The identity editor's fields use the dialog tokens (no tint); they are
     // held to the strong ring by the rename-field case and the file scan below.
-    expect(tinted.length, 'the four web session selects').toBeGreaterThanOrEqual(4)
+    expect(tinted.length, 'the two web places selects').toBeGreaterThanOrEqual(2)
+    // The line's two, on the dialog tokens (no tint), draw the strong ring too.
+    const line = selectClassNames(read('accounts/SignInLayers.tsx'))
+    expect(line, 'the sign-in flow and browser selects').toHaveLength(2)
+    for (const c of line) expect(c.split(/\s+/), c).toContain('focus-ring-strong')
     for (const [f, c] of classes) expect(c, `${f}: ${c}`).not.toContain('focus:outline-none')
     for (const [f, c] of tinted) expect(c, `${f}: ${c}`).toContain('focus-ring-strong')
   })
@@ -119,9 +133,13 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
   // it: .focus-ring-strong-outset).
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components', rel), 'utf8')
   const FILES = [
-    'SettingsPage.tsx', 'AccountsPanel.tsx', 'settings/AccountIsolationNotice.tsx', 'settings/AccountWebSession.tsx',
-    // P3.2: the row every account uses, and the identity editor its chip opens.
-    'settings/accounts/AccountRow.tsx', 'settings/accounts/IdentityEditor.tsx',
+    'SettingsPage.tsx', 'settings/AccountIsolationNotice.tsx',
+    // Lane 1.2 of nubbymong/aicc_planning#499: what Settings, Accounts keeps,
+    // and the identity editor an account's line opens.
+    'settings/accounts/AccountsSurface.tsx', 'settings/accounts/ManagedAccountsSection.tsx', 'settings/accounts/IdentityEditor.tsx',
+    // What the rows moved to on the line: its sign-in layers, the conflict
+    // banner and the sign-out question.
+    'accounts/SignInLayers.tsx', 'accounts/ConflictBanner.tsx', 'accounts/ExternalAckDialog.tsx',
   ]
   /** The outline switched off, hidden, zero-width or transparent, under any
    *  variant (focus:, focus-visible:) or none, with the important mark before
@@ -181,11 +199,10 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       // The colour swatches (in the identity editor since P3.2): the outset
       // form, outside a selected swatch's own ring.
       ['settings/accounts/IdentityEditor.tsx', 'data-testid={`${testId}-colour-', 1, 'focus-ring-strong-outset'],
-      // The account chip that opens it: outside its open ring. Remove is a
-      // row menu item since P3.2; "Go to" names a session holding the account.
-      ['settings/accounts/AccountRow.tsx', 'onClick={onOpen}', 1, 'focus-ring-strong-outset'],
-      ['settings/accounts/AccountRow.tsx', 'onClick={() => goToSession(s.id)}', 1, 'focus-ring-strong'],
-      ['AccountsPanel.tsx', 'data-testid="add-account-btn"', 1, 'focus-ring-strong'],
+      // Lane 1.2 of nubbymong/aicc_planning#499: the account chip's Edit,
+      // "Go to" a session holding the account and Add account are the
+      // line's and the page's buttons, each a LineButton (checked below).
+      ['accounts/usage-parts.tsx', 'export function LineButton', 1, 'focus-ring-strong'],
       ['settings/AccountIsolationNotice.tsx', 'data-testid="isolation-info-toggle"', 1, 'focus-ring-strong'],
       // The shortcut capture boxes, focused by the app when a capture starts.
       ['SettingsPage.tsx', 'data-shortcut-capture', 2, 'focus-ring-strong'],
@@ -197,5 +214,11 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       expect(parts, `${f}: ${anchor}`).toHaveLength(n)
       for (const p of parts) expect(p.match(/className="([^"]*)"/)?.[1]?.split(/\s+/), `${f}: ${anchor}`).toContain(ring)
     }
+    // The controls the Settings rows drew with the strong ring are
+    // LineButtons on the page: Edit beside the name, Go to, and Add account.
+    const open = read('accounts/OpenPart.tsx')
+    expect(open).toMatch(/<LineButton onClick=\{identity\.onEdit\} testId="accounts-edit-identity">/)
+    expect(open).toMatch(/<LineButton key=\{s\.id\} onClick=\{\(\) => onGoTo\(s\.id\)\}/)
+    expect(read('accounts/AccountsPage.tsx')).toMatch(/<LineButton onClick=\{\(\) => actions\.addAccount\(canAdd\[0\]\)\} testId="accounts-add">/)
   })
 })

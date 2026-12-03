@@ -266,16 +266,18 @@ export function ClaudeGlyph({ size = 10 }: { size?: number }) {
  * A provider's mark at the size a surface needs: the session type badges'
  * own tile and glyph (peach Claude, mauve Codex), sized up. Settings,
  * Accounts and anything else that names a provider use this, so a provider
- * looks the same wherever it appears.
+ * looks the same wherever it appears. `mono` draws the glyph alone, larger,
+ * in the muted text colour and with no tinted tile: the Accounts page's
+ * small, calm mark beside an account's name (nubbymong/aicc_planning#499).
  */
-export function ProviderMark({ providerId, size = 16, title }: { providerId: 'claude' | 'codex'; size?: number; title?: string }) {
-  const glyph = Math.round(size * 0.625)
+export function ProviderMark({ providerId, size = 16, title, mono = false }: { providerId: 'claude' | 'codex'; size?: number; title?: string; mono?: boolean }) {
+  const glyph = Math.round(size * (mono ? 0.85 : 0.625))
   const radius = Math.max(4, Math.round(size * 0.25))
-  const tone = providerId === 'codex' ? 'bg-mauve/20 text-mauve' : 'bg-peach/20 text-peach'
+  const tone = mono ? '' : providerId === 'codex' ? 'bg-mauve/20 text-mauve' : 'bg-peach/20 text-peach'
   return (
     <span
       className={`inline-flex items-center justify-center shrink-0 ${tone}`}
-      style={{ width: size, height: size, borderRadius: radius }}
+      style={{ width: size, height: size, borderRadius: mono ? undefined : radius, color: mono ? 'var(--text-muted)' : undefined }}
       title={title}
       aria-hidden={title ? undefined : true}
       data-testid={`provider-mark-${providerId}`}

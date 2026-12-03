@@ -1433,22 +1433,23 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/playwright-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # nubbymong/aicc_planning#445: the Account usage page's layout (its grid's
-      # columns at four page widths, measured in the built app with its real
+      # nubbymong/aicc_planning#499: the Accounts page's layout (one left edge,
+      # its line and layer heights and the Usage column's floor at every page
+      # width from 1040 to 1600 px, measured in the built app with its real
       # stylesheet), whatever the Snap check answered. Same rules: retries off,
       # and a retried or flaky test fails the job.
-      - name: Run the Account usage layout check
+      - name: Run the Accounts page layout check
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/account-usage-report.json
-        run: npx playwright test tests/e2e/account-usage-grid.spec.ts --retries=0 --workers=1 --reporter=list,json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
+        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json
 
       - name: Fail a layout run Playwright retried or reported flaky
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          REPORT: ${{ runner.temp }}/snap-e2e/account-usage-report.json
+          REPORT: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       - name: Upload the readings and the report

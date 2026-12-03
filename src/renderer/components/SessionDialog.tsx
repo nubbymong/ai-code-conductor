@@ -16,7 +16,7 @@ import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extr
 import { parseDockerPostCommand } from '../../shared/container-command'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
-import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION } from '../utils/launchAccount'
+import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
 import { ClaudeGlyph, CodexGlyph } from './sidebar/Badges'
 import { CLAUDE_OFF_LAUNCH_REASON, CODEX_OFF_LAUNCH_REASON, CODEX_NOT_SET_UP_LAUNCH_REASON } from '../hooks/useLaunchConfig'
 import { PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
@@ -1413,9 +1413,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                         setCodexEffort(next.reasoningEffort ?? '')
                         if (next.permissionsPreset !== undefined) setCodexPreset(next.permissionsPreset)
                       }}
-                      onOpenAccounts={() => {
-                        window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
-                      }}
+                      onOpenAccounts={openAccountsFor}
                       tooOld={codexTooOld}
                       onMachine={codexOnMachine}
                       machineAccount={{ value: machineAccountId, options: machineAccounts, ...(savedNeedsAttention && machineAccountId === savedOnMachine ? { notice: NEEDS_ATTENTION } : {}), onChange: (id) => setMachineAccountPick(id) }}

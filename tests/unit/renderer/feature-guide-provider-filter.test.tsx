@@ -59,7 +59,7 @@ describe('stepsForAssistants', () => {
   it('Codex alone: the Claude-only cards go, the Codex card stays', () => {
     const shown = ids(shownFor(CODEX_ONLY))
     for (const id of ['dynamic-workflows', 'multi-account', 'code-review']) expect(shown, id).not.toContain(id)
-    for (const id of ['codex-provider', 'provider-accounts', 'ask-conductor', 'vision', 'agent-canvas', 'excalidraw', 'snap', 'memory-visualiser', 'settings', 'insights']) expect(shown, id).toContain(id)
+    for (const id of ['codex-provider', 'provider-accounts', 'accounts', 'ask-conductor', 'vision', 'agent-canvas', 'excalidraw', 'snap', 'memory-visualiser', 'settings', 'insights']) expect(shown, id).toContain(id)
   })
 
   it('Claude Code alone: only Code review goes (it needs both); the Codex card stays, as before', () => {
