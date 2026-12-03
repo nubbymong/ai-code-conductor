@@ -41,6 +41,16 @@
  * way; a CLI tab's wrapper (a stand-in CLI): sudo answered before it
  * starts, and the CLI given none of it; Remove.
  *
+ * planning #488's live check (the dispatch at 540a87d45, on a runner of
+ * ubuntu-26.04, whose sudo is sudo-rs): the prompt the asker writes in the
+ * terminal is the one sudo gave it, which differs by sudo (PROMPT reads
+ * either: `[sudo] password for <user>: `, `[sudo: authenticate] Password: `),
+ * and the command's `sudo -k` runs as typed (sudo-rs refuses it beside `-A`;
+ * session.ts SUDO_ASKS_NOTHING). The control step notes which sudo the
+ * runner has. Each step leaves no tab open and no sudo time stamp of the
+ * account's behind it, passed or not (afterEach), so a red step cannot turn
+ * the next one red.
+ *
  * What it cannot reach (each named in the job's comment): a macOS or a
  * Windows machine (the runner is Linux; the helper's asker mode is unit
  * tested on each OS by the Helper job, helper/tests/sudo.rs), podman (the
@@ -55,7 +65,7 @@
  * command calls no sudo by name, which keeps the usual SSH path (its route
  * is unit tested: route-post-connect-cli.test.ts, route-plain-terminal.test.ts).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -104,6 +114,16 @@ async function until(what: string, ok: () => boolean, ms = 60_000): Promise<void
   }
 }
 
+/** sudo's password prompt, as the asker writes it in the terminal: the one
+ *  sudo gave it, which differs by sudo. `[sudo] password for <user>: ` is the
+ *  original sudo's; `[sudo: authenticate] Password: ` is sudo-rs's (Ubuntu's
+ *  sudo from 25.10: the dispatch at 540a87d45 ran on ubuntu-26.04, where the
+ *  wrong-password step timed out waiting for the first while the tab showed
+ *  the second, planning #488's live check). */
+const PROMPT = /\[sudo\b[^\]\r\n]*\] password/i
+/** How many of sudo's prompts `text` holds. */
+const prompts = (text: string): number => (text.match(new RegExp(PROMPT.source, 'gi')) ?? []).length
+
 /** A line of this file's own before the command's output: the rc file's line is dropped. */
 const OWN = 'AICC-SUDO-E2E-OUTPUT'
 function sshRun(command: string): { code: number | null; out: string } {
@@ -113,6 +133,9 @@ function sshRun(command: string): { code: number | null; out: string } {
   return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
 }
 
+/** Every tab a step opened and has not closed yet (afterEach closes them). */
+const open = new Set<RemoteHelperPty>()
+
 /** A Terminal only tab through the helper, made by the app's own function
  *  (../../src/main/remote-helper plainTerminalLaunchOf, which plainTerminalPty
  *  starts every such tab with): its command and its container's entry, its
@@ -121,6 +144,7 @@ function sshRun(command: string): { code: number | null; out: string } {
 function plainTab(id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword'>) {
   const { sudo, spec } = plainTerminalLaunchOf(id, { ...ssh, remotePath: '~' }, machine, {}, 120, 30)
   const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', ...(sudo ? { sudo } : {}), log })
+  open.add(pty)
   shown[id] = ''
   pty.onData((x) => { shown[id] += x })
   return { pty, spec, sudo, out: () => shown[id] }
@@ -139,6 +163,7 @@ async function typeUntil(pty: RemoteHelperPty, line: string, what: string, ok: (
 }
 
 async function closeTab(pty: RemoteHelperPty): Promise<void> {
+  open.delete(pty)
   pty.kill()
   await pty.ended
 }
@@ -169,9 +194,21 @@ afterAll(() => {
   if (leaked) throw new Error('the password was found in a log line, a reading or what a tab showed')
 })
 
+// planning #488's live check: whatever a step did, passed or not, the next
+// starts from the same place: no tab of its left open, no machine counted in
+// use, and no sudo time stamp of the account's (`sudo -K`, which asks for
+// nothing), so the next step's sudo asks afresh.
+let stepsEnded = 0
+afterEach(async () => {
+  for (const pty of [...open]) await closeTab(pty)
+  inUse = 0
+  if (!target) return
+  note(`after-step-${++stepsEnded}`, sshRun('sudo -K; echo "TIME-STAMPS-REMOVED:$?"'))
+})
+
 describe('sudo and containers through the session helper (planning #488)', () => {
   it('the control: sudo asks a password for docker and for nothing else, and the container is up', () => {
-    const r = sshRun(`sudo -k; sudo -n docker ps >/dev/null 2>&1; echo "DOCKER:$?"; sudo -n true; echo "OTHER:$?"; docker exec ${box} cat /aicc-e2e-mark`)
+    const r = sshRun(`sudo -k; sudo -n docker ps >/dev/null 2>&1; echo "DOCKER:$?"; sudo -n true; echo "OTHER:$?"; docker exec ${box} cat /aicc-e2e-mark; echo; echo "WHICH-SUDO:$(sudo -V 2>&1 | head -n 1)"`)
     note('control', r)
     expect(r.out).toContain('DOCKER:1')
     expect(r.out).toContain('OTHER:0')
@@ -206,7 +243,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
       inUse = 0
     }
     note('plain-shown', tab.out())
-    expect(tab.out()).not.toContain('[sudo] password')
+    expect(prompts(tab.out())).toBe(0)
     expect(logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))).toEqual([
       `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`,
     ])
@@ -232,7 +269,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     // planning #488's review (NIT): leaving the container says so, once, before the machine's shell.
     expect(tab.out().split('[Back on the machine, outside the container.]').length - 1).toBe(1)
     expect(tab.out().indexOf('[Back on the machine, outside the container.]')).toBeGreaterThan(tab.out().indexOf('inside-the-box'))
-    expect(tab.out()).not.toContain('[sudo] password')
+    expect(prompts(tab.out())).toBe(0)
     expect(logs.some((l) => l === `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)).toBe(true)
   })
 
@@ -245,7 +282,8 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     inUse = 1
     const tab = plainTab(id, { postCommand: `sudo docker ps --format 'BOX:{{.Names}}'; echo "SUDO-STATUS:$?"`, sudoPassword: `${password}-wrong` })
     try {
-      await until('sudo\'s prompt in the terminal', () => tab.out().includes('[sudo] password'))
+      await until('the app to decline sudo\'s next ask', () => logs.some((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; declined`)))
+      await until('sudo\'s prompt in the terminal', () => PROMPT.test(tab.out()))
       tab.pty.write(`${password}\r`)
       await until('the command to end', () => /SUDO-STATUS:\d/.test(tab.out()))
       tab.pty.write('echo "UP:$((2+3))"\r')
@@ -257,7 +295,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     note('wrong-shown', tab.out())
     expect(tab.out()).toContain(`BOX:${box}`)
     expect(tab.out()).toContain('SUDO-STATUS:0')
-    expect(tab.out().split('[sudo] password').length - 1).toBe(1)
+    expect(prompts(tab.out())).toBe(1)
     expect(tab.out()).not.toContain(password)
     const lines = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))
     expect(lines).toEqual([
@@ -268,14 +306,17 @@ describe('sudo and containers through the session helper (planning #488)', () =>
 
   // planning #488's review: a second sudo that asks again (here after sudo -k,
   // as on a machine whose timestamp_timeout is 0) is declined and asked in the
-  // terminal; the saved password is given once only.
+  // terminal; the saved password is given once only. planning #488's live
+  // check: the command's `sudo -k` runs as typed (sudo-rs refused it as
+  // `sudo -A -k`, and the command failed before its second sudo).
   it('a second sudo that asks again: the first answered with the saved password, the second asked in the terminal, where the password typed (never shown) lets it run', async () => {
     const id = 'e2e-sudo-again'
     inUse = 1
     const tab = plainTab(id, { postCommand: `sudo docker ps --format 'BOX:{{.Names}}' && sudo -k && sudo docker ps --format 'AGAIN:{{.Names}}'; echo "SUDO-STATUS:$?"`, sudoPassword: password })
     try {
       await until('the first sudo to run docker', () => tab.out().includes(`BOX:${box}`))
-      await until('sudo\'s prompt in the terminal', () => tab.out().includes('[sudo] password'))
+      await until('the app to decline the second sudo\'s ask', () => logs.some((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; declined`)))
+      await until('sudo\'s prompt in the terminal', () => PROMPT.test(tab.out()))
       tab.pty.write(`${password}\r`)
       await until('the command to end', () => /SUDO-STATUS:\d/.test(tab.out()))
     } finally {
@@ -285,7 +326,8 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     note('again-shown', tab.out())
     expect(tab.out()).toContain(`AGAIN:${box}`)
     expect(tab.out()).toContain('SUDO-STATUS:0')
-    expect(tab.out().indexOf(`BOX:${box}`)).toBeLessThan(tab.out().indexOf('[sudo] password'))
+    expect(tab.out().indexOf(`BOX:${box}`)).toBeLessThan(tab.out().search(PROMPT))
+    expect(prompts(tab.out())).toBe(1)
     expect(tab.out()).not.toContain(password)
     const lines = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: sudo in its post-connect command asked`))
     expect(lines).toEqual([
@@ -304,6 +346,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     const spec = remoteLaunchSpec(machine, cli, {}, '~', 120, 30, helperCommands.folder, { command: `sudo docker ps --format 'BOX:{{.Names}}'`, name: 'Stand-in CLI' }, sudoLaunchOf(helperCommands, sudo.token))
     inUse = 1
     const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'Stand-in CLI', sudo, log })
+    open.add(pty)
     shown[id] = ''
     pty.onData((x) => { shown[id] += x })
     try {
@@ -315,6 +358,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
     note('cli-shown', shown[id])
     expect(shown[id].indexOf(`BOX:${box}`)).toBeGreaterThanOrEqual(0)
     expect(shown[id].indexOf(`BOX:${box}`)).toBeLessThan(shown[id].indexOf('CLI:unset'))
+    expect(prompts(shown[id])).toBe(0)
     expect(logs).toContain(`[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)
   })
 
