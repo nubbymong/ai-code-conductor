@@ -510,7 +510,7 @@ export function canOfferArchive(account: AccountView): boolean {
 
 /** A failed sign-in-again as its dialog says it. */
 export function signInAgainFailureText(r: AccountsFailure): string {
-  if (r.code === 'sign-in-changed') return 'This account now holds a different sign-in. Use "This is still my account" on its row first.'
+  if (r.code === 'sign-in-changed') return 'This account now holds a different sign-in. Use "This is still my account" on its line on the Accounts page first.'
   return accountFailureText(r)
 }
 
