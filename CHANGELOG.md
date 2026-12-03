@@ -9,6 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.27] - 2026-12-03
+
+### Warnings
+- The Account usage page is now the Accounts page. Its button, the person icon on the left rail, now sits after Machines and is always shown, even with one account or none. The usage bars, the In use, Not in use and Not usable now groups, the Room, Weekly and Name sort, the choice of Claude Code or Codex, the Rate limited countdown, the Most room line and the link to Tokenomics are on the new page, one line for each account.
+- A card's On machines lines are not on the Accounts page. Signing an account in on a machine, signing it out and Adopt are on the Machines page: open that machine's card and its Accounts list.
+- Settings, Accounts no longer lists your accounts. Its account rows, its All, Active and Inactive filter and its Add account buttons are gone: each line on the Accounts page does what its row did, and Add account is at the top of that page. Settings, Accounts keeps the Providers card, Code reviews, where claude.ai sign-in and artifacts open, archived accounts with Restore, unfinished setups with Resume and Discard, and Resuming sessions. Its first line opens the Accounts page.
+- Machines' Manage button for this computer's accounts, Insights' Sign in again for a Codex account, and Open Accounts in a launch notice about an account now open the Accounts page. A notice about Codex itself, not set up or not checked, still opens Settings, Accounts.
+- This beta series begins moving the app's background services, and over the next betas your sessions, onto one helper per machine. If you want a quiet build, stay on the stable release.
+- The app no longer renews a Claude Code account's sign-in. Claude Code renews it when you next open a session on that account. Until then an idle account whose sign-in has lapsed shows its last reading, marked as an estimate, and use made elsewhere on it does not show.
+- On Windows, choosing Save sessions at an update keeps the terminals the session helper holds running only if the new version opens within two minutes of the old one closing. The installer's pages count toward those two minutes, so finish the installer promptly.
+- On Windows, Snap takes its picture with the app's own capture and overlay by default. If a press cannot take a picture, the earlier Snap opens for that press; to use the earlier Snap every time, choose Settings, Custom Commands, Snap, Snap on Windows: Previous.
+- A picture you paste or Snap now goes through your clipboard. Snap leaves its picture there, and an image file you copied and paste into Claude Code is replaced on the clipboard by its picture. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.
+- Signing a Claude Code or Codex account in on a Linux machine (a preview on Windows, off by default) keeps that sign-in on that machine, in a folder only your user there can read. Nothing is copied from this computer. Sign out on the Machines page ends it, and Remove signs the accounts out first.
+- If you later install a stable release and want stable releases only, open Settings, General, Update Channel and choose Stable. A beta build can leave Beta saved, and a stable release would then keep offering betas.
+- To go back to 2.1.3-beta.26, download its installer from the GitHub releases page and run it over this version.
+
+> The Accounts page replaces the Account usage page. Its button is on the left rail after Machines, always, with one account or none, and the page holds every Claude Code and Codex account as one line: its usage, its sign-in and its claude.ai or chatgpt.com web session. Open a line to manage that account in one place: its name and colour, whether it is active, the tabs running on it, how it signs in, and its web session. Settings, Accounts no longer lists your accounts. It keeps the Providers card, Code reviews, where claude.ai opens, archived accounts and unfinished setups.
+
+### Added
+- A new Accounts page replaces the Account usage page. Its button, the person icon on the left rail after Machines, is always there: with one account, with none, and on macOS. It shows every Claude Code and Codex account as one line: its usage, its sign-in (for Claude Code, the date it must be signed in again by) and its claude.ai or chatgpt.com web session. Lines are grouped In use, Not in use and Not usable now. With more than one account you can sort by Room, Weekly or Name, and with both Claude Code and Codex listed you can show only one of them.
+- Open a line to see and change everything about that account in one place: its name and colour (Edit), Make active or Make inactive, the tabs running on it, its credits and where its reading came from when there are any, how its assistant signs in on this computer (with Sign in again, and Change for Claude Code), and Sign in, Sign out and, for claude.ai, Open my artifacts for its web session. One line is open at a time, a single account's line is open already, and Escape closes it.
+
+### Changed
+- Each line's menu (its three dots) holds Sign in again now, Make reviewer and Remove for a Claude Code account, and Make default, Make reviewer, Sign out and Archive for a Codex account, each only when it applies. When tabs stop an account from being made inactive, archived or removed, its line opens and names each tab, with a Go to button.
+- Add account is at the top of the Accounts page, a menu when both Claude Code and Codex are on, and in the middle of the page while there is no account yet.
+- An open line's claude.ai or chatgpt.com row says who the web session is signed in as, and since when; an expired one says who it was signed in as. A Claude Code account's open line also names its organisation, when Claude Code records one that says more than its email.
+- While one account's claude.ai sign-in runs, the claude.ai Sign in on every other line waits for it, and its hover text says another sign-in is in progress. The running one keeps its words and Cancel.
+- An account that chose the in-app browser pane for its claude.ai sign-in before that became one choice for every account says so under its claude.ai row, until Settings, Accounts sets it for every account. The choice is now called In-app browser pane, where it read Internal browser pane.
+- The foot of the Accounts page says, while Claude Code is on, that for Claude Code accounts the email is the account and the name is only a label, that memory, settings and history are shared between them, and that you pick the account when a session starts. On macOS it also says why there is one Claude Code account.
+- A line that already has a reading keeps showing it while the page reads that account again. Before, the Account usage page animated a card's bars over its last reading while it read.
+- Everything an account row in Settings, Accounts did is now on the account's line. Edit beside the name opens its editor (name, colour and the accounts it is linked with). A Claude Code account's sign-in row holds how it signs in, with the browser an SSO sign-in opens in. A Codex account's holds Check sign-in, and This is still my account once Codex has blocked a sign-in. Signing out of, or archiving, the sign-in Codex shares with other apps on this computer still asks first, now from the account's line.
+- When an account's name or colour changed both in this app and in Claude Code, the top of the Accounts page shows both, with Keep this app's or Use Claude Code's. It used to sit at the top of Settings, Accounts.
+- Settings, Accounts now holds the Providers card, Code reviews (which account each assistant's reviews use), where claude.ai sign-in and artifacts open, archived accounts with Restore, unfinished setups with Resume and Discard, and Resuming sessions. Its first line opens the Accounts page.
+- Open Accounts in a launch notice about an account (none to start on, one that needs attention, or one signed in elsewhere) now opens the Accounts page. Machines' Manage button for this computer's accounts and Insights' Sign in again for a Codex account open it too.
+- Messages that sent you to Settings, Accounts for an account now name the Accounts page: a tab refused for an inactive account, a sign-in tab with no account, a Mac launch that cannot tell your normal sign-in, the Sentinel's signed-out message, a Codex account that needs attention, and the hover text on a session's chatgpt.com sign-in.
+- The Feature Guide has an Accounts card, and the tips, the guided tour, the training steps, the user guide and the README now point to the Accounts page.
+
 ## [2.1.3-beta.26] - 2026-12-03
 
 ### Warnings
@@ -2501,6 +2538,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.27]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.27
 [2.1.3-beta.26]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.26
 [2.1.3-beta.25]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.25
 [2.1.3-beta.24]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.24

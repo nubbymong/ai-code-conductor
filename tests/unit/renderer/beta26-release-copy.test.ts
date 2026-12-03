@@ -30,8 +30,9 @@ const lines = entry.changes.map((c) => c.description)
 const everything = [entry.highlights ?? '', ...(entry.warnings ?? []), ...lines].join('\n')
 
 describe('the 2.1.3-beta.26 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is in the changelog once, dated, with highlights and warnings', () => {
+    // It was the top entry when it shipped; beta27-release-copy.test.ts holds the top entry now.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.26')).toHaveLength(1)
     expect(entry.date).toBe('2026-12-03')
     expect(entry.highlights).toContain('The Account usage page was reworked')
@@ -197,14 +198,14 @@ describe('the Machines tour step, the user guide and the README', () => {
 })
 
 describe('the surfaces beside the entry name the page and the sign-in as the app does', () => {
-  // The rail button and the page title read Account usage (SidebarNav.tsx, AccountUsagePanel.tsx).
-  it('calls the page the Account usage page in the Feature Guide, the tips, the tour, the README, PRIVACY.md and the user guide', () => {
+  // The rail button and the page title read Account usage when beta.26 shipped; since
+  // beta.27 they read Accounts (beta27-release-copy.test.ts pins the new name).
+  it('never writes the half-name "Usage page" in the Feature Guide, the tips, the tour, the README, PRIVACY.md and the user guide', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Usage page')
     for (const file of ['src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Usage page')
     }
-    const accounts = trainingSteps.find((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))!
-    expect(accounts.howToTrigger!.find((t) => t.value === 'Click the person icon on the left rail')!.label).toBe('Account usage')
+    expect(trainingSteps.some((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))).toBe(true)
   })
 
   it('makes no claim that the app never writes a Claude Code sign-in: it keeps the primary account in step with Claude Code\'s own', () => {
@@ -219,6 +220,7 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
   it('PRIVACY.md no longer says a closed page avoids the Codex usage check: the background check runs either way', () => {
     const privacy = read('PRIVACY.md')
     expect(privacy).not.toMatch(/leave the (Account usage|Usage) page closed/)
-    expect(privacy).toContain('The Codex usage check runs only as part of the app\'s background check of idle accounts, whether or not the Account usage page is open')
+    // The sentence named the Account usage page when beta.26 shipped; beta27-release-copy.test.ts pins it with the Accounts page.
+    expect(privacy).toContain('The Codex usage check runs only as part of the app\'s background check of idle accounts, whether or not the ')
   })
 })

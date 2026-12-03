@@ -128,7 +128,7 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Choose at launch', value: 'Start a session → account dialog' },
       { label: 'Add an account', value: 'run /login in a session, or Add account on the Accounts page' },
       { label: 'Manage', value: 'The Accounts page (open an account\'s line, then Edit for its name, colour and group)' },
-      { label: 'Account usage', value: 'Click the person icon on the left rail' },
+      { label: 'Accounts', value: 'Click the person icon on the left rail' },
     ],
     proTip:
       'Give each account a friendly name and a distinct colour: open its line on the Accounts page and choose Edit. The colour follows the account onto the session card, the statusline, and the launch picker so you always know which login a session is on.',
