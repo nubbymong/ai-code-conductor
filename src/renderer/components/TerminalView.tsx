@@ -2120,11 +2120,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
         // planning #512: "is anything selected" is the drag-select's when it
         // holds one; the modes and the buffer are xterm's own.
-        const { action, bracketedPaste } = resolveContextMenuIntent(
+        // Held before the read: reading can let a selection go (a row it holds
+        // no longer shows its text), and then "nothing selected" would be a
+        // blind paste into claude's input for a click that meant to copy.
+        const dragHeld = dragSelectRef.current?.owned() ?? false
+        const intent = resolveContextMenuIntent(
           { getSelection: selectionText, modes: term.modes, buffer: term.buffer },
           classicMode,
           contextMenuClickRow(e, term),
         )
+        const { bracketedPaste } = intent
+        const action = dragHeld && intent.action === 'paste' ? 'menu' : intent.action
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
         // A live selection still copies the selection (action==='copy') and wins.

@@ -30,49 +30,76 @@ What changed (renderer only; nothing in src/main, ssh-tmux.ts or tmux-wheel.ts):
   the history); a redraw that two distances fit, or none, stops the drag. Blank rows are no
   evidence. A line is copied only once seen the same in two looks, and a copy runs from the
   anchor outward to the first line that was not.
-- **The highlight is the copy.** When the drag ends (the button let go with every line checked,
-  or a check failed) the screen is read again: a row that no longer shows its recorded text
-  leaves the copy, and the highlight is drawn again over exactly what a copy takes. When none of
-  that can be shown, the selection goes: nothing highlighted, nothing copied. Typing, a reset, a
-  disarm, a wheel notch that scrolls tmux, and a terminal resize also let the stitched selection
-  go, because tmux's view moves under it.
+- **The invariant, in every phase.** A copy never takes a line whose row on the screen, read at
+  the moment of the copy, shows other text than was checked. It holds whatever the phase (nothing
+  pressed, pressed, entering, owned while stepping, held on the live screen, let go before the
+  selection settled, settled, frozen by a failed check) and whether or not the write that changed
+  the row has been looked at yet: a copy reads the screen itself and cuts at the first checked
+  line, from the anchor outward, whose row on screen no longer shows its checked text. It can only
+  be shorter than what was checked, or empty. Where CCC holds no selection (nothing pressed,
+  pressed, entering) a copy is xterm's own, read from its buffer. Compared exactly: each checked
+  line that is on the screen against its row at the record's view (a line scrolled off cannot be
+  read again and stays as checked); row 0 while tmux is in copy-mode only left of its `[n/m]`
+  marker, and a row 0 with no marker to be found is not taken; a screen of another size, or a copy
+  none of whose lines is on the screen, is empty. While a step tmux is still drawing is out, the
+  screen has moved past the record and a copy is empty or short until the step is accepted (at most
+  1.5 s at the top or bottom of the history).
+- **The highlight is the copy, once the look has run.** When the drag ends (the button let go with
+  every line checked, or a check failed) the screen is read again: a row that no longer shows its
+  recorded text leaves the copy, and the highlight is drawn again over exactly what a copy takes.
+  When none of that can be shown, the selection goes: nothing highlighted, nothing copied. Typing,
+  a reset, a disarm, a wheel notch that scrolls tmux, and a terminal resize also let the stitched
+  selection go, because tmux's view moves under it. Not claimed: that the highlight is always the
+  copy. Until the drag has ended it follows the pointer over lines not yet checked, and between a
+  write and the look xterm keeps it on the same cells, so for up to 60 ms of quiet (240 ms under
+  steady output) it can cover a row that now shows other text; a copy in that time is cut by the
+  screen and never takes the row.
 - **After the drag the screen is still looked at.** A selection that ends on the live screen (a
   drag down past the bottom, where tmux leaves copy-mode) sits under rows the remote app redraws
   in place (a spinner, a timer, a reply drawn again), and xterm keeps its highlight on the same
-  cells without a selection change. Each write now wakes one look, after SETTLE_MS of quiet (at
-  the latest MAX_WAIT_MS after the first unread write); a copy reads the screen first when a
-  write has landed since. The look is the one that ended the drag: it reads, sends no key and
-  runs on no repeating timer. A row that no longer shows its recorded text leaves both the
-  highlight and the copy for good (it stays out if the text returns); a line feed that scrolls
-  the screen moves every row under the record, so the selection goes. This covers the ended
-  states a drag has: let go with every line checked, and a failed check. In copy-mode the view
-  holds still and the look changes nothing. Shown with the suites' tmux models (a unit model and
-  real xterm in jsdom), not on a host.
+  cells without a selection change. Each write wakes one look, after SETTLE_MS of quiet (at
+  the latest MAX_WAIT_MS after the first unread write); a copy of an ended selection runs that
+  look first when a write has landed since, so the highlight and the copy lose the row together,
+  and a copy before the drag has ended only reads (record and highlight are the look's to
+  change). The look is the one that ended the drag: it reads, sends no key and runs on no
+  repeating timer. A row that no longer shows its recorded text leaves both the highlight and the
+  copy for good (it stays out if the text returns); a line feed that scrolls the screen moves
+  every row under the record, so the selection goes. In copy-mode the view holds still and the
+  look changes nothing. Shown with the suites' tmux models (a unit model and real xterm in
+  jsdom), not on a host.
+- **A left press the drag does not take** (alt for a column select, shift to extend, a fourth
+  click) lets CCC's held selection go at once. xterm announces no selection
+  change before the button is up, so a look that ran meanwhile would have drawn CCC's selection
+  over the user's own drag and cut it off. Shown on xterm in jsdom (a write and the quiet after such a
+  press change no selection); a right press leaves the selection alone, so right-click still copies it.
 - **TerminalView**: every copy (the copy chord, right-click copy, the menu's Copy) and every
   "is anything selected" reads one `selectionText()`; a wheel notch mid-drag is consumed; the drag
   goes with the terminal. A selection change CCC did not make (a click, typing) drops the
-  stitched selection.
+  stitched selection. A right-click on the input area when a copy's read let a held selection go
+  opens the menu instead of pasting the clipboard blind into claude's input.
 
-Review round (same day): a failed check had left a highlight wider than the copy, a multi-key
+Review rounds (same day): a failed check had left a highlight wider than the copy, a multi-key
 step took its first key's shift as the whole step, the anchor did not follow output, row 0 was
 kept from one look, and five guards had no test that failed without them. All fixed as above;
-every new guard has a test that goes red under its mutant. The recheck found one more: a
-selection that ended on the live screen was read once, on release, and never again, so a row
-claude redrew in place afterwards stayed in the copy while the highlight showed the new text.
-The same held for a drag ended by a failed check on the live screen. Fixed by the look above.
+every new guard has a test that goes red under its mutant. The first recheck found a selection
+that ended on the live screen read once, on release, and never again; the second found the same
+fault class in the phases before the end (the button still held on the live screen, a release
+before the last lines had their second look). The last round stopped fixing it window by window:
+a copy reads the screen in every phase, and one table test runs every phase against every kind of
+redraw (a row redrawn in place, a line feed, a full repaint, a redraw in pieces).
 
 Not shown and not claimable until a live host shows it (the test VM was off; no ssh was run):
 tmux's real copy-mode redraw shape; how far apart the redraws of the 2 or 3 keys of one step
 land; that output scrolls the pane in a way an xterm marker follows (line feeds or inserted and
-deleted lines, not a full repaint); the `[n/m]` marker format; the 60 ms quiet and 1.5 s step
-waits against real latency; that the view holds still while claude writes; step pacing at
-escape-time 500; claude redrawing the live screen after a down-drag has settled (the highlight
-and the copy lose the redrawn rows together, and a scroll lets the selection go); and an
-end-to-end copy compared with `tmux capture-pane`. The unit suites model
-the redraw the diagnosis expects; a redraw of any other shape stops the drag instead of being
-copied. Known limits: the topmost history line, under the marker at the very top, is not copied;
-a copy taken while the button is still held, or before the last lines have their second look,
-may be shorter than the highlight (never different text; once the drag has ended a copy reads
-the screen first); a wheel notch after a drag lets the stitched selection go rather than
+deleted lines, not a full repaint); the `[n/m]` marker format and that it reaches the very last
+cell of row 0; the 60 ms quiet and 1.5 s step waits against real latency; that the view holds
+still while claude writes; step pacing at escape-time 500; claude redrawing the live screen
+after a down-drag has settled (the highlight and the copy lose the redrawn rows together, and a
+scroll lets the selection go); and an end-to-end copy compared with `tmux capture-pane`. The unit
+suites model the redraw the diagnosis expects; a redraw of any other shape stops the drag instead
+of being copied. Known limits: the topmost history line, under the marker at the very top, is
+not copied; a copy taken while a step is out (up to 1.5 s after the last step at the top or
+bottom of the history) is empty or short; a copy can be shorter than the highlight, never
+different from the screen; a wheel notch after a drag lets the stitched selection go rather than
 following it; a row redrawn under an ended selection stays out of it for good, even if its text
 returns.

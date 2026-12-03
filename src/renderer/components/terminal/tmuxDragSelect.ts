@@ -56,33 +56,59 @@
  *    evidence was two looks in place (not yet seen moved by a checked step) are
  *    dropped, since the redraw that failed may have been drawing them.
  *
- * THE HIGHLIGHT IS THE COPY. When the drag ends (let go and every line on
- * screen checked, or a check failed) the highlight is drawn again over exactly
- * the lines a copy takes. A line on screen that no longer shows its recorded
- * text is not taken. If no part of what is left can be shown on screen, the
- * selection goes: nothing highlighted, nothing copied. After that, anything
- * that moves tmux's view under the highlight (a wheel notch, typing or a
- * command leaving copy-mode, a reset, a resize, a disarm) lets the selection
- * go the same way. A short copy, or none, never a wrong one. Before the drag
- * has ended (the button still held, or the last lines still waiting for their
- * second look), a copy may be shorter than the highlight; it is never
- * different text.
+ * THE INVARIANT, in every phase. A copy never takes a line whose row on the
+ * screen, read at the moment of the copy, shows other text than was checked.
+ * It holds in every phase there is (nothing pressed, pressed, entering, owned
+ * while stepping, held on the live screen, let go before the selection settled,
+ * settled, frozen by a failed check), and whether or not the write that changed
+ * the row has been looked at yet: `text()` reads the screen itself, each time,
+ * and cuts the copy, from the anchor outward, at the first checked line that is
+ * on the screen and does not show its checked text on its row there. A copy can
+ * only be SHORTER than what was checked (or empty), never different from the
+ * screen. Where CCC holds no selection (nothing pressed, pressed, entering) a
+ * copy is xterm's own selection, which xterm reads from its buffer. What is
+ * compared, exactly:
+ *  - each checked line that is on the screen, against its row at the view as
+ *    the record has it (`up`). A line scrolled off the screen cannot be read
+ *    again and stays as it was checked;
+ *  - row 0 while tmux is in copy-mode, only the part left of its `[n/m]` marker;
+ *    a row 0 with no marker to be found is not checked, so it is not taken;
+ *  - a screen of another size, or a copy none of whose lines is on the screen:
+ *    the copy is empty.
+ * A step tmux is still drawing has moved the screen past the record: until the
+ * step is accepted (the redraw read and fitted, or STEP_TIMEOUT_MS at the top
+ * or bottom of the history) a copy is empty or short.
  *
- * AFTER THE DRAG HAS ENDED the screen is still looked at. A selection that ends
- * on the live screen (a drag down past the bottom, where tmux leaves
- * copy-mode) sits under rows the remote app redraws in place (a spinner, a
- * timer, a reply drawn again) and xterm keeps its highlight on the same cells
- * without a word; a copy that kept the text it had checked would then take
- * rows the screen no longer shows. So each write wakes one look, once the
- * screen has been quiet for SETTLE_MS (at the latest MAX_WAIT_MS after the first
- * unread write), and a copy reads the screen first when a write has landed
- * since. The look is the same one that ended the drag (`finish`): it reads, it
- * sends no key, it runs on no repeating timer, and a row that no longer shows
- * its recorded text leaves both the highlight and the copy for good (it never
- * comes back if the text returns). A line feed that scrolls the screen moves
- * every row under the record and reads the same way: the selection goes. Where
- * the view holds still (copy-mode: expected, and listed below as something
- * only a live host can show) the look changes nothing.
+ * THE HIGHLIGHT IS THE COPY, once the look has run. When the drag ends (let go
+ * and every line on screen checked, or a check failed) the highlight is drawn
+ * again over exactly the lines a copy takes, and if no part of what is left can
+ * be shown on screen the selection goes: nothing highlighted, nothing copied.
+ * Anything that moves tmux's view under the highlight (a wheel notch, typing or
+ * a command leaving copy-mode, a reset, a resize, a disarm) lets the selection
+ * go the same way. Until the drag has ended the highlight follows the pointer
+ * over the whole span on screen, lines not yet checked included. And between a
+ * write and the look it is NOT yet corrected: xterm keeps it on the same cells
+ * when a row is redrawn in place, so for up to SETTLE_MS of quiet (MAX_WAIT_MS
+ * under steady output) it can cover a row that now shows other text, and while
+ * a step is out it is on the rows the view had before the step. A copy in that
+ * time is cut by the screen as above and never takes such a row; it can be
+ * shorter than the highlight.
+ *
+ * THE LOOK. Each write wakes one look, once the screen has been quiet for
+ * SETTLE_MS (at the latest MAX_WAIT_MS after the first unread write). A
+ * selection that ends on the live screen (a drag down past the bottom, where
+ * tmux leaves copy-mode) sits under rows the remote app redraws in place (a
+ * spinner, a timer, a reply drawn again). For a selection that has ended the
+ * look is the one that ended the drag (`finish`): it reads, it sends no key, it
+ * runs on no repeating timer, and a row that no longer shows its recorded text
+ * leaves both the highlight and the copy for good (it never comes back if the
+ * text returns). A copy asked for before the look is due runs that same look
+ * at once, so the highlight and the copy leave the row together. Before the
+ * drag has ended the copy only reads (the record and the highlight stay as the
+ * look last left them). A line feed that scrolls the screen moves every row
+ * under the record and reads the same way: the selection goes. Where the view
+ * holds still (copy-mode: expected, and listed below as something only a live
+ * host can show) the look changes nothing.
  *
  * THE WATCHDOG. Keys go out only while the button is held past an edge, one
  * step at a time: a step waits for its redraw (or STEP_TIMEOUT_MS) before the
@@ -93,8 +119,9 @@
  * The look after the drag has ended sends no key at all.
  *
  * WHAT ONLY A LIVE HOST CAN SHOW. tmux's copy-mode redraw shape (that a
- * scroll-up redraws as the screen moved down with the marker on row 0), how
- * far apart the redraws of one step's keys arrive, that the view holds still
+ * scroll-up redraws as the screen moved down with the marker on row 0, and that
+ * the marker is drawn up to the very last cell of the row, where `markerStart`
+ * looks for it), how far apart the redraws of one step's keys arrive, that the view holds still
  * while claude writes during a drag, that a redraw does not reach xterm with
  * a gap longer than SETTLE_MS in the middle of it, that output scrolls the
  * pane in a way an xterm marker follows, that claude redrawing the live screen
@@ -415,11 +442,30 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     light(onScreen(minP(focus, anchorStart), maxP(focus, anchorEnd)))
   }
 
+  /** Does screen row r show what the record holds for the line there? Row 0
+   *  in copy-mode carries tmux's position marker over its right end: only the
+   *  part to the left of the marker is compared, and a row 0 whose marker
+   *  cannot be found, or covers all of it, shows nothing that can be checked. */
+  const shows = (snap: DragRow[], r: number, e: Entry): boolean => {
+    if (r === 0 && host.inCopyMode()) {
+      const m = markerStart(snap[0])
+      return m > 0 && e.row.cells.slice(0, m).join('') === snap[0].cells.slice(0, m).join('')
+    }
+    return e.row.text === snap[r].text
+  }
+
   /** What a copy takes: from the anchor outward to the first line that is
-   *  not checked. null when the anchor itself is not, or nothing is left. */
-  const checkedSpan = (): { s: Point; e: Point } | null => {
+   *  not checked. null when the anchor itself is not, or nothing is left.
+   *  Given the screen as it is now, a line on screen that no longer shows its
+   *  recorded text is not checked either (read only: the record is not touched). */
+  const checkedSpan = (snap?: DragRow[]): { s: Point; e: Point } | null => {
     if (!focus) return null
-    const sure = (l: number): boolean => ledger.get(l)?.sure === true
+    const sure = (l: number): boolean => {
+      const e = ledger.get(l)
+      if (e?.sure !== true) return false
+      const r = l + up
+      return !snap || r < 0 || r >= rows || shows(snap, r, e)
+    }
     for (let l = anchorStart.line; l <= anchorEnd.line; l++) if (!sure(l)) return null
     let s = minP(focus, anchorStart)
     let e = maxP(focus, anchorEnd)
@@ -481,14 +527,26 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
       drop()
       return
     }
-    for (let r = firstRow(); r < rows; r++) {
+    for (let r = 0; r < rows; r++) {
       const e = ledger.get(r - up)
-      if (e && e.row.text !== snap[r].text) e.sure = false
+      if (e && !shows(snap, r, e)) e.sure = false
     }
     const span = checkedSpan()
     const shown = span ? onScreen(span.s, span.e) : null
     if (!shown) drop()
     else light(shown)
+  }
+
+  /** What a copy may take right now, whatever the phase and whether or not a
+   *  look has run: the checked lines, cut at the first one whose row on screen
+   *  shows other text (read from the screen at this moment, nothing changed:
+   *  the record, the highlight and the timers are left alone). It can only be
+   *  shorter than the record, and null when nothing of it is on screen. */
+  const takeable = (): { s: Point; e: Point } | null => {
+    const snap = host.screen()
+    if (snap.length !== rows || (snap[0]?.cells.length ?? 0) !== cols) return null
+    const span = checkedSpan(snap)
+    return span && onScreen(span.s, span.e) ? span : null
   }
 
   /** A check failed: no more keys, no more tracking (what is left is looked at
@@ -833,10 +891,14 @@ export function createTmuxDragSelect(host: DragSelectHost): TmuxDragSelect {
     owned: () => phase === 'owned',
     dragging: () => held && (phase === 'entering' || phase === 'owned'),
     text() {
-      // A write since the last look may have redrawn a row under an ended
-      // selection: read the screen before a copy takes anything.
-      if (phase === 'owned' && ended() && dirty) finish()
-      const span = phase === 'owned' ? checkedSpan() : null
+      if (phase !== 'owned') return ''
+      // An ended selection that a write has landed on is looked at first, as
+      // the tick would: a row that no longer shows its text leaves the record
+      // and the highlight, and what is left is drawn again.
+      if (ended() && dirty) finish()
+      // Then, in every phase, the screen as it is now: a copy never takes a
+      // line whose row shows other text, written or not yet looked at.
+      const span = phase === 'owned' ? takeable() : null
       if (!span) return ''
       const { s, e } = span
       const row = (l: number): DragRow => ledger.get(l)!.row
@@ -897,8 +959,12 @@ export interface DragSelectScroller {
 }
 
 export interface TmuxDragSelectHandle {
-  /** The text a copy takes: CCC's checked selection when it holds one, else xterm's. */
+  /** The text a copy takes: CCC's checked selection when it holds one, else xterm's.
+   *  Reading it can let a held selection go (a row that no longer shows its text,
+   *  looked at first); `owned()` before the read says whether one was there. */
   selectionText(): string
+  /** CCC holds a checked selection right now (read before `selectionText`). */
+  owned(): boolean
   /** Clear the selection, CCC's and xterm's (after a copy). */
   clear(): void
   /** The drag is CCC's right now: the wheel must not move tmux under it. */
@@ -931,6 +997,7 @@ export function installTmuxDragSelect(
   ) {
     return {
       selectionText: () => term.getSelection(),
+      owned: () => false,
       clear: () => term.clearSelection(),
       dragging: () => false,
       dispose() {},
@@ -1004,28 +1071,27 @@ export function installTmuxDragSelect(
     unlisten()
     core.release()
   }
-  // After xterm's own mousedown (registered on the same element at open), so a
-  // double or triple press has already selected its word or line.
-  const onDown = (e: MouseEvent): void => {
-    if (e.button !== 0 || e.altKey || e.shiftKey || e.detail < 1 || e.detail > 3) return
+  // A left press the drag takes (true), or leaves to xterm (false).
+  const take = (e: MouseEvent): boolean => {
+    if (e.altKey || e.shiftKey || e.detail < 1 || e.detail > 3) return false
     // Armed only where the #85 wheel is, and never while the remote app takes
     // the mouse (xterm does not select then).
-    if (!scroller.isEnabled() || (term.modes?.mouseTrackingMode ?? 'none') !== 'none') return
+    if (!scroller.isEnabled() || (term.modes?.mouseTrackingMode ?? 'none') !== 'none') return false
     // Only on tmux's alternate screen. In the normal buffer (the shell before
     // tmux attaches, a tmux told not to use the alternate screen) xterm has
     // scrollback and its own drag past an edge already works.
     const buf = term.buffer.active
-    if (buf.type !== 'alternate') return
+    if (buf.type !== 'alternate') return false
     const box = screenBox()
-    if (!box) return
+    if (!box) return false
     const x = e.clientX - box.left
     const y = e.clientY - box.top
-    if (x < 0 || y < 0 || x >= box.width || y >= box.height) return
+    if (x < 0 || y < 0 || x >= box.width || y >= box.height) return false
     const mode: DragMode = e.detail === 1 ? 'char' : e.detail === 2 ? 'word' : 'line'
     let range: { start: ScreenCell; end: ScreenCell } | undefined
     if (mode !== 'char') {
       const p = position()
-      if (!p) return
+      if (!p) return false
       const top = buf.viewportY
       range = { start: { row: p.start.y - top, col: p.start.x }, end: { row: p.end.y - top, col: p.end.x } }
     }
@@ -1036,6 +1102,19 @@ export function installTmuxDragSelect(
     core.press(cell, mode, range)
     win.addEventListener('mousemove', onMove, true)
     win.addEventListener('mouseup', onUp, true)
+    return true
+  }
+  // After xterm's own mousedown (registered on the same element at open), so a
+  // double or triple press has already selected its word or line.
+  const onDown = (e: MouseEvent): void => {
+    if (e.button !== 0) return
+    // A left press the drag does not take is xterm's own selection from here
+    // on (alt for a column select, shift to extend, a fourth click, ...), and
+    // xterm announces no selection change until the button is up. A selection
+    // CCC still held would be drawn over it by the next look (select() ends
+    // xterm's drag, SelectionService _removeMouseDownListeners): CCC lets go
+    // now. Its model only: xterm's selection already belongs to this press.
+    if (!take(e) && core.owned()) core.clear()
   }
   const onBlur = (): void => {
     unlisten()
@@ -1065,6 +1144,7 @@ export function installTmuxDragSelect(
 
   return {
     selectionText: () => (core.owned() ? core.text() : term.getSelection()),
+    owned: () => core.owned(),
     clear: () => {
       core.clear()
       term.clearSelection()

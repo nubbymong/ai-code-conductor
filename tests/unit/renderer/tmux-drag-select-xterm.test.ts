@@ -455,6 +455,78 @@ describe('a drag-select past the edge of a tmux session, on xterm itself (planni
     expect(handle.selectionText()).toBe(term.getSelection())
   })
 
+  describe('a left press the drag does not take, while a selection it holds is on screen (planning #512)', () => {
+    /** Settled on the live screen after a down-drag: the stitched selection is held, the button is up. */
+    async function settleOnTheLiveScreen(): Promise<void> {
+      open(lines(60))
+      wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      keys = []
+      press(1, 2 * CELL_H + 8)
+      moveTo(100, ROWS * CELL_H + 40)
+      vi.advanceTimersByTime(4000)
+      letGo()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(handle.owned()).toBe(true)
+      expect(term.getSelection()).toBe(span(50, 59))
+    }
+    /** claude draws the last row again in place: one write, and the quiet
+     *  after it that a look waits for. Returns how many times xterm's
+     *  selection changed meanwhile (a look that draws it again changes it). */
+    function spinner(): number {
+      let changes = 0
+      const sub = term.onSelectionChange(() => changes++)
+      term.write(`\x1b[${ROWS};1Hspinner\x1b[K`)
+      flush()
+      vi.advanceTimersByTime(SETTLE_MS * 4)
+      sub.dispose()
+      return changes
+    }
+
+    it('alt+press (xterm\'s column select) lets the held selection go at once: a look after a write does not draw it over the user\'s drag', async () => {
+      await settleOnTheLiveScreen()
+      const cell = (col: number, row: number): [number, number] => [col * CELL_W + 1, row * CELL_H + 8]
+      screenEl().dispatchEvent(new MouseEvent('mousedown', at(...cell(2, 2), { detail: 1, altKey: true })))
+      moveTo(...cell(6, 4))
+      expect(handle.owned()).toBe(false)
+      const mine = term.getSelection()
+      expect(mine).not.toBe('')
+      // The write that would wake the look, and the quiet after it.
+      expect(spinner()).toBe(0)
+      expect(handle.owned()).toBe(false)
+      expect(term.getSelection()).toBe(mine)
+      // The drag is still xterm's: moving on takes more rows into its selection.
+      moveTo(...cell(6, 6))
+      const more = term.getSelection()
+      expect(more.split('\n').length).toBeGreaterThan(mine.split('\n').length)
+      letGo()
+      // And a copy takes xterm's own, which is what is highlighted.
+      expect(handle.selectionText()).toBe(more)
+      expect(await copy()).toBe(more)
+    })
+
+    for (const [name, extra] of [
+      ['shift+press (xterm extends its selection)', { shiftKey: true, detail: 1 }],
+      ['a fourth click', { detail: 4 }],
+    ] as const) {
+      it(`${name} goes the same way: the held selection goes at once and the next look leaves xterm's alone`, async () => {
+        await settleOnTheLiveScreen()
+        screenEl().dispatchEvent(new MouseEvent('mousedown', at(20, 3 * CELL_H + 8, extra)))
+        expect(handle.owned()).toBe(false)
+        expect(spinner()).toBe(0)
+        expect(handle.owned()).toBe(false)
+        letGo()
+      })
+    }
+
+    it('a right press leaves the held selection alone: right-click copies it', async () => {
+      await settleOnTheLiveScreen()
+      screenEl().dispatchEvent(new MouseEvent('mousedown', at(20, 3 * CELL_H + 8, { button: 2, detail: 1 })))
+      expect(handle.owned()).toBe(true)
+      expect(await copy()).toBe(span(43, 59))
+    })
+  })
+
   it('while the remote app tracks the mouse, the drag is not taken over and nothing is sent', () => {
     open(lines(60))
     term.write('\x1b[?1000h')

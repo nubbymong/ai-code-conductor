@@ -676,6 +676,336 @@ describe('createTmuxDragSelect (planning #512)', () => {
     })
   })
 
+  describe('a copy checks the screen as it is now, in every phase (a write the look has not read yet must not put a stale row in it)', () => {
+    /** The screen's rows as text. */
+    const screenTexts = (): string[] => tmux.shown.map((r) => r.text)
+
+    /** Wheel up 6 lines, press row 3 (history line 29), drag past the bottom
+     *  until tmux is back on the live screen. Button still held past the bottom. */
+    function heldOnTheLiveScreen(): string[] {
+      setup(lines(40))
+      wheel.handleWheel({ deltaY: -200, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      drag.press({ row: 3, col: 0 })
+      drag.move({ row: ROWS - 1, col: COLS }, 3)
+      vi.advanceTimersByTime(5000)
+      expect(tmux.inCopy).toBe(false)
+      return screenTexts()
+    }
+    /** Drag past the top of a long history: tmux scrolls, the button is held past the edge. */
+    function steppingUp(): string[] {
+      setup(lines(200))
+      drag.press({ row: 5, col: COLS })
+      drag.move({ row: 0, col: 0 }, -3)
+      vi.advanceTimersByTime(700)
+      // On to a moment the record is in step with the screen: a step's redraw
+      // is on screen only for the length of a look.
+      for (let i = 0; i < 500 && drag.text().split('\n').length < 3; i++) vi.advanceTimersByTime(1)
+      return screenTexts()
+    }
+    /** The step that was just accepted has not had its second look: let go now. */
+    function releasedBeforeSettled(): string[] {
+      steppingUp()
+      const drawn = lit.length
+      for (let i = 0; i < 2000 && lit.length < drawn + 2; i++) vi.advanceTimersByTime(1)
+      drag.release()
+      // A look is still due: the selection is not final yet.
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      return screenTexts()
+    }
+    /** A step of 3 keys is out; the first key's redraw is on screen and has been
+     *  read (nothing written is unread), the other two are still on their way.
+     *  The record is the one from before the step. */
+    function aStepReadButNotAccepted(): { base: string[]; before: string } {
+      delayFor = (i) => (i >= 1 && (i - 1) % 3 !== 0 ? RTT + 100 : RTT)
+      setup(lines(120), 16)
+      drag.press({ row: 12, col: COLS })
+      drag.move({ row: 0, col: 0 }, -14)
+      // The step's first key is out and nothing of it has landed: the screen is
+      // still the one the record was made from.
+      for (let i = 0; i < 5000 && keys.length < 2; i++) vi.advanceTimersByTime(1)
+      expect(keys.length).toBeGreaterThanOrEqual(2)
+      const inSync = screenTexts()
+      const copyThen = drag.text()
+      // Its redraw lands and is read (the tick after SETTLE_MS of quiet); the
+      // step's other keys are drawn 100 ms later still.
+      const oy = tmux.oy
+      for (let i = 0; i < 500 && tmux.oy === oy; i++) vi.advanceTimersByTime(1)
+      vi.advanceTimersByTime(SETTLE_MS + 5)
+      expect(tmux.oy).toBe(oy + 3)
+      return { base: inSync, before: copyThen }
+    }
+    function settledInCopyMode(): string[] {
+      setup(lines(40))
+      drag.press({ row: 5, col: COLS })
+      drag.move({ row: 0, col: 0 }, -3)
+      vi.advanceTimersByTime(10_000)
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(tmux.inCopy).toBe(true)
+      return screenTexts()
+    }
+    function settledOnTheLiveScreen(): string[] {
+      heldOnTheLiveScreen()
+      drag.release()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      return screenTexts()
+    }
+    /** A failed check ended the drag with the button still held on the live screen. */
+    function frozenOnTheLiveScreen(): string[] {
+      setup(lines(40))
+      wheel.handleWheel({ deltaY: -300, deltaMode: 0, ctrlKey: false } as WheelEvent)
+      vi.advanceTimersByTime(500)
+      drag.press({ row: 5, col: 0 })
+      drag.move({ row: ROWS - 1, col: COLS }, 3)
+      vi.advanceTimersByTime(5000)
+      tmux.lines[tmux.lines.length - 1] = 'spinner 2'
+      tmux.shown = tmux.render()
+      drag.written()
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
+      expect(drag.dragging()).toBe(true)
+      return screenTexts()
+    }
+
+    interface Phase {
+      name: string
+      /** CCC holds a selection (otherwise xterm's own is what a copy takes, and this one is no part of it). */
+      owned: boolean
+      /** Which end of the on-screen part of the copy is the one farthest from the anchor. */
+      far?: 'top' | 'bottom'
+      /** Get there. The screen as it was while the record was in step with it,
+       *  and the copy then (a copy asked for now when that is omitted). */
+      start: () => string[] | { base: string[]; before: string }
+    }
+    const PHASES: Phase[] = [
+      { name: 'idle (nothing pressed)', owned: false, start: () => (setup(lines(40)), screenTexts()) },
+      {
+        name: 'pressed (xterm\'s own drag)',
+        owned: false,
+        start: () => {
+          setup(lines(40))
+          drag.press({ row: 5, col: COLS })
+          drag.move({ row: 3, col: 0 }, 0)
+          return screenTexts()
+        },
+      },
+      {
+        name: 'entering (the entry key is out, xterm still drags)',
+        owned: false,
+        start: () => {
+          setup(lines(40))
+          drag.press({ row: 5, col: COLS })
+          drag.move({ row: 0, col: 0 }, -3)
+          expect(keys).toEqual([TMUX_WHEEL_UP_KEY])
+          return screenTexts()
+        },
+      },
+      { name: 'owned, held past the top edge, stepping', owned: true, far: 'top', start: steppingUp },
+      {
+        name: 'owned, held, the pointer back inside the screen',
+        owned: true,
+        far: 'top',
+        start: () => {
+          steppingUp()
+          drag.move({ row: 3, col: 0 }, 0)
+          vi.advanceTimersByTime(STEP_TIMEOUT_MS)
+          return screenTexts()
+        },
+      },
+      { name: 'owned, held on the live screen after a down-drag', owned: true, far: 'bottom', start: heldOnTheLiveScreen },
+      { name: 'owned, released before the selection settled', owned: true, far: 'top', start: releasedBeforeSettled },
+      { name: 'owned, a step read but not yet accepted', owned: true, start: aStepReadButNotAccepted },
+      { name: 'settled in copy-mode', owned: true, far: 'top', start: settledInCopyMode },
+      { name: 'settled on the live screen', owned: true, far: 'bottom', start: settledOnTheLiveScreen },
+      { name: 'frozen (a check failed, button held)', owned: true, far: 'bottom', start: frozenOnTheLiveScreen },
+    ]
+
+    /** Set the text of screen row `row` of what tmux shows now. */
+    const setRow = (row: number, text: string): void => {
+      tmux.lines[tmux.hist - tmux.oy + row] = text
+    }
+    interface Redraw {
+      name: string
+      /** The writes, each followed by a copy; `row` is the row of the copy farthest from the anchor. */
+      pieces: (row: number) => Array<() => void>
+      /** Only that one row is redrawn: the copy loses exactly the line on it, and what it keeps is unchanged. */
+      oneRow: boolean
+    }
+    const REDRAWS: Redraw[] = [
+      { name: 'a row redrawn in place', pieces: (row) => [() => setRow(row, 'redrawn row')], oneRow: true },
+      { name: 'a line feed that scrolls the screen', pieces: () => [() => tmux.lines.push('new output')], oneRow: false },
+      {
+        name: 'a full repaint of other text',
+        pieces: () => [
+          () => {
+            tmux.lines = tmux.lines.map((_, i) => `other ${i}`)
+          },
+        ],
+        oneRow: false,
+      },
+      {
+        name: 'a partial redraw in pieces',
+        pieces: (row) => [() => setRow(row, ''), () => setRow(row, 'redr'), () => setRow(row, 'redrawn row')],
+        oneRow: true,
+      },
+    ]
+
+    /** The copy as lines, '' being none. */
+    const asLines = (copy: string): string[] => (copy === '' ? [] : copy.split('\n'))
+
+    const CASES = PHASES.flatMap((phase) => REDRAWS.map((redraw) => ({ phase, redraw })))
+
+    it.each(CASES.map((c) => [`${c.phase.name} / ${c.redraw.name}`, c] as const))('%s: a copy taken at once after the write holds no line whose row shows other text, and is never longer than before', (_name, { phase, redraw }) => {
+      const got = phase.start()
+      const base = Array.isArray(got) ? got : got.base
+      const before = asLines(Array.isArray(got) ? drag.text() : got.before)
+      expect(drag.owned()).toBe(phase.owned)
+      if (!phase.owned) expect(before).toEqual([])
+      else expect(before.length).toBeGreaterThan(1)
+      // The row farthest from the anchor among those the copy holds on screen.
+      const held = base.flatMap((t, r) => (t !== '' && before.includes(t) ? [r] : []))
+      const row = phase.far === 'top' ? Math.min(...held) : phase.far === 'bottom' ? Math.max(...held) : 4
+      const oneRow = redraw.oneRow && phase.far !== undefined
+      const lineGone = base[row]
+      for (const piece of redraw.pieces(row)) {
+        piece()
+        tmux.shown = tmux.render()
+        drag.written()
+        const now = screenTexts()
+        const copy = asLines(drag.text())
+        // Never a line the screen no longer shows on the row it was checked on.
+        for (const line of copy) {
+          const was = base.indexOf(line)
+          if (was >= 0) expect(now[was], `row ${was} was "${line}"`).toBe(line)
+        }
+        // Only ever shorter: a run of the lines it held before.
+        const joined = `\n${before.join('\n')}\n`
+        if (copy.length > 0) expect(joined.includes(`\n${copy.join('\n')}\n`)).toBe(true)
+        if (!phase.owned) expect(copy).toEqual([])
+        // One row redrawn: that line is out, every other line is kept.
+        if (phase.owned && oneRow) {
+          expect(copy).not.toContain(lineGone)
+          expect(copy).not.toContain('redrawn row')
+          expect(copy).toEqual(phase.far === 'top' ? before.slice(1) : before.slice(0, -1))
+        }
+      }
+    })
+
+    it('the button still held on the live screen: a row redrawn in place and a copy at once take neither the old text nor the new, and the copy draws nothing', () => {
+      heldOnTheLiveScreen()
+      expect(drag.dragging()).toBe(true)
+      expect(drag.text()).toBe(span(29, 39))
+      setRow(ROWS - 1, 'spinner 2')
+      tmux.shown = tmux.render()
+      drag.written()
+      const drawn = lit.length
+      // The look is not due (a copy is asked for the moment after the write).
+      expect(drag.text()).toBe(span(29, 38))
+      expect(drag.text()).not.toContain('line 39')
+      expect(drag.text()).not.toContain('spinner')
+      // Read only: the record and the highlight are the look's to change.
+      expect(lit.length).toBe(drawn)
+    })
+
+    it('released before the selection settled: a row redrawn in place and a copy at once take neither the old text nor the new', () => {
+      const base = releasedBeforeSettled()
+      expect(drag.dragging()).toBe(false)
+      const before = drag.text().split('\n')
+      expect(before.length).toBeGreaterThan(2)
+      // The row of the copy farthest from the anchor: the highest on screen.
+      const row = Math.min(...base.flatMap((t, r) => (t !== '' && before.includes(t) ? [r] : [])))
+      const old = base[row]
+      setRow(row, 'redrawn row')
+      tmux.shown = tmux.render()
+      drag.written()
+      const drawn = lit.length
+      expect(drag.text().split('\n')).toEqual(before.slice(1))
+      expect(drag.text()).not.toContain(old)
+      expect(drag.text()).not.toContain('redrawn row')
+      expect(lit.length).toBe(drawn)
+    })
+
+    it('a step whose redraw was read but not accepted has moved the screen past the record: a copy, with nothing unread, is empty, not the record', () => {
+      const { before } = aStepReadButNotAccepted()
+      // In step with the screen one moment earlier: a copy was there to take.
+      expect(before).not.toBe('')
+      expect(drag.owned()).toBe(true)
+      expect(drag.text()).toBe('')
+      // Once the step's other keys have landed and it is accepted, there is a copy again.
+      for (let i = 0; i < STEP_TIMEOUT_MS && drag.text() === ''; i++) vi.advanceTimersByTime(1)
+      expect(drag.text()).not.toBe('')
+    })
+
+    it('a screen that has changed size: a copy at once is empty, every row still showing its line (the record is laid out for the old width)', () => {
+      heldOnTheLiveScreen()
+      expect(drag.text()).toBe(span(29, 39))
+      narrowTmux()
+      drag.written()
+      expect(drag.text()).toBe('')
+    })
+
+    it('a copy none of whose lines is on the screen any more is empty, not the lines that scrolled off above it', () => {
+      heldOnTheLiveScreen()
+      expect(drag.text()).toBe(span(29, 39))
+      // Every row of the screen shows other text: what is left of the copy is
+      // lines 29..31, which have gone off the top and are shown nowhere.
+      tmux.lines = tmux.lines.map((_, i) => (i < tmux.hist ? tmux.lines[i] : `other ${i}`))
+      tmux.shown = tmux.render()
+      drag.written()
+      expect(drag.text()).toBe('')
+    })
+
+    it('a copy only reads: a row drawn as it was before any look has read the screen is taken by the next copy again (nothing was dropped from the record)', () => {
+      heldOnTheLiveScreen()
+      const original = tmux.lines[tmux.lines.length - 1]
+      setRow(ROWS - 1, 'spinner 2')
+      tmux.shown = tmux.render()
+      drag.written()
+      expect(drag.text()).toBe(span(29, 38))
+      // Drawn as it was before anything looked: nothing differs on screen now.
+      setRow(ROWS - 1, original)
+      tmux.shown = tmux.render()
+      drag.written()
+      expect(drag.text()).toBe(span(29, 39))
+    })
+  })
+
+  describe('row 0 while tmux is in copy-mode: what its marker leaves uncovered is checked, and the rest cannot be', () => {
+    /** No history at all: the drag takes row 0 as it was before the marker, and holds it. */
+    function heldWithRow0(): void {
+      setup(lines(ROWS))
+      drag.press({ row: 5, col: COLS })
+      drag.move({ row: 0, col: 0 }, -3)
+      vi.advanceTimersByTime(STEP_TIMEOUT_MS * 2)
+      drag.release()
+      vi.advanceTimersByTime(500)
+      expect(drag.text()).toBe(span(0, 5))
+    }
+    it('row 0 redrawn left of the marker: the line recorded there leaves the copy at once', () => {
+      heldWithRow0()
+      tmux.lines[0] = 'LINE 0'
+      tmux.shown = tmux.render()
+      drag.written()
+      expect(drag.text()).toBe(span(1, 5))
+      // The look the copy ran drew the highlight over what is left, row 0 out.
+      expect(litText()).toBe(span(1, 5))
+    })
+    it('row 0 redrawn without any marker while the wheel still says copy-mode: it cannot be checked, so it is not taken', () => {
+      heldWithRow0()
+      tmux.shown = tmux.shown.map((r, i) => (i === 0 ? rowOf('line 0') : r))
+      drag.written()
+      expect(drag.text()).toBe(span(1, 5))
+      expect(litText()).toBe(span(1, 5))
+    })
+    it('row 0 with its marker and the same text left of it (the marker\'s own numbers change) is still taken', () => {
+      heldWithRow0()
+      // History grows by a line the view does not show: only the marker's digits change.
+      tmux.shown = tmux.shown.map((r, i) => (i === 0 ? rowOf('line 0'.padEnd(COLS - 8) + '[0/1234]') : r))
+      drag.written()
+      expect(drag.text()).toBe(span(0, 5))
+    })
+  })
+
   it('a screen that changes size mid-drag stops the drag and lets the selection go (tmux redraws the whole pane)', () => {
     setup(lines(60))
     drag.press({ row: 5, col: COLS })
@@ -911,7 +1241,10 @@ describe('createTmuxDragSelect (planning #512)', () => {
     }
     vi.advanceTimersByTime(2000)
     drag.release()
-    vi.advanceTimersByTime(500)
+    // The last step stops short at the top of the history, so it is accepted
+    // only once its wait has run out; a copy taken before that is empty (the
+    // screen has moved past the record), never a stale one.
+    vi.advanceTimersByTime(STEP_TIMEOUT_MS + 500)
     const got = drag.text().split('\n')
     expect(got.length).toBeGreaterThan(ROWS)
     expect(got.every((l) => /^line \d+$/.test(l))).toBe(true)

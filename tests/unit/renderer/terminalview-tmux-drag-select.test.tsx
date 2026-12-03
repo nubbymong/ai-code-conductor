@@ -30,6 +30,7 @@ const H = vi.hoisted(() => {
     cleared = 0
     // What xterm itself holds: the visible rows only.
     ownSelection = ''
+    pasted: string[] = []
     buffer = {
       active: {
         type: 'alternate',
@@ -65,7 +66,7 @@ const H = vi.hoisted(() => {
     attachCustomWheelEventHandler(h: (e: WheelEvent) => boolean) { this.wheelHandler = h }
     registerLinkProvider() { return { dispose() {} } }
     refresh() {}
-    paste() {}
+    paste(text: string) { this.pasted.push(text) }
     clearSelection() { this.cleared++ }
     getSelection() { return this.ownSelection }
     dispose() {}
@@ -75,9 +76,17 @@ const H = vi.hoisted(() => {
   const drag = {
     text: '',
     dragging: false,
+    // CCC holds a selection; a read can let it go (letGoOnRead), as a row that
+    // no longer shows its checked text does.
+    held: false,
+    letGoOnRead: false,
     installed: [] as Array<{ term: unknown; scroller: unknown; opts: { newline: string } }>,
     handle: {
-      selectionText: () => drag.text,
+      selectionText: () => {
+        if (drag.letGoOnRead) drag.held = false
+        return drag.text
+      },
+      owned: () => drag.held,
       clear: () => { drag.clears++ },
       dragging: () => drag.dragging,
       dispose: () => { drag.disposed++ },
@@ -274,6 +283,8 @@ beforeEach(() => {
   copied.length = 0
   H.drag.text = ''
   H.drag.dragging = false
+  H.drag.held = false
+  H.drag.letGoOnRead = false
   H.drag.installed.length = 0
   H.drag.clears = 0
   H.drag.disposed = 0
@@ -337,6 +348,38 @@ describe('TerminalView: every copy reads the tmux drag-select\'s text (planning 
     await act(async () => { await H.menu.props.onCopy() })
     expect(copied).toEqual([STITCHED])
     expect(H.drag.clears).toBe(1)
+  })
+
+  it('a right-click on the input area, with a drag-select selection the read let go, opens the menu: nothing is pasted blind', async () => {
+    const term = await mount()
+    // Held when the click came; the read finds a row that no longer shows its
+    // text and lets the selection go, so what it returns is ''.
+    H.drag.held = true
+    H.drag.letGoOnRead = true
+    H.drag.text = ''
+    await rightClick(term.screen, 200, rowY(23))
+    expect(term.pasted).toEqual([])
+    expect(copied).toEqual([])
+    expect(H.menu.props).toBeTruthy()
+    expect(H.menu.props.hasSelection).toBe(false)
+  })
+
+  it('the same click with nothing held at all still pastes straight in (classic right-click)', async () => {
+    const term = await mount()
+    H.drag.held = false
+    H.drag.text = ''
+    await rightClick(term.screen, 200, rowY(23))
+    expect(term.pasted).toEqual(['hello'])
+    expect(H.menu.props).toBeNull()
+  })
+
+  it('a right-click on the input area with a selection the read keeps copies it, and pastes nothing', async () => {
+    const term = await mount()
+    H.drag.held = true
+    H.drag.text = STITCHED
+    await rightClick(term.screen, 200, rowY(23))
+    expect(copied).toEqual([STITCHED])
+    expect(term.pasted).toEqual([])
   })
 
   it('a wheel notch while the drag is stepping tmux is consumed; otherwise the wheel is handled as before', async () => {
