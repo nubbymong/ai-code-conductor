@@ -11,7 +11,8 @@ What changed:
   (main reads `oauthAccount.organizationName`, a trimmed string of at most 120 characters, and the
   row is hidden when the name is an email). An account that chose the in-app pane before the
   choice was one for every account says so on its line. The foot keeps the note Settings' Claude
-  card had (the email is the account; the name is only a label).
+  card had, now said to be about Claude Code accounts (the email is the account; the name is only
+  a label), because the page also lists Codex accounts, whose history is not shared.
 - **Behaviour.** One claude.ai sign-in at a time: another line's Sign in waits, with its reason,
   and a finished sign-in clears only its own tracking. Check sign-in's answer goes once the
   account's record moves on from it (a block, a lifecycle change, another sign-in state), and
@@ -32,3 +33,10 @@ What changed:
 
 Owed before merge: the branch's ADR-009 adversarial pass (it now also covers the organisation
 field main reads), the double review, and the CI Playwright run of tests/e2e/accounts-page.spec.ts.
+
+Second review (head 19a44297d): the foot note's scope, the last card and row sentences (app-knowledge,
+the usage tip, docs/USER_GUIDE.md, README) and four tests that were missing (How readings work's
+Escape through the page's own guard, the quiet Sign in again waiting for another sign-in, Other
+machines keeping "sign-in" whole, and a Codex line never handed the profile rename). 25 mutants, all
+red, every file restored byte-identical. Four older pins that held the old wording moved with the
+words.
