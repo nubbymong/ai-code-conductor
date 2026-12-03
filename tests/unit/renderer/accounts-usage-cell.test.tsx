@@ -54,6 +54,11 @@ function draw(p: UsageCellProps) {
 const all = (id: string) => [...container.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
 const one = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const labels = () => all('accounts-window-label').map((e) => e.textContent)
+// The figures are shown in the reader's own locale (usage-parts.tsx fmtMoney, the
+// Account usage page's behaviour), so a test builds its expected text from the same
+// Intl call: "US$37.60" here, "$37.60" on another locale, never a pasted literal.
+const count = (n: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n)
+const money = (n: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n)
 
 describe('the windows a line shows', () => {
   it('closed: the account-wide windows only, while no per-model window reaches 90%', () => {
@@ -145,7 +150,7 @@ describe('the quiet notes: at most one on the closed line, the rest on the open 
 
   it('the credits row: a profile\'s money with its own age; a registry account\'s count', () => {
     draw(props(itemOf(ownerSeed(), 'Work'), { expanded: true }))
-    expect(one('accounts-credits-row')!.textContent).toBe('CreditsUS$37.60 left · as of 12 min ago')
+    expect(one('accounts-credits-row')!.textContent).toBe(`Credits${money(37.6, 'USD')} left · as of 12 min ago`)
     draw(props(itemOf(ownerSeed(), 'Build'), { expanded: true }))
     expect(one('accounts-credits')!.textContent).toBe('Credits412')
     expect(one('accounts-source')!.textContent).toBe('Updated just now, from its open session')
@@ -219,9 +224,6 @@ describe('in place of meters', () => {
 // Credits row moved from under a card's bars to the open part's Credits row;
 // its words are the same helpers'.
 describe('the Credits row (P3.14, carried over)', () => {
-  const count = (n: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n)
-  const money = (n: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n)
-
   describe('Codex: codexCreditsText', () => {
     it('a balance reads in Codex credits, the count the CLI itself prints, at most two fraction digits', () => {
       expect(codexCreditsText({ hasCredits: true, unlimited: false, balance: 1250 })).toBe(`${count(1250)} credits`)
