@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+// The renderer's sign-in dialog (2.1.3-beta.26, planning #487): main's
+// questions one at a time, the answer sent back once (Sign in or Cancel),
+// Keep only when ticked, and a question gone when its wait runs out.
+import React from 'react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import RemoteSignInDialog from '../../../src/renderer/components/RemoteSignInDialog'
+import type { RemoteSignInAsk } from '../../../src/shared/remote-sign-in'
+
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let host: HTMLDivElement
+let root: Root
+let push: (a: RemoteSignInAsk) => void = () => {}
+const answer = vi.fn(async () => true)
+
+const ASK = (id: string, over: Partial<RemoteSignInAsk> = {}): RemoteSignInAsk => ({ id: id.repeat(32).slice(0, 32), kind: 'passphrase', machine: 'dev@rocky.lan:2222', subject: '/home/dev/.ssh/id_ed25519', firstConnection: false, waitMs: 60_000, ...over })
+const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+
+function type(value: string) {
+  const input = q('remote-sign-in-value') as HTMLInputElement
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  set?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+beforeEach(() => {
+  answer.mockClear()
+  ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+    machines: { remote: { onSignInAsk: (cb: (a: RemoteSignInAsk) => void) => { push = cb; return () => { push = () => {} } }, signInAnswer: answer } },
+  }
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  act(() => { root.render(<RemoteSignInDialog />) })
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+describe('RemoteSignInDialog', () => {
+  it('shows nothing until main asks; then the question, and Sign in sends the answer once, with Keep only when ticked', () => {
+    expect(q('remote-sign-in')).toBeNull()
+    act(() => push(ASK('a')))
+    expect(q('remote-sign-in')?.textContent).toContain('asks for the passphrase of the key /home/dev/.ssh/id_ed25519')
+    expect((q('remote-sign-in-send') as HTMLButtonElement).disabled).toBe(true)
+    // What is held, and for how long, with Keep and without (the recheck of planning #487, F2).
+    expect(q('remote-sign-in-held')?.textContent).toBe('In memory only, never written to disk. Without Keep it serves only the steps of what you started here, for up to three minutes; with Keep a reconnect can use it until the app closes. Either way it is dropped at once if the machine refuses it.')
+    act(() => type('secret words'))
+    act(() => { (q('remote-sign-in-keep') as HTMLInputElement).click() })
+    act(() => { q('remote-sign-in-send')?.click() })
+    expect(answer).toHaveBeenCalledTimes(1)
+    expect(answer).toHaveBeenCalledWith({ id: ASK('a').id, answer: 'secret words', keep: true })
+    expect(q('remote-sign-in')).toBeNull()
+  })
+
+  it('one at a time: Cancel sends no answer and no Keep, and the next question shows', () => {
+    act(() => { push(ASK('b', { kind: 'password', subject: 'dev@rocky.lan', firstConnection: true })); push(ASK('c')) })
+    expect(q('remote-sign-in')?.textContent).toContain('asks for the password of dev@rocky.lan')
+    expect(q('remote-sign-in-first')).not.toBeNull()
+    act(() => type('typed'))
+    act(() => { (q('remote-sign-in-keep') as HTMLInputElement).click() })
+    act(() => { q('remote-sign-in-cancel')?.click() })
+    expect(answer).toHaveBeenCalledWith({ id: ASK('b').id, answer: null, keep: false })
+    expect(q('remote-sign-in')?.textContent).toContain('passphrase')
+    // Not kept from the last question: the field starts empty.
+    expect((q('remote-sign-in-value') as HTMLInputElement).value).toBe('')
+  })
+
+  it('an answer ssh cannot take cannot be sent', () => {
+    act(() => push(ASK('d')))
+    act(() => type('x'.repeat(1025)))
+    expect((q('remote-sign-in-send') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('remote-sign-in')?.textContent).toContain('longer than 1024 bytes')
+  })
+
+  // The recheck of planning #487, F6: main's wait starts when it sends a question.
+  it('a question queued behind another goes at its wait from when it arrived, as main\'s does, not from when it shows', () => {
+    vi.useFakeTimers()
+    try {
+      act(() => { push(ASK('f', { waitMs: 100 })); push(ASK('g', { waitMs: 100, kind: 'password', subject: 'dev@rocky.lan' })) })
+      act(() => { vi.advanceTimersByTime(80) })
+      expect(q('remote-sign-in')?.textContent).toContain('passphrase of the key')
+      act(() => { q('remote-sign-in-cancel')?.click() })
+      // The second shows now, 80 ms into its wait: it goes 20 ms later, not 100.
+      expect(q('remote-sign-in')?.textContent).toContain('password of dev@rocky.lan')
+      act(() => { vi.advanceTimersByTime(25) })
+      expect(q('remote-sign-in')).toBeNull()
+      expect(answer).toHaveBeenCalledTimes(1)
+      // One whose wait ran out while it was queued goes as soon as it reaches the head, with nothing sent.
+      act(() => { push(ASK('h', { waitMs: 100 })); push(ASK('i', { waitMs: 50, kind: 'password', subject: 'dev@rocky.lan' })) })
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(q('remote-sign-in')?.textContent).toContain('passphrase of the key')
+      act(() => { q('remote-sign-in-cancel')?.click() })
+      act(() => { vi.advanceTimersByTime(0) })
+      expect(q('remote-sign-in')).toBeNull()
+      expect(answer).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a question goes when its wait runs out, with nothing sent', async () => {
+    vi.useFakeTimers()
+    try {
+      act(() => push(ASK('e', { waitMs: 50 })))
+      expect(q('remote-sign-in')).not.toBeNull()
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(q('remote-sign-in')).toBeNull()
+      expect(answer).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

@@ -1,0 +1,75 @@
+import React, { useEffect, useState } from 'react'
+import type { Session } from '../stores/sessionStore'
+import { useRestartSession } from '../hooks/useRestartSession'
+import { RowMenu } from './ui/RowMenu'
+import { readSessionScreen } from './terminal/screenRegistry'
+import {
+  REMOTE_RESTART_TITLE,
+  restartProgramLabel,
+  restartProgramOnMachine,
+  restartProgramTitle,
+  updateInstalledOnScreen,
+  updateOfferLabel,
+} from '../lib/remoteProgramRestart'
+
+/** How often the shown tab's screen is read for its CLI's update notice. */
+export const UPDATE_NOTICE_POLL_MS = 3000
+
+/**
+ * planning #498: the status strip's Restart for a tab that runs Claude Code
+ * (or Codex) on another machine through the session helper: a menu of
+ * "Restart" (the tab's Restart, as before: a session its machine keeps is
+ * attached again) and "Restart Claude Code on <machine>" (lib/remoteProgramRestart.ts:
+ * the CLI there is ended and started again on this conversation). While the
+ * tab's screen shows its CLI's "Update installed ... restart to apply"
+ * notice, that action is offered in one click beside it. A refusal is said
+ * through `onNote` (the strip's note), and nothing is restarted.
+ */
+export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
+  session: Session
+  /** The machine's name for the label; absent until its record is read. */
+  machine: string | undefined
+  onNote: (text: string | null) => void
+  /** The strip's control pill class, so this sits with Compact. */
+  pillClass: string
+}) {
+  const { restart } = useRestartSession(session, false)
+  const [updateShown, setUpdateShown] = useState(false)
+  const provider = session.provider
+  useEffect(() => {
+    const read = () => setUpdateShown(updateInstalledOnScreen(provider, readSessionScreen(session.id)))
+    read()
+    const t = setInterval(read, UPDATE_NOTICE_POLL_MS)
+    return () => { clearInterval(t); setUpdateShown(false) }
+  }, [session.id, provider])
+  const run = () => {
+    onNote(null)
+    void restartProgramOnMachine(session).then((r) => { if (!r.ok) onNote(r.message) })
+  }
+  return (
+    <>
+      {updateShown && (
+        <button
+          onClick={run}
+          className={pillClass}
+          style={{ background: 'color-mix(in srgb, var(--brand) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--brand) 42%, transparent)', color: 'var(--brand)' }}
+          title={restartProgramTitle(provider)}
+          data-testid="remote-update-offer"
+        >
+          {updateOfferLabel(provider)}
+        </button>
+      )}
+      <RowMenu
+        label="Restart this session"
+        testId="remote-restart"
+        itemTestId={(key) => `remote-restart-${key}`}
+        width={280}
+        trigger={<>Restart<span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
+        items={[
+          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { restart() } },
+          { key: 'program', label: restartProgramLabel(provider, machine), detail: restartProgramTitle(provider), onSelect: run },
+        ]}
+      />
+    </>
+  )
+}

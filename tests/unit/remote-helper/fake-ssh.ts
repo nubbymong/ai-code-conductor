@@ -9,6 +9,13 @@
  * sets to hand back the holder's end of a connection (a FakeHolder's), after
  * the launcher's hash line, as the real bridge would. A bridge that finds no
  * holder ends as ssh does: its output closes first, its exit status after.
+ *
+ * planning #489: the anchored hold's exec (`anchor`) is answered by `answer`
+ * at once, as the host prints while the exec runs: an answer that ends 0 and
+ * carries the anchor's line (scripts.ts ANCHOR_HELD) keeps the exec open
+ * until its standard input ends (the app's close), and any other ends it
+ * with its code. A test ends it from the host's side by its child
+ * (`children[i]` for `calls[i]`).
  */
 import { EventEmitter } from 'events'
 import { PassThrough, type Duplex } from 'stream'
@@ -16,12 +23,15 @@ import type { ChildProcess } from 'child_process'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 
 export interface ExecCall {
   script: ScriptName
   values: string[]
   args: string[]
   stdin: Buffer
+  /** The environment ssh was started with (2.1.3-beta.26, planning #487: the askpass variables). */
+  env?: Record<string, string>
 }
 
 /** What one exec prints and how it exits. */
@@ -31,7 +41,7 @@ export interface FakeAnswer {
   code?: number
 }
 
-const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
+const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
 
 /** Which script and values a command line runs. */
 export function parseCommand(command: string): { script: ScriptName; values: string[] } {
@@ -94,6 +104,11 @@ export interface FakeHost {
   /** A one-shot exec the host never answers: its ssh runs on until it is
    *  ended on this computer (the exec's own time out kills it). */
   hang?: (call: ExecCall) => boolean
+  /** 2.1.3-beta.26 (the recheck of planning #487): ssh's sign-in before the
+   *  host answers a one-shot exec, given the call (its environment carries
+   *  the askpass's variables): an answer ends that ssh there (a Permission
+   *  denied), null lets the host answer as `answer` says. */
+  signIn?: (call: ExecCall) => Promise<FakeAnswer | null>
 }
 
 export class FakeSsh implements SshRunner {
@@ -101,16 +116,18 @@ export class FakeSsh implements SshRunner {
   readonly children: FakeChild[] = []
   private nextPid = 40000
   version: () => Promise<[number, number] | null> = async () => [9, 5]
+  /** 2.1.3-beta.26 (planning #487): a test's password sign-in; none by default (key sign-in only). */
+  signIn?: SshSignIn
   constructor(public host: FakeHost) {}
   sshPath(): string { return 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }
   env(): Record<string, string> { return { PATH: 'C:\\Windows' } }
   scripts(): ScriptName[] { return this.calls.map((c) => c.script) }
 
-  spawn = ((_file: string, args: readonly string[]): ChildProcess => {
+  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess => {
     const child = new FakeChild(this.nextPid++)
     this.children.push(child)
     const { script, values } = parseCommand(args[args.length - 1])
-    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0) }
+    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), ...(opts?.env ? { env: { ...opts.env } } : {}) }
     this.calls.push(call)
     if (script === 'bridge') {
       const nonce = values[0]
@@ -135,14 +152,33 @@ export class FakeSsh implements SshRunner {
     }
     const chunks: Buffer[] = []
     child.stdin.on('data', (b: Buffer) => chunks.push(b))
-    child.stdin.on('finish', () => {
-      call.stdin = Buffer.concat(chunks)
+    if (script === 'anchor') {
       setImmediate(() => {
         if (this.host.hang?.(call)) return
         const a = this.host.answer(call)
         if (a.stdout) child.stdout.write(a.stdout)
         if (a.stderr) child.stderr.write(a.stderr)
-        child.finish(a.code ?? 0)
+        const held = (a.code ?? 0) === 0 && (a.stdout ?? '').includes(`AICC-RESULT ${values[0]} anchored yes\n`)
+        if (!held) { child.finish(a.code ?? 0); return }
+        // Open until the app ends its standard input; then the host's side ends.
+        const end = () => { call.stdin = Buffer.concat(chunks); child.finish(0) }
+        if (child.stdin.writableFinished) end()
+        else child.stdin.on('finish', end)
+      })
+      return child as unknown as ChildProcess
+    }
+    child.stdin.on('finish', () => {
+      call.stdin = Buffer.concat(chunks)
+      setImmediate(() => {
+        if (this.host.hang?.(call)) return
+        const finish = (a: FakeAnswer) => {
+          if (a.stdout) child.stdout.write(a.stdout)
+          if (a.stderr) child.stderr.write(a.stderr)
+          child.finish(a.code ?? 0)
+        }
+        const signIn = this.host.signIn
+        if (signIn) { void signIn(call).then((refused) => finish(refused ?? this.host.answer(call))); return }
+        finish(this.host.answer(call))
       })
     })
     return child as unknown as ChildProcess

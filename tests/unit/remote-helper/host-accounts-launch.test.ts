@@ -23,10 +23,11 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
+import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperFlowState, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
-import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -159,6 +160,8 @@ function answer(c: ExecCall): FakeAnswer {
     }
     case 'remove': return { stdout: deviceGone ? result(n, { gone: 'yes' }) : result(n, {}) }
     case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    // planning #489: the anchored hold (a machine whose logind ends a login's processes), held open.
+    case 'anchor': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
     case 'reads': return { stdout: result(n, { f0: `ok ${Buffer.from(JSON.stringify({ apiKeyHelper: '/bin/key', theme: 'dark' })).toString('hex')}` }) }
     case 'files': case 'unsession': return { stdout: result(n, {}) }
@@ -336,6 +339,83 @@ describe('a sign-in tab (3.1.4)', () => {
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
   })
+
+  // planning #489's review (MAJOR): on a machine whose logind ends a login's
+  // processes (KillUserProcesses yes), the one-shot hold's holder is gone 10 s
+  // after its exec ends (P3), so a sign-in there could never finish. Its
+  // holder starts from the anchored hold, as every other tab's there, and the
+  // exec stays open until the sign-in ends.
+  it('on a machine whose logind ends a login\'s processes: its holder from the anchored hold, never the one-shot hold, open until the sign-in ends', async () => {
+    const on: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+    plugIn({ findByTarget: () => on, get: () => on, list: () => [on], installId: () => INSTALL } as unknown as RemoteMachines)
+    folders.delete('profile-personal')
+    const id = 'signin-anchored'
+    const pty = start(id, { profileId: 'profile-personal', remoteAccountSignIn: true }) as IPty & { anchorPid?: number }
+    await until(() => launchOf() !== null)
+    try {
+      expect(ssh.scripts()).toEqual(['account', 'anchor', 'bridge'])
+      expect(ssh.scripts()).not.toContain('hold')
+      const anchor = ssh.children[ssh.calls.findIndex((c) => c.script === 'anchor')]
+      expect(anchor.exitCode).toBeNull()
+      expect(pty.anchorPid).toBe(anchor.pid)
+      expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
+      expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: the sign-in of profile-personal on dev@rocky.lan:22`) && l.endsWith(', held by a connection kept open for it'))).toBe(true)
+      // Its flow state says so (planning #489's review, MINOR), pushed and caught up.
+      expect(sent.filter(([ch]) => ch === `ssh:flowState:${id}`).map(([, d]) => d)).toEqual([{ state: 'through-helper', anchored: true }])
+      expect(remoteHelperFlowState(id)).toEqual({ state: 'through-helper', anchored: true })
+      holder.exitChild(0)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      await until(() => anchor.exitCode !== null)
+    } finally {
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  // 2.1.3-beta.26 (planning #486's review fix round, MINOR): a sign-in tab may
+  // borrow a config that has a post-connect command (signInConfigFor); it
+  // starts the CLI's own sign-in only, never that command.
+  it('whose spawn carries a post-connect command starts the CLI\'s sign-in alone: no post-connect wrapper, and no command in its variables', async () => {
+    folders.delete('profile-personal')
+    const id = 'signin-post-command'
+    start(id, { profileId: 'profile-personal', remoteAccountSignIn: true, ssh: { ...SSH_TAB, postCommand: 'cd /srv/app && export AICC_E2E_MARK=from-command' } })
+    await until(() => launchOf() !== null)
+    try {
+      expect(launchOf()?.argv).not.toContain(POST_CONNECT_CLI_WRAPPER)
+      expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
+      expect(launchOf()?.env).not.toHaveProperty(POST_CONNECT_ENV)
+      expect(JSON.stringify(launchOf())).not.toContain('AICC_E2E_MARK')
+    } finally {
+      // Its end, as any sign-in tab's: nothing of it left running for the next test.
+      holder.exitChild(0)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  // planning #488's review: the sign-in never runs the config's command, so
+  // none of that command's reasons holds it back: a saved sudo password whose
+  // sudo is in a script (sudoNotByName), and a command that opens a shell of
+  // its own (postCommandOpens), each of which keeps a CLI tab off the helper.
+  for (const [i, [name, more]] of ([
+    ['a saved sudo password whose sudo is in a script', { postCommand: './bring-up.sh', sudoPassword: 'pw' }],
+    ['a command that opens a shell of its own', { postCommand: 'tmux attach -t main' }],
+  ] as Array<[string, Partial<SSHOptions>]>).entries()) {
+    it(`whose config has ${name} starts the CLI's sign-in all the same`, async () => {
+      folders.delete('profile-personal')
+      const id = `signin-shape-${i}`
+      start(id, { profileId: 'profile-personal', remoteAccountSignIn: true, ssh: { ...SSH_TAB, ...more } })
+      await until(() => launchOf() !== null || shown(id).includes('Sign in on this machine did not start'))
+      try {
+        expect(shown(id)).not.toContain('Sign in on this machine did not start')
+        expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
+        expect(launchOf()?.env).not.toHaveProperty(POST_CONNECT_ENV)
+      } finally {
+        holder.exitChild(0)
+        await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+        forgetRemoteHelperTab(id)
+      }
+    })
+  }
 
   it('never takes the usual path: with the switch off, or no account named, it starts nothing and says why', async () => {
     switchOn = false

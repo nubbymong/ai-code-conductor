@@ -513,8 +513,19 @@ export interface ProviderRemoteLaunch {
    *  own resume takes, or null. Untrusted input from the host: only an id of
    *  the provider's own shape. Core keeps the newest for the tab and hands it
    *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
-   *  kept session gone on the host. Absent: none is kept. */
+   *  kept session gone on the host. Absent: none is kept. planning #489's
+   *  recheck (F4): null for an event that does not show the conversation can
+   *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
+   *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** planning #489's review (MINOR): the provider's resume by id finds a
+   *  conversation only from the folder it ran in (Claude Code keeps its
+   *  conversations by project folder), so core hands its next launch the
+   *  kept id only when the launch starts in the folder that conversation ran
+   *  in; otherwise none, and a reconnect carries on with the newest one in
+   *  the launch's folder. Absent or false: the id goes whatever the folder
+   *  (Codex finds a conversation by its id alone). */
+  resumesInItsFolder?: boolean
   /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one hook event's
    *  payload, already cut to the launch's `hookKeep`, as the provider keeps
    *  it: each field only in its own shape, a field too long, of another type

@@ -3879,11 +3879,11 @@ function spawnPtyResolved(
     // 30 days" — the password then gets written into the PTY as stray input
     // before the real prompt arrives, leaking it visibly into the terminal.
     const PASSWORD_PROMPT_RE = /password[:?]\s*$/i
-    // The shapes sudo prompts with: `[sudo] password for X:`, `password for X:`,
-    // `Password:` (macOS). End-of-line anchored so a log line that mentions
-    // `[sudo]` or `password for` cannot trip it. Used by the sudo auto-type
+    // The shapes sudo prompts with: `[sudo] password for X:`, sudo-rs's `[sudo: authenticate] Password:`
+    // (Ubuntu from 25.10, planning #488), `password for X:`, `Password:` (macOS). End-of-line anchored so a
+    // log line that mentions `[sudo]` or `password for` cannot trip it. Used by the sudo auto-type
     // branch and (rc.14 review F1 round 2) by the post-command idle hold.
-    const SUDO_PROMPT_RE = /(\[sudo\].*password.*:|password for .+:|^password:)\s*$/i
+    const SUDO_PROMPT_RE = /(\[sudo\b[^\]\r\n]*\][^\r\n]*password[^\r\n]*:|password for .+:|^password:)\s*$/i
     // Shell prompt match for the cd/setup gate. Real bash PS1s usually end
     // `$`/`#`/`>`/`~` with no whitespace before the sigil (e.g. `user@h:~$ `),
     // so we can't require pre-whitespace — but we DO exclude lines containing
@@ -5739,7 +5739,7 @@ function spawnPtyResolved(
       }
 
       // Auto-type sudo password on a real sudo prompt only. Variants sudo
-      // emits: `[sudo] password for X:`, `password for X:`, `Password:`.
+      // emits: `[sudo] password for X:`, `[sudo: authenticate] Password:` (sudo-rs), `password for X:`, `Password:`.
       // End-of-line match avoids false-triggering on a log message that
       // happens to mention `[sudo]` or `password for`.
       // And only BEFORE the inner shell (adversarial pass on #598): the saved

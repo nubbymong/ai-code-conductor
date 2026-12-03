@@ -1,0 +1,245 @@
+// The Machines page's doors plug in password sign-in (2.1.3-beta.26,
+// planning #487): on Windows the machine list's ssh runner gets this run's
+// askpass server (remote-helper/askpass.ts AskpassBroker), whose askpass
+// program is this computer's own session helper (bundledHelperPath) and whose
+// saved password is read from the saved configs and the credential store at
+// each ssh, never kept in the runner's environment; the local ssh's version is
+// read for it while the remote sessions switch is on, and not otherwise. Off
+// Windows nothing of it is made.
+//
+// PURE: ipcMain is the shared mock; the records file is in memory, ssh a fake
+// one, the credential store a map.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { ipcMain } from 'electron'
+import { FakeSsh } from '../remote-helper/fake-ssh'
+import { ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type SignInLease } from '../../../src/main/remote-helper/askpass'
+import { IPC } from '../../../src/shared/ipc-channels'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+
+const h = vi.hoisted(() => {
+  const SHA = 'a'.repeat(64)
+  return {
+    HELPER: { arch: 'x86_64' as const, path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` },
+    settings: null as Record<string, unknown> | null,
+    configs: [] as unknown[],
+    stored: null as unknown,
+    ssh: null as unknown,
+    runnerArgs: [] as unknown[][],
+    creds: {} as Record<string, string>,
+    helperAsked: [] as unknown[],
+    /** The session helper program's path (default: this test's own Node). */
+    helperPath: null as string | null,
+    /** What cmd.exe's short-name lookup prints. */
+    shortName: '',
+    /** Each `ssh -G` the askpass server's names asked for: the program and its arguments. */
+    named: [] as Array<{ file: string; args: string[] }>,
+    /** What `ssh -G` prints. */
+    sshG: '',
+  }
+})
+
+// `ssh -G` for the askpass server's names: the runner's own ssh, answered here.
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  execFile: (file: string, args: string[], _o: unknown, cb: (err: Error | null, stdout: string) => void) => { h.named.push({ file, args: [...args] }); setImmediate(() => cb(null, /cmd\.exe$/i.test(file) ? h.shortName : h.sshG)) },
+}))
+vi.mock('../../../src/main/ssh-program', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ssh-program')>()),
+  sshProgram: () => 'C:\\Windows\\System32\\OpenSSH\\ssh.exe',
+}))
+
+vi.mock('../../../src/main/config-manager', () => ({
+  readConfig: (name: string) => (name === 'settings' ? h.settings : name === 'configs' ? h.configs : null),
+}))
+vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
+  setRemoteHelperDeps: () => {},
+}))
+vi.mock('../../../src/main/remote-helper/machines', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/remote-helper/machines')>()),
+  fileStore: () => ({ read: () => h.stored, write: (v: unknown) => { h.stored = JSON.parse(JSON.stringify(v)) } }),
+}))
+vi.mock('../../../src/main/remote-helper/ssh-exec', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/remote-helper/ssh-exec')>()),
+  nodeSshRunner: (...a: unknown[]) => { h.runnerArgs.push(a); return h.ssh },
+}))
+vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/remote-helper/manifest')>()),
+  readBundledLinuxHelpers: async () => ({ ok: true, helpers: [h.HELPER] }),
+}))
+vi.mock('../../../src/main/credential-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/credential-store')>()),
+  loadCredential: (id: string) => h.creds[id] ?? null,
+}))
+// A file that is there, with a plain ASCII path: this test's own Node.
+vi.mock('../../../src/main/session-helper/install', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/session-helper/install')>()),
+  bundledHelperPath: (where: unknown) => { h.helperAsked.push(where); return h.helperPath ?? process.execPath },
+}))
+
+const { registerRemoteMachinesHandlers } = await import('../../../src/main/ipc/remote-machines-handlers')
+
+const win = { isDestroyed: () => false, webContents: { mainFrame: {}, send: vi.fn() } } as any
+const SECRET = 'a saved password 1'
+const PI = { host: 'pi.lan', port: 22, user: 'pi' }
+const CONFIGS = [
+  { id: 'cfg-key', label: 'Rocky', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } },
+  { id: 'cfg-pw', label: 'Pi', sessionType: 'ssh', sshConfig: { host: 'pi.lan', port: 22, username: 'pi', hasPassword: true } },
+]
+
+let ssh: FakeSsh
+const signInOf = (): AskpassBroker => {
+  const a = h.runnerArgs[h.runnerArgs.length - 1]
+  expect(a, 'the runner was made').toBeDefined()
+  return a[2] as AskpassBroker
+}
+
+beforeEach(() => {
+  vi.mocked(ipcMain.handle).mockReset()
+  h.settings = { remoteSessionsThroughHelper: true }
+  h.configs = CONFIGS
+  h.stored = { v: 1, installId: 'f'.repeat(32), machines: [] }
+  h.runnerArgs = []
+  h.creds = { 'cfg-pw': SECRET }
+  h.helperAsked = []
+  h.named = []
+  h.sshG = ''
+  h.helperPath = null
+  h.shortName = ''
+  ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  h.ssh = ssh
+})
+afterEach(async () => {
+  for (const a of h.runnerArgs) await (a[2] as AskpassBroker | undefined)?.close()
+  vi.restoreAllMocks()
+})
+
+describe('the remote machines\' ssh runner and password sign-in', () => {
+  it('on Windows the runner gets this run\'s askpass server, whose program is this computer\'s own session helper', () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    expect(signIn).toBeInstanceOf(AskpassBroker)
+    expect(signIn.problem()).toBeNull()
+    expect(h.helperAsked.length).toBeGreaterThan(0)
+    // Asked with where this build keeps its files, as the installer's own helper is found.
+    for (const w of h.helperAsked) expect(Object.keys(w as object).sort()).toEqual(['appPath', 'isPackaged', 'resourcesPath'])
+  })
+
+  it('its password is the saved config\'s, read from the credential store at each ssh, and is in no variable it gives ssh', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    const l = (await signIn.lease(PI, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    expect(JSON.stringify(l.env)).not.toContain(SECRET)
+    expect(await signIn.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("pi@pi.lan's password: ").toString('hex')}`)).toBe(`ok ${Buffer.from(SECRET).toString('hex')}\n`)
+    l.end({ code: 0, stderr: '' })
+    // Read again at the next ssh: a password saved since is the one given.
+    h.creds = { 'cfg-pw': 'another' }
+    const next = (await signIn.lease(PI, [9, 5])) as SignInLease
+    expect(await signIn.answer(`AICC-ASKPASS 1 ${next.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("pi@pi.lan's password: ").toString('hex')}`)).toBe(`ok ${Buffer.from('another').toString('hex')}\n`)
+    next.end({ code: 0, stderr: '' })
+    // A key config's machine gets no lease: key sign-in as before.
+    expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5])).toBeNull()
+  })
+
+  it('a prompt naming the host name ssh\'s configuration gives the machine (an ~/.ssh/config alias) is answered: its names are read by the runner\'s own ssh -G', async () => {
+    h.configs = [...CONFIGS, { id: 'cfg-alias', label: 'Alias', sessionType: 'ssh', sshConfig: { host: 'pibox', port: 22, username: 'pi', hasPassword: true } }]
+    h.creds = { 'cfg-pw': SECRET, 'cfg-alias': SECRET }
+    h.sshG = 'user pi\nhostname 10.0.0.9\nport 22\nhostkeyalias none\n'
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    const l = (await signIn.lease({ host: 'pibox', port: 22, user: 'pi' }, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    expect(await signIn.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("pi@10.0.0.9's password: ").toString('hex')}`)).toBe(`ok ${Buffer.from(SECRET).toString('hex')}\n`)
+    l.end({ code: 0, stderr: '' })
+    expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pibox'] }])
+  })
+
+  it('a machine its ssh configuration reaches through a jump host or a proxy command gets no askpass: key sign-in as before, read by the same one ssh -G (the recheck of planning #487, F7)', async () => {
+    for (const line of ['proxyjump j@jump.lan:22', 'proxycommand nc %h %p']) {
+      h.named = []
+      h.sshG = `user pi\nhostname pi.lan\nport 22\n${line}\n`
+      registerRemoteMachinesHandlers(() => win, 'win32')
+      const signIn = signInOf()
+      expect(await signIn.lease(PI, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+      expect(await signIn.lease(PI, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+      expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pi.lan'] }])
+    }
+    // With neither: the askpass, and the names read by that same ssh -G.
+    h.named = []
+    h.sshG = 'user pi\nhostname pi.lan\nport 22\nproxyusefdpass no\n'
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const l = (await signInOf().lease(PI, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    l.end({ code: 0, stderr: '' })
+    expect(h.named).toHaveLength(1)
+  })
+
+  it('the local ssh\'s version is read for it while the switch is on, and not while it is off', async () => {
+    ssh.version = async () => [8, 1]
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    await new Promise((r) => setImmediate(r))
+    expect(signInOf().problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+    h.settings = { remoteSessionsThroughHelper: false }
+    const asked = vi.fn(async (): Promise<[number, number] | null> => [8, 1])
+    ssh.version = asked
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    await new Promise((r) => setImmediate(r))
+    expect(asked).not.toHaveBeenCalled()
+    expect(signInOf().problem()).toBeNull()
+  })
+
+  it('a passphrase the user types: asked in the app window, answered from the app window only, and only once', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    const handler = vi.mocked(ipcMain.handle).mock.calls.find((c) => c[0] === IPC.REMOTE_SIGN_IN_ANSWER)?.[1] as (e: unknown, a: unknown) => boolean
+    expect(handler, 'the answer door is registered').toBeTypeOf('function')
+    vi.mocked(win.webContents.send).mockClear()
+    const ROCKY = { host: 'rocky.lan', port: 22, user: 'dev' }
+    signIn.retry(ROCKY)
+    const l = (await signIn.lease(ROCKY, [9, 5])) as SignInLease
+    const reply = signIn.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("Enter passphrase for key 'id_ed25519': ").toString('hex')}`)
+    await vi.waitFor(() => expect(win.webContents.send).toHaveBeenCalledTimes(1))
+    const [channel, ask] = vi.mocked(win.webContents.send).mock.calls[0] as [string, { id: string; kind: string; machine: string; subject: string }]
+    expect(channel).toBe(IPC.REMOTE_SIGN_IN_ASK)
+    expect(ask).toMatchObject({ kind: 'passphrase', machine: 'dev@rocky.lan:22', subject: 'id_ed25519' })
+    // Another frame of the window, or another sender: refused, and the question stays open.
+    expect(handler({ sender: win.webContents, senderFrame: {} }, { id: ask.id, answer: 'forged', keep: true })).toBe(false)
+    expect(handler({ sender: {}, senderFrame: win.webContents.mainFrame }, { id: ask.id, answer: 'forged', keep: true })).toBe(false)
+    expect(handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, { id: ask.id, answer: 'the passphrase', keep: false })).toBe(true)
+    expect(await reply).toBe(`ok ${Buffer.from('the passphrase').toString('hex')}\n`)
+    expect(handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, { id: ask.id, answer: 'again', keep: false })).toBe(false)
+    l.end({ code: 0, stderr: '' })
+  })
+
+  it('a helper program in a folder whose name has a letter outside ASCII is given to ssh by the short name cmd.exe gives it (probe P2)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), `aicc-j${String.fromCodePoint(0xfc)}rgen-`))
+    try {
+      h.helperPath = join(dir, 'aicc-helper.exe')
+      writeFileSync(h.helperPath, '')
+      // Any plain ASCII file that is there stands for its short name.
+      h.shortName = `${process.execPath}\r\n`
+      vi.stubEnv('SystemRoot', 'C:\\Windows')
+      registerRemoteMachinesHandlers(() => win, 'win32')
+      const signIn = signInOf()
+      // Looked up at start-up, before anything asks (the route's first tab).
+      await vi.waitFor(() => expect(h.named.length).toBe(1))
+      await vi.waitFor(() => expect(signIn.problem()).toBeNull())
+      const cmd = h.named.filter((n) => /cmd\.exe$/i.test(n.file))
+      expect(cmd).toEqual([{ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', `"for %I in ("${h.helperPath}") do @echo %~sI"`] }])
+      const l = (await signIn.lease(PI, [9, 5])) as SignInLease
+      expect(l.env.SSH_ASKPASS).toBe(process.execPath)
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('off Windows no runner and no askpass server are made', () => {
+    registerRemoteMachinesHandlers(() => win, 'linux')
+    expect(h.runnerArgs).toEqual([])
+    expect(h.helperAsked).toEqual([])
+  })
+})

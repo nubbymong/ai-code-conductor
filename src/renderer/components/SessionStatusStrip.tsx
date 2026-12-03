@@ -32,6 +32,7 @@ import {
 import { resolvePickedModelId } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
+import { RemoteRestartControl } from './RemoteRestartControl'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -709,6 +710,12 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
           </button>
           {/* Divider -- sets Restart apart as the disruptive action. */}
           <span className="w-px self-stretch my-1.5 mx-0.5" style={{ background: 'var(--border-subtle)' }} aria-hidden />
+          {/* planning #498: a tab that runs its CLI on another machine through
+              the session helper has a Restart menu with Restart <CLI> on
+              <machine>, offered in one click while its update notice shows. */}
+          {helperTab.viaHelper ? (
+            <RemoteRestartControl session={session} machine={helperTab.host?.machineName ?? session.sshConfig?.host} onNote={setCommandNote} pillClass={CONTROL_PILL} />
+          ) : (
           <button
             onClick={() => restart()}
             className={CONTROL_PILL}
@@ -723,6 +730,7 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
           >
             Restart
           </button>
+          )}
         </div>
       )}
     </div>

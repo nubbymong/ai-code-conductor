@@ -1650,8 +1650,25 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Terminal only SSH tab types its command for you',
         title: 'Terminal Only Over SSH',
-        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. If the config has an **After connecting, run** command (a tmux attach, say), the app **types it for you at the first shell prompt** after you sign in, then leaves the tab alone. There is no **Run post-connect command?** question and no **launch anyway?** question.\n\nIt never types onto a line you are typing or into a sign-in prompt. On a host whose prompt it cannot read it still asks first, with one button, and one click runs the command. Check that command before you connect: it now runs without a click.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
+        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. If the config has an **After connecting, run** command (a tmux attach, say), the app **types it for you at the first shell prompt** after you sign in, then leaves the tab alone. There is no **Run post-connect command?** question and no **launch anyway?** question.\n\nIt never types onto a line you are typing or into a sign-in prompt. On a host whose prompt it cannot read it still asks first, with one button, and one click runs the command. Check that command before you connect: it now runs without a click.\n\nWith **Remote sessions through the session helper** on (Windows, a preview), a Terminal only tab to a Linux machine you added on the **Machines** page goes through the helper instead: the command runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked, and you are at your shell when it ends (detach, say) or when you stop it with **Ctrl-C**. A **Claude Code** or **Codex** config\'s command goes the same way, as a step before the assistant: it runs first, in your home folder, and the assistant then starts in the session\'s folder with what the command exported. If it fails or you stop it, the tab says why and leaves you at your shell there instead (end a command that can fail for a harmless reason with **; true**). A command that opens a shell of its own (**su**, **sudo -i**, **ssh**, a tmux attach) keeps the usual SSH path for Claude Code, which starts it inside that shell. The **partner terminal** beside any SSH tab goes through it too, on the machine itself, and opens in the session\'s folder straight away.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
         focusHint: 'Sidebar -- the pencil on a saved Terminal only SSH config, Advanced, After connecting, run',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo).
+    id: 'tip.remote-sudo-and-containers',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 30,
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Saved sudo passwords work through the session helper',
+        title: 'Sudo and Containers Through the Session Helper',
+        body: 'With **Remote sessions through the session helper** on (Windows, a preview), a sudo a config\'s **After connecting, run** command calls by that name is answered with the config\'s saved **Sudo password** through the helper: the app gives it once each time the tab starts, over the session\'s own connection, and it is never typed into the terminal or shown. A sudo that asks again (after a wrong saved password, say) asks in the terminal. With no saved sudo password, sudo asks in the terminal as before.\n\nA **Terminal only** config whose **Runtime** is **In a Docker container** goes through the helper too: its command runs first, then the app enters the container for you (**The container engine needs sudo** is answered the same way), and when you leave the container a line says you are back on the machine, at your shell there. A Claude Code config in a container keeps the usual SSH path for now, and a Codex config in a container does not start.\n\nA config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) keeps the usual SSH path, which types the saved password at sudo\'s prompt. **su**, **doas** and a sudo you type later ask in the terminal.',
+        focusHint: 'Sidebar -- the pencil on a saved SSH config, Runtime, and Advanced, After connecting, run',
       },
     },
   },
@@ -1717,10 +1734,27 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run a Claude Code or Codex SSH tab through the helper',
         title: 'Remote Sessions Through the Session Helper',
-        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Usage** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed.',
+        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (Linux, x86-64 or arm64) from a saved SSH config that signs in with a key, or with the password saved in it (the app answers ssh\'s own password prompt for that machine; its host key must be known here first, so open an SSH tab to it once with the setting off). A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**. Where the machine\'s card says SSH Persistent tabs are **not kept** (its logind ends your processes when you log out), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Usage** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). A **Terminal only** tab and the **partner terminal** go through the helper too, as plain terminals that end when you close them. Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
+      },
+    },
+  },
+
+  {
+    // planning #498: Restart Claude Code (or Codex) on its machine, from a tab through the helper.
+    id: 'tip.restart-on-machine',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 23,
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'Apply a CLI update on another machine',
+        title: 'Restart the CLI on Its Machine',
+        body: 'A Claude Code or Codex session that runs on a Linux machine through the session helper (a preview, off by default) has a **Restart** menu in its status strip. **Restart** restarts the tab as before: an SSH Persistent tab attaches to its session there again, as it runs. **Restart Claude Code on** the machine (or **Restart Codex**) ends that program on the machine and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept, so an update it installed there applies.\n\nWhen Claude Code there shows **Update installed** and restart to apply, the strip offers it in one click. The machine\'s card on the **Machines** page names the versions its last Check found.',
+        focusHint: 'A tab through the session helper -- the Restart menu at the right of its status strip',
       },
     },
   },

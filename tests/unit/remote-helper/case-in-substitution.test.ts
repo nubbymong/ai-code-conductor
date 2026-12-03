@@ -30,6 +30,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
 import { buildTmuxStageScript } from '../../../src/main/ssh-tmux-stage'
+import { POST_CONNECT_CLI_WRAPPER } from '../../../src/main/remote-helper/session'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 
@@ -155,6 +156,8 @@ function bareInSubstitutions(text: string): string[] {
 const TEXTS: Record<string, Array<[string, string]>> = {
   'src/main/remote-helper/scripts.ts': SCRIPT_NAMES.map((n) => [n, scriptText(n)]),
   'src/main/ssh-tmux-stage.ts': [['tmux stage', buildTmuxStageScript('abc123')]],
+  // 2.1.3-beta.26 (planning #486): a CLI tab's post-connect wrapper, run by the machine's login shell.
+  'src/main/remote-helper/session.ts': [['post-connect CLI wrapper', POST_CONNECT_CLI_WRAPPER]],
 }
 
 /** A source file's text without its comment lines (`//`, `/*` and ` * `). A

@@ -270,6 +270,8 @@ export const IPC = {
   MACHINES_REMOTE_SESSIONS: 'machines:remote:sessions',      // -> RemoteSessionsState
   MACHINES_REMOTE_END_SESSION: 'machines:remote:endSession', // (did: string, sid: string) -> RemoteActionResult
   MACHINES_REMOTE_END_TAB: 'machines:remote:endTab',         // (sessionId: string, did?: string) -> RemoteActionResult
+  // planning #498: a tab's next Restart ends its CLI on its machine and launches it again on its conversation.
+  MACHINES_REMOTE_RESTART_PROGRAM: 'machines:remote:restartProgram', // (sessionId: string) -> RemoteActionResult
   // 2.1.3-beta.20 section 3 (Sign in on this machine; shapes in shared/host-accounts.ts): each machine's
   // accounts as its last read found them (no exec), a sign-out on a machine, and two pushes: a machine's
   // accounts after each read, and a helper tab's account notice (it started nothing; a sign-in tab ended).
@@ -280,6 +282,10 @@ export const IPC = {
   REMOTE_ACCOUNT_NOTICE: 'remote:accountNotice',                        // main -> renderer: HostAccountNotice
   // Round 2 (R1): Adopt, the user's own choice to make folders that read as another computer's this computer's again.
   MACHINES_REMOTE_ACCOUNTS_ADOPT: 'machines:remote:accountsAdopt',      // (req: HostAdoptRequest) -> HostAdoptResult
+  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the user types for the session helper's
+  // ssh (shapes in shared/remote-sign-in.ts): main asks, and the renderer answers each question once.
+  REMOTE_SIGN_IN_ASK: 'machines:remote:signInAsk', // main -> renderer: RemoteSignInAsk
+  REMOTE_SIGN_IN_ANSWER: 'machines:remote:signInAnswer', // (a: RemoteSignInAnswer) -> boolean (it answered an open question)
 
   // CLI
   CLI_CHECK: 'cli:check',

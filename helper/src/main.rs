@@ -151,6 +151,20 @@ fn main() -> ExitCode {
     // The hook mode first, from the raw arguments: `args()` panics on one
     // that is not Unicode, and the hook mode must never print or fail.
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // The askpass mode first (2.1.3-beta.26, planning #487; askpass.rs): ssh
+    // on the app's computer runs this program with its prompt when the app
+    // gave that ssh AICC_ASKPASS_TOKEN. A first argument that is one of the
+    // helper's own commands is that command, token or not.
+    if aicc_helper::askpass::asked(&raw) {
+        return aicc_helper::askpass::command(&raw);
+    }
+    // 2.1.3-beta.26 (planning #488): sudo in a tab's post-connect command
+    // runs this program as its askpass (`sudo -A`) when the app's wrapper
+    // gave it the launch's AICC_SUDO_TOKEN; the same rule for a first
+    // argument that is one of the helper's own commands.
+    if aicc_helper::sudo::asked(&raw) {
+        return aicc_helper::sudo::command(&raw);
+    }
     if raw.first().map_or(false, |c| c.as_os_str() == "hook") {
         return cmd_hook(&raw[1..]);
     }
@@ -613,5 +627,22 @@ fn cmd_list(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => fail(&format!("list failed: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command of the usage line keeps its own meaning when ssh's
+    /// askpass token is set (askpass.rs HELPER_COMMANDS), and so does each
+    /// command main takes that the usage line leaves out.
+    #[test]
+    fn each_command_is_one_the_askpass_mode_leaves_alone() {
+        let listed = super::USAGE.split(['<', '>']).nth(1).expect("the usage line lists the commands");
+        let mut commands: Vec<&str> = listed.split('|').map(str::trim).collect();
+        commands.extend(["__console-parent", "__echo", "__close-check"]);
+        assert!(commands.len() > 15, "{commands:?}");
+        for c in commands {
+            assert!(aicc_helper::askpass::HELPER_COMMANDS.contains(&c), "{c} is not on askpass.rs HELPER_COMMANDS");
+        }
     }
 }

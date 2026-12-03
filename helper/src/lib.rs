@@ -6,6 +6,7 @@
 //! used anywhere in `src/` (threat model 3.10).
 #![deny(unsafe_code)]
 
+pub mod askpass;
 #[cfg(unix)]
 pub mod bridge;
 pub mod capture;
@@ -37,6 +38,7 @@ pub mod serve;
 pub mod start;
 pub mod status;
 pub mod store;
+pub mod sudo;
 pub mod transport;
 #[cfg(target_os = "linux")]
 pub mod wayland;

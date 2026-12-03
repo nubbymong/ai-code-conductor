@@ -1906,7 +1906,14 @@ jobs:
   # installs it) and named to the check by path, never put on the login PATH
   # (the review check's stand-in Codex stays there): its launch asks for the
   # session's data-control socket, Codex reads the picture through it, and
-  # the turn on /v1/responses carries the picture by its decoded RGBA.
+  # the turn on /v1/responses carries the picture by its decoded RGBA. From
+  # planning #498 it then runs tests/live/remote-restart.live.ts on the key
+  # sshd: Restart Claude Code on its machine, keeping the conversation, with
+  # the same real Claude Code (its step's comment says what it cannot
+  # reach). From planning #489 (ADR-030 P3 on a clean-up host) it last runs
+  # tests/live/remote-logind.live.ts against a third sshd whose logins are
+  # logind sessions, on a logind that ends a login's processes at its end
+  # (its step's comment says what it cannot reach).
   #
   # It runs ONLY on a dispatch that names it (`remote_helper_e2e`), never on a
   # pull request or a push. It is section evidence, like a test-machine line:
@@ -1920,7 +1927,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # planning #498: 40 (was 30), for the restart check's real Claude Code starts.
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
@@ -1973,11 +1981,13 @@ jobs:
           node scripts/write-helper-manifest.mjs --only-present
           cp helper/target/helper-manifest/manifest.json helper/target/remote-helper-e2e/manifest.json
 
+      # tmux (2.1.3-beta.26, planning #485): the attach step's tmux session,
+      # which a Terminal only tab's post-connect command attaches to (D20).
       - name: Provision an ephemeral key-auth sshd
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd
+          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd tmux
           # Unlock the password-locked runner account for key sign-in (sshd with
           # UsePAM no refuses a locked account); password sign-in stays off.
           echo "$(whoami):ci-remote-helper-$(date +%s)" | sudo chpasswd
@@ -2153,6 +2163,285 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-paste.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # planning #498: Restart Claude Code on its machine, keeping the
+      # conversation. A real Claude Code 2.1.332 tab kept until it is ended
+      # (an SSH Persistent tab's kind) on the key sshd, its CLI a wrapper of
+      # the run's own that logs a generation and its pid: an update stood in
+      # for, then the app's restart (the tab's kill ends the session there,
+      # and its start launches the CLI again with --resume <id>, never
+      # attaching to the old one); the old holder and CLI are gone, the new
+      # CLI is the new generation, and its first turn carries the earlier
+      # one; a start that still finds the session running ends it first.
+      # Also the Machines card's Codex version from the Check. After the
+      # paste check (never beside it: both use the account's ~/.aicc and the
+      # env file the rc step reads), before the logind check (whose logind
+      # change would leave this machine's SSH Persistent tabs not kept), also
+      # when that check was red. What it cannot reach: Claude Code's own
+      # "Update installed" notice (auto-update is off and nothing is
+      # installed; the screen rule is unit tested, claude-update-notice.test.ts),
+      # a Codex tab's restart there (unit tested by the "Restart Codex on its
+      # machine" case of restart-program.test.ts), the renderer's menu and
+      # one-click offer (unit tested, remote-restart-control.test.tsx), and
+      # a macOS or Windows machine.
+      - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-restart.json"
+
+      - name: Fail the restart check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.26 (planning #487): password sign-in through the session
+      # helper. A second sshd on 127.0.0.1:2223 takes a password and no key
+      # (UsePAM no: sshd reads the shadow file itself), its host key known
+      # here (ssh-keyscan). The account's password is a new random one of the
+      # run's, masked, set through chpasswd's standard input and kept in a
+      # 0600 file whose path, never the password, the check is given. After
+      # the paste check (never beside it: all of them use the account's
+      # ~/.aicc), also when that check was red. It also makes a key with a
+      # passphrase (random, masked, kept in a 0600 file and given to
+      # ssh-keygen by an askpass that reads that file, never an argument or a
+      # variable), allowed by the key sshd on 2222 and reached through an
+      # ~/.ssh/config alias that offers that key only, for the passphrase the
+      # app's dialog asks for. What it cannot reach: the Windows ssh client
+      # and the app's named pipe, an app folder whose name has a letter
+      # outside ASCII (given by its 8.3 short name; unit tested with cmd.exe's
+      # answer stood in), an OpenSSH older than 8.4 (the unit tests hold those
+      # and the pipe's server), a host that offers keyboard-interactive
+      # sign-in only, and the app's dialog itself (the check stands in for the
+      # user's answer). Not run over this sshd: an SSH Persistent tab's
+      # detach and re-attach, and a Claude Code tab. Each starts its ssh
+      # through the same two calls the Terminal only tab here does (an exec
+      # and a bridge, each given its sign-in per ssh, whatever the tab), and
+      # the device and paste checks run those tabs over the key sshd; what
+      # differs per tab kind is above the ssh, not in its sign-in.
+      - name: Provision a password sshd beside it (planning #487)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          D="$RUNNER_TEMP/sshd-password"; mkdir -p "$D"
+          PW="$(openssl rand -hex 24)"
+          echo "::add-mask::$PW"
+          printf '%s:%s\n' "$(whoami)" "$PW" | sudo chpasswd
+          printf '%s' "$PW" > "$D/password"
+          unset PW
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          cat > "$D/sshd_config" <<EOF
+          Port 2223
+          ListenAddress 127.0.0.1
+          HostKey $D/hostkey
+          PidFile $D/sshd.pid
+          PasswordAuthentication yes
+          PubkeyAuthentication no
+          KbdInteractiveAuthentication no
+          PermitEmptyPasswords no
+          AllowTcpForwarding no
+          UsePAM no
+          StrictModes no
+          LogLevel VERBOSE
+          EOF
+          # An sshd that keeps per-source penalties (OpenSSH 9.8+) would hold back the wrong-password case's next try.
+          if sudo "$(command -v sshd)" -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo 'PerSourcePenalties no' >> "$D/sshd_config"; fi
+          sudo "$(command -v sshd)" -t -f "$D/sshd_config"
+          sudo "$(command -v sshd)" -f "$D/sshd_config" -E "$D/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2223 && break; sleep 0.5; done
+          nc -z 127.0.0.1 2223 || { echo "the password sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
+          ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          grep -q '^\[127\.0\.0\.1\]:2223 ' ~/.ssh/known_hosts || { echo "::error::the password sshd's host key was not read"; exit 1; }
+          PP="$(openssl rand -hex 24)"
+          echo "::add-mask::$PP"
+          printf '%s' "$PP" > "$D/passphrase"
+          unset PP
+          printf '#!/bin/sh\nexec cat "%s"\n' "$D/passphrase" > "$D/passphrase-askpass"
+          chmod 700 "$D/passphrase-askpass"
+          SSH_ASKPASS="$D/passphrase-askpass" SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C aicc-e2e-passphrase -f "$D/passphrase-key" < /dev/null
+          if ssh-keygen -y -P '' -f "$D/passphrase-key" >/dev/null 2>&1; then echo "::error::the passphrase key opens with no passphrase"; exit 1; fi
+          cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys
+          printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$D/passphrase-key" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Run the password sign-in check on the machine (planning #487)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_PASSWORD_PORT: '2223'
+          REMOTE_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
+          REMOTE_PASSPHRASE_HOST: aicc-passphrase
+          REMOTE_PASSPHRASE_FILE: ${{ runner.temp }}/sshd-password/passphrase
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-password.json"
+
+      - name: Fail the password check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-password.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and
+      # sudo): sudo in a post-connect command answered through the session
+      # helper with the config's saved sudo password (the helper's asker mode
+      # as sudo's askpass), and a Terminal only tab's container entered as a
+      # step of its login shell. The account gets a new random password of
+      # the run's, masked, set through chpasswd's standard input and kept in a
+      # 0600 file whose path, never the password, the check is given; a
+      # sudoers rule after the runner's own asks that password for docker and
+      # for nothing else (checked with visudo, and by sudo -n before the
+      # check); a small container holds a marker file. Over the key sshd,
+      # after the password check (never beside it: all of them use the
+      # account's ~/.aicc), also when that check was red. What it cannot
+      # reach: a macOS or a Windows machine (the helper's asker mode is unit
+      # tested on each OS by the Helper job), podman, a login shell other than
+      # bash (post-connect-sh.test.ts runs the wrappers on sh, dash and zsh),
+      # a real Claude Code or Codex after the command (a stand-in CLI; a CLI
+      # tab's window closing at its first hook event or status line is unit
+      # tested), a sudo whose sudo.conf names its own askpass, the shapes that
+      # ask in the terminal by design (a sudo inside a script or called by its
+      # full path beside one called by name, su, doas), and a config whose
+      # command calls no sudo by name, which keeps the usual SSH path (its
+      # route is unit tested). A wrong saved password and a second sudo are
+      # asked in the terminal, where the check types the password.
+      - name: Provision a sudo that asks for a password, and a container (planning #488)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          D="$RUNNER_TEMP/sudo-e2e"; mkdir -p "$D"
+          SP="$(openssl rand -hex 24)"
+          echo "::add-mask::$SP"
+          printf '%s:%s\n' "$(whoami)" "$SP" | sudo chpasswd
+          printf '%s' "$SP" > "$D/password"
+          unset SP
+          printf '%s ALL=(root) PASSWD: %s\n' "$(whoami)" "$(command -v docker)" > "$D/sudoers"
+          sudo visudo -cf "$D/sudoers"
+          sudo install -m 0440 -o root -g root "$D/sudoers" /etc/sudoers.d/zz-aicc-sudo-e2e
+          sudo -k
+          if sudo -n "$(command -v docker)" version >/dev/null 2>&1; then echo "::error::sudo runs docker with no password"; exit 1; fi
+          sudo -n true || { echo "::error::sudo asks a password for more than docker"; exit 1; }
+          docker run -d --name aicc-e2e-box alpine:3.20 sh -c 'echo inside-the-box > /aicc-e2e-mark; exec sleep 1800'
+          for i in $(seq 1 40); do docker exec aicc-e2e-box test -e /aicc-e2e-mark && break; sleep 0.5; done
+          docker exec aicc-e2e-box test -e /aicc-e2e-mark || { echo "::error::the container did not start"; exit 1; }
+
+      - name: Run the sudo and container check on the machine (planning #488)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_SUDO_FILE: ${{ runner.temp }}/sudo-e2e/password
+          REMOTE_SUDO_CONTAINER: aicc-e2e-box
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-sudo.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-sudo.json"
+
+      - name: Fail the sudo check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-sudo.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its
+      # decided fallback): a machine whose logind ends a login's processes
+      # when that login ends. logind gets a drop-in with KillUserProcesses=yes
+      # (re-read on a HUP, restarted only if the HUP was not read, and read
+      # back from logind itself), the account's linger is turned off, and a
+      # third sshd on 127.0.0.1:2224 runs with UsePAM yes, so each login
+      # there is a logind session in a scope of its own (checked here); the
+      # other two keep UsePAM no, where no login is a logind session, and
+      # every check before this one has run by then. Its host key is read
+      # here (ssh-keyscan). The check shows P3 again (a holder the one-shot
+      # hold starts there is gone once its exec ended), then a Terminal only
+      # tab whose holder the anchor holds: alive 15 s and more later, gone
+      # with the anchor's ssh once the tab is closed, and its session ended,
+      # saying why, when the anchor's ssh is ended on this computer. Then
+      # (planning #489's review) a real Claude Code tab there, the one
+      # installed above, held by the anchor as an SSH Persistent tab there
+      # is: its prompt still reads 15 s after its start and a turn reaches
+      # probe P11's model stand-in; its next start resumes the conversation
+      # its hook events named, by id, and its first turn carries the earlier
+      # one. What it cannot reach: a machine whose logind gave the Check no
+      # answer (the runner has loginctl and logind; that route is unit
+      # tested), a real Codex tab's next start carrying on its conversation
+      # there (codex resume <id>; unit tested), a sign-in tab there (it needs
+      # a real account; that it is anchored is unit tested), the app's
+      # restore of such a tab after a quit (the renderer's; unit tested), a
+      # link that drops on the network with no end on either computer, and
+      # a macOS or Windows machine (no logind).
+      - name: Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/sshd-logind"; mkdir -p "$D"
+          kup() { busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses; }
+          sudo mkdir -p /etc/systemd/logind.conf.d
+          printf '[Login]\nKillUserProcesses=yes\n' | sudo tee /etc/systemd/logind.conf.d/zz-aicc-logind-e2e.conf >/dev/null
+          sudo systemctl kill -s HUP systemd-logind
+          for i in $(seq 1 20); do [ "$(kup)" = 'b true' ] && break; sleep 0.5; done
+          if [ "$(kup)" != 'b true' ]; then sudo systemctl restart systemd-logind; sleep 3; fi
+          [ "$(kup)" = 'b true' ] || { echo "::error::logind did not take KillUserProcesses=yes"; exit 1; }
+          sudo loginctl disable-linger "$(whoami)"
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          cat > "$D/sshd_config" <<EOF
+          Port 2224
+          ListenAddress 127.0.0.1
+          HostKey $D/hostkey
+          PidFile $D/sshd.pid
+          AuthorizedKeysFile $HOME/.ssh/authorized_keys
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+          AllowTcpForwarding no
+          UsePAM yes
+          StrictModes no
+          LogLevel VERBOSE
+          EOF
+          sudo "$(command -v sshd)" -t -f "$D/sshd_config"
+          sudo "$(command -v sshd)" -f "$D/sshd_config" -E "$D/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2224 && break; sleep 0.5; done
+          nc -z 127.0.0.1 2224 || { echo "the logind sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
+          ssh-keyscan -p 2224 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          grep -q '^\[127\.0\.0\.1\]:2224 ' ~/.ssh/known_hosts || { echo "::error::the logind sshd's host key was not read"; exit 1; }
+          cg=$(ssh -o BatchMode=yes -p 2224 "$(whoami)@127.0.0.1" 'cat /proc/self/cgroup' | tail -n 1)
+          echo "a login's cgroup there: $cg"
+          case "$cg" in */session-*.scope) ;; *) echo "::error::a login on the logind sshd is not a logind session"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1;; esac
+
+      - name: Run the logind check on the machine (planning #489)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_LOGIND_PORT: '2224'
+          REMOTE_LOGIND_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-logind.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-logind.json"
+
+      - name: Fail the logind check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-logind.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
       - name: Upload the two programs, the manifest and the readings

@@ -8,6 +8,16 @@ import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilitie
 import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
 
+/** One row of a tab's live screen, as the app's one screen reader reports it
+ *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core
+ *  reaches no provider's own module): its text, and the same text with every
+ *  dim cell as a space. */
+export interface ProviderScreenRow {
+  readonly text: string
+  readonly typed: string
+  readonly inverse?: string
+}
+
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
 export interface SetupStepDescriptor {
   id: string
@@ -91,6 +101,14 @@ export interface RendererProviderDescriptor {
    *  of its accounts on another machine (shared/host-accounts.ts). Absent:
    *  Claude Code's words (utils/hostAccounts.ts DEFAULT_HOST_SIGN_IN_WORDS). */
   readonly remoteSignInWords?: HostSignInWords
+  /** planning #498: the harness's rule for its own notice that it installed
+   *  an update which applies once it is started again, read from the tab's
+   *  live screen (Claude Code's footer "Update installed ... restart to
+   *  apply": shared/claude-screen.ts claudeUpdateInstalled). While it reads
+   *  true, a tab through the session helper offers Restart <CLI> on its
+   *  machine in one click. Absent: the harness has no such notice (Codex's
+   *  asks for an install first, which a restart does not do), so no offer. */
+  readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }

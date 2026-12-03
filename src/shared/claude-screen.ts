@@ -220,6 +220,29 @@ export function readClaudeScreen(lines: readonly ScreenRow[] | null | undefined)
   return { screen: 'ready', text }
 }
 
+/** planning #498: Claude Code's notice that it installed an update of itself,
+ *  which applies once it is started again ("Update installed", a separator,
+ *  "/restart to apply" or "Restart to apply"), in any case and with the row
+ *  wrapped where a narrow pane cuts it. */
+const UPDATE_INSTALLED_RE = /\bupdate installed\b[^a-z0-9]{1,8}restart to apply\b/i
+
+/**
+ * planning #498: whether Claude Code's screen shows that it installed an
+ * update of itself that applies once it is started again (the owner's
+ * screen: "Update installed (a middle dot) /restart to apply"). Read only
+ * in its footer: the rows under the prompt box drawn two columns in, as one
+ * text, so a notice wrapped onto two rows still reads, and the same words in
+ * the conversation above the prompt (a message that quotes them) never do.
+ * False where no prompt box is drawn (a question or a picker is up).
+ */
+export function claudeUpdateInstalled(lines: readonly ScreenRow[] | null | undefined): boolean {
+  if (!lines || lines.length === 0) return false
+  const box = promptBox(lines)
+  if (!box) return false
+  const footer = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
+  return UPDATE_INSTALLED_RE.test(footer.join(' ').replace(/\s+/g, ' '))
+}
+
 /** How many of Claude Code's image placeholders ("[Image #N]") a prompt's
  *  text holds (ADR-032: the clipboard paste reads a new one after its key,
  *  from the session's terminal view on this computer and from the holder's

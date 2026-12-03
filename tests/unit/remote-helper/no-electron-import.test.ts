@@ -83,8 +83,15 @@ describe('the modules the remote helper device check imports', () => {
       // The Codex hook events the app gives a launch, whose count the paste
       // check's Codex case reads on Codex's own review of them.
       import('../../../src/main/providers/codex/hooks'),
+      // 2.1.3-beta.26 (planning #487): the app's askpass server, which
+      // tests/live/remote-password.live.ts runs under plain Node.
+      import('../../../src/main/remote-helper/askpass'),
+      // and the dialogs' main side, which the live check's typed answers use.
+      import('../../../src/main/remote-helper/sign-in-dialog'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
+    expect(typeof modules[24].AskpassBroker).toBe('function')
+    expect(typeof modules[25].SignInDialogs).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')
     expect(typeof modules[6].wireToolStreams).toBe('function')
     expect(typeof modules[7].listKept).toBe('function')
@@ -129,6 +136,23 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/shared/claude-screen',
       '../../src/shared/clipboard-paste',
       '../../src/shared/codex-screen',
+    ])
+  })
+
+  // 2.1.3-beta.26 (planning #487): the password sign-in check runs under plain
+  // Node too, so each module it imports is one the first case loads above.
+  it('the password sign-in check\'s live file imports no other module of the app', async () => {
+    const { readFileSync } = await import('fs')
+    const { resolve } = await import('path')
+    const text = readFileSync(resolve(__dirname, '../../live/remote-password.live.ts'), 'utf8')
+    const imported = [...text.matchAll(/from '(\.\.\/\.\.\/src\/[^']+)'/g)].map((m) => m[1]).sort()
+    expect(imported).toEqual([
+      '../../src/main/remote-helper',
+      '../../src/main/remote-helper/askpass',
+      '../../src/main/remote-helper/machines',
+      '../../src/main/remote-helper/manifest',
+      '../../src/main/remote-helper/session',
+      '../../src/main/remote-helper/ssh-exec',
     ])
   })
 

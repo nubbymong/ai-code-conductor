@@ -2,8 +2,10 @@
  * The Linux machines added on the Machines page (2.1.3-beta.17, plan section
  * A2; ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half).
  *
- * Add, on a saved SSH config with key sign-in, in this order, each step only
- * once the one before it passed:
+ * Add, on a saved SSH config that signs in by key (or, from 2.1.3-beta.26,
+ * planning #487, with its saved password through the app's askpass, where
+ * the app can run that: ./askpass.ts), in this order, each step only once
+ * the one before it passed:
  *   1. prepare: nothing reaches the machine. The app checks its own Linux
  *      helpers against the installer's manifest and hands the renderer the
  *      question to ask (each file it may send, x86-64 and arm64, with its
@@ -67,6 +69,7 @@ import {
 } from './ssh-exec'
 import { LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper, type LinuxArch } from './manifest'
 import { readProbeRelease, readRecordRelease } from './os-release'
+import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
 import { REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
@@ -176,11 +179,21 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  is yes and the user is not in KillExcludeUsers; `off` when it is no, or the
  *  user is excluded; `unknown` on a record no Check of this build wrote (no
  *  logind field: a Check mends it); `unread` when this build's Check read
- *  nothing (no loginctl there, or no logind: no Check changes it). Only `off`
- *  lets an SSH Persistent tab's session outlive its connection there
- *  (route.ts). The user's Linger is read and shown, and decides nothing: a
- *  holder runs in the login's own scope, which KillUserProcesses ends whatever
- *  Linger says. */
+ *  nothing (no loginctl there, or no logind). Only `off` lets an SSH
+ *  Persistent tab's session outlive its connection there (route.ts); from
+ *  planning #489 such a tab goes through the helper not kept on an `on`
+ *  machine, and every tab's holder there starts from an exec kept open for
+ *  it. An `unread` machine keeps what it had before (planning #489's
+ *  review): the one-shot hold, and the usual path for an SSH Persistent tab
+ *  (a Codex one goes through the helper not kept). The Check reads the
+ *  logind manager's own settings (scripts.ts LOGIND_READS), not the ssh
+ *  login's session, so how the machine's sshd makes logins (its UsePAM)
+ *  changes nothing here: a login that is no logind session, on a machine
+ *  whose logind reads `on`, still reads `on`, and its anchored holder, which
+ *  then sits in no session scope, outlives its exec, which does no harm.
+ *  The user's Linger is read and shown, and decides nothing: a holder runs
+ *  in the login's own scope, which KillUserProcesses ends whatever Linger
+ *  says. */
 export type LogoutCleanUp = 'on' | 'off' | 'unknown' | 'unread'
 export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): LogoutCleanUp {
   const l = m.logind
@@ -190,14 +203,19 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): 
   return 'unread'
 }
 
-/** The card's line for a machine where SSH Persistent tabs keep the usual
- *  path (logind), or undefined where they may go through the helper. */
+/** The card's line for a machine where SSH Persistent tabs are not kept
+ *  until ended by the helper (logind), or undefined where they are. From
+ *  planning #489 an `on` machine takes them through the helper not kept ("no
+ *  re-attach"); an `unread` one keeps them on the usual path, as before
+ *  (planning #489's review), but for a Codex session, which has none and goes
+ *  through the helper not kept; an `unknown` one keeps them on the usual
+ *  path until a Check. */
 export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): string | undefined {
   const c = logoutCleanUp(m)
   if (c === 'off') return undefined
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
-  if (c === 'on') return `SSH Persistent tabs keep the usual SSH path here: its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
-  if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here: its last check got no answer from logind (no loginctl there, or no logind).'
+  if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
+  if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).'
   return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
 }
 
@@ -562,6 +580,9 @@ interface Pending {
   label: string
   offered: Partial<Record<LinuxArch, string>>
   expires: number
+  /** 2.1.3-beta.26 (planning #487): the config keeps a password itself; else
+   *  the Add's first connection signs in by key as before (askpass.ts). */
+  ownPassword: boolean
 }
 
 /** The question asked before anything is sent, as the card of the machine
@@ -654,6 +675,9 @@ export class RemoteMachines {
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck,
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
+        // planning #498: the CLIs' versions its last Check found there.
+        ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
+        ...(m.codex?.version ? { codexVersion: m.codex.version } : {}),
         kind: machineKind(m.os, m.release), os: systemName(m.os, m.release), arch: archName(m.arch),
         ...(board ? { board } : {}),
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
@@ -675,14 +699,28 @@ export class RemoteMachines {
       const label = typeof c.label === 'string' && c.label ? c.label.slice(0, 200) : `${String(s.username)}@${String(s.host)}`
       const shown = `${String(s.username)}@${String(s.host)}:${String(s.port)}`
       const problem = targetProblem(target)
+      // 2.1.3-beta.26 (planning #487): a saved password signs in through the
+      // app's askpass, where the app can run it now (askpass.ts).
+      // A target that breaks its patterns has its own reason first.
+      const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
       const why = problem ? `It cannot be added: ${problem}.`
-        : s.hasPassword === true ? 'It signs in with a password. The session helper uses key sign-in only in this preview.'
+        : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
           : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux machines only.'
             : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
               : undefined
       out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ? { why } : {}) })
     }
     return out
+  }
+
+  /** 2.1.3-beta.26 (planning #487): why a config that keeps a password cannot
+   *  sign in through the helper from this app now, or null when it can: the
+   *  app's reasons, and its machine's (configs that keep different
+   *  passwords, one that does not read or is too long). */
+  private passwordProblem(target: SshTarget): string | null {
+    const signIn = this.deps.runner.signIn
+    if (!signIn) return PASSWORD_SIGN_IN_ABSENT
+    try { return signIn.problem(target) } catch (err) { return (err as Error).message }
   }
 
   /** Step 1: the question, with a one-time token. Nothing reaches the machine. */
@@ -696,7 +734,7 @@ export class RemoteMachines {
     const target: SshTarget = { host: s.host as string, port: s.port as number, user: s.username as string }
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
-    this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS })
+    this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true })
     return { ok: true, token, target: cand.target, details: consentDetails(b.helpers) }
   }
 
@@ -708,6 +746,8 @@ export class RemoteMachines {
     const key = `${p.target.user}@${p.target.host}:${p.target.port}`
     if (this.busy.has(key)) return { ok: false, message: 'That machine is being added already.' }
     if (this.findByTarget({ host: p.target.host, port: p.target.port, username: p.target.user })) return { ok: false, message: 'That machine is added already. Use Check.' }
+    // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
+    this.deps.runner.signIn?.retry(p.target)
     this.busy.add(key)
     try {
       const b = await this.deps.bundled()
@@ -717,7 +757,7 @@ export class RemoteMachines {
       const now = hashesOf(b.helpers)
       for (const [arch, sha256] of Object.entries(p.offered)) if (now[arch as LinuxArch] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       const did = this.rand()
-      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, addedAt: this.now() })
+      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, ownPassword: p.ownPassword, addedAt: this.now() })
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message }
       const f = this.load()
@@ -737,6 +777,8 @@ export class RemoteMachines {
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
     const key = `${m.user}@${m.host}:${m.port}`
     if (this.busy.has(key)) return { ok: false, message: 'That machine is busy with another action.' }
+    // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
+    this.deps.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user })
     this.busy.add(key)
     try {
       const b = await this.deps.bundled()
@@ -788,6 +830,11 @@ export class RemoteMachines {
       return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ~/.aicc there stays.${text}` }
     }
     const target = { host: m.host, port: m.port, user: m.user }
+    // The user's own press (the recheck at the lane merge, F5): its ssh may
+    // ask them for a key's passphrase or a typed password, as a Check's and a
+    // tab's may (askpass.ts asking). Not retry: a saved password the machine
+    // refused stays held back, so a Remove does not send it again.
+    this.deps.runner.signIn?.asking?.(target)
     const install = this.installId()
     // The holders first: a session still held there keeps the folder.
     const nonce = newNonce()
@@ -845,7 +892,7 @@ export class RemoteMachines {
    * first connection (a host key not known yet is kept); a failure then
    * removes what this Add made.
    */
-  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
+  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
     const { did, target } = a
     const install = this.installId()
     // 2.1.3-beta.23: set once the probe answered, so every refusal after it
@@ -861,7 +908,9 @@ export class RemoteMachines {
     }
     // 2. probe
     let nonce = newNonce()
-    const probed = await runScript(this.deps.runner, target, 'probe', [nonce, did, install], { firstConnection: a.first })
+    // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
+    // password only from the config it is from (askpass.ts LeaseOptions).
+    const probed = await runScript(this.deps.runner, target, 'probe', [nonce, did, install], { firstConnection: a.first, ...(a.first && a.ownPassword ? { ownPassword: true } : {}) })
     const pf = this.sshFailed(target.host, probed)
     // Its ssh reached nothing (no answer, no route, refused, a name not
     // found): the card reads Not reachable. One this computer could not start,

@@ -1,5 +1,6 @@
 import { app, ipcMain, nativeTheme } from 'electron'
 import type { BrowserWindow } from 'electron'
+import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
 import { IPC } from '../../shared/ipc-channels'
 import { MACHINES_NO_ANSWER } from '../../shared/machines'
@@ -21,7 +22,7 @@ import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, setHelperAccount } from '../statusline-watcher'
-import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, type RemoteSignalDeps } from '../remote-helper'
+import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
@@ -33,7 +34,12 @@ import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { RemoteMachines, fileStore } from '../remote-helper/machines'
 import { bundledHelperPaths, manifestSha256For, readBundledLinuxHelpers } from '../remote-helper/manifest'
-import { EXEC_TIMEOUT_MS, nodeSshRunner } from '../remote-helper/ssh-exec'
+import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
+import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
+import { SignInDialogs } from '../remote-helper/sign-in-dialog'
+import * as path from 'path'
+import { loadCredential } from '../credential-store'
+import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
 import { codexRemoteReview, registeredClaudeRemoteReview, setRemoteReviewDeps } from '../codex-review-mcp-tool'
@@ -140,8 +146,45 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   const where = { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }
   const recordsFile = instanceRecordPath('remote-machines.json', { isPackaged: app.isPackaged, userData: () => app.getPath('userData') })
   let machines: RemoteMachines | null = null
+  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the
+  // session helper's ssh asks the user for, shown in the app window and
+  // answered from it only (IPC.REMOTE_SIGN_IN_ANSWER below).
+  const signInDialogs = new SignInDialogs({
+    send: (ask) => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) return false
+      win.webContents.send(IPC.REMOTE_SIGN_IN_ASK, ask)
+      return true
+    },
+  })
   if (platform === 'win32' && recordsFile) {
-    const runner = nodeSshRunner(() => sshProgram())
+    // 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+    // password signs in with it through the app's askpass: this computer's
+    // own session helper program, asked by ssh, answered by this run's
+    // askpass server (remote-helper/askpass.ts). The password is read from
+    // the credential store at each ssh and never put on a command line, in a
+    // variable or in a file.
+    // One `ssh -G` per machine gives its names and whether it is reached through a jump host (no askpass then).
+    const sshG = sshConfigReader((file, args, o, cb) => { execFile(file, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => sshProgram(), () => sshEnv(process.env))
+    const signIn = new AskpassBroker({
+      platform,
+      program: () => bundledHelperPath(where),
+      password: (t) => savedPasswordFor(readConfig('configs'), t, loadCredential),
+      names: sshG.names,
+      jump: sshG.jump,
+      // Probe P2: an app folder whose name has a letter outside ASCII is given to ssh by its short (8.3) name.
+      shortPath: windowsShortPath((shell, args, o, cb) => { execFile(shell, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => {
+        const root = process.env.SystemRoot
+        return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
+      }),
+      ask: (q) => signInDialogs.ask(q),
+      log: logInfo,
+    })
+    void signIn.warm().catch(() => { /* problem() says why */ })
+    const runner = nodeSshRunner(() => sshProgram(), undefined, signIn)
+    // The local ssh's version for the route's first tab, read only while the switch is on.
+    // Asked after this returns, and never able to fail the doors' registration.
+    if (savedSettings()?.[REMOTE_SESSIONS_SETTING] === true) void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
       runner, store: fileStore(recordsFile), bundled: () => readBundledLinuxHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
@@ -217,6 +260,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     first.unref?.()
   }
   const refuse = (message: string): RemoteActionResult => ({ ok: false, message })
+
+  // 2.1.3-beta.26 (planning #487): the user's answer to one sign-in question, from the app window only.
+  ipcMain.handle(IPC.REMOTE_SIGN_IN_ANSWER, (event, a: unknown): boolean => {
+    if (!trusted(event)) { logWarn('[machines] a sign-in answer refused: not the app window'); return false }
+    return signInDialogs.answer(a)
+  })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_STATE, async (event): Promise<RemoteMachinesState> => {
     const switchOn = savedSettings()?.[REMOTE_SESSIONS_SETTING] === true
@@ -329,6 +378,16 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse('That is not a tab of this app.')
     if (did !== undefined && (typeof did !== 'string' || !REMOTE_DID_RE.test(did))) return refuse(NOT_LISTED)
     return answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteTab(sessionId, did as string | undefined), () => refuse(MACHINES_NO_ANSWER))
+  })
+
+  // planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+  // next Restart ends its CLI there and launches it again on its conversation.
+  // Nothing is ended here; the renderer's Restart follows an ok.
+  ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {
+    if (!trusted(event)) { logWarn('[machines] remote restart refused: not the app window'); return refuse(MACHINES_NOT_APP) }
+    if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
+    if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse('That is not a tab of this app.')
+    return restartRemoteProgram(sessionId)
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_REMOVE, async (event, did: unknown, opts: unknown): Promise<RemoteActionResult> => {

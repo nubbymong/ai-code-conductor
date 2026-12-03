@@ -4,23 +4,52 @@
  * SSH path unchanged, and the log says why in one line.
  *
  * Through the helper: the switch is on (Windows), the tab is a Claude Code
- * tab (not a plain terminal), it signs in by key, has no post-connect
- * command, no container and no Windows host, and its host, port and user are
- * a machine added on the Machines page, checked, and holding this build's
- * helper. The SSH branch refuses a provider it does not run before this is
- * asked, so the tab is Claude Code or a plain terminal here.
+ * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key
+ * (or, from 2.1.3-beta.26, with its config's saved password: below),
+ * has no container (a Terminal only tab may, from 2.1.3-beta.26: below) and no
+ * Windows host (a post-connect command: below), and its
+ * host, port and user are a machine added on the Machines page, checked, and
+ * holding this build's helper. The SSH branch refuses a provider it does not
+ * run before this is asked, so the tab is Claude Code or a plain terminal here.
  *
  * Its saved config's Connection decides the holder's kind (2.1.3-beta.19
  * section 1.2; ADR-030 S25's second kind, D13). SSH (an explicit `detachable:
  * false`) keeps beta.18's away clock. SSH Persistent (a config with no
  * `detachable` value is SSH Persistent, shared/types.ts SshConfig.detachable)
- * is kept until it is ended, and goes through the helper only when the
- * machine's last Check read that logind does not end the user's processes at
- * logout (machines.ts logoutCleanUp), and the tab is not under tmux: its own
+ * is kept until it is ended where the machine's last Check read that logind
+ * does not end the user's processes at logout (machines.ts logoutCleanUp),
+ * and goes through the helper only when the tab is not under tmux: its own
  * session last started on the usual path (a Restart of such a tab, or a
  * restored tab saved with no mark), or its config has a session there (a
  * registry tmux entry, or an open tab on the usual path), so one config never
  * has sessions on both paths. A tab keeps the path it started on.
+ *
+ * planning #489 (ADR-030 probe P3 on a clean-up host, FAIL, and its decided
+ * fallback): where logind ends the user's processes at logout (`on`), an SSH
+ * Persistent tab goes through the helper all the same, with the away clock
+ * and not kept (`noReattach`: "no re-attach"): no holder outlives the login
+ * that started it there, so its session ends with the tab, a quit or a lost
+ * connection, and its next start carries on its conversation (index.ts).
+ * Every tab on such a machine starts its holder from an exec that stays open
+ * until the tab ends (`anchored`; ./session.ts RemoteDriver, the `anchor`
+ * script): a holder started by the one-shot hold was gone 10 s after that
+ * exec ended, so before this no tab of any kind could start through the
+ * helper there. A restored tab with no mark is held to tmux
+ * (`restoredUnmarked`), since the app cannot tell whether its last run went
+ * through tmux, except on such a machine: there no session the app started
+ * under tmux outlived its connection, which the last run's quit closed
+ * (index.ts reads its config's tmux standing the same way).
+ *
+ * planning #489's review (MAJOR): a machine whose logind gave the Check no
+ * answer (`unread`: no loginctl there, or no logind, where processes outlive
+ * a logout) is not such a machine, and nothing measured it. Every tab there
+ * keeps what it had before: the one-shot hold for a tab that is not SSH
+ * Persistent (a dropped connection comes back within two minutes), and the
+ * usual path for an SSH Persistent one (`cleanUpUnread`), where tmux keeps
+ * it. A helper-only tab (Codex) has no usual path and used to start nothing
+ * there: it goes through the helper not kept, on the one-shot hold. A record
+ * no Check of this build wrote (`unknown`) keeps the usual path for an SSH
+ * Persistent tab, and the reason says to press Check.
  *
  * A tab marked as kept by the helper (its saved record's remoteVia, or its
  * last start this run) never takes the usual path: where the helper cannot be
@@ -34,15 +63,98 @@
  * tmux, so its own standing there is not asked (its config's is: a config
  * that has one under tmux is held to it until that one is ended).
  *
+ * 2.1.3-beta.26 (planning #485; ADR-030 D20, parity rows Plain terminal and
+ * Partner terminal): a plain terminal (a Terminal only tab or a partner
+ * terminal) goes through the helper too, on the same checks, as a login
+ * shell on its machine (./session.ts remotePlainLaunchSpec). It is never
+ * kept: it ends with its tab, as its plain connection ends on the usual
+ * path, whatever its config's Connection says, so no tmux standing or logind
+ * read is asked for it. A Terminal only tab's post-connect command (D20: the
+ * attach to a session started elsewhere) runs first in that login shell; it
+ * keeps the usual path where its config saves a sudo password for it (the
+ * usual path types it at the command's sudo prompt; the helper types none
+ * yet) and where its machine's login shell is not of the sh family. A
+ * container keeps the usual path, as for every tab (PLAIN_WHY says it in a
+ * plain terminal's words).
+ *
+ * 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect command
+ * (Claude Code, Codex) goes through the helper too, as a step in its login
+ * shell before the CLI starts (./session.ts POST_CONNECT_CLI_WRAPPER), on the
+ * same two conditions as a Terminal only tab's: no saved sudo password for it
+ * and a login shell of the sh family. Every other check is the tab's own (an
+ * SSH Persistent one is kept, and so on). A third condition is a CLI tab's
+ * alone: a command read as opening a shell or a session of its own (su,
+ * sudo -i, ssh to another machine, a tmux attach: shared/post-connect-shape.ts)
+ * keeps the usual path, which starts the CLI inside that shell, where the
+ * helper would start it only after that shell ends.
+ *
+ * 2.1.3-beta.26 (planning #487; ADR-030 probe P2): a tab whose config keeps
+ * a password goes through the helper too, on the same checks: its machine's
+ * ssh signs in with that password through the app's askpass (./askpass.ts),
+ * so the machine was added and checked with it. It keeps the usual path
+ * only where the app cannot run that sign-in now (`passwordSignIn`: no
+ * session helper program on this computer, one in a folder whose name has a
+ * letter outside ASCII, which the Windows ssh client cannot start, or an ssh
+ * older than 8.4), and the reason names which.
+ *
+ * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * two sudo-password conditions above are gone. A post-connect command's sudo
+ * takes the config's saved sudo password through the helper (`sudo -A`, the
+ * helper's asker mode, the app's one answer: ./session.ts SUDO_STEP), so a
+ * saved sudo password no longer keeps a tab on the usual path. A Terminal
+ * only tab whose config runs in a container goes through the helper too: its
+ * container's entry runs as a step in its login shell after its command
+ * (./index.ts plainTerminalOf), on the same checks as a post-connect
+ * command's (a login shell of the sh family). Any tab whose Runtime the app
+ * does not compose (a container name or folder it refuses, a Runtime of a
+ * kind it does not know) keeps the usual path, which refuses it and says why
+ * (`containerUnread`), where the helper would have started it on the machine
+ * itself. A CLI tab in a container keeps the usual path
+ * (`container`): its CLI would run inside the container, where the session
+ * helper (its status line, hook events, tools and image paste) is not.
+ *
+ * planning #488's review (MAJOR): the helper answers only a sudo the command
+ * calls by that name (SUDO_STEP's function); the usual path types the saved
+ * password at the first sudo prompt after the command, whatever ran that
+ * sudo (a script, `/usr/bin/sudo`, `env X=1 sudo`, a Makefile). So a config
+ * that saves a sudo password, whose command (its own, and a Terminal only
+ * tab's container entry after it: helperPostConnect) calls no sudo by that
+ * name, keeps the usual path (`sudoNotByName`), where the user would
+ * otherwise type the password the config saves (D14). A helper-only tab
+ * (Codex) and a tab whose session the helper keeps (marked) have no usual
+ * path, so they go through the helper all the same. So does a config with
+ * no post-connect command of its own (the recheck at the lane merge, F7): a
+ * Terminal only tab's container entry alone is the app's composed entry,
+ * which calls sudo by name or none, so the usual path would type nothing.
+ *
  * This file imports nothing of Electron.
  */
-import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
+import { callsSudoByName, postCommandOpensShell } from '../../shared/post-connect-shape'
 import type { HolderKind } from './scripts'
+import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
+
+export { PASSWORD_SIGN_IN_ABSENT }
 
 export type Route =
-  | { via: 'helper'; machine: RemoteMachineRecord; kind: HolderKind }
+  | {
+      via: 'helper'
+      machine: RemoteMachineRecord
+      kind: HolderKind
+      /** planning #489: the holder starts from an exec that stays open until
+       *  the tab ends (./session.ts RemoteSessionOptions.anchored), on a
+       *  machine whose logind ends the user's processes when the login that
+       *  started them ends (`on`). Absent: the one-shot hold, as before. */
+      anchored?: true
+      /** planning #489: an SSH Persistent tab its machine cannot keep (an
+       *  `on` one, anchored; or, for a helper-only tab, one whose logind
+       *  gave the Check no answer, on the one-shot hold): through the helper
+       *  with the away clock, not kept ("no re-attach"), and its next start
+       *  carries on its conversation. */
+      noReattach?: true
+    }
   | { via: 'today'; why: string }
   /** A marked tab, or a helper-only one (RouteInput.helperOnly), the helper
    *  cannot take now: nothing starts, and the tab says `step`. */
@@ -52,10 +164,16 @@ export type Route =
 export interface PersistentStanding {
   /** Kept by the helper: the saved record's remoteVia, or its last start this run. */
   marked: boolean
-  /** Its own session last started on the usual path: a Restart of such a
-   *  tab, or a tab restored with no mark (saved before beta.19, or never
-   *  through the helper). */
+  /** Its own session last started on the usual path this run (a Restart of
+   *  such a tab). Before planning #489 a tab restored with no mark read so
+   *  too; it is `restoredUnmarked` now. */
   sessionUnderTmux: boolean
+  /** planning #489: a tab the last restore brought back with no mark, not
+   *  started since: saved before beta.19, last started on the usual path,
+   *  or (from planning #489) last started through the helper not kept,
+   *  which leaves no mark, so the app cannot tell whether a session of it
+   *  runs under tmux. Absent reads as false. */
+  restoredUnmarked?: boolean
   /** Its config has a registry tmux entry, or an open tab on the usual path. */
   configUnderTmux: boolean
 }
@@ -64,6 +182,8 @@ export interface RouteInput {
   platform: NodeJS.Platform
   switchOn: boolean
   ssh: SSHOptions
+  /** A plain terminal: a Terminal only tab or a partner terminal (2.1.3-beta.26,
+   *  planning #485: through the helper too, never kept). */
   shellOnly: boolean
   /** The machine added for this tab's host, port and user, if any. */
   machine: RemoteMachineRecord | undefined
@@ -78,21 +198,66 @@ export interface RouteInput {
    *  through the helper only (ProviderRemoteLaunch.helperOnly: Codex), so it
    *  never takes the usual path. Absent or false: it may. */
   helperOnly?: boolean
+  /** 2.1.3-beta.26 (planning #487): why a tab whose config keeps a password
+   *  cannot sign in through the helper now (askpass.ts SshSignIn.problem),
+   *  or null when it can. Absent: no password sign-in is plugged in, so such
+   *  a tab keeps the usual path. */
+  passwordSignIn?: string | null
+  /** 2.1.3-beta.26 (planning #488 review): with `shellOnly`, a partner
+   *  terminal, which never enters its config's container (helperPostConnect;
+   *  index.ts plainTerminalOf). Absent or false: a Terminal only tab. */
+  partner?: boolean
 }
 
 /** Why each tab takes the usual path, as the log line says it. */
 export const ROUTE_WHY = {
   off: 'the remote sessions switch is off',
   platform: 'remote sessions through the session helper run from Windows only in this preview',
-  shellOnly: 'it is a plain terminal (a Terminal only tab or a partner terminal), not a Claude Code tab',
   sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
+  /** planning #489: a restored tab with no mark (PersistentStanding.restoredUnmarked). */
+  restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper',
   configUnderTmux: 'its config has a session under tmux (left running, or open in another tab); End it to move this config to the helper',
-  cleanUpOn: 'its machine\'s logind ends your processes when you log out (KillUserProcesses), so an SSH Persistent session could not outlive its connection there',
+  /** From planning #489 a machine whose logind reads `on` gives no reason:
+   *  it takes the tab through the helper not kept (Route.noReattach). */
   cleanUpUnknown: 'its machine\'s last check did not read whether logind ends your processes when you log out; press Check on the Machines page',
+  /** planning #489's review (MAJOR): as before planning #489, a machine
+   *  whose logind gave the Check no answer keeps an SSH Persistent tab on
+   *  the usual path, where tmux keeps it. */
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path',
-  container: 'it runs Claude Code in a container',
-  postCommand: 'it runs a post-connect command',
-  password: 'it signs in with a password; the session helper uses key sign-in only in this preview',
+  /** 2.1.3-beta.26 (planning #488): a CLI tab whose config runs in a
+   *  container: the CLI would run inside the container, where the session
+   *  helper is not (its status line, hook events, tools and image paste run
+   *  through the helper on the machine). A Terminal only tab's container goes
+   *  through the helper. */
+  container: 'it runs Claude Code in a container, where the session helper does not run in this preview (a Terminal only tab enters its container through the session helper)',
+  /** 2.1.3-beta.26 (planning #488): a config whose Runtime the app does not
+   *  compose (a container name or folder it refuses, or a Runtime of a kind
+   *  it does not know: shared/container-command.ts composeRuntimeCommand),
+   *  which the usual path refuses to start, saying why, where the helper
+   *  would start it on the machine itself. */
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), so the usual SSH path refuses it and says why',
+  /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
+   *  command, or (planning #488) a Terminal only tab's container entry, on a
+   *  machine whose login shell is not of the sh family (fish, tcsh), as the
+   *  machine's Check reads it (machines.ts shellIsSh). */
+  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview',
+  /** 2.1.3-beta.26 (planning #486; D8, D14): a CLI tab's post-connect command
+   *  read as opening a shell or a session of its own (post-connect-shape.ts),
+   *  where the usual path starts the CLI inside it. */
+  postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends',
+  /** 2.1.3-beta.26 (planning #488 review): a config that saves a sudo
+   *  password, whose own post-connect command (with a Terminal only tab's
+   *  container entry after it) calls no sudo by that name
+   *  (post-connect-shape.ts callsSudoByName): a sudo in a script it runs, or
+   *  by its folder, which the usual path types the saved password for, and
+   *  the session helper does not answer (session.ts SUDO_STEP). Never given
+   *  to a config with no post-connect command of its own (the recheck at the
+   *  lane merge, F7), so its words name only the post-connect command. */
+  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (the usual SSH path types the saved password at any sudo prompt after the command)',
+  /** 2.1.3-beta.26 (planning #487): a config that keeps a password, where
+   *  the app cannot run its sign-in through the helper now; the route adds
+   *  why after a colon (RouteInput.passwordSignIn). */
+  password: 'it signs in with a password, which the session helper cannot use from this app now',
   windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
@@ -104,11 +269,23 @@ export const ROUTE_WHY = {
  *  where ROUTE_WHY's words name Claude Code or the usual SSH path; every
  *  other reason reads as ROUTE_WHY says it. */
 export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
-  shellOnly: 'it is a plain terminal (a Terminal only tab or a partner terminal), not an assistant tab',
-  container: 'it runs in a container, which the session helper does not take in this preview',
-  postCommand: 'it runs a post-connect command, which the session helper does not take in this preview',
+  container: 'it runs in a container, where the session helper does not run in this preview',
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
+  /** planning #489's review: never given to a helper-only tab (it goes
+   *  through the helper not kept), worded for one all the same. */
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
+  postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it',
+  /** planning #488's review: never given to a helper-only tab (it goes
+   *  through the helper all the same), worded for one all the same. */
+  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview',
 }
+
+/** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
+ *  or a partner terminal) keeps the usual path, where ROUTE_WHY's words name
+ *  Claude Code; every other reason reads as ROUTE_WHY says it. From
+ *  planning #488 none does: a plain terminal's container goes through the
+ *  helper (`container` is a CLI tab's reason only). */
+export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {}
 
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
  *  names, by why the helper cannot take it, for a tab not kept by the helper
@@ -116,15 +293,17 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
 export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
   off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
   platform: 'start it from the app on Windows, or use a config that runs on this computer',
-  shellOnly: 'start it from its saved config',
   sessionUnderTmux: 'End that session, then Restart',
+  restoredUnmarked: 'End that session, then Restart',
   configUnderTmux: 'End that session, then Restart',
-  cleanUpOn: 'set its config\'s Connection to SSH, or have that machine keep your processes when you log out and press Check on the Machines page, then Restart',
   cleanUpUnknown: 'press Check on the Machines page, then Restart',
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
-  postCommand: 'remove its config\'s post-connect command, then Restart',
-  password: 'set its config to sign in with a key, then Restart',
+  containerUnread: 'mend its config\'s Runtime settings (the container name or folder), then Restart',
+  postCommandShell: 'remove its config\'s post-connect command (and, for a Terminal only tab in a container, set its Runtime to On the host), then Restart',
+  postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
+  sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
+  password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsHost: 'point its config at a Linux machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
@@ -144,41 +323,156 @@ export const MARKED_STEP = {
 
 export function routeSshTab(i: RouteInput): Route {
   const ssh = i.ssh
-  const persistent = ssh.detachable !== false
+  // 2.1.3-beta.26 (planning #485): a plain terminal is never kept, whatever
+  // its config's Connection says (persistentTab).
+  const persistent = persistentTab(ssh, i.shellOnly)
   const marked = persistent && i.standing?.marked === true
   const helperOnly = i.helperOnly === true
   // A marked tab never takes the usual path: it would start a second CLI
   // under tmux beside the one its holder keeps. A helper-only tab has none
   // (decided Q1): its note says the step that mends it.
-  const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end): Route => {
-    const why = helperOnly ? HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason] : ROUTE_WHY[reason]
+  const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end, detail?: string): Route => {
+    const words = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
+    const why = detail ? `${words}: ${detail}` : words
     if (marked) return { via: 'nothing', why, step }
     return helperOnly ? { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] } : { via: 'today', why }
   }
   if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
   if (i.platform !== 'win32') return today('platform')
-  if (i.shellOnly) return today('shellOnly')
+  // planning #489: what the machine's last Check read of logind, where one is added.
+  const cleanUp = i.machine ? logoutCleanUp(i.machine) : undefined
   if (persistent && !marked) {
     // A helper-only tab's own session never runs under tmux.
     if (!helperOnly && i.standing?.sessionUnderTmux) return today('sessionUnderTmux')
+    // planning #489: where logind reads `on`, no session the app started
+    // under tmux outlived the connection that started it, and the last
+    // run's quit closed every one, so a restore names none there.
+    if (!helperOnly && i.standing?.restoredUnmarked === true && cleanUp !== 'on') return today('restoredUnmarked')
     if (i.standing?.configUnderTmux) return today('configUnderTmux')
   }
-  if (isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)) return today('container')
-  if (ssh.postCommand && ssh.postCommand.trim()) return today('postCommand')
-  if (ssh.password) return today('password')
+  // 2.1.3-beta.26 (planning #488): a Terminal only tab enters its container
+  // through the helper, as a step in its login shell (index.ts
+  // plainTerminalOf); a CLI tab's CLI would run inside the container, where
+  // the session helper is not, so it keeps the usual path.
+  // A Runtime the app does not compose keeps the usual path, which refuses
+  // every launch of it and says why, for any tab: the helper would start it
+  // on the machine itself, outside the container it names.
+  if (!composesEntry(ssh)) return today('containerUnread')
+  const container = isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
+  if (container && !i.shellOnly) return today('container')
+  // A post-connect command runs in the tab's login shell through the helper:
+  // a Terminal only tab's (ADR-030 D20), and a CLI tab's before its CLI (D8,
+  // planning #486); so does a Terminal only tab's container entry. From
+  // planning #488 a saved sudo password answers its sudo through the helper
+  // (session.ts SUDO_STEP), where the usual path types it at sudo's prompt.
+  const postCommand = (!!ssh.postCommand && ssh.postCommand.trim() !== '') || container
+  // 2.1.3-beta.26 (planning #487): a saved password signs in through the
+  // app's askpass, where the app can run it now.
+  if (ssh.password) {
+    const problem = i.passwordSignIn === undefined ? PASSWORD_SIGN_IN_ABSENT : i.passwordSignIn
+    if (problem !== null) return today('password', MARKED_STEP.end, problem)
+  }
   if (ssh.remoteOs === 'windows') return today('windowsHost')
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
   const bundled = i.bundledSha256(i.machine.arch)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
-  // A new SSH Persistent session needs a machine that keeps it past a logout;
-  // a marked one is held there already, and its holder answers for itself.
-  if (persistent && !marked) {
-    const cleanUp = logoutCleanUp(i.machine)
-    if (cleanUp === 'on') return today('cleanUpOn')
-    if (cleanUp === 'unknown') return today('cleanUpUnknown')
-    if (cleanUp === 'unread') return today('cleanUpUnread')
+  // The post-connect wrappers are sh text (session.ts POST_CONNECT_WRAPPER, POST_CONNECT_CLI_WRAPPER).
+  if (postCommand && !i.machine.shellIsSh) return today('postCommandShell')
+  // D8 runs a CLI tab's command as a step before the CLI: one that opens a
+  // shell of its own would hold the CLI back until that shell ends (D14: no
+  // saved shape worse off). A plain terminal's shell comes after it either way.
+  if (postCommand && !i.shellOnly && postCommandOpensShell(ssh.postCommand ?? '')) return today('postCommandOpens')
+  // planning #488's review: the helper answers only a sudo its command calls
+  // by that name (SUDO_STEP), where the usual path types the saved password
+  // at any sudo prompt after the command. A tab with no usual path (Codex,
+  // or one whose session the helper keeps) goes through the helper all the
+  // same: that beats starting nothing, and such a sudo asks in its terminal.
+  // Asked only of a config with a post-connect command of its own (the
+  // recheck at the lane merge, F7): a Terminal only tab whose one step is
+  // its container's entry runs the app's composed entry, which calls sudo by
+  // name (The container engine needs sudo) or no sudo at all, so the usual
+  // path would type nothing either.
+  const command = helperPostConnect(ssh, i.shellOnly && i.partner !== true)
+  const ownCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
+  if (!helperOnly && !marked && !!ssh.sudoPassword && ownCommand && command !== undefined && !callsSudoByName(command)) return today('sudoNotByName')
+  // A new SSH Persistent session is kept only on a machine that keeps it
+  // past a logout; a marked one is held there already, and its holder
+  // answers for itself. A record no Check of this build wrote says nothing
+  // either way: press Check.
+  if (persistent && !marked && cleanUp === 'unknown') return today('cleanUpUnknown')
+  // planning #489's review (MAJOR): a machine whose logind gave the Check no
+  // answer keeps what it had before planning #489: an SSH Persistent tab
+  // keeps the usual path, where tmux keeps it. A helper-only tab (Codex),
+  // which has none and used to start nothing there, goes through the helper
+  // not kept, on the one-shot hold (nothing measured that a holder there
+  // ends with its exec, and a kept one would be a guess).
+  if (persistent && !marked && cleanUp === 'unread') {
+    return helperOnly ? { via: 'helper', machine: i.machine, kind: 'away', noReattach: true } : today('cleanUpUnread')
   }
+  // planning #489: where logind ends the user's processes when the login
+  // that started them ends (`on`), a holder lives only while the exec that
+  // started it is open: every tab's holder starts from one kept open for
+  // it, and an SSH Persistent tab is not kept (P3's fallback, "no
+  // re-attach"). A marked tab's holder runs already: it is attached to as
+  // before.
+  if (cleanUp === 'on' && persistent && !marked) return { via: 'helper', machine: i.machine, kind: 'away', anchored: true, noReattach: true }
+  if (cleanUp === 'on' && !persistent) return { via: 'helper', machine: i.machine, kind: 'away', anchored: true }
   return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away' }
+}
+
+/** Whether a tab is SSH Persistent as the route counts it: its config's
+ *  Connection (no `detachable` value, or true), and not a plain terminal
+ *  (2.1.3-beta.26, planning #485: a Terminal only tab or a partner terminal
+ *  ends with its tab, as its plain connection does on the usual path). */
+export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: boolean): boolean {
+  return ssh.detachable !== false && !shellOnly
+}
+
+/**
+ * planning #488's review (NIT): the one line a Terminal only tab shows when
+ * its container entry returns, before its login shell on the machine takes
+ * the tab (the plain wrapper's exec), so leaving the container is not
+ * silent. Neutral: it holds whether the container's shell ended, the entry
+ * failed (the engine said why above it), or the command before it failed
+ * and the entry never ran. Fixed text with no quote, percent sign or
+ * backslash but printf's two line ends; printf is in every sh-family shell.
+ */
+export const CONTAINER_LEFT = "printf '\\n[Back on the machine, outside the container.]\\n'"
+
+/**
+ * 2.1.3-beta.26 (planning #488): the text a tab's login shell runs through
+ * the helper before its shell or its CLI (the post-connect wrappers'
+ * AICC_POST_CONNECT): its config's own post-connect command and, when
+ * `entersContainer` (a Terminal only tab, never a partner terminal or a CLI
+ * tab), its container's entry after it, joined by `&&`, as the usual path
+ * types the two (pty-manager.ts: the command, then the container's entry).
+ * The entry is composeRuntimeCommand's, which throws for container settings
+ * it does not accept (the route keeps such a tab on the usual path, which
+ * says so). Undefined when there is none (a command of spaces only is none).
+ * A legacy docker post-connect command is the command, as it is written.
+ * planning #488's review (NIT): after an entry, CONTAINER_LEFT, whatever
+ * the two before it did.
+ */
+export function helperPostConnect(ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>, entersContainer: boolean): string | undefined {
+  const own = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
+  const entry = entersContainer ? composeRuntimeCommand(ssh.runtime) : undefined
+  const parts = [own, entry].filter((c): c is string => c !== undefined)
+  if (parts.length === 0) return undefined
+  const text = parts.join(' && ')
+  return entry !== undefined ? `${text}; ${CONTAINER_LEFT}` : text
+}
+
+/** 2.1.3-beta.26 (planning #488): whether a config's container settings
+ *  compose into an entry (composeRuntimeCommand, which throws for a
+ *  container name or folder it refuses, or a Runtime of a kind it does not
+ *  know). A legacy docker post-connect command has none to compose. */
+function composesEntry(ssh: Pick<SSHOptions, 'runtime'>): boolean {
+  try {
+    composeRuntimeCommand(ssh.runtime)
+    return true
+  } catch {
+    return false
+  }
 }
