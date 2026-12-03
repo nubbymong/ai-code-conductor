@@ -155,7 +155,9 @@ describe('the review cards on the Conductor MCP page', () => {
     const text = show(CodexReviewSubTool, snapshot())
     expect(text).toContain('Codex review (Claude-driven)')
     expect(text).toContain('Available')
-    expect(text).toContain('Offered to local Claude Code sessions with a real project folder while Codex is on (Settings, Accounts), a Codex account there can run reviews, and Codex review is on (Settings, General, Built-in Tools).')
+    expect(text).toContain('Offered to local Claude Code sessions with a real project folder while Codex is on (Settings, Accounts), a Codex account on the Accounts page can run reviews, and Codex review is on (Settings, General, Built-in Tools).')
+    // The accounts are on the Accounts page, not in Settings, Accounts (round 4, X2).
+    expect(text).not.toContain('account there can run reviews')
     // An arm64 machine is offered the tool once its Check found Codex, but
     // the review is refused there (codex-review-remote.ts REMOTE_REVIEW_PROVEN),
     // so the card says the limit (C-10).
@@ -208,7 +210,9 @@ describe('the review cards on the Conductor MCP page', () => {
     const text = show(ClaudeReviewSubTool, snapshot())
     expect(text).toContain('Claude review (Codex-driven)')
     expect(text).toContain('Available')
-    expect(text).toContain('Offered to local Codex sessions with a real project folder while Claude Code is on (Settings, Accounts), a Claude account there can run reviews, and Claude review is on (Settings, General, Built-in Tools).')
+    expect(text).toContain('Offered to local Codex sessions with a real project folder while Claude Code is on (Settings, Accounts), a Claude account on the Accounts page can run reviews, and Claude review is on (Settings, General, Built-in Tools).')
+    // The accounts are on the Accounts page, not in Settings, Accounts (round 4, X2).
+    expect(text).not.toContain('account there can run reviews')
     expect(text).toContain('claude_review')
   })
 
