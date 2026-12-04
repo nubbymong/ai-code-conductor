@@ -1408,13 +1408,27 @@ describe('a machine where neither CLI is found', () => {
   // Review of L4 (MINOR 1): the line says Terminal only tabs run through the
   // session helper here, which is so only while the last Check passed (route.ts
   // sends them the usual way for a machine not checked or holding another file).
-  it('a 32-bit ARM machine whose last Check did not pass has no such line (it could not be reached)', async () => {
+  it('a 32-bit ARM machine whose last Check did not pass has no such line (its ssh could not be started)', async () => {
     const { m, ssh } = await addedOn('armv7l', ARMV7)
     ssh.sshPath = () => { throw new Error('ssh was not found in a folder PATH names (ssh.exe).') }
     expect((await m.check(m.list()[0].did)).ok).toBe(false)
     expect(m.list()[0].check.ok).toBe(false)
     const v = m.views(() => SHA)[0]
     expect(v.checked).toBe(false)
+    expect(v.noCliNote).toBeUndefined()
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+  })
+
+  // The same line, for a machine this computer started ssh for and could not reach:
+  // the record is marked unreachable (a different record from the case above, where no
+  // run started), the card reads Not reachable, and route.ts sends its tabs the usual way.
+  it('a 32-bit ARM machine that could not be reached has no such line, and its card reads Not reachable', async () => {
+    const { m, ssh } = await addedOn('armv7l', ARMV7)
+    ssh.host = linuxHost({ probe: () => ({ stdout: '', stderr: 'ssh: connect to host rocky.lan port 22: Connection timed out', code: 255 }) })
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+    const v = m.views(() => SHA)[0]
+    expect(v).toMatchObject({ checked: false, reachable: false })
     expect(v.noCliNote).toBeUndefined()
     expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
   })
