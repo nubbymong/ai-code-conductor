@@ -127,7 +127,7 @@ import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStarted
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
-import { machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -1510,6 +1510,13 @@ export class RemoteDriver implements HelperPtyDriver {
 
   private async startHolder(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
     const host = this.o.machine.host
+    // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+    // hash line) is named, as a Check names it (machines.ts launchFailure).
+    const words: LaunchWords = {
+      hash: (state) => `the session helper file on ${host} did not pass its hash check (${state}); press Check on the Machines page`,
+      refused: (why) => `${host} did not start the session helper: ${why}; press Check on the Machines page`,
+      noAnswer: `${host} did not answer the session helper (is it still added? press Check on the Machines page)`,
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
       const nonce = newNonce()
@@ -1517,9 +1524,8 @@ export class RemoteDriver implements HelperPtyDriver {
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       if (failed) this.failWith(`${host} could not be reached: ${failed}`)
-      const hash = readHashLine(r.stdout, nonce)
-      if (!hash) this.failWith(`${host} did not answer the session helper (is it still added? press Check on the Machines page)`)
-      if (hash.state !== 'ok') this.failWith(`the session helper file on ${host} did not pass its hash check (${hash.state}); press Check on the Machines page`)
+      const launch = launchFailure(r.stdout, nonce, words)
+      if (launch) this.failWith(launch)
       if (r.code === 3) {
         const found = attempt === 0 && !abandoned() ? await this.leftover(sid) : null
         // 2.1.3-beta.19: a holder that runs until it is ended keeps this tab's
