@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.28] - 2026-12-04
+
+### Warnings
+- The update onto this version still asks you to resume your sessions, once, because 2.1.3-beta.27 and earlier do not mark the tabs they save for an update. You see the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab. On Windows, if the update kept Claude Code or Codex sessions running, answer the resume prompt within five minutes of this version opening, or those sessions are ended. From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.
+- A Claude Code tab over SSH is matched to one of your accounts by the email in the .claude.json file in your home folder on that machine. If you run Claude Code there with a CLAUDE_CONFIG_DIR of your own, signed in as another account, the Accounts page shows the tab's figures on that account's line and counts it In use. Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.
+- This beta series begins moving the app's background services, and over the next betas your sessions, onto one helper per machine. If you want a quiet build, stay on the stable release.
+- The app no longer renews a Claude Code account's sign-in. Claude Code renews it when you next open a session on that account. Until then an idle account whose sign-in has lapsed shows its last reading, marked as an estimate, and use made elsewhere on it does not show.
+- On Windows, choosing Save sessions at an update keeps the terminals and the Claude Code and Codex sessions the session helper holds running only if the new version opens within two minutes of the old one closing. The installer's pages count toward those two minutes, so finish the installer promptly. The update dialog says how many of your tabs it keeps running.
+- On Windows, Snap takes its picture with the app's own capture and overlay by default. If a press cannot take a picture, the earlier Snap opens for that press; to use the earlier Snap every time, choose Settings, Custom Commands, Snap, Snap on Windows: Previous.
+- A picture you paste or Snap now goes through your clipboard. Snap leaves its picture there, and an image file you copied and paste into Claude Code is replaced on the clipboard by its picture. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.
+- Signing a Claude Code or Codex account in on a Linux machine (a preview on Windows, off by default) keeps that sign-in on that machine, in a folder only your user there can read. Nothing is copied from this computer. Sign out on the Machines page ends it, and Remove signs the accounts out first.
+- If you later install a stable release and want stable releases only, open Settings, General, Update Channel and choose Stable. A beta build can leave Beta saved, and a stable release would then keep offering betas.
+- To go back to 2.1.3-beta.27, download its installer from the GitHub releases page and run it over this version.
+
+> The close and update dialogs now say what Save sessions and Close sessions do to each kind of tab you have open, with a count for each. After an app update where you chose Save sessions, the new version reopens your tabs by itself, with nothing asked, starting with the update you make from this version. On the Accounts page, several lines can be open at once, every closed line has one shape, and a Claude Code tab over SSH now counts toward its account.
+
+### Changed
+- After an app update where you chose Save sessions, the new version reopens your tabs by itself, with nothing asked, once you close the pages it opens with (such as the release notes). There is no resume prompt, and no account question for each tab, even with Settings, Accounts, Resuming sessions set to Ask each time: each tab carries on on the account it was on. On Windows, a session the update kept running waits for its tab however long those pages stay open. This starts with the update you make from this version on. A quit, a crash, the same version starting again, and an update made while the resume prompt was still unanswered still ask with the resume prompt.
+- The close and update dialogs now say what each button does to the tabs you have open, with a count for each kind. Under With Save sessions, the update dialog says how many keep running through the update and come back in the same tabs, how many SSH sessions keep running on their hosts and reconnect, how many restart and pick up their conversations, how many SSH sessions restart, and how many terminals restart as new terminals. The quit dialog does the same for the next launch. A tab that has not started (it reads Not started) comes back as it is, and a tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back. The last line says what Close sessions does. A line with a count of none is left out.
+- The help text under Resuming sessions in Settings, Accounts now says the choice applies when you open the app again and resume your sessions, and that after an app update where you chose Save sessions each session keeps the account it was on, with no question.
+- On a slow PC, a session that starts while the app is still starting can start a little sooner: the start-up checks it waits for now run side by side instead of one after another. It still waits up to 5 seconds for the check that brings its status line and resume list. If that check takes longer, the session starts without them: restart the tab once the app has started.
+- On the Accounts page, lines open and close on their own: any number can be open at once, and Escape closes the open line you are in.
+- Every closed line on the Accounts page has one shape: the name and plan, then the email and the account's roles, with the email shortened first when there is not room. How many tabs run on an account is on its open line, in a Running row. A per-model limit at 90% or more is named in place of a reset time, for example Opus 92% used. A stronger rule now parts one account from the next.
+- A figure on the Accounts page that is an estimate is marked ~, for example ~36% used, on its line and in the Most room now summary. The open line's Readings row is now called Usage read. It holds where the figures come from, the sentence that says an estimate is in use, and the age of any figure kept from an older reading. How readings work says what ~ means.
+- When Anthropic's rate limit makes the app's background check wait, the Usage heading now says so once for the page: Background check rate limited, with a countdown to when it retries. An open line says Rate limited and the countdown on its Usage read row. A closed line no longer says it.
+- What account isolation changed for your sessions is now said once, at the foot of the Accounts page behind What account isolation changed, with each change under the names of the accounts it was made for. An account's own line now shows only a launch that was refused or that started with something unchecked.
+- A name, email, role, reset time or note on an account's line that does not fit shows its whole words as a tooltip, and only while it is cut.
+
+### Fixed
+- The close and update dialogs said that sessions you close are gone. An SSH Persistent session keeps running on its host when you choose Close sessions, and the dialog now says so.
+- A Claude Code tab over SSH, on the usual SSH path rather than through the session helper, now counts toward its account on the Accounts page: the account shows In use with the tab's live figures. Before, an account you used only that way kept its last background reading and read Not in use while the tab showed live figures.
+
 ## [2.1.3-beta.27] - 2026-12-03
 
 ### Warnings
@@ -2538,6 +2570,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.28]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.28
 [2.1.3-beta.27]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.27
 [2.1.3-beta.26]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.26
 [2.1.3-beta.25]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.25

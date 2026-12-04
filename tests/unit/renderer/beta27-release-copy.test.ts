@@ -37,10 +37,11 @@ const everything = [entry.highlights ?? '', ...warnings, ...lines].join('\n')
 const line = (start: string): string => lines.find((l) => l.startsWith(start))!
 
 describe('the 2.1.3-beta.27 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.26', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is in the changelog once, dated, with highlights and warnings, just above beta.26', () => {
+    // It was the top entry when it shipped; beta28-release-copy.test.ts holds the top entry now.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.27')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog.indexOf(previous)).toBe(changelog.indexOf(entry) + 1)
     expect(entry.date).toBe('2026-12-03')
     expect(entry.highlights).toContain('The Accounts page replaces the Account usage page.')
     expect(entry.highlights).toContain('Settings, Accounts no longer lists your accounts.')
