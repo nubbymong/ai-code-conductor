@@ -216,6 +216,7 @@ describe('the review round on lane L6', () => {
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('Mac, the app\'s tests signed in with a key; a saved password has not been tried there yet.')
     expect(guide).toContain('On a Mac, a saved sudo password has not been tried yet.')
+    expect(section('sessions')).toContain('on a Mac, a saved sudo password has not been tried yet')
   })
 
   it('gives the image paste workaround to a Linux machine only, and a Mac none', () => {
