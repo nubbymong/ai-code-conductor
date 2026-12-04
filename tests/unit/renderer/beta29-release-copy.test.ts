@@ -174,3 +174,67 @@ describe('the surfaces beside it', () => {
     expect(g).not.toContain('macOS machines are not taken')
   })
 })
+
+// The review round on lane L6: what the first review found, each pinned so a
+// later edit cannot put the inexact sentence back.
+describe('the review round on lane L6', () => {
+  it('says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
+    const held = read('src/renderer/utils/heldRows.ts')
+    for (const state of ['In a tab, detached', 'No tab, attached']) expect(held, state).toContain(`'${state}'`)
+    const machines = section('machines')
+    expect(machines).toContain('In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it.')
+    expect(machines).toContain('A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
+    expect(machines).not.toContain('adds detached when it is waiting for the app')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
+    expect(tip('tip.machines-page').variants.primary.body).toContain('plain **No tab** is one an earlier run left behind')
+  })
+
+  it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
+    expect(section('accounts')).toContain('on a Linux machine or a Mac you added, where each account signs in once on that machine')
+    expect(section('accounts')).toContain('for what has not been tried on a Mac, see Known issues, Remote sessions through the session helper')
+    const readme = read('README.md')
+    expect(readme).toContain('can sign in once on a Linux machine or a Mac you added (on a Mac, signing in has not been tried with a real account yet, as said above)')
+    expect(readme).not.toContain('can sign in once on a Linux machine you added')
+  })
+
+  it('does not let a Mac reader assume a saved password was tried there', () => {
+    expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
+    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
+    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('signs in with a key or with a saved password')
+    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key; a saved password has not been tried there yet.')
+  })
+
+  it('gives the image paste workaround to a Linux machine only, and a Mac none', () => {
+    const paste = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
+    expect(paste).toContain('Workaround: on a Linux machine, a tab on the usual SSH path')
+    expect(paste).toContain('For a Mac there is no workaround yet: no test has shown that the usual SSH path takes a picture to a Mac.')
+    expect(paste).not.toContain('Workaround: a tab on the usual SSH path')
+    expect(paste).toMatch(/Workaround: /)
+  })
+
+  it('has a fix line for the private-folder Check, said as fixed and true of Linux as well as a Mac', () => {
+    const fix = entry.changes.find((c) => c.description.startsWith('A Check on a machine whose .aicc folder'))!
+    expect(fix.type).toBe('fix')
+    expect(fix.description).toContain('is not private to your user now says that, instead of saying the helper file there did not pass its hash check')
+    expect(fix.description).toContain('A Linux machine and a Mac are alike in this.')
+  })
+
+  it('says the Intel file is cross-built on the Apple silicon runner, and only the end-to-end leg builds it natively', () => {
+    const adr = read('architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md')
+    expect(adr).toContain('The shipped Intel file is cross-built on the Apple silicon runner and run there once under Rosetta')
+    expect(adr).toContain('the macos-x64 end-to-end leg builds the same target natively on `macos-15-intel`')
+    expect(adr).not.toContain('The Intel file is built, run and tested natively')
+  })
+
+  it('names the Mac in the remote switch\'s label and keeps a Mac out of the logind no-answer sentences', () => {
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (Linux and Mac, preview)')
+    expect(section('machines')).toContain('On a Linux machine whose logind gave the Check no answer')
+    expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
+  })
+
+  it('says a macOS test machine, not a real Mac, for the probes run on the test VM', () => {
+    expect(read('docs/remote/helper-threat-model.md')).not.toContain('probe on a real Mac')
+    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('Their own installers can put them in')
+  })
+})
