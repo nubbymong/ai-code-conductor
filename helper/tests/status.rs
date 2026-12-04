@@ -12,7 +12,7 @@ use aicc_helper::hook::{SESSION_ENV, STORE_ENV};
 use aicc_helper::json::{self, Value};
 use aicc_helper::pids;
 use aicc_helper::serve::{HOLDER_CAPS, STATUS_EVERY};
-use aicc_helper::status::ACK_CAPS;
+use aicc_helper::status::{ACK_CAPS, DEADLINE};
 use aicc_helper::store::{self, Record};
 use aicc_helper::transport::{self, Listener};
 use std::fs;
@@ -646,6 +646,9 @@ fn a_status_run_whose_standard_input_never_ends_ends_within_2_s() {
     drop(stdin);
     let ran = Ran { code: out.status.code(), stdout: out.stdout, stderr: out.stderr, took };
     assert!(ran.quiet() && ran.took < STATUS_BOUND, "{}", ran.say());
+    // Not before its deadline either: it waited for the rest of its input
+    // until then, and no longer.
+    assert!(ran.took >= DEADLINE, "ended before its deadline: {}", ran.say());
 }
 
 #[test]
