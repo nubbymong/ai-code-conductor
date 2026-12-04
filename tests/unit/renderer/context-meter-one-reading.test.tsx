@@ -276,6 +276,22 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(shown()).toEqual({ stripTokens: '258k / 1.0m', stripPercent: '26%', cardPercent: '26%' })
   })
 
+  // The share is unrounded now (the tokens over the window); the views show
+  // it as a whole percent, and the colour is the shown figure's, as it was
+  // when Claude Code sent whole percents.
+  it('the colour is the shown figure\'s: 69.6 shows as 70% in the 70% colour, 85.3 as 85% in the 85% colour', () => {
+    mountHook()
+    tick({ sessionId: 's1', model: 'Fable 5.2', contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 696_000 })
+    expect(shown()).toEqual({ stripTokens: '696k / 1.0m', stripPercent: '70%', cardPercent: '70%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-warning)', cardMeter: 'meter-warn' })
+    tick({ sessionId: 's1', model: 'Fable 5.2', contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 853_000 })
+    expect(shown()).toEqual({ stripTokens: '853k / 1.0m', stripPercent: '85%', cardPercent: '85%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-warning)', cardMeter: 'meter-warn' })
+    tick({ sessionId: 's1', model: 'Fable 5.2', contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 856_000 })
+    expect(shown()).toEqual({ stripTokens: '856k / 1.0m', stripPercent: '86%', cardPercent: '86%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-danger)', cardMeter: 'meter-danger' })
+  })
+
   it('a window missing for one update keeps the last good reading: no 100% beside "194k / 1.0m"', () => {
     mountHook()
     tick(mainTick)
