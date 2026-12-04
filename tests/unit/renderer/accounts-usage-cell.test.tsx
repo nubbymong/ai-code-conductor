@@ -97,7 +97,7 @@ describe('the windows a line shows', () => {
     resets.forEach((r, i) => expect(meters.children[4 * i + 3]).toBe(r))
     const lab = ownerSeed().profiles.usage[pid('l4b')].buckets
     expect(resets.map((r) => r.textContent)).toEqual(['5h', 'Weekly'].map((l) => resetText(lab.find((b) => b.label === l)!, NOW, false)))
-    expect(resets.map((r) => r.textContent)).toEqual(['in 3h 42m', 'in 1d 18h'])
+    expect(resets.map((r) => r.textContent)).toEqual(['in 3h 42m', 'in 1d 19h'])
     for (const r of resets) {
       expect(r.style.color).toBe('var(--text-secondary)')
       expect(r.querySelector('[data-testid^="accounts-model-hot"]')).toBeNull()
@@ -176,7 +176,7 @@ describe('the windows a line shows', () => {
     expect(one('accounts-model-hot-figure')!.textContent).toBe(' 92% used')
     // Its line's reset is whole in its own track.
     expect(all('accounts-reset')).toHaveLength(2)
-    expect(all('accounts-reset')[1].textContent).toBe('in 1d 18h')
+    expect(all('accounts-reset')[1].textContent).toBe('in 1d 19h')
   })
 
   it('the weekly window used up: its "back" stays in the Resets track, and the model is still named over its bar', () => {
@@ -186,7 +186,7 @@ describe('the windows a line shows', () => {
     draw(props(itemOf(out, 'Lab')))
     const resets = all('accounts-reset')
     expect(resets).toHaveLength(2)
-    expect(resets[1].textContent).toBe('back in 1d 18h')
+    expect(resets[1].textContent).toBe('back in 1d 19h')
     expect(resets[1].style.color).toBe('var(--status-danger)')
     expect(one('accounts-model-hot')!.textContent).toBe('Opus 92% used')
     expect(one('accounts-meters')!.children[5].contains(one('accounts-model-hot'))).toBe(true)
@@ -204,8 +204,9 @@ describe('the windows a line shows', () => {
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['16% used', '29% used'])
     const s = ownerSeed().profiles.usage[pid('stud10')]
     // Planning #518 (the owner, 4 Dec 2026): the time from now, and not the
-    // word (the heading says it): 5:25 pm, and 8 Dec 11:00 am, from 2:18 pm on 3 Dec.
-    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(['in 3h 7m', 'in 4d 20h'])
+    // word (the heading says it): 5:25 pm, and 8 Dec 11:00 am, from 2:18 pm on 3 Dec
+    // (4d 20h 42m: from a day the hour shown rounds up, so "4d 21h").
+    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(['in 3h 7m', 'in 4d 21h'])
     expect(one('accounts-meters')!.className).toContain(METER_COLS)
     // The time from now needs 99 px (accounts-widths.test.ts); the 65 px the
     // day-and-time track gave up went to the bar's floor (96 to 161).
@@ -230,7 +231,7 @@ describe('the windows a line shows', () => {
   it('under Resets soonest the reset that set the line\'s place is the medium one, in the primary colour; the medium label keeps Room\'s window', () => {
     const bold = () => all('accounts-reset').map((e) => e.className.includes('font-medium'))
     draw(props(itemOf(ownerSeed(), 'Studio'), { sort: 'reset' }))
-    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(['in 3h 7m', 'in 4d 20h'])
+    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(['in 3h 7m', 'in 4d 21h'])
     expect(bold()).toEqual([true, false])
     expect(all('accounts-reset').map((e) => e.style.color)).toEqual(['var(--text-primary)', 'var(--text-secondary)'])
     expect(all('accounts-window-label').map((e) => e.className.includes('font-medium'))).toEqual([true, false])
@@ -312,15 +313,46 @@ describe('the Resets column', () => {
     // Up to a day it counts hours and minutes; from a day, days and hours.
     expect(resetText(at(DAY - MIN), NOW, false)).toBe('in 23h 59m')
     expect(resetText(at(DAY), NOW, false)).toBe('in 1d')
-    expect(resetText(at(7 * DAY - MIN), NOW, false)).toBe('in 6d 23h')
+    expect(resetText(at(6 * DAY + 23 * HOUR), NOW, false)).toBe('in 6d 23h')
   })
 
-  it('whole units rounded down, so it never says a reset is sooner than it is; under a minute "in 1m", never "in 0m"', () => {
-    expect(resetText(at(2 * HOUR + 14 * MIN + 59 * S), NOW, false)).toBe('in 2h 14m')
-    expect(resetText(at(3 * DAY + 4 * HOUR + 59 * MIN), NOW, false)).toBe('in 3d 4h')
-    expect(resetText(at(MIN + 59 * S), NOW, false)).toBe('in 1m')
+  it('the time still to wait is rounded UP at the unit shown, so it never says a reset is sooner than it is; under a minute "in 1m", never "in 0m"', () => {
+    // Under a day the unit shown is the minute.
+    expect(resetText(at(2 * HOUR + 14 * MIN + 1 * S), NOW, false)).toBe('in 2h 15m')
+    expect(resetText(at(2 * HOUR + 14 * MIN + 59 * S), NOW, false)).toBe('in 2h 15m')
+    expect(resetText(at(MIN + 59 * S), NOW, false)).toBe('in 2m')
     expect(resetText(at(59 * S), NOW, false)).toBe('in 1m')
     expect(resetText(at(1), NOW, false)).toBe('in 1m')
+    // From a day the unit shown is the hour.
+    expect(resetText(at(3 * DAY + 4 * HOUR + 1 * MIN), NOW, false)).toBe('in 3d 5h')
+    expect(resetText(at(3 * DAY + 4 * HOUR + 59 * MIN), NOW, false)).toBe('in 3d 5h')
+    // A whole unit stays what it is.
+    expect(resetText(at(2 * HOUR + 14 * MIN), NOW, false)).toBe('in 2h 14m')
+    expect(resetText(at(3 * DAY + 4 * HOUR), NOW, false)).toBe('in 3d 4h')
+    // The round-up carries into the next unit.
+    expect(resetText(at(59 * MIN + 30 * S), NOW, false)).toBe('in 1h')
+    expect(resetText(at(DAY - 30 * S), NOW, false)).toBe('in 1d')
+    expect(resetText(at(DAY + 1 * MIN), NOW, false)).toBe('in 1d 1h')
+    expect(resetText(at(6 * DAY + 23 * HOUR + 30 * MIN), NOW, false)).toBe('in 7d')
+    // A used-up window's "back in" rounds the same way: it is never said to be back sooner than it is.
+    expect(resetText(at(3 * DAY + 4 * HOUR + 1 * MIN), NOW, true)).toBe('back in 3d 5h')
+    expect(resetText(at(2 * HOUR + 14 * MIN + 1 * S), NOW, true)).toBe('back in 2h 15m')
+  })
+
+  it('across every wait from 1 ms to 8 days: never shown sooner than it is, never a unit later, no unit of 0', () => {
+    const shownMs = (text: string): number => {
+      const m = /^in (?:(\d+)d)? ?(?:(\d+)h)? ?(?:(\d+)m)?$/.exec(text)
+      if (!m) throw new Error('unreadable: ' + text)
+      return ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3] ?? 0)) * MIN
+    }
+    for (let ms = 1; ms < 8 * DAY; ms += 12_345) {
+      const text = resetText(at(ms), NOW, false)
+      expect(text, `${ms} ms`).not.toMatch(/\b0[dhm]\b/)
+      const shown = shownMs(text)
+      expect(shown, `${ms} ms said "${text}"`).toBeGreaterThanOrEqual(ms)
+      // The unit shown: the minute under a day, else the hour.
+      expect(shown - ms, `${ms} ms said "${text}"`).toBeLessThan(shown >= DAY ? HOUR : MIN)
+    }
   })
 
   it('a used-up window: when it is back, "back in 2h 14m"', () => {

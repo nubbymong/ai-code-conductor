@@ -577,13 +577,13 @@ describe('the sort and the provider filter, kept per viewer (aicc_planning#445)'
   // they wish".
   const H = 3_600_000
   /** A reading whose 5h window resets `fiveIn` ms from now and its week
-   *  `weekIn` (each half a minute more, so the whole minutes shown are the
-   *  ones named). */
+   *  `weekIn` (each half a minute less, so the minutes shown, rounded up, are
+   *  the ones named). */
   const timed = (profileId: string, fiveIn: number, weekIn: number, five = 30, week = 30): AccountUsage => ({
     ...usage(profileId, five, week),
     buckets: [
-      { key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: new Date(Date.now() + fiveIn + 30_000).toISOString(), severity: 'normal' },
-      { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: new Date(Date.now() + weekIn + 30_000).toISOString(), severity: 'normal' },
+      { key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: new Date(Date.now() + fiveIn - 30_000).toISOString(), severity: 'normal' },
+      { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: new Date(Date.now() + weekIn - 30_000).toISOString(), severity: 'normal' },
     ],
   })
   /** Each line's medium-weight reset, the one that set its place. */

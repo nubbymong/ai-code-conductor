@@ -102,22 +102,26 @@ export function resetDayTime(iso: string, now: number, after = false): string {
 
 const MINUTE_MS = 60_000
 
-/** The time still to wait, as the Resets column counts it down, in whole
- *  units rounded down, so it never says a reset is sooner than it is: "42m"
- *  under an hour ("1m" under a minute, never "0m"), "2h 14m" under a day
- *  ("2h" on the hour), else "3d 4h" ("3d" on the day): a weekly window is up
- *  to 7 days away, and hours alone stop reading well past a day. */
+/** The time still to wait, as the Resets column counts it down: "42m" under
+ *  an hour ("1m" under a minute, never "0m"), "2h 14m" under a day ("2h" on
+ *  the hour), else "3d 4h" ("3d" on the day): a weekly window is up to 7
+ *  days away, and hours alone stop reading well past a day. Rounded UP at the
+ *  unit shown (the minute under a day, else the hour): it can say a reset is
+ *  later than it is by less than that unit, never sooner. A countdown that
+ *  runs out before the window does is the worse mistake, most of all for a
+ *  used-up window's "back in" (2h 14m 1s is "2h 15m"; 3d 4h 1m is "3d 5h").
+ *  A time exactly on the unit says itself. */
 function waitText(ms: number): string {
-  const minutes = Math.max(1, Math.floor(ms / MINUTE_MS))
+  const minutes = Math.ceil(ms / MINUTE_MS)
   if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
-  const days = Math.floor(hours / 24)
-  return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`
+  if (minutes < 24 * 60) return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`
+  const hours = Math.ceil(minutes / 60)
+  return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours / 24}d`
 }
 
-/** The time since, in one whole unit rounded down: "just now" under a
- *  minute, "12m ago", "3h ago", "2d ago". */
+/** The time since, in one whole unit rounded DOWN, so it never says a window
+ *  reset longer ago than it did: "just now" under a minute, "12m ago", "3h
+ *  ago", "2d ago". */
 function agoText(ms: number): string {
   const minutes = Math.floor(ms / MINUTE_MS)
   if (minutes < 1) return 'just now'

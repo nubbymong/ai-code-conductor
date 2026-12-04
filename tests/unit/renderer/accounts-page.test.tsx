@@ -577,7 +577,7 @@ describe("the Account cell's lines", () => {
     const [fiveHour, week] = all('accounts-reset', work)
     expect(fiveHour.textContent).toBe('in 1h 52m')
     expect(fiveHour.title).toMatch(/^Resets Today \d{1,2}:10/)
-    expect(week.textContent).toBe('in 3d 16h')
+    expect(week.textContent).toBe('in 3d 17h')
     expect(week.title).toMatch(/^Resets \S+ \S+ \d{1,2}:00/)
     let under: Element[] = []
     const doc = document as unknown as { elementsFromPoint?: (x: number, y: number) => Element[] }
