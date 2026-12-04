@@ -9,6 +9,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { DEV_LINUX_HELPER, DEV_MANIFEST, hostHelperRowById } from '../../../src/main/remote-helper/manifest'
+import { hostTools, legLinuxRow, legOf } from '../../live/host-tools'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
@@ -35,6 +36,8 @@ type Input = { type?: string; default?: unknown; required?: boolean }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
+/** The seven live files the Linux legs run, each on its leg's row (plan section 5.8). */
+const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind'].map((n) => `tests/live/${n}.live.ts`)
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
 
 const pr = (action: string, label?: string): GhaContext => ({
@@ -78,9 +81,11 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
   it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
     expect(legs().length).toBeGreaterThan(0)
     for (const e of legs()) {
-      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['helper_dir', 'leg', 'row', 'runner', 'target'])
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'row', 'runner', 'target'])
       const row = hostHelperRowById(e.row)
       expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
+      // The host's own `uname -m` answer the leg expects is one its row takes.
+      expect(row?.arches, e.leg).toContain(e.arch)
       // A Linux leg is named by its row, runs on a Linux runner and builds a musl target.
       expect(row?.os, e.leg).toBe('Linux')
       expect(e.leg).toBe(e.row)
@@ -219,8 +224,67 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(read('vitest.config.ts')).not.toMatch(/tests\/live/)
     expect(read('vitest.live.config.ts')).toContain("'tests/live/**/*.live.ts'")
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_FAKE_CLI']) expect(read(LIVE)).toContain(v)
-    // The live file reads the helper through the app's own manifest reader.
-    expect(read(LIVE)).toMatch(/readBundledLinuxHelper\(\{ manifest: need\('REMOTE_HELPER_MANIFEST'\), file: need\('REMOTE_HELPER_BIN'\) \}\)/)
+    // The live file reads the helper through the app's own manifest reader, for its leg's row.
+    expect(read(LIVE)).toContain("readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))")
+  })
+
+  // 2.1.3-beta.29 (plan section 5.8): each leg's values reach the live files from the job's env, never from the host.
+  it('hands every live file its leg: the row, the host\'s expected architecture, the Rust target and the rc file the rc step writes', () => {
+    expect(job.env).toMatchObject({ REMOTE_HELPER_ROW: '${{ matrix.row }}', REMOTE_HELPER_ARCH: '${{ matrix.arch }}', REMOTE_HELPER_TARGET: '${{ matrix.target }}', REMOTE_HELPER_RC_FILE: '~/.bashrc' })
+    // The rc file the leg names is the one whose line the rc step prints.
+    expect(String(step('Give the account rc files').run)).toContain(`echo 'echo "rc file: hello from ${String(job.env?.REMOTE_HELPER_RC_FILE)}"'`)
+    for (const file of LIVE_FILES) {
+      const text = read(file)
+      expect(text, file).toContain("from './host-tools'")
+      expect(text, file).toContain('const LEG = legOf()')
+      // Until the row identity change is in, the reader RemoteMachines matches by architecture, given the leg's row (plan section 5.8).
+      expect(text, file).toContain("readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))")
+      expect(text.match(/readBundledLinuxHelper\(/g)?.length, file).toBe(file === LIVE ? 2 : 1)
+      expect(text, file).not.toMatch(/toBe\('Linux'\)/)
+    }
+    // The device check's other build: the leg's target and the leg's row, and both its reads of a helper on the leg's row.
+    const device = read(LIVE)
+    expect(device).toContain("spawnSync('cargo', ['build', '--locked', '--release', '--target', rustTarget, '--bin', 'aicc-helper']")
+    expect(device).toContain('const rustTarget = legTarget()')
+    expect(device).toContain('readBundledLinuxHelper(await otherBuild(), legLinuxRow(LEG))')
+    expect(device).not.toMatch(/x86_64-unknown-linux-musl|LINUX_HELPERS\[/)
+    expect(device).toContain('expect(machine.os).toBe(LEG.os)')
+    expect(device).toContain('expect(machine.arch).toBe(LEG.arch)')
+    expect(device).toContain('expect(out).toContain(`rc file: hello from ${LEG.rcFile}`)')
+    // Every leg the matrix runs has a row the old reader takes.
+    for (const e of legs()) expect(legLinuxRow(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: e.row, REMOTE_HELPER_ARCH: e.arch, REMOTE_HELPER_TARGET: e.target, REMOTE_HELPER_RC_FILE: '~/.bashrc' })).path, e.leg).toBe(hostHelperRowById(e.row)?.path)
+  })
+
+  it('reads the leg from the environment, every value given in CI, and refuses a row or an answer the table does not have', () => {
+    const ci = { GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'linux-arm64', REMOTE_HELPER_ARCH: 'aarch64', REMOTE_HELPER_RC_FILE: '~/.bashrc' }
+    const arm = legOf(ci)
+    expect([arm.row.id, arm.os, arm.arch, arm.rcFile]).toEqual(['linux-arm64', 'Linux', 'aarch64', '~/.bashrc'])
+    expect(legLinuxRow(arm).arch).toBe('aarch64')
+    for (const name of ['REMOTE_HELPER_ROW', 'REMOTE_HELPER_ARCH', 'REMOTE_HELPER_RC_FILE']) expect(() => legOf({ ...ci, [name]: '' }), name).toThrow(`${name} is not set`)
+    // A host line that names no leg is read as the one before 2.1.3-beta.29: Linux x86-64, ~/.bashrc.
+    const plain = legOf({})
+    expect([plain.row.id, plain.os, plain.arch, plain.rcFile]).toEqual(['linux-x64', 'Linux', 'x86_64', '~/.bashrc'])
+    // A row with two answers needs the leg's own.
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-armv7' })).toThrow('REMOTE_HELPER_ARCH is not set')
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x86' })).toThrow('no row of the helper table')
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
+    // The old reader has no row for a Mac or a 32-bit ARM leg: it fails, saying so.
+    expect(() => legLinuxRow(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }))).toThrow('has no row in the Linux-only table')
+    expect(() => legLinuxRow(legOf({ REMOTE_HELPER_ROW: 'linux-armv7', REMOTE_HELPER_ARCH: 'armv8l' }))).toThrow('has no row in the Linux-only table')
+  })
+
+  it('runs the host\'s own commands through host-tools.ts: on Linux the ones each check ran before, on a Mac their BSD forms', () => {
+    const linux = hostTools(legOf({}))
+    expect([linux.sha256, linux.modeAndUid, linux.mode, linux.ownerAndMode, linux.modeAndSize, linux.processList, linux.commandLine('$p')])
+      .toEqual(['sha256sum', "stat -c '%a %u'", 'stat -c %a', "stat -c '%U %a'", "stat -c '%a %s'", 'pgrep -a -f', 'tr "\\0" " " < /proc/$p/cmdline'])
+    const mac = hostTools(legOf({ REMOTE_HELPER_ROW: 'darwin-arm64' }))
+    expect([mac.sha256, mac.modeAndUid, mac.mode, mac.ownerAndMode, mac.modeAndSize, mac.processList, mac.commandLine('$p')])
+      .toEqual(['shasum -a 256', "stat -f '%Lp %u'", 'stat -f %Lp', "stat -f '%Su %Lp'", "stat -f '%Lp %z'", 'pgrep -l -f', 'ps -o command= -ww -p $p'])
+    // The device check names none of the Linux-only forms itself.
+    const device = read(LIVE)
+    expect(device).toContain('const TOOLS = hostTools(LEG)')
+    expect(device).not.toMatch(/sha256sum|stat -c|pgrep -a/)
   })
 
   // 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and a

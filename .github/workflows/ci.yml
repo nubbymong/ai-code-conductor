@@ -1949,9 +1949,18 @@ jobs:
             target: x86_64-unknown-linux-musl
             helper_dir: helper-linux-musl
             row: linux-x64
+            arch: x86_64
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
+      # The leg, for the live files (tests/live/host-tools.ts, plan section
+      # 5.8): its row, the host's own `uname -m` answer it expects, the
+      # helper's Rust target (the device check's other build) and the rc file
+      # the rc step below writes.
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      REMOTE_HELPER_RC_FILE: '~/.bashrc'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

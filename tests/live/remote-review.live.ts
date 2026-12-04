@@ -40,6 +40,11 @@
  *                            (./never-hosts.ts; not needed on a GitHub-hosted
  *                            runner checking its own sshd)
  *   REMOTE_HELPER_OUT        a folder for the readings (optional)
+ *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
+ *                           the leg (2.1.3-beta.29): its row of the helper table and
+ *                           the host's expected answers (tests/live/host-tools.ts);
+ *                           in CI each is given, on a host line none is needed for
+ *                           Linux x86-64
  *
  * In order:
  *   1. Add the machine: its Check reads where Codex is (the `-il` lookup), its
@@ -157,6 +162,7 @@ import { RemoteHelperPty, hostRunEnv, remoteCwd, remoteSessionId } from '../../s
 import { remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { legLinuxRow, legOf } from './host-tools'
 import { readHostReviewMaterial, runOnHost, type HostReviewCtx } from '../../src/main/remote-helper/review'
 import { forgetRemoteReviewSession, registerRemoteReviewSession, remoteReviewTarget } from '../../src/main/remote-helper/review-sessions'
 import { REMOTE_REVIEW_PROVEN, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewProofEntry } from '../../src/main/codex-review-remote'
@@ -175,6 +181,9 @@ const need = (name: string): string => {
   if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
   return v
 }
+/** The leg this run is on: its row of the helper table and the host's
+ *  expected answers (tests/live/host-tools.ts). */
+const LEG = legOf()
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
@@ -529,7 +538,8 @@ beforeAll(async () => {
   } else {
     fakeCli = need('REMOTE_HELPER_FAKE_CLI')
   }
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   // The artifact's helper, as checked against its manifest: the row's arch and path, the manifest's version and SHA-256, the file's size.
