@@ -17,7 +17,8 @@
  * never by an argument, and nothing of any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { persistentTab } from '../../../src/shared/ssh-persistent'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'

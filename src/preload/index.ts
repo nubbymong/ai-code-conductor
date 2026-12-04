@@ -7,6 +7,7 @@ import { REMOTE_PLAN_MODE_WHYS, type RemotePlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
+import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelStateSnapshot } from '../shared/sentinel-types'
@@ -287,6 +288,10 @@ export interface ElectronAPI {
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
     tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+    /** aicc_planning#515: the ids of the tabs an after-update restore brings
+     *  back, named at the startup load, before any is restored: a session the
+     *  update kept for one waits for it with no time limit from then. */
+    tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
     onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
@@ -648,6 +653,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
+    /** aicc_planning#514: how many of these open local tabs, by kind, an
+     *  update now would keep running (the update dialog's counts). Counts only. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>
@@ -1153,6 +1161,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
     kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
     tabsRestored: (tabs) => ipcRenderer.send(IPC.PTY_TABS_RESTORED, tabs),
+    tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
@@ -1379,6 +1388,8 @@ const electronAPI: ElectronAPI = {
     check: () => ipcRenderer.invoke(IPC.UPDATE_CHECK),
     getVersion: () => ipcRenderer.invoke(IPC.UPDATE_GET_VERSION),
     installAndRestart: (choice) => ipcRenderer.invoke(IPC.UPDATE_INSTALL_RESTART, { discarded: choice?.discarded === true }),
+    // Only the two id lists go; main reads them through updateKeepTabsFrom.
+    sessionsKept: (tabs) => ipcRenderer.invoke(IPC.UPDATE_SESSIONS_KEPT, { agents: tabs?.agents, terminals: tabs?.terminals }),
     hasSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_HAS_SOURCE_PATH),
     getSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_GET_SOURCE_PATH),
     setSourcePath: (path: string) => ipcRenderer.invoke(IPC.UPDATE_SET_SOURCE_PATH, path),

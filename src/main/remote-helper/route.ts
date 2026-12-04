@@ -133,6 +133,7 @@ import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } fro
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import { callsSudoByName, postCommandOpensShell } from '../../shared/post-connect-shape'
+import { persistentTab } from '../../shared/ssh-persistent'
 import type { HolderKind } from './scripts'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 
@@ -324,7 +325,7 @@ export const MARKED_STEP = {
 export function routeSshTab(i: RouteInput): Route {
   const ssh = i.ssh
   // 2.1.3-beta.26 (planning #485): a plain terminal is never kept, whatever
-  // its config's Connection says (persistentTab).
+  // its config's Connection says (shared/ssh-persistent.ts persistentTab).
   const persistent = persistentTab(ssh, i.shellOnly)
   const marked = persistent && i.standing?.marked === true
   const helperOnly = i.helperOnly === true
@@ -420,14 +421,6 @@ export function routeSshTab(i: RouteInput): Route {
   if (cleanUp === 'on' && persistent && !marked) return { via: 'helper', machine: i.machine, kind: 'away', anchored: true, noReattach: true }
   if (cleanUp === 'on' && !persistent) return { via: 'helper', machine: i.machine, kind: 'away', anchored: true }
   return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away' }
-}
-
-/** Whether a tab is SSH Persistent as the route counts it: its config's
- *  Connection (no `detachable` value, or true), and not a plain terminal
- *  (2.1.3-beta.26, planning #485: a Terminal only tab or a partner terminal
- *  ends with its tab, as its plain connection does on the usual path). */
-export function persistentTab(ssh: Pick<SSHOptions, 'detachable'>, shellOnly: boolean): boolean {
-  return ssh.detachable !== false && !shellOnly
 }
 
 /**

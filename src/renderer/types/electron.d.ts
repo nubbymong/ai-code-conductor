@@ -51,6 +51,7 @@ export type { HookEvent, HookEventKind, HooksGatewayStatus } from '../../shared/
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
+import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
 export type { ModelRegistry } from '../../shared/model-registry'
 import type {
   AccountsSnapshot as ProviderAccountsSnapshot, AccountsResult as ProviderAccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView,
@@ -337,6 +338,9 @@ export interface ElectronAPI {
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
     tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+    /** aicc_planning#515: the ids of the tabs an after-update restore brings
+     *  back, named at the startup load, before any is restored. */
+    tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
     onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
@@ -704,6 +708,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string | null>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
+    /** aicc_planning#514: how many of these open local tabs, by kind, an
+     *  update now would keep running (the update dialog's counts). Counts only. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>

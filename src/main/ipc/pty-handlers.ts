@@ -29,7 +29,7 @@ import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spaw
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldTerminalLostNotice, setReplayAtHolderSizeNotice } from '../session-helper/helper-pty'
-import { keptTabClosed, keptTabShown, keptTabsRestored } from '../sessions/kept-launches'
+import { keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
@@ -787,6 +787,12 @@ const sessionGuidanceSchema = z.object({ sessionId: z.string().regex(/^[A-Za-z0-
  *  id (`tmuxConfigId`), so that config reads as under tmux before the tab
  *  spawns (remote-helper/index.ts noteRestoredRemoteTabs). */
 const tabsRestoredSchema = z.array(z.object({ id: sessionIdSchema, cwd: z.string().min(1).max(4096).optional(), tmuxConfigId: configIdSchema.optional() }).strict()).max(1000)
+
+/** aicc_planning#515: `pty:tabsComingBack`'s payload: the ids of the tabs an
+ *  after-update restore brings back, named at the startup load, bounded as
+ *  pty:tabsRestored's list is. Ids alone: it only takes a kept session's time
+ *  limit off; the restore's own pty:tabsRestored brings the rest. */
+const tabsComingBackSchema = z.array(sessionIdSchema).max(1000)
 
 /** WP2 PR 4, P4.3: `askConductor:handOff`'s payload: the Ask session and the
  *  question, bounded as the pty:spawn schema bounds askPrompt. */
@@ -1637,6 +1643,17 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // 2.1.3-beta.19: an SSH Persistent tab restored with no mark reads as
     // tmux, and so does its config, from now on (not only once it spawns).
     if (parsed.success) noteRestoredRemoteTabs(parsed.data)
+  })
+  // aicc_planning#515: the start after an update the user chose Save sessions
+  // for names at its startup load the tabs its restore brings back once the
+  // release notes close. A session the update kept for one of them is taken
+  // off its time limit now, and nothing more: its serving starts at the
+  // restore's own pty:tabsRestored, when the tab is in the renderer's store
+  // (session-helper/manager.ts tabsComingBack). The app's window only.
+  ipcMain.on(IPC.PTY_TABS_COMING_BACK, (e, ids: unknown) => {
+    if (!fromApp(e)) return
+    const parsed = tabsComingBackSchema.safeParse(ids)
+    if (parsed.success) keptTabsComingBack(parsed.data)
   })
   ipcMain.on(IPC.PTY_TAB_SHOWN, (e, id: unknown) => {
     if (!fromApp(e)) return

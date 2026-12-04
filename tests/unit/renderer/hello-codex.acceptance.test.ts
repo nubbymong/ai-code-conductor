@@ -882,7 +882,7 @@ describe('Hello Codex: review round 1', () => {
     const onCancel = vi.fn()
     const both = (withDialog: boolean) => h(React.Fragment, null,
       h(HelloCodexTakeover, { onClose, onStartSession: vi.fn() }),
-      withDialog ? h(CloseDialog, { mode: 'close', sessionCount: 2, onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel }) : null)
+      withDialog ? h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel }) : null)
     await renderArmed(both(true))
     await key('Escape')
     expect(onCancel).toHaveBeenCalledTimes(1)

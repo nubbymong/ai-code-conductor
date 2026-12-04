@@ -116,6 +116,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
+      cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }), __APP_VERSION__: '2.1.3-beta.27',
+      pendingRestore: null,
       window: { electronAPI: saveApi },
     })
     await save()
@@ -136,6 +138,72 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(noDiscard(noTabApi.update.installAndRestart)).toBe(true)
   })
 
+  it('aicc_planning#515: Save sessions on the UPDATE dialog, and only there, writes the set marked as saved for an update by this version, with the autosave cancelled first', async () => {
+    const go = async (closeDialog: 'update' | 'close', pendingRestore: unknown = null) => {
+      const order: string[] = []
+      const api = {
+        session: { save: vi.fn(async (s: unknown) => { order.push('save'); return s !== undefined }), gracefulExit: vi.fn(async () => {}) },
+        update: { installAndRestart: vi.fn(async () => true) },
+        window: { allowClose: vi.fn() },
+      }
+      const markSavedForUpdate = vi.fn((s: object, v: string) => { order.push(`mark:${v}`); return { ...s, savedForUpdate: { fromVersion: v } } })
+      const handler = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
+        closeDialog, setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        flushPendingConfigSaves: vi.fn(async () => {}),
+        buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [{ id: 'a' }] })), buildSessionState: vi.fn(() => ({ sessions: [{ id: 'a' }] })),
+        cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
+        pendingRestore,
+        window: { electronAPI: api },
+      })
+      await handler()
+      return { order, written: api.session.save.mock.calls[0]?.[0], markSavedForUpdate }
+    }
+    const update = await go('update')
+    expect(update.order).toEqual(['cancelAutosave', 'mark:2.1.3-beta.27', 'save'])
+    expect(update.written).toEqual({ sessions: [{ id: 'a' }], savedForUpdate: { fromVersion: '2.1.3-beta.27' } })
+    // A quit's Save sessions writes the set as before, with no mark.
+    const quit = await go('close')
+    expect(quit.markSavedForUpdate).not.toHaveBeenCalled()
+    expect(quit.order).toEqual(['save'])
+    expect(quit.written).toEqual({ sessions: [{ id: 'a' }] })
+  })
+
+  it('aicc_planning#515 (fix round 4): with the resume prompt still unanswered, Save sessions on the update dialog writes the set with no mark, the autosave still cancelled, so the newer version asks about it as before', async () => {
+    // The set written then keeps the tabs the prompt offers (buildSessionState,
+    // P3.5): A, B and C were never answered, and the dialog counted only D.
+    const handler = (pendingRestore: unknown) => {
+      const order: string[] = []
+      const api = {
+        session: { save: vi.fn(async (_s: unknown) => { order.push('save'); return true }) },
+        update: { installAndRestart: vi.fn(async () => true) },
+        window: { allowClose: vi.fn() },
+      }
+      const markSavedForUpdate = vi.fn((s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }))
+      const written = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] }
+      const fn = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
+        closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        flushPendingConfigSaves: vi.fn(async () => {}),
+        buildSessionStateWithResumeTargets: vi.fn(async () => written), buildSessionState: vi.fn(() => written),
+        cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
+        pendingRestore,
+        window: { electronAPI: api },
+      })
+      return { fn, order, api, markSavedForUpdate }
+    }
+    const pending = handler({ sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], activeSessionId: 'a', savedAt: 1 })
+    await pending.fn()
+    expect(pending.markSavedForUpdate).not.toHaveBeenCalled()
+    expect(pending.order).toEqual(['cancelAutosave', 'save'])
+    expect(pending.api.session.save.mock.calls[0][0]).not.toHaveProperty('savedForUpdate')
+    // The update itself goes ahead as with the mark.
+    expect(pending.api.update.installAndRestart).toHaveBeenCalledTimes(1)
+    // Answered (or nothing was offered): marked.
+    const answered = handler(null)
+    await answered.fn()
+    expect(answered.markSavedForUpdate).toHaveBeenCalledTimes(1)
+    expect(answered.api.session.save.mock.calls[0][0]).toHaveProperty('savedForUpdate', { fromVersion: '2.1.3-beta.27' })
+  })
+
   it('startup loads through loadSavedStateAtStartup (load wired to session.load) and offers the prompt only when it returns cards', async () => {
     // The try/catch around the load: the `try` block and the `catch` block that follows it.
     const marker = "      try {\n        // rc.15 review R7 (aicc_planning#53)"
@@ -151,22 +219,34 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // starts TRUE (startup is unsettled) and is cleared only once the load
     // POSITIVELY resolves -- never in the catch.
     expect(APP, 'restoreUnsettledRef initialised true').toContain('const restoreUnsettledRef = useRef(true)')
-    const go = async (returned: unknown, throws = false) => {
+    const go = async (returned: unknown, throws = false, atOnce = false) => {
       const load = vi.fn(async () => { if (throws) throw new Error('synthetic load failure'); return returned })
       const loadSavedStateAtStartup = vi.fn(async (deps: { load: () => Promise<unknown> }) => { const r = await deps.load(); return r })
       const setPendingRestore = vi.fn()
+      const setRestoreAtOnce = vi.fn()
       const setRestoreTally = vi.fn()
       const pingAllDetachedHosts = vi.fn()
       const reconcile = vi.fn()
+      // aicc_planning#515: what this start offers, and whether at once, is
+      // restoreOfferAtStart's answer for the saved set and this version (its
+      // own cases are in restore-after-update.test.tsx).
+      const restoreOfferAtStart = vi.fn((s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce }))
+      // The mark is used up by this start, whatever the offer (its own cases
+      // are in restore-after-update.test.tsx).
+      const dropUpdateMarkOnDisk = vi.fn(async () => {})
+      // Fix round 4: main hears at this load which tabs an at-once start
+      // brings back (its own cases are in session-persistence-restore.test.ts).
+      const tellMainTabsComingBack = vi.fn()
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
-        loadSavedStateAtStartup, setPendingRestore, setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
+        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack, __APP_VERSION__: '2.1.3-beta.28',
+        setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -174,6 +254,23 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(withCards.loadSavedStateAtStartup).toHaveBeenCalledTimes(1)
     expect(withCards.load).toHaveBeenCalledTimes(1)
     expect(withCards.setPendingRestore).toHaveBeenCalledWith(saved)
+    expect(withCards.restoreOfferAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28')
+    expect(withCards.setRestoreAtOnce).toHaveBeenCalledWith(false)
+    expect(withCards.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, saved)
+    // aicc_planning#515: saved for an update by an older version: offered at
+    // once, and the offer (no mark) is what the start writes back at once.
+    const atOnce = await go(saved, false, true)
+    expect(atOnce.setRestoreAtOnce).toHaveBeenCalledWith(true)
+    expect(atOnce.setPendingRestore).toHaveBeenCalledWith({ ...saved, unmarked: true })
+    expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledTimes(1)
+    expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, { ...saved, unmarked: true })
+    // Fix round 4: at this load, not at the resume prompt's turn (after the
+    // release notes), main hears which tabs come back, the offer's, so a
+    // session the update kept for one is off its 5-minute limit at once.
+    expect(atOnce.tellMainTabsComingBack).toHaveBeenCalledTimes(1)
+    expect(atOnce.tellMainTabsComingBack).toHaveBeenCalledWith({ ...saved, unmarked: true })
+    // A normal start says so only at Resume, as before.
+    expect(withCards.tellMainTabsComingBack).not.toHaveBeenCalled()
     expect(withCards.restoreUnsettledRef.current, 'cleared once the load resolved with cards').toBe(false)
     const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { pingHosts: () => void; reconcile: () => void }
     deps.pingHosts(); expect(withCards.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
@@ -184,6 +281,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(withCards.setRestoreTally).not.toHaveBeenCalled()
     const without = await go(null)
     expect(without.setPendingRestore).not.toHaveBeenCalled()
+    expect(without.setRestoreAtOnce).not.toHaveBeenCalled()
+    expect(without.dropUpdateMarkOnDisk).not.toHaveBeenCalled()
+    expect(without.tellMainTabsComingBack).not.toHaveBeenCalled()
     expect(without.setRestoreTally).toHaveBeenCalledWith({ sessions: [], detached: REGISTRY })
     expect(without.restoreUnsettledRef.current, 'cleared once the load resolved with no cards').toBe(false)
     // The load FAILED: the ref stays true so a zero-session close leaves the file.
@@ -265,27 +365,45 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const probeGoneSessions = async () => []
     const pingAllDetachedHosts = () => {}
     let tally: unknown
-    const handler = run<() => void>(jsxHandler(APP, 'onResume'), {
-      pendingRestore: saved, setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
+    // aicc_planning#515: the prompt's Resume and the restore after an update
+    // are one named restore, resumeSaved(saved, afterUpdate).
+    expect(APP.split('onResume={').length, 'one onResume').toBe(2)
+    expect(APP).toContain('onResume={() => resumeSaved(pendingRestore, false)}')
+    const handler = run<(s: unknown, afterUpdate: boolean) => void>(namedArrow(APP, 'resumeSaved'), {
+      setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
       setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
       setRestoreTally: (t: unknown) => { tally = t; order.push('tally') },
-      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { probeGoneSessions: unknown; pingAllDetachedHosts: unknown }) => {
+      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { probeGoneSessions: unknown; pingAllDetachedHosts: unknown; afterUpdate?: unknown }) => {
         order.push(`restore:${s === saved}`)
         order.push(`deps:${deps.probeGoneSessions === probeGoneSessions && deps.pingAllDetachedHosts === pingAllDetachedHosts}`)
+        order.push(`afterUpdate:${deps.afterUpdate}`)
       },
       restoreUnsettledRef,
       probeGoneSessions,
       pingAllDetachedHosts,
     })
-    handler()
+    handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true'])
+    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false'])
+    order.length = 0
+    handler(saved, true)
+    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:true'])
     // Walk fix N5: tallied from the saved set itself, every session in it
     // (one that will reopen Not started included), before the restore lands.
     expect(tally).toEqual({ sessions: saved.sessions, detached: [] })
     // ADR-009 R7: the restore is marked in flight BEFORE the prompt clears, so a
     // close before it lands keeps the saved file.
     expect(restoreUnsettledRef.current).toBe(true)
+  })
+
+  it('aicc_planning#515: at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
+    const at = APP.indexOf("{bootGate === 'resume' && pendingRestore && (")
+    expect(at, 'the resume gate').toBeGreaterThan(-1)
+    const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
+    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : (")
+    // Set only by the startup load, from restoreOfferAtStart.
+    expect(APP.match(/setRestoreAtOnce\([^\n]*/g)).toEqual(['setRestoreAtOnce(atOnce)'])
+    expect(APP).toContain('const [restoreAtOnce, setRestoreAtOnce] = useState(false)')
   })
 
   it('while the resume prompt is up, every write of the session file keeps its offer: App keeps it in step with pendingRestore (P3.5 fix round 1, item D)', () => {
@@ -308,8 +426,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // (b) The one thing that sets a saved set is the startup load, which runs
     // once (hasRestoredRef); everything else clears it or is the Refresh below.
     const setters = APP.match(/setPendingRestore\((?!null\))[^\n]*/g) ?? []
-    expect(setters).toEqual(['setPendingRestore(savedState)', 'setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))'])
-    expect(block(APP, APP.indexOf('async function postConfigInit()')).text).toContain('if (savedState) setPendingRestore(savedState)')
+    expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))'])
+    const init = block(APP, APP.indexOf('async function postConfigInit()')).text
+    expect(init).toContain('const { offer, atOnce } = restoreOfferAtStart(savedState, __APP_VERSION__)')
+    expect(init).toContain('setPendingRestore(offer)')
     expect(APP).toContain('if (!configLoaded || hasRestoredRef.current) return\n    hasRestoredRef.current = true\n\n    async function postConfigInit()')
     // (c) A Refresh read that lands after the prompt was answered leaves it
     // answered; while it is still up the fresh list replaces it, and a
@@ -377,14 +497,20 @@ describe('App tells Settings when an update is under way, and lets go of it when
       update: { installAndRestart: vi.fn(async () => { throw new Error('Installer not found.') }) },
       window: { allowClose: vi.fn() },
     }
+    const persistSessionState = vi.fn(async () => {})
     const save = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
       console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
+      cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object) => s, persistSessionState, __APP_VERSION__: '2.1.3-beta.27',
+      pendingRestore: null,
       window: { electronAPI: api },
     })
     await save()
     expect(api.update.installAndRestart).toHaveBeenCalledTimes(1)
+    // aicc_planning#515: the app stays, so the set is written again without
+    // the update's mark (a later start asks as before).
+    expect(persistSessionState).toHaveBeenCalledTimes(1)
     expect(api.window.allowClose, 'the app stays after a failed update').not.toHaveBeenCalled()
     expect(setIsClosing).toHaveBeenLastCalledWith(false)
     expect(setIsUpdating).toHaveBeenCalledWith(true)

@@ -104,7 +104,7 @@ async function tab(shift = false) {
   await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: shift, bubbles: true, cancelable: true })) })
 }
 
-const closeDialog = () => h(CloseDialog, { mode: 'close', sessionCount: 2, onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel: vi.fn() })
+const closeDialog = () => h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel: vi.fn() })
 const PENDING = { sessionId: 's1', label: 'prod box', host: 'prod.example' }
 
 /** The z-index a Tailwind class list sets (`z-50`, `z-[200]`), or null. */

@@ -237,6 +237,45 @@ async function updated(): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: numb
   return { hc, ho, stream }
 }
 
+describe('the count of agent sessions the update dialog shows (aicc_planning#514): only one a restored tab takes over is counted as kept', () => {
+  async function bothHeld(m: SessionHelperManager): Promise<void> {
+    spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
+    spawnAgentPty(otherTab(OTHER_TAB), SHELL, [], agentOpts())
+    await until(() => freshAttached(claudeSid, undefined) && freshAttached(otherSid, undefined), 'both sessions to attach')
+  }
+  const BOTH = new Set([CLAUDE_TAB, OTHER_TAB])
+  const count = (m: SessionHelperManager) => [...m.tabsKeptThroughUpdate(BOTH)].sort()
+
+  it('a take-over wired for Claude Code only: the Claude Code tab counts, the Codex tab does not (the next start would end its session)', async () => {
+    const m = await startedWith(makeManager())
+    await bothHeld(m)
+    expect(count(m)).toEqual([CLAUDE_TAB])
+    // A count lets go of nothing and records nothing.
+    expect(keptOnDisk()).toEqual([])
+    expect(helper.holders.get(claudeSid)!.attached).not.toBeNull()
+    expect(helper.holders.get(otherSid)!.attached).not.toBeNull()
+  })
+
+  it('a take-over wired for both: both count', async () => {
+    const m = await startedWith(makeManager({ takeOver: 'both' }))
+    await bothHeld(m)
+    expect(count(m)).toEqual([CLAUDE_TAB, OTHER_TAB].sort())
+  })
+
+  it('no take-over wired: neither counts', async () => {
+    const m = await startedWith(makeManager({ takeOver: false }))
+    await bothHeld(m)
+    expect(count(m)).toEqual([])
+  })
+
+  it('the agent sessions setting off: neither counts', async () => {
+    const m = await startedWith(makeManager({ takeOver: 'both' }), { atStartup: true, plain: true, agents: false })
+    spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
+    await tick(30)
+    expect(count(m)).toEqual([])
+  })
+})
+
 describe('the next start after an update: a restored tab takes its kept session over (S16 steps 5 and 6)', () => {
   it('keeps the Claude Code session for its tab and ends the other provider\'s; the tab takes it over with no launch: the same holder attached, its replay shown, the queued hook event delivered, the kept tool stream given back and served with toolsChanged; the record goes, the files stay', async () => {
     const beforeRelease = Date.now()
@@ -783,6 +822,50 @@ describe('a restored tab not on screen keeps the session an update kept for it u
     })
   })
 
+  // aicc_planning#515: a start after an update with Save sessions names the
+  // tabs coming back at its startup load (pty:tabsComingBack, through the seam
+  // the pty handlers use), and its restore, after the release notes, names
+  // them as any restore does (pty:tabsRestored). The B1d block below holds
+  // what is served between the two.
+  it('named at the startup load after an update, then restored after the release notes: no time limit from the load on, past the 5 minutes, and the restore is heard once', async () => {
+    await withFakeTimers(async () => {
+      const { m2, hc } = await keptAtNextStart()
+      const seam = keptSeam as Partial<typeof keptSeam>
+      seam.keptTabsComingBack?.([CLAUDE_TAB])
+      // The release notes stay up for 20 minutes, then the restore names the tab.
+      await vi.advanceTimersByTimeAsync(20 * 60_000)
+      expect(endedForTime(), 'not ended by the time limit while the release notes are up').toBe(false)
+      m2.restoredTabs?.([{ id: CLAUDE_TAB }])
+      // A second restore's word (none is real) changes nothing.
+      m2.restoredTabs?.([{ id: CLAUDE_TAB }])
+      await vi.advanceTimersByTimeAsync(FIVE_MIN + 60_000)
+      expect(endedForTime(), 'not ended by the time limit').toBe(false)
+      expect(hc.ended).toBe(false)
+      expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+      expect(logs.filter((l) => l.includes(`tab ${CLAUDE_TAB} comes back once the pages the app opens with are closed, so the session is kept for it with no time limit until then`))).toHaveLength(1)
+      expect(logs.filter((l) => l.includes(`tab ${CLAUDE_TAB} was restored, so the session is kept for it`))).toHaveLength(1)
+    })
+  })
+
+  it('a tab the startup load did not name keeps its limit: ended when it runs out, as before', async () => {
+    await withFakeTimers(async () => {
+      const { m2, hc } = await keptAtNextStart()
+      m2.tabsComingBack?.([OTHER_TAB])
+      await vi.advanceTimersByTimeAsync(FIVE_MIN + 1_000)
+      expect(endedForTime()).toBe(true)
+      await until(() => hc.ended, 'the kept session to be ended')
+    })
+  })
+
+  it('named at the startup load, then closed in main (an after-update restore that did not land): ended at once, its record and files with it', async () => {
+    const { m2, hc } = await keptAtNextStart()
+    m2.tabsComingBack?.([CLAUDE_TAB])
+    m2.tabClosed?.(CLAUDE_TAB)
+    expect(logs).toContain(`[session-helper] ${claudeSid}: the session kept for tab ${CLAUDE_TAB} to take over is ended, because its tab was closed`)
+    expect(keptOnDisk()).toEqual([])
+    await until(() => hc.ended, 'the kept session to be ended')
+  })
+
   it('a normal quit with its tab restored and not shown: ended as a quit ends one kept for its tab, its record and files with it', async () => {
     const { m2, hc } = await keptAtNextStart()
     m2.restoredTabs?.([{ id: CLAUDE_TAB }])
@@ -941,6 +1024,50 @@ describe('B1d: a session kept for a restored tab not shown is served its tool ca
     expect(servedOther).toEqual([{ id: OTHER_TAB, opts: undefined }])
     expect(ho.attached!.ackedCaps).toContain('mcp')
     expect(hc.ended || ho.ended).toBe(false)
+  })
+
+  // aicc_planning#515 (fix round 5): the start after an update with Save
+  // sessions names its tabs at the startup load, before the release notes and
+  // so before any tab is in the renderer's store. A hook event or a status
+  // line its serving delivered then would reach no tab and be dropped (the
+  // store's updateSession skips an id it does not hold), and the hook route's
+  // last sequence would stop the take-over from sending it again. So that word
+  // only takes the time limit off; the restore's own word arms the serving.
+  // The app's own waits (3 s to serve, 5 minutes to take over), under fake
+  // timers.
+  it('named at the startup load after an update: well past the serve wait nothing is served and no hook route is taken (its event waits in its holder); the restore\'s word then serves it and delivers that event; no time limit throughout', async () => {
+    const FIVE_MIN = 5 * 60_000
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      const { m2, hc, stream } = await keptAtNextStart()
+      m2.tabsComingBack?.([CLAUDE_TAB, OTHER_TAB])
+      // The release notes stay up for 20 minutes.
+      await vi.advanceTimersByTimeAsync(20 * 60_000)
+      expect(servedUnseen, 'nothing served before the restore').toEqual([])
+      expect(served).toEqual([])
+      expect(hc.attached!.ackedCaps, 'no hook route taken before the restore').not.toContain('hooks')
+      expect(hc.attached!.ackedCaps).not.toContain('mcp')
+      expect(events).toEqual([])
+      expect(hc.waitingEvents).toHaveLength(1)
+      expect(hc.keptStreams.has(stream)).toBe(true)
+      expect(hc.ended, 'not ended by the time limit while the release notes are up').toBe(false)
+      expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+      // The restore: the tabs are in the store now.
+      m2.restoredTabs?.([{ id: CLAUDE_TAB, cwd: CWD }, { id: OTHER_TAB }])
+      await vi.advanceTimersByTimeAsync(4_000)
+      await until(() => served.length === 1, 'the kept stream to be served once the restore names its tab')
+      expect(servedUnseen).toEqual([{ kept: { sessionId: CLAUDE_TAB, provider: 'claude', hookFolder: null, folder: CWD, hooks: 'holder' }, cwd: CWD }])
+      expect(hc.attached!.ackedCaps).toContain('hooks')
+      await until(() => events.length === 1, 'the hook event its holder queued, once its tab is in the store')
+      expect(hc.waitingEvents).toEqual([])
+      // Still no time limit, past the 5 minutes.
+      await vi.advanceTimersByTimeAsync(FIVE_MIN + 60_000)
+      expect(hc.ended).toBe(false)
+      expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+      expect(logs.some((l) => l.includes(`${claudeSid}: the session kept for tab ${CLAUDE_TAB} to take over is ended`))).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('its tab shown within the wait (the tab on screen at Resume): nothing is served before its take-over', async () => {

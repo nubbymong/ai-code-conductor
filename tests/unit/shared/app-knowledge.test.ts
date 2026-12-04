@@ -2300,18 +2300,72 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // Agent sessions the helper holds end after a crash (#713); since
     // 2.1.3-beta.17 B1 (aicc_planning#412) Save sessions keeps them on Windows.
     expect(machines).toContain('A Claude Code or Codex session has **End** only. After a crash it is ended')
-    expect(machines).toContain('On Windows, **Save sessions** at an update keeps it running: resume your sessions within five minutes of the new version opening')
-    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept the same way: resume your sessions within **five minutes**')
+    // aicc_planning#515: after an update with Save sessions the new version
+    // reopens the tabs by itself (no Resume to press); fix round 4: main hears
+    // at the start which tabs come back, so there is no five-minute limit.
+    expect(machines).toContain('On Windows, **Save sessions** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and the tab shows the same session again, however long those pages stay open')
+    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept the same way: the new version reopens your tabs by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and each tab shows the same session, on the same account, with no resume, however long those pages stay open.')
+    expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
+    expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
     expect(step('settings').highlights.join('\n')).toContain('or through an update when you choose **Save sessions**')
     // Combined Mode reads the same for either assistant, so it names no provider.
     expect(step('combined-mode').highlights.join('\n')).toContain('On Windows it also keeps running through an app update when you choose **Save sessions**')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
     expect(line).toContain('On Windows they also keep running through an app update when you choose Save sessions')
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
-    expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Save sessions, for up to two minutes until the new version opens.')
+    expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes.')
     // The update dialog's button is named exactly, as every other surface names it.
     const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'CloseDialog.tsx'), 'utf8')
     expect(dialog).toContain('>Save sessions</DialogButton>')
+  })
+
+  it('aicc_planning#514/#515: the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
+    const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+    const sessions = body('sessions')
+    expect(sessions).toContain('Closing or updating with sessions open. The app asks first, with Save sessions, Close sessions and Cancel, and says what each does to your open tabs, with a count for each kind; a kind with none open is left out.')
+    expect(sessions).toContain('At a quit, with Save sessions, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
+    expect(sessions).toContain('keep running through the update and come back in the same tabs (on Windows, the sessions the session helper holds, with Plain terminals through the session helper or Claude Code and Codex sessions through the session helper on)')
+    expect(sessions).toContain('the other Claude Code and Codex tabs on this computer restart and pick up their conversations')
+    expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close sessions has nothing to end in it.')
+    // Fix round 4: only a transient tab is never saved (a local sign-in tab
+    // from Add account or Sign in again is saved, as a Terminal only tab).
+    expect(sessions).toContain('A tab the app opened to sign in on a machine you added, or to install or update a program, is never saved: it closes and does not come back.')
+    expect(sessions).not.toMatch(/sign-in or install tab/)
+    // Fix round 4: an update made with the resume prompt unanswered saves the
+    // tabs it offers unmarked, so the next start asks.
+    expect(sessions).toContain('A quit, a crash, or the same version starting again still asks with the resume prompt. So does the start after an update made while the resume prompt was still unanswered: the tabs that prompt offered are saved with the rest, and nobody has said whether to open them.')
+    // Fix round 5: the mark is written by the version updated FROM, and
+    // 2.1.3-beta.27 and earlier write none, so the first update onto this
+    // build still asks once. Every surface that says an update asks nothing
+    // in the Feature Guide names that start.
+    expect(sessions).toContain('So does the start after an update from 2.1.3-beta.27 or earlier, once: the version you update from marks the tabs it saves, and those versions do not.')
+    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
+    expect(sessions).toContain('Close sessions ends every session and closes its tab')
+    expect(sessions).toContain('each session carries on as it was, on the account it was on.')
+    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
+    expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages it opens with (such as the release notes) are closed, and each kept session waits for its tab however long those pages stay open.')
+    expect(body('machines')).toContain('If the new version asks with the resume prompt instead (an update made while the resume prompt was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
+    const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
+    expect(line).toContain('the new version reopens your tabs with nothing asked (no resume prompt, no account picker)')
+    // The wording the review replaced is gone from every surface.
+    const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
+    const surfaces = [
+      APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n'),
+      TIPS_LIBRARY.map((t) => t.variants.primary.body).join('\n'),
+      trainingSteps.flatMap((s) => [...(s.highlights ?? []), ...(s.withoutClaude?.highlights ?? [])]).join('\n'),
+      readme(),
+      settingsPage,
+    ].join('\n')
+    for (const gone of [
+      /back in (?:their|its) tabs? straight away/,
+      /with its switches on/,
+      /carries on as it was, on its own account/,
+      /nothing to answer/,
+      /within five minutes of it opening/,
+      /for up to two minutes until the new version opens/,
+      /Applies when the app reopens your sessions/,
+      /Close them within (?:\*\*)?five minutes/,
+    ]) expect(surfaces).not.toMatch(gone)
   })
 
   it('the release notes carry the update warning, the way back and every change line', () => {
