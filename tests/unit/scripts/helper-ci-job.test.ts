@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
-import { resolve } from 'path'
+import { posix, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
 import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
+import { FIXTURES } from '../../../scripts/ci/elf32-arm-fixture.mjs'
+import { elf32ArmStaticProblems, LINUX_ARMV7_HELPER_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 
 /**
  * The Helper (os) job of ci.yml, as the workflow carries it out. It builds the
@@ -476,6 +478,16 @@ describe('ci.yml: the 32-bit ARM Helper job', () => {
   /** A step as it does its work: everything but its condition. */
   const work = (s: Step) => ({ name: s.name, uses: s.uses, with: s.with, shell: s.shell, run: s.run, wd: s['working-directory'] })
   const BUILD = 'Build the static 32-bit ARM Linux helper'
+  const CONTROLS = 'Make the negative controls of the 32-bit ARM check'
+  const CHECK = 'Check the 32-bit ARM Linux helper is static'
+  const RUN = 'Run the 32-bit ARM Linux helper once'
+  const TEST = 'Test the helper on 32-bit ARM'
+  const MANIFEST = 'Write the manifest for the 32-bit ARM Linux helper'
+  const UPLOAD = 'Upload the static 32-bit ARM Linux helper'
+  /** The job's own steps, after the toolchain, in order (plan section 5.5). */
+  const V7_STEPS = [BUILD, CONTROLS, CHECK, RUN, TEST, MANIFEST, UPLOAD]
+  /** Every redirection that writes, but a stream joined to another (2>&1). */
+  const writesOf = (run: string) => (run.match(/>>?\s*\S+/g) ?? []).filter((w) => !w.startsWith('>&'))
 
   it('exists once, directly after the arm64 Helper job, on GitHub\'s arm64 runner, under a name that is no required check and no Test job, reading only, with the arm64 job\'s environment', () => {
     expect(v7, 'ci.yml has no helper-linux-armv7 job').toBeDefined()
@@ -525,7 +537,7 @@ describe('ci.yml: the 32-bit ARM Helper job', () => {
   })
 
   it('installs the pinned toolchain as the Helper job does, then builds the release helper for armv7-unknown-linux-musleabihf, with --locked, into the folder the installer takes it from', () => {
-    expect(v7.steps.map((s) => s.name ?? s.uses)).toEqual([job.steps[0].uses, 'Decide whether the helper changed', 'Install the pinned Rust toolchain', BUILD])
+    expect(v7.steps.map((s) => s.name ?? s.uses)).toEqual([job.steps[0].uses, 'Decide whether the helper changed', 'Install the pinned Rust toolchain', ...V7_STEPS])
     expect(work(v7Step('Install the pinned Rust toolchain'))).toEqual(work(named('Install the pinned Rust toolchain')))
     const build = v7Step(BUILD)
     expect(build['working-directory']).toBe('helper')
@@ -546,6 +558,103 @@ describe('ci.yml: the 32-bit ARM Helper job', () => {
   it('links with the toolchain\'s own rust-lld, named for that one target in helper/.cargo/config.toml, and no step or job sets RUSTFLAGS, a cargo target variable or another linker', () => {
     expect(read('helper/.cargo/config.toml')).toMatch(/^\[target\.armv7-unknown-linux-musleabihf\]\nlinker = "rust-lld"$/m)
     const text = JSON.stringify(v7)
-    expect(text).not.toMatch(/RUSTFLAGS|CARGO_TARGET_|CARGO_BUILD_|--config\b|\bcross\b|gcc|apt-get/)
+    // CARGO_TARGET_ covers CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER and _LINKER.
+    expect(text).not.toMatch(/RUSTFLAGS|CARGO_TARGET_|CARGO_BUILD_|--config\b|\bcross\b|gcc/)
+  })
+
+  it('nothing up to and including the upload installs a package, or names or registers an emulator: the shipped file is built, checked and uploaded natively', () => {
+    const upload = v7.steps.findIndex((s) => s.name === UPLOAD)
+    expect(upload).toBeGreaterThan(0)
+    for (const s of v7.steps.slice(0, upload + 1)) expect(JSON.stringify(s), s.name ?? s.uses).not.toMatch(/qemu|binfmt|apt-get|\bapt\b|\bsudo\b|docker/i)
+  })
+
+  it('makes the check\'s two controls by name with the generator the unit suite uses, from the repository root, before the check', () => {
+    const make = v7Step(CONTROLS)
+    expect(make['working-directory']).toBeUndefined()
+    expect(make.shell).toBe('bash')
+    expect((make.run ?? '').split('\n').map((l) => l.trim()).filter(Boolean)).toEqual([
+      'mkdir -p "$RUNNER_TEMP/elf32-arm-controls"',
+      'node scripts/ci/elf32-arm-fixture.mjs dynamic "$RUNNER_TEMP/elf32-arm-controls/dynamic"',
+      'node scripts/ci/elf32-arm-fixture.mjs soft-float "$RUNNER_TEMP/elf32-arm-controls/soft-float"',
+    ])
+    // The two names are the generator's whole list, and each means what the
+    // check's status for it says, read by the packaging check without readelf:
+    // `dynamic` is refused as not static (1), `soft-float` as not hard-float (3).
+    expect(Object.keys(FIXTURES).sort()).toEqual(['dynamic', 'soft-float'])
+    const dynamic = elf32ArmStaticProblems(FIXTURES.dynamic())
+    expect(dynamic.some((p: string) => /INTERP/.test(p))).toBe(true)
+    expect(dynamic.some((p: string) => /NEEDED/.test(p))).toBe(true)
+    expect(dynamic.some((p: string) => /hard-float/.test(p))).toBe(false)
+    expect(elf32ArmStaticProblems(FIXTURES['soft-float']())).toEqual([expect.stringMatching(/is not built for the hard-float ABI/)])
+  })
+
+  it('the check reads a 32-bit ARM hard-float ELF file with no interpreter and no shared library, and fails unless the built file gives 0 and each control gives its own status', () => {
+    const step = v7Step(CHECK)
+    expect(step['working-directory']).toBe('helper')
+    const run = step.run ?? ''
+    expect(run).toContain('# 0 static, 1 not static, 2 not a 32-bit ARM ELF file or not read, 3 not hard-float.')
+    expect(run).toContain('hdr=$(readelf --file-header --wide "$1") || return 2')
+    expect(run).toContain("grep -q 'Class:[[:space:]]*ELF32' <<<\"$hdr\" || return 2")
+    expect(run).toContain("grep -q 'Machine:[[:space:]]*ARM' <<<\"$hdr\" || return 2")
+    expect(run).toContain("grep -q 'Flags:.*hard-float ABI' <<<\"$hdr\" || return 3")
+    expect(run).toContain('segs=$(readelf --program-headers --wide "$1") || return 2')
+    expect(run).toContain('dyn=$(readelf --dynamic --wide "$1") || return 2')
+    expect(run).toContain("grep -q 'INTERP' <<<\"$segs\" && return 1")
+    expect(run).toContain("grep -q '(NEEDED)' <<<\"$dyn\" && return 1")
+    // The built file must be static: any status but 0 fails the step.
+    expect(run).toMatch(/built=target\/helper-linux-musl-armv7\/aicc-helper\n\s*rc=0; is_static "\$built" \|\| rc=\$\?/)
+    expect(run).toMatch(/if \[ "\$rc" != 0 \]; then\n[^\n]*\n\s*exit 1/)
+    // Each control must give the status named beside it, or the step fails.
+    expect(run).toMatch(/control\(\) \{\n\s*local rc=0\n\s*is_static "\$1" \|\| rc=\$\?\n(?:[^\n]*\n){2}\s*if \[ "\$rc" != "\$2" \]; then\n[^\n]*\n\s*exit 1/)
+    const controls = [...run.matchAll(/^\s*control (\S+) (\d)$/gm)].map((m) => [m[1], m[2]])
+    expect(controls).toEqual([
+      ['"$RUNNER_TEMP/elf32-arm-controls/dynamic"', '1'],
+      ['"$RUNNER_TEMP/elf32-arm-controls/soft-float"', '3'],
+      ['/bin/sh', '2'],
+    ])
+    // The made controls are the files the step before writes.
+    const made = [...(v7Step(CONTROLS).run ?? '').matchAll(/^\s*node scripts\/ci\/elf32-arm-fixture\.mjs \S+ (\S+)$/gm)].map((m) => m[1])
+    expect(made).toEqual(controls.slice(0, 2).map(([file]) => file))
+    // It only reads: no expression, no file written but the step summary.
+    expect(run).not.toMatch(/\$\{\{/)
+    expect(run).not.toMatch(/(^|[\s;&|])(rm|mv|cp|chmod|chown|ln|tee|dd|install|strip|patchelf)\s/m)
+    expect(writesOf(run).length).toBeGreaterThan(0)
+    for (const w of writesOf(run)) expect(w).toMatch(/^>>\s*"\$GITHUB_STEP_SUMMARY"$/)
+    // The summary names the file's type, size and ELF flags, and each control's status.
+    expect(run).toContain('echo "Static 32-bit ARM Linux helper: $(file -b "$built"), $(stat -c %s "$built") bytes, ELF flags $flags." >> "$GITHUB_STEP_SUMMARY"')
+    expect(run).toContain('echo "Control $1: check status $rc, must be $2." >> "$GITHUB_STEP_SUMMARY"')
+  })
+
+  it('runs the file once: `version` must print this crate\'s version and `selftest` must pass, after a line that says whether the kernel takes the 32-bit personality', () => {
+    const s = v7Step(RUN)
+    expect(s['working-directory']).toBe('helper')
+    const run = s.run ?? ''
+    expect(run).toContain('mode=$(setarch linux32 uname -m 2>&1 || true)')
+    expect(run).toContain(`want="aicc-helper $(awk -F'"' '/^\\[/ { p = ($0 == "[package]") } p && /^version = / { print $2; exit }' Cargo.toml)"`)
+    expect(run).toContain('said=$(target/helper-linux-musl-armv7/aicc-helper version) || {')
+    expect(run).toMatch(/said=\$\(target\/helper-linux-musl-armv7\/aicc-helper version\) \|\| \{ [^\n]*; exit 1; \}/)
+    expect(run).toMatch(/if \[ "\$said" != "\$want" \]; then\n[^\n]*\n\s*exit 1/)
+    expect(run).toMatch(/result=\$\(target\/helper-linux-musl-armv7\/aicc-helper selftest\) \|\| \{ [^\n]*; exit 1; \}/)
+    expect(run).not.toMatch(/\$\{\{/)
+    for (const w of writesOf(run)) expect(w).toMatch(/^>>\s*"\$GITHUB_STEP_SUMMARY"$/)
+  })
+
+  it('runs the helper\'s tests for the target, with --locked and the Helper job\'s time limit', () => {
+    const s = v7Step(TEST)
+    expect(s['working-directory']).toBe('helper')
+    expect(s.shell).toBe('bash')
+    expect(s.run).toBe('cargo test --locked --target armv7-unknown-linux-musleabihf')
+    expect((s as Record<string, unknown>)['timeout-minutes']).toBe((named('Test') as Record<string, unknown>)['timeout-minutes'])
+  })
+
+  it('writes the manifest of what is there with the app\'s own file check, then uploads it as helper-linux-musl-armv7, the 32-bit ARM row\'s dev folder', () => {
+    const manifest = v7Step(MANIFEST)
+    expect(manifest.run).toBe('node scripts/write-helper-manifest.mjs --only-present')
+    expect(manifest['working-directory']).toBeUndefined()
+    const upload = v7Step(UPLOAD)
+    expect(upload.uses).toBe(named('Upload the static Linux helper').uses)
+    expect(upload.with).toEqual({ name: 'helper-linux-musl-armv7', path: posix.dirname(LINUX_ARMV7_HELPER_SOURCE), 'if-no-files-found': 'error', 'retention-days': 14 })
+    expect(posix.basename(posix.dirname(LINUX_ARMV7_HELPER_SOURCE))).toBe('helper-linux-musl-armv7')
+    expect(posix.dirname(LINUX_ARMV7_HELPER_SOURCE)).toBe('helper/target/helper-linux-musl-armv7')
   })
 })

@@ -2854,7 +2854,11 @@ jobs:
   # 32-bit Raspberry Pi OS on its own kernel for one, can be added. This job
   # builds it on GitHub's arm64 runner for armv7-unknown-linux-musleabihf,
   # linked by the pinned toolchain's own rust-lld (helper/.cargo/config.toml),
-  # so no cross linker and no package is installed for the build.
+  # so no cross linker and no package is installed for the build. It checks
+  # the file is a static hard-float 32-bit ARM program (the check proves
+  # itself on three controls every run), runs it once, runs the helper's
+  # tests for that target, writes a manifest of it with the app's own file
+  # check, and uploads it as helper-linux-musl-armv7.
   #
   # Its condition, its in-job decision (scripts/ci/helper-scope.mjs) and its
   # step conditions are the Helper job's, so a dispatch that names `helper`
@@ -2906,6 +2910,118 @@ jobs:
           cargo build --locked --release --target armv7-unknown-linux-musleabihf --bin aicc-helper
           mkdir -p target/helper-linux-musl-armv7
           cp target/armv7-unknown-linux-musleabihf/release/aicc-helper target/helper-linux-musl-armv7/
+
+      # The other Linux jobs prove their check can fail on the job's own glibc
+      # debug build. This one cannot: on this runner a debug build is 64-bit,
+      # and a real dynamic ARMv7 build would need a cross compiler and armhf
+      # libraries. So its controls are made files (scripts/ci/elf32-arm-fixture.mjs,
+      # Node built-ins only): `dynamic`, a hard-float 32-bit ARM program with an
+      # INTERP header and a NEEDED entry, and `soft-float`, a static one whose
+      # flags say the soft-float ABI. The unit suite feeds the same bytes to the
+      # packaging check (tests/unit/scripts/verify-bundled-helper.test.ts).
+      - name: Make the negative controls of the 32-bit ARM check
+        if: steps.scope.outputs.helper != 'false'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/elf32-arm-controls"
+          node scripts/ci/elf32-arm-fixture.mjs dynamic "$RUNNER_TEMP/elf32-arm-controls/dynamic"
+          node scripts/ci/elf32-arm-fixture.mjs soft-float "$RUNNER_TEMP/elf32-arm-controls/soft-float"
+
+      # Static means: a 32-bit ARM ELF file whose flags say the hard-float ABI
+      # and that names no program interpreter (no INTERP header) and no shared
+      # library (no NEEDED entry). It only reads the files. Each control must
+      # give its own status: the `dynamic` file 1, the `soft-float` file 3, and
+      # this runner's own /bin/sh, a 64-bit program, 2.
+      - name: Check the 32-bit ARM Linux helper is static
+        if: steps.scope.outputs.helper != 'false'
+        shell: bash
+        working-directory: helper
+        run: |
+          # 0 static, 1 not static, 2 not a 32-bit ARM ELF file or not read, 3 not hard-float.
+          is_static() {
+            local hdr segs dyn
+            hdr=$(readelf --file-header --wide "$1") || return 2
+            grep -q 'Class:[[:space:]]*ELF32' <<<"$hdr" || return 2
+            grep -q 'Machine:[[:space:]]*ARM' <<<"$hdr" || return 2
+            grep -q 'Flags:.*hard-float ABI' <<<"$hdr" || return 3
+            segs=$(readelf --program-headers --wide "$1") || return 2
+            dyn=$(readelf --dynamic --wide "$1") || return 2
+            grep -q 'INTERP' <<<"$segs" && return 1
+            grep -q '(NEEDED)' <<<"$dyn" && return 1
+            return 0
+          }
+          built=target/helper-linux-musl-armv7/aicc-helper
+          rc=0; is_static "$built" || rc=$?
+          file "$built"
+          flags=$(readelf --file-header --wide "$built" | sed -n 's/^[[:space:]]*Flags:[[:space:]]*//p') || flags='(not read)'
+          echo "ELF flags: $flags"
+          echo "Static 32-bit ARM Linux helper: $(file -b "$built"), $(stat -c %s "$built") bytes, ELF flags $flags." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then
+            echo "::error::$built is not a static 32-bit ARM hard-float ELF program (check status $rc)"
+            exit 1
+          fi
+          control() {
+            local rc=0
+            is_static "$1" || rc=$?
+            echo "Control $1: check status $rc, must be $2."
+            echo "Control $1: check status $rc, must be $2." >> "$GITHUB_STEP_SUMMARY"
+            if [ "$rc" != "$2" ]; then
+              echo "::error::the check gave $1 status $rc, not $2, so it proves nothing"
+              exit 1
+            fi
+          }
+          control "$RUNNER_TEMP/elf32-arm-controls/dynamic" 1
+          control "$RUNNER_TEMP/elf32-arm-controls/soft-float" 3
+          control /bin/sh 2
+          echo "static: $built; each control gives its own status, as it must"
+
+      # The file runs here: `version` must print this crate's version, read
+      # from helper/Cargo.toml's package section, and `selftest` must pass (it
+      # starts this program's own child on a terminal). The first line says
+      # whether this runner's kernel takes the 32-bit personality, which it
+      # does only when the processor has a 32-bit mode.
+      - name: Run the 32-bit ARM Linux helper once
+        if: steps.scope.outputs.helper != 'false'
+        shell: bash
+        working-directory: helper
+        run: |
+          mode=$(setarch linux32 uname -m 2>&1 || true)
+          echo "32-bit mode of this runner (setarch linux32 uname -m): $mode"
+          echo "32-bit mode of this runner (setarch linux32 uname -m): $mode" >> "$GITHUB_STEP_SUMMARY"
+          want="aicc-helper $(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = / { print $2; exit }' Cargo.toml)"
+          said=$(target/helper-linux-musl-armv7/aicc-helper version) || { echo "::error::target/helper-linux-musl-armv7/aicc-helper did not run here (exit $?)"; exit 1; }
+          echo "The 32-bit ARM Linux helper ran here: $said" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$said" != "$want" ]; then
+            echo "::error::target/helper-linux-musl-armv7/aicc-helper version says \"$said\", not \"$want\""
+            exit 1
+          fi
+          echo "ran: $said"
+          result=$(target/helper-linux-musl-armv7/aicc-helper selftest) || { echo "::error::the self-test of target/helper-linux-musl-armv7/aicc-helper failed (exit $?): $result"; exit 1; }
+          echo "Its self-test passed: $result" >> "$GITHUB_STEP_SUMMARY"
+          echo "self-test: $result"
+
+      - name: Test the helper on 32-bit ARM
+        if: steps.scope.outputs.helper != 'false'
+        shell: bash
+        working-directory: helper
+        timeout-minutes: 15
+        run: cargo test --locked --target armv7-unknown-linux-musleabihf
+
+      # The app's own file check (scripts/verify-bundled-helper.mjs, the
+      # 32-bit ARM row's ELF32 check, the flags word at offset 36 included)
+      # meets the real file here, before any installer does.
+      - name: Write the manifest for the 32-bit ARM Linux helper
+        if: steps.scope.outputs.helper != 'false'
+        run: node scripts/write-helper-manifest.mjs --only-present
+
+      - name: Upload the static 32-bit ARM Linux helper
+        if: steps.scope.outputs.helper != 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-linux-musl-armv7
+          path: helper/target/helper-linux-musl-armv7
+          if-no-files-found: error
+          retention-days: 14
 
   # PR numbers (ADR-030, SDLC table): on every pull request, a short table in the
   # job summary - how long is src/main/pty-manager.ts against its cap (the live
