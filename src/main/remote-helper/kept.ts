@@ -27,9 +27,9 @@
  */
 import { readListing, type HolderRecord } from '../session-helper/protocol'
 import type { RemoteKeptSession, RemoteMachineSessions } from '../../shared/remote-machines'
-import type { RemoteMachineRecord } from './machines'
+import { launchFailure, type RemoteMachineRecord } from './machines'
 import { LABEL_RE } from './scripts'
-import { afterHashLine, newNonce, notStartedLogLine, readHashLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
 
 /** Whether a holder runs until it is ended (its record's `lifetime`), not by an away clock. */
 export const untilEnded = (r: HolderRecord): boolean => r.lifetime === 'until-ended'
@@ -45,10 +45,11 @@ export interface KeptDeps {
 export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string }
 
 /** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a
- *  tab's start run), through the launcher's hash check. It removes no
- *  session folder and no helper copy there (list mode drops only the store's
- *  records of holders that have ended, with their socket files, and the
- *  store's old temporary files). */
+ *  tab's start run), through the launcher's checks (machines.ts
+ *  launchFailure, which from planning #527 names its refusal too). It
+ *  removes no session folder and no helper copy there (list mode drops only
+ *  the store's records of holders that have ended, with their socket files,
+ *  and the store's old temporary files). */
 export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<KeptListing> {
   const target = { host: m.host, port: m.port, user: m.user }
   const nonce = newNonce()
@@ -61,9 +62,12 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   if (r.notStarted) d.log(notStartedLogLine(m.host, r.stderr))
   const failed = sshFailure(r)
   if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
-  const hash = readHashLine(r.stdout, nonce)
-  if (!hash) return { ok: false, why: `${m.host} did not answer the session helper` }
-  if (hash.state !== 'ok') return { ok: false, why: `the session helper file on ${m.host} did not pass its hash check (${hash.state}); press Check` }
+  const launch = launchFailure(r.stdout, nonce, {
+    hash: (state) => `the session helper file on ${m.host} did not pass its hash check (${state}); press Check`,
+    refused: (why) => `${m.host} did not start the session helper: ${why}`,
+    noAnswer: `${m.host} did not answer the session helper`,
+  })
+  if (launch) return { ok: false, why: launch }
   const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
   const listing = line ? readListing(line, 'unix') : null
   if (!listing) return { ok: false, why: `the session helper on ${m.host} did not list its sessions` }
