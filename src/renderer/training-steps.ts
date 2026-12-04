@@ -730,7 +730,7 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Open', value: 'Left rail -> Machines, beside Tokenomics' },
       { label: 'Switch on', value: 'Settings -> General -> Plain terminals through the session helper' },
       { label: 'Sessions', value: 'Settings -> General -> Claude Code and Codex sessions through the session helper' },
-      { label: 'Remote', value: 'On Windows: Settings -> General -> Remote sessions through the session helper (Linux and Mac, preview)' },
+      { label: 'Remote', value: 'On Windows: Settings -> General -> Remote sessions through the session helper (Linux, preview)' },
       { label: 'Accounts', value: 'On Windows: Machines -> a machine\'s card -> Accounts' },
       { label: 'Services', value: 'Title bar -> Services pill -> Session helper' },
     ],

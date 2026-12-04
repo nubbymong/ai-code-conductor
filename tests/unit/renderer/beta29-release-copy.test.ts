@@ -227,8 +227,7 @@ describe('the review round on lane L6', () => {
     expect(adr).not.toContain('The Intel file is built, run and tested natively')
   })
 
-  it('names the Mac in the remote switch\'s label and keeps a Mac out of the logind no-answer sentences', () => {
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (Linux and Mac, preview)')
+  it('keeps a Mac out of the logind no-answer sentences', () => {
     expect(section('machines')).toContain('On a Linux machine whose logind gave the Check no answer')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
   })

@@ -640,7 +640,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                       className="mt-0.5 rounded border-surface1"
                     />
                     <span>
-                      Remote sessions through the session helper (Linux and Mac, preview)
+                      Remote sessions through the session helper (Linux, preview)
                       <span className="block text-[10px] text-[var(--text-muted)] whitespace-pre-line" data-testid="remote-switch-text">{REMOTE_SWITCH_TEXT}</span>
                     </span>
                   </label>
