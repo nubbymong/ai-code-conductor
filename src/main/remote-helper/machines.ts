@@ -198,9 +198,13 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  then sits in no session scope, outlives its exec, which does no harm.
  *  The user's Linger is read and shown, and decides nothing: a holder runs
  *  in the login's own scope, which KillUserProcesses ends whatever Linger
- *  says. */
+ *  says. 2.1.3-beta.29 (plan decision D8): a Mac has no logind and no
+ *  loginctl, and a holder there outlives the login that started it (probe
+ *  P3, and the CI leg's keep-through-a-quit run on every aggregate), so a
+ *  Darwin record reads `off` whatever its Check read. */
 export type LogoutCleanUp = 'on' | 'off' | 'unknown' | 'unread'
-export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): LogoutCleanUp {
+export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os'>): LogoutCleanUp {
+  if (m.os === 'Darwin') return 'off'
   const l = m.logind
   if (!l) return 'unknown'
   if (l.kill === 'no') return 'off'
@@ -214,8 +218,8 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): 
  *  re-attach"); an `unread` one keeps them on the usual path, as before
  *  (planning #489's review), but for a Codex session, which has none and goes
  *  through the helper not kept; an `unknown` one keeps them on the usual
- *  path until a Check. */
-export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): string | undefined {
+ *  path until a Check. A Mac reads `off` (D8), so its card has no line. */
+export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os'>): string | undefined {
   const c = logoutCleanUp(m)
   if (c === 'off') return undefined
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
