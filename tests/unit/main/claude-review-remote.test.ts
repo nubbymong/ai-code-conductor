@@ -44,7 +44,7 @@ const TARGET = { did: MACHINE.did, cwd: '/home/dev/proj' }
 const DIFF = 'diff --git a/x.ts b/x.ts\n+const x = 1\n'
 const RESULT = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '1. A finding on the machine.', usage: { input_tokens: 1000, cache_read_input_tokens: 200, output_tokens: 80 }, modelUsage: { 'claude-opus-4-8': {} } }) + '\n'
 const REGISTRY = mergeRegistry(registryJson as unknown as ModelRegistry, null)
-const PROVEN = { x86_64: { codex: '0.157.1', git: '2.47.1' }, aarch64: null }
+const PROVEN = { 'linux-x64': { codex: '0.157.1', git: '2.47.1' }, 'linux-arm64': null }
 
 let n = 0
 function fake(over: Partial<RemoteReviewDeps> = {}, stdout = RESULT, code = 0) {
@@ -129,6 +129,21 @@ describe('a Claude review on the machine a Codex session runs on', () => {
       expect(r.text, why).toContain(why)
       expect(f.read, why).not.toHaveBeenCalled()
       expect(f.run, why).not.toHaveBeenCalled()
+    }
+  })
+
+  // 2.1.3-beta.29 (plan section 5.2): an Intel Mac answers x86_64, as Linux
+  // x86-64 does. A PASS recorded for Linux x86-64 does not prove it: the
+  // record is keyed by the host's row. The record is made by hand (Add does
+  // not take such a machine until L4.1).
+  it('a Mac Intel machine is refused by its row\'s name, though Linux x86-64 has a PASS, by this build\'s own record and by a given one; nothing is read or run', async () => {
+    for (const [what, proven] of [['this build\'s own record', undefined], ['a given record', PROVEN]] as const) {
+      const f = fake({ proven })
+      f.machine.value = { ...MACHINE, os: 'Darwin', arch: 'x86_64' }
+      const r = await runRemoteClaudeReview({ mode: 'working', cccSessionId: f.sid }, TARGET, f.deps)
+      expect(r, what).toEqual({ isError: true, text: 'Claude review refused: reviews on Mac, Intel machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md). Nothing ran there or on this computer.' })
+      expect(f.read, what).not.toHaveBeenCalled()
+      expect(f.run, what).not.toHaveBeenCalled()
     }
   })
 

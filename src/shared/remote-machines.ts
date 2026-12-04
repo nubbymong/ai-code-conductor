@@ -160,9 +160,9 @@ export interface RemoteMachinesState {
   available: boolean
   /** The switch, as saved. */
   switchOn: boolean
-  /** The Linux helpers this build carries (one per machine architecture,
-   *  x86_64 and aarch64 in a package), or why there is none. */
-  bundled: { ok: true; version: string; files: Array<{ arch: string; size: number; sha12: string }> } | { ok: false; why: string }
+  /** The host helpers this build carries (one per row of the helper table
+   *  it has a file for: each by its row's id and name), or why there is none. */
+  bundled: { ok: true; version: string; files: Array<{ id: string; name: string; size: number; sha12: string }> } | { ok: false; why: string }
   machines: RemoteMachineView[]
   candidates: RemoteAddCandidate[]
 }

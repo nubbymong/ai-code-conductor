@@ -8,12 +8,12 @@
  */
 import { describe, it, expect } from 'vitest'
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const CONFIGS = [{ id: 'cfg-key', label: 'Ubuntu', sessionType: 'ssh', sshConfig: { host: 'ubuntu.lan', port: 22, username: 'dev' } }]
 
 function host(logind: Record<string, string>) {

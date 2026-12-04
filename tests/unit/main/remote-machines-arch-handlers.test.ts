@@ -16,9 +16,13 @@ import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { REMOTE_OTHER_HELPER, type RemoteMachinesState } from '../../../src/shared/remote-machines'
-import { helperManifest } from '../../../scripts/write-helper-manifest.mjs'
-import { LINUX_ARM64_HELPER_SOURCE, LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
+import { helperManifest, hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
+import { DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPER_SOURCE, LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildElf } from '../scripts/elf-image'
+import { MACHO_CPU_X86_64, buildMacho } from '../scripts/macho-image'
+import type { HostPair } from '../../../src/main/remote-helper/manifest'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { ROUTE_WHY, routeSshTab } from '../../../src/main/remote-helper/route'
 import { FakeSsh } from '../remote-helper/fake-ssh'
 
 const h = vi.hoisted(() => ({
@@ -104,19 +108,119 @@ describe('two Linux helpers: each machine is compared with its own architecture\
   it('the routing\'s hash: aarch64 reads the arm64 entry, x86_64 the x86-64 one, any other none', () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
     expect(deps).toHaveLength(1)
-    const bundledSha256 = deps[0].bundledSha256 as (arch: string) => string | null
-    expect(bundledSha256('aarch64')).toBe(sha(ARM))
-    expect(bundledSha256('x86_64')).toBe(sha(X64))
-    for (const arch of ['armv7l', 'arm64', 'linux-arm64/aicc-helper', '']) expect(bundledSha256(arch), arch).toBeNull()
+    const bundledSha256 = deps[0].bundledSha256 as (host: HostPair) => string | null
+    expect(bundledSha256({ os: 'Linux', arch: 'aarch64' })).toBe(sha(ARM))
+    expect(bundledSha256({ os: 'Linux', arch: 'x86_64' })).toBe(sha(X64))
+    for (const arch of ['armv7l', 'arm64', 'linux-arm64/aicc-helper', '']) expect(bundledSha256({ os: 'Linux', arch }), arch).toBeNull()
   })
 
   it('the cards: an aarch64 machine holding the arm64 entry\'s hash reads this build\'s helper; holding the x86-64 entry\'s it reads another', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
     expect(s.machines.map((m) => [m.did, m.checked, m.arch])).toEqual([[ARM_DID, true, 'arm64'], [X64_DID, true, 'x86-64']])
-    expect(s.bundled).toEqual({ ok: true, version: VERSION, files: [{ arch: 'x86_64', size: X64.length, sha12: sha(X64).slice(0, 12) }, { arch: 'aarch64', size: ARM.length, sha12: sha(ARM).slice(0, 12) }] })
+    expect(s.bundled).toEqual({ ok: true, version: VERSION, files: [{ id: 'linux-x64', name: 'Linux x86-64', size: X64.length, sha12: sha(X64).slice(0, 12) }, { id: 'linux-arm64', name: 'Linux arm64', size: ARM.length, sha12: sha(ARM).slice(0, 12) }] })
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record(ARM_DID, 'aarch64', sha(X64)), record(X64_DID, 'x86_64', sha(ARM))] }
     const t = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
     for (const m of t.machines) expect(m, m.did).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.2): an Intel Mac answers x86_64, as Linux
+// x86-64 does. A row is both of the host's answers, so a Mac Intel record is
+// compared with the darwin-x64 entry and never the linux-x64 one, by its card
+// and by its tabs' routing alike; a build with no darwin-x64 file has no
+// helper for it. Add does not take such a machine yet (L4.1): the record is
+// made by hand, as a later build's would be.
+describe('a Mac Intel record is compared with its own row\'s entry, never the Linux x86-64 one', () => {
+  const MAC = buildMacho({ cpu: MACHO_CPU_X86_64, body: [9, 10, 11, 12] })
+  const MAC_DID = 'c'.repeat(32)
+  const mac = (sha256: string) => ({ ...record(MAC_DID, 'x86_64', sha256), os: 'Darwin', label: 'mac' })
+  const tab = { host: 'cccc.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
+  const route = (machine: RemoteMachineRecord, bundledSha256: (host: HostPair) => string | null) =>
+    routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine, bundledSha256 })
+  const machinesOf = (holding: string) => {
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [mac(holding)] }
+    return deps[0].machines.list() as RemoteMachineRecord[]
+  }
+  // This build carries the Mac Intel file too: its three files, and a manifest naming them.
+  const carryMac = () => {
+    put(join(root, ...DARWIN_X64_HELPER_SOURCE.split('/')), MAC)
+    const made = hostHelperManifest({ [LINUX_HELPER_SOURCE]: X64, [LINUX_ARM64_HELPER_SOURCE]: ARM, [DARWIN_X64_HELPER_SOURCE]: MAC }, CARGO, { onlyPresent: true })
+    expect(made.problems).toEqual([])
+    put(join(root, ...MANIFEST_SOURCE.split('/')), made.text!)
+  }
+
+  it('the card: holding the Mac Intel entry\'s hash it reads this build\'s helper; holding the Linux x86-64 entry\'s it reads another', async () => {
+    carryMac()
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [mac(sha(MAC))] }
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines.map((m) => [m.did, m.checked])).toEqual([[MAC_DID, true]])
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [mac(sha(X64))] }
+    const t = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(t.machines).toHaveLength(1)
+    expect(t.machines[0]).toMatchObject({ did: MAC_DID, checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
+  })
+
+  it('the state names the Mac Intel file by its row', async () => {
+    carryMac()
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.bundled.ok && s.bundled.files.map((f) => [f.id, f.name, f.sha12])).toEqual([
+      ['linux-x64', 'Linux x86-64', sha(X64).slice(0, 12)],
+      ['linux-arm64', 'Linux arm64', sha(ARM).slice(0, 12)],
+      ['darwin-x64', 'Mac, Intel', sha(MAC).slice(0, 12)],
+    ])
+  })
+
+  it('the routing\'s hash is the Mac Intel entry\'s, never the Linux x86-64 one, and its tab routes by the same rule as its card', () => {
+    carryMac()
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const bundledSha256 = deps[0].bundledSha256 as (host: HostPair) => string | null
+    expect(bundledSha256({ os: 'Darwin', arch: 'x86_64' })).toBe(sha(MAC))
+    expect(bundledSha256({ os: 'Darwin', arch: 'x86_64' })).not.toBe(sha(X64))
+    expect(bundledSha256({ os: 'Linux', arch: 'x86_64' })).toBe(sha(X64))
+    const [own] = machinesOf(sha(MAC))
+    expect(route(own, bundledSha256)).toEqual({ via: 'helper', machine: own, kind: 'away' })
+    const [linux] = machinesOf(sha(X64))
+    expect(route(linux, bundledSha256)).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+  })
+
+  it('a build with no Mac Intel file routes it as no helper, never as another helper or through the Linux x86-64 one', () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const bundledSha256 = deps[0].bundledSha256 as (host: HostPair) => string | null
+    expect(bundledSha256({ os: 'Darwin', arch: 'x86_64' })).toBeNull()
+    for (const holding of [sha(MAC), sha(X64)]) {
+      const [m] = machinesOf(holding)
+      expect(route(m, bundledSha256), holding.slice(0, 12)).toEqual({ via: 'today', why: ROUTE_WHY.noHelper })
+    }
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.2): manifest.ts says a build with no usable
+// helper, or a changed one, without the word Linux; until L4.1 Add's question
+// and the Machines state say them as this build always has. Through the real
+// wiring (readBuildHelpers), from the files a dev run reads.
+describe('a build with no usable helper says so in the words it always has, in the state and in Add\'s question', () => {
+  const NO = 'This build of the app carries no Linux session helper, so no machine can be added from it.'
+  const CHANGED = 'The Linux session helper in this install is not the one its manifest names, so it is not uploaded anywhere. Reinstall the app.'
+  const NEW_CONFIG = { id: 'cfg-new', label: 'New', sessionType: 'ssh', sshConfig: { host: 'new.lan', port: 22, username: 'dev' } }
+
+  const readBoth = async () => {
+    h.configs = [NEW_CONFIG]
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    const q = await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-new')
+    return { bundled: s.bundled, prepare: q }
+  }
+
+  it('a build with no manifest', async () => {
+    rmSync(join(root, ...MANIFEST_SOURCE.split('/')))
+    expect(await readBoth()).toEqual({ bundled: { ok: false, why: NO }, prepare: { ok: false, message: NO } })
+  })
+
+  it('a build whose helper is not the one its manifest names', async () => {
+    put(join(root, ...LINUX_HELPER_SOURCE.split('/')), buildElf({ body: [9, 9, 9, 9] }))
+    expect(await readBoth()).toEqual({ bundled: { ok: false, why: CHANGED }, prepare: { ok: false, message: CHANGED } })
   })
 })

@@ -13,7 +13,7 @@
 // (read at its Check), applied here: the helper decides nothing (ADR-030 row
 // 4). Nothing of it ever runs on this computer: a review the machine cannot
 // run is refused, and says why. Until this build records a PASS of the
-// probes PV1 and PV2 on a host of the machine's architecture
+// probes PV1 and PV2 on a host of the machine's row
 // (REMOTE_REVIEW_PROVEN; helper/probes/README.md), a review there is refused
 // before anything is read or run.
 //
@@ -30,7 +30,7 @@ import { withInstalledCodexModels, type InstalledCodexModels, type ModelRegistry
 import { logInfo } from './debug-logger'
 import { clip, finishReview, redactFailure, redactHead, MAX_MESSAGE } from './providers/review-support'
 import { machineName, type RemoteMachineRecord } from './remote-helper/machines'
-import { linuxHelperRow } from './remote-helper/manifest'
+import { hostHelperRow, type HostPair, type HostRowId } from './remote-helper/manifest'
 import { RUN_OUTPUT_MAX, hostReviewPaths, type HostMaterial, type HostReadInput, type HostRunResult, type HostRunSpec } from './remote-helper/review'
 import type { RemoteReviewTarget } from './remote-helper/review-sessions'
 import {
@@ -65,7 +65,7 @@ export interface RemoteReviewDeps extends RemoteReviewHost {
   reviewer: () => ProviderRemoteReview | undefined
   /** After the run, whatever the outcome (a failed turn still used quota). */
   onUsage?: (sessionId: string, usage: ReviewUsage) => void
-  /** The probes' record by architecture; unset: this build's own
+  /** The probes' record by host row; unset: this build's own
    *  (REMOTE_REVIEW_PROVEN), as the running app always has it. Tests give one. */
   proven?: RemoteReviewProof
 }
@@ -73,36 +73,49 @@ export interface RemoteReviewDeps extends RemoteReviewHost {
 /** A PASS of the probes PV1 and PV2 on one host: the Codex and git versions
  *  they passed with (a record of that run; a review matches neither). */
 export type RemoteReviewProofEntry = Readonly<{ codex: string; git: string }>
-/** The probes' PASS by machine architecture (`uname -m`, the manifest row's
- *  arch); null: none recorded yet. */
-export type RemoteReviewProof = Readonly<Record<string, RemoteReviewProofEntry | null>>
+/** The probes' PASS by host row id (manifest.ts HOST_HELPER_ROWS: a
+ *  machine's `uname -s` and `uname -m` together, never the architecture
+ *  alone; 2.1.3-beta.29, plan section 5.2); null or no entry: none recorded
+ *  yet. */
+export type RemoteReviewProof = Readonly<Partial<Record<HostRowId, RemoteReviewProofEntry | null>>>
 
 /**
- * Whether reviews run on machines of each architecture: a property of this
+ * Whether reviews run on machines of each host row: a property of this
  * build, never of a file on the machine. The probes PV1 and PV2
  * (tests/live/remote-review.live.ts, helper/probes/README.md) prove a host
- * kind: Rocky for x86_64, the Pi for aarch64. While an entry is null, a
- * review on a machine of that architecture is refused with the reason, and
- * nothing runs there or on this computer. The commit that records a PASS in
- * that README sets the entry, to the versions the live file prints; from then
- * on any Codex there not older than the oldest this app runs, and any git
- * that read at its Check, run a review there.
+ * kind: Rocky for Linux x86-64, the Pi for Linux arm64. While an entry is
+ * null (or a row has none), a review on a machine of that row is refused
+ * with the reason, and nothing runs there or on this computer. The commit
+ * that records a PASS in that README sets the entry, to the versions the
+ * live file prints; from then on any Codex there not older than the oldest
+ * this app runs, and any git that read at its Check, run a review there.
  *
- * x86_64: both passed on the Rocky test host on 28 Nov 2026 with build
- * b8d7d593 (helper/probes/README.md, "Results"). aarch64: not run yet.
+ * linux-x64 (until 2.1.3-beta.29 keyed x86_64): both passed on the Rocky
+ * test host on 28 Nov 2026 with build b8d7d593 (helper/probes/README.md,
+ * "Results"). linux-arm64 (until then aarch64): not run yet. An Intel Mac
+ * answers x86_64 too, and is not proven by that PASS: its row is its own.
  */
 export const REMOTE_REVIEW_PROVEN: RemoteReviewProof = Object.freeze({
-  x86_64: Object.freeze({ codex: '0.157.1', git: '2.52.0' }),
-  aarch64: null,
+  'linux-x64': Object.freeze({ codex: '0.157.1', git: '2.52.0' }),
+  'linux-arm64': null,
 })
 
-/** The entry for an architecture, by own keys only: a record's arch is a
- *  host's answer, never a property of Object's prototype. 2.1.3-beta.25 plan
- *  phase 4: a Claude review on a machine (claude-review-remote.ts) runs
- *  through the same run mode, so it asks the same record. */
-export function provenFor(proof: RemoteReviewProof, arch: string): RemoteReviewProofEntry | null {
-  if (!Object.prototype.hasOwnProperty.call(proof, arch)) return null
-  const e = proof[arch]
+/** The key of a host's entry in a proof record: the id of the row its system
+ *  and architecture select (manifest.ts hostHelperRow), or null when the
+ *  table has none. Exported for the tests that build a record. */
+export function reviewProofKey(host: HostPair): HostRowId | null {
+  return hostHelperRow(host?.os, host?.arch)?.id ?? null
+}
+
+/** The entry for a host's row, by own keys only: a record's system and
+ *  architecture are a host's answers and select a row by equality, never a
+ *  property of Object's prototype. 2.1.3-beta.25 plan phase 4: a Claude
+ *  review on a machine (claude-review-remote.ts) runs through the same run
+ *  mode, so it asks the same record. */
+export function provenFor(proof: RemoteReviewProof, host: HostPair): RemoteReviewProofEntry | null {
+  const key = reviewProofKey(host)
+  if (key === null || !Object.prototype.hasOwnProperty.call(proof, key)) return null
+  const e = proof[key]
   return e && typeof e === 'object' && typeof e.codex === 'string' && typeof e.git === 'string' ? e : null
 }
 
@@ -191,11 +204,11 @@ export async function runRemoteCodexReview(
   if (version === null) return refused(`the version of Codex on ${name} did not read at its last Check. Press Check on the Machines page.`)
   if (reviewer.tooOld(version)) return refused(`${name} has Codex ${version}, older than ${reviewer.minVersion}, the oldest version this app runs. Update Codex there, then press Check on the Machines page.`)
   // The probes PV1 and PV2 (helper/probes/README.md): a review runs on a
-  // machine only once this build records their PASS on a host of its
-  // architecture. Never a review on this computer in its place: that would
-  // review another copy of the change.
-  if (!provenFor(deps.proven ?? REMOTE_REVIEW_PROVEN, m.arch)) {
-    return refused(`reviews on Linux ${linuxHelperRow(m.arch)?.name ?? m.arch} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md).`)
+  // machine only once this build records their PASS on a host of its row
+  // (its system and architecture). Never a review on this computer in its
+  // place: that would review another copy of the change.
+  if (!provenFor(deps.proven ?? REMOTE_REVIEW_PROVEN, m)) {
+    return refused(`reviews on ${hostHelperRow(m.os, m.arch)?.name ?? `Linux ${m.arch}`} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md).`)
   }
   // A git change is read by the git there; named files need none.
   if (args.mode !== 'paths' && !m.git) {

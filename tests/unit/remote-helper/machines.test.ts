@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
@@ -26,7 +26,7 @@ import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } 
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const BYTES = Buffer.alloc(4096, 7)
 
 const CONFIGS = [
@@ -65,7 +65,7 @@ function memoryStore(): MachineStore & { value: unknown } {
 
 let inUse = 0
 let logs: string[] = []
-function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: () => BundledLinuxHelper = () => HELPER) {
+function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: () => BundledHostHelper = () => HELPER) {
   return new RemoteMachines({
     runner: ssh,
     store,
@@ -79,7 +79,7 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: ()
 beforeEach(() => { inUse = 0; logs = [] })
 
 /** The build after an update (aicc_planning#442's cases): another helper file. */
-const UPDATED: BundledLinuxHelper = { ...HELPER, version: '0.2.0', sha256: 'c'.repeat(64), folder: `0.2.0-${'c'.repeat(12)}` }
+const UPDATED: BundledHostHelper = { ...HELPER, version: '0.2.0', sha256: 'c'.repeat(64), folder: `0.2.0-${'c'.repeat(12)}` }
 
 /** A kept session's own files as a launch on machine `rec` writes them
  *  (aicc_planning#442): settings.json and mcp.json from the Claude package's
@@ -907,7 +907,7 @@ describe('remote machines: Check', () => {
 
   it('Check on a machine holding another helper installs this build\'s first (probe, install, commit, version, self-test), and the record takes its version, hash and folder', async () => {
     const NEW_SHA = 'c'.repeat(64)
-    const NEW: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.2.0', sha256: NEW_SHA, size: 4096, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
+    const NEW: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.2.0', sha256: NEW_SHA, size: 4096, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
     let bundled = HELPER
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh, memoryStore(), () => bundled)
@@ -942,7 +942,7 @@ describe('remote machines: Check', () => {
   // what it kept; the log has one line for each folder.
   it('after an update, the earlier folder a held session\'s files name stays and an older one that none names goes, both named in the answer and one log line each; the first goes, named, at a Check after its session ends; this build\'s folder, sessions/, store/ and the owner stay; Remove still takes everything', async () => {
     const NEW_SHA = 'c'.repeat(64)
-    const NEW: BundledLinuxHelper = { ...HELPER, version: '0.2.0', sha256: NEW_SHA, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
+    const NEW: BundledHostHelper = { ...HELPER, version: '0.2.0', sha256: NEW_SHA, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
     const OLDER = `0.0.9-${'d'.repeat(12)}`
     let bundled = HELPER
     const ssh = new FakeSsh(linuxHost())
