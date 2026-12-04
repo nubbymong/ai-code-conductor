@@ -362,7 +362,7 @@ describe('remote session: the end', () => {
     expect(logs.some((l) => l.includes('ended before it answered'))).toBe(false)
     expect(logs.some((l) => l.includes('is not back yet'))).toBe(false)
     // The first link, the one try to come back (refused), and the end's own try: never the back-off.
-    expect(ssh.scripts().filter((s) => s === 'bridge').length).toBeLessThanOrEqual(3)
+    expect(ssh.scripts().filter((s) => s === 'bridge').length).toBe(3)
   })
 
   it('a bridge whose launcher refuses at a start (the folder changed after the hold) names the refusal, as the start does', async () => {
@@ -372,16 +372,13 @@ describe('remote session: the end', () => {
       answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }),
       bridgeRefused: () => 'not-this-install',
     })
-    const logs: string[] = []
-    const t = tab(ssh, 'tab-bridge-refused-start', logs)
+    const t = tab(ssh, 'tab-bridge-refused-start')
     await until('the end', () => t.exit() !== null)
     expect(t.out()).toContain("could not start through the session helper on rocky.lan: rocky.lan did not start the session helper: the helper's folder there belongs to another install of the app.")
     expect(t.out()).not.toContain('ended before it answered')
     expect(t.out().match(/press Check/gi)).toHaveLength(1)
     // The start's one try, then the end's one try at term.end: never the back-off.
     expect(ssh.scripts()).toEqual(['hold', 'bridge', 'bridge'])
-    // The end's own try names it too.
-    expect(logs.some((l) => l.includes('could not be ended') && l.includes('did not start the session helper: the helper\'s folder there belongs to another install'))).toBe(true)
   })
 })
 

@@ -712,6 +712,16 @@ export const STANDIN_READ_MS = 10_000
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
 
+/** How a machine's launcher refusing to start the session helper reads
+ *  (scripts.ts EXISTING: ~/.aicc or the device folder is not as the app left
+ *  it), given the refusal's own sentence (machines.ts refusalText). A tab's
+ *  start (startHolder) and the bridge it attaches by (connectOnce) say it the
+ *  same way. It does not tell the tab's next step: the tab's note does
+ *  (direct). planning #527. */
+function launcherRefusedText(host: string, why: string): string {
+  return `${host} did not start the session helper: ${why}`
+}
+
 /** Why a tab's start starts nothing for its account: the machine's read of it
  *  (HostLaunchRefusal, which the renderer's notice reads), or, plan phase 4
  *  fix round 2, an account this computer starts no session on now
@@ -1516,7 +1526,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // page, so the refusal's sentence does not say it as well.
     const words: LaunchWords = {
       hash: (state) => `the session helper file on ${host} did not pass its hash check (${state}); press Check on the Machines page`,
-      refused: (why) => `${host} did not start the session helper: ${why}`,
+      refused: (why) => launcherRefusedText(host, why),
       noAnswer: `${host} did not answer the session helper (is it still added? press Check on the Machines page)`,
     }
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -1713,8 +1723,12 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS)
     } catch (err) {
-      const e = err as Error & { final?: boolean; startError?: string }
+      const e = err as Error & { final?: boolean; startError?: string; refused?: string }
       if (typeof e.startError === 'string') this.o.log(notStartedLogLine(this.o.machine.host, e.startError))
+      // planning #527: the launcher on the machine refused to start (the folder
+      // changed since the hold, or a link came back to one that changed): named
+      // as a start names it, and final (openScriptStream).
+      if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
       throw e.final ? new FinalError(e.message) : e
     }
     this.linkPid = opened.pid
