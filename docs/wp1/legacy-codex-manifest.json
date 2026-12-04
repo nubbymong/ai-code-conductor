@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T07:38:32.607Z",
-  "head": "c22c0a6bdda9628f69046f64a19f29dd0d1232ec",
-  "tree": "cdfeca3c81d1a1bd881737e62acf74b550559e7d",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-04T07:45:51.580Z",
+  "head": "d28c4eee6036b25c1d6799323815e978bd25ca89",
+  "tree": "77471a6efc0f2ab83f969137d27d17f62325daaf",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1296,
-  "pathDigest": "a9570c8184df014e6cb3ad41be0466dbfdfd439b9cd1c59f8fac870194ed290f",
+  "matchedPathCount": 1295,
+  "pathDigest": "68149a83813ff78ec9a11f4b365928a0456e4a012c5e4845149721f91aa0e3eb",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2774,10 +2774,9 @@
     {
       "path": "src/main/session-helper/manager.ts",
       "predicates": [
-        "P05",
         "P14"
       ],
-      "lineCount": 38
+      "lineCount": 36
     },
     {
       "path": "src/main/session-helper/protocol.ts",
@@ -4297,13 +4296,6 @@
         "P14"
       ],
       "lineCount": 2
-    },
-    {
-      "path": "src/shared/machines.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 1
     },
     {
       "path": "src/shared/model-registry.ts",
@@ -7042,7 +7034,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 117
+      "lineCount": 115
     },
     {
       "path": "tests/unit/main/session-helper-not-held-line.test.ts",
@@ -9052,7 +9044,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 9
     },
     {
       "path": "tests/unit/renderer/machines-page.test.tsx",

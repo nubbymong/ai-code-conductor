@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "a9570c8184df014e6cb3ad41be0466dbfdfd439b9cd1c59f8fac870194ed290f",
-  "manifestHead": "c22c0a6bdda9628f69046f64a19f29dd0d1232ec",
+  "manifestPathDigest": "68149a83813ff78ec9a11f4b365928a0456e4a012c5e4845149721f91aa0e3eb",
+  "manifestHead": "d28c4eee6036b25c1d6799323815e978bd25ca89",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4063,13 +4063,12 @@
     {
       "path": "src/main/session-helper/manager.ts",
       "predicates": [
-        "P05",
         "P14"
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "2.1.3-beta.11 section B2: comments and log reasons for a held Codex session's launch in its relay form; the route asks the provider's own tool functions and compares no provider name (WP1.68); tests/unit/main/session-helper-manager.test.ts; 2.1.3-beta.18 section 5 (aicc_planning#433, ADR-030 S12): a held Codex session's hook events through its holder (WP1.68); tests/unit/main/session-helper-codex-hooks.test.ts, tests/unit/scripts/codex-hook-forwarder-helper.test.ts; planning #518 step 1 (section 10 items 1 and 4): toHeld passes on the account a held agent session's tab runs on, as the app's last save of its tabs names it, a Claude Code tab's profileId or a Codex tab's providerAccountId, chosen by the session's provider (one provider-name conditional in main, outside the WP1.55 core scope); no Codex launch or behaviour changed (WP1.68); tests/unit/main/session-helper-manager.test.ts",
-      "note": "comment and log text; planning #518: one account-field choice by provider"
+      "evidence": "2.1.3-beta.11 section B2: comments and log reasons for a held Codex session's launch in its relay form; the route asks the provider's own tool functions and compares no provider name (WP1.68); tests/unit/main/session-helper-manager.test.ts; 2.1.3-beta.18 section 5 (aicc_planning#433, ADR-030 S12): a held Codex session's hook events through its holder (WP1.68); tests/unit/main/session-helper-codex-hooks.test.ts, tests/unit/scripts/codex-hook-forwarder-helper.test.ts",
+      "note": "comment and log text only"
     },
     {
       "path": "src/main/session-helper/protocol.ts",
@@ -6336,16 +6335,6 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.12 (rows 31, 32, 65; the fixes from the reviews and the VM checks) module (src/shared/logging-consent-version.ts): the conversation indexing notice version, shared by the renderer notice and the run gate that records a Codex run only once it was seen (WP1.35); tests/unit/logging/should-register-run.test.ts, tests/unit/renderer/logging-consent.test.tsx",
       "note": "created by WP2 PR 3 P3.12 (fixes); a constant"
-    },
-    {
-      "path": "src/shared/machines.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "planning #518 step 1 (section 10 items 1 and 4): the comment on HeldSession.accountId names a Codex tab's providerAccountId as the account a held agent session runs on, which main passes on for the Machines page's row; comment only, no Codex behaviour changed (WP1.68); tests/unit/main/session-helper-manager.test.ts",
-      "note": "comment text only"
     },
     {
       "path": "src/shared/model-registry.ts",
@@ -10139,7 +10128,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.7 cases in a 2.1.3-beta.6 test (tests/unit/main/session-helper-manager.test.ts): a local Claude Code or Codex session through the session helper (spawnAgentPty), off by default and then exactly node-pty's spawn; on, the same program, folder and environment, a Codex npm line as the launch's exact command line and node-pty's bundled ConPTY as the helper's; after a crash the agent session is ended, never shown again, and a tab that starts meanwhile waits for that end (WP1.68); planning #518 step 1: each kind's tabId and accountId (a Claude Code tab's profile id, a Codex tab's registry account id), the ids refused, and no tabId without a tab (WP1.68)",
+      "evidence": "2.1.3-beta.7 cases in a 2.1.3-beta.6 test (tests/unit/main/session-helper-manager.test.ts): a local Claude Code or Codex session through the session helper (spawnAgentPty), off by default and then exactly node-pty's spawn; on, the same program, folder and environment, a Codex npm line as the launch's exact command line and node-pty's bundled ConPTY as the helper's; after a crash the agent session is ended, never shown again, and a tab that starts meanwhile waits for that end (WP1.68); planning #518 step 1: each kind's tabId and accountId (a tab's registry account id when its save names one, a Codex tab's here, else its profile id), the ids refused, and no tabId without a tab (WP1.68)",
       "note": "created by 2.1.3-beta.6 (plan section B); a fake helper over in-memory streams and a mocked node-pty; no process starts"
     },
     {
@@ -12925,7 +12914,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new in planning #518 step 1: the Machines page's row language on both cards; one case holds a Codex session's row naming its registry account while the saved Codex switch is on (codexEnabled) and none once it is off (WP1.68); tests/unit/renderer/machines-page-518.test.tsx",
+      "evidence": "new in planning #518 step 1: the Machines page's row language on both cards; one case holds a Codex session's row naming its registry account while the saved Codex switch is on (codexEnabled), none once it is off, and an id of the other provider's accounts naming nothing (WP1.68); tests/unit/renderer/machines-page-518.test.tsx",
       "note": "created by planning #518 step 1; renderer stores and a mocked bridge; no process starts"
     },
     {
