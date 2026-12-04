@@ -373,6 +373,17 @@ body {
 /* Header/section dividers inside a settings card. */
 .settings-divider { border-color: var(--border-subtle) !important; }
 
+/* A machine card's facts line on the Machines page (planning #518,
+   MachineRows.tsx Facts): the facts wrap with no dot at a line's start. Each
+   fact carries its middle dot in its own left padding, and the line is
+   pulled left by that much inside a clipped box. A group of facts read as
+   one thing (a machine's CLIs) lays out as its facts. */
+.machine-facts { min-width: 0; overflow: hidden; }
+.machine-facts > div { display: flex; align-items: center; flex-wrap: wrap; margin-left: -19px; }
+.machine-fact { position: relative; display: inline-flex; align-items: center; gap: 6px; padding-left: 19px; white-space: nowrap; }
+.machine-fact::before { content: '\00B7'; position: absolute; left: 0; width: 19px; text-align: center; color: var(--text-muted); }
+.machine-fact-group { display: contents; }
+
 /* Native form controls carried Chromium's stock accent (a blue that ignored
    both the palette and the light/dark theme). Theme them to the app accent in
    one place — checkboxes, radios, and range sliders across every Settings page.
