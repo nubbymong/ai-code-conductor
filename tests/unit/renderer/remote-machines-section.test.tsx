@@ -345,7 +345,7 @@ describe('the Add list when no saved SSH config is left to add', () => {
   it('one added and one with key sign-in to a Windows host: the same line, true for both', async () => {
     install(state({ candidates: [
       { configId: 'cfg-a', label: 'Rocky', target: 'dev@rocky.lan:22', addable: false, why: 'Added already.' },
-      { configId: 'cfg-w', label: 'Win box', target: 'dev@win.lan:22', addable: false, why: 'Its remote OS is set to Windows. This preview adds Linux machines only.' },
+      { configId: 'cfg-w', label: 'Win box', target: 'dev@win.lan:22', addable: false, why: 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.' },
     ] }))
     await mount()
     const select = container.querySelector('select[aria-label="Saved SSH config to add"]') as HTMLSelectElement

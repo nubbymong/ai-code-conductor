@@ -1231,7 +1231,7 @@ describe('remote machines: a Check names the earlier helper copies it removes an
   })
 
   // Remote parity: the clean-up is the Linux helper's, as the helper is
-  // (this build adds Linux machines only). A machine whose probe now answers
+  // (the build here carries the Linux x86-64 helper only). A machine whose probe now answers
   // as macOS, or as a Windows host (Git Bash as its SSH shell, or no /bin/sh
   // at all), gets no install and no sweep: nothing there is removed and the
   // answer claims nothing of it.
