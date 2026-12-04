@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T09:44:04.109Z",
-  "head": "aad1c9334c181d46cbf6d2355e6ed8b91a0369b7",
-  "tree": "5cabdf79d050734197a31e083b11ab996cbe5d46",
+  "generatedAt": "2026-12-04T10:11:57.186Z",
+  "head": "2209819858edeeac74ecf8caef037eef53396d92",
+  "tree": "4243410af7e038b15016f573763024d7ff8074c5",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
