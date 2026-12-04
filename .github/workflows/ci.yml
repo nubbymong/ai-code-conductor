@@ -1960,6 +1960,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # sshd_prefix (plan section 5.7) is what goes in front of the sshd a
+        # step starts: empty on both legs. No step reads it yet: the Linux
+        # sshd steps start taking it with the linux-armv7 entry (step L5.10),
+        # whose value is `setarch linux32`.
         include:
           - leg: linux-x64
             runner: ubuntu-latest
@@ -1969,6 +1973,7 @@ jobs:
             arch: x86_64
             review_codex: stand-in
             no_cli: not-checked
+            sshd_prefix: ''
           # 2.1.3-beta.29 (plan section 5.7): arm64 Linux, built natively on
           # its own runner. Its review check runs the stand-in Codex: real-ci
           # did not hold there (plan fact F12, run 47323438162), so the arm64
@@ -1981,6 +1986,7 @@ jobs:
             arch: aarch64
             review_codex: stand-in
             no_cli: not-checked
+            sshd_prefix: ''
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'

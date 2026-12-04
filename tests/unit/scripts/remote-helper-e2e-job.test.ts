@@ -86,11 +86,14 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
   it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
     expect(legs().length).toBeGreaterThan(0)
     for (const e of legs()) {
-      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'no_cli', 'review_codex', 'row', 'runner', 'target'])
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'no_cli', 'review_codex', 'row', 'runner', 'sshd_prefix', 'target'])
       // How its review check runs (plan section 5.7): the stand-in, or real-ci.
       expect(['stand-in', 'real-ci'], e.leg).toContain(e.review_codex)
       // What its row gives a machine with no CLI (plan decision D7): not checked, or checked.
       expect(['not-checked', 'checked'], e.leg).toContain(e.no_cli)
+      // What goes in front of the sshd a step starts: empty on both Linux legs, and no step reads it yet (the linux-armv7 entry, step L5.10, is the first to need one).
+      expect(e.sshd_prefix, e.leg).toBe('')
+      expect(JSON.stringify(job.steps), e.leg).not.toContain('matrix.sshd_prefix')
       const row = hostHelperRowById(e.row)
       expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
       // The host's own `uname -m` answer the leg expects is one its row takes.
