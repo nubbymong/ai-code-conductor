@@ -276,7 +276,8 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('Each machine\'s card lists your Claude Code accounts, then your Codex accounts, under Accounts, folded to one line until you open it.')
     expect(tip('tip.remote-account-sign-in').body).toContain('lists your Claude Code and Codex accounts under **Accounts**')
     expect(tip('tip.remote-account-sign-in').body).toContain('or Codex\'s device sign-in, which shows a code to enter in your browser')
-    expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (Linux, x86-64 or arm64)')
+    // 2.1.3-beta.29 (plan section 7.6, L6.3): a Mac is added the same way, and has a tip of its own.
+    expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine or a Mac, x86-64 or arm64)')
     expect(tip('tip.remote-account-sign-in').body).toContain('under **Accounts**, folded to one line until you open it')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
     expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**')
