@@ -2300,8 +2300,12 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // Agent sessions the helper holds end after a crash (#713); since
     // 2.1.3-beta.17 B1 (aicc_planning#412) Save sessions keeps them on Windows.
     expect(machines).toContain('A Claude Code or Codex session has **End** only. After a crash it is ended')
-    expect(machines).toContain('On Windows, **Save sessions** at an update keeps it running: resume your sessions within five minutes of the new version opening')
-    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept the same way: resume your sessions within **five minutes**')
+    // aicc_planning#515: after an update with Save sessions the new version
+    // reopens the tabs by itself (no Resume to press), still within five minutes.
+    expect(machines).toContain('On Windows, **Save sessions** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once the pages it opens with are closed, and within five minutes of it opening')
+    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept the same way: the new version reopens your tabs by itself, with nothing to answer')
+    expect(t.variants.primary.body).toContain('Close them within **five minutes** of it opening')
+    expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
     expect(step('settings').highlights.join('\n')).toContain('or through an update when you choose **Save sessions**')
     // Combined Mode reads the same for either assistant, so it names no provider.
     expect(step('combined-mode').highlights.join('\n')).toContain('On Windows it also keeps running through an app update when you choose **Save sessions**')
