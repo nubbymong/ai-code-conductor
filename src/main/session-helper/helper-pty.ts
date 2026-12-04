@@ -520,7 +520,7 @@ export class HelperPty implements IPty {
   /** aicc_planning#514: whether release() would let go of the holder now (a
    *  holder that has been attached, not starting, ending, over or released);
    *  release() asks this, and so does the update dialog's count (manager.ts
-   *  updateKeeps), which lets go of nothing. */
+   *  keptThroughUpdate), which lets go of nothing. */
   get releasable(): boolean { return !(this.inner || this.exited || this.ending || this.released || !this.record || !this.everAttached) }
   /** The folder its program was launched in, and whether it runs on node-pty's
    *  bundled ConPTY (2.1.3-beta.17, S16 step 5): what an update's record of an

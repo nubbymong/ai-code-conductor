@@ -2174,6 +2174,31 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     expect(logs).toContain('[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again; the sessions were discarded, so 2 kept terminal(s) are ended')
   })
 
+  it('aicc_planning#514: a terminal kept after a crash whose tab is not shown yet is counted as kept by the update dialog, as the update leaves it running and the next start\'s tab takes it over; one whose tab is not asked about, and a partner terminal beside its tab, are not counted', async () => {
+    const second = await keptAfterCrash([PLAIN, UNSAVED, PARTNER])
+    const s = sids()
+    helper.holders.get(s.plain)!.output('kept output\r\n')
+    second.noteSavedTabs([{ id: PLAIN, label: 'Build' }, { id: PARENT, label: 'API' }])
+    // No terminal of this run shows any of them: the count reads the kept ones too.
+    expect([...second.tabsKeptThroughUpdate(new Set([PLAIN]))]).toEqual([PLAIN])
+    expect([...second.tabsKeptThroughUpdate(new Set([PLAIN, UNSAVED]))].sort()).toEqual([PLAIN, UNSAVED].sort())
+    // A partner terminal is beside its tab, not the tab's own session.
+    expect([...second.tabsKeptThroughUpdate(new Set([PARENT]))]).toEqual([])
+    // The update with Save leaves it running, as counted.
+    expect(second.releaseForUpdate(new Set([PLAIN]))).toBe(0)
+    await second.endsForUpdate()
+    crash(second)
+    const third = makeManager()
+    setSessionHelper(third)
+    void third.start({ atStartup: true })
+    const q = spawnPlainPty({ plain: true, sessionId: PLAIN }, SHELL, [], opts())
+    const seen: string[] = []
+    q.onData((d) => seen.push(d))
+    expect(await (q as HelperPty).adoption).toBe(true)
+    await until(() => seen.join('').includes('kept output'), 'the replay in its tab')
+    expect(helper.holders.get(s.plain)!.endsAsked).toBe(0)
+  })
+
   it('Save with no tab saved at all: a kept terminal no tab shows still runs on through the update (the choice is the user\'s, never read from an empty set) (section B3)', async () => {
     const second = await keptAfterCrash([UNSAVED])
     const sid = heldSessionId(UNSAVED)

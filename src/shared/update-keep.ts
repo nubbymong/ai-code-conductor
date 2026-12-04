@@ -4,7 +4,7 @@
  * The dialog says what each choice does to the tabs open now, and how many of
  * them an app update keeps running is main's to say: the session helper's own
  * rule, the one the install lets go of held sessions by (update-handlers.ts,
- * session-helper/manager.ts updateKeeps). So the renderer names its open
+ * session-helper/manager.ts keptThroughUpdate). So the renderer names its open
  * local tabs, split as it shows them (agent sessions and Terminal only tabs),
  * and main answers how many of each it would keep. Counts only: main sends
  * back no id and no path. Both sides read the other's message through the

@@ -268,6 +268,31 @@ describe('B1f: the hook events made after an update lets go of a kept Claude Cod
     expect(hc.ended).toBe(false)
   })
 
+  it('aicc_planning#514: the update dialog\'s count names a session still kept for its restored tab not shown, as the update keeps it for its tab again; the agent sessions\' switch off, it is not named', async () => {
+    const { m1, claude, hc } = await runOne()
+    await update(m1, [claude])
+    exit(m1)
+    const m2 = await startedWith(makeManager(2, { serveMs: 20 }))
+    m2.restoredTabs([{ id: CLAUDE_TAB, cwd: CWD }])
+    await until(() => !!hc.attached?.ackedCaps.includes('hooks'), 'its keeper to take hook events while its tab is not shown')
+    m2.noteSavedTabs([{ id: CLAUDE_TAB, label: 'Claude' }])
+    // Its tab is not shown, so no terminal of this run holds it: the count
+    // reads what the update leaves running for a tab, not only this run's terminals.
+    expect([...m2.tabsKeptThroughUpdate(new Set([CLAUDE_TAB, PLAIN_TAB]))]).toEqual([CLAUDE_TAB])
+    expect([...m2.tabsKeptThroughUpdate(new Set([PLAIN_TAB]))]).toEqual([])
+    // With the switch off the next start would end it (keptAtStart): not counted.
+    m2.setRouting({ plain: false, agents: false })
+    expect([...m2.tabsKeptThroughUpdate(new Set([CLAUDE_TAB]))]).toEqual([])
+    m2.setRouting({ plain: false, agents: true })
+    // The count let go of nothing: the update still does it, and its tab takes it over after.
+    expect(detaches(hc)).toBe(1)
+    await update(m2, [])
+    exit(m2)
+    await takenOver(3, hc)
+    expect(hc.ended).toBe(false)
+    expect(logs).toContain('[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again; 0 kept terminal(s) are left running; 1 agent session(s) kept for their tabs stay kept for the next start')
+  })
+
   it('the update does not start (its installer could not be launched): a keeper the update let go of is kept again, and takes what its holder kept meanwhile and what comes after, once each', async () => {
     const { m1, claude, hc } = await runOne()
     await update(m1, [claude])

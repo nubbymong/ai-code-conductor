@@ -251,8 +251,9 @@ export async function releaseHeldTerminalsForUpdate(choice: UpdateChoice = {}): 
 /**
  * aicc_planning#514: the update dialog's count. How many of the tabs the
  * renderer names (its open local tabs, by kind) an app update now would keep
- * running and show again in the new version, by the rule the update lets go
- * of held sessions by (the manager's tabsKeptThroughUpdate). Counts only.
+ * running and show again in the new version, by the update's own rule: what
+ * it lets go of, and what it leaves running for the next start to keep again
+ * (the manager's tabsKeptThroughUpdate). Counts only.
  * None when the helper was never switched on this run. Lets go of nothing.
  */
 export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCounts {

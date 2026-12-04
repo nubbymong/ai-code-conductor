@@ -686,6 +686,13 @@ const lastLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).fi
 const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? ''
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+/** A session an app update with Save sessions leaves running, and the tab
+ *  (`label`) it is shown under (SessionHelperManager keptThroughUpdate says
+ *  each kind). `forTab`: the next start shows it in that tab. */
+type UpdateKeep =
+  | { how: 'release'; sid: string; label: string; forTab: boolean; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }
+  | { how: 'keptForTab' | 'runsOn'; sid: string; label: string; forTab: true }
+
 /** A session kept for its restored tab (SessionHelperManager keptForTabs). */
 interface KeptForTab {
   kept: KeptRecord
@@ -2089,7 +2096,10 @@ export class SessionHelperManager implements MachinesSource {
     // B1f: each connection that takes hook events lets go by a detach, which
     // the update waits for (endsForUpdate): its later events wait in its holder.
     const lets: Promise<void>[] = []
-    for (const { sid, w, keeps, record } of this.updateKeeps(saved)) {
+    const leaves = this.keptThroughUpdate(saved)
+    for (const k of leaves) {
+      if (k.how !== 'release') continue
+      const { sid, w, keeps, record } = k
       // An agent session's record is written before it is let go of: one
       // that cannot be recorded is left to the kill, which ends it.
       const kept = keeps ? this.recordKept(sid, w.label, keeps.kind, w.launchShape, keeps.hooks) : undefined
@@ -2111,8 +2121,7 @@ export class SessionHelperManager implements MachinesSource {
     // That is what the user chose with Save; only "Close sessions" ends it here.
     const ends: Promise<unknown>[] = []
     let leftRunning = 0
-    for (const [sid, r] of new Map([...this.reclaimed, ...this.adoptable])) {
-      if (this.live.has(sid) || heldIdKind(sid) !== 'plain') continue
+    for (const [sid, r] of this.keptWithNoTerminal()) {
       if (restorable !== null) {
         leftRunning++
         this.deps.log(`[session-helper] ${sid}: kept with no tab showing it; left running through the update, for the next start to keep again`)
@@ -2136,31 +2145,72 @@ export class SessionHelperManager implements MachinesSource {
     const tail = restorable === null
       ? `the sessions were discarded, so ${ends.length} kept terminal(s) are ended`
       : `${leftRunning} kept terminal(s) are left running`
-    this.deps.log(`[session-helper] an app update: ${n - agents} held terminal(s) are let go of, for the new version to show again${agents > 0 ? `, and ${agents} agent session(s) are let go of with their CLIs running, recorded for the next start` : ''}; ${tail}`)
+    // An agent session kept for its restored tab not shown stays kept: the
+    // next start keeps it for its tab again (keptAtStart).
+    const forTabs = leaves.filter((k) => k.how === 'keptForTab').length
+    this.deps.log(`[session-helper] an app update: ${n - agents} held terminal(s) are let go of, for the new version to show again${agents > 0 ? `, and ${agents} agent session(s) are let go of with their CLIs running, recorded for the next start` : ''}; ${tail}${forTabs > 0 ? `; ${forTabs} agent session(s) kept for their tabs stay kept for the next start` : ''}`)
     this.changed()
     return n
   }
 
   /**
-   * The held sessions an app update lets go of (releaseForUpdate's rule, and
-   * the update dialog's count's: tabsKeptThroughUpdate): on Windows and not
-   * quitting, each terminal through a holder that release() would let go of
-   * now (HelperPty.releasable), a plain or partner terminal, or an agent
-   * session whose routes an update keeps (keepable), when its holder has a
-   * record and its tab (a partner's is its session's) is `saved`. Reads only.
+   * Every session an app update with Save sessions leaves running, each with
+   * the tab it is shown under: releaseForUpdate goes by it, and so does the
+   * update dialog's count (tabsKeptThroughUpdate, aicc_planning#514), so the
+   * two cannot part. On Windows and not quitting; a tab (a partner's is its
+   * session's) counts as saved when `saved` says so. Three kinds:
+   *
+   * - `release`: a terminal of this run through a holder that release() would
+   *   let go of now (HelperPty.releasable): a plain or partner terminal, or an
+   *   agent session whose routes an update keeps (keepable), its holder with a
+   *   record. `forTab`: the next start shows it in its tab, which for an agent
+   *   session needs its provider's take-over wired (deps.takeOver), because
+   *   the next start ends any other (keptAtStart).
+   * - `keptForTab`: an agent session the last update kept for its restored
+   *   tab, not taken over yet (keptForTabs; its tab is not shown). The update
+   *   does not reach it: its keeper lets go (B1f) or drops at the exit, and
+   *   the next start keeps it for its tab again, with the agent sessions'
+   *   setting on and its provider's take-over wired (keptAtStart).
+   * - `runsOn`: a plain or partner terminal kept with no terminal of this run
+   *   showing it (keptWithNoTerminal). The update does not reach it either:
+   *   it runs on past the exit, and the next start keeps it again for the tab
+   *   it is bound to (section B3).
+   *
+   * Reads only.
    */
-  private updateKeeps(saved: (tab: string) => boolean): Array<{ sid: string; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }> {
-    const out: Array<{ sid: string; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }> = []
+  private keptThroughUpdate(saved: (tab: string) => boolean): UpdateKeep[] {
+    const out: UpdateKeep[] = []
     if (this.os !== 'windows' || this.quitting) return out
+    const savedTab = (label: string) => saved(parentOfPartnerPtyId(label) ?? label)
     for (const [sid, w] of this.live) {
       if (!w.throughHelper || !w.releasable) continue
       const kind = heldIdKind(sid)
       const keeps = kind === 'agent' ? this.keepable(w) : null
       if (kind !== 'plain' && !keeps) continue
       const record = w.heldRecord
-      const tab = parentOfPartnerPtyId(w.label) ?? w.label
-      if (!record || !saved(tab)) continue
-      out.push({ sid, w, keeps, record })
+      if (!record || !savedTab(w.label)) continue
+      out.push({ how: 'release', sid, label: w.label, forTab: !keeps || this.deps.takeOver?.[keeps.kind] === true, w, keeps, record })
+    }
+    for (const [sid, e] of this.keptForTabs) {
+      if (!this.agentsOn || this.deps.takeOver?.[e.kept.provider] !== true || !savedTab(e.kept.label)) continue
+      out.push({ how: 'keptForTab', sid, label: e.kept.label, forTab: true })
+    }
+    for (const [sid, r] of this.keptWithNoTerminal()) {
+      const label = this.appIdOf(r)
+      if (savedTab(label)) out.push({ how: 'runsOn', sid, label, forTab: true })
+    }
+    return out
+  }
+
+  /** The plain and partner terminals kept with no terminal of this run
+   *  showing them (one a crash left, one Re-attach opened a tab for, one an
+   *  earlier reclaim() kept), by session id: an update's kill does not reach
+   *  them (releaseForUpdate, keptThroughUpdate). */
+  private keptWithNoTerminal(): Map<string, HolderRecord> {
+    const out = new Map<string, HolderRecord>()
+    for (const [sid, r] of new Map([...this.reclaimed, ...this.adoptable])) {
+      if (this.live.has(sid) || heldIdKind(sid) !== 'plain') continue
+      out.set(sid, r)
     }
     return out
   }
@@ -2168,18 +2218,18 @@ export class SessionHelperManager implements MachinesSource {
   /**
    * aicc_planning#514: the tabs, of `tabs`, whose own session (not a partner
    * terminal beside it) an app update now would keep running for the next
-   * version to show again: the update dialog's count, by releaseForUpdate's
-   * rule (updateKeeps), each of `tabs` taken as saved, as Save sessions
-   * saves it before the install. An agent session counts only where its
-   * provider's take-over is wired (deps.takeOver), because the next start
-   * ends any other (keptAtStart). Lets go of nothing, writes nothing, and
+   * version to show in that tab: the update dialog's count. Each of `tabs` is
+   * taken as saved, as Save sessions saves it before the install, and the
+   * rule is the update's own (keptThroughUpdate): a terminal it lets go of,
+   * an agent session kept for a restored tab not shown yet, and a terminal
+   * kept with no tab of this run showing it, each only where the next start
+   * shows it in its tab (`forTab`). Lets go of nothing, writes nothing, and
    * leaves the update path as it is.
    */
   tabsKeptThroughUpdate(tabs: ReadonlySet<string>): Set<string> {
     const out = new Set<string>()
-    for (const { w, keeps } of this.updateKeeps((tab) => tabs.has(tab))) {
-      if (keeps && this.deps.takeOver?.[keeps.kind] !== true) continue
-      if (tabs.has(w.label)) out.add(w.label)
+    for (const k of this.keptThroughUpdate((tab) => tabs.has(tab))) {
+      if (k.forTab && tabs.has(k.label)) out.add(k.label)
     }
     return out
   }
