@@ -64,11 +64,13 @@ export const STRIP_MIDDLE_ROW_CLASS = 'flex items-center gap-2 flex-initial min-
  * The context meter in the text row (PR 763 fix round 9): its wrapper draws
  * no box of its own (`contents`), so its track and its percentage are items
  * of the row. The track is the one item there that may shrink, from 64 px to
- * 24 px (`min-w-6`), before the row is cut; the percentage beside it, and
- * every other item, keeps its width.
+ * 48 px (`min-w-12`), before the row is cut; the percentage beside it, and
+ * every other item, keeps its width. planning #525: the floor was 24 px; the
+ * approved meter design keeps the bar at 48 px or more, so a share of the
+ * auto-compact level still reads as a bar when the strip is tight.
  */
 export const STRIP_CONTEXT_CLASS = 'contents'
-export const STRIP_CONTEXT_TRACK_CLASS = 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden'
+export const STRIP_CONTEXT_TRACK_CLASS = 'w-16 min-w-12 h-1.5 rounded-full overflow-hidden'
 export const STRIP_CONTEXT_PCT_CLASS = 'tabular-nums shrink-0'
 
 /**

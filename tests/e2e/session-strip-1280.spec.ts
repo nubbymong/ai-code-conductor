@@ -290,9 +290,10 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.rowScroll, 'nothing in the row is cut').toBeLessThanOrEqual(now.rowClient + 1)
     expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
     expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
-    // It is the context track that gave way, and only down to its 24 px.
+    // It is the context track that gave way, and only down to its floor:
+    // 48 px since planning #525 (the approved meter design), 24 px before.
     expect(now.trackWidth).toBeLessThan(64)
-    expect(now.trackWidth).toBeGreaterThanOrEqual(24)
+    expect(now.trackWidth).toBeGreaterThanOrEqual(48)
   })
 
   test('with room to spare nothing gives way: the context track at 64 px, the note whole', async () => {

@@ -254,7 +254,8 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
    * this pins the classes; tests/e2e/session-strip-1280.spec.ts measures
    * them in the real app at 1280x768. Red on 38e0edcb. Since PR 763 fix
    * round 10 the row is the text row inside the strip's telemetry, and the
-   * meters follow it there (the next case).
+   * meters follow it there (the next case). planning #525: the track gives
+   * way only down to 48 px (`min-w-12`, the approved meter design), not 24.
    */
   it('at 1280 px: the note keeps three characters, the row is gap-2, and only the context track may shrink in the row', () => {
     helperTab({ inputTokens: 500, contextWindowSize: 1_000_000, contextPercent: 0, costUsd: 0.5159, linesAdded: 0, totalDurationMs: 77_000, usageBuckets: [], remoteUsageNotShown: 'no-reading', modelName: 'Opus 5.5' })
@@ -276,7 +277,8 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(ctx).not.toBeNull()
     expect(ctx.classList.contains('contents')).toBe(true)
     const [track, pct] = [...ctx.children] as HTMLElement[]
-    for (const c of ['w-16', 'min-w-6']) expect(track.classList.contains(c), c).toBe(true)
+    for (const c of ['w-16', 'min-w-12']) expect(track.classList.contains(c), c).toBe(true)
+    expect(track.classList.contains('min-w-6')).toBe(false)
     expect(track.classList.contains('shrink-0')).toBe(false)
     expect(pct.textContent).toBe('0%')
     expect(pct.classList.contains('shrink-0')).toBe(true)
