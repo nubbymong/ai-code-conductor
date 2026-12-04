@@ -4,7 +4,7 @@ import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
-import { evalIf, type GhaContext } from '../../helpers/gha-expr'
+import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
@@ -74,14 +74,18 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
     expect(job['runs-on']).toBe('${{ matrix.runner }}')
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(Object.keys(job.strategy?.matrix ?? {})).toEqual(['include'])
-    expect(legs().map((e) => e.leg)).toEqual(['linux-x64'])
+    expect(legs().map((e) => e.leg)).toEqual(['linux-x64', 'linux-arm64'])
+    // 2.1.3-beta.29 (plan section 5.7, step L5.4): arm64 Linux on GitHub's own arm64 runner, built natively.
+    expect(legs().find((e) => e.leg === 'linux-arm64')).toMatchObject({ runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-musl', arch: 'aarch64' })
     expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e'])
   })
 
   it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
     expect(legs().length).toBeGreaterThan(0)
     for (const e of legs()) {
-      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'row', 'runner', 'target'])
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'review_codex', 'row', 'runner', 'target'])
+      // How its review check runs (plan section 5.7): the stand-in, or real-ci.
+      expect(['stand-in', 'real-ci'], e.leg).toContain(e.review_codex)
       const row = hostHelperRowById(e.row)
       expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
       // The host's own `uname -m` answer the leg expects is one its row takes.
@@ -311,7 +315,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
   // review on the machine, after the device check, never beside it. Its
   // caller is real Claude Code 2.1.332 (plan 6.3's CI line), the one install
   // the paste check runs, made before the machine is added and Checked.
-  it('then runs the review check: its own live file, retries off, the stand-in Codex the rc step put on the login PATH, its own report that must show a pass', () => {
+  it('then runs the review check: its own live file, retries off, the Codex its entry names (the stand-in the rc step put on the login PATH, or on a real-ci entry the installed one), its own report that must show a pass', () => {
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     const rc = step('Give the account rc files')
     expect(String(rc.run)).toContain('cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"')
@@ -323,7 +327,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-review.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
-    expect(run.env?.REMOTE_REVIEW_CODEX).toBe('stand-in')
+    // 2.1.3-beta.29 (plan section 5.7): the entry's mode, stand-in on linux-x64 and real-ci on linux-arm64.
+    expect(run.env?.REMOTE_REVIEW_CODEX).toBe('${{ matrix.review_codex }}')
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_REVIEW_CODEX, { matrix: e })]))).toEqual({ 'linux-x64': 'stand-in', 'linux-arm64': 'real-ci' })
     expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the review check when no test ran')
@@ -337,11 +343,14 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_FAKE_CLI', 'REMOTE_REVIEW_CODEX', 'REMOTE_REVIEW_CLAUDE']) expect(read('tests/live/remote-review.live.ts')).toContain(v)
   })
 
-  it('the review check\'s caller is the real Claude Code the job installed once, not the fake CLI, pointed at P11\'s model stand-in by the rc step\'s env file', () => {
+  it('the review check\'s caller is the real Claude Code the job installed once, not the fake CLI, pointed at P11\'s model stand-in by the rc step\'s env file (a real-ci entry\'s step 6 asks through the fake CLI\'s tab)', () => {
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     const run = step('Run the review check on the machine')
     expect(run.env?.REMOTE_REVIEW_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
-    expect(run.env?.REMOTE_HELPER_FAKE_CLI).toBeUndefined()
+    // 2.1.3-beta.29 (plan section 5.7): the fake CLI on a real-ci entry only, empty on every other.
+    const fake = run.env?.REMOTE_HELPER_FAKE_CLI
+    expect(fake).toBe("${{ matrix.review_codex == 'real-ci' && 'helper/target/remote-helper-e2e/aicc-fake-cli' || '' }}")
+    for (const e of legs()) expect(evalValue(fake, { matrix: e }), e.leg).toBe(e.review_codex === 'real-ci' ? 'helper/target/remote-helper-e2e/aicc-fake-cli' : '')
     // One install of Claude Code in the job, the paste check's, before the machine is added and Checked.
     // 2.1.3-beta.25 plan phase 5: and one of Codex, the paste check's Codex case's (below).
     expect(names().filter((n) => /^Install Claude Code/.test(n))).toHaveLength(1)
@@ -355,6 +364,52 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain("const ENV_FILE = '.aicc-e2e-paste-env'")
     expect(live).toContain("req('../../helper/probes/p11-model-stand-in.cjs')")
     expect(live).toContain("from './review-tool-host'")
+  })
+
+  // 2.1.3-beta.29 (plan section 5.7, step L5.4; decided, plan Q6): on a
+  // real-ci entry the review check runs the real Codex the job installed,
+  // against P11's model stand-in, and only the review check sees it there.
+  it('on a real-ci entry puts the installed Codex on the login PATH for the review check alone: after the device check\'s verdict, and the stand-in back after the review check\'s verdict, before the paste check', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const swap = step('Put the installed Codex on the login PATH for the review check')
+    const restore = step('Put the stand-in Codex back on the login PATH after the review check')
+    // Both whenever the review check runs, on a real-ci entry only.
+    const cond = "${{ !cancelled() && matrix.review_codex == 'real-ci' }}"
+    expect(swap.if).toBe(cond)
+    expect(restore.if).toBe(cond)
+    expect(step('Run the review check on the machine').if).toBe('${{ !cancelled() }}')
+    for (const e of legs()) for (const s of [swap, restore]) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${String(s.name)}`).toBe(e.review_codex === 'real-ci')
+    // The swap: after the device check's verdict, before the review check.
+    expect(at('Put the installed Codex on the login PATH')).toBeGreaterThan(at('Fail a run in which no test ran'))
+    expect(at('Run the review check on the machine')).toBeGreaterThan(at('Put the installed Codex on the login PATH'))
+    // The restore: after the review check's verdict, before the paste check.
+    expect(at('Put the stand-in Codex back on the login PATH')).toBeGreaterThan(at('Fail the review check when no test ran'))
+    expect(at('Run the clipboard paste check on the machine')).toBeGreaterThan(at('Put the stand-in Codex back on the login PATH'))
+    // The swap links the login PATH's codex to the installed one, and a login shell runs it, here and over the key sshd.
+    expect(swap.env).toEqual({ CODEX_BIN: '${{ runner.temp }}/rh-codex/bin/codex' })
+    expect(swap.env?.CODEX_BIN).toBe(step('Run the clipboard paste check on the machine').env?.REMOTE_PASTE_CODEX)
+    const sw = String(swap.run).split('\n').map((l) => l.trim())
+    expect(sw).toContain('set -euo pipefail')
+    expect(sw.indexOf('ln -s "$CODEX_BIN" "$HOME/aicc-e2e-bin/codex"')).toBeGreaterThan(sw.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"'))
+    expect(sw.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"')).toBeGreaterThan(0)
+    expect(String(swap.run)).toContain('[ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ]')
+    expect(String(swap.run)).toContain('[ "$ssh_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ]')
+    // The restore takes the link away first (a copy through it would overwrite the installed Codex), then puts the stand-in back and checks it is the file the rc step put there.
+    const re = String(restore.run).split('\n').map((l) => l.trim())
+    expect(re).toContain('set -euo pipefail')
+    expect(re.indexOf('cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"')).toBeGreaterThan(re.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"'))
+    expect(re.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"')).toBeGreaterThan(0)
+    expect(String(restore.run)).toContain('cmp -s helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"')
+    expect(String(restore.run)).toContain('[ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ]')
+    // Neither installs anything or signs anything in: the live file signs its own home in, on standard input.
+    for (const s of [swap, restore]) expect(String(s.run)).not.toMatch(/\bnpm\b|with-api-key/)
+    const live = read('tests/live/remote-review.live.ts')
+    expect(live).toContain("if (kind !== 'stand-in' && kind !== 'real' && kind !== 'real-ci')")
+    expect(live).toContain('OPENAI_BASE_URL: standInBase')
+    expect(live).toContain('env: codexRunEnv,')
+    expect(live).toContain('login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`sk-e2e-${randomBytes(16).toString(\'hex\')}\\n`))')
+    expect(live).toContain("const responsesSince = (from: number) => modelEvents.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/responses')")
+    expect(live).toContain("if (codexKind !== 'stand-in') fakeCli = need('REMOTE_HELPER_FAKE_CLI')")
   })
 
   // 2.1.3-beta.21 (plan block 5.3's CI line, ADR-032): a picture into a
@@ -401,9 +456,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
 
   // 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): the paste
   // check's Codex case runs a real Codex 0.157.1, installed into a prefix of
-  // its own with scripts off and named by path, never on the login PATH (the
+  // its own with scripts off and named by path, never on the login PATH
+  // except between the swap and restore steps on a `real-ci` entry (the
   // review check's stand-in Codex stays there).
-  it('the paste check\'s Codex case: real Codex 0.157.1 with scripts off into its own prefix, named to the check by path, never put on the login PATH', () => {
+  it('the paste check\'s Codex case: real Codex 0.157.1 with scripts off into its own prefix, named to the check by path, never put on the login PATH except between the swap and restore steps on a `real-ci` entry', () => {
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     const install = step('Install Codex 0.157.1 into its own prefix')
     expect(String(install.run).trim()).toBe('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')

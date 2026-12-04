@@ -17,6 +17,22 @@
  *     check runs it too), answering probe P11's model stand-in on this
  *     runner's loopback (helper/probes/p11-model-stand-in.cjs, its scripted
  *     review turn);
+ *   - from 2.1.3-beta.29 (plan section 5.7), the job's `real-ci` legs
+ *     (linux-arm64): the REAL Codex 0.157.1 the job installed, which two
+ *     steps of the job put on the login PATH around this check and take off
+ *     again (REMOTE_REVIEW_CODEX=real-ci). It answers probe P11's model
+ *     stand-in on this runner's loopback: its run environment is the
+ *     machine's (hostRunEnv) plus CODEX_HOME, a Codex home of the run's own
+ *     in the run's host folder signed in with a made-up key on standard
+ *     input, and OPENAI_BASE_URL, the stand-in's address (the review's argv
+ *     passes --ignore-user-config, so no config.toml can name it). PV1 and
+ *     step 6 run it there, step 6 asked as on a host line (the fake CLI's
+ *     tab and this file's own call: the stand-in Codex's records, which the
+ *     Claude Code caller's checks read, are not written by a real Codex),
+ *     and step 7 runs real Claude Code as in CI. A pass proves the real
+ *     Codex runs the review's argv through the helper's run mode with no
+ *     terminal, its turn reaching the model, its events read, and PV2's
+ *     host read; not a signed-in account's own model answering a review;
  *   - a host line (Rocky, the Pi), from a test PC with ssh and that job's
  *     artifact, with the real Codex installed and signed in in the tester
  *     login (REMOTE_REVIEW_CODEX=real). There the review is asked by the
@@ -32,10 +48,11 @@
  * What it takes, from the environment (no secret anywhere):
  *   REMOTE_HELPER_HOSTS, REMOTE_HELPER_BIN, REMOTE_HELPER_MANIFEST
  *                            as the device check takes them
- *   REMOTE_REVIEW_CODEX      `stand-in` (CI) or `real` (a host line)
- *   REMOTE_REVIEW_CLAUDE     with `stand-in`: the absolute path of Claude Code
- *                            2.1.332 on the host, which must be this computer
- *   REMOTE_HELPER_FAKE_CLI   with `real`: the fake CLI, as the device check takes it
+ *   REMOTE_REVIEW_CODEX      `stand-in` (CI), `real-ci` (a CI leg with the real
+ *                            Codex, 2.1.3-beta.29) or `real` (a host line)
+ *   REMOTE_REVIEW_CLAUDE     with `stand-in` or `real-ci`: the absolute path of
+ *                            Claude Code 2.1.332 on the host, which must be this computer
+ *   REMOTE_HELPER_FAKE_CLI   with `real` or `real-ci`: the fake CLI, as the device check takes it
  *   REMOTE_HELPER_NEVER      hosts to refuse, beside the hosts file's "never"
  *                            (./never-hosts.ts; not needed on a GitHub-hosted
  *                            runner checking its own sshd)
@@ -64,7 +81,8 @@
  *      computer's review-diff.ts for one fixture repository made the same on
  *      both (modes working, range and paths), and its bound holds (a change
  *      and files over 512 KB refused, never cut).
- *   5. Both passed: on a host line (REMOTE_REVIEW_CODEX=real) it prints the
+ *   5. Both passed: on a host line (REMOTE_REVIEW_CODEX=real) and a `real-ci`
+ *      leg it prints the
  *      REMOTE_REVIEW_PROVEN entry to set for the machine's architecture (the
  *      Codex and git versions they passed with), for the commit that records
  *      the PASS in helper/probes/README.md; with the stand-in it prints none
@@ -150,7 +168,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'child_process'
-import { createHash } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { createRequire } from 'module'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -258,7 +276,11 @@ let target: SshTarget
 let helper: BundledLinuxHelper
 let fakeCli = ''
 let claude = ''
-let codexKind: 'stand-in' | 'real'
+let codexKind: 'stand-in' | 'real' | 'real-ci'
+/** real-ci (2.1.3-beta.29, plan section 5.7): the run's own Codex home on the
+ *  host, in the run's host folder, and the model stand-in's address there. */
+let codexHome = ''
+let standInBase = ''
 const modelEvents: ModelEvent[] = []
 let standIn: { listen(): Promise<number>; close(): Promise<void> } | undefined
 let standInAt: Promise<number> | undefined
@@ -280,6 +302,15 @@ function standInEnv(port: number): Record<string, string> {
   }
 }
 let envFileWritten = false
+/** Every Codex run's environment: the machine's (hostRunEnv); on a `real-ci`
+ *  leg, plus the run's own Codex home and the model stand-in as the endpoint
+ *  (no key in it: the home is signed in on standard input). */
+function codexRunEnv(m: RemoteMachineRecord): Record<string, string> {
+  if (codexKind !== 'real-ci') return hostRunEnv(m)
+  return { ...hostRunEnv(m), CODEX_HOME: codexHome, OPENAI_BASE_URL: standInBase }
+}
+/** The model stand-in's requests on Codex's API (the Responses API) since event `from`. */
+const responsesSince = (from: number) => modelEvents.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/responses')
 /** What the tool host here saw of the tab's tool stream (CI). */
 const toolHost = newToolHostSeen()
 /** Every program this computer started for the run's execs: ssh only. */
@@ -368,7 +399,7 @@ function deps(over: Partial<RemoteReviewDeps> = {}): RemoteReviewDeps {
     machine: (did) => machines.list().find((m) => m.did === did) ?? null,
     read: (m, input) => readHostReviewMaterial(ctx(), m, input),
     run: (m, spec, input, timeoutMs, signal) => runOnHost(ctx(), m, spec, input, timeoutMs, signal),
-    env: hostRunEnv,
+    env: codexRunEnv,
     registry,
     launchRefusal: () => null,
     reviewer: () => codexRemoteReview,
@@ -528,16 +559,15 @@ beforeAll(async () => {
   const never = checkTarget(target.host, { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   const kind = need('REMOTE_REVIEW_CODEX')
-  if (kind !== 'stand-in' && kind !== 'real') throw new Error('REMOTE_REVIEW_CODEX is `stand-in` or `real`')
+  if (kind !== 'stand-in' && kind !== 'real' && kind !== 'real-ci') throw new Error('REMOTE_REVIEW_CODEX is `stand-in`, `real-ci` or `real`')
   codexKind = kind
-  if (codexKind === 'stand-in') {
-    // Real Claude Code asks for the review, against the model stand-in on this computer's loopback.
-    if (target.host !== '127.0.0.1' && target.host !== 'localhost') throw new Error('with REMOTE_REVIEW_CODEX=stand-in this check runs against this computer\'s own sshd only: the model stand-in Claude Code asks listens on its loopback')
+  if (codexKind !== 'real') {
+    // Real Claude Code (and on a real-ci leg the real Codex) answers the model stand-in on this computer's loopback.
+    if (target.host !== '127.0.0.1' && target.host !== 'localhost') throw new Error(`with REMOTE_REVIEW_CODEX=${codexKind} this check runs against this computer's own sshd only: the model stand-in listens on its loopback`)
     claude = need('REMOTE_REVIEW_CLAUDE')
     if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_REVIEW_CLAUDE is the absolute path of Claude Code on the host')
-  } else {
-    fakeCli = need('REMOTE_HELPER_FAKE_CLI')
   }
+  if (codexKind !== 'stand-in') fakeCli = need('REMOTE_HELPER_FAKE_CLI')
   // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
   const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
@@ -552,9 +582,16 @@ beforeAll(async () => {
   const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-pv.XXXXXXXX") && mkdir "$d/repo" "$d/big" "$d/config" && echo "$d"')
   hostDir = up.out.trim().split('\n').pop() ?? ''
   if (!/^\/[A-Za-z0-9._/-]+\/aicc-pv\.[A-Za-z0-9]+$/.test(hostDir)) throw new Error(`the host folder was not made: ${up.err}`)
-  if (codexKind === 'real') {
+  if (codexKind !== 'stand-in') {
     const put = sshRun(`umask 077; cat > ${q(`${hostDir}/aicc-fake-cli`)} && chmod 700 ${q(`${hostDir}/aicc-fake-cli`)} && echo PUT-OK`, fs.readFileSync(fakeCli))
     if (!put.out.includes('PUT-OK')) throw new Error(`the fake CLI was not written on the host: ${put.err}`)
+  }
+  if (codexKind === 'real-ci') {
+    // The run's own Codex home (signed in before PV1) and the model stand-in, started now.
+    codexHome = `${hostDir}/codex-home`
+    const made = sshRun(`umask 077; mkdir ${q(codexHome)} && echo MADE-OK`)
+    if (!made.out.includes('MADE-OK')) throw new Error(`the run's Codex home was not made on the host: ${made.err}`)
+    standInBase = `http://127.0.0.1:${await standInPort()}/v1`
   }
 }, 120_000)
 
@@ -577,8 +614,9 @@ afterAll(async () => {
   // One line each, for a host line's operator.
   console.log(`PV1 RESULT: ${passed.pv1 ? 'PASS' : 'FAIL'}`)
   console.log(`PV2 RESULT: ${passed.pv2 ? 'PASS' : 'FAIL'}`)
-  if (codexKind === 'real' && proof && machine) {
+  if (codexKind !== 'stand-in' && proof && machine) {
     console.log(`REMOTE_REVIEW_PROVEN entry to set (src/main/codex-review-remote.ts), in the commit that records this PASS: ${machine.arch}: Object.freeze({ codex: '${proof.codex}', git: '${proof.git}' }),`)
+    if (codexKind === 'real-ci') console.log('Its basis (real-ci): the real Codex against the model stand-in on this runner\'s loopback, signed in with a made-up key; not a signed-in account\'s own model.')
   }
 })
 
@@ -604,6 +642,15 @@ function standInRuns(): string[] {
 function standInRecordOf(file: string): Record<string, unknown> {
   const r = sshRun(`cat ${STAND_IN_RUNS}/${q(file)}`)
   return JSON.parse(r.out.trim().split('\n').pop() ?? '{}') as Record<string, unknown>
+}
+
+/** real-ci: the run's Codex home signed in with a key made up for this run
+ *  (no secret: the model stand-in takes any), given to `codex login` on
+ *  standard input only, never in a variable, an argument or a file of ours. */
+function signInCodexHome(codex: string): void {
+  const login = sshRun(`CODEX_HOME=${q(codexHome)} ${q(codex)} login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`sk-e2e-${randomBytes(16).toString('hex')}\n`))
+  note('codex-sign-in', login.out.trim())
+  if (login.out.trim() !== 'login=0') throw new Error(`the made-up key's sign-in of the run's Codex home failed on the host: ${login.out} ${login.err}`)
 }
 
 describe('a review on the machine a remote session runs on', () => {
@@ -657,8 +704,14 @@ describe('a review on the machine a remote session runs on', () => {
     const args = codexRemoteReview.args(choice)
     if (!Array.isArray(args)) throw new Error((args as { refused: string }).refused)
     const prompt = 'PV1 probe: this request carries no change. Reply with one short sentence that says so.\n'
-    const run = await runOnHost(ctx(), machine, { argv: [machine.codex!.path, ...args], cwd: `${hostDir}/repo`, env: hostRunEnv(machine) }, prompt, 300_000)
+    // real-ci: the run's Codex home signed in with a made-up key, made now and
+    // given on standard input only, by the Codex the Check found.
+    if (codexKind === 'real-ci') signInCodexHome(machine.codex!.path)
+    const runsBefore = codexKind === 'real-ci' ? standInRuns() : []
+    const from = modelEvents.length
+    const run = await runOnHost(ctx(), machine, { argv: [machine.codex!.path, ...args], cwd: `${hostDir}/repo`, env: codexRunEnv(machine) }, prompt, 300_000)
     note('pv1-run', { outcome: run.outcome, failure: run.failure, stderr: run.stderr.slice(-2000), stdoutBytes: run.stdout.length })
+    if (codexKind === 'real-ci') note('pv1-model-requests', responsesSince(from).map(({ t, path: p, kind, run: r, tools }) => ({ t, path: p, kind, run: r, tools })))
     expect(run.failure).toBeUndefined()
     expect(run.outcome).toEqual({ code: 0, signal: null, timeout: false, cut: false })
     const out = codexRemoteReview.readOutput(run.stdout)
@@ -678,6 +731,11 @@ describe('a review on the machine a remote session runs on', () => {
       expect([ids.pgrp, ids.session]).toEqual([rec.pid, rec.pid])
       expect((rec.parent as string[]).slice(1, 2)).toEqual(['run'])
       expect(String((rec.parent as string[])[0])).toMatch(/\/aicc-helper$/)
+    }
+    if (codexKind === 'real-ci') {
+      // The real Codex ran: its turn reached the model stand-in, and no stand-in Codex record was written.
+      expect(responsesSince(from).length, 'the real Codex sent no request to the model stand-in').toBeGreaterThanOrEqual(1)
+      expect(standInRuns().filter((f) => !runsBefore.includes(f)), 'the stand-in Codex ran, not the real one').toEqual([])
     }
     passed.pv1 = true
   }, 420_000)
@@ -757,7 +815,7 @@ describe('a review on the machine a remote session runs on', () => {
     expect(git).toMatch(/^\d+\.\d+(\.\d+){0,2}$/)
     proof = { codex: version, git }
     // Only the real Codex proves a host kind: a stand-in run prints no entry.
-    const entry = codexKind === 'real' ? `${machine.arch}: Object.freeze({ codex: '${version}', git: '${git}' }),` : null
+    const entry = codexKind !== 'stand-in' ? `${machine.arch}: Object.freeze({ codex: '${version}', git: '${git}' }),` : null
     note('proven-entry', entry ?? 'none: a stand-in run proves no Codex')
     // The host holds nothing of it: no file of the probes beside the device folders.
     const left = sshRun('ls -A "$HOME/.aicc" 2>/dev/null')
@@ -940,7 +998,9 @@ async function reviewAskedByClaudeCode(id: string): Promise<void> {
  * A host line (REMOTE_REVIEW_CODEX=real), as phase 6 shipped it: the fake CLI
  * as the tab's program and this file's own call through the session's relay,
  * since the model stand-in real Claude Code would ask listens on the test
- * PC's loopback, which the host cannot reach.
+ * PC's loopback, which the host cannot reach. A `real-ci` leg asks the same
+ * way (the Claude Code caller's checks read the stand-in Codex's records),
+ * and reads that the review's real Codex reached the model stand-in.
  */
 async function reviewAskedByFakeCaller(id: string): Promise<void> {
   const remotePath = `${hostDir}/repo`
@@ -958,6 +1018,7 @@ async function reviewAskedByFakeCaller(id: string): Promise<void> {
     const mcp = JSON.parse(sshRun(`cat "${plan.helper.folder}/mcp.json"`).out) as { mcpServers: { conductor: { command: string; args: string[] } } }
     relay = new Relay(mcp.mcpServers.conductor)
     const before = spawned.length
+    const from = modelEvents.length
     relay.send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'codex_review', arguments: { mode: 'working', effort: 'low', timeoutSeconds: 300 } } })
     await until('the review\'s answer', () => relay!.answers.some((a) => a.id === 7), 360_000)
     const answer = relay.answers.find((a) => a.id === 7)!
@@ -971,6 +1032,12 @@ async function reviewAskedByFakeCaller(id: string): Promise<void> {
     expect(spawned.slice(before).every((p) => /^ssh(\.exe)?$/i.test(p)), spawned.slice(before).join(', ')).toBe(true)
     expect(spawned.length - before).toBeGreaterThanOrEqual(2)
     expect(served).toEqual([{ id, provider: 'claude' }])
+    if (codexKind === 'real-ci') {
+      // The review's real Codex sent its turn to the model stand-in.
+      const asked = responsesSince(from)
+      note('review-model-requests', asked.map(({ t, path: p, kind, run: r, tools }) => ({ t, path: p, kind, run: r, tools })))
+      expect(asked.length, 'the review\'s real Codex sent no request to the model stand-in').toBeGreaterThanOrEqual(1)
+    }
   } finally {
     await relay?.end()
     pty.kill()
@@ -1001,7 +1068,7 @@ async function claudeReviewOnTheMachine(id: string): Promise<void> {
   const remotePath = `${hostDir}/repo`
   let m: RemoteMachineRecord = machine
   let env: (r: RemoteMachineRecord) => Record<string, string> = hostRunEnv
-  if (codexKind === 'stand-in') {
+  if (codexKind !== 'real') {
     const port = await standInPort()
     const configDir = `${hostDir}/claude-review-config`
     const made = sshRun(`umask 077; mkdir -p ${q(configDir)} && echo MADE-OK`)
@@ -1029,7 +1096,7 @@ async function claudeReviewOnTheMachine(id: string): Promise<void> {
     // This computer started nothing for the review but ssh (the host read and the run).
     expect(spawned.slice(before).every((p) => /^ssh(\.exe)?$/i.test(p)), spawned.slice(before).join(', ')).toBe(true)
     expect(spawned.length - before).toBeGreaterThanOrEqual(2)
-    if (codexKind === 'stand-in') {
+    if (codexKind !== 'real') {
       // What reached the model is what Claude Code on the machine sent: the
       // review's prompt, naming the run; the review is the stand-in's answer.
       const asked = modelEvents.slice(from).filter((e) => e.ev === 'request' && e.run === CLAUDE_REVIEW_RUN)

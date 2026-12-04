@@ -1905,7 +1905,8 @@ jobs:
   # ADR-032 R4) the paste check also runs a REAL Codex 0.157.1 tab through
   # the helper, installed here into a prefix of its own (as the paste-e2e job
   # installs it) and named to the check by path, never put on the login PATH
-  # (the review check's stand-in Codex stays there): its launch asks for the
+  # except between the swap and restore steps on a `real-ci` entry (the
+  # review check's stand-in Codex stays there): its launch asks for the
   # session's data-control socket, Codex reads the picture through it, and
   # the turn on /v1/responses carries the picture by its decoded RGBA. From
   # planning #498 it then runs tests/live/remote-restart.live.ts on the key
@@ -1931,7 +1932,16 @@ jobs:
   # helper table (src/main/remote-helper/manifest.ts HOST_HELPER_ROWS); its
   # legs run side by side and none stops another (fail-fast off). Every step
   # is the one leg's as before, with the target and the folder taken from the
-  # entry, and each leg uploads as remote-helper-e2e-<leg>.
+  # entry, and each leg uploads as remote-helper-e2e-<leg>. The entry's
+  # review_codex says how its review check runs: `stand-in` as above, or
+  # `real-ci` (linux-arm64): the real Codex 0.157.1 the job installed, put on
+  # the login PATH by a step after the device check's verdict and taken off
+  # by one after the review check's verdict, whatever it was, so the paste
+  # check and every later check see the stand-in there as on linux-x64; it
+  # answers probe P11's model stand-in on this runner's loopback, from a
+  # Codex home of the run's own signed in with a made-up key on standard
+  # input (tests/live/remote-review.live.ts, header). A pass there opens the
+  # row's review proof on that basis (helper/probes/README.md).
   remote-helper-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -1950,6 +1960,17 @@ jobs:
             helper_dir: helper-linux-musl
             row: linux-x64
             arch: x86_64
+            review_codex: stand-in
+          # 2.1.3-beta.29 (plan section 5.7): arm64 Linux, built natively on
+          # its own runner, whose review check runs the real Codex against the
+          # model stand-in (real-ci; the swap and restore steps below).
+          - leg: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            helper_dir: helper-linux-musl-arm64
+            row: linux-arm64
+            arch: aarch64
+            review_codex: real-ci
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
@@ -2154,6 +2175,31 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.29 (plan section 5.7): on a `real-ci` entry the review
+      # check runs the real Codex the job installed, so it goes on the login
+      # PATH where the rc step put the stand-in (a link, checked as the rc
+      # step checks the stand-in, here and over the key sshd), after the
+      # device check's verdict, never while that check runs. It runs whenever
+      # the review check runs (!cancelled(), also after a red device check),
+      # on that entry only.
+      - name: Put the installed Codex on the login PATH for the review check (a real-ci entry)
+        if: ${{ !cancelled() && matrix.review_codex == 'real-ci' }}
+        shell: bash
+        env:
+          CODEX_BIN: ${{ runner.temp }}/rh-codex/bin/codex
+        run: |
+          set -euo pipefail
+          [ -x "$CODEX_BIN" ] || { echo "::error::the installed Codex is not at $CODEX_BIN"; exit 1; }
+          rm -f -- "${HOME:?}/aicc-e2e-bin/codex"
+          ln -s "$CODEX_BIN" "$HOME/aicc-e2e-bin/codex"
+          [ "$(readlink "$HOME/aicc-e2e-bin/codex")" = "$CODEX_BIN" ] || { echo "::error::the login PATH's codex is not the installed Codex"; exit 1; }
+          codex_sees=$(bash -ilc 'command -v codex && codex --version' </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "an interactive login shell's codex: $codex_sees"
+          [ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::bash -il does not run the installed Codex"; exit 1; }
+          ssh_sees=$(ssh -o BatchMode=yes -p 2222 "$(whoami)@127.0.0.1" "bash -ilc 'command -v codex && codex --version'" </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "a login shell over the key sshd: $ssh_sees"
+          [ "$ssh_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::a login shell over the key sshd does not run the installed Codex"; exit 1; }
+
       # 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and
       # a review on the machine, after the device check (never beside it: both
       # use the account's ~/.aicc), also when that check was red. The review is
@@ -2167,7 +2213,9 @@ jobs:
           REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_REVIEW_CLAUDE: ${{ steps.claudebin.outputs.bin }}
-          REMOTE_REVIEW_CODEX: stand-in
+          # stand-in, or real-ci (2.1.3-beta.29), whose step 6 asks through the fake CLI's tab.
+          REMOTE_REVIEW_CODEX: ${{ matrix.review_codex }}
+          REMOTE_HELPER_FAKE_CLI: ${{ matrix.review_codex == 'real-ci' && 'helper/target/remote-helper-e2e/aicc-fake-cli' || '' }}
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-review.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-review.json"
 
@@ -2177,6 +2225,22 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-review.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.29 (plan section 5.7): the stand-in Codex back on the login
+      # PATH after the review check's verdict, whatever it was, so the paste
+      # check and every later check see what they see on linux-x64.
+      - name: Put the stand-in Codex back on the login PATH after the review check (a real-ci entry)
+        if: ${{ !cancelled() && matrix.review_codex == 'real-ci' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f -- "${HOME:?}/aicc-e2e-bin/codex"
+          cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"
+          chmod 755 "$HOME/aicc-e2e-bin/codex"
+          if [ -L "$HOME/aicc-e2e-bin/codex" ] || ! cmp -s helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"; then echo "::error::the stand-in Codex is not back on the login PATH"; exit 1; fi
+          codex_sees=$(bash -ilc 'command -v codex && codex --version' </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "an interactive login shell's codex: $codex_sees"
+          [ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::bash -il does not run the stand-in Codex"; exit 1; }
 
       # 2.1.3-beta.21 (plan block 5.3's CI line, ADR-032): a picture into a
       # Claude Code tab through the helper, by the CLI's own clipboard paste,
