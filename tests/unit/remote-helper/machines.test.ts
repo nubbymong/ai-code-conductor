@@ -1370,7 +1370,7 @@ describe('a machine where neither CLI is found', () => {
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
     const r = await m.add(q.token)
-    return { m, r }
+    return { m, r, ssh }
   }
   const terminalOnly = (machine: RemoteMachineRecord) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine, bundledSha256: () => SHA })
 
@@ -1401,6 +1401,36 @@ describe('a machine where neither CLI is found', () => {
   it('a 32-bit ARM machine where a CLI is found has no such line', async () => {
     const { m } = await addedOn('armv7l', ARMV7, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
     expect(m.list()[0].claudePath).toBe('/home/dev/.local/bin/claude')
+    expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
+    expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+  })
+
+  // Review of L4 (MINOR 1): the line says Terminal only tabs run through the
+  // session helper here, which is so only while the last Check passed (route.ts
+  // sends them the usual way for a machine not checked or holding another file).
+  it('a 32-bit ARM machine whose last Check did not pass has no such line (it could not be reached)', async () => {
+    const { m, ssh } = await addedOn('armv7l', ARMV7)
+    ssh.sshPath = () => { throw new Error('ssh was not found in a folder PATH names (ssh.exe).') }
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.list()[0].check.ok).toBe(false)
+    const v = m.views(() => SHA)[0]
+    expect(v.checked).toBe(false)
+    expect(v.noCliNote).toBeUndefined()
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+  })
+
+  it('a 32-bit ARM machine holding another helper file than the app carries has no such line', async () => {
+    const { m } = await addedOn('armv7l', ARMV7)
+    expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
+    const v = m.views(() => 'b'.repeat(64))[0]
+    expect(v).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
+    expect(v.noCliNote).toBeUndefined()
+  })
+
+  it('a 32-bit ARM machine where only Codex is found has no such line', async () => {
+    const { m } = await addedOn('armv7l', ARMV7, { 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' })
+    expect(m.list()[0].claudePath).toBeNull()
+    expect(m.list()[0].codex?.path).toBe('/home/dev/.npm-global/bin/codex')
     expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
   })
