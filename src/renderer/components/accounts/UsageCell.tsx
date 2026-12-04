@@ -3,13 +3,15 @@
 // usage page's own rules (#507 used, #509 projected past a reset, #510 the
 // bold sorted window, #511 no assumed windows).
 //
-// Two parts. The LINE is always drawn. Closed, it holds at most three 20 px
-// lines: the account-wide windows (a reading reports two at most), then one
-// third line, either a per-model window at 90% or more, or the one quiet note
-// that changes what the number means. Open, it shows every window. The MORE
-// part is rows of the open part's form (usageMoreRows): the credits, where
-// the figure is from (with the age of any window kept from an older reading)
-// and any note the line had no room for.
+// Two parts. The LINE is always drawn. Closed, every account's has one shape
+// (nubbymong/aicc_planning#517): its account-wide windows (a reading reports
+// two at most), a 20 px line each, and nothing under them. A per-model window
+// at 90% or more is named in the last line's reset track ("Opus 92% used"),
+// and a figure that is an estimate is marked "~" ("~36% used"). Open, it
+// shows every window, each on its own line. The MORE part is rows of the open
+// part's form (usageMoreRows): the credits, then "Usage read": where the
+// figure is from, every note (the estimate, the wait for a session's first
+// reading, a rate limit) and the age of any window kept from an older reading.
 //
 // An account that must sign in again names why ONCE, in its Sign-in cell.
 // Its Usage cell carries only the button that fixes it (and how old its last
@@ -25,12 +27,13 @@ import { mainWindow, roomWindow, usedNow, usedUpWindow, type UsageSortKey } from
 import { METER_COLS } from './layout'
 import {
   LineButton, MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
-  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, fillColour, inSessionLine, readingLine, signInWhy,
+  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, fillColour, inSessionLine, readingLine, signInWhy,
+  titleWhenCut,
 } from './usage-parts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
 
-/** The closed line shows a per-model window only from this share used on. */
+/** The closed line names a per-model window only from this share used on. */
 export const MODEL_SHOWN_FROM = 90
 
 /** "Parked, not polled.": the Accounts page's short form, with its own Make
@@ -45,43 +48,70 @@ function boldKey(buckets: readonly UsageBucket[], sort: UsageSortKey): string | 
   return (roomWindow(sort) === 'weekly' ? mainWindow(buckets, 'weekly') : (mainWindow(buckets, 'session') ?? mainWindow(buckets, 'weekly')))?.key
 }
 
-/** The windows a line shows, in the reading's order. Open: every window.
- *  Closed: the account-wide ones, and the per-model window used most if it
- *  is at MODEL_SHOWN_FROM or more (one at most: the line's third line). */
-export function shownBuckets(buckets: readonly UsageBucket[], now: number, expanded: boolean): UsageBucket[] {
-  if (expanded) return [...buckets]
+/** The per-model window used most, when it is at MODEL_SHOWN_FROM or more:
+ *  the one a closed line names, in its last line's reset track. */
+export function hotModel(buckets: readonly UsageBucket[], now: number): UsageBucket | null {
   let hot: UsageBucket | null = null
   for (const b of buckets) {
     if (!isModelBucket(b) || usedNow(b, now) < MODEL_SHOWN_FROM) continue
     if (!hot || usedNow(b, now) > usedNow(hot, now)) hot = b
   }
-  return buckets.filter((b) => !isModelBucket(b) || b === hot)
+  return hot
+}
+
+/** The windows a line shows, in the reading's order. Open: every window.
+ *  Closed: the account-wide ones only, so every closed line has one shape (a
+ *  per-model window at MODEL_SHOWN_FROM or more is named on the last of them,
+ *  hotModel). A reading with no account-wide window shows its one per-model
+ *  window used most, so the cell is never empty. */
+export function shownBuckets(buckets: readonly UsageBucket[], now: number, expanded: boolean): UsageBucket[] {
+  if (expanded) return [...buckets]
+  const wide = buckets.filter((b) => !isModelBucket(b))
+  if (wide.length > 0) return wide
+  let top: UsageBucket | null = null
+  for (const b of buckets) if (!top || usedNow(b, now) > usedNow(top, now)) top = b
+  return top ? [top] : []
 }
 
 /** The windows kept from an older reading, each with its own age ("Weekly
- *  as of 3 h ago"): said once, on the open part's Readings row. */
+ *  as of 3 h ago"): said once, on the open part's Usage read row. */
 export function keptWindowAges(buckets: readonly UsageBucket[], now: number): string[] {
   return buckets
     .filter((b) => typeof b.readingAt === 'number' && !bucketPastReset(b, now))
     .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
 }
 
+/** A share used, as a line words it: "36% used", or "~36% used" when the
+ *  figure is an estimate (#517). */
+function usedText(used: number, approx: boolean): string {
+  return `${approx ? '~' : ''}${used}% used`
+}
+
 /** One window: its label, a 4 px bar that fills with use, "N% used", and when
  *  it resets ("resets 4:10 pm"), reset ("reset 1:05 pm": projected past its
  *  reset, so 0% used) or comes back ("back at 6:40 pm": used up, the one
- *  coloured phrase, since a used-up window stops a session starting). */
-function MeterLine({ bucket, now, bold, usedUp }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean }) {
+ *  coloured phrase, since a used-up window stops a session starting).
+ *  `approx`: the figure is an estimate, "~36% used". `hot`: a per-model
+ *  window at 90% or more, named in place of the reset time ("Opus 92% used",
+ *  in the warning colour), unless this window is the used-up one, whose
+ *  "back at" stays. A long name gives way, never the figure: "GPT-5.3-Code…
+ *  92% used" (#517 UX review).
+ *
+ *  The line sits under its toggle, so its words that can be cut are marked
+ *  `data-cut` for the toggle's tooltip (usage-parts titleOfCutUnder). */
+function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
   const small = isModelBucket(bucket)
   const projected = bucketPastReset(bucket, now)
   const used = usedNow(bucket, now)
   const when = projected ? 'reset' : usedUp ? 'back at' : 'resets'
   const resetText = bucket.resetsAt ? `${when} ${formatResetTime(bucket.resetsAt)}` : ''
+  const hotFigure = hot && !usedUp ? usedText(usedNow(hot, now), approx) : null
   return (
     <>
       <span
         className={`${small ? 'text-[11px]' : 'text-[12px]'} leading-5 truncate ${bold ? 'font-medium' : 'font-normal'}`}
         style={{ color: bold ? 'var(--text-primary)' : small ? MUTED : 'var(--text-secondary)' }}
-        title={bucket.label}
+        data-cut={bucket.label}
         data-testid="accounts-window-label"
       >
         {bucket.label}
@@ -91,42 +121,61 @@ function MeterLine({ bucket, now, bold, usedUp }: { bucket: UsageBucket; now: nu
         role="progressbar"
         aria-label={`${bucket.label} used`}
         aria-valuenow={used}
-        aria-valuetext={`${used}% used`}
+        aria-valuetext={`${approx ? 'about ' : ''}${used}% used`}
         aria-valuemin={0}
         aria-valuemax={100}
         data-testid="accounts-bar"
       >
         <span className="block h-full rounded-full" style={{ width: `${used}%`, backgroundColor: fillColour(used) }} />
       </span>
-      <span className="text-[12px] leading-5 tabular-nums text-right whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-used">{used}% used</span>
-      <span
-        className="text-[11px] leading-5 tabular-nums whitespace-nowrap truncate"
-        style={{ color: usedUp ? 'var(--status-danger)' : MUTED }}
-        title={resetText}
-        data-testid="accounts-reset"
-      >
-        {resetText}
-      </span>
+      <span className="text-[12px] leading-5 tabular-nums text-right whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-used">{usedText(used, approx)}</span>
+      {hot && hotFigure !== null
+        ? (
+          <span
+            className="flex min-w-0 text-[11px] leading-5 tabular-nums whitespace-nowrap"
+            style={{ color: 'var(--status-warning)' }}
+            data-testid="accounts-model-hot"
+          >
+            <span className="truncate min-w-0" data-cut={`${hot.label} ${hotFigure}`} data-testid="accounts-model-hot-name">{hot.label}</span>
+            <span className="shrink-0 whitespace-pre" data-testid="accounts-model-hot-figure">{` ${hotFigure}`}</span>
+          </span>
+        )
+        : (
+          <span
+            className="text-[11px] leading-5 tabular-nums whitespace-nowrap truncate"
+            style={{ color: usedUp ? 'var(--status-danger)' : MUTED }}
+            data-cut={resetText}
+            data-testid="accounts-reset"
+          >
+            {resetText}
+          </span>
+        )}
     </>
   )
 }
 
-/** The meters: one grid of 20 px lines, so a line's bars and figures align. */
-function Meters({ buckets, now, sort, expanded }: { buckets: readonly UsageBucket[]; now: number; sort: UsageSortKey; expanded: boolean }) {
+/** The meters: one grid of 20 px lines, so a line's bars and figures align.
+ *  Closed, a per-model window at 90% or more is named on the last
+ *  account-wide line (hotModel); open, every window has its own line. */
+function Meters({ buckets, now, sort, expanded, approx }: { buckets: readonly UsageBucket[]; now: number; sort: UsageSortKey; expanded: boolean; approx: boolean }) {
   const bold = boldKey(buckets, sort)
   const out = usedUpWindow(buckets, now)
+  const shown = shownBuckets(buckets, now, expanded)
+  const hot = expanded ? null : hotModel(buckets, now)
+  const namedOn = hot ? [...shown].reverse().find((b) => !isModelBucket(b)) : undefined
   return (
     <div className={`grid items-center gap-x-2.5 ${METER_COLS} auto-rows-[20px]`} data-testid="accounts-meters">
-      {shownBuckets(buckets, now, expanded).map((b) => (
-        <MeterLine key={b.key} bucket={b} now={now} bold={b.key === bold} usedUp={out?.key === b.key} />
+      {shown.map((b) => (
+        <MeterLine key={b.key} bucket={b} now={now} bold={b.key === bold} usedUp={out?.key === b.key} approx={approx} hot={b === namedOn ? hot : null} />
       ))}
     </div>
   )
 }
 
-/** A quiet 11 px line in a 20 px box. */
+/** A quiet 11 px line in a 20 px box, on the open part (out from under the
+ *  line's toggle, so it takes its own tooltip). */
 function Quiet({ text, testId }: { text: string; testId?: string }) {
-  return <p className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-testid={testId} title={text}>{text}</p>
+  return <p className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-testid={testId} onMouseEnter={titleWhenCut(text)}>{text}</p>
 }
 
 /** A credit count as this line words it: the label already says "Credits", so
@@ -142,17 +191,18 @@ function SignInInstead({ action, onClick, lastAt, now }: { action: string; onCli
   return (
     <div className="flex items-center gap-3 h-5" data-testid="accounts-signin-action">
       <LineButton onClick={onClick}>{action}</LineButton>
-      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
+      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-cut={`Last reading ${relAgo(lastAt, now)}`}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
     </div>
   )
 }
 
 /** The line in place of meters (two lines at most), with its button at the
- *  right. Its words are quiet; the button is never dimmed. */
+ *  right. Its words are quiet; the button is never dimmed. Clamped, they are
+ *  whole in the toggle's tooltip (`data-cut`, as MeterLine's). */
 function Instead({ children, action, testId }: { children: string; action?: React.ReactNode; testId?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 min-h-5">
-      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} title={children} data-testid={testId}>{children}</p>
+      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} data-cut={children} data-testid={testId}>{children}</p>
       {action && <span className="shrink-0 h-5 flex items-center">{action}</span>}
     </div>
   )
@@ -162,8 +212,8 @@ export interface UsageCellProps {
   item: LedgerItem
   now: number
   sort: UsageSortKey
-  /** The line is open: it shows every window, and its notes move to the
-   *  open part's Readings row. */
+  /** The line is open: it shows every window, and its notes are on the
+   *  open part's Usage read row (a closed line shows none). */
   expanded: boolean
   /** The page's first drawing, before the account's first reading. */
   reading: boolean
@@ -175,17 +225,24 @@ export interface UsageCellProps {
   makeActiveBusy?: boolean
 }
 
-/** A quiet note: its words, and the line that draws it. */
-interface Note { id: string; node: React.ReactNode }
+/** A note on the open part's Usage read row, and how it is drawn: `lead`
+ *  when it is the row's first words (no source line before it), in the row's
+ *  own 12 px like any row's value; else as a quiet 11 px line under the
+ *  source (#517 UX review: the sentence that matters most is not the
+ *  faintest). */
+interface Note { id: string; draw: (lead: boolean) => React.ReactNode }
 
 /** What an account's usage says, worked out once for both parts: the line's
  *  body, its notes, and the open part's facts. */
 interface UsageParts {
   body: React.ReactNode
-  /** The quiet notes, most telling first. The closed line shows the first
-   *  where it has room (no per-model window on its third line); the open
-   *  part's Readings row says the rest. */
+  /** The quiet notes, most telling first: said on the open part's Usage
+   *  read row only (#517). */
   notes: Note[]
+  /** The figures are an estimate, marked "~" (#517): exactly where the first
+   *  note changes what the number means (in use and waiting for its
+   *  session's first reading, or idle with its last reading an estimate). */
+  approx: boolean
   /** The windows the line draws from. */
   buckets: readonly UsageBucket[]
   credits: { value: string; muted: boolean; testId: string } | null
@@ -195,7 +252,7 @@ interface UsageParts {
   signInNote: string | null
 }
 
-const NONE: Omit<UsageParts, 'body'> = { notes: [], buckets: [], credits: null, source: null, signInNote: null }
+const NONE: Omit<UsageParts, 'body'> = { notes: [], approx: false, buckets: [], credits: null, source: null, signInNote: null }
 
 function makeActiveButton(p: UsageCellProps): React.ReactNode {
   return p.onMakeActive ? <LineButton onClick={p.onMakeActive} disabled={p.makeActiveBusy} testId="accounts-make-active">Make active</LineButton> : null
@@ -221,11 +278,16 @@ function profileParts(p: UsageCellProps): UsageParts {
   }
   const ok = row?.status === 'ok' ? row : null
   const inUse = entry.inUse
-  const waiting = !!ok && inUse && ok.sessionReading === false
   const limitedUntil = !inUse && typeof row?.rateLimitedUntil === 'number' && row.rateLimitedUntil > now ? row.rateLimitedUntil : null
+  // Where the figures are an estimate (figuresAreEstimate, the rule the Most
+  // room summary uses too), they are marked "~" and a note says why: waiting
+  // for the session's first reading, or the idle account's last reading.
+  const approx = figuresAreEstimate(ok, inUse)
+  const waiting = approx && inUse
+  const meaning = !ok || !approx ? null : inUse ? inSessionLine(ok, now) : estimateLine(ok, now)
 
   let body: React.ReactNode
-  if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} sort={sort} expanded={expanded} />
+  if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} sort={sort} expanded={expanded} approx={approx} />
   else if (ok) body = <Instead>No usage limits reported.</Instead>
   else if (row?.status === 'waiting') body = <Instead testId="accounts-waiting">{`${WAITING_FIRST_LINE}.`}</Instead>
   else if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) body = <Instead testId="accounts-no-reading">{row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE}</Instead>
@@ -235,9 +297,13 @@ function profileParts(p: UsageCellProps): UsageParts {
 
   // The notes that change what the number means, most telling first.
   const notes: Note[] = []
-  const meaning = waiting && ok ? inSessionLine(ok, now) : ok && !inUse && ok.estimate ? estimateLine(ok, now) : null
-  if (meaning) notes.push({ id: 'meaning', node: <Quiet text={meaning} testId="accounts-note" /> })
-  if (limitedUntil !== null) notes.push({ id: 'rate-limited', node: <RateLimitedLine until={limitedUntil} now={now} /> })
+  if (meaning) {
+    notes.push({
+      id: 'meaning',
+      draw: (lead) => (lead ? <span className="block truncate" onMouseEnter={titleWhenCut(meaning)} data-testid="accounts-note">{meaning}</span> : <Quiet text={meaning} testId="accounts-note" />),
+    })
+  }
+  if (limitedUntil !== null) notes.push({ id: 'rate-limited', draw: (lead) => <RateLimitedLine until={limitedUntil} now={now} value={lead} /> })
   // Where the figure is from, unless a note already says it.
   const source = ok
     ? (inUse ? (waiting ? null : inSessionLine(ok, now)) : ok.estimate ? null : `Updated ${relAgo(ok.fetchedAt, now)}`)
@@ -245,7 +311,7 @@ function profileParts(p: UsageCellProps): UsageParts {
   const credits = ok?.credits
     ? { value: creditsText(ok.credits) + (typeof ok.creditsFetchedAt === 'number' ? ` · as of ${relAgo(ok.creditsFetchedAt, now)}` : ''), muted: !ok.credits.enabled, testId: 'accounts-credits-row' }
     : null
-  return { body, notes, buckets: ok?.buckets ?? [], credits, source, signInNote: null }
+  return { body, notes, approx, buckets: ok?.buckets ?? [], credits, source, signInNote: null }
 }
 
 /** A registry account's usage (Codex's). */
@@ -263,7 +329,7 @@ function registryParts(p: UsageCellProps): UsageParts {
   const credits = balance === null ? null : { value: creditsCount(balance), muted: false, testId: 'accounts-credits' }
   const source = ok ? readingLine(ok, now) : null
   let body: React.ReactNode
-  if (ok) body = <Meters buckets={ok.buckets} now={now} sort={sort} expanded={expanded} />
+  if (ok) body = <Meters buckets={ok.buckets} now={now} sort={sort} expanded={expanded} approx={false} />
   else if (view?.status === 'no-session-yet') body = <Instead>{NO_SESSION_YET_LINE}</Instead>
   else if (view?.status === 'per-token') body = <Instead>{PER_TOKEN_LINE}</Instead>
   else if (view?.status === 'ok') body = <Instead>No usage limits reported.</Instead>
@@ -275,28 +341,21 @@ function partsOf(p: UsageCellProps): UsageParts {
   return p.item.source === 'profile' ? profileParts(p) : registryParts(p)
 }
 
-/** The note the closed line shows on its third line: the first, unless a
- *  per-model window at 90% or more holds that line. Open: none. */
-function lineNote(u: UsageParts, p: UsageCellProps): Note | undefined {
-  if (p.expanded) return undefined
-  return shownBuckets(u.buckets, p.now, false).some(isModelBucket) ? undefined : u.notes[0]
-}
-
-/** The Usage cell's line. */
+/** The Usage cell's line: its body alone, open or closed (#517: no note
+ *  under it, so every closed line has one shape). */
 export function UsageCell(props: UsageCellProps) {
   const u = partsOf(props)
   return (
     <div className="flex flex-col min-w-0" data-testid="accounts-usage">
       {u.body}
-      {lineNote(u, props)?.node}
     </div>
   )
 }
 
-/** The open part's rows that come from the usage: the credits, where the
- *  figure is from (with the age of each window kept from an older reading,
- *  and the notes the line had no room for), and what a duplicate's or a
- *  wrong sign-in's reason does not say. */
+/** The open part's rows that come from the usage: the credits; "Usage
+ *  read", where the figure is from, with every note and the age of each
+ *  window kept from an older reading; and what a duplicate's or a wrong
+ *  sign-in's reason does not say. */
 export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
   const u = partsOf(props)
   const rows: FormRowSpec[] = []
@@ -308,17 +367,17 @@ export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
       testId: u.credits.testId,
     })
   }
-  const shown = lineNote(u, props)
   const readings: React.ReactNode[] = []
   if (u.source) readings.push(<span key="source" className="block truncate" data-testid="accounts-source">{u.source}</span>)
-  for (const n of u.notes) if (n !== shown) readings.push(<React.Fragment key={n.id}>{n.node}</React.Fragment>)
+  // With no source line, the first note is the row's value, in its style.
+  u.notes.forEach((n, i) => readings.push(<React.Fragment key={n.id}>{n.draw(!u.source && i === 0)}</React.Fragment>))
   const ages = keptWindowAges(u.buckets, props.now)
-  if (ages.length) readings.push(<span key="ages" className="block text-[11px] truncate" style={{ color: MUTED }} data-testid="accounts-window-age">{ages.join(' · ')}</span>)
+  if (ages.length) readings.push(<span key="ages" className="block text-[11px] truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(ages.join(' · '))} data-testid="accounts-window-age">{ages.join(' · ')}</span>)
   if (readings.length) {
     rows.push({
       key: 'readings',
-      label: 'Readings',
-      value: <span className="flex flex-col min-w-0" style={{ color: 'var(--text-secondary)' }}>{readings}</span>,
+      label: 'Usage read',
+      value: <div className="flex flex-col min-w-0" style={{ color: 'var(--text-secondary)' }}>{readings}</div>,
       testId: 'accounts-readings-row',
     })
   }

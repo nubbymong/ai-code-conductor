@@ -27,7 +27,7 @@
 use crate::client::Client;
 use crate::frame::Body;
 use crate::hello;
-use crate::hook::{self, from_env, left, mend_surrogates, parse_args_or_env, read_stdin, MAX_PAYLOAD_DEPTH};
+use crate::hook::{self, from_env, left, mend_surrogates, parse_args_or_env, MAX_PAYLOAD_DEPTH};
 use crate::json::{self, Value};
 use crate::request::{repeats_a_name, MAX_STATUS_PAYLOAD};
 use crate::serve::STATUS_CAP;
@@ -48,7 +48,13 @@ pub const ACK_CAPS: [&str; 2] = ["core", STATUS_CAP];
 
 /// Run the status mode on `args` (what follows `status`). It returns by the
 /// deadline whatever the work is still waiting on (standard input that never
-/// ends, a holder that never answers); the process then exits with it.
+/// ends, a holder that never answers), in short waits
+/// (`hook::wait_for_work`); the process then exits with it. The work's own
+/// waits end by the deadline too: for the holder's connection, hello and
+/// reply on every system, and for standard input on macOS and Linux
+/// (`hook::read_stdin_by`), except an input poll cannot watch (POLLNVAL; the
+/// poll(2) manual of macOS says so of devices, a terminal among them), which
+/// is read as before.
 pub fn run(args: &[String]) {
     let deadline = Instant::now() + DEADLINE;
     let args = args.to_vec();
@@ -58,15 +64,14 @@ pub fn run(args: &[String]) {
         let _ = done_tx.send(());
     });
     if worker.is_ok() {
-        // Done, failed, panicked (the sender is dropped) or out of time.
-        let _ = done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        hook::wait_for_work(&done, deadline);
     }
 }
 
 /// The work; None wherever it stops, and the update is lost.
 fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let (store_dir, sid) = parse_args_or_env(args, from_env)?;
-    let input = read_stdin()?;
+    let input = hook::read_stdin_by(deadline)?;
     let payload = payload_from(&input)?;
     let rec = store::read(&store_dir, &sid)?.ok()?;
     post(&rec, payload, deadline)

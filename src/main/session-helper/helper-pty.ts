@@ -517,6 +517,11 @@ export class HelperPty implements IPty {
   get heldRecord(): HolderRecord | undefined { return this.inner ? undefined : this.record }
   /** True once release() let go of the holder for an app update. */
   get isReleased(): boolean { return this.released }
+  /** aicc_planning#514: whether release() would let go of the holder now (a
+   *  holder that has been attached, not starting, ending, over or released);
+   *  release() asks this, and so does the update dialog's count (manager.ts
+   *  keptThroughUpdate), which lets go of nothing. */
+  get releasable(): boolean { return !(this.inner || this.exited || this.ending || this.released || !this.record || !this.everAttached) }
   /** The folder its program was launched in, and whether it runs on node-pty's
    *  bundled ConPTY (2.1.3-beta.17, S16 step 5): what an update's record of an
    *  agent session keeps for the take-over in its restored tab. */
@@ -635,7 +640,7 @@ export class HelperPty implements IPty {
    * (remote-helper/session.ts RemoteHelperPty.kill); its holder has no away clock.
    */
   release(): boolean {
-    if (this.inner || this.exited || this.ending || this.released || !this.record || !this.everAttached) return false
+    if (!this.releasable) return false
     this.released = true
     const conn = this.conn
     // A flush waiting before a lone Enter sends the rest now, as it all went

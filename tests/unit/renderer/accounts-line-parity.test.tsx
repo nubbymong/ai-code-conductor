@@ -649,6 +649,13 @@ describe("Check sign-in's answer goes once the account's record moves on", () =>
   })
 })
 
+/** Hover an element as if its text were cut (wider than its box). */
+function hoverCut(el: HTMLElement) {
+  Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 400 })
+  Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 })
+  act(() => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
+}
+
 // F1, F14: an open line's web row says who the session is signed in as, and
 // since when, as AccountWebSession and the Codex row did.
 describe('who a web session is signed in as', () => {
@@ -656,6 +663,10 @@ describe('who a web session is signed in as', () => {
     await draw(ownerSeed())
     const email = one('accounts-web-email', rowOf(profileKey('w0rk')))!
     expect(email.textContent).toBe(`Signed in as w***@example.com since ${shortDate(on(NOV, 15, 10, 4), NOW)}`)
+    // #517: a tooltip only while the line is cut (titleWhenCut): none at rest,
+    // the whole line when hovered while cut.
+    expect(email.getAttribute('title')).toBeNull()
+    hoverCut(email)
     expect(email.getAttribute('title')).toBe(email.textContent)
     expect(email.className).toContain('basis-full')
     expect(email.style.color).toBe('')
@@ -692,6 +703,8 @@ describe("a Claude Code account's organisation", () => {
     const row = rowOf(profileKey('w0rk'))
     const org = one('accounts-organisation', row)!
     expect(org.textContent).toBe('Northwind Research')
+    expect(org.getAttribute('title')).toBeNull()
+    hoverCut(org)
     expect(org.getAttribute('title')).toBe('Northwind Research')
     expect(one('accounts-form-label', one('accounts-organisation-row', row)!)!.textContent).toBe('Organisation')
     const labels = all('accounts-form-label', row).map((l) => l.textContent)

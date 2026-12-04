@@ -516,13 +516,15 @@ const STORE_LOCK = '.lock'
 /** How long a start keeps a session an update kept running for its restored
  *  tab to take over (S16 step 5) while no restored tab waits for it unseen:
  *  from the start until Resume restores its tab (the resume prompt left open,
- *  or answered Don't open), and from the moment its tab is first shown (its
- *  launch may wait at its account picker: Settings, Accounts, 'Ask each
- *  time'). Then it is ended. A restored tab not on screen mounts its terminal
- *  only when it is shown (App.tsx renders it with display: none, and
- *  TerminalView starts it once its pane has a size), so between the two its
- *  session is kept with no limit (restoredTabs, aicc_planning#423): until the
- *  tab is shown and takes it over, or is closed. */
+ *  or answered Don't open; after an update the user chose Save sessions for,
+ *  until the renderer names the tabs coming back at its startup load, before
+ *  the release notes, aicc_planning#515: tabsComingBack), and from the moment its tab is first
+ *  shown (its launch may wait at its account picker: Settings, Accounts,
+ *  'Ask each time'). Then it is ended. A restored tab not on screen mounts
+ *  its terminal only when it is shown (App.tsx renders it with display:
+ *  none, and TerminalView starts it once its pane has a size), so between the
+ *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
+ *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
 /** aicc_planning#423 (B1d): how long after Resume restored its tab a session
  *  kept for a tab not shown yet waits before its Conductor tool calls are
@@ -686,12 +688,24 @@ const lastLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).fi
 const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? ''
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+/** A session an app update with Save sessions leaves running, and the tab
+ *  (`label`) it is shown under (SessionHelperManager keptThroughUpdate says
+ *  each kind). `forTab`: the next start shows it in that tab. */
+type UpdateKeep =
+  | { how: 'release'; sid: string; label: string; forTab: boolean; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }
+  | { how: 'keptForTab' | 'runsOn'; sid: string; label: string; forTab: true }
+
 /** A session kept for its restored tab (SessionHelperManager keptForTabs). */
 interface KeptForTab {
   kept: KeptRecord
   record: HolderRecord
   timer: ReturnType<typeof setTimeout> | null
   shown?: true
+  /** aicc_planning#515: the startup load after an update named its tab as
+   *  coming back (tabsComingBack), which took its time limit off. Its tab is
+   *  not in the renderer's store yet, so nothing is served for it until the
+   *  restore's own word (restoredTabs), which arms `serve` and clears this. */
+  comingBack?: true
   serve?: ReturnType<typeof setTimeout>
   /** B1e: its keeper's hook route, from its serving while its tab is not shown. */
   hooks?: HookRoute
@@ -2089,14 +2103,10 @@ export class SessionHelperManager implements MachinesSource {
     // B1f: each connection that takes hook events lets go by a detach, which
     // the update waits for (endsForUpdate): its later events wait in its holder.
     const lets: Promise<void>[] = []
-    for (const [sid, w] of this.live) {
-      if (!w.throughHelper || w.isReleased) continue
-      const kind = heldIdKind(sid)
-      const keeps = kind === 'agent' ? this.keepable(w) : null
-      if (kind !== 'plain' && !keeps) continue
-      const record = w.heldRecord
-      const tab = parentOfPartnerPtyId(w.label) ?? w.label
-      if (!record || !saved(tab)) continue
+    const leaves = this.keptThroughUpdate(saved)
+    for (const k of leaves) {
+      if (k.how !== 'release') continue
+      const { sid, w, keeps, record } = k
       // An agent session's record is written before it is let go of: one
       // that cannot be recorded is left to the kill, which ends it.
       const kept = keeps ? this.recordKept(sid, w.label, keeps.kind, w.launchShape, keeps.hooks) : undefined
@@ -2118,8 +2128,7 @@ export class SessionHelperManager implements MachinesSource {
     // That is what the user chose with Save; only "Close sessions" ends it here.
     const ends: Promise<unknown>[] = []
     let leftRunning = 0
-    for (const [sid, r] of new Map([...this.reclaimed, ...this.adoptable])) {
-      if (this.live.has(sid) || heldIdKind(sid) !== 'plain') continue
+    for (const [sid, r] of this.keptWithNoTerminal()) {
       if (restorable !== null) {
         leftRunning++
         this.deps.log(`[session-helper] ${sid}: kept with no tab showing it; left running through the update, for the next start to keep again`)
@@ -2143,9 +2152,93 @@ export class SessionHelperManager implements MachinesSource {
     const tail = restorable === null
       ? `the sessions were discarded, so ${ends.length} kept terminal(s) are ended`
       : `${leftRunning} kept terminal(s) are left running`
-    this.deps.log(`[session-helper] an app update: ${n - agents} held terminal(s) are let go of, for the new version to show again${agents > 0 ? `, and ${agents} agent session(s) are let go of with their CLIs running, recorded for the next start` : ''}; ${tail}`)
+    // An agent session kept for its restored tab not shown stays kept: the
+    // next start keeps it for its tab again (keptAtStart).
+    const forTabs = leaves.filter((k) => k.how === 'keptForTab').length
+    this.deps.log(`[session-helper] an app update: ${n - agents} held terminal(s) are let go of, for the new version to show again${agents > 0 ? `, and ${agents} agent session(s) are let go of with their CLIs running, recorded for the next start` : ''}; ${tail}${forTabs > 0 ? `; ${forTabs} agent session(s) kept for their tabs stay kept for the next start` : ''}`)
     this.changed()
     return n
+  }
+
+  /**
+   * Every session an app update with Save sessions leaves running, each with
+   * the tab it is shown under: releaseForUpdate goes by it, and so does the
+   * update dialog's count (tabsKeptThroughUpdate, aicc_planning#514), so the
+   * two cannot part. On Windows and not quitting; a tab (a partner's is its
+   * session's) counts as saved when `saved` says so. Three kinds:
+   *
+   * - `release`: a terminal of this run through a holder that release() would
+   *   let go of now (HelperPty.releasable): a plain or partner terminal, or an
+   *   agent session whose routes an update keeps (keepable), its holder with a
+   *   record. `forTab`: the next start shows it in its tab, which for an agent
+   *   session needs its provider's take-over wired (deps.takeOver), because
+   *   the next start ends any other (keptAtStart).
+   * - `keptForTab`: an agent session the last update kept for its restored
+   *   tab, not taken over yet (keptForTabs; its tab is not shown). The update
+   *   does not reach it: its keeper lets go (B1f) or drops at the exit, and
+   *   the next start keeps it for its tab again, with the agent sessions'
+   *   setting on and its provider's take-over wired (keptAtStart).
+   * - `runsOn`: a plain or partner terminal kept with no terminal of this run
+   *   showing it (keptWithNoTerminal). The update does not reach it either:
+   *   it runs on past the exit, and the next start keeps it again for the tab
+   *   it is bound to (section B3).
+   *
+   * Reads only.
+   */
+  private keptThroughUpdate(saved: (tab: string) => boolean): UpdateKeep[] {
+    const out: UpdateKeep[] = []
+    if (this.os !== 'windows' || this.quitting) return out
+    const savedTab = (label: string) => saved(parentOfPartnerPtyId(label) ?? label)
+    for (const [sid, w] of this.live) {
+      if (!w.throughHelper || !w.releasable) continue
+      const kind = heldIdKind(sid)
+      const keeps = kind === 'agent' ? this.keepable(w) : null
+      if (kind !== 'plain' && !keeps) continue
+      const record = w.heldRecord
+      if (!record || !savedTab(w.label)) continue
+      out.push({ how: 'release', sid, label: w.label, forTab: !keeps || this.deps.takeOver?.[keeps.kind] === true, w, keeps, record })
+    }
+    for (const [sid, e] of this.keptForTabs) {
+      if (!this.agentsOn || this.deps.takeOver?.[e.kept.provider] !== true || !savedTab(e.kept.label)) continue
+      out.push({ how: 'keptForTab', sid, label: e.kept.label, forTab: true })
+    }
+    for (const [sid, r] of this.keptWithNoTerminal()) {
+      const label = this.appIdOf(r)
+      if (savedTab(label)) out.push({ how: 'runsOn', sid, label, forTab: true })
+    }
+    return out
+  }
+
+  /** The plain and partner terminals kept with no terminal of this run
+   *  showing them (one a crash left, one Re-attach opened a tab for, one an
+   *  earlier reclaim() kept), by session id: an update's kill does not reach
+   *  them (releaseForUpdate, keptThroughUpdate). */
+  private keptWithNoTerminal(): Map<string, HolderRecord> {
+    const out = new Map<string, HolderRecord>()
+    for (const [sid, r] of new Map([...this.reclaimed, ...this.adoptable])) {
+      if (this.live.has(sid) || heldIdKind(sid) !== 'plain') continue
+      out.set(sid, r)
+    }
+    return out
+  }
+
+  /**
+   * aicc_planning#514: the tabs, of `tabs`, whose own session (not a partner
+   * terminal beside it) an app update now would keep running for the next
+   * version to show in that tab: the update dialog's count. Each of `tabs` is
+   * taken as saved, as Save sessions saves it before the install, and the
+   * rule is the update's own (keptThroughUpdate): a terminal it lets go of,
+   * an agent session kept for a restored tab not shown yet, and a terminal
+   * kept with no tab of this run showing it, each only where the next start
+   * shows it in its tab (`forTab`). Lets go of nothing, writes nothing, and
+   * leaves the update path as it is.
+   */
+  tabsKeptThroughUpdate(tabs: ReadonlySet<string>): Set<string> {
+    const out = new Set<string>()
+    for (const k of this.keptThroughUpdate((tab) => tabs.has(tab))) {
+      if (k.forTab && tabs.has(k.label)) out.add(k.label)
+    }
+    return out
   }
 
   /** Settles once every end the last releaseForUpdate sent was answered (or
@@ -2305,21 +2398,52 @@ export class SessionHelperManager implements MachinesSource {
    * mounts its terminal, and asks for the take-over, only once it is shown.
    * The limit runs again from when the tab is shown (tabShown); a closed tab
    * ends it at once (tabClosed). One kept for a tab not among them keeps its
-   * limit.
+   * limit. aicc_planning#515: after an update the user chose Save sessions
+   * for, the renderer named its tabs at its startup load (tabsComingBack),
+   * which took the limit off and served nothing; the restore's call is the
+   * one that arms the serving for those, as for any other.
    *
    * B1d: each such session is served its Conductor tool calls if its tab is
    * still not shown UNSEEN_SERVE_AFTER_MS from now (serveUnseen), under the
    * tab's id, with the tab's configured folder (`cwd`) for its canvas roots.
+   * From now on, not before: the tabs are in the renderer's store, so the
+   * hook events and status lines its serving delivers (B1e) reach a tab.
    */
   restoredTabs(tabs: ReadonlyArray<RestoredTab>): void {
     const open = new Map(tabs.map((t) => [t.id, t.cwd]))
     for (const [sid, e] of this.keptForTabs) {
-      if (e.shown || !e.timer || !open.has(e.kept.label)) continue
-      clearTimeout(e.timer)
-      e.timer = null
+      if (e.shown || !open.has(e.kept.label)) continue
+      if (e.timer) {
+        clearTimeout(e.timer)
+        e.timer = null
+      } else if (!e.comingBack) continue
+      e.comingBack = undefined
       this.deps.log(`[session-helper] ${sid}: tab ${e.kept.label} was restored, so the session is kept for it until the tab is shown and takes it over, or is closed`)
       const cwd = open.get(e.kept.label)
       e.serve = setTimeout(() => this.serveUnseen(sid, e, cwd), this.deps.unseenServeAfterMs ?? UNSEEN_SERVE_AFTER_MS)
+    }
+  }
+
+  /**
+   * aicc_planning#515: the start after an update the user chose Save sessions
+   * for restores its tabs only once the pages it opens with (the release
+   * notes) are closed, and the renderer names them at its startup load, before
+   * those pages. A session kept for one of them waits for it with no time
+   * limit from now, however long the pages stay open. That is all: its tab is
+   * not in the renderer's store yet, so nothing is served for it here (a hook
+   * event or a status line delivered now would reach no tab, and be lost). Its
+   * events stay queued in its holder until the restore's own word
+   * (restoredTabs) arms the serving. A tab named here that the restore does
+   * not bring back is closed (tabClosed), which ends its session.
+   */
+  tabsComingBack(ids: ReadonlyArray<string>): void {
+    const back = new Set(ids)
+    for (const [sid, e] of this.keptForTabs) {
+      if (e.shown || !e.timer || !back.has(e.kept.label)) continue
+      clearTimeout(e.timer)
+      e.timer = null
+      e.comingBack = true
+      this.deps.log(`[session-helper] ${sid}: tab ${e.kept.label} comes back once the pages the app opens with are closed, so the session is kept for it with no time limit until then`)
     }
   }
 
@@ -2771,9 +2895,12 @@ setKeptLaunchCheck((appPtyId) => current?.keepsLaunchOf(appPtyId) === true)
 // to take over (S16 step 5), the same way.
 setKeptTakeOver((appPtyId, provider, size, account) => current?.takeOverKept({ sessionId: appPtyId, kind: provider }, size, account) ?? null)
 // And what the renderer says of its restored tabs (aicc_planning#423: the
-// tabs Resume restored, one shown, one closed) reaches it the same way.
+// tabs Resume restored, one shown, one closed; aicc_planning#515: the tabs an
+// after-update restore brings back, named at the startup load) reaches it the
+// same way.
 setKeptTabSignals({
   restored: (tabs) => current?.restoredTabs(tabs),
+  comingBack: (ids) => current?.tabsComingBack(ids),
   shown: (appPtyId) => current?.tabShown(appPtyId),
   closed: (appPtyId) => current?.tabClosed(appPtyId),
   // B1e: and whether one waits for its tab's take-over (no transcript is bound from it until then).

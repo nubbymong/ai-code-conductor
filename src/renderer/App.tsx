@@ -106,12 +106,13 @@ import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
 import { bootChain, launchDialogsSuppressed } from './utils/bootGates'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
+import RestoreAfterUpdate from './components/RestoreAfterUpdate'
 import GitHubPanel from './components/github/GitHubPanel'
 import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack } from './session-persistence'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
@@ -330,6 +331,12 @@ export default function App() {
   // this run. It is the whole saved set: a session whose provider cannot
   // launch is restored too and reopens as Not started (the prompt tags it).
   const [pendingRestore, setPendingRestore] = useState<SessionState | null>(null)
+  // aicc_planning#515: the saved set came from an app update the user chose
+  // Save sessions for, and this is a newer version (restoreOfferAtStart). Set
+  // with pendingRestore at the startup load: at the prompt's turn it is
+  // restored with nothing asked (RestoreAfterUpdate), each tab on its own
+  // account.
+  const [restoreAtOnce, setRestoreAtOnce] = useState(false)
   // P3.5 (a C item): while the prompt is unanswered, every write of the
   // session file keeps the set it offers (session-persistence), so a tab
   // launched meanwhile never overwrites it on disk.
@@ -755,7 +762,20 @@ export default function App() {
           pingHosts: () => { void pingAllDetachedHosts() },
           reconcile: () => useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id)),
         })
-        if (savedState) setPendingRestore(savedState)
+        if (savedState) {
+          // aicc_planning#515: saved for an update by an older version, it is
+          // restored at the prompt's turn with nothing asked. The offer never
+          // carries the mark, and it is written back at once, so a quit or a
+          // crash before that turn leaves a set the next start asks about.
+          const { offer, atOnce } = restoreOfferAtStart(savedState, __APP_VERSION__)
+          setRestoreAtOnce(atOnce)
+          setPendingRestore(offer)
+          void dropUpdateMarkOnDisk(savedState, offer)
+          // Main hears now which tabs come back, so a session the update kept
+          // for one waits for it with no time limit while the release notes
+          // are up. A normal start says so only at Resume, as before.
+          if (atOnce) tellMainTabsComingBack(offer)
+        }
         // Nothing to ask about: nothing is restored, and what this start
         // brought back is the left-running registry just hydrated.
         else setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
@@ -918,6 +938,17 @@ export default function App() {
       } catch {
         stateToSave = buildSessionState()
       }
+      if (isUpdate) {
+        // aicc_planning#515: saved for this update, by this version, so the
+        // newer version's start reopens the set with nothing asked. A pending
+        // autosave would write the set again without the mark.
+        cancelSessionAutosave()
+        // Only with no resume offer pending: while the prompt is unanswered
+        // the set written keeps the tabs it offers (buildSessionState, P3.5),
+        // which nobody answered and the update dialog did not count. Unmarked,
+        // the newer version asks about the set as before.
+        if (pendingRestore === null) stateToSave = markSavedForUpdate(stateToSave, __APP_VERSION__)
+      }
       await window.electronAPI.session.save(stateToSave)
       console.log('[App] Session state saved')
       if (isUpdate) {
@@ -930,6 +961,10 @@ export default function App() {
     } catch (err) {
       console.error('[App] Error during graceful shutdown:', err)
       if (!isUpdate) window.electronAPI.window.allowClose()
+      // aicc_planning#515: the update failed and the app stays, so the saved
+      // set is written again without the update's mark: a later start of this
+      // or another version asks as before.
+      else void persistSessionState()
       setIsClosing(false)
       // The update failed and the app stays: a later plain close must read
       // Closing..., not Updating...
@@ -1347,6 +1382,28 @@ export default function App() {
     // here.
   }
 
+  // The restore of the saved set: the resume prompt's Resume, and
+  // (aicc_planning#515, `afterUpdate`) the restore after an app update the
+  // user chose Save sessions for, which asks nothing and carries each tab on
+  // on its own account.
+  const resumeSaved = (saved: SessionState, afterUpdate: boolean) => {
+    // Every saved session, as before: one whose provider cannot
+    // launch reopens as Not started and keeps its conversation, so a
+    // Restart once the provider is on carries on.
+    // What this start brings back, from the saved set itself (every
+    // session in it reopens, Not started or not), before the restore
+    // lands and before anything else can launch.
+    setRestoreTally({ sessions: saved.sessions, detached: saved.detachedRemotes ?? [] })
+    // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
+    // the prompt, so a close before it lands keeps the saved file.
+    restoreUnsettledRef.current = true
+    setPendingRestore(null)
+    // P3.5: answered -- the file no longer keeps the offer (at once,
+    // before the restore's own write).
+    setUnansweredRestore(null)
+    void restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
+  }
+
   // First-launch gates each have an independent trigger (wipe detection IPC,
   // version compare, settings flags, staggered boot timers); without a shared
   // priority they mount simultaneously and stack, with DOM order deciding who
@@ -1494,28 +1551,16 @@ export default function App() {
         {/* Now a proper gate (bootGates: 'resume', lowest priority) rather than
             a surface that merely stepped around onboarding. It used to be
             gated on `bootGate !== 'onboarding'` alone, so a launch that showed
-            release notes painted this prompt over them. */}
-        {bootGate === 'resume' && pendingRestore && (
+            release notes painted this prompt over them. aicc_planning#515:
+            after an app update the user chose Save sessions for, the same
+            turn restores with nothing asked (RestoreAfterUpdate), each tab on
+            its own account. */}
+        {bootGate === 'resume' && pendingRestore && (restoreAtOnce ? (
+          <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} />
+        ) : (
           <ResumeSessionsPrompt
             sessions={pendingRestore.sessions}
-            onResume={() => {
-              // Every saved session, as before: one whose provider cannot
-              // launch reopens as Not started and keeps its conversation, so a
-              // Restart once the provider is on carries on.
-              const saved = pendingRestore
-              // What this start brings back, from the saved set itself (every
-              // session in it reopens, Not started or not), before the restore
-              // lands and before anything else can launch.
-              setRestoreTally({ sessions: saved.sessions, detached: saved.detachedRemotes ?? [] })
-              // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
-              // the prompt, so a close before it lands keeps the saved file.
-              restoreUnsettledRef.current = true
-              setPendingRestore(null)
-              // P3.5: answered -- the file no longer keeps the offer (at once,
-              // before the restore's own write).
-              setUnansweredRestore(null)
-              void restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts })
-            }}
+            onResume={() => resumeSaved(pendingRestore, false)}
             onDontOpen={() => {
               const saved = pendingRestore
               setPendingRestore(null)
@@ -1551,7 +1596,7 @@ export default function App() {
               }
             }}
           />
-        )}
+        ))}
 
         {/* Last in the boot chain (bootGates): the second page of one upgrade
             story — release notes, then this — and its per-row copy counts read
@@ -1589,7 +1634,10 @@ export default function App() {
         {closeDialog && (
           <CloseDialog
             mode={closeDialog}
-            sessionCount={sessions.length}
+            // aicc_planning#514: the tabs as the store holds them now. The
+            // shell's own list skips changes that are not structural, such as
+            // an SSH tab's run state; the dialog reads them once, when it opens.
+            tabs={useSessionStore.getState().sessions}
             onSaveAndClose={handleSaveAndClose}
             onCloseWithoutSaving={handleCloseWithoutSaving}
             onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}

@@ -6427,11 +6427,11 @@ function spawnPtyResolved(
 
       // The directory the CLI will actually run in, after the resume decision.
       assertGatedDirectory(options, claudeCwd, 'resume directory', recordUnverifiedDirectory)
-      logInfo(`[pty-manager] Launching Claude via shell in PTY: ${spawnCmd} -> ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}, resume=${resumeUuid ?? 'none'})`)
-
       // Asked once: the launch line below starts the picker exactly when this
       // spawn's agent templates were written for it.
       const pickerScript = getResumePickerPath(!!options?.useResumePicker)
+      // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
+      logInfo(`[pty-manager] Launching Claude via shell in PTY: ${spawnCmd} -> ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
       // This session's agent templates, as the one object keyed by name that
       // Claude Code's --agents takes; a set it would not take is refused here,
       // before anything starts (claudeAgentsObject). Windows: they ride the
@@ -6669,9 +6669,8 @@ function spawnPtyResolved(
       launchWriteScheduled = true
       launchPendingSessions.add(sessionId)
       setTimeout(() => {
-        // Liveness guard (see shell-only branch): the 300ms launch-write can race
-        // a kill / Restart / app-quit; writing to a dead/replaced PTY from this
-        // timer would crash main. Only write when our PTY is still registered.
+        // Liveness guard (see shell-only branch): the 300ms launch-write can race a kill / Restart / app-quit;
+        // writing to a dead/replaced PTY from this timer would crash main. Only write when our PTY is still registered.
         if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
         try {
           ptyProcess.write(escapedCmd + '\r')

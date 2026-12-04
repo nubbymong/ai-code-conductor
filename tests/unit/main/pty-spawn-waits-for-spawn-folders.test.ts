@@ -53,9 +53,12 @@ vi.mock('../../../src/main/pty-manager', () => ({
 }))
 // The work ahead of the spawn: wanted while `want`, done when the test opens the gate.
 const ahead = vi.hoisted(() => ({ want: false, done: Promise.resolve() as Promise<void>, open: () => {}, runs: 0, spawnedBeforeDone: false }))
-vi.mock('../../../src/main/spawn-folders-ahead', () => ({
+// The bound itself is the real module's (SPAWN_FOLDERS_WAIT_MS); the gate here
+// has none, and answers, as the real one does, that the work ended in time.
+vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/spawn-folders-ahead')>()),
   spawnFoldersWantHardeningAhead: () => ahead.want,
-  hardenSpawnFoldersAhead: () => { ahead.runs++; return ahead.done },
+  hardenSpawnFoldersAhead: () => { ahead.runs++; return ahead.done.then(() => true) },
 }))
 // The launch's own walk of PATH: one to wait for while `pending`, and when it was asked.
 const walk = vi.hoisted(() => ({ asked: [] as string[], pending: false }))

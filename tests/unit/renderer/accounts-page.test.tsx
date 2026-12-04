@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // The Accounts page (nubbymong/aicc_planning#499) drawn from the seven
-// fixture states: the groups (#510), one line open at a time, Escape, a single
+// fixture states: the groups (#510), lines that open and close on their own
+// (#517), Escape on the line that holds the focus, a single
 // account open by itself, the empty page, a failed account list, the
 // profiles' provider off, the first drawing; and the neatness pass as the
 // page's structure states it (four columns, one gutter, the name line holds
@@ -16,7 +17,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, ACCOUNTS_RENEWAL_LINE, CLAUDE_ACCOUNTS_NOTE, READINGS_NOTE_ROOM_PX, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
-import { METER_COLS } from '../../../src/renderer/components/accounts/layout'
+import { METER_COLS, ROW_RULE } from '../../../src/renderer/components/accounts/layout'
 import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
 import { FORM_LABEL_TRACK } from '../../../src/renderer/components/accounts/usage-parts'
@@ -98,7 +99,9 @@ describe('the groups: In use, Not in use, Not usable now (#510)', () => {
 
   it('the summary names the free account with the most room; each group heading is its title and one quiet phrase', async () => {
     await draw(ownerSeed())
-    expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, 0% of 5h and 18% of the week used.')
+    // Family's figures are an estimate: its line marks them "~", and so does
+    // the summary (#517 UX review: the two never disagree).
+    expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, ~0% of 5h and ~18% of the week used.')
     const h = all('accounts-band-heading')[0]
     expect(one('accounts-band-count', h)!.textContent).toBe('3 · a session is open on it now')
     // Neatness 8: summary 28, column headings 24, group heading 32.
@@ -116,21 +119,88 @@ describe('the groups: In use, Not in use, Not usable now (#510)', () => {
   })
 })
 
-describe('one line open at a time', () => {
-  it('the seed\'s line opens first; opening another closes it; Escape closes the open one', async () => {
+/** Escape, from wherever the keyboard focus is. */
+const escape = async () => {
+  await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+}
+/** Let the page's focus move (a frame) land. */
+const frame = async () => { await act(async () => { await new Promise<void>((r) => requestAnimationFrame(() => r())) }) }
+
+describe('lines open and close on their own (#517)', () => {
+  it('the seed\'s line opens first; opening another leaves it open; a toggle closes its own line only', async () => {
     await draw(ownerSeed())
     expect(all('accounts-open')).toHaveLength(1)
     expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
     await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+    expect(rowOf(profileKey('stud10')).dataset.open).toBe('true')
+    expect(all('accounts-open')).toHaveLength(2)
+    await click(one('accounts-row-toggle', rowOf(profileKey('w0rk'))))
     expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
     expect(rowOf(profileKey('stud10')).dataset.open).toBe('true')
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
-    expect(all('accounts-open')).toHaveLength(0)
+    expect(container.textContent).not.toMatch(/open all|close all/i)
+  })
+
+  it('Escape closes the open line that holds the focus, and focuses its toggle; focus anywhere else closes nothing', async () => {
+    await draw(ownerSeed())
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    // Focus outside any open line: nothing closes.
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await escape()
+    expect(all('accounts-open')).toHaveLength(2)
+    one('accounts-row-toggle', rowOf(profileKey('l4b')))!.focus()
+    await escape()
+    expect(all('accounts-open')).toHaveLength(2)
+    // Focus in Studio's open part: Studio closes, Work stays open.
+    one('accounts-open', rowOf(profileKey('stud10')))!.querySelector<HTMLElement>('button')!.focus()
+    await escape()
+    expect(rowOf(profileKey('stud10')).dataset.open).toBeUndefined()
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+    await frame()
+    expect(document.activeElement).toBe(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    // On Studio's own closed toggle now: the next Escape closes nothing.
+    await escape()
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+  })
+
+  // #517 UX review: a click on the open part's plain text moved the focus to
+  // the page body, and Escape then closed nothing. The open part takes the
+  // focus itself (tabIndex -1, never a tab stop), so the focus stays in the
+  // line.
+  it('Escape after a click on the open part\'s plain text closes that line', async () => {
+    await draw(ownerSeed())
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    const region = one('accounts-open', rowOf(profileKey('stud10')))!.closest<HTMLElement>('[role="region"]')!
+    expect(region.getAttribute('tabindex')).toBe('-1')
+    // What a click on its words does in a browser: the nearest focusable
+    // ancestor takes the focus.
+    region.focus()
+    expect(document.activeElement).toBe(region)
+    await escape()
+    expect(rowOf(profileKey('stud10')).dataset.open).toBeUndefined()
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+  })
+
+  it('a refusal\'s late answer opens its own line and closes none opened meanwhile', async () => {
+    let answer: (r: ActionResult) => void = () => {}
+    const actions = fakeActions({ setActive: vi.fn(() => new Promise<ActionResult>((r) => { answer = r })) })
+    await draw(ownerSeed(), actions)
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    await click(one('accounts-make-inactive', rowOf(profileKey('stud10'))))
+    // While it is asked: Studio closed, Lab opened.
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    await click(one('accounts-row-toggle', rowOf(profileKey('l4b'))))
+    await act(async () => { answer({ ok: false, message: 'In use.', sessions: [{ id: 's-1', title: 'landing-page' }] }) })
+    await act(async () => { await Promise.resolve() })
+    expect(rowOf(profileKey('stud10')).dataset.open).toBe('true')
+    expect(rowOf(profileKey('l4b')).dataset.open).toBe('true')
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
   })
 
   it('Escape does nothing while the page is behind another tab', async () => {
     await draw(ownerSeed(), fakeActions(), { shown: false })
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    one('accounts-row-toggle', rowOf(profileKey('w0rk')))!.focus()
+    await escape()
     expect(all('accounts-open')).toHaveLength(1)
   })
 
@@ -185,7 +255,9 @@ describe('the neatness pass, as the page is built', () => {
     await draw(ownerSeed(), fakeActions(), { wide: true })
     expect(one('accounts-body')!.dataset.layout).toBe('wide')
     expect(all('accounts-columns')[0].children).toHaveLength(5)
-    expect(['account', 'usage', 'sign-in', 'web'].map((k) => one(`accounts-column-${k}`)!.textContent)).toEqual(['Account', 'Usage', 'Sign-in', 'Web session'])
+    // The Usage heading's own word (the seed's rate limit follows it, #517).
+    expect(one('accounts-column-usage')!.firstElementChild!.textContent).toBe('Usage')
+    expect(['account', 'sign-in', 'web'].map((k) => one(`accounts-column-${k}`)!.textContent)).toEqual(['Account', 'Sign-in', 'Web session'])
     expect(container.textContent).not.toMatch(/Setup token|Lend/)
     act(() => root.unmount())
     root = createRoot(container)
@@ -209,7 +281,7 @@ describe('the neatness pass, as the page is built', () => {
     expect(nameLine.textContent).toBe('WorkUltra')
     expect(one('accounts-subline', work)!.querySelector('svg')).not.toBeNull()
     expect(one('accounts-email', work)!.textContent).toBe('w***@example.com')
-    expect(one('accounts-roles', work)!.textContent).toBe('Primary · Reviewer · 2 running')
+    expect(one('accounts-roles', work)!.textContent).toBe('Primary · Reviewer')
     act(() => root.unmount())
     root = createRoot(container)
     await draw(firstSeed())
@@ -244,7 +316,9 @@ describe('the neatness pass, as the page is built', () => {
     expect(rows.length).toBeGreaterThanOrEqual(7)
     for (const r of rows) expect(r.className).toContain(FORM_LABEL_TRACK)
     expect(FORM_LABEL_TRACK).toBe('grid-cols-[96px_minmax(0,1fr)]')
-    expect(rows.map((r) => r.firstElementChild!.textContent)).toEqual(['Name and colour', 'Status', 'Running', 'Credits', 'Readings', 'Claude Code', 'claude.ai', 'Other machines'])
+    expect(rows.map((r) => r.firstElementChild!.textContent)).toEqual(['Name and colour', 'Status', 'Running', 'Credits', 'Usage read', 'Claude Code', 'claude.ai', 'Other machines'])
+    // A label is not a button: no tooltip repeating its own word (#517).
+    for (const r of rows) expect(r.firstElementChild!.getAttribute('title')).toBeNull()
     expect(one('accounts-other-machines', open)!.textContent).toContain('Claude Code signs in on the machine the first time a tab opens there')
   })
 })
@@ -354,47 +428,190 @@ describe('an open line\'s actions reach the page\'s actions with the line\'s own
   })
 })
 
-// F13, F17: the Account cell's lines. The name and plan; the email (the
-// provider's mark, when both providers show, in the gutter beside it); then
-// the roles and how many tabs run on it, on a line of their own.
+// F13, F17, #517: the Account cell's two lines. The name and plan; then the
+// email and the roles on one line, the email cut first so the roles stay
+// whole (the provider's mark, when both providers show, in the gutter beside
+// it). How many tabs run on it is
+// the open line's Running row, never the closed line's.
 describe("the Account cell's lines", () => {
-  it('the email alone on line 2, the roles on line 3; the mark in the gutter, so name, email and roles share one edge', async () => {
+  it('line 2 is the email, then the roles, the email giving way first; the mark in the gutter; no third line', async () => {
     await draw(ownerSeed())
     const work = rowOf(profileKey('w0rk'))
     const sub = one('accounts-subline', work)!
     expect(sub.className).toContain('-ml-[34px]')
+    expect(sub.className).toContain('h-5')
     expect(sub.children).toHaveLength(2)
     const gutter = sub.children[0] as HTMLElement
     expect(gutter.dataset.testid).toBe('accounts-mark-gutter')
     expect(gutter.className).toContain('w-[34px]')
     expect(gutter.querySelector('svg')).not.toBeNull()
-    expect((sub.children[1] as HTMLElement).dataset.testid).toBe('accounts-email')
-    expect(sub.textContent).toBe('w***@example.com')
-    const third = one('accounts-roles-line', work)!
-    expect(third.className).toContain('h-5')
-    expect(third.className).toContain('text-[12px]')
-    expect(third.className).toContain('leading-5')
-    const roles = one('accounts-roles', third)!
-    expect(roles.className).toContain('truncate')
-    expect(roles.getAttribute('title')).toBe('Primary · Reviewer · 2 running')
+    const text = sub.children[1] as HTMLElement
+    expect(text.dataset.testid).toBe('accounts-subtext')
+    expect(text.className).toBe('flex min-w-0')
+    expect(text.textContent).toBe('w***@example.com · Primary · Reviewer')
+    // The email gives way first, down to 4 characters, so the roles (said
+    // nowhere else on a closed line) stay whole: "w***@exam… · Primary ·
+    // Reviewer" (#517 UX review). The separator is its own item, kept whole
+    // with its spaces.
+    expect([...text.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['accounts-email', 'accounts-subtext-separator', 'accounts-roles'])
+    const email = one('accounts-email', text)!
+    const roles = one('accounts-roles', text)!
+    expect(email.textContent).toBe('w***@example.com')
+    expect(email.className.split(' ')).toEqual(expect.arrayContaining(['truncate', 'min-w-[4ch]', 'shrink-[1000]']))
+    expect(one('accounts-subtext-separator', text)!.className).toBe('shrink-0 whitespace-pre')
+    expect(one('accounts-subtext-separator', text)!.textContent).toBe(' · ')
+    expect(roles.textContent).toBe('Primary · Reviewer')
+    expect(roles.className).toBe('truncate min-w-0')
+    // No tooltip that repeats words already on screen (titleWhenCut).
+    expect(text.getAttribute('title')).toBeNull()
+    expect(one('accounts-roles-line', work)).toBeNull()
+    // Work has two tabs running: its Running row says so, its line does not.
+    expect(one('accounts-line', work)!.textContent).not.toMatch(/\d running/)
+    for (const line of all('accounts-line')) expect(line.textContent).not.toMatch(/\d running/)
   })
 
-  it('no roles and nothing running: no third line', async () => {
+  // #517 UX review: the toggle is stretched over the line and takes every
+  // pointer event there, so a tooltip on the text under it never showed. The
+  // text that can be cut is marked data-cut; the toggle shows it whole.
+  it('the line\'s cut text shows whole as the toggle\'s tooltip; text that fits, or none, takes it away', async () => {
+    await draw(ownerSeed(), fakeActions(), { wide: true })
+    const work = rowOf(profileKey('w0rk'))
+    const toggle = one('accounts-row-toggle', work)!
+    const email = one('accounts-email', work)!
+    const name = one('accounts-name', work)!
+    const lab = rowOf(profileKey('l4b'))
+    const cutBox = (el: HTMLElement, cut: boolean) => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: cut ? 400 : 100 })
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 })
+    }
+    let under: Element[] = []
+    const doc = document as unknown as { elementsFromPoint?: (x: number, y: number) => Element[] }
+    const had = doc.elementsFromPoint
+    doc.elementsFromPoint = () => under
+    const move = () => act(() => { toggle.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 50, clientY: 30 })) })
+    try {
+      // Every piece of the line that can be cut is marked, with its whole words.
+      expect(email.dataset.cut).toBe('w***@example.com · Primary · Reviewer')
+      expect(one('accounts-roles', work)!.dataset.cut).toBe('w***@example.com · Primary · Reviewer')
+      expect(name.dataset.cut).toBe('Work')
+      for (const id of ['accounts-window-label', 'accounts-reset', 'accounts-sign-in-cell', 'accounts-web-cell']) {
+        const els = all(id, one('accounts-line', work)!)
+        expect(els.length, id).toBeGreaterThan(0)
+        for (const el of els) expect(el.dataset.cut, id).toBe(el.textContent)
+      }
+      expect(one('accounts-model-hot-name', lab)!.dataset.cut).toBe('Opus 92% used')
+      // The pointer over the cut email (the cover first, as the browser lists it).
+      cutBox(email, true)
+      under = [toggle, email, one('accounts-subtext', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe('w***@example.com · Primary · Reviewer')
+      // The email fits: no tooltip.
+      cutBox(email, false)
+      move()
+      expect(toggle.getAttribute('title')).toBeNull()
+      // A cut element of another line under the pointer is not this line's.
+      const other = one('accounts-email', rowOf(profileKey('stud10')))!
+      cutBox(other, true)
+      under = [toggle, other]
+      move()
+      expect(toggle.getAttribute('title')).toBeNull()
+      // The pointer leaves straight off a cut element (no later move clears
+      // the title): the title goes with it, so a screen reader that focuses
+      // the toggle later does not read another cell's text.
+      cutBox(email, true)
+      under = [toggle, email, one('accounts-subtext', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe('w***@example.com · Primary · Reviewer')
+      act(() => { toggle.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) })
+      expect(toggle.getAttribute('title')).toBeNull()
+    } finally {
+      if (had === undefined) delete doc.elementsFromPoint
+      else doc.elementsFromPoint = had
+    }
+  })
+
+  it('no roles: the email alone', async () => {
     await draw(ownerSeed())
     const research = rowOf(profileKey('res3arch'))
-    expect(one('accounts-email', research)!.textContent).toBe('r***@example.org')
-    expect(one('accounts-roles-line', research)).toBeNull()
+    expect(one('accounts-subtext', research)!.textContent).toBe('r***@example.org')
     expect(one('accounts-roles', research)).toBeNull()
   })
 
-  it('no email: the roles are line 2', async () => {
+  it('no email: the roles alone on line 2', async () => {
     const s = ownerSeed()
     const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, providerLabel: undefined } : a))
     await draw({ ...s, accounts: { ...s.accounts!, accounts } })
     const build = rowOf(registryKey(1))
     expect(one('accounts-email', build)).toBeNull()
-    expect(one('accounts-roles', one('accounts-subline', build)!)!.textContent).toBe('Default · 1 running')
-    expect(one('accounts-roles-line', build)).toBeNull()
+    expect(one('accounts-subtext', build)!.textContent).toBe('Default')
+    expect(one('accounts-roles', one('accounts-subline', build)!)!.textContent).toBe('Default')
+  })
+})
+
+// #517: the background check's rate limit is the host's, the same for every
+// account waiting on it: said once, in the Usage heading, never on a closed line.
+describe('the rate limit, once, in the Usage heading (#517)', () => {
+  it('the wait of an idle Claude Code line, named as the background check\'s, at the column\'s right end; no closed line says it', async () => {
+    await draw(ownerSeed())
+    const heading = one('accounts-column-usage')!
+    // The word stands alone at the left; the note, with its subject, at the
+    // right end (#517 UX review: "Usage Rate limited" read as the usage being
+    // limited).
+    expect(heading.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'min-w-0']))
+    expect(heading.firstElementChild!.textContent).toBe('Usage')
+    const note = one('accounts-rate-limited-page', heading)!
+    expect(heading.lastElementChild).toBe(note)
+    expect(note.textContent).toBe('Background check rate limited · retries in 9:32')
+    // Phrasing content inside the heading's span: a span, not a paragraph.
+    expect(note.tagName).toBe('SPAN')
+    // The words are a status; the time, which changes every second, is not
+    // announced each time it does.
+    expect(note.getAttribute('role')).toBe('status')
+    const time = one('accounts-rate-limited-page-countdown', note)!
+    expect(time.textContent).toBe('9:32')
+    expect(time.getAttribute('aria-live')).toBe('off')
+    expect(all('accounts-rate-limited')).toHaveLength(0)
+    // Its own open line still says it, in the line's own words.
+    await click(one('accounts-row-toggle', rowOf(profileKey('h0bby'))))
+    expect(all('accounts-rate-limited', rowOf(profileKey('h0bby')))).toHaveLength(1)
+    expect(one('accounts-rate-limited', rowOf(profileKey('h0bby')))!.textContent).toBe('Rate limited · next check in 9:32')
+  })
+
+  // Spec 2.7 says "the shown profile lines that are not in use". The build
+  // also leaves out parked, off, pending and sign-in lines, as the lines
+  // themselves did before #517 (their Usage cell says something else, and no
+  // background check of theirs waits): a deliberate reading of the spec.
+  it('only an idle line that would have said it: not a parked or a sign-in line; the earliest of several; only among the shown lines', async () => {
+    const s = ownerSeed()
+    const u = s.profiles.usage
+    const waits = (over: Record<string, number | undefined>): Seed => ({
+      ...s,
+      profiles: { ...s.profiles, usage: Object.fromEntries(Object.entries(u).map(([id, r]) => [id, { ...r, rateLimitedUntil: over[id] }])) },
+    })
+    // Teaching (parked) and Client C (to sign in again) carry a wait, and
+    // nothing else does: the word alone.
+    await draw(waits({ [pid('t3ach')]: NOW + 3 * 60_000, [pid('cl1entc')]: NOW + 2 * 60_000 }))
+    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    act(() => root.unmount())
+    root = createRoot(container)
+    // Two idle lines: the earlier wait.
+    await draw(waits({ [pid('h0bby')]: NOW + 9 * 60_000 + 32_000, [pid('pers0nal')]: NOW + 4 * 60_000 + 10_000 }))
+    expect(one('accounts-rate-limited-page')!.textContent).toBe('Background check rate limited · retries in 4:10')
+    act(() => root.unmount())
+    root = createRoot(container)
+    // Only Codex shown: no Claude Code line waits on the page.
+    await draw({ ...waits({ [pid('h0bby')]: NOW + 9 * 60_000 + 32_000 }), provider: 'codex' as unknown })
+    expect(all('accounts-row').map((r) => r.dataset.accountKey)).toEqual([registryKey(1)])
+    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-rate-limited-page')).toBeNull()
+  })
+
+  it('a line in use does not pause the page; nothing waiting: the word alone', async () => {
+    const s = ownerSeed()
+    const inUse = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...s.profiles.usage[pid('h0bby')], inSession: true } } } }
+    await draw(inUse)
+    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-rate-limited-page')).toBeNull()
   })
 })
 
@@ -421,7 +638,41 @@ describe('the foot', () => {
   })
 
   // F16: the note opens where its first lines can be seen.
+  it('in order: Tokenomics, the accounts note, the leftovers, How readings work on its own line, then what account isolation changed (#517)', async () => {
+    const report = { profileId: 'x', sessionId: 's1', at: 2, preflight: { ok: true, findings: [{ id: 'ambient-authority-stripped', severity: 'info', title: 'Ambient variables removed', detail: 'Three variables were removed.' }] } }
+    ;(window as any).electronAPI = { accountProfiles: { managedLaunchReports: vi.fn(async () => [report]) } }
+    try {
+      await draw(ownerSeed())
+      await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+      const foot = one('accounts-foot')!
+      expect(foot.className).toContain('pt-6')
+      const parts = [...foot.children] as HTMLElement[]
+      expect(parts.map((p) => p.dataset.testid ?? p.textContent)).toEqual([
+        'Allowances only. Token use and estimated cost are in Tokenomics.',
+        'accounts-claude-note',
+        'accounts-leftovers',
+        'How readings work',
+        'accounts-isolation-changes',
+      ])
+      // How readings work is a line of its own, not the end of the first sentence.
+      expect(parts[3].querySelector('[data-testid="accounts-readings"]')).not.toBeNull()
+      expect(parts[0].querySelector('[data-testid="accounts-readings"]')).toBeNull()
+      // The change is said once, for every Claude Code account; no line says it.
+      expect(one('isolation-info-toggle', foot)!.textContent).toBe('What account isolation changed')
+      expect(all('isolation-info-toggle')).toHaveLength(1)
+      for (const cell of all('accounts-isolation')) expect(cell.textContent).toBe('')
+      await click(one('isolation-info-toggle', foot))
+      expect(one('isolation-finding-accounts', foot)!.textContent).toBe('All Claude Code accounts')
+    } finally {
+      delete (window as any).electronAPI
+    }
+  })
+
   it('How readings work opens upward with room above its link, downward without', async () => {
+    // The note says what "~" means, the one place on the page that does, and
+    // is one 20 px line taller for it (#517 UX review).
+    expect(ACCOUNTS_RENEWAL_LINE).toContain('a window reads 0% used once its reset time passes. A figure marked ~ is an estimate from an older reading. A slow background check')
+    expect(READINGS_NOTE_ROOM_PX).toBe(240)
     await draw(ownerSeed())
     const link = one('accounts-readings')!
     const at = (top: number) => { link.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 100, width: 100, height: 20, x: 0, y: top, toJSON: () => ({}) }) as DOMRect }
@@ -441,7 +692,8 @@ describe('the foot', () => {
   })
 })
 
-// F9 (R10): a menu's Escape is the menu's.
+// F9 (R10): a menu's Escape is the menu's. #517: the menu hands the focus
+// back to its trigger, on the line, so the next Escape closes that line.
 it("Escape in an open line's menu closes the menu only; the next Escape closes the line", async () => {
   await draw(ownerSeed())
   await click(one('accounts-menu', rowOf(profileKey('w0rk'))))
@@ -451,21 +703,24 @@ it("Escape in an open line's menu closes the menu only; the next Escape closes t
   await act(async () => { item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
   expect(document.body.querySelector('[role="menu"]')).toBeNull()
   expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
-  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+  expect(rowOf(profileKey('w0rk')).contains(document.activeElement)).toBe(true)
+  await escape()
   expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
 })
 
 // Round 2, F3: the page's own guard. How readings work takes its Escape at the
 // document and marks it handled without stopping it, so only the page's
-// defaultPrevented check keeps that one Escape from closing the open line too.
+// defaultPrevented check keeps that one Escape from closing the open line the
+// focus is in too.
 it("Escape in How readings work's note closes the note only; the next Escape closes the line", async () => {
   await draw(ownerSeed())
+  one('accounts-row-toggle', rowOf(profileKey('w0rk')))!.focus()
   await click(one('accounts-readings')!)
   expect(one('accounts-readings-note')).not.toBeNull()
-  await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  await escape()
   expect(one('accounts-readings-note')).toBeNull()
   expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
-  await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  await escape()
   expect(rowOf(profileKey('w0rk')).dataset.open).toBeUndefined()
 })
 
@@ -489,6 +744,26 @@ describe('the neatness findings, as built', () => {
       expect(rows.className).toContain('-mx-3 px-3')
       expect(rows.className).toContain('border-t')
     }
+  })
+
+  // #517: one strong rule parts one account from the next, and each group
+  // from the one above; the open part's own hairline stays the quiet one.
+  it('the rule between lines and above each group is ROW_RULE (--border-strong); the open part keeps its hairline', async () => {
+    expect(ROW_RULE).toBe('var(--border-strong)')
+    await draw(ownerSeed())
+    for (const rows of all('accounts-band-rows')) expect(rows.style.borderColor).toBe(ROW_RULE)
+    for (const row of all('accounts-row')) expect(row.style.borderColor).toBe(ROW_RULE)
+    expect(one('accounts-open')!.style.borderColor).not.toBe(ROW_RULE)
+    act(() => root.unmount())
+    root = createRoot(container)
+    await draw({ ...readingSeed(), profiles: { ...readingSeed().profiles, list: null } })
+    expect(all('accounts-pending-row').length).toBeGreaterThan(0)
+    for (const p of all('accounts-pending-row')) expect(p.style.borderColor).toBe(ROW_RULE)
+    // Lines with no group yet: a rule above them as wide as they are.
+    const unplaced = one('accounts-unplaced')!
+    expect(unplaced.className).toContain('mt-2 border-t')
+    expect(unplaced.className).toContain('-mx-3 px-3')
+    expect(unplaced.style.borderColor).toBe(ROW_RULE)
   })
 
   it('a closed line tints on hover as one box with its row; an open one does not', async () => {

@@ -17,7 +17,7 @@ export type LedgerLayout = 'wide' | 'narrow'
 export const WIDE_FROM_PX = 1150
 
 /** The ledger's columns. The Usage column never goes under the 402 px its
- *  meters need (label 44, bar 140 at least, 60, reset 128, three 10 px gaps),
+ *  meters need (label 44, bar 132 at least, 68, reset 128, three 10 px gaps),
  *  so a reset time is never cut; the Account column gives way first (its
  *  name and email truncate). At 1150 px of page body Sign-in and Web session
  *  are about 190 each, which with the menu give the open part's sign-in
@@ -34,18 +34,28 @@ export const LEDGER_INSET = '-mx-3 px-3'
 /** The gutter the chevron and the colour chip sit in, left of the text. */
 export const ACCOUNT_GUTTER = 'pl-[34px]'
 
+/** The rule between lines and above each group (nubbymong/aicc_planning#517):
+ *  --border-strong, about 1.6:1 on --surface-stage, where --border-subtle was
+ *  about 1.1:1 and the lines ran together. The open part's own hairline stays
+ *  subtle, so the rule between accounts is the stronger one. */
+export const ROW_RULE = 'var(--border-strong)'
+
 /** The meters' columns: label 44 px; the bar, the column's subject, takes
- *  the room left with a 140 px floor; "N% used" right-aligned in 60 px; when
- *  it resets in 128 px, the longest reset ("resets 30 Dec 12:00 pm", 11 px)
- *  whole (less only when the page is too narrow for it). One template for
- *  every line, so bars and figures align down the page. */
-export const METER_COLS = 'grid-cols-[44px_minmax(140px,1fr)_60px_minmax(0,128px)]'
+ *  the room left with a 132 px floor; "N% used" right-aligned in 68 px (room
+ *  for an estimate's "~36% used"); when it resets in 128 px, the longest
+ *  reset ("resets 30 Dec 12:00 pm", 11 px) whole (less only when the page is
+ *  too narrow for it). The figure's 8 px came from the bar's floor, so the
+ *  Usage floor (402 px) and WIDE_FROM_PX stay. One template for every line,
+ *  so bars and figures align down the page. */
+export const METER_COLS = 'grid-cols-[44px_minmax(132px,1fr)_68px_minmax(0,128px)]'
 
 /** The open part's label track: one fixed width for every row. */
 export const FORM_LABEL_TRACK = 'grid-cols-[96px_minmax(0,1fr)]'
 
-/** A closed line's height: two meters (or one line of words) 64 px, three
- *  meters 84 px. */
-export const LINE_HEIGHTS_PX: readonly number[] = [64, 84]
+/** A closed line's height (nubbymong/aicc_planning#517): one shape, 64 px,
+ *  two 20 px lines with 12 px above and below, whatever the account says.
+ *  The refused or unchecked launch box under a line is the one exception,
+ *  and is not part of the line. */
+export const LINE_HEIGHTS_PX: readonly number[] = [64]
 /** A sign-in layer (and every one-line row of the open part): 28 px. */
 export const FORM_ROW_PX = 28

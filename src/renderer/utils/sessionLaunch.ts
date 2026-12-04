@@ -179,8 +179,16 @@ export function resolveResumeAccountMode(value: unknown): 'ask' | 'auto-last' {
  * (the default), false in 'ask' (let the gate open per restored session).
  * Extracted so the App restore branch is pinned by a unit test rather than
  * living only in App.tsx (which is not unit-testable).
+ *
+ * aicc_planning#515: the restore after an app update the user chose Save
+ * sessions for (`afterUpdate`) carries every tab on on the account it was on,
+ * whatever the setting says: the sessions were kept running for the update,
+ * and a tab the session helper kept is taken over only on that account. A
+ * tab that cannot carry on as it is (its account gone, its provider off)
+ * says why in the tab, as a restore in 'auto-last' does.
  */
-export function shouldPredetermineRestoredAccount(resumeAccountMode: unknown): boolean {
+export function shouldPredetermineRestoredAccount(resumeAccountMode: unknown, restore: { afterUpdate?: boolean } = {}): boolean {
+  if (restore.afterUpdate === true) return true
   return resolveResumeAccountMode(resumeAccountMode) === 'auto-last'
 }
 

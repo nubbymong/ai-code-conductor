@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-03T20:05:11.321Z",
-  "head": "24b5a8e91bfcb3bc40cab91d78753b8ace8007ca",
-  "tree": "b262ccbc44e14aa955b663afd798b7864eeb2452",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-04T03:39:00.053Z",
+  "head": "9985f2293a2a817b97dae11dc37870f6af436501",
+  "tree": "a2f8481b5b7cbfca05d18fba7bdda7db38c64b2b",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4326,
-  "excludedFileCount": 725,
-  "scannedFileCount": 3601,
+  "trackedFileCount": 4339,
+  "excludedFileCount": 727,
+  "scannedFileCount": 3612,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1290,
-  "pathDigest": "968553bf40dc14d49e73abdc00b181f83e2e32ade85da4b0cebd194941e80ed3",
+  "matchedPathCount": 1293,
+  "pathDigest": "a468efd3b01139459cc2215f89be5fb827407a42141015fe9ff18b1ddafbe65b",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4094,6 +4094,13 @@
       "lineCount": 29
     },
     {
+      "path": "src/renderer/utils/closeDialogText.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
       "path": "src/renderer/utils/heldTerminalLost.ts",
       "predicates": [
         "P11"
@@ -4183,7 +4190,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 220
+      "lineCount": 224
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4363,6 +4370,13 @@
         "P14"
       ],
       "lineCount": 60
+    },
+    {
+      "path": "src/shared/update-keep.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/e2e/cloud-agents.spec.ts",
@@ -7034,7 +7048,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 32
+      "lineCount": 33
     },
     {
       "path": "tests/unit/main/session-helper-update-keep.test.ts",
@@ -8331,7 +8345,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 12
     },
     {
       "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
@@ -8362,7 +8376,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 21
     },
     {
       "path": "tests/unit/renderer/active-indicator.test.tsx",
@@ -8476,6 +8490,13 @@
         "P13"
       ],
       "lineCount": 15
+    },
+    {
+      "path": "tests/unit/renderer/beta28-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -9445,7 +9466,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 44
+      "lineCount": 48
     },
     {
       "path": "tests/unit/renderer/session-persistence-resume.test.ts",
@@ -10071,7 +10092,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 625,
+      "lineCount": 628,
       "truncated": true
     },
     {

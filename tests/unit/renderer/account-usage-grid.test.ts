@@ -276,6 +276,12 @@ describe('the most room, and the summary', () => {
     expect(mostRoomDetail(e('A', 'ready', null, 36), '5h')).toBe(', 36% of the week used.')
   })
 
+  it('an estimate\'s figures are marked "~" in the summary too, as its line marks them (#517)', () => {
+    expect(mostRoomDetail(e('A', 'ready', 0, 18), '5h', true)).toBe(', ~0% of 5h and ~18% of the week used.')
+    expect(mostRoomDetail(e('A', 'ready', null, 18), 'weekly', true)).toBe(', ~18% of the week used.')
+    expect(mostRoomDetail(e('A', 'ready', 0, 18), '5h', false)).toBe(', 0% of 5h and 18% of the week used.')
+  })
+
   it('the counts: in use (used up or not), free, out with the soonest back, to sign in, parked', () => {
     const c = countStates([
       e('a', 'ready', 1, 1), e('b', 'in-use', 1, 1), e('c', 'out', 100, 1, { inUse: true }),

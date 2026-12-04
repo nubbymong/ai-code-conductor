@@ -8,7 +8,7 @@
 use aicc_helper::client::Client;
 use aicc_helper::frame::{self, Body, Direction, Frame};
 use aicc_helper::hello::{self, Hello, LOCAL_CAPS};
-use aicc_helper::hook::{ACK_CAPS, SESSION_ENV, STORE_ENV};
+use aicc_helper::hook::{ACK_CAPS, DEADLINE, SESSION_ENV, STORE_ENV};
 use aicc_helper::json::{self, Value};
 use aicc_helper::pids;
 use aicc_helper::serve::HOLDER_CAPS;
@@ -756,6 +756,9 @@ fn a_hook_run_whose_standard_input_never_ends_ends_by_its_deadline() {
     let ran = Ran { code: out.status.code(), stdout: out.stdout, stderr: out.stderr, took };
     assert!(ran.quiet(), "{}", ran.say());
     assert!(ran.took < HOOK_BOUND, "{}", ran.say());
+    // Not before its deadline either: it waited for the rest of its input
+    // until then, and no longer.
+    assert!(ran.took >= DEADLINE, "ended before its deadline: {}", ran.say());
 }
 
 /// An argument that is not Unicode: bytes that are not UTF-8 on macOS and

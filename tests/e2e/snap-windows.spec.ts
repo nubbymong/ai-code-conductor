@@ -193,7 +193,19 @@
  * from the file to its path. Each picture test now ends at its own Enter,
  * within OVERLAY_MS: about four and a half times that 2.2 s, not ten, and not
  * raised.
- * The readings go to the log and to $SNAP_E2E_OUT/readings.json.
+ * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
+ * answers, part one also keeps main's lines about the first tab's start
+ * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
+ * at the test's Date.now() (the clock of readings.submitAt, readings.snapButtonAt
+ * and the stand-in's `at`), and part1-app.log, the app's log at main's own
+ * times; the launch path's lines only, scrubbed (helpers/launch-evidence.ts).
+ * A hold under a second that answered writes no line, so these give the way
+ * to the spawn (the renderer's request, then the holds) and the tab's own
+ * PowerShell, and name a hold when it took a second or more or ended still
+ * pending (the header of that file). readings.promptSeenAt is when D1 first
+ * saw that PowerShell's prompt. The stand-in's records are in readings.json
+ * twice: readings.launches (D1, once the Snap button shows) and
+ * readings.launchesAtClose (afterAll, whatever D1 did).
  *
  * PART TWO, A CODEX TAB WHILE CODEX SHOWS ITS WARNING COUNT (plan
  * 2.1.3-beta.18, section 7.5; aicc_planning#428). An app of its own, in a
@@ -257,6 +269,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
+import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -437,6 +450,68 @@ const appLogLines = (): string[] => {
   try { return fs.readFileSync(path.join(ctx!.dataDir, 'debug', 'app.log'), 'utf8').split(/\r?\n/) } catch { return [] }
 }
 const mark = (): Mark => ({ console: mainLines.length, fileLines: appLogLines().length })
+
+/** Part one's console lines, each at the time the test saw it (Date.now():
+ *  the clock of readings.submitAt, readings.snapButtonAt and the stand-in's
+ *  `at`). */
+const part1Main: Array<{ at: number; text: string }> = []
+
+/** aicc_planning#513, step 1: main's lines about the first tab's start, kept
+ *  whatever D1 answers. Written in part one's afterAll, before
+ *  closeIsolatedApp deletes the data dir and debug/app.log with it: a red D1
+ *  restarts the worker, so nothing after part one could write them. The
+ *  launch path's lines only (launch-evidence.ts LAUNCH_PATH_PREFIXES),
+ *  scrubbed of folders, the account name and anything token-shaped, as the
+ *  artifact is public. part1-main-lines.json: main's console lines from the
+ *  window's start on, each at the test's time. part1-app.log: the app's log
+ *  (the file appLogLines reads) from main's own start, each at main's time.
+ *  What they can tell: each hold on the way to the spawn writes a '[spawn]
+ *  Session <id>: held ...' line when it took a second or more, or ended with
+ *  what it waited for still pending (pty-handlers.ts heldFor), and none
+ *  otherwise; hardenSpawnFoldersAhead's own '[spawn] ...' and the start
+ *  lookup's '[start] ...' are written only when they ran out their bound or
+ *  failed. So they give the way to the spawn (readings.submitAt to '[pty]
+ *  Spawning PTY for session': the renderer's request, then main's work before
+ *  the spawn and the holds) and the tab's own PowerShell ('[pty-manager]
+ *  Launching Claude via shell', the launch line typed 300 ms after it, to
+ *  readings.promptSeenAt, then to launches[].at).
+ *  The end anchor, 'the tab's own PowerShell', is read two ways. D1's
+ *  readings.launches is set only once the Snap button has shown, and D1's
+ *  budget can run out before that. So afterAll also sets
+ *  readings.launchesAtClose (the stand-in's records as the app closes) and
+ *  readings.terminalAtClose (the tab's text then): the anchor that survives
+ *  every way D1 can end, a stand-in that starts after D1 stopped polling
+ *  included.
+ *  Never throws: a file not written is said in the job's log; when the scrub
+ *  itself cannot be made nothing is written (never a line unscrubbed), and
+ *  that is said too; the caller closes the app all the same (the hook's
+ *  finally). */
+function writePart1LaunchEvidence(): void {
+  let scrub: EvidenceScrub
+  try {
+    scrub = localEvidenceScrub(ctx?.dataDir, path.resolve(__dirname, '../..'))
+  } catch {
+    // Nothing of the error: its message may name a folder.
+    console.warn('[snap-e2e] part-one launch evidence not written: the scrub could not be made')
+    return
+  }
+  const write = (name: string, body: () => string): void => {
+    try {
+      fs.writeFileSync(path.join(OUT, name), body())
+    } catch (err) {
+      console.warn(`[snap-e2e] ${name} not written: ${scrubEvidence(err instanceof Error ? err.message : String(err), scrub)}`)
+    }
+  }
+  write('part1-main-lines.json', () => JSON.stringify({
+    clock: 'Date.now() on the runner: the clock of readings.submitAt, readings.snapButtonAt, and the at of readings.launches and readings.launchesAtClose',
+    lines: launchPathMainLines(part1Main, scrub),
+  }, null, 2))
+  write('part1-app.log', () => {
+    if (!ctx) return 'no app: part one launched none\n'
+    const lines = launchPathAppLog(appLogLines().join('\n'), scrub)
+    return lines.length > 0 ? `${lines.join('\n')}\n` : 'no launch-path line in the app log\n'
+  })
+}
 
 /** Main's lines that start with `prefix` since `from`: from its console when it
  *  has any, else from the log file (the file's lines carry a time and a level first). */
@@ -909,19 +984,48 @@ test.describe('Snap on Windows', () => {
       }),
     })
     readings.launchMs = Math.round(performance.now() - started)
-    ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+    ctx.app.on('console', (m) => {
+      const text = m.text()
+      mainLines.push(text)
+      part1Main.push({ at: Date.now(), text })
+    })
     readings.appWindow = await placeAppWindow()
   })
 
   test.afterAll(async () => {
     test.setTimeout(120_000)
-    fs.mkdirSync(OUT, { recursive: true })
-    fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify(readings, null, 2))
-    console.log(`[snap-e2e] readings ${JSON.stringify(readings)}`)
-    await closeIsolatedApp(ctx)
-    // Part two shares `ctx`: never leave it naming this closed app, whose
-    // process id Windows may have given to another program by then.
-    ctx = undefined
+    try {
+      // The end anchor of the launch evidence that survives every way D1 can
+      // end (aicc_planning#513): the stand-in's records and the tab's text as
+      // they are when the app closes. D1's own readings.launches is set only
+      // once the Snap button has shown, and D1's budget (TAB_MS + 10 s) can run
+      // out before that, or the stand-in can start after D1 stopped polling;
+      // closeIsolatedApp deletes launches.jsonl, so this is the last read.
+      // The tab's text is bounded: a page that does not answer must not stop
+      // the app from being closed below.
+      if (ctx) {
+        readings.launchesAtClose = launches()
+        try {
+          readings.terminalAtClose = await Promise.race([
+            terminalText(ctx.page).catch((e: Error) => `unread: ${e.message}`),
+            new Promise<string>((resolve) => setTimeout(() => resolve('unread: the page did not answer in 5 s'), 5_000)),
+          ])
+        } catch (e) {
+          readings.terminalAtClose = `unread: ${e instanceof Error ? e.message : String(e)}`
+        }
+      }
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify(readings, null, 2))
+      console.log(`[snap-e2e] readings ${JSON.stringify(readings)}`)
+      writePart1LaunchEvidence()
+    } finally {
+      // Whatever the writes above did (a full disk, say), the tab's shell and
+      // the data dir are not left behind.
+      await closeIsolatedApp(ctx)
+      // Part two shares `ctx`: never leave it naming this closed app, whose
+      // process id Windows may have given to another program by then.
+      ctx = undefined
+    }
   })
 
   test('D1 START: one Claude Code tab opens and shows the Snap button', async () => {
@@ -937,12 +1041,31 @@ test.describe('Snap on Windows', () => {
     await page.locator('input[placeholder*="path"]').first().fill(ctx!.dataDir)
     await page.locator('input[placeholder="e.g. App Dev"]').fill(LABEL)
     await page.locator('[data-testid="session-dialog-submit"]').click()
+    // On the clock of the stand-in's `at` and part1-main-lines.json (aicc_planning#513):
+    // where the tab's start begins, whether or not the Snap button ever shows.
+    readings.submitAt = Date.now()
     await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
     await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
     readings.tabMs = Math.round(performance.now() - started)
+    readings.snapButtonAt = Date.now()
+    // aicc_planning#513, step 2 review: when the tab's own Windows PowerShell
+    // first showed its prompt (readings.promptSeenAt, on the clock of
+    // submitAt), so a slow or red D1 splits into main's part (to the spawn),
+    // the shell's start (to its prompt) and the stand-in's (to its `at`).
+    // Read in the poll for the stand-in's start: the first read that shows
+    // the prompt, so up to one interval and one read late. Absent when no read
+    // showed it: the prompt never came within D1's budget, or the stand-in
+    // had cleared the screen before a read. Only the time is kept, never the
+    // text; a read that fails is let go (the poll waits for the stand-in).
+    const notePrompt = async (): Promise<void> => {
+      if (readings.promptSeenAt !== undefined) return
+      try {
+        if (showsPowerShellPrompt(await terminalText(page))) readings.promptSeenAt = Date.now()
+      } catch { /* the poll's own question is the stand-in's start */ }
+    }
     // The tab runs the stand-in on a terminal: a Snap's path is typed into it.
     try {
-      await expect.poll(() => launches().some((l) => l.stdinTty === true), { timeout: TAB_MS, intervals: [100] }).toBe(true)
+      await expect.poll(async () => { await notePrompt(); return launches().some((l) => l.stdinTty === true) }, { timeout: TAB_MS, intervals: [100] }).toBe(true)
       await expect.poll(() => terminalText(page), { timeout: TAB_MS, intervals: [100] }).toContain('stand-in Claude Code ready')
     } finally {
       readings.launches = launches()

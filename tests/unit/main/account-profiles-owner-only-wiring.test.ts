@@ -231,9 +231,14 @@ describe('a Claude session that names no account waits for the start\'s profile 
     const name = hold![1]
     // Held as a prepared spawn, so a close or a newer spawn of the tab supersedes it while it waits.
     expect(body).toMatch(new RegExp(`const preparation = [^\\n]*\\b${name}\\b[^\\n]*\\? beginSpawnPreparation\\(`))
-    // It waits for the steps before the closed-or-superseded check, so nothing starts for a tab closed meanwhile.
-    const wait = body.search(new RegExp(`if \\(${name}\\) await startProfileStepsSettled\\(\\)`))
-    expect(wait).toBeGreaterThan(-1)
+    // It waits for the steps before the closed-or-superseded check, so nothing starts for a tab closed meanwhile:
+    // the steps are one of the holds (aicc_planning#513: side by side with the others), and the holds are
+    // all awaited before that check.
+    const held = body.search(new RegExp(`if \\(${name}\\) holds\\.push\\(heldFor\\(sessionId, [^\\n]*, startProfileStepsSettled\\(\\), startProfileStepsPending\\)\\)`))
+    expect(held).toBeGreaterThan(-1)
+    const wait = body.indexOf('if (holds.length > 0) await Promise.all(holds)')
+    expect(wait).toBeGreaterThan(held)
+    expect(body.indexOf('const holds: Array<Promise<void>> = []')).toBeLessThan(held)
     const superseded = body.indexOf('closed or superseded while its spawn was prepared')
     expect(superseded).toBeGreaterThan(-1)
     expect(wait).toBeLessThan(superseded)

@@ -18,15 +18,21 @@ let lookup: (id: string) => Promise<Target> = async () => null
 /** aicc_planning#423: what main is told the restore brought back, with the
  *  store's sessions at that moment. */
 const tabsToldRestored: Array<{ tabs: Array<{ id: string; cwd?: string }>; inStore: string[] }> = []
+/** aicc_planning#515: the ids main is told an after-update restore brings
+ *  back (pty:tabsComingBack), with the store's sessions at that moment. */
+const tabsToldComingBack: Array<{ ids: string[]; inStore: string[] }> = []
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   session: { save, clear: vi.fn(async () => true), load: vi.fn(), hasSaved: vi.fn() },
   logsdb: { getResumeTarget: (id: string) => lookup(id) },
-  pty: { tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => { tabsToldRestored.push({ tabs: structuredClone(tabs), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) } },
+  pty: {
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => { tabsToldRestored.push({ tabs: structuredClone(tabs), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) },
+    tabsComingBack: (ids: string[]) => { tabsToldComingBack.push({ ids: structuredClone(ids), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) },
+  },
 }
 
-const { restoreSavedSessions, buildSessionState, buildSessionStateWithResumeTargets, hydrateDetachedFromSavedState } = await import('../../../src/renderer/session-persistence')
+const { restoreSavedSessions, buildSessionState, buildSessionStateWithResumeTargets, hydrateDetachedFromSavedState, markSavedForUpdate, restoreOfferAtStart, tellMainTabsComingBack } = await import('../../../src/renderer/session-persistence')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -145,6 +151,27 @@ describe('restoreSavedSessions -- the restore lands', () => {
     await restoreSavedSessions(state([saved({ id: 'b' })]), ref(), deps())
     expect(useAccountGateStore.getState().consumePredetermined('b')).toBe(false)
     expect(useAccountGateStore.getState().wasRestored('b')).toBe(true)
+  })
+
+  it("aicc_planning#515: the restore after an update with Save sessions skips the account choice even in 'ask'; the same restore without it still asks", async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, resumeAccountMode: 'ask' } })
+    await restoreSavedSessions(state([saved({ id: 'a', profileId: 'p2' }), saved({ id: 'b', provider: 'codex' }), saved({ id: 'c', shellOnly: true })]), ref(), { ...deps(), afterUpdate: true })
+    for (const id of ['a', 'b', 'c']) {
+      expect(useAccountGateStore.getState().wasRestored(id), id).toBe(true)
+      expect(useAccountGateStore.getState().consumePredetermined(id), id).toBe(true)
+    }
+    // A normal relaunch in 'ask': the gate opens per restored session, as before.
+    await restoreSavedSessions(state([saved({ id: 'd', profileId: 'p2' })]), ref(), { ...deps(), afterUpdate: false })
+    expect(useAccountGateStore.getState().consumePredetermined('d')).toBe(false)
+    await restoreSavedSessions(state([saved({ id: 'e', profileId: 'p2' })]), ref(), deps())
+    expect(useAccountGateStore.getState().consumePredetermined('e')).toBe(false)
+  })
+
+  it('aicc_planning#515: the restore writes the set back without the update mark', async () => {
+    const offer = restoreOfferAtStart(markSavedForUpdate(state([saved({ id: 'a' })]), '2.1.3-beta.27'), '2.1.3-beta.28').offer
+    await restoreSavedSessions(offer, ref(), { ...deps(), afterUpdate: true })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0]).not.toHaveProperty('savedForUpdate')
   })
 
   it('MUTANT 4: fires ONE reachability pass over the rehydrated left-running registry', async () => {
@@ -522,5 +549,99 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
   it('a left-running helper entry survives the boot path that restores no tabs (hydrateDetachedFromSavedState)', () => {
     expect(hydrateDetachedFromSavedState({ detachedRemotes: [leftKept] })).toBe(1)
     expect(useDetachedRemotesStore.getState().entries).toEqual([leftKept])
+  })
+})
+
+/**
+ * aicc_planning#515 (fix round 4): a start after an update the user chose
+ * Save sessions for restores at the resume prompt's turn, after the release
+ * notes. Main hears at the startup load which tabs come back
+ * (tellMainTabsComingBack, pty:tabsComingBack, ids alone), so a session the
+ * update kept for one is off its 5-minute limit from then. Fix round 5: that
+ * is all it is; pty:tabsRestored, which arms the kept session's serving (its
+ * hook events and status lines reach the tab from then), is told only by the
+ * restore, once the store holds the tabs. If that restore does not land, a
+ * tab it did not bring back is closed in main, so its kept session ends as
+ * before.
+ */
+describe('restoreSavedSessions -- main hears at the startup load which tabs an after-update restore brings back (aicc_planning#515)', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const every = () => state([
+    saved({ id: 'a' }),
+    saved({ id: 'b', provider: 'codex', workingDirectory: 'D:/repo' }),
+    saved({ id: 'c', shellOnly: true }),
+    ssh('d', {}, 'cfg0tmux'),
+    { ...ssh('e', {}, 'cfg0kept'), remoteVia: 'helper', remoteDid: DID },
+    ssh('f', { detachable: false }, 'cfg0plain'),
+    { ...ssh('g', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
+    saved({ id: 'h', workingDirectory: `C:/${'x'.repeat(4094)}` }),
+  ])
+  const api = () => (globalThis as any).window.electronAPI
+
+  it('the startup load names every tab by its id alone, before any is in the store, and says nothing of a restore; the restore then tells main once, as the store holds the tabs', async () => {
+    tabsToldRestored.length = 0
+    tabsToldComingBack.length = 0
+    tellMainTabsComingBack(every())
+    expect(tabsToldComingBack).toEqual([{ ids: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], inStore: [] }])
+    expect(tabsToldRestored, 'no restore is told before the tabs are in the store').toEqual([])
+    expect(await restoreSavedSessions(every(), ref(), { ...deps(), afterUpdate: true })).toBe(true)
+    expect(tabsToldComingBack).toHaveLength(1)
+    expect(tabsToldRestored).toEqual([{
+      tabs: [
+        { id: 'a', cwd: 'C:/work' },
+        { id: 'b', cwd: 'D:/repo' },
+        { id: 'c' },
+        { id: 'd', tmuxConfigId: 'cfg0tmux' },
+        { id: 'e' },
+        { id: 'f' },
+        { id: 'g' },
+        { id: 'h' },
+      ],
+      inStore: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+    }])
+  })
+
+  it('never throws: no pty bridge, a bridge that throws, or a set that does not read', () => {
+    const pty = api().pty
+    try {
+      api().pty = undefined
+      expect(() => tellMainTabsComingBack(every())).not.toThrow()
+      api().pty = { tabsComingBack: () => { throw new Error('the bridge is gone') } }
+      expect(() => tellMainTabsComingBack(every())).not.toThrow()
+      api().pty = pty
+      expect(() => tellMainTabsComingBack({ sessions: [null] } as unknown as SessionState)).not.toThrow()
+    } finally {
+      api().pty = pty
+    }
+  })
+
+  it('an after-update restore that does not land closes in main each tab it did not bring back (as a closed tab, so its kept session ends); a normal one, or one that lands, closes none', async () => {
+    const kill = vi.fn()
+    const hydrate = useDetachedRemotesStore.getState().hydrate
+    api().pty.kill = kill
+    try {
+      useSessionStore.setState({ restoreSessions: () => { throw new Error('store exploded') } })
+      expect(await restoreSavedSessions(state([saved({ id: 'a' }), ssh('d', {}, 'cfg0tmux')]), ref(), { ...deps(), afterUpdate: true })).toBe(false)
+      expect(kill.mock.calls).toEqual([['a'], ['d']])
+      kill.mockClear()
+      // A normal start told main nothing at its load: nothing to close.
+      expect(await restoreSavedSessions(state([saved({ id: 'a' })]), ref(), deps())).toBe(false)
+      expect(kill).not.toHaveBeenCalled()
+      // The tabs are in the store when the restore fails later on: they
+      // start, and take their sessions over, so none is closed.
+      useSessionStore.setState({ restoreSessions: originalRestore })
+      useDetachedRemotesStore.setState({ hydrate: () => { throw new Error('registry exploded') } })
+      expect(await restoreSavedSessions(state([saved({ id: 'a' }), saved({ id: 'b' })]), ref(), { ...deps(), afterUpdate: true })).toBe(false)
+      expect(useSessionStore.getState().sessions.map((x) => x.id)).toEqual(['a', 'b'])
+      expect(kill).not.toHaveBeenCalled()
+      // A restore that lands closes nothing either.
+      useDetachedRemotesStore.setState({ hydrate })
+      useSessionStore.setState({ sessions: [] })
+      expect(await restoreSavedSessions(state([saved({ id: 'c' })]), ref(), { ...deps(), afterUpdate: true })).toBe(true)
+      expect(kill).not.toHaveBeenCalled()
+    } finally {
+      delete api().pty.kill
+      useDetachedRemotesStore.setState({ hydrate })
+    }
   })
 })

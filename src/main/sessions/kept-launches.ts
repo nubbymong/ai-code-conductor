@@ -207,9 +207,13 @@ export interface RestoredTab {
 
 /** What the renderer says of its tabs that a session kept for a restored tab
  *  waits on (aicc_planning#423): the tabs Resume restored, a tab shown and
- *  starting now, and a tab closed. */
+ *  starting now, and a tab closed; and (aicc_planning#515) the tabs an
+ *  after-update restore will bring back. */
 export interface KeptTabSignals {
   restored(tabs: ReadonlyArray<RestoredTab>): void
+  /** aicc_planning#515: the tabs an after-update restore brings back, named
+   *  at the renderer's startup load, before any is in its store. */
+  comingBack?(sessionIds: ReadonlyArray<string>): void
   shown(sessionId: string): void
   closed(sessionId: string): void
   /** B1e: whether a session is kept for this tab now, not yet taken over. */
@@ -225,6 +229,9 @@ export function setKeptTabSignals(s: KeptTabSignals | null): void {
 /** The IPC handlers (pty-handlers.ts) pass each one on. Never throw. */
 export function keptTabsRestored(tabs: ReadonlyArray<RestoredTab>): void {
   try { tabSignals?.restored(tabs) } catch { /* each kept session keeps its time limit */ }
+}
+export function keptTabsComingBack(sessionIds: ReadonlyArray<string>): void {
+  try { tabSignals?.comingBack?.(sessionIds) } catch { /* each kept session keeps its time limit until the restore says so */ }
 }
 export function keptTabShown(sessionId: string): void {
   try { tabSignals?.shown(sessionId) } catch { /* its kept session keeps no limit then; a close or a quit ends it */ }

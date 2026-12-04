@@ -69,7 +69,8 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, ROUTE_WHY, helperPostConnect, persistentTab, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
+import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
@@ -624,7 +625,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   } catch {
     settings = null
   }
-  // 2.1.3-beta.26 (planning #485): a plain terminal is never kept (route.ts persistentTab).
+  // 2.1.3-beta.26 (planning #485): a plain terminal is never kept (shared/ssh-persistent.ts persistentTab).
   const persistent = persistentTab(ssh, options.shellOnly === true)
   // A tab's mark (2.1.3-beta.19): its saved record's, or its last start's this run.
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')

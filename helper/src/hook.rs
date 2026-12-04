@@ -67,10 +67,21 @@ const EVENT_ID: u64 = 2;
 /// more, whatever else a holder offers (`serve::HOLDER_CAPS`), so every
 /// holder from 2.1.3-beta.8 on takes it.
 pub const ACK_CAPS: [&str; 3] = ["core", "local", HOOKS_CAP];
+/// The longest any one wait of the hook and status modes lasts: the main
+/// thread's wait for the work (`wait_for_work`) and, on macOS and Linux,
+/// each wait for standard input (`StdinBy`). Each then looks at the
+/// deadline, and the input, afresh: a wakeup that is lost costs at most
+/// this, and no wait is one long timer. Why: `read_stdin_by`.
+pub(crate) const RECHECK: Duration = Duration::from_millis(100);
 
 /// Run the hook mode on `args` (what follows `hook`). It returns by the
 /// deadline whatever the work is still waiting on (standard input that never
-/// ends, a holder that never answers); the process then exits with it.
+/// ends, a holder that never answers), in short waits (`wait_for_work`); the
+/// process then exits with it. The work's own waits end by the deadline too:
+/// for the holder's connection, hello and reply on every system, and for
+/// standard input on macOS and Linux (`read_stdin_by`), except an input poll
+/// cannot watch (POLLNVAL; the poll(2) manual of macOS says so of devices, a
+/// terminal among them), which is read as before.
 pub fn run(args: &[String]) {
     let deadline = Instant::now() + DEADLINE;
     let args = args.to_vec();
@@ -80,8 +91,20 @@ pub fn run(args: &[String]) {
         let _ = done_tx.send(());
     });
     if worker.is_ok() {
-        // Done, failed, panicked (the sender is dropped) or out of time.
-        let _ = done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        wait_for_work(&done, deadline);
+    }
+}
+
+/// The hook and status modes' main thread: wait for the work (`done`) until
+/// `deadline`, in waits of at most `RECHECK`. It returns once the work is
+/// done, failed or panicked (its sender is dropped), or the deadline has
+/// passed, whatever the work is still waiting on.
+pub(crate) fn wait_for_work(done: &mpsc::Receiver<()>, deadline: Instant) {
+    while let Some(rest) = left(deadline) {
+        match done.recv_timeout(rest.min(RECHECK)) {
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 
@@ -92,7 +115,7 @@ pub fn run(args: &[String]) {
 /// (`codex_status`, `status::post`); losing one loses nothing of the other.
 fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let (store_dir, sid) = parse_args_or_env(args, from_env)?;
-    let input = read_stdin()?;
+    let input = read_stdin_by(deadline)?;
     let (kind, payload) = event_from(&input)?;
     let status = crate::codex_status::status_for_event(&payload, from_env);
     let rec = store::read(&store_dir, &sid)?.ok()?;
@@ -184,9 +207,76 @@ fn finish(store_dir: Option<&str>, sid: Option<&str>) -> Option<(PathBuf, String
     Some((PathBuf::from(store_dir), sid.to_string()))
 }
 
-/// Standard input to its end, at most `MAX_STDIN` bytes of it kept.
-pub(crate) fn read_stdin() -> Option<Vec<u8>> {
+/// Standard input to its end, at most `MAX_STDIN` bytes of it kept
+/// (`read_capped`): the hook and status modes' input. On macOS and Linux it
+/// is not waited for past `deadline` (`read_fd_by`): input that has not
+/// ended by then loses the event or the update, and the work stops there by
+/// itself, as it does waiting on a holder that never answers.
+///
+/// What this rests on, measured in CI while the read was a plain blocking
+/// one and only the main thread's single 2 s wait ended such a run. On
+/// macOS a run whose input never ended measured 2.1 to 2.4 s in the status
+/// mode (once 3.0 s) and 2.12 to 2.23 s in the hook mode; Linux and Windows
+/// measured at most 2.05 s. On macOS, runs whose work stopped waiting at
+/// the deadline by itself (a holder that never answers, no hello) measured
+/// 2.01 to 2.04 s each. The late runs were timed by the tests' polling of the
+/// process (`try_wait` every 20 ms), the on-time ones by a blocking wait for
+/// it, so these numbers alone do not tell lateness in the helper from
+/// lateness in that polling on macOS.
+#[cfg(unix)]
+pub(crate) fn read_stdin_by(deadline: Instant) -> Option<Vec<u8>> {
+    read_fd_by(libc::STDIN_FILENO, deadline)
+}
+
+/// On Windows standard input has no deadline of its own: a read still
+/// waiting at the deadline ends with the process.
+#[cfg(not(unix))]
+pub(crate) fn read_stdin_by(_deadline: Instant) -> Option<Vec<u8>> {
     read_capped(std::io::stdin().lock(), MAX_STDIN)
+}
+
+/// `fd` read as standard input is (`read_stdin_by`): to its end, at most
+/// `MAX_STDIN` bytes of it kept, and not waited for past `deadline`
+/// (`StdinBy`).
+#[cfg(unix)]
+fn read_fd_by(fd: std::os::fd::RawFd, deadline: Instant) -> Option<Vec<u8>> {
+    read_capped(StdinBy { fd, deadline }, MAX_STDIN)
+}
+
+/// A descriptor read straight, as the hook and status modes read standard
+/// input on macOS and Linux (nothing else in the process reads it). Each
+/// read first waits in poll (`transport::poll_readable`), at most `RECHECK`
+/// at a time, and once `deadline` has passed fails as timed out instead, so
+/// `read_capped` gives None. A descriptor poll cannot watch (POLLNVAL; the
+/// poll(2) manual of macOS says so of devices, a terminal among them) is
+/// read at once, and so waited for as before, with no deadline of its own.
+/// A read that finds nothing on a descriptor set not to wait (EAGAIN: bytes
+/// poll saw were taken by another process sharing it) waits in poll again;
+/// on a descriptor poll cannot watch it fails, as such a read did before.
+#[cfg(unix)]
+struct StdinBy {
+    fd: std::os::fd::RawFd,
+    deadline: Instant,
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+impl Read for StdinBy {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let Some(seen) = crate::transport::poll_readable(self.fd, Some(self.deadline), RECHECK)? else {
+                return Err(std::io::Error::from(std::io::ErrorKind::TimedOut));
+            };
+            let n = unsafe { libc::read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n >= 0 {
+                return Ok(n as usize);
+            }
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::WouldBlock || (seen & libc::POLLNVAL) != 0 {
+                return Err(e);
+            }
+        }
+    }
 }
 
 /// `r` to its end. None when it could not be read, or held more than `max`
@@ -519,6 +609,30 @@ mod tests {
     }
 
     #[test]
+    fn the_main_thread_waits_for_the_work_until_its_deadline_and_no_longer() {
+        // Nothing comes: it waits, in short waits, until the deadline.
+        let (_held, rx) = mpsc::channel::<()>();
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(350);
+        wait_for_work(&rx, deadline);
+        let took = started.elapsed();
+        assert!(Instant::now() >= deadline, "returned before the deadline, after {took:?}");
+        assert!(took < Duration::from_secs(2), "waited on past the deadline: {took:?}");
+        // The work done: at once.
+        let (tx, rx) = mpsc::channel::<()>();
+        tx.send(()).expect("sent");
+        let started = Instant::now();
+        wait_for_work(&rx, started + Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(5), "waited on after the work was done: {:?}", started.elapsed());
+        // The work failed or panicked (its sender is dropped): at once.
+        let (tx, rx) = mpsc::channel::<()>();
+        drop(tx);
+        let started = Instant::now();
+        wait_for_work(&rx, started + Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(5), "waited on after the work had gone: {:?}", started.elapsed());
+    }
+
+    #[test]
     fn only_a_json_object_naming_a_plain_word_kind_is_an_event() {
         // The nine, and any other plain word: which kinds a session takes is
         // its holder's to decide (from 2.1.3-beta.18), so another CLI's
@@ -763,5 +877,103 @@ mod tests {
         assert_eq!(MAX_PAYLOAD_DEPTH, 31);
         // Five strings of at most 4 KiB, their names and "cut": well under 48 KiB.
         assert!(5 * (MAX_STRING + 20) + 11 < CUT_OVER);
+        // One wait of the hook and status modes: a twentieth of the deadline,
+        // so a wakeup that is lost costs little of it, and no wait is one
+        // long timer. No test can lose a wakeup on demand, so this holds it.
+        assert_eq!(RECHECK, Duration::from_millis(100));
+    }
+}
+
+/// The hook and status modes' standard input on macOS and Linux
+/// (`read_fd_by`, `StdinBy`), read from a pipe of the test's own in place
+/// of descriptor 0, which a test cannot hand the reader.
+#[cfg(all(test, unix))]
+mod stdin_by_tests {
+    use super::*;
+    use std::fs::File;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    /// A new pipe: its read end, and its write end as a file. Both are set
+    /// to close on exec, so a process another test starts does not keep the
+    /// write end open (set just after, as the transport sets it on macOS,
+    /// which has no pipe2).
+    #[allow(unsafe_code)]
+    fn pipe() -> (OwnedFd, File) {
+        let mut fds = [0 as libc::c_int; 2];
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0, "a pipe");
+        let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        for fd in [r.as_raw_fd(), w.as_raw_fd()] {
+            assert_ne!(unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) }, -1, "close on exec");
+        }
+        (r, File::from(w))
+    }
+
+    /// Input that ends in time is read whole, as soon as it ends: from a
+    /// pipe, empty or not, and from /dev/null, a device, which the poll(2)
+    /// manual of macOS says poll does not support (POLLNVAL): it is then
+    /// read at once, and its end is still the end.
+    #[test]
+    fn input_that_ends_before_the_deadline_is_read_whole_when_it_ends() {
+        for input in [&b"{\"model\":{\"id\":\"m\"}}"[..], &b""[..]] {
+            let (r, mut w) = pipe();
+            w.write_all(input).expect("write");
+            drop(w);
+            let started = Instant::now();
+            let got = read_fd_by(r.as_raw_fd(), started + Duration::from_secs(10));
+            assert_eq!(got.as_deref(), Some(input));
+            assert!(started.elapsed() < Duration::from_secs(5), "waited on an input that had ended: {:?}", started.elapsed());
+        }
+        let null = File::open("/dev/null").expect("/dev/null");
+        let started = Instant::now();
+        assert_eq!(read_fd_by(null.as_raw_fd(), started + Duration::from_secs(10)), Some(Vec::new()), "/dev/null");
+        assert!(started.elapsed() < Duration::from_secs(5), "waited on /dev/null: {:?}", started.elapsed());
+    }
+
+    /// Input still open at the deadline is given up at the deadline, not
+    /// waited for until it ends: part of a status, then a writer that hangs
+    /// and ends its input only 3 s later (or once the reader has returned).
+    #[test]
+    fn input_still_open_at_the_deadline_is_given_up_at_the_deadline() {
+        let (r, mut w) = pipe();
+        w.write_all(b"{\"model\":").expect("write");
+        let ends_after = Duration::from_secs(3);
+        let (stop, stopped) = mpsc::channel::<()>();
+        let started = Instant::now();
+        let writer = std::thread::spawn(move || {
+            let _ = stopped.recv_timeout(ends_after);
+            drop(w);
+        });
+        let deadline = started + Duration::from_millis(300);
+        let got = read_fd_by(r.as_raw_fd(), deadline);
+        let returned = Instant::now();
+        let _ = stop.send(());
+        writer.join().expect("the writer");
+        assert_eq!(got, None, "kept an input that had not ended by the deadline");
+        assert!(returned >= deadline, "gave up {:?} before the deadline", deadline - returned);
+        assert!(returned - started < ends_after, "waited {:?}, until the input ended", returned - started);
+    }
+
+    /// Input over `MAX_STDIN` is read to its end, so its writer is not cut
+    /// off, and kept not at all. The writer sends a further `MAX_STDIN` past
+    /// the cap, more than a pipe holds even with 64 KiB pages (1 MiB): a
+    /// reader that stopped at the cap, or failed part way, would leave it
+    /// blocked in the write.
+    #[test]
+    fn input_over_the_cap_is_read_to_its_end_and_kept_not_at_all() {
+        let (r, mut w) = pipe();
+        let writer = std::thread::spawn(move || w.write_all(&vec![b' '; MAX_STDIN * 2]));
+        let got = read_fd_by(r.as_raw_fd(), Instant::now() + Duration::from_secs(20));
+        // The read end is closed before the writer is waited for. After a
+        // read to the end the writer is done already: its write_all returned
+        // Ok and its end closed, which is what ended the read. After a read
+        // that stopped sooner it is still blocked in the write, and closing
+        // the read end makes that write fail (the Rust runtime ignores
+        // SIGPIPE, so it is an error, BrokenPipe, not a signal), rather than
+        // leave the writer waiting.
+        drop(r);
+        let wrote = writer.join().expect("the writer");
+        assert_eq!(got.map(|kept| kept.len()), None, "kept an input over the cap");
+        assert!(wrote.is_ok(), "the input was not read to its end: {wrote:?}");
     }
 }

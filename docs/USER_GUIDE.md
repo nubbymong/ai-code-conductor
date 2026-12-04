@@ -252,10 +252,12 @@ promised: settings edited after a session has started; settings your
 organisation manages, which Claude Code fetches for a signed-in account; and a
 program running as you on this machine, which can change what a session sees.
 A project on a network path is not checked at all — reading it could freeze CCC
-— so such a session starts with a warning instead of a check. Settings →
-*Accounts* shows what was left out for each account, says when a session was
-refused and why, and says when a session started with something unchecked,
-rather than pretending otherwise.
+— so such a session starts with a warning instead of a check. The
+**Accounts** page says, under an account's line, when a session was refused
+and why, or started with something unchecked; and **What account isolation
+changed**, at the foot of the page, shows what was left out, each change once
+under the names of the accounts it was left out for, rather than pretending
+otherwise.
 
 **What it is not.** It is not a sandbox. Hooks, status line commands and
 everything else in your settings still run, and a session can read and write
@@ -362,9 +364,11 @@ Claude and Codex.
   it). The name, colour and group show on every linked account, and the
   colour on the account's chips everywhere. (This computer's own sign-in has
   no name field and cannot be linked.)
-- An account's line says how many tabs run on it (*2 running*). When an
-  account cannot be made inactive, archived or removed because tabs use it,
-  its line opens and names each one with **Go to**.
+- An account's open line names the tabs running on it, on its **Running**
+  row. Lines open and close on their own, so several can be open at once, and
+  Escape closes the one you are in. When an account cannot be made inactive,
+  archived or removed because tabs use it, its line opens and names each one
+  with **Go to**.
 - If an account's name or colour is changed both in CCC and in Claude's own
   account list, the top of the Accounts page shows both and lets you pick one
   (**Keep this app's** or **Use Claude Code's**).

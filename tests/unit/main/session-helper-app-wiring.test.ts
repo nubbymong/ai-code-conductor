@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown> | null,
-  made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; setRouting: ReturnType<typeof vi.fn>; stopRouting: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; enabled: boolean }>,
+  made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; setRouting: ReturnType<typeof vi.fn>; stopRouting: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; tabsKeptThroughUpdate: ReturnType<typeof vi.fn>; enabled: boolean }>,
   /** The saved session file as peekSessionState reads it; an Error: it does not read. */
   savedState: null as { sessions: unknown[] } | null | Error,
   savedStateReads: 0,
@@ -75,6 +75,8 @@ vi.mock('../../../src/main/session-helper/manager', () => {
     releaseForUpdate = vi.fn((tabs: ReadonlySet<string> | null) => tabs?.size ?? 0)
     endsForUpdate = vi.fn(() => h.updateEnds)
     reclaim = vi.fn(() => 0)
+    /** aicc_planning#514: the stand-in keeps each tab whose id ends in 1. */
+    tabsKeptThroughUpdate = vi.fn((tabs: ReadonlySet<string>) => new Set([...tabs].filter((t) => t.endsWith('1'))))
     serviceState = () => ({ state: this.enabled ? 'ready' : 'off', held: 0, lastError: null })
     constructor(readonly deps: Record<string, unknown>) { h.made.push(this as never) }
     onChange() {}
@@ -96,7 +98,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 
 import {
   QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, noteSessionHelperTabs, plainTerminalsThroughHelperIn,
-  UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, shutdownSessionHelper,
+  UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
 beforeEach(() => {
@@ -288,6 +290,32 @@ describe('the start-up clean-up of old helper copies (B1)', () => {
     release()
     await copyAfter
     expect(ended).toBe(true)
+  })
+})
+
+describe("the update dialog's count (aicc_planning#514)", () => {
+  it('with no helper this run: nothing is kept, and nothing is made or read', () => {
+    initSessionHelper(() => {})
+    expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: 0, terminals: 0 })
+    expect(h.made).toHaveLength(0)
+    expect(h.savedStateReads).toBe(0)
+  })
+
+  it("with the helper on: the manager is asked about every tab once, and its answer is counted by the kind the dialog asked under; it lets go of nothing", () => {
+    h.settings = { plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    const counts = sessionsKeptThroughUpdate({
+      agents: ['abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef21'],
+      terminals: ['abcdef0123456789abcdef11', 'abcdef0123456789abcdef12'],
+    })
+    expect(counts).toEqual({ agents: 2, terminals: 1 })
+    expect(m.tabsKeptThroughUpdate).toHaveBeenCalledTimes(1)
+    expect([...(m.tabsKeptThroughUpdate.mock.calls[0][0] as ReadonlySet<string>)].sort()).toEqual([
+      'abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef11', 'abcdef0123456789abcdef12', 'abcdef0123456789abcdef21',
+    ])
+    expect(m.releaseForUpdate).not.toHaveBeenCalled()
+    expect(h.savedStateReads).toBe(0)
   })
 })
 

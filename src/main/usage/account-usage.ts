@@ -43,7 +43,7 @@ import { heldProfileFor } from './remote-tab-usage'
 import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
-import { logWarn } from '../debug-logger'
+import { logInfo, logWarn } from '../debug-logger'
 
 export type { AccountUsage } from '../../shared/usage-types'
 
@@ -472,6 +472,21 @@ function profileForReportedEmail(sessionId: string, email: string): string | und
   return profileId
 }
 
+/** Sessions a report that was not filed has been logged for: one line per
+ *  session, so a session reporting every few seconds cannot fill the log.
+ *  Bounded like the maps above; cleared when full. */
+const remoteNotFiledLogged = new Set<string>()
+
+/** nubbymong/aicc_planning#516: say once per session why a report from a
+ *  session with no local profile was not filed, so the drop leaves a line in
+ *  the log. Neither the email nor any path is written. */
+function noteRemoteNotFiled(sessionId: string, why: string): void {
+  if (remoteNotFiledLogged.has(sessionId)) return
+  if (remoteNotFiledLogged.size >= LIVE_SESSIONS_MAX) remoteNotFiledLogged.clear()
+  remoteNotFiledLogged.add(sessionId)
+  try { logInfo(`[account-usage] session ${sessionId} (no local profile): its usage is not filed under an account, because ${why}. Later reports of this session are not logged.`) } catch { /* the log must not break the fan-out */ }
+}
+
 /** File a reading a session delivered, under the profile it runs on: the
  *  session's own, and the profile's newest reading, kept in the snapshots
  *  (nubbymong/aicc_planning#509: every reading the app sees is kept, so an
@@ -498,7 +513,14 @@ function fileLiveReading(sessionId: string, profileId: string, buckets: UsageBuc
  *  - a session with no local profile (an SSH tab, on its machine's own
  *    sign-in), under the profile whose email is the one its status line
  *    reports (`accountEmail`), when this computer holds one; that session
- *    then counts as open on the profile (noteRemoteSessionProfile).
+ *    then counts as open on the profile (noteRemoteSessionProfile). Its
+ *    report carries no transcript path (the SSH shim sends none), so none is
+ *    asked for (nubbymong/aicc_planning#516). A tab through the session
+ *    helper never reaches here: its frames' bars are this computer's own
+ *    reading, which the fan-out keeps from the sink (session-signals/status.ts
+ *    usageIsThisComputers); its own windows come in by recordHelperTabUsage.
+ *    A report that is not filed says why once per session in the log
+ *    (noteRemoteNotFiled), with neither the email nor any path.
  * An empty or all-malformed set is ignored (nothing to show). `hasCredits` is
  * not kept: the status line has no credits figure to show, so the credits row
  * comes from the last fetch (see newestFigure).
@@ -516,17 +538,12 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
     if (owner !== localProfile) return
     profileId = localProfile
   } else {
-    // A session's own report carries its transcript path. A frame of a tab
-    // through the session helper carries none (the bars it shows are the
-    // reading main holds, statusline-watcher.ts dispatchHelperStatus), so it
-    // is never filed here: its own windows come in by recordHelperTabUsage.
-    if (typeof transcriptPath !== 'string' || !transcriptPath) return
-    if (typeof accountEmail !== 'string' || !accountEmail) return
+    if (typeof accountEmail !== 'string' || !accountEmail) { noteRemoteNotFiled(sessionId, 'its status line names no account email'); return }
     profileId = profileForReportedEmail(sessionId, accountEmail)
     // An account this computer does not hold (a switch on that machine) is
     // forgotten: the session no longer counts as open on the earlier one.
     noteRemoteSessionProfile(sessionId, profileId ?? '')
-    if (!profileId) return
+    if (!profileId) { noteRemoteNotFiled(sessionId, 'no account profile on this computer has the email its status line names'); return }
   }
   fileLiveReading(sessionId, profileId, clean, now)
 }
@@ -683,7 +700,7 @@ async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: 
 }
 
 /** Test seam: the live cache is module state and outlives a test file otherwise. */
-export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear() }
+export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear() }
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */

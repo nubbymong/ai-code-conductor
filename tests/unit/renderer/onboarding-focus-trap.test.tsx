@@ -231,7 +231,7 @@ describe('Hello Codex, the takeover and a replay, keep Tab in', () => {
     const onCancel = vi.fn()
     await render(h(React.Fragment, null,
       h(HelloCodexTakeover, { replay: true, onClose, onStartSession: vi.fn() }),
-      h(CloseDialog, { mode: 'close', sessionCount: 2, onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel })))
+      h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel })))
     const dialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-testid="hello-codex"])') as HTMLElement
     const buttons = Array.from(dialog.querySelectorAll('button'))
     buttons[buttons.length - 1].focus()

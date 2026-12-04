@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "968553bf40dc14d49e73abdc00b181f83e2e32ade85da4b0cebd194941e80ed3",
-  "manifestHead": "24b5a8e91bfcb3bc40cab91d78753b8ace8007ca",
+  "manifestPathDigest": "a468efd3b01139459cc2215f89be5fb827407a42141015fe9ff18b1ddafbe65b",
+  "manifestHead": "9985f2293a2a817b97dae11dc37870f6af436501",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6040,6 +6040,16 @@
       "note": ""
     },
     {
+      "path": "src/renderer/utils/closeDialogText.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.28 (aicc_planning#514) module (src/renderer/utils/closeDialogText.ts): the close and update dialogs say what each choice does to the tabs open, with counts; its comment names the local Claude Code and Codex tabs as the agent sessions that restart and pick up their conversations, and where each conversation is saved (a Codex session's by pty-manager.ts keptCodexConversations); text only, no provider name compared, no Codex code path (WP1.68); tests/unit/renderer/close-dialog-text.test.ts, tests/unit/renderer/close-dialogs-tokens.test.tsx",
+      "note": "created by 2.1.3-beta.28 aicc_planning#514; pure"
+    },
+    {
       "path": "src/renderer/utils/heldTerminalLost.ts",
       "predicates": [
         "P11"
@@ -6429,6 +6439,16 @@
       "disposition": "replace",
       "evidence": "type-level; binding types exercised by tests/wp1/launch-handoff.test.ts (WP1.42); WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): TerminalOptions.noCommandSecrets for the install tab; tests/unit/main/install-tab-command-secrets.test.ts; WP2 P3 usage track MP2: StatuslineData gains rateLimitsAt and usageUnavailable, set by the rollout telemetry (WP1.68); tests/unit/providers/codex/telemetry.test.ts; WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the session row's account key, the provider and account filter, and the attribution progress (WP1.2); tests/unit/tokenomics/tokenomics2-handlers.test.ts; WP2 P3 usage track MP11 (owner decision 2026-09-26, Q1.4: unpriced models read \"no price\", not $0; each KPI and the cost chart split by provider): the same Tokenomics types for the renderer (WP1.39); tests/unit/renderer/tokenomics-t19-components.test.tsx; WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A): the same for the renderer (WP1.39); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: the same for the renderer (WP1.39); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 P3 usage track MP9 (VM final pass, defect 4 follow-up): stage 1 of the account re-read says it is counting its files until they are counted, in the progress the page reads (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 PR 3 P3.8 (row 40): CodexOptions' effort gains max and ultra; a model is any registry Codex model or a saved one (WP1.68); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.8 round 1 (row 69): CodexOptions' preset gains plan (WP1.68); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.68): CodexOptions gains extraArgs; tests/unit/main/codex-extra-args-guard.test.ts; WP2 PR 3 P3.11 round 1 (ADR-009 pass 1, spec and quality findings) (WP1.68): the CodexOptions.extraArgs comment; tests/unit/main/codex-extra-args-guard.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): CodexOptions.loggingEnabled; tests/unit/main/codex-logging-optout-spawn.test.ts; WP2 PR 3 P3.16a main track (WP1.68): the saved running-time entry type names gapMs (type only); tests/unit/main/conversation-running-time.test.ts; WP2 PR 4 S0 and P4.5: the shapes of the PR 4 channels, a provider on the Cloud Agent and Insights records, the Cloud Agent dispatch and retry shapes (WP1.42); tests/unit/pr4-scaffold-bridges.test.ts, tests/unit/main/cloud-agent-dispatch-ipc.test.ts; WP2 PR 4 P4.1 (row 51; dd869a08): the canvas guidance reason skills-not-staged (WP1.68); tests/unit/main/canvas-codex-launch-wiring.test.ts, tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 VM checkpoint fixes (aa581eda), review fixes (758cb407): changed by those fixes (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 (c1c34f1f): changed by those commits (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 owner answers (2026-10-04) (integration round 3, lane B's patch): CanvasSessionGuidance is full or tools-only with reason own-skill or skills-not-staged and the skills it names; option A's reasons and the picker record gone (WP1.68); tests/unit/main/canvas-session-guidance-ipc.test.ts, tests/unit/renderer/codex-canvas-notices.test.tsx",
       "note": "binding/identity types added; CodexOptions retained"
+    },
+    {
+      "path": "src/shared/update-keep.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.28 (aicc_planning#514) module (src/shared/update-keep.ts): the update dialog's update:sessionsKept question (open local tab ids, agent sessions and Terminal only tabs) and answer (two counts), with the parsers each side reads the other's message through; its comment names a Claude Code or Codex session's tab as an agent tab; no provider name compared, no Codex code path (WP1.68); tests/unit/shared/update-keep.test.ts, tests/unit/main/update-handlers.test.ts",
+      "note": "created by 2.1.3-beta.28 aicc_planning#514; pure"
     },
     {
       "path": "tests/e2e/cloud-agents.spec.ts",
@@ -12128,6 +12148,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.27 user-facing surface sweep (nubbymong/aicc_planning#499) test: the beta.27 changelog entry names the Accounts page as the app does, says in its warnings where the Account usage page, a card's On machines lines, the Settings, Accounts rows and the links that opened them went, claims no more than the page does (a Codex account's sign-in is a state, never a date; Check sign-in and This is still my account are on a Codex line), and carries beta.26's warnings forward; the guided tour, PRIVACY.md, the README and the user guide name the Accounts page and no longer say Account usage page (WP1.68); tests/unit/renderer/beta27-release-copy.test.ts",
       "note": "created by the 2.1.3-beta.27 surface sweep"
+    },
+    {
+      "path": "tests/unit/renderer/beta28-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.28 user-facing surface sweep test: the beta.28 changelog entry says in its first warning that the update onto this version still asks once, and that a Claude Code or Codex session an update kept running is ended after five minutes without its tab; says the two-minute Save sessions window for the terminals and the Claude Code and Codex sessions the session helper holds; carries beta.27's standing warnings forward; words the close and update dialogs, the first tab's start-up checks, a plain SSH tab's usage and the Accounts page as the app does; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/beta28-release-copy.test.ts",
+      "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
