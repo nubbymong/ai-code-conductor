@@ -338,7 +338,7 @@ describe('the Resets column', () => {
   })
 
   it('sampled every 12,345 ms from 1 ms to 8 days: never shown sooner than it is, never a unit later, no unit of 0', () => {
-    // 12,345 ms and a minute share only a factor of 15 s, and the loop starts
+    // 12,345 ms and a minute share only a factor of 15 ms, and the loop starts
     // at 1 ms, so no sample lands exactly on a minute: the exact-unit cases
     // are the test above's, this one is the waits between them.
     const shownMs = (text: string): number => {
