@@ -47,9 +47,7 @@ old expression put back (the hook without the level, the reading over the window
 the 24 px floor, the Restart without the new fields; the card read 29% for 290k), and the
 derivation's rules each red under a named mutant.
 
-Open: the 1280 px e2e layout spec (`tests/e2e/session-strip-1280.spec.ts`, not in CI, not runnable
-on the build machine) now checks the 48 px floor. By the bundled Inter's metrics (the digit 0 is
-0.631 em, so the note's 3ch is 22.7 px at 12 px) its release-smoke case needs the track to give
-19.7 px and the floor now lets it give 16, so that case's "nothing in the row is cut" is expected
-to fail by about 4 px (the end of the duration). That is the trade-off of the approved floor; the
-owner decides whether to accept it or choose a floor near 44 px.
+Open: the 48 px floor and the level figure cut the 1280 px strip's text row on a helper tab (4 px
+on the release smoke's row, 61 px with a level). The review fixes measured both and changed the
+1280 px e2e spec to assert what is decided; the numbers and the owner's open choice are in
+`2026-12-04-b29-ctx-meter-auto-compact-review-fixes.md`.
