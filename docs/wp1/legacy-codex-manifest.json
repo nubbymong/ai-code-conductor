@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T08:54:11.424Z",
-  "head": "d5ceb8b122ac98008b73973a4c01f59c2b93e4e2",
-  "tree": "52ec675cccb7504f7ddc1f76eae38460f190b8fa",
+  "generatedAt": "2026-12-04T09:44:04.109Z",
+  "head": "aad1c9334c181d46cbf6d2355e6ed8b91a0369b7",
+  "tree": "5cabdf79d050734197a31e083b11ab996cbe5d46",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -8290,7 +8290,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "tests/unit/renderer/accounts-added-order.test.ts",
@@ -8390,7 +8390,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/active-indicator.test.tsx",
@@ -10114,7 +10114,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 628,
+      "lineCount": 630,
       "truncated": true
     },
     {
