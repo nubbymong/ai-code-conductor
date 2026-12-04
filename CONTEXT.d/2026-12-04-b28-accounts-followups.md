@@ -109,8 +109,9 @@ Tests retired, each replaced by one that holds the new behaviour:
   the closed line" group (every note is on the open line now); and the e2e layout spec's 64 or
   84 px lines (every line is 64 px).
 
-Each new assertion was red under its mutant, every file restored byte for byte (the mutants are
-named in the commit bodies). The e2e layout spec is not run locally; it runs in the Snap e2e job on
+The review-round commits (d08ffc1f1 to a58e51194) name each mutant that turned its assertion
+red, and each file was restored byte for byte. 2ec39cfea names the delivery-point mutant.
+d40240bb9's mutants are not recorded. The e2e layout spec is not run locally; it runs in the Snap e2e job on
 a dispatch.
 
 Changelog: the user-facing lines for both go into src/renderer/changelog.ts and CHANGELOG.md with
