@@ -384,7 +384,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
   // one side alone (a bound, an offset, a magic number) shows up here as drift and not only
   // in that side's own tests.
   it('the app and the packaging check give the same answer on every row, over one shared set of files', () => {
-    // What the packaging check adds to what the app reads: the static rule. Take those two lines out and what is left is the app's rule.
+    // What the packaging check adds to what the app reads: the static rule, and that the program headers and dynamic section can be read. Every file here has readable headers, so taking the two static lines out leaves the app's rule.
     const STATIC_RULE = ['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static']
     const withByte = (b: Buffer, at: number, value: number): Buffer => {
       const c = Buffer.from(b)
