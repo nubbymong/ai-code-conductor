@@ -134,7 +134,8 @@ export interface StatusContextReading {
  * Fable 5.2's to 400k of its 1.0m, so 257,958 tokens come as 64, and the meter
  * shows 64% beside "258k / 400k (1.0m)", 100% being where Claude Code
  * compacts. Before 2.1.336, and with auto-compact off, it was the same tokens
- * over the window, rounded: no level, so the meter reads as it did then. Codex's producers send these tokens over the window as their share
+ * over the window, rounded: no level, so the meter reads as it did then.
+ * Codex's producers send these tokens over the window as their share
  * (providers/codex/telemetry.ts, remote-status.ts), which never names a level,
  * so a Codex share is the one it sent, to the last digit.
  *
