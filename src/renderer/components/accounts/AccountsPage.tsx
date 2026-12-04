@@ -13,6 +13,12 @@
 // (28 px), the column headings (24 px) and the first group's heading (32 px).
 // Above them, only when there is one: an account whose name or colour was
 // changed both here and in its provider, to settle (ConflictBanner).
+//
+// nubbymong/aicc_planning#517: every closed line has one shape (64 px), a
+// strong rule (ROW_RULE) parts one account from the next, lines open and
+// close on their own, and what is the same for the whole page is said once:
+// the background check's rate limit in the Usage heading, what account
+// isolation changed at the foot.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageFrame from '../PageFrame'
 import { useRenderEvery } from '../../hooks/useRenderEvery'
@@ -26,12 +32,13 @@ import { managedListProviders, providerView } from '../../stores/providerAccount
 import { PROVIDER_NAMES } from '../../provider-names'
 import { RowMenu } from '../ui/RowMenu'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
-import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RENEWAL_BODY, Segmented } from './usage-parts'
+import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RateLimitedLine, RENEWAL_BODY, Segmented } from './usage-parts'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, WIDE_FROM_PX, type LedgerLayout } from './layout'
+import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
+import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, ROW_RULE, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
 /** Lines' ages move on while the page stays open. */
@@ -75,9 +82,9 @@ export const peopleIcon = (
   </svg>
 )
 
-/** The open line and where each line stood, kept while the app runs (never
- *  saved), so coming back finds the page as it was left. */
-const memory: { open: string | null | undefined; basis: UsageGridEntry[] | null } = { open: undefined, basis: null }
+/** The open lines and where each line stood, kept while the app runs
+ *  (never saved), so coming back finds the page as it was left. */
+const memory: { open: readonly string[] | undefined; basis: UsageGridEntry[] | null } = { open: undefined, basis: null }
 
 /** Start the next drawing afresh (tests, the harness's seed switch). */
 export function resetAccountsPageMemory(): void {
@@ -176,7 +183,7 @@ function BandHeading({ band, alone }: { band: UsageBand; alone: boolean }) {
 /** A line before the profiles' list first resolves. */
 function PendingRow({ layout }: { layout: LedgerLayout }) {
   return (
-    <div className={`${LEDGER_INSET} border-b`} style={{ borderColor: 'var(--border-subtle)' }} aria-hidden="true" data-testid="accounts-pending-row">
+    <div className={`${LEDGER_INSET} border-b`} style={{ borderColor: ROW_RULE }} aria-hidden="true" data-testid="accounts-pending-row">
       <div className={`grid ${LEDGER_TRACKS[layout]} gap-x-4 items-start py-3 min-h-16`}>
         <span className={`block ${ACCOUNT_GUTTER}`}><span className="block h-3 mt-1 w-28 rounded statusline-pending-track" /></span>
         <MetersPending />
@@ -225,31 +232,53 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const live = filterEntries(entries, filter)
   const arrangement = arrangeCards(live, basis ? filterEntries(basis, filter) : null, sort)
 
-  // One line open at a time. With one account, it is open until the user
-  // opens or closes a line (undefined: nobody has chosen yet), so a single
-  // account still opens by itself once the list arrives after the first
-  // drawing.
-  const [chosenKey, setOpenKey] = useState<string | null | undefined>(() => (memory.open !== undefined ? memory.open : initialOpen ?? undefined))
-  const openKey = chosenKey === undefined ? (items.length === 1 ? items[0].key : null) : chosenKey
-  useEffect(() => { memory.open = chosenKey }, [chosenKey])
-  const toggle = (key: string) => setOpenKey(openKey === key ? null : key)
-  // Escape closes the open line, after any menu, editor or dialog has taken
-  // its own Escape (they mark it handled).
+  // Lines open and close on their own: any number can be open at once
+  // (#517). With one account, it is open until the user opens or closes a
+  // line (undefined: nobody has chosen yet), so a single account still opens
+  // by itself once the list arrives after the first drawing.
+  const [chosen, setChosen] = useState<readonly string[] | undefined>(() => memory.open ?? (typeof initialOpen === 'string' ? [initialOpen] : undefined))
+  const soleKey = items.length === 1 ? items[0].key : null
+  const openKeys: readonly string[] = chosen ?? (soleKey ? [soleKey] : [])
+  useEffect(() => { memory.open = chosen }, [chosen])
+  // The setter's function form: a refusal's late answer opens its own line
+  // (LedgerRow's onToggle, from the drawing it started in) and must not
+  // close a line opened meanwhile.
+  const toggle = (key: string) => setChosen((prev) => {
+    const was = prev ?? (soleKey ? [soleKey] : [])
+    return was.includes(key) ? was.filter((k) => k !== key) : [...was, key]
+  })
+  // Escape closes the open line that holds the keyboard focus, after any
+  // menu, editor or dialog has taken its own Escape (they mark it handled),
+  // then focuses that line's toggle. Focus anywhere else: nothing closes.
   const onScreen = useSurfaceOnScreen()
+  const anyOpen = openKeys.length > 0
   useEffect(() => {
-    if (!openKey || !onScreen) return
+    if (!anyOpen || !onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      const key = openKey
-      setOpenKey(null)
+      const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-testid="accounts-row"][data-open="true"]')
+      const key = row?.dataset.accountKey
+      if (!key) return
+      setChosen((prev) => (prev ?? (soleKey ? [soleKey] : [])).filter((k) => k !== key))
       requestAnimationFrame(() => {
-        const row = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="accounts-row"]')).find((r) => r.dataset.accountKey === key)
-        row?.querySelector<HTMLElement>('[data-testid="accounts-row-toggle"]')?.focus()
+        const again = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="accounts-row"]')).find((r) => r.dataset.accountKey === key)
+        again?.querySelector<HTMLElement>('[data-testid="accounts-row-toggle"]')?.focus()
       })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [openKey, onScreen])
+  }, [anyOpen, onScreen, soleKey])
+
+  // The background check's rate limit, said once for the page in the Usage
+  // heading (#517): the earliest still ahead among the shown Claude Code
+  // lines that are not in use, where each line used to say it.
+  let pausedUntil: number | null = null
+  for (const e of live) {
+    const i = byKey.get(e.key)
+    if (!i || i.source !== 'profile' || i.entry.inUse || ['parked', 'off', 'pending', 'sign-in'].includes(i.entry.state)) continue
+    const until = i.row?.rateLimitedUntil
+    if (typeof until === 'number' && until > now && (pausedUntil === null || until < pausedUntil)) pausedUntil = until
+  }
 
   const body = useRef<HTMLDivElement>(null)
   const layout = useLayout(body)
@@ -301,7 +330,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   )
 
   const multiProvider = shown.length > 1 && filter === 'all'
-  const rowOf = (entry: UsageGridEntry, inUseBand: boolean) => {
+  const rowOf = (entry: UsageGridEntry) => {
     const item: LedgerItem | undefined = byKey.get(entry.key)
     if (!item) return null
     return (
@@ -311,11 +340,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         data={data}
         actions={actions}
         sort={sort}
-        open={openKey === item.key}
+        open={openKeys.includes(item.key)}
         onToggle={() => toggle(item.key)}
         layout={layout}
         multiProvider={multiProvider}
-        inUseBand={inUseBand}
         theme={theme}
         nameOf={nameOf}
         slots={slots}
@@ -379,7 +407,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
               data-testid="accounts-columns"
             >
               <span className={ACCOUNT_GUTTER} data-testid="accounts-column-account">Account</span>
-              <span data-testid="accounts-column-usage">Usage</span>
+              <span className="flex items-center gap-3 min-w-0" data-testid="accounts-column-usage">
+                <span>Usage</span>
+                {pausedUntil !== null && <RateLimitedLine until={pausedUntil} now={now} testId="accounts-rate-limited-page" />}
+              </span>
               {layout === 'wide'
                 ? <><span data-testid="accounts-column-sign-in">Sign-in</span><span data-testid="accounts-column-web">Web session</span></>
                 : <span data-testid="accounts-column-sign-in">Sign-ins</span>}
@@ -389,25 +420,24 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
               <section key={band.id} aria-label={band.title} data-testid={`accounts-band-${band.id}`}>
                 <BandHeading band={band} alone={live.length === 1} />
                 {/* The group's rule runs as wide as the lines' and the headings'. */}
-                <div className={`${LEDGER_INSET} border-t`} style={{ borderColor: 'var(--border-subtle)' }} data-testid="accounts-band-rows">
-                  {band.entries.map((e) => rowOf(e, band.id === 'in-use'))}
+                <div className={`${LEDGER_INSET} border-t`} style={{ borderColor: ROW_RULE }} data-testid="accounts-band-rows">
+                  {band.entries.map((e) => rowOf(e))}
                 </div>
               </section>
             ))}
             {(arrangement.unplaced.length > 0 || pendingRows > 0) && (
-              <div className="pt-2" data-testid="accounts-unplaced">
-                {arrangement.unplaced.map((e) => rowOf(e, false))}
+              <div className={`${LEDGER_INSET} mt-2 border-t`} style={{ borderColor: ROW_RULE }} data-testid="accounts-unplaced">
+                {arrangement.unplaced.map((e) => rowOf(e))}
                 {Array.from({ length: pendingRows }, (_, i) => <PendingRow key={`p-${i}`} layout={layout} />)}
               </div>
             )}
           </>
         )}
         {!empty && (
-          <div className={`pt-4 ${ACCOUNT_GUTTER} text-[11px] leading-5`} style={{ color: MUTED }} data-testid="accounts-foot">
+          <div className={`pt-6 ${ACCOUNT_GUTTER} text-[11px] leading-5`} style={{ color: MUTED }} data-testid="accounts-foot">
             <p>
               Allowances only. Token use and estimated cost are in{' '}
               <button type="button" onClick={actions.openTokenomics} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Tokenomics</button>.
-              {data.profiles.on && <>{' '}<ReadingsNote /></>}
             </p>
             {data.profiles.on && <p data-testid="accounts-claude-note">{CLAUDE_ACCOUNTS_NOTE}</p>}
             {data.profiles.on && data.platform === 'darwin' && <p data-testid="accounts-mac-note">{MAC_ONE_ACCOUNT_LINE}</p>}
@@ -416,6 +446,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 {`${leftovers} Manage in `}
                 <button type="button" onClick={actions.openAccountsSettings} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Settings, Accounts</button>.
               </p>
+            )}
+            {data.profiles.on && <p><ReadingsNote /></p>}
+            {data.profiles.on && (
+              <AccountIsolationChanges accounts={items.filter((i) => i.source === 'profile').map((i) => ({ profileId: i.account.id, name: i.name }))} />
             )}
           </div>
         )}

@@ -3,18 +3,23 @@
 // and Web session, then the menu; what drops under it while it is open is
 // OpenPart.tsx, and its sign-in layers SignInLayers.tsx. No side panel, no
 // second surface. Under a profile's line, whatever its last managed launch
-// could not confirm for that account (AccountIsolationNotice; nothing when
-// all is well). The whole line opens it (its name is the button, stretched
-// over the line); its inline actions and its menu are their own tab stops.
+// could not confirm for that account (AccountIsolationNotice: a refused or
+// unchecked launch; nothing when all is well, and what isolation changed is
+// said once, at the page's foot). The whole line opens it (its name is the
+// button, stretched over the line); its inline actions and its menu are
+// their own tab stops.
 //
-// One rhythm: every text line sits in a 20 px box, with 12 px above and
-// below, so a closed line is 64 px with two lines and 84 px with three. The
-// Account cell is the name and plan; then the email; then the roles and how
-// many tabs run on it, on a line of their own (only when there are any; with
-// no email they are the second line). The chevron and the colour chip sit in
-// a 34 px gutter of their own, and the provider's mark, when both providers
-// are listed, in the same gutter under the chip, so the column heading, the
-// name, the email and the roles share one left edge.
+// One rhythm and one shape (nubbymong/aicc_planning#517): every text line
+// sits in a 20 px box, with 12 px above and below, and every closed line is
+// 64 px, two lines. The Account cell is the name and plan; then the email and
+// the roles in one line that is cut at its end ("w***@example.com · Primary
+// · Reviewer"). How many tabs run on it is the open line's Running row, not
+// the closed line's. The chevron and the colour chip sit in a 34 px gutter
+// of their own, and the provider's mark, when both providers are listed, in
+// the same gutter under the chip, so the column heading, the name and the
+// email share one left edge. Lines open and close on their own: any number
+// can be open at once (AccountsPage). A strong rule (ROW_RULE) parts one
+// account from the next.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isAccountActive } from '../../../shared/account-types'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
@@ -29,7 +34,7 @@ import { RowMenu, type MenuItem } from '../ui/RowMenu'
 import { IdentityEditor, type LegacyIdentityEdit } from '../settings/accounts/IdentityEditor'
 import { AccountIsolationNotice } from '../settings/AccountIsolationNotice'
 import { ExternalAckDialog, type ExternalAck } from './ExternalAckDialog'
-import { LineButton, MUTED, PlanPill } from './usage-parts'
+import { LineButton, MUTED, PlanPill, titleWhenCut } from './usage-parts'
 import { UsageCell, usageMoreRows, type UsageCellProps } from './UsageCell'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from './SignInLayers'
 import { OpenPart, type LineMessage } from './OpenPart'
@@ -37,7 +42,7 @@ import {
   claudeSignInCell, claudeWebCell, codexSignInCell, codexWebCell, otherMachinesLine, signInNowLine, type CellText, type LedgerItem,
 } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
-import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, type LedgerLayout } from './layout'
+import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, ROW_RULE, type LedgerLayout } from './layout'
 export { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, USAGE_FLOOR_PX, type LedgerLayout } from './layout'
 
 /** A status phrase on one 20 px line, with its quiet label when narrow. The
@@ -45,7 +50,7 @@ export { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, USAGE_FLOOR_PX, type Ledge
  *  at one x. */
 function Cell({ cell, label, testId }: { cell: CellText; label?: string; testId?: string }) {
   return (
-    <div className="min-w-0 h-5 text-[12px] leading-5 truncate" title={cell.text} data-testid={testId}>
+    <div className="min-w-0 h-5 text-[12px] leading-5 truncate" onMouseEnter={titleWhenCut(cell.text)} data-testid={testId}>
       {label && <span className="inline-block w-11 text-[11px]" style={{ color: MUTED }} data-testid="accounts-cell-label">{label}</span>}
       <span style={{ color: TONE_COLOUR[cell.tone] }}>{cell.text}</span>
     </div>
@@ -99,14 +104,12 @@ export interface LedgerRowProps {
   layout: LedgerLayout
   /** The page shows more than one provider's accounts: each line names its own. */
   multiProvider: boolean
-  /** The line sits in In use (it says how many tabs run on it). */
-  inUseBand: boolean
   theme: 'dark' | 'light'
   nameOf: (profileId: string) => string | undefined
   slots?: LedgerRowSlots
 }
 
-export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, multiProvider, inUseBand, theme, nameOf, slots }: LedgerRowProps) {
+export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, multiProvider, theme, nameOf, slots }: LedgerRowProps) {
   // A change's answer shows in the open part, in the block whose button made
   // it; closing the line, or the next change, clears it.
   const [message, setMessage] = useState<LineMessage | null>(null)
@@ -270,9 +273,10 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
   // A parked line dims its words, never its Make active button.
   const quiet = parked ? 'opacity-60' : ''
   const running = item.running
-  // The roles, and in In use how many tabs run on it: a line of their own.
-  const roles = [...item.roles, ...(inUseBand && running.length > 0 ? [`${running.length} running`] : [])]
+  // The roles follow the email on the line's second line, cut at its end.
+  const roles = item.roles
   const rolesText = roles.join(' · ')
+  const subText = [item.email, rolesText].filter(Boolean).join(' · ')
   // The provider's mark, when both providers are listed, sits in the gutter
   // of the line under the name, centred under the colour chip.
   const gutterMark = (
@@ -280,7 +284,6 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
       {multiProvider && <ProviderMark providerId={item.providerId} size={12} mono title={providerName} />}
     </span>
   )
-  const rolesSpan = <span className="truncate" title={rolesText} data-testid="accounts-roles">{rolesText}</span>
   // Checking a sign-in leaves a note only while the account is usable.
   const shownMessage = message?.checked && item.registry?.operationalState === 'blocked' ? null : message
 
@@ -299,14 +302,14 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
     <div
       // The hover tint and the open line's panel are one box: the inset row.
       className={`${LEDGER_INSET} border-b ${open ? '' : 'hover:bg-[color-mix(in_srgb,var(--surface-panel)_55%,transparent)]'}`}
-      style={{ borderColor: 'var(--border-subtle)', background: open ? 'var(--surface-panel)' : undefined }}
+      style={{ borderColor: ROW_RULE, background: open ? 'var(--surface-panel)' : undefined }}
       data-testid="accounts-row"
       data-account-key={item.key}
       data-state={state}
       data-open={open ? 'true' : undefined}
     >
       <div className={`relative grid ${cols} gap-x-4 items-start py-3 min-h-16`} data-testid="accounts-line">
-        {/* Account: the chevron and chip in the gutter, then two or three lines (the name; the email; the roles). */}
+        {/* Account: the chevron and chip in the gutter, then two lines (the name; the email and the roles). */}
         <div className={`min-w-0 ${ACCOUNT_GUTTER} ${quiet}`} data-testid="accounts-account-cell">
           <div className="-ml-[34px] flex items-center gap-2 h-5 min-w-0">
             <button
@@ -328,13 +331,12 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
           {(item.email || roles.length > 0 || multiProvider) && (
             <div className="-ml-[34px] flex items-center h-5 min-w-0 text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-subline">
               {gutterMark}
-              {item.email
-                ? <span className="truncate" title={item.email} data-testid="accounts-email">{item.email}</span>
-                : roles.length > 0 && rolesSpan}
+              <span className="truncate min-w-0" onMouseEnter={titleWhenCut(subText)} data-testid="accounts-subtext">
+                {item.email && <span data-testid="accounts-email">{item.email}</span>}
+                {item.email && roles.length > 0 ? ' · ' : null}
+                {roles.length > 0 && <span data-testid="accounts-roles">{rolesText}</span>}
+              </span>
             </div>
-          )}
-          {item.email && roles.length > 0 && (
-            <div className="flex items-center h-5 min-w-0 text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-roles-line">{rolesSpan}</div>
           )}
         </div>
         {/* Usage */}

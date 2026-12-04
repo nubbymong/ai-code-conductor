@@ -10,12 +10,18 @@
 // missing check or an unverifiable CLI loud.
 //
 // `blocked` (the launch did not start) and `warning` (it started with something
-// unchecked) are shown prominently. The `info` ones (what the sanitiser removed
-// from the settings copy, what the ambient pass stripped) are recorded and
+// unchecked) are shown prominently, under the account's own line
+// (AccountIsolationNotice). The `info` ones (what the sanitiser removed from
+// the settings copy, what the ambient pass stripped) are recorded and
 // available on the same channel, but a panel that lists routine activity is a
-// panel people stop reading.
+// panel people stop reading: they are said once for the whole page, behind
+// "What account isolation changed" at the Accounts page's foot
+// (AccountIsolationChanges, nubbymong/aicc_planning#517), each change under
+// the names of the accounts it is about. A line under one account read as
+// that account's, and the same change showed under every account it touched.
 import React, { useEffect, useState } from 'react'
 import type { PreflightFinding, ManagedLaunchReport } from '../../../shared/providers'
+import { joinNames } from '../../../shared/host-accounts'
 
 // The SHARED wire type, not a local restatement of it. The local copy made
 // `kind` optional and the call site cast to it, so the cast type-checked
@@ -65,11 +71,13 @@ function findingsOfSeverity(reports: readonly Report[], severity: PreflightFindi
   return [...seen.values()]
 }
 
+/** Under one account's line: a launch of that account that was refused, or
+ *  that started with something unchecked. Nothing else, so a line whose
+ *  launches went ahead is clean (#517: what isolation changed is the page's
+ *  foot's, AccountIsolationChanges). */
 export function AccountIsolationNotice({ profileId }: { profileId: string }) {
   const [blocked, setBlocked] = useState<PreflightFinding[]>([])
   const [warnings, setWarnings] = useState<PreflightFinding[]>([])
-  const [info, setInfo] = useState<PreflightFinding[]>([])
-  const [showInfo, setShowInfo] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -79,56 +87,127 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
         if (cancelled || !reports) return
         setBlocked(findingsOfSeverity(reports, 'blocked'))
         setWarnings(findingsOfSeverity(reports, 'warning'))
-        setInfo(findingsOfSeverity(reports, 'info'))
       } catch { /* best-effort: a diagnostic that breaks the panel is worse than none */ }
     })()
     return () => { cancelled = true }
   }, [profileId])
 
   const prominent = [...blocked, ...warnings]
-  if (prominent.length === 0 && info.length === 0) return null
+  if (prominent.length === 0) return null
 
   return (
     <div data-testid={`account-isolation-notice-${profileId}`} className="mt-3 space-y-2">
-      {prominent.length > 0 && (
-        <div
-          className="rounded-lg border py-2 px-3"
-          style={{ borderColor: 'var(--color-yellow)', backgroundColor: 'color-mix(in srgb, var(--color-yellow) 8%, transparent)' }}
-          role="status"
-        >
-          <p className="text-[11px] font-medium" style={{ color: 'var(--color-yellow)' }}>
-            {blocked.length > 0 ? 'A session for this account did not start' : 'A session for this account started with something unchecked'}
-          </p>
-          <ul className="mt-1 space-y-1.5">
-            {prominent.map((f) => (
-              <li key={f.id} data-testid={`isolation-finding-${f.id}`} className="text-[11px] text-overlay1 leading-relaxed">
-                <span className="text-subtext0">{f.title}.</span> {f.detail}
-                {f.action && <> <span className="text-subtext0">{f.action}</span></>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div
+        className="rounded-lg border py-2 px-3"
+        style={{ borderColor: 'var(--color-yellow)', backgroundColor: 'color-mix(in srgb, var(--color-yellow) 8%, transparent)' }}
+        role="status"
+      >
+        <p className="text-[11px] font-medium" style={{ color: 'var(--color-yellow)' }}>
+          {blocked.length > 0 ? 'A session for this account did not start' : 'A session for this account started with something unchecked'}
+        </p>
+        <ul className="mt-1 space-y-1.5">
+          {prominent.map((f) => (
+            <li key={f.id} data-testid={`isolation-finding-${f.id}`} className="text-[11px] text-overlay1 leading-relaxed">
+              <span className="text-subtext0">{f.title}.</span> {f.detail}
+              {f.action && <> <span className="text-subtext0">{f.action}</span></>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
 
-      {info.length > 0 && (
-        <div>
-          <button
-            onClick={() => setShowInfo((v) => !v)}
-            data-testid="isolation-info-toggle"
-            className="text-[11px] text-[var(--text-muted)] hover:text-text transition-colors focus-ring-strong rounded"
-          >
-            {showInfo ? 'Hide' : 'Show'} what account isolation changed for your sessions
-          </button>
-          {showInfo && (
-            <ul className="mt-1 space-y-1.5">
-              {info.map((f) => (
-                <li key={f.id} data-testid={`isolation-finding-${f.id}`} className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  <span className="text-overlay1">{f.title}.</span> {f.detail}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+/** The accounts the foot names when a change touched every one of them. */
+export const ALL_CLAUDE_ACCOUNTS = 'All Claude Code accounts'
+
+/** One change isolation made, with the accounts it was made for. */
+interface ChangeGroup {
+  key: string
+  finding: PreflightFinding
+  /** The accounts it came from, in the page's order. */
+  profileIds: string[]
+  /** Their names, in the same order (a name two accounts share, once). */
+  names: string[]
+  /** How the entry names them. */
+  who: string
+}
+
+/**
+ * Each account's info findings, grouped for the foot. Findings are grouped
+ * only when their id, title and detail are all the same, never by id alone:
+ * the detail can name one account's own stripped settings keys or variables,
+ * and two accounts' different details under one heading would show one
+ * account's detail as the other's (the per-home merge's MAJOR 5, above). Each
+ * group lists every account it came from, in the page's order, and is named
+ * "All Claude Code accounts" when it holds every one (more than one).
+ */
+export function isolationChangeGroups(
+  accounts: ReadonlyArray<{ profileId: string; name: string }>,
+  findingsOf: ReadonlyMap<string, readonly PreflightFinding[]>,
+): ChangeGroup[] {
+  const all = new Set(accounts.map((a) => a.profileId))
+  const groups = new Map<string, Omit<ChangeGroup, 'who'>>()
+  for (const a of accounts) {
+    for (const f of findingsOf.get(a.profileId) ?? []) {
+      const key = JSON.stringify([f.id, f.title, f.detail])
+      const g = groups.get(key) ?? { key, finding: f, profileIds: [], names: [] }
+      groups.set(key, g)
+      if (g.profileIds.includes(a.profileId)) continue
+      g.profileIds.push(a.profileId)
+      if (!g.names.includes(a.name)) g.names.push(a.name)
+    }
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    who: all.size > 1 && g.profileIds.length === all.size ? ALL_CLAUDE_ACCOUNTS : joinNames(g.names),
+  }))
+}
+
+/**
+ * The Accounts page's foot: what account isolation changed for the
+ * sessions of each Claude Code account (the info findings of its newest
+ * launch), said once for the page behind one link. Each account's reports
+ * are asked for on their own, through the channel scoped to that account,
+ * and one that fails leaves the others. Nothing at all when no account's
+ * newest launch changed anything.
+ */
+export function AccountIsolationChanges({ accounts }: { accounts: ReadonlyArray<{ profileId: string; name: string }> }) {
+  const [findingsOf, setFindingsOf] = useState<ReadonlyMap<string, readonly PreflightFinding[]>>(() => new Map())
+  const [open, setOpen] = useState(false)
+  // The same accounts in another order ask for nothing again.
+  const ids = [...new Set(accounts.map((a) => a.profileId))].sort().join('\n')
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const next = new Map<string, readonly PreflightFinding[]>()
+      await Promise.all((ids ? ids.split('\n') : []).map(async (profileId) => {
+        try {
+          const reports = await window.electronAPI.accountProfiles?.managedLaunchReports?.(profileId)
+          if (reports) next.set(profileId, findingsOfSeverity(reports, 'info'))
+        } catch { /* best-effort, one account at a time: the others still show */ }
+      }))
+      if (!cancelled) setFindingsOf(next)
+    })()
+    return () => { cancelled = true }
+  }, [ids])
+
+  const groups = isolationChangeGroups(accounts, findingsOf)
+  if (groups.length === 0) return null
+
+  return (
+    <div data-testid="accounts-isolation-changes">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="isolation-info-toggle" className="hover:underline focus-ring-strong rounded" style={{ color: 'var(--text-secondary)' }}>What account isolation changed</button>
+      {open && (
+        <ul className="pt-1 space-y-2">
+          {groups.map((g) => (
+            <li key={g.key} data-testid={`isolation-finding-${g.finding.id}`}>
+              <span className="block" style={{ color: 'var(--text-secondary)' }} data-testid="isolation-finding-accounts">{g.who}</span>
+              <span>{g.finding.title}. {g.finding.detail}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

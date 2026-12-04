@@ -62,6 +62,19 @@ const DUPLICATE_ACTION = 'Sign in as its own account'
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
 
+/** A tooltip only while the text is cut (nubbymong/aicc_planning#517): a
+ *  `title` that repeats the words already on screen pops a box that says
+ *  nothing new (the open line's "Readings" label did, and read as a button).
+ *  Set as an element's onMouseEnter, it gives the element its full text as a
+ *  title when it does not fit, and takes the title away when it does. */
+export function titleWhenCut(text: string) {
+  return (e: React.MouseEvent<HTMLElement>) => {
+    const el = e.currentTarget
+    if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) el.title = text
+    else el.removeAttribute('title')
+  }
+}
+
 /** A button on an account's line: 24 px high, 12 px text. In a 20 px line
  *  box it reaches 2 px past it above and below, so the line keeps the page's
  *  rhythm. */
@@ -116,7 +129,7 @@ export { FORM_LABEL_TRACK } from './layout'
 export function FormRow({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
     <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-start`} data-testid={testId} data-form-row="">
-      <span className="text-[11px] leading-5 pt-1 truncate" style={{ color: MUTED }} title={label || undefined} data-testid="accounts-form-label">{label}</span>
+      <span className="text-[11px] leading-5 pt-1 truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(label)} data-testid="accounts-form-label">{label}</span>
       <div className="min-w-0 min-h-7 py-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{children}</div>
     </div>
   )
@@ -201,10 +214,12 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
 /** #509: an idle account waiting out a rate limit says so, with the time left
  *  until the background check can read again, while it keeps its reading. A
  *  quiet note: the limit is on the app's background check, and never stops a
- *  session starting. */
-export function RateLimitedLine({ until, now }: { until: number; now: number }) {
+ *  session starting. #517: the page says it once, in its Usage heading (the
+ *  pause is the host's, the same for every account waiting on it), and an
+ *  open line on its own Usage read row; never on a closed line. */
+export function RateLimitedLine({ until, now, testId = 'accounts-rate-limited' }: { until: number; now: number; testId?: string }) {
   return (
-    <p className="text-[11px] leading-5 tabular-nums truncate" style={{ color: MUTED }} role="status" data-testid="accounts-rate-limited">
+    <p className="text-[11px] leading-5 tabular-nums truncate" style={{ color: MUTED }} role="status" data-testid={testId}>
       Rate limited · next check in {countdownText(until, now)}
     </p>
   )
@@ -220,7 +235,8 @@ export function inSessionLine(row: AccountUsage, now: number): string {
 
 /** #509: an idle account no background check will read (its sign-in lapsed,
  *  or was refused): its last reading's age, and that the bars are an
- *  estimate from it until a session opens on it. */
+ *  estimate from it until a session opens on it. #517: said on the open line
+ *  only; the closed line marks its figures "~" instead. */
 export function estimateLine(row: AccountUsage, now: number): string {
   const ago = relAgo(row.fetchedAt, now)
   return ago ? `Last reading ${ago} · estimate` : 'Estimate from its last reading'

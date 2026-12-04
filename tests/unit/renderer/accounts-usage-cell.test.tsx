@@ -3,11 +3,13 @@
 // The Accounts page's Usage cell (nubbymong/aicc_planning#499), carrying the
 // Account usage card's behaviour over (#507 what is used, #509 readings, #510
 // states, #511 per-model windows), with the neatness pass:
-//  - the bar is the column's subject: label 44, bar at least 140, "N% used"
-//    in 60, reset in 128 (item 4);
-//  - closed, a line shows the account-wide windows and at most one per-model
-//    window at 90% or more, else at most one quiet note: two lines or three
-//    (item 3); open, every window, and the notes move to the Readings row;
+//  - the bar is the column's subject: label 44, bar at least 132, "N% used"
+//    in 68 (room for an estimate's "~"), reset in 128 (item 4; #517);
+//  - closed, every line has one shape (nubbymong/aicc_planning#517): the
+//    account-wide windows and nothing under them; a per-model window at 90%
+//    or more is named on the last of them ("Opus 92% used"), an estimate's
+//    figures are marked "~"; open, every window, and every note on the
+//    Usage read row;
 //  - only a used-up window's "back at" is coloured; a rate limit is quiet
 //    (item 7); sizes 12 and 11, weights 400 and 500 (item 2).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -16,9 +18,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, shownBuckets, keptWindowAges, creditsCount, METER_COLS, MODEL_SHOWN_FROM, PARKED_SHORT_LINE, type UsageCellProps,
+  UsageCell, usageMoreRows, shownBuckets, hotModel, keptWindowAges, creditsCount, METER_COLS, MODEL_SHOWN_FROM, PARKED_SHORT_LINE, type UsageCellProps,
 } from '../../../src/renderer/components/accounts/UsageCell'
-import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
+import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText, titleWhenCut } from '../../../src/renderer/components/accounts/usage-parts'
 import { formatResetTime } from '../../../src/renderer/utils/terminalFormatting'
 import { HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
 
@@ -66,13 +68,48 @@ describe('the windows a line shows', () => {
     expect(labels()).toEqual(['5h', 'Weekly'])
   })
 
-  it('closed: the per-model window at 90% or more takes the third line, one at most', () => {
+  it('closed: a per-model window at 90% or more takes no line; the last account-wide line names it, in the warning colour (#517)', () => {
     draw(props(itemOf(ownerSeed(), 'Lab')))
+    expect(labels()).toEqual(['5h', 'Weekly'])
+    const hot = all('accounts-model-hot')
+    expect(hot).toHaveLength(1)
+    expect(hot[0].textContent).toBe('Opus 92% used')
+    expect(hot[0].style.color).toBe('var(--status-warning)')
+    expect(hot[0].className).toBe('text-[11px] leading-5 tabular-nums whitespace-nowrap truncate')
+    // In place of the last line's reset time: the 5h line keeps its own.
+    const meters = one('accounts-meters')!
+    expect(meters.children).toHaveLength(8)
+    expect(meters.children[7]).toBe(hot[0])
+    expect(all('accounts-reset')).toHaveLength(1)
+    expect(hot[0].getAttribute('title')).toBeNull()
+    // Open: every window on a line of its own, and no phrase.
+    draw(props(itemOf(ownerSeed(), 'Lab'), { expanded: true }))
     expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
+    expect(one('accounts-model-hot')).toBeNull()
+  })
+
+  it('the per-model window a closed line names, and the windows it shows', () => {
     expect(MODEL_SHOWN_FROM).toBe(90)
     const b = [model('Opus', 95, on(DEC, 5)), model('Sonnet', 91, on(DEC, 5)), model('Haiku', 89, on(DEC, 5))]
+    expect(hotModel(b, NOW)!.label).toBe('Opus')
+    expect(hotModel([model('Haiku', 89, on(DEC, 5))], NOW)).toBeNull()
+    const lab = ownerSeed().profiles.usage[pid('l4b')].buckets
+    expect(shownBuckets(lab, NOW, false).map((x) => x.label)).toEqual(['5h', 'Weekly'])
+    expect(shownBuckets(lab, NOW, true).map((x) => x.label)).toEqual(['5h', 'Weekly', 'Opus'])
+    // A reading with no account-wide window: its one per-model window used
+    // most, so the cell is never empty.
     expect(shownBuckets(b, NOW, false).map((x) => x.label)).toEqual(['Opus'])
+    expect(shownBuckets([model('Haiku', 40, on(DEC, 5)), model('Sonnet', 60, on(DEC, 5))], NOW, false).map((x) => x.label)).toEqual(['Sonnet'])
     expect(shownBuckets(b, NOW, true).map((x) => x.label)).toEqual(['Opus', 'Sonnet', 'Haiku'])
+  })
+
+  it('the last line used up: its "back at" stays, and the per-model window is not named over it', () => {
+    const s = ownerSeed()
+    const lab = s.profiles.usage[pid('l4b')]
+    const out: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, buckets: lab.buckets.map((b) => (b.key === 'weekly_all:' ? { ...b, percent: 100 } : b)) } } } }
+    draw(props(itemOf(out, 'Lab')))
+    expect(one('accounts-model-hot')).toBeNull()
+    expect(all('accounts-reset').map((e) => e.textContent)[1]).toMatch(/^back at /)
   })
 
   it('open: every window', () => {
@@ -88,7 +125,9 @@ describe('the windows a line shows', () => {
     const s = ownerSeed().profiles.usage[pid('stud10')]
     expect(all('accounts-reset').map((e) => e.textContent)).toEqual(s.buckets.slice(0, 2).map((b) => `resets ${formatResetTime(b.resetsAt)}`))
     expect(one('accounts-meters')!.className).toContain(METER_COLS)
-    expect(METER_COLS).toBe('grid-cols-[44px_minmax(140px,1fr)_60px_minmax(0,128px)]')
+    expect(METER_COLS).toBe('grid-cols-[44px_minmax(132px,1fr)_68px_minmax(0,128px)]')
+    // The words already on screen pop no tooltip (titleWhenCut).
+    for (const e of [...all('accounts-window-label'), ...all('accounts-reset')]) expect(e.getAttribute('title')).toBeNull()
   })
 
   it('the window the sort measures room by is the medium one; the others are regular', () => {
@@ -101,7 +140,8 @@ describe('the windows a line shows', () => {
 
   it('a window past its reset reads 0% used and the time it reset; a used-up window says when it is back, in red', () => {
     draw(props(itemOf(ownerSeed(), 'Family')))
-    expect(all('accounts-used')[0].textContent).toBe('0% used')
+    // Family's bars are an estimate from an older reading: "~" (#517).
+    expect(all('accounts-used')[0].textContent).toBe('~0% used')
     expect(all('accounts-reset')[0].textContent).toMatch(/^reset /)
     expect(all('accounts-reset')[0].style.color).toBe('var(--text-muted)')
     draw(props(itemOf(ownerSeed(), 'Client A')))
@@ -111,33 +151,56 @@ describe('the windows a line shows', () => {
   })
 })
 
-describe('the quiet notes: at most one on the closed line, the rest on the open part\'s Readings row', () => {
-  it('an idle account read some time ago: its age and that the bars are an estimate, on the third line', () => {
+describe('the quiet notes: none on the closed line, every one on the open part\'s Usage read row (#517)', () => {
+  const inLine = (id: string) => one('accounts-usage')!.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+  const inMore = (id: string) => one('more')!.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+
+  it('an idle account read some time ago: its figures marked "~"; its age and that the bars are an estimate, on the open line', () => {
     draw(props(itemOf(ownerSeed(), 'Family')))
-    expect(one('accounts-note')!.textContent).toBe('Last reading 3 h ago · estimate')
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['~0% used', '~18% used'])
+    expect(all('accounts-bar').map((e) => e.getAttribute('aria-valuetext'))).toEqual(['about 0% used', 'about 18% used'])
+    expect(inLine('accounts-note')).toBeNull()
+    expect(inMore('accounts-note')!.textContent).toBe('Last reading 3 h ago · estimate')
+    expect(one('accounts-usage')!.children).toHaveLength(1)
   })
 
-  it('a rate limit counts down quietly (it never stops a session starting)', () => {
+  it('a rate limit counts down quietly on the open line only (it never stops a session starting)', () => {
     draw(props(itemOf(ownerSeed(), 'Hobby')))
-    const l = one('accounts-rate-limited')!
+    expect(inLine('accounts-rate-limited')).toBeNull()
+    const l = inMore('accounts-rate-limited')!
     expect(l.textContent).toBe('Rate limited · next check in 9:32')
     expect(l.style.color).toBe('var(--text-muted)')
+    // A fresh reading: no "~".
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['42% used', '27% used'])
   })
 
-  it('a line whose third line is a per-model window shows no note there; the Readings row keeps it', () => {
+  it('a per-model window named on an estimate\'s line reads "~" too', () => {
     const s = ownerSeed()
     const lab = s.profiles.usage[pid('l4b')]
+    const old: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, estimate: true, fetchedAt: NOW - 2 * HOUR } } } }
+    draw(props(itemOf(old, 'Lab')))
+    expect(one('accounts-model-hot')!.textContent).toBe('Opus ~92% used')
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['~23% used', '~59% used'])
     const limited: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, rateLimitedUntil: NOW + 5 * MIN } } } }
     draw(props(itemOf(limited, 'Lab')))
-    expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
-    const usage = one('accounts-usage')!
-    expect(usage.querySelector('[data-testid="accounts-rate-limited"]')).toBeNull()
-    expect(one('more')!.querySelector('[data-testid="accounts-rate-limited"]')).not.toBeNull()
+    expect(one('accounts-model-hot')!.textContent).toBe('Opus 92% used')
+    expect(inLine('accounts-rate-limited')).toBeNull()
+    expect(inMore('accounts-rate-limited')).not.toBeNull()
   })
 
-  it('in use and waiting for its session\'s first report: says so, with the last reading\'s age', () => {
+  it('in use and waiting for its session\'s first report: its figures marked "~"; the open line says so, with the last reading\'s age', () => {
     draw(props(itemOf(troubleSeed(), 'Work')))
-    expect(one('accounts-note')!.textContent).toBe('Waiting for its session’s first reading · last reading 14 min ago')
+    expect(all('accounts-used').length).toBeGreaterThan(0)
+    for (const e of all('accounts-used')) expect(e.textContent).toMatch(/^~\d+% used$/)
+    expect(inLine('accounts-note')).toBeNull()
+    expect(inMore('accounts-note')!.textContent).toBe('Waiting for its session’s first reading · last reading 14 min ago')
+  })
+
+  it('the open line is "Usage read", after Credits', () => {
+    draw(props(itemOf(ownerSeed(), 'Work'), { expanded: true }))
+    const labelsOf = [...one('more')!.querySelectorAll('[data-testid="accounts-form-label"]')].map((e) => e.textContent)
+    expect(labelsOf.slice(0, 2)).toEqual(['Credits', 'Usage read'])
+    expect(labelsOf).not.toContain('Readings')
   })
 
   it('open: the line shows no note; the Readings row says where the figure is from and the age of a window kept from an older reading', () => {
@@ -156,6 +219,43 @@ describe('the quiet notes: at most one on the closed line, the rest on the open 
     expect(one('accounts-source')!.textContent).toBe('Updated just now, from its open session')
     expect(creditsCount('1,250 credits')).toBe('1,250')
     expect(creditsCount('Unlimited')).toBe('Unlimited')
+  })
+})
+
+// #517: a tooltip that repeats the words on screen pops a box that says
+// nothing new (the open line's "Readings" label did, and read as a button).
+describe('titleWhenCut: a tooltip only while the text is cut', () => {
+  const box = (scroll: [number, number], client: [number, number]) => {
+    const el = document.createElement('span')
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll[0] })
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scroll[1] })
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: client[0] })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: client[1] })
+    return el
+  }
+  const hover = (el: HTMLElement, text: string) => titleWhenCut(text)({ currentTarget: el } as unknown as React.MouseEvent<HTMLElement>)
+
+  it('cut across or down: the full text; whole: no title, and one set before is taken away', () => {
+    const wide = box([240, 20], [120, 20])
+    hover(wide, 'w***@example.com · Primary · Reviewer')
+    expect(wide.title).toBe('w***@example.com · Primary · Reviewer')
+    const tall = box([120, 40], [120, 20])
+    hover(tall, 'Two lines of words')
+    expect(tall.title).toBe('Two lines of words')
+    const whole = box([80, 20], [120, 20])
+    whole.title = 'stale'
+    hover(whole, 'Usage read')
+    expect(whole.hasAttribute('title')).toBe(false)
+  })
+
+  it('a form label on the page: no title at rest; hovered while cut, its words', () => {
+    draw(props(itemOf(ownerSeed(), 'Work'), { expanded: true }))
+    const label = [...one('more')!.querySelectorAll<HTMLElement>('[data-testid="accounts-form-label"]')].find((e) => e.textContent === 'Usage read')!
+    expect(label.getAttribute('title')).toBeNull()
+    Object.defineProperty(label, 'scrollWidth', { configurable: true, value: 200 })
+    Object.defineProperty(label, 'clientWidth', { configurable: true, value: 90 })
+    act(() => { label.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
+    expect(label.getAttribute('title')).toBe('Usage read')
   })
 })
 
