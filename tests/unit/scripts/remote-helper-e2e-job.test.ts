@@ -8,7 +8,7 @@ import { evalIf, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
-import { DEV_LINUX_HELPER, DEV_MANIFEST } from '../../../src/main/remote-helper/manifest'
+import { DEV_LINUX_HELPER, DEV_MANIFEST, hostHelperRowById } from '../../../src/main/remote-helper/manifest'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
@@ -28,7 +28,9 @@ import { DEV_LINUX_HELPER, DEV_MANIFEST } from '../../../src/main/remote-helper/
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string }
-type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: unknown; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
+type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: { 'fail-fast'?: unknown; matrix?: { include?: Entry[] } & Record<string, unknown> }; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
+/** One leg of the matrix (2.1.3-beta.29, plan section 5.7). */
+type Entry = Record<string, string>
 type Input = { type?: string; default?: unknown; required?: boolean }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['remote-helper-e2e']
@@ -54,14 +56,39 @@ const step = (start: string): Step => {
   return s as Step
 }
 const names = () => job.steps.map((s) => String(s.name ?? s.uses))
+/** The matrix's legs, each a runner, a Rust target, a dev folder and a row of the helper table (plan section 5.7). */
+const legs = (): Entry[] => job.strategy?.matrix?.include ?? []
+/** Where each check step is told the helper is: the leg's own dev folder. */
+const BIN = 'helper/target/${{ matrix.helper_dir }}/aicc-helper'
+/** A step's `run` with the leg's values put in for its TARGET and HELPER_DIR and the quotes taken out, as the runner's shell reads it. */
+const forLeg = (run: string, e: Entry) => run.replace(/"/g, '').replace(/\$TARGET\b/g, e.target).replace(/\$HELPER_DIR\b/g, e.helper_dir)
 
 describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names it', () => {
-  it('exists once, on the Linux runner', () => {
+  // 2.1.3-beta.29 (plan section 5.7, aicc_planning#519): one leg per Linux host system, side by side.
+  it('exists once, as a matrix of Linux legs that run side by side, each named by its leg and on its own runner', () => {
     expect(job).toBeDefined()
-    expect(String(job.name)).toBe('Remote helper e2e')
-    expect(job['runs-on']).toBe('ubuntu-latest')
-    expect(job.strategy).toBeUndefined()
+    expect(String(job.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
+    expect(job['runs-on']).toBe('${{ matrix.runner }}')
+    expect(job.strategy?.['fail-fast']).toBe(false)
+    expect(Object.keys(job.strategy?.matrix ?? {})).toEqual(['include'])
+    expect(legs().map((e) => e.leg)).toEqual(['linux-x64'])
     expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e'])
+  })
+
+  it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
+    expect(legs().length).toBeGreaterThan(0)
+    for (const e of legs()) {
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['helper_dir', 'leg', 'row', 'runner', 'target'])
+      const row = hostHelperRowById(e.row)
+      expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
+      // A Linux leg is named by its row, runs on a Linux runner and builds a musl target.
+      expect(row?.os, e.leg).toBe('Linux')
+      expect(e.leg).toBe(e.row)
+      expect(e.runner, e.leg).toMatch(/^ubuntu-/)
+      expect(e.target, e.leg).toMatch(/^[a-z0-9_]+-unknown-linux-musl[a-z]*$/)
+      expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(row?.dev)
+    }
+    expect(new Set(legs().map((e) => e.leg)).size).toBe(legs().length)
   })
 
   it('never starts on a pull request, whatever the action or the labels, nor on a push', () => {
@@ -100,6 +127,13 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
     expect(REQUIRED_CHECKS).not.toContain(name)
     expect(name.startsWith('Test (')).toBe(false)
     expect(TEST_JOB_RE.test(name)).toBe(false)
+    // Nor is any leg's own name, as GitHub shows it.
+    for (const e of legs()) {
+      const leg = name.replace('${{ matrix.leg }}', e.leg)
+      expect(leg).toBe(`Remote helper e2e (${e.leg})`)
+      expect(REQUIRED_CHECKS).not.toContain(leg)
+      expect(TEST_JOB_RE.test(leg)).toBe(false)
+    }
     expect(job.needs).toBeUndefined()
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e'))).toBe(false)
     expect(job['continue-on-error']).toBeUndefined()
@@ -127,14 +161,29 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(JSON.stringify(job.env ?? {})).not.toContain('runner.')
   })
 
-  it('builds the static helper and the fake CLI with the lock file, as the Helper job builds its static helper, before the check runs', () => {
+  it('builds the static helper and the fake CLI with the lock file, as the Helper jobs build each leg\'s static helper, before the check runs', () => {
     const build = step('Build the static helper and the fake CLI')
-    expect(String(build.run)).toContain('cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper --bin aicc-fake-cli')
+    expect(String(build.run)).toContain('cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli')
     expect(build['working-directory']).toBe('helper')
+    expect(build.env).toEqual({ TARGET: '${{ matrix.target }}', HELPER_DIR: '${{ matrix.helper_dir }}' })
+    // A Linux build on every leg (each runner is ubuntu-*), which the Windows import check's scan reads from this condition.
+    expect(build.if).toBe("runner.os == 'Linux'")
+    const toolchain = step('Install the pinned Rust toolchain and the musl target')
+    expect(String(toolchain.run)).toContain('rustup target add "$TARGET"')
+    expect(toolchain.env).toEqual({ TARGET: '${{ matrix.target }}' })
     // The helper goes where release.yml hands it to the Windows package, and where a dev run reads it.
-    expect(String(build.run)).toContain('cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/')
+    expect(String(build.run)).toContain('cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"')
     expect(LINUX_HELPER_SOURCE).toBe(`helper/target/helper-linux-musl/aicc-helper`)
     expect(DEV_LINUX_HELPER).toBe(LINUX_HELPER_SOURCE)
+    // For each leg, the build is the one a Helper job runs for that target, into the same dev folder.
+    const helperSteps = Object.entries(ci.jobs).filter(([id]) => /^helper(-|$)/.test(id)).flatMap(([, j]) => j.steps).map((s) => String(s.run ?? ''))
+    for (const e of legs()) {
+      const own = [`cargo build --locked --release --target ${e.target} --bin aicc-helper`, `cp target/${e.target}/release/aicc-helper target/${e.helper_dir}/`]
+      expect(forLeg(String(build.run), e), e.leg).toContain(`${own[0]} --bin aicc-fake-cli`)
+      expect(forLeg(String(build.run), e), e.leg).toContain(own[1])
+      expect(forLeg(String(toolchain.run), e), e.leg).toContain(`rustup target add ${e.target}`)
+      expect(helperSteps.some((r) => own.every((l) => r.includes(l))), `no Helper job builds ${e.target} into target/${e.helper_dir}`).toBe(true)
+    }
     const order = ['Install the pinned Rust toolchain and the musl target', 'Build the static helper and the fake CLI', 'Install dependencies', 'Write the helper\'s manifest as for the installer', 'Provision an ephemeral key-auth sshd', 'Give the account rc files as a real one has', 'Write the hosts file (no secret)', 'Run the remote helper device check', 'Fail a run in which no test ran, or one did not pass', 'Upload the two programs, the manifest and the readings']
     const at = order.map((n) => names().indexOf(n))
     expect(at.every((i) => i >= 0), JSON.stringify(names())).toBe(true)
@@ -163,7 +212,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest.json"')
     expect(run.env?.REMOTE_HELPER_HOSTS).toBe('${{ runner.temp }}/remote-helper-e2e/hosts.json')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(run.env?.REMOTE_HELPER_FAKE_CLI).toBe('helper/target/remote-helper-e2e/aicc-fake-cli')
     // The default config never picks the live file up, so no other suite runs it.
@@ -191,7 +240,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-review.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_REVIEW_CODEX).toBe('stand-in')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the review check when no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
@@ -250,7 +299,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-paste.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_PASTE_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the paste check when no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
@@ -300,7 +349,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-restart.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_RESTART_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_RESTART_CLAUDE'])
     const check = step('Fail the restart check when no test ran')
@@ -364,7 +413,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(lines.some((l) => l.startsWith('if ssh-keygen -y -P \'\' -f "$D/passphrase-key"') && l.includes('exit 1'))).toBe(true)
     expect(lines).toContain('cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys')
     expect(lines.some((l) => l.startsWith("printf 'Host aicc-passphrase") && l.includes('IdentitiesOnly yes'))).toBe(true)
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_PASSPHRASE_FILE', 'REMOTE_PASSPHRASE_HOST', 'REMOTE_PASSWORD_FILE', 'REMOTE_PASSWORD_PORT'])
     // The password's folder is not uploaded.
@@ -418,7 +467,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_SUDO_FILE).toBe('${{ runner.temp }}/sudo-e2e/password')
     expect(run.env?.REMOTE_SUDO_CONTAINER).toBe('aicc-e2e-box')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_SUDO_CONTAINER', 'REMOTE_SUDO_FILE'])
     // The password's folder is not uploaded.
@@ -472,7 +521,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-logind.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_LOGIND_PORT).toBe('2224')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     // planning #489's review: the real Claude Code the job installed, for the Claude Code tab there.
     expect(run.env?.REMOTE_LOGIND_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
@@ -510,11 +559,11 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(judge({ numTotalTests: 6, numPassedTests: 6, numFailedTests: 0 }).ok).toBe(true)
   })
 
-  it('uploads the two programs, the manifest and the readings even when a step failed', () => {
+  it('uploads the two programs, the manifest and the readings even when a step failed, each leg under its own name', () => {
     const upload = step('Upload the two programs, the manifest and the readings')
     expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
     expect(upload.if).toBe('always()')
-    expect(upload.with?.name).toBe('remote-helper-e2e')
+    expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
     expect(String(upload.with?.path)).toContain('helper/target/remote-helper-e2e')
     expect(String(upload.with?.path)).toContain('${{ runner.temp }}/remote-helper-e2e')
   })

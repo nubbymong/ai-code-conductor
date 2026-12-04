@@ -84,7 +84,7 @@ on:
         required: false
         default: ''
       remote_helper_e2e:
-        description: 'Run the remote helper device check (remote-helper-e2e) on the Linux runner: a localhost sshd, the static helper and the fake CLI built here, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the readings and the two programs are uploaded'
+        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; each leg uploads its readings and the two programs'
         type: boolean
         required: false
         default: false
@@ -1920,18 +1920,35 @@ jobs:
   # pull request or a push. It is section evidence, like a test-machine line:
   # not one of the checks a PR waits for, not in release.yml and not read by
   # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
-  # the actions pinned by commit. What is uploaded as remote-helper-e2e is the
-  # two programs it built and the helper's manifest (a host line from a test
+  # the actions pinned by commit. What each leg uploads (remote-helper-e2e-<leg>)
+  # is the two programs it built and the helper's manifest (a host line from a test
   # PC runs the same file with them) and the readings. tests/unit/scripts/remote-helper-e2e-job.test.ts
   # evaluates its condition.
+  #
+  # From 2.1.3-beta.29 (plan section 5.7, aicc_planning#519) it is a matrix,
+  # one leg per Linux host system, each leg's entry naming its runner, the
+  # helper's Rust target, its dev folder under helper/target and its row of the
+  # helper table (src/main/remote-helper/manifest.ts HOST_HELPER_ROWS); its
+  # legs run side by side and none stops another (fail-fast off). Every step
+  # is the one leg's as before, with the target and the folder taken from the
+  # entry, and each leg uploads as remote-helper-e2e-<leg>.
   remote-helper-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
-    name: Remote helper e2e
-    runs-on: ubuntu-latest
+    name: Remote helper e2e (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
     # planning #498: 40 (was 30), for the restart check's real Claude Code starts.
     timeout-minutes: 40
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: linux-x64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            helper_dir: helper-linux-musl
+            row: linux-x64
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
@@ -1948,33 +1965,43 @@ jobs:
       - name: Install the pinned Rust toolchain and the musl target
         shell: bash
         working-directory: helper
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          rustup target add x86_64-unknown-linux-musl
+          rustup target add "$TARGET"
           rustc --version
 
-      # As the Helper job's static build: musl, so it runs on any Linux x86-64.
-      # The helper goes where release.yml hands it to the Windows package
-      # (target/helper-linux-musl), which is also where a dev run of the app
-      # reads it (src/main/remote-helper/manifest.ts).
+      # As the Helper jobs' static build of the leg's row (the Helper job's
+      # for x86-64): musl, so it runs on any Linux of that architecture. The
+      # helper goes where release.yml hands it to the Windows package (the
+      # entry's dev folder, target/helper-linux-musl for x86-64), which is also
+      # where a dev run of the app reads it (src/main/remote-helper/manifest.ts).
+      # Every leg of this job is a Linux runner; the condition says so to the
+      # Windows import check's scan (check-pe-imports.test.ts), which reads a
+      # matrix's runner as unknown, and is true on each leg.
       - name: Build the static helper and the fake CLI
+        if: runner.os == 'Linux'
         shell: bash
         working-directory: helper
+        env:
+          TARGET: ${{ matrix.target }}
+          HELPER_DIR: ${{ matrix.helper_dir }}
         run: |
-          cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper --bin aicc-fake-cli
-          mkdir -p target/helper-linux-musl target/remote-helper-e2e
-          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/
-          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/x86_64-unknown-linux-musl/release/aicc-fake-cli target/remote-helper-e2e/
+          cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli
+          mkdir -p "target/$HELPER_DIR" target/remote-helper-e2e
+          cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"
+          cp "target/$TARGET/release/aicc-helper" "target/$TARGET/release/aicc-fake-cli" target/remote-helper-e2e/
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
       # The manifest the Windows installer carries, written by the script the
-      # packaging runs (A1's), which also refuses a helper that is not a static
-      # x86-64 program. The check reads the helper through it, as the app does.
-      # This job builds the x86-64 helper only (the arm64 one is built and run
-      # by its own job), so the manifest lists what it has (--only-present), as
-      # a dev run's does.
+      # packaging runs (A1's), which also refuses a helper that is not its
+      # row's kind of file. The check reads the helper through it, as the app
+      # does. Each leg builds its own row's helper only (the others are built
+      # and run by their own legs and jobs), so the manifest lists what it has
+      # (--only-present), as a dev run's does.
       - name: Write the helper's manifest as for the installer
         shell: bash
         run: |
@@ -2104,7 +2131,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_HELPER_FAKE_CLI: helper/target/remote-helper-e2e/aicc-fake-cli
           REMOTE_HELPER_EXPECT_RC: '1'
@@ -2128,7 +2155,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_REVIEW_CLAUDE: ${{ steps.claudebin.outputs.bin }}
           REMOTE_REVIEW_CODEX: stand-in
@@ -2152,7 +2179,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_PASTE_CLAUDE: ${{ steps.claudebin.outputs.bin }}
           REMOTE_PASTE_CODEX: ${{ runner.temp }}/rh-codex/bin/codex
@@ -2191,7 +2218,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
@@ -2280,7 +2307,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_PASSWORD_PORT: '2223'
           REMOTE_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
@@ -2346,7 +2373,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_SUDO_FILE: ${{ runner.temp }}/sudo-e2e/password
           REMOTE_SUDO_CONTAINER: aicc-e2e-box
@@ -2431,7 +2458,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_LOGIND_PORT: '2224'
           REMOTE_LOGIND_CLAUDE: ${{ steps.claudebin.outputs.bin }}
@@ -2449,7 +2476,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: remote-helper-e2e
+          name: remote-helper-e2e-${{ matrix.leg }}
           path: |
             helper/target/remote-helper-e2e
             ${{ runner.temp }}/remote-helper-e2e
