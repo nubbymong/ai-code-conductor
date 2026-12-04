@@ -146,6 +146,9 @@ export const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('h
 const PT_DYNAMIC = 2
 const PT_INTERP = 3
 const DT_NEEDED = 1n
+// The same two tags in the 32-bit layout, where a dynamic entry's tag is 32 bits (a number, not a bigint).
+const DT_NULL32 = 0
+const DT_NEEDED32 = 1
 
 /**
  * Why `bytes` is not a static ELF program for `machine` (x86-64 unless
@@ -236,8 +239,8 @@ export function elf32ArmStaticProblems(bytes, machine = EM_ARM) {
     }
     for (let e = offset; e + 8 <= offset + size; e += 8) {
       const tag = b.readInt32LE(e)
-      if (tag === 0) break
-      if (tag === 1) needed = true
+      if (tag === DT_NULL32) break
+      if (tag === DT_NEEDED32) needed = true
     }
   }
   if (needed) problems.push('names a shared library (a NEEDED entry), so it is not static')
@@ -262,7 +265,7 @@ const LC_CODE_SIGNATURE = 0x1d
  * macOS files. The macOS job's own checks (lipo, codesign, otool) read the
  * same files with Apple's tools.
  */
-export function machoProblems(bytes, cpu = MACHO_ARM64) {
+export function machoProblems(bytes, cpu) {
   const b = Buffer.from(bytes)
   if (b.length >= 4 && FAT_MAGICS.includes(b.readUInt32BE(0))) return ['is a universal (fat) Mach-O file, not a thin one for one architecture']
   if (b.length < 32 || b.readUInt32LE(0) !== MH_MAGIC_64) return ['is not a 64-bit Mach-O file']
