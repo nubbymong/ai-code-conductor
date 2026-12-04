@@ -1263,17 +1263,25 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // of its own that none of the others reads or writes (the scripts
       // folders, the start's profile steps, the start's look for Claude Code,
       // the spawn's folders, the look for gsudo.exe). One after another, a
-      // first tab at start paid every bound in turn. The start's look and the
-      // launch's own walk of PATH stay one after the other (the start can
-      // bring PATH up to date, and the walk is for the PATH it leaves). What
-      // can have changed while they ran is asked again below, once all of
-      // them are over (the spawn's folders, the walk of PATH). Each is timed
-      // (heldFor). The scripts folders come before a Codex launch's own wait
-      // for its hook folders below: the start wires those only after the
-      // scripts folders' check and the deploys (index.ts). When the scripts
-      // wait saw them end, the hook folders' wait covers its own work alone;
-      // when it ran out its bound first, the hook folders' wait, bounded from
-      // its own call, covers what is left of the check and the deploys too.
+      // first tab at start paid every bound in turn. The price, decided in
+      // #513 (CONTEXT.d/2026-12-03-b28-snap-d1-holds.md): pty-manager reads
+      // the scripts at the spawn, not when their wait ends. One after
+      // another, the other holds came after a scripts wait that ran out its
+      // bound, and a check that ended while they ran still reached the
+      // launch. Side by side, that time is the saving: a check that ends in
+      // it no longer reaches the launch, which starts without its scripts
+      // unless the hook folders' wait below covers it.
+      // The start's look and the launch's own walk of PATH stay one after the
+      // other (the start can bring PATH up to date, and the walk is for the
+      // PATH it leaves). What can have changed while they ran is asked again
+      // below, once all of them are over (the spawn's folders, the walk of
+      // PATH). Each is timed (heldFor). The scripts folders come before a
+      // Codex launch's own wait for its hook folders below: the start wires
+      // those only after the scripts folders' check and the deploys
+      // (index.ts). When the scripts wait saw them end, the hook folders' wait
+      // covers its own work alone; when it ran out its bound first, the hook
+      // folders' wait, bounded from its own call, covers what is left of the
+      // check and the deploys too.
       //
       // The session folders have one bound for the whole launch,
       // SPAWN_FOLDERS_WAIT_MS across every wait it makes for them (its hold

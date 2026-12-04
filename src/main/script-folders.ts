@@ -82,8 +82,14 @@ function noRead(a: Asked | undefined): boolean {
  *  from the check's start: aicc_planning#513 tried one and dropped it, since
  *  a tab asked late into a slow check would then start without the app's
  *  status line for the session's whole life, a bigger cost than the wait it
- *  saved. As main saw the check, it took 1.0 to 1.6 s in every later app on
- *  a runner, 2.6 to 3.5 s with the disk cache purged, and 8.8 to 13.6 s in a
+ *  saved. Past this bound the launch no longer waits for the check: one that
+ *  ends later reaches it only if something else still holds the launch then
+ *  (pty-manager reads the scripts at the spawn). Before #513 the other holds
+ *  came after this wait, one after another, so such a check had their sum to
+ *  end in; side by side it has only what the longest of them runs past this
+ *  bound, a trade #513 decided (CONTEXT.d/2026-12-03-b28-snap-d1-holds.md).
+ *  As main saw the check, it took 1.0 to 1.6 s in every later app on a
+ *  runner, 2.6 to 3.5 s with the disk cache purged, and 8.8 to 13.6 s in a
  *  runner's first app, whose first Windows PowerShell starts cold
  *  (CONTEXT.d/2026-11-27-b20-snap-d1.md). */
 export const SCRIPT_FOLDERS_LAUNCH_WAIT_MS = 5000
