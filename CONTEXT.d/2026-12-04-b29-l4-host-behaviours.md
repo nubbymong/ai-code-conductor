@@ -27,6 +27,8 @@ needs, one commit per step.
 - L4.8 (D12): F9's line from the macOS job (run 47328573078) was FILE and KEYCHAIN AFTER UNLOCK, so
   FILE holds: no refusal is added, and a unit test pins that a Darwin record's sign-ins read, state
   and bind as a Linux record's do. KEYCHAIN AFTER UNLOCK goes to the follow-up ticket only.
+  Limits of that reading (plan section 5.9): a throwaway keychain on a CI runner is not a user's
+  login keychain on a Mac, and FILE shows the read side only, never a sign-in's own write over SSH.
 
 Every new behaviour test was shown failing against the source before its step (the D12 one against
 two refusal mutants). Existing tests changed only where they pinned the refusal L4.1 removes, or its

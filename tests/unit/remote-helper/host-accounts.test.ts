@@ -685,8 +685,10 @@ describe('round 2 (R1): folders of an earlier build, and of an earlier install',
 // kept as a file, so a Mac machine keeps the sign-in flow a Linux machine has,
 // with no refusal by system. A Darwin record's accounts are read with the same
 // script and values, read into the same states, and bound to a launch the same
-// way, in its own home. FILE shows the read side only: a real sign-in's write
-// on a Mac is not proven by it.
+// way, in its own home. Limits of that reading (plan section 5.9): a throwaway
+// keychain on a CI runner is not a user's login keychain on a Mac, and FILE
+// shows the read side only, never a sign-in's own write over SSH, which no run
+// has proven.
 describe('a Mac machine\'s sign-ins read as a Linux machine\'s do (D12)', () => {
   const MAC: RemoteMachineRecord = {
     ...MACHINE, did: 'fedcba9876543210fedcba9876543210', host: 'mac.lan', label: 'Mac', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh',
