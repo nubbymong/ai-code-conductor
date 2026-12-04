@@ -15,6 +15,7 @@ import {
   machineCardStyle, useRowAccounts, type RowAccount,
 } from './MachineRows'
 import { LineButton, ListHeading } from './rows/RowParts'
+import { STRIP_CONTROL_HEIGHT } from './rows/layout'
 import { agentName, heldState, offersGoToTab } from '../utils/heldRows'
 
 // The Machines page (2.1.3-beta.6, plan section C): the This computer card.
@@ -380,10 +381,11 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   const stateColor = state ? (STATE_COLOR[state] ?? 'var(--text-muted)') : 'var(--text-muted)'
   const working = busy !== null
 
-  // The header's strip is as tall as the Accounts page's (43 px: its 30 px
-  // segmented choice, 6 px above and below, the 1 px rule), so the two never differ.
+  // The header's strip is as tall as the Accounts page's (PAGE_STRIP_PX, 43
+  // px: Refresh stands in a box as tall as that page's Segmented), so the two
+  // never differ.
   const refreshButton = (
-    <span className="min-h-[30px] flex items-center">
+    <span className={`${STRIP_CONTROL_HEIGHT} flex items-center`} data-testid="page-strip-controls">
       <LineButton onClick={() => { void refresh() }} disabled={working} aria-label="Refresh" title="Read the session helper again">
         Refresh
       </LineButton>

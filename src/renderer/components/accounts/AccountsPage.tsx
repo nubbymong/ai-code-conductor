@@ -36,7 +36,7 @@ import {
   CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MetersPending, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine, RENEWAL_BODY, figuresAreEstimate,
 } from './usage-parts'
 import { LineButton, ListHeading, Segmented } from '../rows/RowParts'
-import { ROW_RULE } from '../rows/layout'
+import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
@@ -313,8 +313,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         />
       )
   const empty = settled && live.length === 0 && !data.profiles.loadError
+  // The choices and Add account stand in a box as tall as a Segmented, so the
+  // strip is the Machines page's 43 px (PAGE_STRIP_PX) with one account or
+  // none, when no choice shows, as with several (planning #518).
   const headerActions = (
-    <>
+    <span className={`${STRIP_CONTROL_HEIGHT} flex items-center gap-1`} data-testid="page-strip-controls">
       {shown.length > 1 && (
         <Segmented<UsageProviderFilter>
           label="Provider"
@@ -336,7 +339,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       )}
       {/* With no accounts, the page's own Add account stands in the middle. */}
       {!empty && addControl}
-    </>
+    </span>
   )
 
   const multiProvider = shown.length > 1 && filter === 'all'

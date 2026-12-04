@@ -404,3 +404,42 @@ describe('other machines\' cards (section 9 items 6 to 8)', () => {
     expect(container.querySelectorAll('select[data-testid="remote-sort"]')).toHaveLength(0)
   })
 })
+
+// The design note's section 5: the Machines page's strip is the Accounts
+// page's height, 43 px, so the two never differ. jsdom lays nothing out, so
+// the heights are read from the classes the parts draw with; the Accounts
+// page's own box is held in accounts-page.test.tsx.
+describe('the header strip, as tall as the Accounts page\'s (section 5)', () => {
+  const PX: Record<string, number> = { 'h-6': 24, 'p-0.5': 2, 'py-1.5': 6 }
+  const classes = (el: Element) => el.getAttribute('class')!.split(/\s+/)
+  const sized = (el: Element, wanted: string[]) => wanted.filter((c) => classes(el).includes(c))
+
+  it('a Segmented, the tallest control either page shows, is the 30 px a strip control stands in; with the strip\'s padding and rule, 43 px', async () => {
+    const { Segmented } = await import('../../../src/renderer/components/rows/RowParts')
+    const { STRIP_CONTROL_PX, STRIP_CONTROL_HEIGHT, PAGE_STRIP_PX } = await import('../../../src/renderer/components/rows/layout')
+    await act(async () => {
+      root.render(<Segmented label="Sort" options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} value="a" onChange={() => {}} testId="strip-seg" />)
+    })
+    const group = q('[data-testid="strip-seg"]')!
+    const buttons = [...group.querySelectorAll('button')]
+    expect(buttons).toHaveLength(2)
+    for (const b of buttons) expect(sized(b, ['h-6'])).toEqual(['h-6'])
+    expect(sized(group, ['p-0.5', 'border'])).toEqual(['p-0.5', 'border'])
+    expect(PX['h-6'] + 2 * PX['p-0.5'] + 2 * 1).toBe(STRIP_CONTROL_PX)
+    expect(STRIP_CONTROL_HEIGHT).toBe(`min-h-[${STRIP_CONTROL_PX}px]`)
+    expect(2 * PX['py-1.5'] + STRIP_CONTROL_PX + 1).toBe(PAGE_STRIP_PX)
+  })
+
+  it('the Machines page stands Refresh in that box, in PageFrame\'s strip: 6 px above and below, a 1 px rule', async () => {
+    const { STRIP_CONTROL_HEIGHT } = await import('../../../src/renderer/components/rows/layout')
+    await openPage([])
+    const box = q('[data-testid="page-strip-controls"]')!
+    expect(classes(box)).toContain(STRIP_CONTROL_HEIGHT)
+    expect(buttonIn(box, 'Refresh')).toBeDefined()
+    // The box, in PageFrame's actions slot, in its strip.
+    const strip = box.parentElement!.parentElement!
+    expect(sized(strip, ['py-1.5'])).toEqual(['py-1.5'])
+    expect(strip.style.borderBottom).toMatch(/^1px solid/)
+    expect(strip.textContent).toContain('Machines')
+  })
+})

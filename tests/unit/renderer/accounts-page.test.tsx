@@ -18,7 +18,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, ACCOUNTS_RENEWAL_LINE, CLAUDE_ACCOUNTS_NOTE, READINGS_NOTE_ROOM_PX, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
 import { COLUMNS_ROW_HEIGHT, COLUMNS_ROW_PX, METER_COLS } from '../../../src/renderer/components/accounts/layout'
-import { ROW_RULE } from '../../../src/renderer/components/rows/layout'
+import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../../../src/renderer/components/rows/layout'
 import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
 import { FORM_LABEL_TRACK } from '../../../src/renderer/components/accounts/usage-parts'
@@ -837,6 +837,22 @@ describe('the neatness findings, as built', () => {
       expect(r.className).toContain(METER_COLS)
       expect(r.className).toContain('h-5')
       expect(r.children).toHaveLength(4)
+    }
+  })
+})
+
+// Planning #518, the design note's section 5: the page's strip is the
+// Machines page's 43 px however many accounts it lists. Its choices show
+// only for two accounts or more, so its controls stand in a box as tall as a
+// Segmented (machines-page-518.test.tsx holds the sum).
+describe('the header strip: one height with any number of accounts', () => {
+  it('several, one, none: the controls stand in the 30 px box', async () => {
+    for (const [seed, sort] of [[ownerSeed, true], [firstSeed, false], [emptySeed, false]] as const) {
+      await draw(seed())
+      const box = one('page-strip-controls')!
+      expect(box.className.split(/\s+/), seed.name).toContain(STRIP_CONTROL_HEIGHT)
+      expect(one('accounts-sort') !== null, seed.name).toBe(sort)
+      if (sort) expect(box.contains(one('accounts-sort')), seed.name).toBe(true)
     }
   })
 })
