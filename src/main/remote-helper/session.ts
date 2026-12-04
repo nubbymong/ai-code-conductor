@@ -1512,9 +1512,11 @@ export class RemoteDriver implements HelperPtyDriver {
     const host = this.o.machine.host
     // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it (machines.ts launchFailure).
+    // The tab's note (direct) adds its next step, Press Check on the Machines
+    // page, so the refusal's sentence does not say it as well.
     const words: LaunchWords = {
       hash: (state) => `the session helper file on ${host} did not pass its hash check (${state}); press Check on the Machines page`,
-      refused: (why) => `${host} did not start the session helper: ${why}; press Check on the Machines page`,
+      refused: (why) => `${host} did not start the session helper: ${why}`,
       noAnswer: `${host} did not answer the session helper (is it still added? press Check on the Machines page)`,
     }
     for (let attempt = 0; attempt < 2; attempt++) {

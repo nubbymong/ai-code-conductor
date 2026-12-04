@@ -18,8 +18,9 @@ neither. It still reads the hash line first, so a failed hash reads as one even 
 The Check passes its own words, unchanged. Each of the four places passes its existing sentences
 for the hash and no-answer cases, and names a refusal as "<host> did not start the session
 helper: <reason>" (the session helper "did not start: <reason>" in the account read's log line).
-The tab start and the review run keep their "press Check on the Machines page" hint after it.
-It stays in machines.ts beside `refusalText`: machines.ts imports none of the four files, so no
+The review run keeps its "press Check on the Machines page" hint after it. The tab start's note
+(session.ts `direct`) adds that step itself, so the tab start's refusal sentence does not say it
+again. It stays in machines.ts beside `refusalText`: machines.ts imports none of the four files, so no
 import cycle; ssh-exec.ts would have needed the refusal table moved as well. This is the lead's
 call, following L4.10's shape; no owner design covers it.
 

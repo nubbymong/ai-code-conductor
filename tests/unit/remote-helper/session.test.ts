@@ -320,7 +320,7 @@ describe('remote session: the end', () => {
   it('a launcher that refuses starts nothing: the tab names its reason; a hash line still reads first, and an answer with neither still did not answer', async () => {
     const cases: Array<[string, (c: ExecCall) => FakeAnswer, string]> = [
       ['a refusal', (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
-        'rocky.lan did not start the session helper: ~/.aicc there is not a private folder of yours; press Check on the Machines page'],
+        'rocky.lan did not start the session helper: ~/.aicc there is not a private folder of yours'],
       ['a hash that failed beside a refusal', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
         'the session helper file on rocky.lan did not pass its hash check (mismatch); press Check on the Machines page'],
       ['neither', () => ({ stdout: 'Welcome!\n' }),
@@ -334,6 +334,12 @@ describe('remote session: the end', () => {
       expect(t.out(), name).toContain(`could not start through the session helper on rocky.lan: ${why}.`)
       expect(ssh.scripts(), name).toEqual(['hold'])
     }
+    // The note's own next step says to press Check, and the refusal's sentence does not say it again.
+    const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? cases[0][1](c) : { code: 1 }) })
+    const t = tab(ssh, 'tab-launch-refused-once')
+    await until('the end', () => t.exit() !== null)
+    expect(t.out()).toContain(`${cases[0][2]}. Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.`)
+    expect(t.out().match(/press Check/gi)).toHaveLength(1)
   })
 })
 
