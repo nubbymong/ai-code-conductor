@@ -202,7 +202,20 @@ describe('the review round on lane L6', () => {
     expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
     expect(tip('tip.remote-add-mac').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
     expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('signs in with a key or with a saved password')
-    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key; a saved password has not been tried there yet.')
+    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key; a saved password, and a saved sudo password, have not been tried there yet.')
+  })
+
+  // Round 2: every other place that offers the saved-password route, or the
+  // saved sudo password, says what no macOS leg showed (every macOS leg signed
+  // in by key, and none of them ran a sudo check).
+  it('says in README, the tips, the tour and the user guide that a Mac has not tried a saved password or a saved sudo password', () => {
+    expect(read('README.md')).toContain('a saved password and a saved sudo password have not been tried there yet')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
+    expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
+    expect(trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')).toContain('A config that keeps a password signs in with it (a saved password has not been tried on a Mac yet)')
+    const guide = read('docs/USER_GUIDE.md')
+    expect(guide).toContain('Mac, the app\'s tests signed in with a key; a saved password has not been tried there yet.')
+    expect(guide).toContain('On a Mac, a saved sudo password has not been tried yet.')
   })
 
   it('gives the image paste workaround to a Linux machine only, and a Mac none', () => {
