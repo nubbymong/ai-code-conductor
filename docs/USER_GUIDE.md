@@ -59,8 +59,8 @@ instance of it. You can run many sessions from the same config.
 - **Plain terminals on another machine.** With *Remote sessions through the
   session helper* on (Windows, a preview, off by default), a **Terminal only**
   SSH tab, and the **partner terminal** beside any SSH tab
-  (on the machine itself, also for a container config), to a Linux machine you
-  added and checked on the Machines page, run through the
+  (on the machine itself, also for a container config), to a Linux machine or a
+  Mac you added and checked on the Machines page, run through the
   session helper there: the machine's login shell, in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
@@ -152,7 +152,9 @@ instance of it. You can run many sessions from the same config.
 - **SSH Persistent where logind ends your processes at logout.** With the
   same preview on, an SSH Persistent tab goes through the session helper on a
   checked machine. Where the machine's logind does not end your processes
-  when you log out, the helper keeps it until you end it. Where it does
+  when you log out, the helper keeps it until you end it; a Mac has no logind,
+  and the app reads it as such a machine, so an SSH Persistent tab on a Mac is
+  kept until you end it. Where it does
   (KillUserProcesses), the machine's card says SSH Persistent tabs are not
   kept (no re-attach), as do the tab's SSH pill and its config's SSH
   Persistent chip when you point at them: the tab's session ends when you
@@ -315,8 +317,9 @@ and *Test connection* is now **Check sign-in**, on the Codex row of each
 account's open line. The ChatGPT plan label is no longer shown.
 
 Codex runs on this computer, or, with the remote sessions preview turned on
-(Windows only, off by default: Settings, General), on a Linux machine you
-added on the Machines page, through the session helper only, on its Codex
+(Windows only, off by default: Settings, General), on a Linux machine or a Mac
+you added on the Machines page (a Mac not tried yet), through the session
+helper only, on its Codex
 account signed in on that machine, or that machine's own Codex sign-in for a
 config with no account. A Codex session never takes the usual SSH path:
 where the helper cannot take it, nothing starts and the tab says what to
@@ -679,13 +682,14 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   session signs in only as the account you picked. Add a Codex account with
   **Use an API key** instead; the key goes to Codex, and CCC never stores it.
 - **Codex on another machine is a preview in the app on Windows, for Linux
-  machines only.** With *Remote sessions through the session helper* on (off by
-  default: Settings, General), a Codex config can run on a Linux machine you
-  added on the Machines page, through the session helper only. On a Mac or a
+  machines and Macs.** With *Remote sessions through the session helper* on (off
+  by default: Settings, General), a Codex config can run on a Linux machine or a
+  Mac you added on the Machines page, through the session helper only. On a Mac or a
   Linux computer the app has no such setting, and a Codex config for another
   machine starts nothing and its tab says so: run Codex from a local config
-  there. A Codex session on an arm64 machine, such as a Raspberry Pi, has not
-  been tried yet, and Windows and macOS machines are not taken. Where the
+  there. A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has
+  not been tried yet, nor has one on a Mac, and Windows machines are not taken.
+  Where the
   helper cannot take a Codex config, nothing starts and the tab says what to
   change. See the Feature Guide's known issues (Codex on another machine) for
   what it has so far and the workarounds.
