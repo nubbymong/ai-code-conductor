@@ -679,3 +679,44 @@ describe('round 2 (R1): folders of an earlier build, and of an earlier install',
     })
   })
 })
+
+// 2.1.3-beta.29 (plan decision D12, step L4.8): the CI keychain readings (fact
+// F9, its line FILE) showed Claude Code over SSH on a Mac reading a sign-in
+// kept as a file, so a Mac machine keeps the sign-in flow a Linux machine has,
+// with no refusal by system. A Darwin record's accounts are read with the same
+// script and values, read into the same states, and bound to a launch the same
+// way, in its own home. FILE shows the read side only: a real sign-in's write
+// on a Mac is not proven by it.
+describe('a Mac machine\'s sign-ins read as a Linux machine\'s do (D12)', () => {
+  const MAC: RemoteMachineRecord = {
+    ...MACHINE, did: 'fedcba9876543210fedcba9876543210', host: 'mac.lan', label: 'Mac', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh',
+    claudePath: '/opt/homebrew/bin/claude', path: '/opt/homebrew/bin:/usr/bin:/bin', helper: { ...MACHINE.helper, path: 'darwin-arm64/aicc-helper' },
+  }
+  beforeEach(() => {
+    tree.own = signedIn('work@example.com')
+    tree.folders.set('profile-personal', signedIn('personal@example.com', 'pro'))
+    tree.folders.set('profile-side', signedIn('someone@example.org'))
+    tree.folders.set('profile-fresh', { id: { [K.identity]: 'fresh@example.com' }, cr: null })
+    tree.folders.set('profile-gone-here', signedIn('old@example.com'))
+  })
+
+  it('the same read, the same states and the same binding, in its own home', async () => {
+    const linux = await readMachineAccounts(ctx(), MACHINE, VIA)
+    const mac = await readMachineAccounts(ctx(), MAC, VIA)
+    expect(ssh.scripts()).toEqual(['accounts', 'accounts'])
+    expect(ssh.calls[1].values.slice(1)).toEqual([MAC.did, INSTALL, ...accountsValues(MAC, VIA)])
+    expect(ssh.calls[1].values.slice(3)).toEqual(ssh.calls[0].values.slice(3))
+    expect(mac.ok).toBe(true)
+    expect({ ...mac, did: MACHINE.did }).toEqual(linux)
+    expect(mac.accounts.map((a) => a.state)).toEqual(['machine-own', 'signed-in-here', 'someone-else', 'not-signed-in'])
+    for (const p of PROFILES) {
+      const onLinux = accountBinding(linux, p.id, MACHINE, 'Box', PROFILES)
+      const onMac = accountBinding(mac, p.id, MAC, 'Box', PROFILES)
+      if ('configDir' in onLinux) expect(onMac, p.id).toEqual({ via: 'folder', configDir: `/Users/dev/.aicc/accounts/${p.id}` })
+      else if ('refused' in onLinux) expect(onMac, p.id).toEqual({ refused: { ...onLinux.refused, did: MAC.did } })
+      else expect(onMac, p.id).toEqual(onLinux)
+    }
+    expect(accountBinding(mac, 'profile-personal', MAC, 'Box', PROFILES)).toEqual({ via: 'folder', configDir: '/Users/dev/.aicc/accounts/profile-personal' })
+    expect(accountBinding(mac, 'profile-work', MAC, 'Box', PROFILES)).toEqual({ via: 'own' })
+  })
+})
