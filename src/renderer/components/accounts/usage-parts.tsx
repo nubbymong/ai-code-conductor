@@ -1,9 +1,11 @@
 // The Account usage copy and the small parts the Accounts page draws with
 // (nubbymong/aicc_planning#499): the lines a reading shows in place of bars,
 // why an account must sign in again, when a figure is from, the plan pill,
-// the bar's colour, the header's segmented choice, the line's buttons and
-// the meters' placeholder. The words came here unchanged from the Account
-// usage page, which this page replaces.
+// the bar's colour, the quiet text button and the meters' placeholder. The
+// words came here unchanged from the Account usage page, which this page
+// replaces. The line's button, the segmented choice and the tooltip for cut
+// text are the Machines page's too, and live in components/rows (planning
+// #518).
 //
 // One type scale for the whole page: 13 px for an account's name, 12 px for
 // everything read, 11 px for quiet labels and notes; two weights (400, 500).
@@ -11,6 +13,7 @@
 // high with 12 px text.
 import React from 'react'
 import { FORM_LABEL_TRACK, METER_COLS } from './layout'
+import { isCut, titleWhenCut } from '../rows/RowParts'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../../lib/claudeOff'
 import { countdownText } from '../../utils/accountUsageGrid'
 import { relAgo } from '../../../shared/usage-labels'
@@ -62,27 +65,6 @@ const DUPLICATE_ACTION = 'Sign in as its own account'
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
 
-/** The element's text does not fit its box (cut at its end, or clamped). */
-function isCut(el: HTMLElement): boolean {
-  return el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
-}
-
-/** A tooltip only while the text is cut (nubbymong/aicc_planning#517): a
- *  `title` that repeats the words already on screen pops a box that says
- *  nothing new (the open line's "Readings" label did, and read as a button).
- *  Set as an element's onMouseEnter, it gives the element its full text as a
- *  title when it does not fit, and takes the title away when it does. Only
- *  where the pointer can reach the element: on an account's closed line, the
- *  line's toggle covers its text, which is marked `data-cut` instead
- *  (titleOfCutUnder). */
-export function titleWhenCut(text: string) {
-  return (e: React.MouseEvent<HTMLElement>) => {
-    const el = e.currentTarget
-    if (isCut(el)) el.title = text
-    else el.removeAttribute('title')
-  }
-}
-
 /** The tooltip for text under an account line's toggle (#517 UX review).
  *  The toggle is stretched over the whole line, so it takes every pointer
  *  event there and the text under it never sees one. The line's text that
@@ -107,25 +89,6 @@ export function titleOfCutUnder(line: React.RefObject<HTMLElement | null>) {
       e.currentTarget.removeAttribute('title')
     },
   }
-}
-
-/** A button on an account's line: 24 px high, 12 px text. In a 20 px line
- *  box it reaches 2 px past it above and below, so the line keeps the page's
- *  rhythm. */
-export function LineButton({ children, onClick, disabled, testId, title }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string; title?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className="relative z-[1] inline-flex items-center h-6 px-2 rounded-[6px] border text-[12px] leading-none font-medium whitespace-nowrap shrink-0 focus-ring-strong transition-colors disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[var(--surface-overlay)]"
-      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-      data-testid={testId}
-    >
-      {children}
-    </button>
-  )
 }
 
 /** A quieter button that reads as a link ("Change"): the same 24 px height
@@ -165,40 +128,6 @@ export function FormRow({ label, children, testId }: { label: string; children: 
     <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-start`} data-testid={testId} data-form-row="">
       <span className="text-[11px] leading-5 pt-1 truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(label)} data-testid="accounts-form-label">{label}</span>
       <div className="min-w-0 min-h-7 py-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{children}</div>
-    </div>
-  )
-}
-
-// The header's segmented choice (the mockup's): one pressed button of a group.
-export function Segmented<T extends string>({ label, showLabel, options, value, onChange, testId }: {
-  label: string
-  /** Show the label inside the group (Sort), not only to assistive technology. */
-  showLabel?: boolean
-  options: Array<{ value: T; label: string; disabled?: boolean; title?: string }>
-  value: T
-  onChange: (value: T) => void
-  testId: string
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex items-center gap-0.5 p-0.5 rounded-[7px] border border-surface1" data-testid={testId}>
-      {showLabel && <span className="text-[11px] pl-1 pr-1.5" style={{ color: MUTED }} aria-hidden="true">{label}</span>}
-      {options.map((o) => {
-        const on = o.value === value
-        return (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={on}
-            disabled={o.disabled}
-            title={o.title}
-            onClick={() => { if (!on) onChange(o.value) }}
-            className={`text-[12px] px-2 h-6 rounded-[5px] whitespace-nowrap transition-colors focus-ring disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-surface0 text-text' : 'text-subtext0 hover:text-text'}`}
-            data-testid={`${testId}-${o.value}`}
-          >
-            {o.label}
-          </button>
-        )
-      })}
     </div>
   )
 }

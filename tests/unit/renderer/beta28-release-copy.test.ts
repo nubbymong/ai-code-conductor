@@ -188,7 +188,8 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(shape).toContain('How many tabs run on an account is on its open line, in a Running row.')
     expect(shape).toContain('A per-model limit at 90% or more is named in place of a reset time, for example Opus 92% used.')
     expect(read('src/renderer/components/accounts/layout.ts')).toContain('export const LINE_HEIGHTS_PX: readonly number[] = [64]')
-    expect(read('src/renderer/components/accounts/layout.ts')).toContain("export const ROW_RULE = 'var(--border-strong)'")
+    // planning #518: the rule is the Machines page's too, so it moved to the shared row parts.
+    expect(read('src/renderer/components/rows/layout.ts')).toContain("export const ROW_RULE = 'var(--border-strong)'")
     expect(read('src/renderer/components/accounts/OpenPart.tsx')).toContain('<FormRow label="Running" testId="accounts-running-row">')
     expect(read('src/renderer/components/accounts/UsageCell.tsx')).toContain('export const MODEL_SHOWN_FROM = 90')
 

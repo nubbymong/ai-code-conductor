@@ -20,7 +20,8 @@ import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/a
 import {
   UsageCell, usageMoreRows, shownBuckets, hotModel, keptWindowAges, creditsCount, METER_COLS, MODEL_SHOWN_FROM, PARKED_SHORT_LINE, type UsageCellProps,
 } from '../../../src/renderer/components/accounts/UsageCell'
-import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText, titleWhenCut } from '../../../src/renderer/components/accounts/usage-parts'
+import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
+import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
 import { formatResetTime } from '../../../src/renderer/utils/terminalFormatting'
 import { HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
 

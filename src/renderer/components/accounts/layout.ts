@@ -34,11 +34,8 @@ export const LEDGER_INSET = '-mx-3 px-3'
 /** The gutter the chevron and the colour chip sit in, left of the text. */
 export const ACCOUNT_GUTTER = 'pl-[34px]'
 
-/** The rule between lines and above each group (nubbymong/aicc_planning#517):
- *  --border-strong, about 1.6:1 on --surface-stage, where --border-subtle was
- *  about 1.1:1 and the lines ran together. The open part's own hairline stays
- *  subtle, so the rule between accounts is the stronger one. */
-export const ROW_RULE = 'var(--border-strong)'
+// The rule between lines (ROW_RULE) is the Machines page's too, and lives
+// in components/rows/layout.ts (planning #518).
 
 /** The meters' columns: label 44 px; the bar, the column's subject, takes
  *  the room left with a 132 px floor; "N% used" right-aligned in 68 px (room

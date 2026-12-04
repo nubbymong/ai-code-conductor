@@ -33,14 +33,16 @@ import { PROVIDER_NAMES } from '../../provider-names'
 import { RowMenu } from '../ui/RowMenu'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
-  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine, RENEWAL_BODY, Segmented, figuresAreEstimate,
+  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MetersPending, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine, RENEWAL_BODY, figuresAreEstimate,
 } from './usage-parts'
+import { LineButton, ListHeading, Segmented } from '../rows/RowParts'
+import { ROW_RULE } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
-import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, ROW_RULE, WIDE_FROM_PX, type LedgerLayout } from './layout'
+import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
 /** Lines' ages move on while the page stays open. */
@@ -173,13 +175,16 @@ function ReadingsNote() {
 function BandHeading({ band, alone }: { band: UsageBand; alone: boolean }) {
   const note = alone ? null : band.id === 'free' && band.entries.length === 1 ? FREE_NOTE_ALONE : band.note
   return (
-    <h2 className={`h-8 flex items-end gap-2 pb-1 ${ACCOUNT_GUTTER} text-[12px] leading-5 font-medium`} style={{ color: 'var(--text-secondary)' }} data-testid="accounts-band-heading">
-      <span data-testid="accounts-band-title">{band.title}</span>
-      <span className="text-[11px] font-normal tabular-nums" style={{ color: MUTED }} data-testid="accounts-band-count">
-        {band.entries.length}
-        {note && <span data-testid="accounts-band-note">{` · ${note}`}</span>}
-      </span>
-    </h2>
+    <ListHeading
+      gutter={ACCOUNT_GUTTER}
+      title={band.title}
+      count={band.entries.length}
+      note={note}
+      testId="accounts-band-heading"
+      titleTestId="accounts-band-title"
+      countTestId="accounts-band-count"
+      noteTestId="accounts-band-note"
+    />
   )
 }
 

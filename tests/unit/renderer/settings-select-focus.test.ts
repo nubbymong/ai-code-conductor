@@ -202,7 +202,8 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       // Lane 1.2 of nubbymong/aicc_planning#499: the account chip's Edit,
       // "Go to" a session holding the account and Add account are the
       // line's and the page's buttons, each a LineButton (checked below).
-      ['accounts/usage-parts.tsx', 'export function LineButton', 1, 'focus-ring-strong'],
+      // planning #518: the LineButton is the Machines page's too, in the shared row parts.
+      ['rows/RowParts.tsx', 'export function LineButton', 1, 'focus-ring-strong'],
       ['settings/AccountIsolationNotice.tsx', 'data-testid="isolation-info-toggle"', 1, 'focus-ring-strong'],
       // The shortcut capture boxes, focused by the app when a capture starts.
       ['SettingsPage.tsx', 'data-shortcut-capture', 2, 'focus-ring-strong'],

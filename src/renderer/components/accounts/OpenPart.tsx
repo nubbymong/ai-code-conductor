@@ -18,7 +18,8 @@ import React from 'react'
 import type { AccountLifecycle, KnownAuthState, OperationalState } from '../../../shared/providers'
 import { ProviderMark } from '../sidebar/Badges'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { FormRow, LineButton, MUTED, type FormRowSpec } from './usage-parts'
+import { FormRow, MUTED, type FormRowSpec } from './usage-parts'
+import { ColourChip, LineButton } from '../rows/RowParts'
 import { TONE_COLOUR } from './SignInLayers'
 import type { LedgerLayout } from './layout'
 import type { LinkedAccount } from './ledger'
@@ -94,7 +95,7 @@ export function OpenPart({ layout, cols, identity, linked, status, reviews, runn
   const account = (
     <div className="flex flex-col min-w-0" data-testid="accounts-open-account">
       <FormRow label="Name and colour" testId="accounts-identity-row">
-        <span className="inline-block w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: identity.chip }} aria-hidden="true" />
+        <ColourChip colour={identity.chip} aria-hidden="true" />
         <span className="truncate" style={{ color: 'var(--text-primary)' }}>{identity.name}</span>
         <span ref={identity.anchor} className="inline-flex"><LineButton onClick={identity.onEdit} testId="accounts-edit-identity">Edit</LineButton></span>
       </FormRow>

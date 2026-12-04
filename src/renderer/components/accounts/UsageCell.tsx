@@ -26,10 +26,10 @@ import {
 import { mainWindow, roomWindow, usedNow, usedUpWindow, type UsageSortKey } from '../../utils/accountUsageGrid'
 import { METER_COLS } from './layout'
 import {
-  LineButton, MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
+  MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
   UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, fillColour, inSessionLine, readingLine, signInWhy,
-  titleWhenCut,
 } from './usage-parts'
+import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
 
