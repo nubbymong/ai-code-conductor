@@ -27,7 +27,10 @@ import {
 } from '../../../src/main/remote-helper/manifest'
 import {
   HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair,
+  CHANGED_HOST_HELPER, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperFileFits, readBundledHostHelper, readBundledHostHelpers, type HostHelperRow, type HostRowId,
 } from '../../../src/main/remote-helper/manifest'
+import { HOST_HELPERS } from '../../../scripts/verify-bundled-helper.mjs'
+import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, MACHO_CPU_X86_64 } from '../scripts/macho-image'
 
 const CARGO = readFileSync(resolve(__dirname, '../../../helper/Cargo.toml'), 'utf8')
 const VERSION = /^version = "([^"]+)"/m.exec(CARGO)![1]
@@ -290,5 +293,112 @@ describe('the host helper table: five rows, each found by its own system and arc
     // A manifest without the row's entry (a dev run with the x86-64 helper only) has none for it.
     expect(manifestSha256ForHost({ v: 1, files: [files[0]] }, host('Darwin', 'x86_64'))).toBeNull()
     expect(manifestSha256ForHost(null, host('Linux', 'x86_64'))).toBeNull()
+  })
+})
+
+// What the app reads for each host row (2.1.3-beta.29, plan section 5.1): the
+// manifest's entry for the row's path, and a file of the row's own kind, read
+// from fixed offsets. The packaging check (scripts/verify-bundled-helper.mjs)
+// holds the same table and adds the static rule.
+describe('the host helpers: what the app reads, each row by its own kind of file', () => {
+  /** One file per row, each a different program, as the build jobs make them. */
+  const FILES: Partial<Record<HostRowId, Buffer>> = {
+    'linux-x64': buildElf({ body: [1, 1] }),
+    'linux-arm64': buildElf({ machine: 183, body: [2, 2] }),
+    'darwin-arm64': buildMacho({ body: [4, 4] }),
+    'darwin-x64': buildMacho({ cpu: MACHO_CPU_X86_64, body: [5, 5] }),
+  }
+  const row = (id: HostRowId): HostHelperRow => hostHelperRowById(id)!
+  /** The manifest for `files` (by row id), in the table's order, as the writer lays it out. */
+  const manifestOf = (files: Partial<Record<HostRowId, Buffer>>) => manifestText({ v: 1, files: HOST_HELPER_ROWS.filter((r) => files[r.id]).map((r) => ({ path: r.path, version: VERSION, sha256: sha(files[r.id]!) })) })
+  /** Each file in its row's place under `where`, and the manifest for them. */
+  function lay(where: { isPackaged: boolean; resourcesPath: string; appPath: string }, files: Partial<Record<HostRowId, Buffer>>, manifest = manifestOf(files)): void {
+    for (const r of HOST_HELPER_ROWS) if (files[r.id]) put(bundledHostHelperPaths(where, r).file, files[r.id]!)
+    put(bundledHostHelperPaths(where, HOST_HELPER_ROWS[0]).manifest, manifest)
+  }
+
+  it('the app\'s table and the packaging script\'s table are the same five rows, in the same order', () => {
+    expect(HOST_HELPER_ROWS.map((r) => ({ id: r.id, os: r.os, path: r.path, source: r.dev, check: { ...r.check } }))).toEqual(HOST_HELPERS.map((h: { id: string; os: string; path: string; source: string; check: object }) => ({ id: h.id, os: h.os, path: h.path, source: h.source, check: h.check })))
+  })
+
+  it('each row\'s file is accepted by its own row and refused by every other row', () => {
+    for (const [id, bytes] of Object.entries(FILES) as Array<[HostRowId, Buffer]>) {
+      for (const r of HOST_HELPER_ROWS) expect(hostHelperFileFits(bytes, r), `${id} file on the ${r.id} row`).toBe(r.id === id)
+    }
+    // A plain Uint8Array reads the same as a Buffer.
+    expect(hostHelperFileFits(new Uint8Array(FILES['darwin-arm64']!), row('darwin-arm64'))).toBe(true)
+  })
+
+  it('a universal Mach-O, an unsigned one, one whose command sizes run past the stated total, and an ELF64 file on the 32-bit ARM row are refused', () => {
+    const fat = buildFatMacho([FILES['darwin-arm64']!, FILES['darwin-x64']!])
+    for (const id of ['darwin-arm64', 'darwin-x64'] as const) {
+      expect(hostHelperFileFits(fat, row(id)), `fat on ${id}`).toBe(false)
+      const cpu = id === 'darwin-x64' ? MACHO_CPU_X86_64 : undefined
+      expect(hostHelperFileFits(buildMacho({ cpu, signed: false }), row(id)), `unsigned on ${id}`).toBe(false)
+      expect(hostHelperFileFits(buildMacho({ cpu, total: 80 }), row(id)), `past its total on ${id}`).toBe(false)
+      expect(hostHelperFileFits(buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 4]], total: 24 }), row(id)), `a 4-byte command on ${id}`).toBe(false)
+      expect(hostHelperFileFits(buildMacho({ cpu, total: 100_000 }), row(id)), `a total past the file on ${id}`).toBe(false)
+      expect(hostHelperFileFits(buildMacho({ cpu, count: 0xffffffff }), row(id)), `a count the total cannot hold on ${id}`).toBe(false)
+      expect(hostHelperFileFits(buildMacho({ cpu, fileType: 6 }), row(id)), `a dylib on ${id}`).toBe(false)
+      expect(hostHelperFileFits(buildMacho({ cpu }).subarray(0, 31), row(id)), `a cut header on ${id}`).toBe(false)
+    }
+    for (const elf64 of [buildElf(), buildElf({ machine: 183 }), buildElf({ machine: 40 })]) expect(hostHelperFileFits(elf64, row('linux-armv7'))).toBe(false)
+  })
+
+  for (const isPackaged of [false, true]) {
+    it(`reads each host helper its manifest names, each by its own hash, in the table's order (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
+      const root = tempRoot()
+      const where = { isPackaged, resourcesPath: root, appPath: root }
+      lay(where, FILES)
+      const want = HOST_HELPER_ROWS.filter((r) => FILES[r.id]).map((r) => {
+        const b = FILES[r.id]!
+        return { id: r.id, path: r.path, file: bundledHostHelperPaths(where, r).file, version: VERSION, sha256: sha(b), size: b.length, folder: `${VERSION}-${sha(b).slice(0, 12)}` }
+      })
+      expect(await readBundledHostHelpers(where)).toEqual({ ok: true, helpers: want })
+      for (const h of want) expect(await readBundledHostHelper(bundledHostHelperPaths(where, row(h.id)), row(h.id))).toEqual({ ok: true, helper: h })
+      // Its own place: a package's is resources/helper/<id>/aicc-helper, a dev run's the row's dev place.
+      for (const r of HOST_HELPER_ROWS) {
+        expect(bundledHostHelperPaths(where, r).file).toBe(isPackaged ? join(root, 'helper', r.id, 'aicc-helper') : join(root, ...r.dev.split('/')))
+      }
+    })
+  }
+
+  it('a dev run lists what it has: the macOS arm64 helper alone is offered alone', async () => {
+    const where = { isPackaged: false, resourcesPath: '', appPath: tempRoot() }
+    lay(where, { 'darwin-arm64': FILES['darwin-arm64'] })
+    const r = await readBundledHostHelpers(where)
+    expect(r.ok && r.helpers.map((h) => h.id)).toEqual(['darwin-arm64'])
+  })
+
+  it('a file of another row\'s kind in a row\'s place is refused even when the manifest names its hash, and then nothing is offered', async () => {
+    // The Linux x86-64 file in the Intel Mac's place, and the arm64 Mac file in the Intel Mac's place.
+    for (const wrong of [FILES['linux-x64']!, FILES['darwin-arm64']!]) {
+      const where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+      const files = { ...FILES, 'darwin-x64': wrong }
+      lay(where, files)
+      expect(await readBundledHostHelpers(where)).toEqual({ ok: false, why: CHANGED_HOST_HELPER })
+      expect(await readBundledHostHelper(bundledHostHelperPaths(where, row('darwin-x64')), row('darwin-x64'))).toEqual({ ok: false, why: CHANGED_HOST_HELPER })
+      // The rows whose files are right still read alone.
+      expect((await readBundledHostHelper(bundledHostHelperPaths(where, row('linux-x64')), row('linux-x64'))).ok).toBe(true)
+    }
+    // An unsigned macOS file whose hash the manifest names.
+    const where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+    lay(where, { 'darwin-arm64': buildMacho({ signed: false }) })
+    expect(await readBundledHostHelpers(where)).toEqual({ ok: false, why: CHANGED_HOST_HELPER })
+  })
+
+  it('a file changed after its manifest was written is refused; no manifest, or no entry for the row: none, with the plain sentence', async () => {
+    const where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+    lay(where, FILES, manifestOf({ ...FILES, 'darwin-arm64': buildMacho({ body: [9, 9] }) }))
+    expect(await readBundledHostHelpers(where)).toEqual({ ok: false, why: CHANGED_HOST_HELPER })
+    const none = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+    put(bundledHostHelperPaths(none, row('darwin-arm64')).file, FILES['darwin-arm64']!)
+    expect(await readBundledHostHelpers(none)).toEqual({ ok: false, why: NO_HOST_HELPER })
+    expect(await readBundledHostHelper(bundledHostHelperPaths(none, row('darwin-arm64')), row('darwin-arm64'))).toEqual({ ok: false, why: NO_HOST_HELPER })
+    // A manifest that names only the x86-64 Linux file: the Mac row has no entry, and its file is not offered.
+    put(bundledHostHelperPaths(none, row('darwin-arm64')).manifest, manifestOf({ 'linux-x64': FILES['linux-x64'] }))
+    expect(await readBundledHostHelper(bundledHostHelperPaths(none, row('darwin-arm64')), row('darwin-arm64'))).toEqual({ ok: false, why: NO_HOST_HELPER })
+    expect(await readBundledHostHelpers(none)).toEqual({ ok: false, why: NO_HOST_HELPER })
+    expect([NO_HOST_HELPER, CHANGED_HOST_HELPER].some((s) => /Linux/.test(s))).toBe(false)
   })
 })

@@ -23,6 +23,10 @@ import {
   sha256Hex,
 } from '../../../scripts/verify-bundled-helper.mjs'
 import { helperManifest } from '../../../scripts/write-helper-manifest.mjs'
+import {
+  DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DARWIN_X64_HELPER_SOURCE, HOST_HELPERS, hostFileProblems, LINUX_ARMV7_HELPER, LINUX_ARMV7_HELPER_SOURCE, machoProblems,
+} from '../../../scripts/verify-bundled-helper.mjs'
+import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, LC_SEGMENT_64, MACHO_CPU_ARM64, MACHO_CPU_X86_64 } from './macho-image'
 import { buildPe, STATIC_HELPER, TODAYS_HELPER } from './pe-image'
 import { buildElf } from './elf-image'
 import { escapeRegExp } from '../../helpers/escape-regexp'
@@ -384,5 +388,94 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
     const src = readFileSync(join(ROOT, 'scripts', 'write-helper-manifest.mjs'), 'utf8').replace(/\r\n/g, '\n')
     expect(src).toContain("const unknown = flags.filter((f) => f !== '--only-present')")
     expect(src).toContain("const onlyPresent = flags.includes('--only-present')")
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.1, aicc_planning#490): the Windows package
+// carries five host helpers, one per row of the host table, each checked for
+// its own kind of file by reading fixed offsets: ELF64 for the two 64-bit Linux
+// rows, ELF32 ARM hard-float for the 32-bit ARM row, a thin signed Mach-O for
+// the two macOS rows.
+describe('verify-bundled-helper: the host helpers\' file checks (2.1.3-beta.29)', () => {
+  const MAC_ARM = buildMacho({ body: [1, 2, 3] })
+  const MAC_X64 = buildMacho({ cpu: MACHO_CPU_X86_64, body: [4, 5, 6] })
+  const checkOf = (id: string) => HOST_HELPERS.find((h: { id: string }) => h.id === id)!.check
+
+  it('the table: five rows in the manifest\'s order, each with its folder, its source, its file check and how a problem names it', () => {
+    expect(HOST_HELPERS).toEqual([
+      { id: 'linux-x64', os: 'Linux', path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, check: { kind: 'elf64', machine: 62 }, what: 'static x86-64 Linux helper' },
+      { id: 'linux-arm64', os: 'Linux', path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, check: { kind: 'elf64', machine: 183 }, what: 'static AArch64 Linux helper' },
+      { id: 'linux-armv7', os: 'Linux', path: LINUX_ARMV7_HELPER, source: LINUX_ARMV7_HELPER_SOURCE, check: { kind: 'elf32-arm-hard-float', machine: 40 }, what: 'static 32-bit ARM Linux helper' },
+      { id: 'darwin-arm64', os: 'Darwin', path: DARWIN_ARM64_HELPER, source: DARWIN_ARM64_HELPER_SOURCE, check: { kind: 'mach-o', cpu: 0x0100000c }, what: 'arm64 macOS helper' },
+      { id: 'darwin-x64', os: 'Darwin', path: DARWIN_X64_HELPER, source: DARWIN_X64_HELPER_SOURCE, check: { kind: 'mach-o', cpu: 0x01000007 }, what: 'x86-64 macOS helper' },
+    ])
+    expect([LINUX_ARMV7_HELPER, DARWIN_ARM64_HELPER, DARWIN_X64_HELPER]).toEqual(['linux-armv7/aicc-helper', 'darwin-arm64/aicc-helper', 'darwin-x64/aicc-helper'])
+    expect([LINUX_ARMV7_HELPER_SOURCE, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE]).toEqual(['helper/target/helper-linux-musl-armv7/aicc-helper', 'helper/target/helper-darwin-arm64/aicc-helper', 'helper/target/helper-darwin-x64/aicc-helper'])
+    // Each row's folder is its id, and the old two-row export is the first two rows, unchanged.
+    for (const h of HOST_HELPERS) expect(h.path, h.id).toBe(`${h.id}/aicc-helper`)
+    expect(LINUX_HELPERS.map((h: { path: string; source: string; machine: number }) => ({ path: h.path, source: h.source, check: { kind: 'elf64', machine: h.machine } }))).toEqual(HOST_HELPERS.slice(0, 2).map((h: { path: string; source: string; check: unknown }) => ({ path: h.path, source: h.source, check: h.check })))
+    expect(Object.isFrozen(HOST_HELPERS) && HOST_HELPERS.every((h: object) => Object.isFrozen(h))).toBe(true)
+  })
+
+  it('a thin, signed 64-bit Mach-O executable for the row\'s CPU passes; the other CPU, a universal file and anything else fail', () => {
+    expect(machoProblems(MAC_ARM, MACHO_CPU_ARM64)).toEqual([])
+    expect(machoProblems(MAC_X64, MACHO_CPU_X86_64)).toEqual([])
+    expect(hostFileProblems(MAC_ARM, checkOf('darwin-arm64'))).toEqual([])
+    expect(hostFileProblems(MAC_X64, checkOf('darwin-x64'))).toEqual([])
+    // Each in the other's place.
+    expect(hostFileProblems(MAC_X64, checkOf('darwin-arm64'))).toEqual(['is built for Mach-O CPU 0x01000007, not arm64 (0x0100000c)'])
+    expect(hostFileProblems(MAC_ARM, checkOf('darwin-x64'))).toEqual(['is built for Mach-O CPU 0x0100000c, not x86-64 (0x01000007)'])
+    // A universal file (lipo -create of the two) is refused by name, for both rows.
+    const fat = buildFatMacho([MAC_ARM, MAC_X64])
+    for (const id of ['darwin-arm64', 'darwin-x64']) expect(hostFileProblems(fat, checkOf(id)), id).toEqual(['is a universal (fat) Mach-O file, not a thin one for one architecture'])
+    // Not an executable (a dylib is type 6), a 32-bit Mach-O, a Linux or Windows program, a header cut short.
+    expect(machoProblems(buildMacho({ fileType: 6 }), MACHO_CPU_ARM64)).toEqual(['is Mach-O file type 6, not an executable (2)'])
+    const thirtyTwo = Buffer.from(MAC_ARM)
+    thirtyTwo.writeUInt32LE(0xfeedface, 0)
+    expect(machoProblems(thirtyTwo, MACHO_CPU_ARM64)).toEqual(['is not a 64-bit Mach-O file'])
+    expect(machoProblems(buildElf(), MACHO_CPU_ARM64)).toEqual(['is not a 64-bit Mach-O file'])
+    expect(machoProblems(Buffer.concat([MZ, Buffer.alloc(100)]), MACHO_CPU_ARM64)).toEqual(['is not a 64-bit Mach-O file'])
+    expect(machoProblems(MAC_ARM.subarray(0, 31), MACHO_CPU_ARM64)).toEqual(['is not a 64-bit Mach-O file'])
+  })
+
+  it('a Mach-O file must carry the code-signature load command: an unsigned one fails, wherever its commands would put it', () => {
+    expect(machoProblems(buildMacho({ signed: false }), MACHO_CPU_ARM64)).toEqual(['carries no code signature (no LC_CODE_SIGNATURE load command)'])
+    expect(machoProblems(buildMacho({ cpu: MACHO_CPU_X86_64, signed: false }), MACHO_CPU_X86_64)).toEqual(['carries no code signature (no LC_CODE_SIGNATURE load command)'])
+    // The signature first, last, or alone: each passes.
+    for (const commands of [[[LC_CODE_SIGNATURE, 16], [LC_SEGMENT_64, 72]], [[LC_SEGMENT_64, 72], [LC_MAIN, 24], [LC_CODE_SIGNATURE, 16]], [[LC_CODE_SIGNATURE, 16]]] as Array<Array<[number, number]>>) {
+      expect(machoProblems(buildMacho({ commands }), MACHO_CPU_ARM64), JSON.stringify(commands)).toEqual([])
+    }
+    // The signature's number in another field (the CPU subtype, the body) is not a load command.
+    const inBody = buildMacho({ signed: false, body: [LC_CODE_SIGNATURE, 0, 0, 0, 16, 0, 0, 0] })
+    expect(machoProblems(inBody, MACHO_CPU_ARM64)).toEqual(['carries no code signature (no LC_CODE_SIGNATURE load command)'])
+  })
+
+  it('the load-command walk is bounded: a command under 8 bytes, commands past their stated total, a total past the file, or a count the total cannot hold fail, the signature there or not', () => {
+    // A command of 4 bytes, after the signature (its 8-byte head inside the stated total): refused, not read as signed.
+    expect(machoProblems(buildMacho({ commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 4]], total: 24 }), MACHO_CPU_ARM64)).toEqual(['has a load command of 4 bytes, less than 8'])
+    expect(machoProblems(buildMacho({ commands: [[LC_CODE_SIGNATURE, 0]], total: 8 }), MACHO_CPU_ARM64)).toEqual(['has a load command of 0 bytes, less than 8'])
+    // The commands' sizes run past the total the header states (72 + 24 + 16 = 112 > 80).
+    expect(machoProblems(buildMacho({ total: 80 }), MACHO_CPU_ARM64)).toEqual(['has load commands that run past their stated total (80 bytes)'])
+    // One command whose size alone runs past the total, the signature after it.
+    expect(machoProblems(buildMacho({ commands: [[LC_SEGMENT_64, 0x7ffffff8], [LC_CODE_SIGNATURE, 16]], total: 88 }), MACHO_CPU_ARM64)).toEqual(['has load commands that run past their stated total (88 bytes)'])
+    // A stated total past the end of the file.
+    expect(machoProblems(buildMacho({ total: 100_000 }), MACHO_CPU_ARM64)).toEqual(['has load commands whose stated total (100000 bytes) runs past the end of the file'])
+    expect(machoProblems(buildMacho({ total: 0xffffffff }), MACHO_CPU_ARM64)).toEqual(['has load commands whose stated total (4294967295 bytes) runs past the end of the file'])
+    // A count more than the stated total holds: the walk stops at the total, it does not read on.
+    expect(machoProblems(buildMacho({ count: 4 }), MACHO_CPU_ARM64)).toEqual(['states 4 load commands, more than their stated total (112 bytes) holds'])
+    expect(machoProblems(buildMacho({ count: 0xffffffff }), MACHO_CPU_ARM64)).toEqual(['states 4294967295 load commands, more than their stated total (112 bytes) holds'])
+    // A count of none: no command is read, so no signature is found.
+    expect(machoProblems(buildMacho({ count: 0 }), MACHO_CPU_ARM64)).toEqual(['carries no code signature (no LC_CODE_SIGNATURE load command)'])
+  })
+
+  it('an ELF64 file on the 32-bit ARM row fails, and each Linux row keeps its own ELF64 check', () => {
+    const armv7 = checkOf('linux-armv7')
+    for (const wrong of [buildElf(), buildElf({ machine: 183 }), buildElf({ machine: 40 })]) expect(hostFileProblems(wrong, armv7)).toEqual(['is not a 32-bit ELF file'])
+    expect(hostFileProblems(MAC_ARM, armv7)).toEqual(['is not an ELF file'])
+    expect(hostFileProblems(LINUX_STATIC, checkOf('linux-x64'))).toEqual([])
+    expect(hostFileProblems(ARM_STATIC, checkOf('linux-arm64'))).toEqual([])
+    expect(hostFileProblems(ARM_STATIC, checkOf('linux-x64'))).toEqual(['is built for ELF machine 183, not x86-64 (62)'])
+    for (const id of ['linux-x64', 'linux-arm64']) expect(hostFileProblems(MAC_ARM, checkOf(id)), id).toEqual(['is not an ELF file'])
+    expect(hostFileProblems(LINUX_STATIC, { kind: 'pe' })).toEqual(['has no file check of kind "pe"'])
   })
 })
