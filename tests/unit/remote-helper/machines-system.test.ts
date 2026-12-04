@@ -22,6 +22,8 @@ import { OS_RELEASE } from './os-release-fixtures'
 const SHA = 'a'.repeat(64)
 const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const ARM: BundledHostHelper = { id: 'linux-arm64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: 'b'.repeat(64), size: 4096, folder: `0.1.0-${'b'.repeat(12)}` }
+const MAC: BundledHostHelper = { id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper', version: '0.1.0', sha256: 'c'.repeat(64), size: 4096, folder: `0.1.0-${'c'.repeat(12)}` }
+const ARMV7: BundledHostHelper = { id: 'linux-armv7', path: 'linux-armv7/aicc-helper', file: '/x/linux-armv7/aicc-helper', version: '0.1.0', sha256: 'd'.repeat(64), size: 4096, folder: `0.1.0-${'d'.repeat(12)}` }
 const CONFIGS = [{ id: 'cfg-key', label: 'Build box', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev' } }]
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
 
@@ -81,6 +83,8 @@ describe('the probe reads what the machine is, and nothing more', () => {
       'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
       'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
       '[ -f /etc/rpi-issue ] && r rpi-os yes',
+      // 2.1.3-beta.29 (plan section 5.4): a Mac's version, where sw_vers is there, bounded and as hex too.
+      'command -v sw_vers >/dev/null 2>&1 && r macos-version "$(sw_vers -productVersion </dev/null 2>/dev/null | head -c 64 | hx)"',
     ])
   })
 
@@ -103,6 +107,25 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(view()).toMatchObject({ label: 'Build box', target: 'dev@build.lan:22', name: 'Build box (dev@build.lan:22)' })
     expect(view()).not.toHaveProperty('system')
     expect(view().board).toBeUndefined()
+  })
+
+  // 2.1.3-beta.29 (plan steps L4.1 and L4.2): a Mac has no os-release; its card says macOS with sw_vers's version.
+  it('a Mac on Apple silicon: the Mac\'s mark, macOS 15.1 from sw_vers, arm64; an answer that is not a version leaves macOS alone', async () => {
+    const macProbe = (version: string): Probe => (n) => ({
+      stdout: result(n, { os: 'Darwin', arch: 'arm64', 'os-release': '', board: '', 'macos-version': hex(version), home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }),
+    })
+    const { m } = await added(macProbe('15.1\n'), { helpers: [HELPER, MAC], sha: MAC.sha256 })
+    expect(m.list()[0].release).toEqual({ id: '', version: '15.1', name: '', pretty: '', rpi: false, board: '' })
+    expect(m.views(() => MAC.sha256)[0]).toMatchObject({ kind: 'macos', os: 'macOS 15.1', arch: 'arm64', checked: true })
+    const { m: other } = await added(macProbe('15.1; reboot\n'), { helpers: [HELPER, MAC], sha: MAC.sha256 })
+    expect(other.views(() => MAC.sha256)[0]).toMatchObject({ kind: 'macos', os: 'macOS', arch: 'arm64' })
+  })
+
+  it('a 32-bit ARM Linux machine reads 32-bit ARM, from armv7l or armv8l', async () => {
+    for (const arch of ['armv7l', 'armv8l']) {
+      const { m } = await added(probeOf(ROCKY, arch), { helpers: [HELPER, ARMV7], sha: ARMV7.sha256 })
+      expect(m.views(() => ARMV7.sha256)[0], arch).toMatchObject({ kind: 'rocky', os: 'Rocky Linux 9.5', arch: '32-bit ARM', checked: true })
+    }
   })
 
   it('a Raspberry Pi 5 on Raspberry Pi OS: the Pi\'s mark, Raspberry Pi OS 12, arm64, and the board beside the address', async () => {

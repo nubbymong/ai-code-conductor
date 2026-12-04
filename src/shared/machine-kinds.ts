@@ -101,9 +101,12 @@ export function boardName(model: string): string {
 
 /** A machine's architecture as the app names it to the user (the consent and
  *  Add's refusal do too): x86-64 and arm64, not Linux's own x86_64 and
- *  aarch64 or Node's x64; any other as the machine names it. */
+ *  aarch64 or Node's x64; 32-bit ARM for a 32-bit ARM Linux machine's armv7l
+ *  and armv8l (2.1.3-beta.29, the host table's linux-armv7 row); any other as
+ *  the machine names it. */
 const ARCH_NAMES: Readonly<Record<string, string>> = {
   x86_64: 'x86-64', x64: 'x86-64', amd64: 'x86-64', aarch64: 'arm64', arm64: 'arm64', ia32: 'x86', i386: 'x86', i686: 'x86',
+  armv7l: '32-bit ARM', armv8l: '32-bit ARM',
 }
 export function archName(arch: string): string {
   return Object.prototype.hasOwnProperty.call(ARCH_NAMES, arch) ? ARCH_NAMES[arch] : arch
