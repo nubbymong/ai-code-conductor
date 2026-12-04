@@ -57,8 +57,9 @@ export const REMOTE_ROUTE_POINTS: readonly string[] = [
 export const REMOTE_OTHER_HELPER = 'this build of the app carries a different session helper file; press Check to install it; until then a new tab there takes the usual SSH path, and a tab whose session the helper keeps there opens again after that Check and a Restart'
 
 /** 2.1.3-beta.29 (plan decision D7): the card's line for a machine of a host
- *  table row with no vendor CLI build (the 32-bit ARM Linux row) where its
- *  Check found neither CLI. Such a machine passes its Check on the helper's
+ *  table row with no vendor CLI build (no row of the table is one while the
+ *  32-bit ARM Linux row is on HOLD: plan step L5.11) where its Check found
+ *  neither CLI. Such a machine passes its Check on the helper's
  *  self-test; only plain terminals run through the helper there, and none is
  *  kept (machines.ts views). */
 export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'

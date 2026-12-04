@@ -1,8 +1,9 @@
 /**
  * The machines added on the Machines page (2.1.3-beta.17, plan section A2;
  * ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half): Linux
- * machines, and from 2.1.3-beta.29 (aicc_planning#490) Macs and 32-bit ARM
- * Linux machines too, one row of the fixed host table each.
+ * machines, and from 2.1.3-beta.29 (aicc_planning#490) Macs too, one row of
+ * the fixed host table each (its 32-bit ARM Linux row is on HOLD: plan step
+ * L5.11).
  *
  * Add, on a saved SSH config that signs in by key (or, from 2.1.3-beta.26,
  * planning #487, with its saved password through the app's askpass, where
@@ -229,7 +230,9 @@ export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 
 }
 
 /** 2.1.3-beta.29 (plan decision D7): whether a machine's row of the host
- *  table is one with no vendor CLI build (the 32-bit ARM Linux row). */
+ *  table is one with no vendor CLI build. No row of the table is one while
+ *  the 32-bit ARM Linux row is on HOLD (plan step L5.11); the rule stays for
+ *  its return. */
 function noCliRow(m: Pick<RemoteMachineRecord, 'os' | 'arch'>): boolean {
   return hostHelperRow(m.os, m.arch)?.vendorCli === false
 }
@@ -404,9 +407,6 @@ export const MACHINE_TEXT = {
   // of the fixed table, then the rows this build carries a helper for, by
   // their names (a semicolon between two, as a name may hold a comma).
   noRow: (os: string, arch: string, carried: readonly string[]) => `It is ${os} on ${arch}. This build of the app adds only these machines: ${carried.join('; ')}.`,
-  // 2.1.3-beta.29 (plan section 5.1, D4): no row takes armv6l; the 32-bit ARM
-  // helper is built for ARMv7 and later.
-  armv6: 'It is Linux on armv6l. The 32-bit ARM helper needs ARMv7 or later.',
   // `name`: the row's whole name (manifest.ts HostHelperRow.name), in brackets,
   // as a name may hold a comma ("Mac, Apple silicon").
   noArchHelper: (name: string) => `This build of the app carries no session helper for this kind of machine (${name}), so nothing was installed on it.`,
@@ -1000,9 +1000,11 @@ export class RemoteMachines {
     // equality; the file is the row's (by its id), never a path made from an
     // answer.
     // 2.1.3-beta.29 (plan step L4.1): every row of the table is taken; a host
-    // with no row is refused, armv6l with its own reason.
+    // with no row is refused with the rows this build carries. With the 32-bit
+    // ARM Linux row on HOLD (plan step L5.11), armv6l, armv7l and armv8l are
+    // such hosts, each refused with that one sentence.
     const row = hostHelperRow(os, arch)
-    if (!row) return no(os === 'Linux' && arch === 'armv6l' ? MACHINE_TEXT.armv6 : MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
+    if (!row) return no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
     if (a.offered && a.offered[row.id] !== helper.sha256) return no(MACHINE_TEXT.changed)
