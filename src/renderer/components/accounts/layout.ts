@@ -58,6 +58,18 @@ export const METER_COLS = 'grid-cols-[44px_minmax(96px,1fr)_68px_minmax(0,164px)
  *  "Resets" over the reset times. */
 export const RESETS_HEADING = 'Resets'
 
+/** The header row (Account, Usage and Resets, Sign-in, Web session): one
+ *  24 px line with its rule, as it always was, and never shorter than its
+ *  words. While the background check's wait shows, its words wrap to a
+ *  second line wherever the tracks before Resets are narrower than "Usage"
+ *  and the wait (228 px at the Usage floor, against about 302;
+ *  accounts-widths.test.ts), and the row grows to 43 px with them (two 20
+ *  px lines, 1 px above and below, the rule), its sticky background under
+ *  both. A fixed height let the second line run over the rule and over the
+ *  lines scrolling under the header. */
+export const COLUMNS_ROW_PX = 24
+export const COLUMNS_ROW_HEIGHT = 'min-h-6 py-px'
+
 /** The open part's label track: one fixed width for every row. */
 export const FORM_LABEL_TRACK = 'grid-cols-[96px_minmax(0,1fr)]'
 

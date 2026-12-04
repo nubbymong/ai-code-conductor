@@ -42,7 +42,7 @@ import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
-import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, METER_COLS, RESETS_HEADING, WIDE_FROM_PX, type LedgerLayout } from './layout'
+import { ACCOUNT_GUTTER, COLUMNS_ROW_HEIGHT, LEDGER_INSET, LEDGER_TRACKS, METER_COLS, RESETS_HEADING, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
 /** Lines' ages move on while the page stays open. */
@@ -414,8 +414,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 {summary}
               </p>
             )}
+            {/* One 24 px line, growing to two while the background check's
+                wait wraps (below; COLUMNS_ROW_HEIGHT): the row is never
+                shorter than its words, so no heading crosses its rule and
+                its sticky background covers both lines. */}
             <div
-              className={`sticky top-0 z-[2] ${LEDGER_INSET} grid ${LEDGER_TRACKS[layout]} gap-x-4 h-6 items-center border-b text-[11px] leading-5`}
+              className={`sticky top-0 z-[2] ${LEDGER_INSET} grid ${LEDGER_TRACKS[layout]} gap-x-4 ${COLUMNS_ROW_HEIGHT} items-center border-b text-[11px] leading-5`}
               style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-subtle)', color: MUTED }}
               role="presentation"
               data-testid="accounts-columns"
@@ -427,7 +431,9 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                   check's, at the right end of the label, bar and figure (#517
                   UX review); then "Resets", over every line's reset time. The
                   wait wraps there rather than being cut: at the column's
-                  floor its three tracks are 228 px, and its words up to 258. */}
+                  floor its three tracks are 228 px, and "Usage" and its words
+                  about 302 (accounts-widths.test.ts), so the row takes a
+                  second line while it does. */}
               <span className={`grid ${METER_COLS} gap-x-2.5 items-center min-w-0`} data-testid="accounts-column-usage">
                 <span className="col-span-3 flex items-center justify-between gap-3 min-w-0" data-testid="accounts-column-usage-title">
                   <span className="shrink-0">Usage</span>

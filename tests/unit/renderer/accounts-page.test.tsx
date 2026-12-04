@@ -17,7 +17,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, ACCOUNTS_RENEWAL_LINE, CLAUDE_ACCOUNTS_NOTE, READINGS_NOTE_ROOM_PX, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
-import { METER_COLS } from '../../../src/renderer/components/accounts/layout'
+import { COLUMNS_ROW_HEIGHT, COLUMNS_ROW_PX, METER_COLS } from '../../../src/renderer/components/accounts/layout'
 import { ROW_RULE } from '../../../src/renderer/components/rows/layout'
 import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
@@ -105,9 +105,13 @@ describe('the groups: In use, Not in use, Not usable now (#510)', () => {
     expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, ~0% of 5h and ~18% of the week used.')
     const h = all('accounts-band-heading')[0]
     expect(one('accounts-band-count', h)!.textContent).toBe('3 · a session is open on it now')
-    // Neatness 8: summary 28, column headings 24, group heading 32.
+    // Neatness 8: summary 28, column headings 24 (at least: a wrapped wait
+    // makes them two lines, below), group heading 32.
     expect(one('accounts-summary')!.className).toContain('h-7')
-    expect(one('accounts-columns')!.className).toContain('h-6')
+    expect(COLUMNS_ROW_PX).toBe(24)
+    expect(one('accounts-columns')!.className.split(' ')).toEqual(expect.arrayContaining(COLUMNS_ROW_HEIGHT.split(' ')))
+    // 24 px with its rule (border-box): one 20 px line, 1 px above and below.
+    expect(COLUMNS_ROW_HEIGHT).toBe('min-h-6 py-px')
     expect(h.className).toContain('h-8')
   })
 
@@ -593,6 +597,13 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     // column's floor its words wrap at the right end instead of being cut.
     expect(note.className.split(' ')).toContain('text-right')
     expect(note.className.split(' ')).not.toContain('truncate')
+    // The header row grows with it (accounts-widths.test.ts measures that it
+    // wraps at the floor): never shorter than its words, so the second line
+    // stays inside the row, over its sticky background and above its rule.
+    // A fixed h-6 let it run over the rule and the lines scrolling under it.
+    const row = one('accounts-columns')!.className.split(' ')
+    expect(row).toContain('min-h-6')
+    expect(row.filter((c) => /^(max-)?h-/.test(c))).toEqual([])
     // Phrasing content inside the heading's span: a span, not a paragraph.
     expect(note.tagName).toBe('SPAN')
     // The words are a status; the time, which changes every second, is not
