@@ -1794,7 +1794,18 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(kids.length).toBeGreaterThan(0)
       const logsBefore = sessionLogs.length
       const killedAt = Date.now()
-      expect(sshRun(`kill -KILL ${rec.pid} ${kids.join(' ')} && echo killed`).out.trim()).toBe('killed')
+      // One kill for the whole tree, as before. Its own status is kept, not
+      // required: a child that ended between the list and the kill makes it
+      // say non-zero with the tree as dead (run 47363670354, macos-arm64, read
+      // only as an empty answer). What is required: the exec ran, and no
+      // process of the tree runs after it (one its parent has not yet reaped
+      // shows as a zombie, Z, and is not running).
+      const tree = [String(rec.pid), ...kids]
+      const killed = sshRun(`kill -KILL ${tree.join(' ')}; echo "kill $?"; sleep 0.5; ps -o pid=,stat= -p ${tree.join(',')} | awk '$2 !~ /^Z/ {print "running " $1}'; true`)
+      note('kept-killed-kill', { code: killed.code, out: killed.out, err: killed.err.slice(-600) })
+      const said = killed.out.trim().split('\n').map((l) => l.trim()).filter(Boolean)
+      expect(said[0], `the kill's exec did not answer: ${killed.err.slice(-300)}`).toMatch(/^kill [0-9]+$/)
+      expect(said.slice(1), 'a process of the killed tree still runs').toEqual([])
       await until('the tab\'s end', () => exit !== null, 30_000)
       note('kept-killed-ms', Date.now() - killedAt)
       expect(shownAtExit).toContain(`[This tab's session on ${target.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]`)
