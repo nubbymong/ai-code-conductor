@@ -262,7 +262,10 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('The page has a card for This computer, led by the mark of its system (on a Mac, a plain laptop outline beside the name macOS), with the system\'s name and version (Windows 11, for example) and its architecture (x86-64 or arm64).')
     // The owner's decision (30 Nov 2026): no surface promises Apple's logo.
     expect(body).not.toMatch(/apple/i)
-    expect(body).toContain('Manage opens the Accounts page. The card beside it, Held terminals, lists the terminals the helper holds:')
+    // Planning #518 step 1 (machines-uniform v4): one card, the sessions under Running on this computer, no accounts on it.
+    expect(body).toContain('Your accounts are on the Accounts page, so the card lists none. Under Running on this computer, in columns, the same card lists the terminals the helper holds, one row each:')
+    expect(body).not.toContain('Manage opens the Accounts page')
+    expect(body).not.toContain('Held terminals')
     expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')
     expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
     expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')
@@ -288,10 +291,13 @@ describe('the surface sweep for the Machines page', () => {
   // and the guide, the tips and the tour say their words. A card's account
   // row says Sign in (the card is the machine's own); the not-signed-in
   // notice and the Usage page's account cards still say Sign in on that machine.
-  it('the Feature Guide, the tips and the tour say the rows\' words: Attached or Detached, Signed in or Unknown, Sign in on a row, Self-test passed', async () => {
+  it('the Feature Guide, the tips and the tour say the rows\' words: In a tab or No tab, Signed in or Unknown, Sign in on a row, Self-test passed', async () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
-    expect(body).toContain('and then Attached when the app is attached to it or Detached when it is waiting for the app; either adds no tab shows it when no tab shows the terminal.')
+    // Planning #518 step 1: a row says first whether a tab shows it (utils/heldRows.ts heldState).
+    expect(body).toContain('What it is doing says first whether a tab of the app shows it, In a tab or No tab, and adds detached when it is waiting for the app, or attached when the app is attached to it and no tab shows it.')
+    expect(body).toContain('reads No tab, ending')
+    expect(body).not.toMatch(/Being ended|either adds no tab shows it/)
     expect(body).toContain('(Self-test passed 09:14, for example; point at it for what the test found, and a failed one says why after the time)')
     expect(body).toContain('Each account\'s row reads Signed in, Signed in as another account (that sign-in is never used, and Sign out is offered), Not signed in (with Sign in), or Unknown while the machine was not read yet (press Check)')
     expect(body).toContain('Sign in, on the account\'s row on the machine\'s card, opens a tab on the machine')
@@ -300,9 +306,11 @@ describe('the surface sweep for the Machines page', () => {
     expect(known).toContain('Workaround: on each machine\'s card on the Machines page, press Sign in on the row of each account you want there')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
     expect(tip('tip.remote-account-sign-in')).toContain('Press **Sign in** on an account\'s row')
-    expect(tip('tip.machines-page')).toContain('**Attached** or **Detached** (waiting for the app)')
+    expect(tip('tip.machines-page')).toContain('first whether a tab shows it, **In a tab** or **No tab**, with **detached** added while it waits for the app')
+    expect(tip('tip.machines-page')).not.toContain('**Attached** or **Detached**')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('**Attached** or **Detached** (waiting for the app)')
+    expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**, with **detached** added while it waits for the app')
+    expect(tour).not.toMatch(/\*\*Attached\*\* or \*\*Detached\*\*|Being ended|\*\*Manage\*\*/)
     expect(tour).toContain('**Sign in** on an account\'s row runs that assistant\'s own sign-in there')
     expect(tour).toContain('(a preview, for Claude Code and Codex accounts)')
     expect(tour).not.toContain('Codex accounts do not sign in on machines yet')

@@ -2144,7 +2144,7 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(m).toContain('either one switches the session helper on')
     expect(m).toContain('Claude Code and Codex sessions have their own setting, below.')
     expect(m).toContain('A Claude Code or Codex session has End and no Re-attach')
-    expect(m).toContain('reads Being ended')
+    expect(m).toContain('reads No tab, ending')
     expect(m).toContain('also ends every program it started, even one it opened in a window of its own')
     expect(m).not.toContain('Claude Code sessions, Codex sessions, SSH sessions')
     expect(body('pages')).toContain('and the Claude Code and Codex sessions it holds, each with End')
