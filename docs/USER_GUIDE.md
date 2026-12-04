@@ -93,7 +93,8 @@ instance of it. You can run many sessions from the same config.
   password, or a second sudo on a machine set to ask again for every sudo)
   asks in the terminal, where you type the password; it is not shown. `su`,
   `doas` and a sudo you type later ask in the terminal too. To fix a wrong
-  saved password, edit the config and Restart the tab.
+  saved password, edit the config and Restart the tab. On a Mac, a saved sudo
+  password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
   With the same preview on, a Claude Code or Codex SSH tab whose config has an
   *After connecting, run* command runs through the session helper too. The
@@ -123,8 +124,10 @@ instance of it. You can run many sessions from the same config.
   command one that ends, give the config the machine and the user the
   assistant should run as, or use a Terminal only tab for that command.
 - **Signing in to another machine through the session helper.** A config
-  that signs in with a key, or with the password saved in it, is taken. For a
-  saved password the app answers ssh's own password prompt for that machine,
+  that signs in with a key, or with the password saved in it, is taken. On a
+  Mac, the app's tests signed in with a key; a saved password has not been
+  tried there yet. For a saved password the app answers ssh's own password
+  prompt for that machine,
   once for each connection, and only on a host key this computer already
   knows: open an SSH tab to the machine once with the setting off, to accept
   its key before you add it. The password is never put on a command line, in
