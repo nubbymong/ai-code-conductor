@@ -1070,8 +1070,8 @@ function vitestProblems(steps: Step[]): string[] {
   const problems: string[] = []
   steps.forEach((s, i) => {
     const run = String(s.run ?? '').trim()
-    // A step that runs vitest: anything naming it but the verdict script (vitest-ran.mjs).
-    if (!/\bvitest\b(?!-ran\.mjs)/.test(run)) return
+    // A step that runs vitest: one naming it as a command (npx vitest, npm exec vitest, node_modules/vitest/...), not the verdict script (vitest-ran.mjs) or a report (vitest-keychain.json) that only carries its name.
+    if (!/\bvitest(?![-\w.])/.test(run)) return
     const name = String(s.name)
     if (!run.startsWith('npx vitest run ')) problems.push(`${name}: does not start with \`npx vitest run \``)
     if (run.split(/\s+/).filter((t) => t === '--retry=0').length !== 1) problems.push(`${name}: --retry=0 must be there exactly once`)
@@ -1079,8 +1079,10 @@ function vitestProblems(steps: Step[]): string[] {
     if (/--passWithNoTests|\|\||\|\s*true\b|\bset \+e\b/.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
     if (!run.includes('--reporter=json')) problems.push(`${name}: does not write a json report`)
     const out = /--outputFile\.json="?([^"\s]+)"?/.exec(run)?.[1]
-    const report = out === undefined ? undefined : out.replace('$REMOTE_HELPER_OUT', String(s.env?.REMOTE_HELPER_OUT))
-    if (report === undefined || report.includes('undefined')) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
+    // The report is a file under the step's own REMOTE_HELPER_OUT (the folder the job uploads), not a path written out elsewhere.
+    const inOwnOut = out !== undefined && out.startsWith('$REMOTE_HELPER_OUT/') && typeof s.env?.REMOTE_HELPER_OUT === 'string'
+    const report = inOwnOut ? out.replace('$REMOTE_HELPER_OUT', String(s.env?.REMOTE_HELPER_OUT)) : undefined
+    if (report === undefined) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
     const next = steps[i + 1]
     if (!next || String(next.run ?? '').trim() !== VERDICT) problems.push(`${name}: the step after it is not \`${VERDICT}\``)
     else {
@@ -1094,7 +1096,7 @@ function vitestProblems(steps: Step[]): string[] {
 
 describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries off and its own verdict step after it', () => {
   it('holds for each step of the Linux job and the macOS job, found by what it runs, not by its name', () => {
-    const count = (steps: Step[]) => steps.filter((s) => /\bvitest\b(?!-ran\.mjs)/.test(String(s.run ?? ''))).length
+    const count = (steps: Step[]) => steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).length
     // The eight Linux checks and the keychain readings: the sweep must not match nothing.
     expect(count(job.steps)).toBeGreaterThanOrEqual(8)
     expect(count(mac.steps)).toBeGreaterThanOrEqual(1)
@@ -1105,7 +1107,7 @@ describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries of
   it('goes red for each way a vitest step or its verdict can be weakened (the sweep proved reachable)', () => {
     const base = structuredClone(job.steps)
     expect(vitestProblems(base)).toEqual([])
-    const at = base.findIndex((s) => /\bvitest\b(?!-ran\.mjs)/.test(String(s.run ?? '')))
+    const at = base.findIndex((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? '')))
     const mutate = (f: (steps: Step[], i: number) => void): string[] => {
       const steps = structuredClone(base)
       f(steps, at)
@@ -1125,5 +1127,11 @@ describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries of
     expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('--reporter=json', '') }), 'no json report').not.toEqual([])
     expect(mutate((s, i) => { s[i].run = `cd x && ${String(s[i].run).trim()}` }), 'a step that does not start with the command').not.toEqual([])
     expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(/ --outputFile\.json="?[^"\s]+"?/, '') }), 'no report file').not.toEqual([])
+    // A report written to a path of its own, its verdict step reading that same path: the upload takes only the readings folder, so it is flagged.
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(/--outputFile\.json="?[^"\s]+"?/, '--outputFile.json=/tmp/elsewhere/report.json'); s[i + 1].env = { REPORT: '/tmp/elsewhere/report.json' } }), 'a report outside the readings folder').not.toEqual([])
+    // A step that only names a report (it reads one, it does not run vitest) is not a vitest step: no false red. The other ways to run it still are.
+    expect(mutate((s, i) => { s.splice(i + 2, 0, { name: 'Show the readings', run: 'cat "$REMOTE_HELPER_OUT/vitest-keychain.json"' }) }), 'a step that only names a report').toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('npx vitest', 'npm exec vitest') }), 'run through npm exec').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('npx vitest', 'node node_modules/vitest/vitest.mjs') }), 'run by its file').not.toEqual([])
   })
 })
