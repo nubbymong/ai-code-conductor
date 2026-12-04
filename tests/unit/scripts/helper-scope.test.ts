@@ -19,8 +19,16 @@ function git(paths: string[], parents = `${MERGE} ${BASE} ${HEAD}\n`) {
 }
 
 describe('helper-scope: what makes the Helper job build', () => {
-  it('anything under helper/, the workflow that runs the job, this script and the import check the job runs; nothing else', () => {
-    expect(HELPER_PATHS.map(String)).toEqual(['/^helper\\//', '/^\\.github\\/workflows\\/ci\\.yml$/', '/^scripts\\/ci\\/helper-scope\\.mjs$/', '/^scripts\\/check-pe-imports\\.mjs$/'])
+  it('anything under helper/, the workflow that runs the job, this script and the scripts the jobs run on a built helper; nothing else', () => {
+    expect(HELPER_PATHS.map(String)).toEqual([
+      '/^helper\\//',
+      '/^\\.github\\/workflows\\/ci\\.yml$/',
+      '/^scripts\\/ci\\/helper-scope\\.mjs$/',
+      '/^scripts\\/check-pe-imports\\.mjs$/',
+      '/^scripts\\/ci\\/elf32-arm-fixture\\.mjs$/',
+      '/^scripts\\/write-helper-manifest\\.mjs$/',
+      '/^scripts\\/verify-bundled-helper\\.mjs$/',
+    ])
     for (const p of [
       'helper/Cargo.toml',
       'helper/Cargo.lock',
@@ -34,6 +42,12 @@ describe('helper-scope: what makes the Helper job build', () => {
       // The job's Windows leg runs it on the built helper, so a change to it is
       // checked against a real program, not only the unit test's in-memory ones.
       'scripts/check-pe-imports.mjs',
+      // 2.1.3-beta.29: the 32-bit ARM job makes its check's controls with the
+      // first and runs the manifest writer, with the app's file checks, on the
+      // built file, for the same reason.
+      'scripts/ci/elf32-arm-fixture.mjs',
+      'scripts/write-helper-manifest.mjs',
+      'scripts/verify-bundled-helper.mjs',
     ]) {
       expect(touchesHelper(p), p).toBe(true)
     }
@@ -44,8 +58,10 @@ describe('helper-scope: what makes the Helper job build', () => {
       'tests/unit/scripts/helper-fixtures.test.ts',
       '.github/workflows/release.yml',
       'scripts/ci/change-scope.mjs',
-      'scripts/verify-bundled-helper.mjs',
+      'scripts/verify-bundled-conpty.mjs',
+      'scripts/ci/elf32-arm-fixture.mjs.bak',
       'tests/unit/scripts/check-pe-imports.test.ts',
+      'tests/unit/scripts/verify-bundled-helper.test.ts',
       'scripts/check-pe-imports.mjs.bak',
       'helper',
       'xhelper/a.rs',

@@ -73,11 +73,28 @@ export function boardText(model: string): string {
   return plainText(model.replace(/\0+$/, ''))
 }
 
+/** The most of `sw_vers -productVersion`'s answer the probe reads (head -c). */
+export const MACOS_VERSION_MAX = 64
+/** A Mac's version as `sw_vers -productVersion` gives it ("15.1", "14.7.2"):
+ *  one to three numbers of at most three digits, with a dot between two. */
+const MACOS_VERSION_RE = /^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$/
+
+/** 2.1.3-beta.29 (plan section 5.4): a Mac's version from the probe's
+ *  `macos-version` line (scripts.ts SYSTEM_READS: hex of sw_vers's answer,
+ *  which ends in a line end), or '' when it is not hex or not a version. */
+export function macosVersion(v: string | undefined): string {
+  const text = (hexText(v, MACOS_VERSION_MAX) ?? '').replace(/\n$/, '')
+  return MACOS_VERSION_RE.test(text) ? text : ''
+}
+
 /** What a probe that answered read of the machine's system. A probe of an
- *  earlier build (no such lines) reads as nothing read: every field ''. */
+ *  earlier build (no such lines) reads as nothing read: every field ''. A
+ *  Mac's version is sw_vers's (2.1.3-beta.29), as a Mac has no os-release;
+ *  any other system's is os-release's. */
 export function readProbeRelease(values: ReadonlyMap<string, string>): HostRelease {
   const release = parseOsRelease(hexText(values.get('os-release'), OS_RELEASE_MAX) ?? '')
-  return { ...release, rpi: values.get('rpi-os') === 'yes', board: boardText(hexText(values.get('board'), BOARD_MAX) ?? '') }
+  const version = values.get('os') === 'Darwin' ? macosVersion(values.get('macos-version')) : release.version
+  return { ...release, version, rpi: values.get('rpi-os') === 'yes', board: boardText(hexText(values.get('board'), BOARD_MAX) ?? '') }
 }
 
 /** A saved record's release, read strictly; null when anything is off (the

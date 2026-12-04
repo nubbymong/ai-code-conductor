@@ -21,14 +21,17 @@ import { bucketPastReset, isModelBucket } from '../../shared/usage-labels'
 // --- Sort and filter, kept per viewer in the saved settings ---
 
 /** What the cards are sorted by: the room left in the tightest window the
- *  account reports (its 5h window, else its weekly one), the week, or name.
+ *  account reports (its 5h window, else its weekly one), the week, name, or
+ *  the soonest reset still to come (planning #518; the owner, 4 Dec 2026:
+ *  "Yes then you have a good numeric people can ordeer by if they wish").
  *  The saved keys are kept as they were ('5h' is the room sort). */
-export type UsageSortKey = '5h' | 'weekly' | 'name'
-export const USAGE_SORT_KEYS: readonly UsageSortKey[] = ['5h', 'weekly', 'name']
+export type UsageSortKey = '5h' | 'weekly' | 'name' | 'reset'
+export const USAGE_SORT_KEYS: readonly UsageSortKey[] = ['5h', 'weekly', 'name', 'reset']
 export const USAGE_SORT_LABEL: Readonly<Record<UsageSortKey, string>> = Object.freeze({
   '5h': 'Room',
   weekly: 'Weekly',
   name: 'Name',
+  reset: 'Resets soonest',
 })
 export const DEFAULT_USAGE_SORT: UsageSortKey = '5h'
 
@@ -133,6 +136,21 @@ export function usedUpWindow(buckets: readonly UsageBucket[], now: number): Usag
   return null
 }
 
+/** The account-wide window (5h or weekly) that resets soonest, its reset
+ *  still to come; a used-up one's reset is when it is back. Null when
+ *  neither has one ahead (none reported, none readable, or both past). A
+ *  tie goes to the 5h window. */
+export function soonestResetWindow(buckets: readonly UsageBucket[], now: number): UsageBucket | null {
+  let soonest: UsageBucket | null = null
+  let soonestAt = Infinity
+  for (const group of ['session', 'weekly'] as const) {
+    const b = mainWindow(buckets, group)
+    const at = b?.resetsAt ? Date.parse(b.resetsAt) : NaN
+    if (b && Number.isFinite(at) && at > now && at < soonestAt) { soonest = b; soonestAt = at }
+  }
+  return soonest
+}
+
 /** Whether a Claude Code profile has a session open on it now: the card's In
  *  use (its reading says so; a parked account never is). */
 export function usageRowInUse(row: AccountUsage | undefined, active: boolean): boolean {
@@ -201,10 +219,21 @@ export interface UsageGridEntry {
   weeklyUsed: number | null
   /** When an `out` card's window comes back (ISO); null otherwise or unknown. */
   backAt: string | null
+  /** When the soonest of its account-wide windows still to come resets (ms;
+   *  a used-up one's, when it is back: soonestResetWindow), for the Resets
+   *  soonest sort. A time, not a countdown, so the page's clock ticking
+   *  never changes an entry (the sort moves lines only when the readings
+   *  do). Null when none is ahead, or when the line shows no meters (to sign
+   *  in, parked, off, nothing read). */
+  nextReset: number | null
 }
+
+/** The states whose line shows its meters, and so its resets. */
+const SHOWS_RESETS: ReadonlySet<UsageCardState> = new Set<UsageCardState>(['ready', 'in-use', 'out'])
 
 function entryOf(providerId: ProviderId, id: string, name: string, state: UsageCardState, inUse: boolean, buckets: readonly UsageBucket[] | null, now: number): UsageGridEntry {
   const used = state === 'out' && buckets ? usedUpWindow(buckets, now) : null
+  const next = buckets && SHOWS_RESETS.has(state) ? soonestResetWindow(buckets, now) : null
   return {
     key: `${providerId}:${id}`,
     providerId,
@@ -214,6 +243,7 @@ function entryOf(providerId: ProviderId, id: string, name: string, state: UsageC
     fiveHourUsed: buckets ? windowUsed(buckets, 'session', now) : null,
     weeklyUsed: buckets ? windowUsed(buckets, 'weekly', now) : null,
     backAt: used && used.resetsAt ? used.resetsAt : null,
+    nextReset: next ? Date.parse(next.resetsAt) : null,
   }
 }
 
@@ -244,8 +274,8 @@ export function accountViewEntry(
 // --- Sorting, groups and the most room ---
 
 /** The window a sort measures room by: the week for Weekly, else the tightest
- *  window the account reports (a sort by name keeps that for the summary and
- *  the bold meter). */
+ *  window the account reports (a sort by name, or by the soonest reset, keeps
+ *  that for the summary and the bold meter). */
 export function roomWindow(sort: UsageSortKey): 'tightest' | 'weekly' {
   return sort === 'weekly' ? 'weekly' : 'tightest'
 }
@@ -269,18 +299,31 @@ function byRoom(a: number | null, b: number | null): number {
   return a - b
 }
 
+/** Sooner first; no time after every time. */
+function bySoonest(a: number | null, b: number | null): number {
+  if (a === b) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return a - b
+}
+
 const NAMES = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
 /**
  * The entries in a sort's order. By room: the usable first, then out, to sign
  * in and parked; within a rank, the least used of the sorted window (the most
- * room), then the least of the other. By name: A to Z, ignoring case. Ties
- * keep the order the entries came in (the list's own order), always.
+ * room), then the least of the other. By name: A to Z, ignoring case. By the
+ * soonest reset: the earliest still to come of each line's account-wide
+ * windows first (a used-up one by when it is back), lines with none last,
+ * ties by name. Ties left after that keep the order the entries came in
+ * (the list's own order), always.
  */
 export function sortEntries(entries: readonly UsageGridEntry[], sort: UsageSortKey): UsageGridEntry[] {
   const indexed = entries.map((e, i) => ({ e, i }))
   if (sort === 'name') {
     indexed.sort((x, y) => NAMES.compare(x.e.name, y.e.name) || x.i - y.i)
+  } else if (sort === 'reset') {
+    indexed.sort((x, y) => bySoonest(x.e.nextReset, y.e.nextReset) || NAMES.compare(x.e.name, y.e.name) || x.i - y.i)
   } else {
     const room = roomWindow(sort)
     indexed.sort((x, y) =>
@@ -325,7 +368,7 @@ export function bandOf(e: Pick<UsageGridEntry, 'state' | 'inUse'>): UsageBandId 
 /** A group's note: one short line, in used words, never naming a window. */
 export function bandNote(id: UsageBandId, sort: UsageSortKey): string {
   if (id === 'in-use') return 'a session is open on it now'
-  if (id === 'free') return sort === 'name' ? 'free to start on, A to Z' : 'free to start on, most room first'
+  if (id === 'free') return sort === 'name' ? 'free to start on, A to Z' : sort === 'reset' ? 'free to start on, soonest reset first' : 'free to start on, most room first'
   return 'out until a reset, signed out or parked'
 }
 
@@ -343,9 +386,10 @@ export function bandEntries(sorted: readonly UsageGridEntry[], sort: UsageSortKe
 }
 
 /** The free account with the most room for a sort's window: the first, in a
- *  sort by it, that is ready, not in use, and has a figure for it. */
+ *  sort by it, that is ready, not in use, and has a figure for it. A sort by
+ *  name or by the soonest reset measures room as Room does. */
 export function mostRoom(entries: readonly UsageGridEntry[], sort: UsageSortKey): UsageGridEntry | null {
-  const by: UsageSortKey = sort === 'name' ? '5h' : sort
+  const by: UsageSortKey = sort === 'weekly' ? 'weekly' : '5h'
   const room = roomWindow(by)
   return sortEntries(entries, by).find((e) => e.state === 'ready' && bandOf(e) === 'free' && roomUsed(e, room) !== null) ?? null
 }

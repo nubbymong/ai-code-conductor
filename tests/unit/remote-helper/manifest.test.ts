@@ -384,7 +384,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
   // one side alone (a bound, an offset, a magic number) shows up here as drift and not only
   // in that side's own tests.
   it('the app and the packaging check give the same answer on every row, over one shared set of files', () => {
-    // What the packaging check adds to what the app reads: the static rule. Take those two lines out and what is left is the app's rule.
+    // What the packaging check adds to what the app reads: the static rule, and that the program headers and dynamic section can be read. Every file here has readable headers, so taking the two static lines out leaves the app's rule.
     const STATIC_RULE = ['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static']
     const withByte = (b: Buffer, at: number, value: number): Buffer => {
       const c = Buffer.from(b)
@@ -400,6 +400,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       ['a soft-float 32-bit ARM ELF', buildElf32Arm({ flags: SOFT_FLOAT_FLAGS })],
       ['the job\'s soft-float control', ELF32_ARM_CONTROLS['soft-float']()],
       ['a 32-bit ARM ELF of EABI version 4', buildElf32Arm({ flags: 0x04000400 })],
+      ['a 32-bit ARM ELF of EABI version 6', buildElf32Arm({ flags: 0x06000400 })],
       ['a 32-bit ARM ELF with no flags', buildElf32Arm({ flags: 0 })],
       ['a 32-bit ELF for another machine', buildElf32Arm({ machine: 3 })],
       ['a big-endian 32-bit ARM ELF', withByte(buildElf32Arm(), 5, 2)],
@@ -416,6 +417,8 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     for (const [label, cpu] of [['arm64', undefined], ['x86-64', MACHO_CPU_X86_64]] as const) {
       shared.push(
         [`an ${label} Mach-O whose signature comes first`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]] })],
+        // The smallest command the walk takes, and the last one: it ends exactly at the stated total.
+        [`an ${label} Mach-O whose one command is an 8-byte signature`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 8]] })],
         [`an unsigned ${label} Mach-O`, buildMacho({ cpu, signed: false })],
         [`an ${label} Mach-O past its stated total`, buildMacho({ cpu, total: 80 })],
         [`an ${label} Mach-O whose last command runs past the stated total`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]], total: 24 })],
@@ -423,6 +426,8 @@ describe('the host helpers: what the app reads, each row by its own kind of file
         [`an ${label} Mach-O with a total past the file`, buildMacho({ cpu, total: 100_000 })],
         // The default commands total 112 bytes and the file ends right after them: 113 runs one byte past the end.
         [`an ${label} Mach-O with a total one byte past the end of the file`, buildMacho({ cpu, total: 113 })],
+        // The same 112 bytes of commands with a total of 111: the signature, the last command, ends one byte past it.
+        [`an ${label} Mach-O whose total is one byte short of its commands`, buildMacho({ cpu, total: 111 })],
         [`an ${label} Mach-O with a count the total cannot hold`, buildMacho({ cpu, count: 0xffffffff })],
         [`an ${label} Mach-O with a count of 4`, buildMacho({ cpu, count: 4 })],
         [`an ${label} Mach-O with a count of 0`, buildMacho({ cpu, count: 0 })],
@@ -435,8 +440,8 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       'linux-x64': ['the good linux-x64 file', 'an x86-64 ELF with an INTERP header and a NEEDED entry'],
       'linux-arm64': ['the good linux-arm64 file', 'an AArch64 ELF with a NEEDED entry'],
       'linux-armv7': ['the good linux-armv7 file', 'a 32-bit ARM ELF with an INTERP header and a NEEDED entry', 'a 32-bit ARM ELF with the double-float bit set as well'],
-      'darwin-arm64': ['the good darwin-arm64 file', 'an arm64 Mach-O whose signature comes first'],
-      'darwin-x64': ['the good darwin-x64 file', 'an x86-64 Mach-O whose signature comes first'],
+      'darwin-arm64': ['the good darwin-arm64 file', 'an arm64 Mach-O whose signature comes first', 'an arm64 Mach-O whose one command is an 8-byte signature'],
+      'darwin-x64': ['the good darwin-x64 file', 'an x86-64 Mach-O whose signature comes first', 'an x86-64 Mach-O whose one command is an 8-byte signature'],
     }
     expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(HOST_HELPERS.map((h: { id: string }) => h.id))
     for (const r of HOST_HELPER_ROWS) {

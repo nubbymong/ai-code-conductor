@@ -228,8 +228,11 @@ describe('Other machines on the Machines page', () => {
     install(state({ machines: [{ ...base, claudeVersion: '2.1.332', codexVersion: '0.157.1' }] }))
     await mount()
     const line = container.querySelector('[data-testid="remote-machine-clis"]') as HTMLElement
-    expect(line.textContent).toBe(`Claude Code 2.1.332 ${String.fromCharCode(0xb7)} Codex 0.157.1`)
+    // Planning #518: each CLI is a fact of its own on the card's facts line,
+    // after the helper's version (the dots between facts are drawn, not text).
+    expect([...line.querySelectorAll('.machine-fact')].map((f) => f.textContent)).toEqual(['Claude Code 2.1.332', 'Codex 0.157.1'])
     expect(line.title).toBe('As its last Check found them')
+    expect(line.previousElementSibling).toBe(container.querySelector('[data-testid="remote-machine-helper"]'))
     expect([...container.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((t) => /install|update/i.test(t))).toEqual([])
     act(() => root.unmount())
     container.remove()
@@ -252,7 +255,9 @@ describe('Other machines on the Machines page', () => {
       if (!switchOn) { act(() => root.unmount()); container.remove() }
       install(state({ switchOn, machines: [m, { ...m, did: 'e'.repeat(32), label: 'Ubuntu' }] }))
       await mount()
-      expect(container.querySelector('h2')?.textContent).toBe('Other machines (preview)')
+      // Planning #518 (section 6): the title, then its count and its note ("Other machines 2 · preview").
+      expect(container.querySelector('h2')?.textContent).toBe('Other machines')
+      expect(container.querySelector('h2')?.parentElement?.textContent).toMatch(/^Other machines2 machines· preview/)
       const notes = container.querySelectorAll('[data-testid="remote-route-note"]')
       expect(notes).toHaveLength(1)
       const note = notes[0] as HTMLDetailsElement

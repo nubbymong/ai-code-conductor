@@ -9,7 +9,7 @@
  * PURE: the parsers, over the files as each system ships them.
  */
 import { describe, it, expect } from 'vitest'
-import { BOARD_MAX, OS_RELEASE_MAX, boardText, hexText, parseOsRelease, readProbeRelease, readRecordRelease } from '../../../src/main/remote-helper/os-release'
+import { BOARD_MAX, OS_RELEASE_MAX, boardText, hexText, macosVersion, parseOsRelease, readProbeRelease, readRecordRelease } from '../../../src/main/remote-helper/os-release'
 import { OS_RELEASE } from './os-release-fixtures'
 
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
@@ -88,6 +88,33 @@ describe('what a probe that answered read', () => {
 
   it('Raspberry Pi OS\'s file counts only as the word yes', () => {
     expect(readProbeRelease(new Map([['rpi-os', 'yes please']])).rpi).toBe(false)
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.4): a Mac has no os-release. Its version is
+// sw_vers -productVersion's, as hex like the other system reads, and the app
+// keeps it only when it is one to three numbers of at most three digits.
+describe('a Mac\'s version, from sw_vers', () => {
+  it('a Darwin probe keeps sw_vers\'s answer when it is a version', () => {
+    for (const v of ['15.1', '14.7.2', '26', '10.15.7']) {
+      expect(readProbeRelease(new Map([['os', 'Darwin'], ['macos-version', hex(`${v}\n`)]])), v).toEqual({ id: '', version: v, name: '', pretty: '', rpi: false, board: '' })
+    }
+    expect(macosVersion(hex('15.1'))).toBe('15.1')
+  })
+
+  it('an answer that is not a version is dropped, never cut or cleaned into one', () => {
+    for (const v of ['15.1 beta\n', '1234.1\n', '15.1.1.1\n', '15..1\n', '.15\n', '15.\n', 'v15.1\n', '15.1\n\n', '15.1\r\n', '$(reboot)\n', '15.1\u001b[2J\n', '\n', '']) {
+      expect(macosVersion(hex(v)), JSON.stringify(v)).toBe('')
+      expect(readProbeRelease(new Map([['os', 'Darwin'], ['macos-version', hex(v)]])).version, JSON.stringify(v)).toBe('')
+    }
+    // Not the probe's hex: upper case, an odd length, plain text, nothing at all.
+    for (const raw of ['31352E31', '31352', '15.1']) expect(macosVersion(raw), raw).toBe('')
+    expect(macosVersion(undefined)).toBe('')
+  })
+
+  it('only a Darwin probe reads it: another system\'s version stays its os-release\'s', () => {
+    expect(readProbeRelease(new Map([['os', 'Linux'], ['os-release', hex(OS_RELEASE.rocky)], ['macos-version', hex('15.1\n')]])).version).toBe('9.5')
+    expect(readProbeRelease(new Map([['os', 'Linux'], ['macos-version', hex('15.1\n')]])).version).toBe('')
   })
 })
 

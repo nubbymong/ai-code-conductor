@@ -35,7 +35,7 @@ import { PassThrough } from 'stream'
 import type { ChildProcess } from 'child_process'
 import { FakeSsh, parseCommand, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord, gitVersionOf } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { readHostReviewMaterial, runOnHost, hostReviewPaths, parseRunResult, REMOTE_RUN_EXTRA_MS, RUN_INPUT_MAX, RUN_OUTPUT_MAX, RUN_REQUEST_MAX, RUN_STDOUT_MAX, type HostReviewCtx } from '../../../src/main/remote-helper/review'
 import { registerRemoteReviewSession, remoteReviewTarget, forgetRemoteReviewSession, hostFolderIsHomeOrAbove } from '../../../src/main/remote-helper/review-sessions'
 import { scriptText, scriptCommand, RUN_TIMEOUT_RE } from '../../../src/main/remote-helper/scripts'
@@ -55,7 +55,7 @@ import { mergeRegistry, type ModelRegistry } from '../../../src/shared/model-reg
 import registryJson from '../../../resources/model-registry.json'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const MACHINE: RemoteMachineRecord = {
   did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
@@ -679,7 +679,7 @@ describe('the limits, and a stop', () => {
       launchRefusal: () => null,
       reviewer: () => codexRemoteReview,
       // A build that recorded the probes' PASS on a host of this machine's kind.
-      proven: { x86_64: { codex: '0.157.1', git: '2.47.1' } },
+      proven: { 'linux-x64': { codex: '0.157.1', git: '2.47.1' } },
     }
     let done = false
     const p = runRemoteCodexReview({ cccSessionId: 'rr-slow', mode: 'working', timeoutSeconds: 900 }, { did: m.did, cwd: '/home/dev/proj' }, deps).then((r) => { done = true; return r })

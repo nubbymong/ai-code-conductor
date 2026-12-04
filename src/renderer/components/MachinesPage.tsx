@@ -1,20 +1,22 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
 import { DialogButton } from './ui/Dialog'
 import { MACHINES_NO_ANSWER, type HeldSession, type HelperState, type MachineActionResult, type MachineStatus, type SelfTestResult } from '../../shared/machines'
 import type { ProviderId } from '../../shared/providers'
 import { showHeldTerminalTab } from '../utils/heldTerminalTab'
+import { goToSession } from '../lib/goToSession'
+import { useSessionStore } from '../stores/sessionStore'
 import { PROVIDER_NAMES } from '../provider-names'
 import RemoteMachinesSection from './RemoteMachinesSection'
-import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { useSettingsStore } from '../stores/settingsStore'
-import { hostAccountNamer } from '../utils/hostAccounts'
-import { isAccountActive } from '../../shared/account-types'
 import type { MachineKind } from '../../shared/machine-kinds'
 import { MARK_LABELS, MachineMark } from './MachineMark'
-import { ProviderMark } from './sidebar/Badges'
-import { ROW_CLASS, RowButton, RowState, TerminalBadge } from './MachineRows'
-import type { RowTone } from '../utils/machineList'
+import {
+  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, QUESTION_STYLE, ROW_QUESTION_CLASS, SessionColumns, SessionRow, SystemFact,
+  machineCardStyle, useRowAccounts, type RowAccount,
+} from './MachineRows'
+import { LineButton, ListHeading } from './rows/RowParts'
+import { STRIP_CONTROL_HEIGHT } from './rows/layout'
+import { agentName, heldState, offersGoToTab } from '../utils/heldRows'
 
 // The Machines page (2.1.3-beta.6, plan section C): the This computer card.
 // It shows what the session helper is doing and the terminals it holds, and
@@ -24,11 +26,13 @@ import type { RowTone } from '../utils/machineList'
 // section A2, Windows): the Linux machines added for remote sessions through
 // the session helper (RemoteMachinesSection).
 //
-// 2.1.3-beta.23 (aicc_planning#464, the approved mockup "machines-464"): This
-// computer is a card like the other machines', led by its system's mark,
-// with its OS and architecture, the helper's version and self-test, and this
-// computer's accounts with Manage (the Accounts page); the terminals the
-// helper holds are a card beside it.
+// Planning #518 (the approved mockup "machines-uniform" v4, step 1): the
+// Accounts page's row language. This computer is one full-width card: its
+// head (its name, the helper's state, its system, the helper's version and
+// self-test, Run self-test) and the sessions running on it, in columns under
+// "Running on this computer". Each row names the account it runs on, says
+// first whether a tab of the app shows it, and offers Go to tab where one
+// does. Accounts live on the Accounts page: the card lists none.
 
 const headerIcon = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -72,6 +76,11 @@ const EMPTY_LIST = 'The session helper holds no terminals right now.'
 // "holds none": the helper may well hold terminals it cannot list yet.
 const LIST_UNAVAILABLE = 'The list of held terminals is not available until the session helper is ready.'
 
+/** The list's heading, and its name for a screen reader (section 6). */
+const THIS_COMPUTER_LIST = 'Running on this computer'
+/** A row's badge, on hover (section 6). */
+const BADGE_TITLE = 'Terminal held by the session helper on this computer'
+
 /** The self-test needs a helper that is running (or one to retry after a failure). */
 function canAct(state: HelperState): boolean {
   return state === 'ready' || state === 'failed'
@@ -89,29 +98,6 @@ function formatWhen(ms: number, now: number = Date.now()): string {
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   if (d.toDateString() === new Date(now).toDateString()) return time
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`
-}
-
-/** The CLI an agent session's row names (2.1.3-beta.7); null for a plain or
- *  partner terminal, and for a kind this version does not know. */
-function agentName(kind: HeldSession['kind']): string | null {
-  return Object.prototype.hasOwnProperty.call(PROVIDER_NAMES, kind) ? PROVIDER_NAMES[kind as ProviderId] : null
-}
-
-/** What a held terminal is doing (2.1.3-beta.23, the approved mockup's
- *  one-line rows): a dot, a few words, and the sentence as the hover text.
- *  An agent session no tab shows is one a crash or a quit left: it is being
- *  ended, never shown again. One an update kept for its restored tab
- *  (tabOpen) waits for that tab. */
-function sessionState(s: Pick<HeldSession, 'attached' | 'tabOpen' | 'kind'>): { tone: RowTone; text: string; more?: string } {
-  if (agentName(s.kind) !== null && !s.attached && !s.tabOpen) return { tone: 'none', text: 'Being ended', more: 'A crash or a quit left it, and the app is ending it.' }
-  if (s.attached) {
-    return s.tabOpen
-      ? { tone: 'ok', text: 'Attached' }
-      : { tone: 'ok', text: 'Attached, no tab shows it', more: 'Attached to the app. No tab shows it.' }
-  }
-  return s.tabOpen
-    ? { tone: 'warn', text: 'Detached', more: 'Waiting for the app.' }
-    : { tone: 'warn', text: 'Detached, no tab shows it', more: 'Waiting for the app. No tab shows it.' }
 }
 
 /** What each kind is called on its row: a terminal by its kind, an agent
@@ -155,19 +141,24 @@ function SelfTestLine({ result }: { result: SelfTestResult | undefined }) {
 
 interface Notice { ok: boolean; text: string }
 
-function SessionRow({
-  session, busy, confirming, onReattach, onAskEnd, onConfirmEnd, onCancelEnd,
+function HeldRow({
+  session, account, goTo, busy, confirming, onGoTo, onReattach, onAskEnd, onConfirmEnd, onCancelEnd,
 }: {
   session: HeldSession
+  /** The account its tab runs on, as the Accounts page names it. */
+  account: RowAccount | undefined
+  /** Its tab is open: Go to tab brings it forward. */
+  goTo: boolean
   busy: boolean
   confirming: boolean
+  onGoTo: () => void
   onReattach: () => void
   onAskEnd: () => void
   onConfirmEnd: () => void
   onCancelEnd: () => void
 }) {
   const warnId = useId()
-  const rowRef = useRef<HTMLLIElement>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
   const backedOut = useRef(false)
   // An agent session ends its CLI, not a terminal's scrollback: its tab keeps
   // that, and can resume the conversation. A report the app runs on its own
@@ -193,57 +184,54 @@ function SessionRow({
     backedOut.current = true
     onCancelEnd()
   }
-  const st = sessionState(session)
+  const st = heldState(session)
   const started = formatWhen(session.startedAt)
   const known = Number.isFinite(new Date(session.startedAt).getTime())
+  // A terminal attached in its tab has nothing to re-attach: Go to tab takes
+  // its place (planning #518, section 5). Until main names that tab, or while
+  // the app has it closed, it keeps the disabled Re-attach, as before.
+  const reattach = canReattach(session.kind) && !(goTo && session.attached)
   return (
-    <li
-      ref={rowRef}
-      className="flex flex-col gap-1.5"
-      data-testid="machines-session"
-      data-session-id={session.id}
-    >
-      {/* The approved mockup's one-line row: a mark, the name with its kind and start time, a dot with its state, small buttons. */}
-      <div className={`${ROW_CLASS} grid-cols-[16px_minmax(0,1fr)_auto_auto]`}>
-        <TerminalBadge title="Terminal held by the session helper" />
-        <span className="truncate min-w-0 font-medium" style={{ color: 'var(--text-primary)' }} title={session.label}>
-          {session.label}
-          <small className="ml-2 text-[11px] font-normal" style={{ color: 'var(--text-muted)' }} title={`Started at ${started}`} data-testid="machines-session-kind">
-            {kindText(session.kind)}{known ? ` · ${started}` : ''}
-          </small>
-        </span>
-        <RowState tone={st.tone} text={st.text} more={st.more} testId="machines-session-state" />
-        <span className="justify-self-end flex items-center gap-1.5">
-          {!confirming && canReattach(session.kind) && (
-            <RowButton
+    <SessionRow
+      rowRef={rowRef}
+      testId="machines-session"
+      idData={{ 'data-session-id': session.id }}
+      label={session.label}
+      badgeTitle={BADGE_TITLE}
+      state={{ ...st, testId: 'machines-session-state' }}
+      account={account}
+      facts={known ? [kindText(session.kind), started] : [kindText(session.kind)]}
+      factsTitle={`Started at ${started}`}
+      factsTestId="machines-session-kind"
+      buttons={!confirming && (
+        <>
+          {goTo && (
+            <LineButton onClick={onGoTo} disabled={busy} title="Show its tab" aria-label={`Go to tab ${session.label}`} testId="machines-session-goto">
+              Go to tab
+            </LineButton>
+          )}
+          {reattach && (
+            <LineButton
               onClick={onReattach}
               disabled={busy || session.attached}
               title={session.attached ? 'Already attached to the app' : 'Attach this terminal to the app again'}
               aria-label={`Re-attach ${session.label}`}
             >
               Re-attach
-            </RowButton>
+            </LineButton>
           )}
-          {!confirming && (
-            <RowButton
-              danger
-              onClick={onAskEnd}
-              disabled={busy}
-              aria-label={`End ${session.label}`}
-              data-machines-end=""
-            >
-              End
-            </RowButton>
-          )}
-        </span>
-      </div>
-      {confirming && (
+          <LineButton danger onClick={onAskEnd} disabled={busy} aria-label={`End ${session.label}`} data-machines-end="">
+            End
+          </LineButton>
+        </>
+      )}
+      question={confirming && (
         <div
           role="group"
           aria-label={`Confirm ending ${session.label}`}
           aria-describedby={warnId}
-          className="flex items-center gap-2 flex-wrap rounded-md px-2.5 py-2"
-          style={{ background: 'color-mix(in srgb, var(--status-danger) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--status-danger) 40%, transparent)' }}
+          className={ROW_QUESTION_CLASS}
+          style={QUESTION_STYLE}
           data-testid="machines-end-confirm"
         >
           <span id={warnId} className="text-xs flex-1 min-w-[12rem]" style={{ color: 'var(--text-primary)' }}>
@@ -262,7 +250,7 @@ function SessionRow({
           </DialogButton>
         </div>
       )}
-    </li>
+    />
   )
 }
 
@@ -273,10 +261,11 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   const [confirmEndId, setConfirmEndId] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [ranSelfTest, setRanSelfTest] = useState<SelfTestResult | undefined>(undefined)
-  // 2.1.3-beta.23: this computer's accounts on its card, in Settings,
-  // Accounts' order, each named as the other machines' cards name it.
-  const profiles = useAccountProfilesStore((s) => s.profiles)
-  const aliases = useSettingsStore((s) => s.settings.accountAliases)
+  // Planning #518: each row names the account its tab runs on, as the
+  // Accounts page does, and goes to its tab while the app has it open.
+  const accountOf = useRowAccounts()
+  const openSessions = useSessionStore((s) => s.sessions)
+  const openTabs = useMemo(() => new Set(openSessions.map((s) => s.id)), [openSessions])
 
   const mounted = useRef(true)
   // Newest read wins: an answer that arrives after a later read began is dropped.
@@ -392,17 +381,15 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   const stateColor = state ? (STATE_COLOR[state] ?? 'var(--text-muted)') : 'var(--text-muted)'
   const working = busy !== null
 
+  // The header's strip is as tall as the Accounts page's (PAGE_STRIP_PX, 43
+  // px: Refresh stands in a box as tall as that page's Segmented), so the two
+  // never differ.
   const refreshButton = (
-    <button
-      type="button"
-      onClick={() => { void refresh() }}
-      disabled={working}
-      aria-label="Refresh"
-      title="Read the session helper again"
-      className="text-[11px] px-2 py-0.5 rounded-md text-[var(--text-muted)] hover:text-text hover:bg-surface0 transition-colors focus-ring disabled:opacity-40"
-    >
-      Refresh
-    </button>
+    <span className={`${STRIP_CONTROL_HEIGHT} flex items-center`} data-testid="page-strip-controls">
+      <LineButton onClick={() => { void refresh() }} disabled={working} aria-label="Refresh" title="Read the session helper again">
+        Refresh
+      </LineButton>
+    </span>
   )
 
   const system = status?.system
@@ -410,160 +397,110 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   // The mark is never shown without its system's name (a Mac's is a neutral
   // glyph, so its name says what it is): without main's read, the plain name.
   const systemName = system?.name ?? (mark === 'unknown' ? '' : MARK_LABELS[mark])
-  const rowName = hostAccountNamer(profiles, aliases, 'Account')
-  const accounts = profilesInAddedOrder(profiles)
-  const card = 'rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0'
-  const cardStyle: React.CSSProperties = { background: 'var(--surface-base)', border: '1px solid var(--border-subtle)' }
+  // The account an agent session's tab runs on; a terminal runs on none.
+  const accountFor = (s: HeldSession): RowAccount | undefined => (agentName(s.kind) !== null ? accountOf(s.kind as ProviderId, s.accountId) : undefined)
 
   return (
     <PageFrame icon={headerIcon} iconAccent="sky" title="Machines" context="This computer" actions={refreshButton}>
-      <div className="max-w-[1100px] mx-auto p-5 space-y-4" data-testid="machines-page">
-        <section
-          aria-label="This computer"
-          className="rounded-xl p-4"
-          style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-        >
-          <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))' }}>
-            <div className={card} style={cardStyle} data-testid="machines-this-card">
-              <div className="flex items-start gap-3">
-                <MachineMark kind={mark} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap min-h-[20px]">
-                    <h2 className="text-sm font-semibold text-text truncate">{status?.name || 'This computer'}</h2>
-                    {state && (
-                      <span
-                        className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full"
-                        data-testid="machines-state"
-                        title={stateText}
-                        style={{ color: stateColor, background: `color-mix(in srgb, ${stateColor} 14%, transparent)` }}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full" style={{ background: stateColor }} aria-hidden />
-                        {STATE_LABEL[state] ?? 'Unknown'}
-                      </span>
-                    )}
-                  </div>
-                  {systemName && (
-                    <div className="flex items-center gap-1.5 flex-wrap mt-[3px] text-xs" style={{ color: 'var(--text-secondary)' }} data-testid="machines-system">
-                      <span>{systemName}</span>
-                      {system?.arch && <span className="font-mono text-[10.5px] leading-[14px] px-[5px] rounded border" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}>{system.arch}</span>}
-                    </div>
-                  )}
-                  {status && (
-                    <div className="text-[11px] mt-[3px] leading-4" style={{ color: 'var(--text-muted)' }}>
-                      {/* "Helper 0.4.1", or in words when there is none (the helper off, say). */}
-                      {helper?.version
-                        ? <>Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper.version}</span></>
-                        : <span data-testid="machines-version">Helper version not known</span>}
-                      {' · '}
-                      {/* A live region that is always there, so a finished (or failed) self-test is
-                          announced without moving focus. */}
-                      <span role="status" aria-live="polite">
-                        <SelfTestLine result={selfTest} />
-                      </span>
-                    </div>
-                  )}
-                </div>
+      <div className="px-6 pt-4 pb-8 min-w-0" data-testid="machines-page">
+        <section aria-label="This computer" className={MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="machines-this-card">
+          <MachineMark kind={mark} />
+          <MachineHead
+            name={status?.name || 'This computer'}
+            nameLevel="h2"
+            status={state && (
+              <HeadPill color={stateColor} title={stateText} testId="machines-state">
+                {STATE_LABEL[state] ?? 'Unknown'}
+              </HeadPill>
+            )}
+            facts={(systemName || status) && (
+              <Facts>
+                {systemName && <SystemFact os={systemName} arch={system?.arch} testId="machines-system" />}
                 {status && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <DialogButton
-                      variant="secondary"
-                      onClick={() => { void onSelfTest() }}
-                      disabled={working || !state || !canAct(state)}
-                      title={state && canAct(state) ? 'Ask the session helper to test itself' : 'The self-test needs a running session helper'}
-                    >
-                      {busy === 'self-test' ? 'Running...' : 'Run self-test'}
-                    </DialogButton>
-                  </div>
+                  <Fact>
+                    {/* "Helper 0.4.1", or in words when there is none (the helper off, say). */}
+                    {helper?.version
+                      ? <span>Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper.version}</span></span>
+                      : <span data-testid="machines-version">Helper version not known</span>}
+                  </Fact>
                 )}
-              </div>
+                {/* A live region that is always there, so a finished (or failed) self-test is
+                    announced without moving focus. */}
+                {status && <Fact role="status" aria-live="polite"><SelfTestLine result={selfTest} /></Fact>}
+              </Facts>
+            )}
+            actions={status && (
+              <LineButton
+                onClick={() => { void onSelfTest() }}
+                disabled={working || !state || !canAct(state)}
+                title={state && canAct(state) ? 'Ask the session helper to test itself' : 'The self-test needs a running session helper'}
+              >
+                {busy === 'self-test' ? 'Running...' : 'Run self-test'}
+              </LineButton>
+            )}
+          >
+            {!status && !readFailed && (
+              <p role="status" className="mt-1 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }}>Reading the session helper...</p>
+            )}
+            {readFailed && (
+              <p role="alert" className="mt-1 text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} data-testid="machines-read-failed">
+                This page could not read the session helper. Press Refresh to try again.
+              </p>
+            )}
+            {/* Ready says so in its pill; every other state says what it means, and what to do. */}
+            {status && state !== 'ready' && <p className="mt-1 text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-testid="machines-state-text">{stateText}</p>}
+            {status && helper?.detail && (
+              <p className="mt-1 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="machines-detail">{helper.detail}</p>
+            )}
+          </MachineHead>
 
-              {!status && !readFailed && (
-                <p role="status" className="text-xs" style={{ color: 'var(--text-muted)' }}>Reading the session helper...</p>
-              )}
-              {readFailed && (
-                <p role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }} data-testid="machines-read-failed">
-                  This page could not read the session helper. Press Refresh to try again.
-                </p>
-              )}
-
-              {/* Ready says so in its pill; every other state says what it means, and what to do. */}
-              {status && (state !== 'ready' || helper?.detail) && (
-                <div>
-                  {state !== 'ready' && <p className="text-xs" style={{ color: 'var(--text-primary)' }} data-testid="machines-state-text">{stateText}</p>}
-                  {helper?.detail && (
-                    <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }} data-testid="machines-detail">{helper.detail}</p>
-                  )}
-                </div>
-              )}
-
-              {accounts.length > 0 && (
-                <div className="flex items-center gap-2.5 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }} data-testid="machines-accounts-here">
-                  <ul className="flex-1 min-w-0 flex flex-col" aria-label="Accounts on this computer">
-                    {accounts.map((p) => {
-                      const on = isAccountActive(p)
-                      const signedIn = on && !!p.accountEmail
-                      return (
-                        <li key={p.id} className={`${ROW_CLASS} grid-cols-[16px_minmax(0,1fr)_minmax(104px,auto)]`} data-testid="machines-account" data-who={rowName(p.id)}>
-                          <span title={PROVIDER_NAMES.claude}><ProviderMark providerId="claude" size={14} /></span>
-                          <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{rowName(p.id)}<span className="sr-only"> {PROVIDER_NAMES.claude}</span></span>
-                          <RowState tone={signedIn ? 'ok' : 'none'} text={!on ? 'Inactive' : signedIn ? 'Signed in' : 'Not signed in'} muted={!signedIn} testId="machines-account-state" />
-                        </li>
-                      )
-                    })}
-                  </ul>
-                  <RowButton
-                    title="Add or remove accounts on the Accounts page"
-                    onClick={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))}
-                    data-testid="machines-accounts-manage"
-                  >
-                    Manage
-                  </RowButton>
-                </div>
-              )}
-            </div>
-
-            {status && (
-              <div className={card} style={cardStyle} data-testid="machines-held">
-                <h3
-                  ref={listHeading}
-                  tabIndex={-1}
-                  className="text-[10px] uppercase tracking-wider font-semibold outline-none"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  Held terminals
-                </h3>
-                {sessions.length === 0 ? (
-                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-testid="machines-empty">{emptyListText}</p>
-                ) : (
-                  <ul className="flex flex-col">
-                    {sessions.map((s) => (
-                      <SessionRow
+          {status && (
+            <div className="mt-1" data-testid="machines-held">
+              <ListHeading
+                level="h3"
+                gutter={CARD_TEXT_EDGE}
+                title={THIS_COMPUTER_LIST}
+                count={sessions.length > 0 ? sessions.length : null}
+                headingRef={listHeading}
+                focusable
+              />
+              {sessions.length === 0 ? (
+                <p className={`${CARD_TEXT_EDGE} py-1 text-[12px] leading-5`} style={{ color: 'var(--text-muted)' }} data-testid="machines-empty">{emptyListText}</p>
+              ) : (
+                <SessionColumns label={THIS_COMPUTER_LIST}>
+                  {sessions.map((s) => {
+                    const goTo = offersGoToTab(s, openTabs)
+                    return (
+                      <HeldRow
                         key={s.id}
                         session={s}
+                        account={accountFor(s)}
+                        goTo={goTo}
                         busy={working}
                         confirming={confirmEndId === s.id}
+                        onGoTo={() => { if (s.tabId) goToSession(s.tabId, { partner: s.kind === 'partner' }) }}
                         onReattach={() => { void onReattach(s) }}
                         onAskEnd={() => setConfirmEndId(s.id)}
                         onConfirmEnd={() => { void onEnd(s) }}
                         onCancelEnd={() => setConfirmEndId(null)}
                       />
-                    ))}
-                  </ul>
+                    )
+                  })}
+                </SessionColumns>
+              )}
+              {/* A live region that stays mounted (so a screen reader announces what an
+                  action reports) and in the accessibility tree. It sits in this block,
+                  not as the card's last child, so the card's spacing gives an empty one
+                  no room. */}
+              <div role="status" aria-live="polite" data-testid="machines-notice">
+                {notice && (
+                  <p className={`${CARD_TEXT_EDGE} pt-2 text-[12px] leading-5`} style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
+                    {notice.text}
+                  </p>
                 )}
-                {/* A live region that stays mounted (so a screen reader announces what an
-                    action reports) and in the accessibility tree. It sits in this block,
-                    not as the card's last child, so the card's spacing gives an empty one
-                    no room. */}
-                <div role="status" aria-live="polite" data-testid="machines-notice">
-                  {notice && (
-                    <p className="text-xs" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
-                      {notice.text}
-                    </p>
-                  )}
-                </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </section>
         <RemoteMachinesSection active={active} />
       </div>

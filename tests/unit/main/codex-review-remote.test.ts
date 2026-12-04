@@ -64,6 +64,7 @@ import {
   type RemoteReviewDeps, type RemoteReviewProof, type ReviewToolDeps,
 } from '../../../src/main/codex-review-mcp-tool'
 import { LINUX_HELPER_ROWS } from '../../../src/main/remote-helper/manifest'
+import { reviewProofKey } from '../../../src/main/codex-review-remote'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HostMaterial, HostReadInput, HostRunResult, HostRunSpec } from '../../../src/main/remote-helper/review'
 import { codexReviewCommandLine } from '../../../src/main/providers/codex/cli-runner'
@@ -80,9 +81,9 @@ const MACHINE: RemoteMachineRecord = {
   git: '2.47.1',
 }
 /** A build that recorded PV1 and PV2 PASS on a Linux x86-64 host (Rocky), and none on arm64 yet. */
-const PROVEN: RemoteReviewProof = { x86_64: { codex: '0.157.1', git: '2.47.1' }, aarch64: null }
+const PROVEN: RemoteReviewProof = { 'linux-x64': { codex: '0.157.1', git: '2.47.1' }, 'linux-arm64': null }
 /** A build with no PASS recorded on any architecture. */
-const UNPROVEN: RemoteReviewProof = { x86_64: null, aarch64: null }
+const UNPROVEN: RemoteReviewProof = { 'linux-x64': null, 'linux-arm64': null }
 const NAME = 'Rocky (dev@rocky.lan:22)'
 const TARGET = { did: MACHINE.did, cwd: '/home/dev/proj' }
 const SID = 'rr-sess-1'
@@ -311,7 +312,7 @@ describe('refused before anything is read or run there, and never run here inste
   it('this build\'s own record: a review on a machine of each architecture it has no PASS for is refused, and nothing runs', async () => {
     const refusedArchs: string[] = []
     for (const row of LINUX_HELPER_ROWS) {
-      if (REMOTE_REVIEW_PROVEN[row.arch] !== null) continue
+      if (REMOTE_REVIEW_PROVEN[reviewProofKey({ os: 'Linux', arch: row.arch })!] !== null) continue
       const f = fake({ proven: undefined })
       f.machine.value = { ...MACHINE, arch: row.arch }
       const r = await review(f)
@@ -325,8 +326,8 @@ describe('refused before anything is read or run there, and never run here inste
   })
 
   it('this build records the PASS of probes PV1 and PV2 on the Rocky test host for Linux x86-64, the entry the live file printed, and none for arm64', () => {
-    expect(REMOTE_REVIEW_PROVEN.x86_64).toEqual({ codex: '0.157.1', git: '2.52.0' })
-    expect(REMOTE_REVIEW_PROVEN.aarch64).toBeNull()
+    expect(REMOTE_REVIEW_PROVEN['linux-x64']).toEqual({ codex: '0.157.1', git: '2.52.0' })
+    expect(REMOTE_REVIEW_PROVEN['linux-arm64']).toBeNull()
   })
 
   it('this build\'s own record: a review on a Linux x86-64 machine runs there, once', async () => {
@@ -339,9 +340,38 @@ describe('refused before anything is read or run there, and never run here inste
     expect(f.run).toHaveBeenCalledTimes(1)
   })
 
+  // 2.1.3-beta.29 (plan section 5.2): an Intel Mac answers x86_64, as Linux
+  // x86-64 does. A PASS recorded for Linux x86-64 does not prove it: the
+  // record is keyed by the host's row, never by its architecture alone. The
+  // record is made by hand (Add does not take such a machine until L4.1).
+  it('this build\'s own record: a review on a Mac Intel machine is refused by its row\'s name, though Linux x86-64 has a PASS, and nothing runs', async () => {
+    const f = fake({ proven: undefined })
+    f.machine.value = { ...MACHINE, os: 'Darwin', arch: 'x86_64' }
+    const r = await review(f)
+    expect(r).toEqual({ isError: true, text: 'Codex review refused: reviews on Mac, Intel machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md). Nothing ran there or on this computer.' })
+    nothingRan(f)
+  })
+
+  it('a record with a PASS for Linux x86-64 only refuses a Mac Intel machine too, and nothing runs', async () => {
+    const f = fake({ proven: PROVEN })
+    f.machine.value = { ...MACHINE, os: 'Darwin', arch: 'x86_64' }
+    const r = await review(f)
+    expect(r.isError).toBe(true)
+    expect(r.text).toMatch(/reviews on Mac, Intel machines have not been proven yet/)
+    nothingRan(f)
+  })
+
+  it('a proof record\'s key is the row both of a host\'s answers select, never the architecture alone', () => {
+    expect(reviewProofKey({ os: 'Linux', arch: 'x86_64' })).toBe('linux-x64')
+    expect(reviewProofKey({ os: 'Darwin', arch: 'x86_64' })).toBe('darwin-x64')
+    expect(reviewProofKey({ os: 'Linux', arch: 'aarch64' })).toBe('linux-arm64')
+    expect(reviewProofKey({ os: 'Darwin', arch: 'arm64' })).toBe('darwin-arm64')
+    for (const [os, arch] of [['Linux', 'riscv64'], ['Darwin', 'aarch64'], ['', 'x86_64'], ['Linux', '__proto__'], ['constructor', 'x86_64']]) expect(reviewProofKey({ os, arch }), `${os} ${arch}`).toBeNull()
+  })
+
   it('this build\'s record is frozen, names each architecture the app installs on, and each entry is a PASS\'s versions or none', () => {
     expect(Object.isFrozen(REMOTE_REVIEW_PROVEN)).toBe(true)
-    expect(Object.keys(REMOTE_REVIEW_PROVEN).sort()).toEqual(LINUX_HELPER_ROWS.map((r) => r.arch).sort())
+    expect(Object.keys(REMOTE_REVIEW_PROVEN).sort()).toEqual(LINUX_HELPER_ROWS.map((r) => reviewProofKey({ os: 'Linux', arch: r.arch })).sort())
     for (const [arch, e] of Object.entries(REMOTE_REVIEW_PROVEN)) {
       if (e === null) continue
       expect(Object.isFrozen(e), arch).toBe(true)

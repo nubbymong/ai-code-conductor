@@ -340,9 +340,13 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
     session.rateLimitCurrent == null
 
   const pct = session.contextPercent ?? 0
+  // The share as shown, a whole percent. The share itself is unrounded (the
+  // tokens over the window, planning #524), so the colour reads the shown
+  // figure: 69.6 shows as 70% in the 70% colour, as the card does.
+  const shownPct = Math.round(pct)
   // Context-meter thresholds: >85 danger, >=70 warning -- carried over from
   // the BottomBar middle zone verbatim.
-  const ctxColor = pct > 85 ? 'var(--status-danger)' : pct >= 70 ? 'var(--status-warning)' : 'var(--text-muted)'
+  const ctxColor = shownPct > 85 ? 'var(--status-danger)' : shownPct >= 70 ? 'var(--status-warning)' : 'var(--text-muted)'
 
   // Model pill label: the real short model name, never a bare confusing
   // "default". Falls back to a muted "model" placeholder when unknown.
@@ -508,7 +512,7 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
             <span className={STRIP_CONTEXT_TRACK_CLASS} style={{ background: 'var(--surface-sunken)' }}>
               <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: ctxColor }} />
             </span>
-            <span className={STRIP_CONTEXT_PCT_CLASS}>{Math.round(pct)}%</span>
+            <span className={STRIP_CONTEXT_PCT_CLASS}>{shownPct}%</span>
           </span>
         )}
         {sl.showCost && session.costUsd != null && (

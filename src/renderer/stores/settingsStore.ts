@@ -347,8 +347,8 @@ export interface AppSettings {
   theme: ThemeMode
   tokenomicsAccountFilter?: string  // 'all' | '__mixed__' | '__unknown__' | <email>
   /** 2.1.3-beta.20 (nubbymong/aicc_planning#445): the Account usage page's
-   *  sort, '5h' | 'weekly' | 'name', kept per user like the other page
-   *  choices here. Absent = 5h left. Read through resolveUsageSort
+   *  sort, '5h' | 'weekly' | 'name' | 'reset' (Resets soonest), kept per user
+   *  like the other page choices here. Absent = 5h left. Read through resolveUsageSort
    *  (utils/accountUsageGrid.ts), never directly. */
   accountUsageSort?: string
   /** The Account usage page's provider filter: 'all' or a provider id.

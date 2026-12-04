@@ -11,6 +11,9 @@
 // whose list did not read says so; SSH Persistent's logind note shows. Each
 // row is the approved mockup's one line (2.1.3-beta.23, aicc_planning#464): a
 // dot with a few words, the sentence it said before as the hover text.
+// Planning #518 (the approved mockup "machines-uniform" v4): the words say
+// first whether a tab of this app shows it ("In a tab", "No tab"), then what
+// else is true; a row whose tab is open offers Go to tab.
 //
 // PURE: the real section, a fake window.electronAPI.machines.remote, no IPC.
 import React from 'react'
@@ -18,6 +21,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { RemoteMachinesState, RemoteSessionsState } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLI_NOTE } from '../../../src/shared/remote-machines'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -93,18 +97,20 @@ describe('a machine card\'s kept sessions', () => {
     expect(buttonIn(rowOf(SID_A), 'End')).toBeDefined()
     expect(buttonIn(rowOf(SID_B), 'Re-attach')).toBeUndefined()
     expect(buttonIn(rowOf(SID_B), 'End')).toBeDefined()
-    expect(stateIn(rowOf(SID_C))?.textContent).toBe('Open in a tab')
+    expect(shown(stateIn(rowOf(SID_C)))).toBe('In a tab')
+    expect(stateIn(rowOf(SID_C))?.title).toBe('Open in a tab of this app.')
+    expect(stateIn(rowOf(SID_C))?.textContent).toBe('In a tab. Open in a tab of this app.')
     expect(stateIn(rowOf(SID_C))?.dataset.tone).toBe('ok')
     expect(buttonIn(rowOf(SID_C), 'End')).toBeUndefined()
     // Kept until it is ended, no tab on it: a few words, the sentence on hover.
-    expect(shown(stateIn(rowOf(SID_A)))).toBe('Kept running')
+    expect(shown(stateIn(rowOf(SID_A)))).toBe('No tab')
     expect(stateIn(rowOf(SID_A))?.dataset.tone).toBe('info')
     expect(stateIn(rowOf(SID_A))?.title).toBe('Kept until you end it.')
     expect(buttonIn(rowOf(SID_A), 'Re-attach')?.getAttribute('aria-label')).toBe('Re-attach Pi work')
     expect(buttonIn(rowOf(SID_A), 'End')?.getAttribute('aria-label')).toBe('End Pi work')
   })
 
-  it('one its away clock ends reads Ends soon; one whose program ended says so, whatever else it is', async () => {
+  it('one its away clock ends reads No tab, ends soon; one whose program ended says so, whatever else it is', async () => {
     const SID_E = `rm${'f'.repeat(30)}`
     const SID_F = `rm${'9'.repeat(30)}`
     install(state(), { machines: [{ did: DID, ok: true, sessions: [
@@ -112,10 +118,10 @@ describe('a machine card\'s kept sessions', () => {
       { sid: SID_F, appSessionId: null, untilEnded: true, attached: false, running: false },
     ] }] })
     await mount()
-    expect(shown(stateIn(rowOf(SID_E)))).toBe('Ends soon')
+    expect(shown(stateIn(rowOf(SID_E)))).toBe('No tab, ends soon')
     expect(stateIn(rowOf(SID_E))?.title).toBe('Ends two minutes after its tab went.')
     expect(stateIn(rowOf(SID_E))?.dataset.tone).toBe('warn')
-    expect(shown(stateIn(rowOf(SID_F)))).toBe('Program ended')
+    expect(shown(stateIn(rowOf(SID_F)))).toBe('No tab, ended')
     expect(stateIn(rowOf(SID_F))?.title).toBe('Kept until you end it. Its program has ended.')
     expect(stateIn(rowOf(SID_F))?.dataset.tone).toBe('none')
   })
@@ -131,7 +137,7 @@ describe('a machine card\'s kept sessions', () => {
       { sid: SID_D, appSessionId: 'open-2', untilEnded: true, attached: false, running: true },
     ] }] })
     await mount()
-    expect(shown(stateIn(rowOf(SID_D)))).toBe('Open in a tab, not attached')
+    expect(shown(stateIn(rowOf(SID_D)))).toBe('In a tab, detached')
     expect(stateIn(rowOf(SID_D))?.title).toBe('Open in a tab that is not attached to it. End it here.')
     expect(stateIn(rowOf(SID_D))?.dataset.tone).toBe('warn')
     expect(buttonIn(rowOf(SID_D), 'Re-attach')).toBeUndefined()
@@ -178,5 +184,27 @@ describe('a machine card\'s kept sessions', () => {
     install(state({ machines: [{ ...machine, persistentNote: 'SSH Persistent tabs keep the usual SSH path here: its logind ends your processes when you log out (KillUserProcesses yes, Linger no).' }] }))
     await mount()
     expect(container.querySelector('[data-testid="remote-machine-persistent"]')?.textContent).toContain('KillUserProcesses yes')
+  })
+
+  // 2.1.3-beta.29 (plan decision D7, step L4.4): a machine of a row with no vendor CLI build, where its
+  // Check found neither CLI, says what runs through the helper there; only while the switch is on.
+  const noCli = { ...machine, arch: '32-bit ARM', noCliNote: REMOTE_NO_CLI_NOTE }
+  it('the no-CLI line shows on the card while the switch is on', async () => {
+    install(state({ machines: [noCli] }))
+    await mount()
+    expect(container.querySelector('[data-testid="remote-machine-no-cli"]')?.textContent).toBe(REMOTE_NO_CLI_NOTE)
+  })
+
+  it('the no-CLI line does not show with the switch off, and a card without one shows none', async () => {
+    install(state({ switchOn: false, machines: [noCli, { ...machine, did: 'e'.repeat(32), label: 'Other' }] }))
+    await mount()
+    expect(container.querySelectorAll('[data-testid="remote-machine"]')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-testid="remote-machine-no-cli"]')).toHaveLength(0)
+  })
+
+  it('a card without the line shows none while the switch is on', async () => {
+    install(state())
+    await mount()
+    expect(container.querySelectorAll('[data-testid="remote-machine-no-cli"]')).toHaveLength(0)
   })
 })

@@ -60,6 +60,10 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const identity = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
   const st = toSessionState(session.status, needsAttention)
   const pct = session.contextPercent ?? 0
+  // The share as shown, a whole percent. The share itself is unrounded (the
+  // tokens over the window, planning #524), so the meter's colour reads the
+  // shown figure: 69.6 shows as 70% in the 70% colour, as the strip does.
+  const shownPct = Math.round(pct)
 
   // Sleeping (canvas "Session sleep indicator"): Watchdog-only source, agent
   // sessions (owner calls, 2026-08-27; P3.10, row 46: a Codex session too,
@@ -277,7 +281,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             The model · mode meta stays. */}
         {!session.shellOnly && (
           <span className="meta w-9 text-right tabular-nums shrink-0">
-            {session.contextPercent != null ? `${Math.round(pct)}%` : ''}
+            {session.contextPercent != null ? `${shownPct}%` : ''}
           </span>
         )}
       </div>
@@ -311,7 +315,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
           data-testid="context-meter-row"
         >
           <div
-            className={`meter-fill ${meterClass(pct)}${showActive ? ' meter-active' : ''}`}
+            className={`meter-fill ${meterClass(shownPct)}${showActive ? ' meter-active' : ''}`}
             style={{ width: `${pct}%` }}
             data-active={showActive || undefined}
             data-testid="context-meter-fill"

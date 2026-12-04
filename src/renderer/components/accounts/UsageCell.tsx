@@ -6,30 +6,32 @@
 // Two parts. The LINE is always drawn. Closed, every account's has one shape
 // (nubbymong/aicc_planning#517): its account-wide windows (a reading reports
 // two at most), a 20 px line each, and nothing under them. A per-model window
-// at 90% or more is named in the last line's reset track ("Opus 92% used"),
-// and a figure that is an estimate is marked "~" ("~36% used"). Open, it
-// shows every window, each on its own line. The MORE part is rows of the open
-// part's form (usageMoreRows): the credits, then "Usage read": where the
-// figure is from, every note (the estimate, the wait for a session's first
-// reading, a rate limit) and the age of any window kept from an older reading.
+// at 90% or more is named on the last of them ("Opus 92% used"), over that
+// line's bar and never in its reset track (planning #518: the Resets column
+// holds a reset on every line, so no line gives its reset up), and a figure
+// that is an estimate is marked "~" ("~36% used"). Open, it shows every
+// window, each on its own line. The MORE part is rows of the open part's
+// form (usageMoreRows): the credits, then "Usage read": where the figure is
+// from, every note (the estimate, the wait for a session's first reading, a
+// rate limit) and the age of any window kept from an older reading.
 //
 // An account that must sign in again names why ONCE, in its Sign-in cell.
 // Its Usage cell carries only the button that fixes it (and how old its last
 // reading is); the open line adds only what the reason alone does not say
 // (which account a duplicate or wrong sign-in is on).
 import React from 'react'
-import { formatResetTime } from '../../utils/terminalFormatting'
 import { bucketPastReset, isModelBucket, relAgo } from '../../../shared/usage-labels'
 import {
   USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageBucket, type UsageSignInProblem,
 } from '../../../shared/usage-types'
-import { mainWindow, roomWindow, usedNow, usedUpWindow, type UsageSortKey } from '../../utils/accountUsageGrid'
+import { mainWindow, roomWindow, soonestResetWindow, usedNow, usedUpWindow, type UsageSortKey } from '../../utils/accountUsageGrid'
 import { METER_COLS } from './layout'
+import { calendarDays, shortDate } from './ledger'
 import {
-  LineButton, MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
+  MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
   UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, fillColour, inSessionLine, readingLine, signInWhy,
-  titleWhenCut,
 } from './usage-parts'
+import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
 
@@ -49,7 +51,7 @@ function boldKey(buckets: readonly UsageBucket[], sort: UsageSortKey): string | 
 }
 
 /** The per-model window used most, when it is at MODEL_SHOWN_FROM or more:
- *  the one a closed line names, in its last line's reset track. */
+ *  the one a closed line names, over the last account-wide line's bar. */
 export function hotModel(buckets: readonly UsageBucket[], now: number): UsageBucket | null {
   let hot: UsageBucket | null = null
   for (const b of buckets) {
@@ -81,31 +83,128 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
     .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
 }
 
+/** When a window resets, as a day and a time: "Today 8:50 am", "Tomorrow
+ *  8:50 am", else the page's short date, "10 Dec 8:00 am"; the time in the
+ *  locale's own 12- or 24-hour clock, as the old reset words had it. The
+ *  Resets cell's tooltip says it (resetTitle). '' for a time that cannot be
+ *  read. */
+export function resetDayTime(iso: string, now: number): string {
+  const at = new Date(iso).getTime()
+  if (!Number.isFinite(at)) return ''
+  try {
+    const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+    const days = calendarDays(now, at)
+    const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDate(at, now)
+    return `${day} ${time}`
+  } catch { return '' }
+}
+
+const MINUTE_MS = 60_000
+
+/** The time still to wait, as the Resets column counts it down: "42m" under
+ *  an hour ("1m" under a minute, never "0m"), "2h 14m" under a day ("2h" on
+ *  the hour), else "3d 4h" ("3d" on the day): a weekly window is up to 7
+ *  days away, and hours alone stop reading well past a day. Rounded UP at the
+ *  unit shown (the minute under a day, else the hour): it can say a reset is
+ *  later than it is by less than that unit, never sooner. A countdown that
+ *  runs out before the window does is the worse mistake, most of all for a
+ *  used-up window's "back in" (2h 14m 1s is "2h 15m"; 3d 4h 1m is "3d 5h").
+ *  A time exactly on the unit says itself. */
+function waitText(ms: number): string {
+  const minutes = Math.ceil(ms / MINUTE_MS)
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 24 * 60) return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`
+  const hours = Math.ceil(minutes / 60)
+  return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours / 24}d`
+}
+
+/** The time since, in one whole unit rounded DOWN, so it never says a window
+ *  reset longer ago than it did: "just now" under a minute, "12m ago", "3h
+ *  ago", "2d ago". */
+function agoText(ms: number): string {
+  const minutes = Math.floor(ms / MINUTE_MS)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
+}
+
+/** A window's reset time, or NaN when it cannot be read. */
+function resetAt(bucket: Pick<UsageBucket, 'resetsAt'>): number {
+  return bucket.resetsAt ? Date.parse(bucket.resetsAt) : NaN
+}
+
+/** What a line says in the Resets column (planning #518; the owner, 4 Dec
+ *  2026: resets "represented in a number of hours from now"): the time from
+ *  now, "in 2h 14m", "in 42m", "in 3d 4h" (the heading says "Resets", so
+ *  the cell does not); a used-up window's, when it is back, "back in 2h
+ *  14m"; one projected past its reset (0% used), how long ago it reset,
+ *  "reset 12m ago", "reset just now". At its reset time exactly, a window
+ *  has reset (bucketPastReset). The day and time are its tooltip
+ *  (resetTitle). '' for a time that cannot be read. */
+export function resetText(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
+  const at = resetAt(bucket)
+  if (!Number.isFinite(at)) return ''
+  if (at <= now) return `reset ${agoText(now - at)}`
+  return `${usedUp ? 'back ' : ''}in ${waitText(at - now)}`
+}
+
+/** The Resets cell's tooltip: the exact day and time it counts to, "Resets
+ *  Tomorrow 8:50 am", "Back Tomorrow 8:50 am" for a used-up window, "Reset
+ *  Today 1:05 pm" for one past its reset. '' for a time that cannot be read. */
+export function resetTitle(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
+  const at = resetAt(bucket)
+  const when = Number.isFinite(at) ? resetDayTime(bucket.resetsAt, now) : ''
+  if (!when) return ''
+  return `${at <= now ? 'Reset' : usedUp ? 'Back' : 'Resets'} ${when}`
+}
+
 /** A share used, as a line words it: "36% used", or "~36% used" when the
  *  figure is an estimate (#517). */
-function usedText(used: number, approx: boolean): string {
+export function usedText(used: number, approx: boolean): string {
   return `${approx ? '~' : ''}${used}% used`
 }
 
-/** One window: its label, a 4 px bar that fills with use, "N% used", and when
- *  it resets ("resets 4:10 pm"), reset ("reset 1:05 pm": projected past its
- *  reset, so 0% used) or comes back ("back at 6:40 pm": used up, the one
- *  coloured phrase, since a used-up window stops a session starting).
+/** One window: its label, a 4 px bar that fills with use, "N% used", and in
+ *  the Resets column the time from now to its reset ("in 1h 52m"), since it
+ *  reset ("reset 1h ago": projected past its reset, so 0% used) or until it
+ *  comes back ("back in 4h 22m": used up, the one coloured phrase, since a
+ *  used-up window stops a session starting), in the line's own 12 px and
+ *  colour, with the exact day and time as its tooltip (resetTitle).
  *  `approx`: the figure is an estimate, "~36% used". `hot`: a per-model
- *  window at 90% or more, named in place of the reset time ("Opus 92% used",
- *  in the warning colour), unless this window is the used-up one, whose
- *  "back at" stays. A long name gives way, never the figure: "GPT-5.3-Code…
- *  92% used" (#517 UX review).
+ *  window at 90% or more, which this line names (planning #518): a caption
+ *  over the line's bar, in the warning colour ("Opus 92% used"), in the
+ *  bar's own track, so the line keeps its 20 px, its figure and its reset.
+ *  A long name gives way, never the figure: "GPT-5.3-Codex-… 92% used"
+ *  (#517 UX review). It stays when this window is the used-up one: the
+ *  "back" is in the Resets track, the caption is not. `boldReset`: under the
+ *  Resets soonest sort, this window's reset set the line's place, so its
+ *  reset is the medium one, as the label of the window a room sort
+ *  measures is.
  *
  *  The line sits under its toggle, so its words that can be cut are marked
- *  `data-cut` for the toggle's tooltip (usage-parts titleOfCutUnder). */
-function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
+ *  `data-cut` for the toggle's tooltip, and the reset's title is the
+ *  toggle's tooltip over it (usage-parts titleOfCutUnder). */
+function MeterLine({ bucket, now, bold, boldReset, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; boldReset: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
   const small = isModelBucket(bucket)
-  const projected = bucketPastReset(bucket, now)
   const used = usedNow(bucket, now)
-  const when = projected ? 'reset' : usedUp ? 'back at' : 'resets'
-  const resetText = bucket.resetsAt ? `${when} ${formatResetTime(bucket.resetsAt)}` : ''
-  const hotFigure = hot && !usedUp ? usedText(usedNow(hot, now), approx) : null
+  const resets = resetText(bucket, now, usedUp)
+  const exact = resetTitle(bucket, now, usedUp)
+  const bar = (
+    <span
+      className={`block ${small ? 'h-[3px]' : 'h-1'} rounded-full bg-surface2 overflow-hidden`}
+      role="progressbar"
+      aria-label={`${bucket.label} used`}
+      aria-valuenow={used}
+      aria-valuetext={`${approx ? 'about ' : ''}${used}% used`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      data-testid="accounts-bar"
+    >
+      <span className="block h-full rounded-full" style={{ width: `${used}%`, backgroundColor: fillColour(used) }} />
+    </span>
+  )
+  const hotFigure = hot ? usedText(usedNow(hot, now), approx) : null
   return (
     <>
       <span
@@ -116,49 +215,45 @@ function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBu
       >
         {bucket.label}
       </span>
-      <span
-        className={`block ${small ? 'h-[3px]' : 'h-1'} rounded-full bg-surface2 overflow-hidden`}
-        role="progressbar"
-        aria-label={`${bucket.label} used`}
-        aria-valuenow={used}
-        aria-valuetext={`${approx ? 'about ' : ''}${used}% used`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        data-testid="accounts-bar"
-      >
-        <span className="block h-full rounded-full" style={{ width: `${used}%`, backgroundColor: fillColour(used) }} />
-      </span>
-      <span className="text-[12px] leading-5 tabular-nums text-right whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-used">{usedText(used, approx)}</span>
       {hot && hotFigure !== null
         ? (
-          <span
-            className="flex min-w-0 text-[11px] leading-5 tabular-nums whitespace-nowrap"
-            style={{ color: 'var(--status-warning)' }}
-            data-testid="accounts-model-hot"
-          >
-            <span className="truncate min-w-0" data-cut={`${hot.label} ${hotFigure}`} data-testid="accounts-model-hot-name">{hot.label}</span>
-            <span className="shrink-0 whitespace-pre" data-testid="accounts-model-hot-figure">{` ${hotFigure}`}</span>
+          // 16 px of caption over the 4 px bar: the line's own 20 px.
+          <span className="flex min-w-0 flex-col">
+            <span
+              className="flex min-w-0 text-[11px] leading-4 tabular-nums whitespace-nowrap"
+              style={{ color: 'var(--status-warning)' }}
+              data-testid="accounts-model-hot"
+            >
+              <span className="truncate min-w-0" data-cut={`${hot.label} ${hotFigure}`} data-testid="accounts-model-hot-name">{hot.label}</span>
+              <span className="shrink-0 whitespace-pre" data-testid="accounts-model-hot-figure">{` ${hotFigure}`}</span>
+            </span>
+            {bar}
           </span>
         )
-        : (
-          <span
-            className="text-[11px] leading-5 tabular-nums whitespace-nowrap truncate"
-            style={{ color: usedUp ? 'var(--status-danger)' : MUTED }}
-            data-cut={resetText}
-            data-testid="accounts-reset"
-          >
-            {resetText}
-          </span>
-        )}
+        : bar}
+      <span className="text-[12px] leading-5 tabular-nums text-right whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-used">{usedText(used, approx)}</span>
+      <span
+        className={`text-[12px] leading-5 tabular-nums whitespace-nowrap truncate ${boldReset ? 'font-medium' : 'font-normal'}`}
+        style={{ color: usedUp ? 'var(--status-danger)' : boldReset ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+        title={exact || undefined}
+        data-cut={resets}
+        data-testid="accounts-reset"
+      >
+        {resets}
+      </span>
     </>
   )
 }
 
-/** The meters: one grid of 20 px lines, so a line's bars and figures align.
- *  Closed, a per-model window at 90% or more is named on the last
- *  account-wide line (hotModel); open, every window has its own line. */
+/** The meters: one grid of 20 px lines, so a line's bars, figures and reset
+ *  times align. Closed, a per-model window at 90% or more is named on the last
+ *  account-wide line (hotModel); open, every window has its own line. Under
+ *  the Resets soonest sort, the reset that set the line's place is the
+ *  medium one (soonestResetWindow, the sort's own rule); the medium label
+ *  keeps Room's window. */
 function Meters({ buckets, now, sort, expanded, approx }: { buckets: readonly UsageBucket[]; now: number; sort: UsageSortKey; expanded: boolean; approx: boolean }) {
   const bold = boldKey(buckets, sort)
+  const boldReset = sort === 'reset' ? soonestResetWindow(buckets, now)?.key : undefined
   const out = usedUpWindow(buckets, now)
   const shown = shownBuckets(buckets, now, expanded)
   const hot = expanded ? null : hotModel(buckets, now)
@@ -166,7 +261,7 @@ function Meters({ buckets, now, sort, expanded, approx }: { buckets: readonly Us
   return (
     <div className={`grid items-center gap-x-2.5 ${METER_COLS} auto-rows-[20px]`} data-testid="accounts-meters">
       {shown.map((b) => (
-        <MeterLine key={b.key} bucket={b} now={now} bold={b.key === bold} usedUp={out?.key === b.key} approx={approx} hot={b === namedOn ? hot : null} />
+        <MeterLine key={b.key} bucket={b} now={now} bold={b.key === bold} boldReset={b.key === boldReset} usedUp={out?.key === b.key} approx={approx} hot={b === namedOn ? hot : null} />
       ))}
     </div>
   )

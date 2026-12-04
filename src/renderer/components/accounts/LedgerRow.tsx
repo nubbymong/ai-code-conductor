@@ -37,7 +37,9 @@ import { RowMenu, type MenuItem } from '../ui/RowMenu'
 import { IdentityEditor, type LegacyIdentityEdit } from '../settings/accounts/IdentityEditor'
 import { AccountIsolationNotice } from '../settings/AccountIsolationNotice'
 import { ExternalAckDialog, type ExternalAck } from './ExternalAckDialog'
-import { LineButton, MUTED, PlanPill, titleOfCutUnder } from './usage-parts'
+import { MUTED, PlanPill, titleOfCutUnder } from './usage-parts'
+import { ColourChip, LineButton } from '../rows/RowParts'
+import { ROW_RULE } from '../rows/layout'
 import { UsageCell, usageMoreRows, type UsageCellProps } from './UsageCell'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from './SignInLayers'
 import { OpenPart, type LineMessage } from './OpenPart'
@@ -45,7 +47,7 @@ import {
   claudeSignInCell, claudeWebCell, codexSignInCell, codexWebCell, otherMachinesLine, signInNowLine, type CellText, type LedgerItem,
 } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
-import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, ROW_RULE, type LedgerLayout } from './layout'
+import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, type LedgerLayout } from './layout'
 export { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, USAGE_FLOOR_PX, type LedgerLayout } from './layout'
 
 /** A status phrase on one 20 px line, with its quiet label when narrow. The
@@ -336,7 +338,7 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
             >
               <span className="w-[34px] shrink-0 flex items-center gap-1.5" aria-hidden="true">
                 <ChevronGlyph open={open} />
-                <span className="inline-block w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: chip }} />
+                <ColourChip colour={chip} />
               </span>
               <span className="text-[13px] font-medium leading-5 truncate" style={{ color: 'var(--text-primary)' }} data-cut={item.name} data-testid="accounts-name">{item.name}</span>
             </button>
