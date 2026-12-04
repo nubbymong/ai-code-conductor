@@ -988,3 +988,75 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(live).not.toMatch(/codex/i)
   })
 })
+
+// 2.1.3-beta.29 (plan section 7.5): every vitest step of both Remote helper
+// e2e jobs runs with retries off and no way to pass on zero tests, and the step
+// right after it reads its own report and fails the job unless a test ran and
+// every test passed. The checks above pin each step by its name; this sweep
+// reads the steps themselves, so a vitest step added to either job later (the
+// macOS job's second part, the next leg) that drops --retry=0 or its verdict
+// turns a test red whatever it is called.
+const VERDICT = 'node scripts/ci/vitest-ran.mjs "$REPORT"'
+
+/** What is wrong with the vitest steps among `steps`, one sentence each (an empty list when none). */
+function vitestProblems(steps: Step[]): string[] {
+  const problems: string[] = []
+  steps.forEach((s, i) => {
+    const run = String(s.run ?? '').trim()
+    // A step that runs vitest: anything naming it but the verdict script (vitest-ran.mjs).
+    if (!/\bvitest\b(?!-ran\.mjs)/.test(run)) return
+    const name = String(s.name)
+    if (!run.startsWith('npx vitest run ')) problems.push(`${name}: does not start with \`npx vitest run \``)
+    if (run.split(/\s+/).filter((t) => t === '--retry=0').length !== 1) problems.push(`${name}: --retry=0 must be there exactly once`)
+    if ((run.match(/--retry\b/g) ?? []).length !== 1) problems.push(`${name}: --retry must be there exactly once`)
+    if (/--passWithNoTests|\|\||\|\s*true\b|\bset \+e\b/.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
+    if (!run.includes('--reporter=json')) problems.push(`${name}: does not write a json report`)
+    const out = /--outputFile\.json="?([^"\s]+)"?/.exec(run)?.[1]
+    const report = out === undefined ? undefined : out.replace('$REMOTE_HELPER_OUT', String(s.env?.REMOTE_HELPER_OUT))
+    if (report === undefined || report.includes('undefined')) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
+    const next = steps[i + 1]
+    if (!next || String(next.run ?? '').trim() !== VERDICT) problems.push(`${name}: the step after it is not \`${VERDICT}\``)
+    else {
+      if (!String(next.if ?? '').includes('!cancelled()')) problems.push(`${name}: its verdict step does not run after a red check (needs !cancelled())`)
+      if (report !== undefined && next.env?.REPORT !== report) problems.push(`${name}: its verdict step reads ${String(next.env?.REPORT)}, not its own report ${report}`)
+      if (next['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: its verdict step may fail without failing the job`)
+    }
+  })
+  return problems
+}
+
+describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries off and its own verdict step after it', () => {
+  it('holds for each step of the Linux job and the macOS job, found by what it runs, not by its name', () => {
+    const count = (steps: Step[]) => steps.filter((s) => /\bvitest\b(?!-ran\.mjs)/.test(String(s.run ?? ''))).length
+    // The eight Linux checks and the keychain readings: the sweep must not match nothing.
+    expect(count(job.steps)).toBeGreaterThanOrEqual(8)
+    expect(count(mac.steps)).toBeGreaterThanOrEqual(1)
+    expect(vitestProblems(job.steps)).toEqual([])
+    expect(vitestProblems(mac.steps)).toEqual([])
+  })
+
+  it('goes red for each way a vitest step or its verdict can be weakened (the sweep proved reachable)', () => {
+    const base = structuredClone(job.steps)
+    expect(vitestProblems(base)).toEqual([])
+    const at = base.findIndex((s) => /\bvitest\b(?!-ran\.mjs)/.test(String(s.run ?? '')))
+    const mutate = (f: (steps: Step[], i: number) => void): string[] => {
+      const steps = structuredClone(base)
+      f(steps, at)
+      return vitestProblems(steps)
+    }
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retry=0', '') }), 'retries not set off').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retry=0', ' --retry=2') }), 'retries on').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retry=0', ' --retry=0 --retry=0') }), 'twice').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} || true` }), 'a failure swallowed').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} --passWithNoTests` }), 'zero tests pass').not.toEqual([])
+    expect(mutate((s, i) => { s[i]['continue-on-error' as keyof Step] = true as never }), 'the step may fail').not.toEqual([])
+    expect(mutate((s, i) => { s.splice(i + 1, 1) }), 'no verdict step').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = 'success()' }), 'a verdict that skips after a red check').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = undefined }), 'a verdict with no condition').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].env = { REPORT: '${{ runner.temp }}/remote-helper-e2e/another.json' } }), 'a verdict on another report').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].run = 'node scripts/ci/vitest-ran.mjs "$REPORT" || true' }), 'a verdict that cannot fail').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('--reporter=json', '') }), 'no json report').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `cd x && ${String(s[i].run).trim()}` }), 'a step that does not start with the command').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(/ --outputFile\.json="?[^"\s]+"?/, '') }), 'no report file').not.toEqual([])
+  })
+})
