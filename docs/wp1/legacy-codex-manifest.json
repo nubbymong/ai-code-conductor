@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T03:16:54.672Z",
-  "head": "68b250588e79be57649179611130a958da06be2b",
-  "tree": "a8caa906037a10ed9c0afebc49df8ccf5f3d03ed",
+  "generatedAt": "2026-12-04T03:39:00.053Z",
+  "head": "9985f2293a2a817b97dae11dc37870f6af436501",
+  "tree": "a2f8481b5b7cbfca05d18fba7bdda7db38c64b2b",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4190,7 +4190,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 222
+      "lineCount": 224
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -8496,7 +8496,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
