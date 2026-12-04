@@ -240,7 +240,7 @@ Round 5 (the Round 4 recheck: 2 NITs, both records): one false claim struck, one
   was wrong.
 - NIT, a test title that claimed more than the loop samples. The test in accounts-usage-cell was
   titled "across every wait from 1 ms to 8 days", but its loop steps 12,345 ms from 1 ms. That
-  step shares only a factor of 15 s with a minute, so none of its 55,991 samples lands exactly on
+  step shares only a factor of 15 ms with a minute, so none of its 55,991 samples lands exactly on
   a minute (counted). The behaviour is sound (the recheck checked every whole second from 1 s to
   8 days against the real function, 0 violations, and the exact-unit cases are pinned by the test
   above it); the title now says "sampled every 12,345 ms from 1 ms to 8 days", with a comment
