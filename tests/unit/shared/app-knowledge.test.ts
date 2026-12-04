@@ -2325,6 +2325,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(sessions).toContain('At a quit, with Save sessions, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
     expect(sessions).toContain('keep running through the update and come back in the same tabs (on Windows, the sessions the session helper holds, with Plain terminals through the session helper or Claude Code and Codex sessions through the session helper on)')
     expect(sessions).toContain('the other Claude Code and Codex tabs on this computer restart and pick up their conversations')
+    expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close sessions has nothing to end in it.')
     expect(sessions).toContain('A sign-in or install tab is never saved: it closes and does not come back.')
     expect(sessions).toContain('Close sessions ends every session and closes its tab')
     expect(sessions).toContain('each session carries on as it was, on the account it was on.')
